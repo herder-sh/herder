@@ -15,8 +15,8 @@ shards=(
   "FakeFleetUITests TaskRowUITests SessionKeyboardUITests DemoUITests TranscriptScrollUITests"
   # 201 s, before IntegrationsDemoUITests (new, about 30 s)
   "SkillMentionUITests PhotoAttachUITests PasskeyApprovalUITests TranscriptInlineCodeUITests TabsUITests IntegrationsDemoUITests"
-  # 202 s
-  "SecretsUITests TranscriptCopyUITests SessionLinkUITests SessionSearchUITests WaitingTaskUITests"
+  # 202 s, before ContentWidthUITests (new, about 145 s)
+  "SecretsUITests TranscriptCopyUITests SessionLinkUITests SessionSearchUITests WaitingTaskUITests ContentWidthUITests"
 )
 
 cd "$(dirname "$0")/../UITests"
