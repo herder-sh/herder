@@ -17,7 +17,7 @@ const ANSWER_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Records the demo fleet into `out`, as JSON.
 pub async fn record(out: &Path) -> Result<()> {
-    let fleet = crate::demo::Demo::start(false).await?;
+    let fleet = crate::demo::Demo::start(crate::demo::Extra::None).await?;
     let client = &fleet.client;
     let mut machines = Vec::new();
     for machine in client.machines() {

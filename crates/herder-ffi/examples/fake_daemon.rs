@@ -13,7 +13,7 @@
 //! is the first's, and the first has a session waiting on an approval, whose id it prints last.
 //! `fake_daemon --demo` runs the demo fleet of the site's screenshots ([`demo`]) and prints only
 //! the link a device signed in to all of it shares and the user's passkey; `fake_daemon --busy`
-//! adds the load the apps are profiled under.
+//! adds the load the apps are profiled under, and `fake_daemon --long` a long, idle session.
 //! `fake_daemon --load NAME SESSIONS EVENTS` runs host `NAME` with the journal of a machine used
 //! for months ([`load`]) and prints only its link and its owner's passkey: for measuring how
 //! the apps open and resume against a fleet of a real one's size.
@@ -46,8 +46,13 @@ use tokio::io::AsyncReadExt;
 #[tokio::main]
 async fn main() -> Result<()> {
     let (daemons, link, waiting) = match std::env::args().nth(1).as_deref() {
-        Some(flag @ ("--demo" | "--busy")) => {
-            let demo = demo::Demo::start(flag == "--busy").await?;
+        Some(flag @ ("--demo" | "--busy" | "--long")) => {
+            let extra = match flag {
+                "--busy" => demo::Extra::Busy,
+                "--long" => demo::Extra::Long,
+                _ => demo::Extra::None,
+            };
+            let demo = demo::Demo::start(extra).await?;
             println!("{}\n{}", demo.link, demo.passkey);
             tokio::io::stdin().read_to_end(&mut Vec::new()).await?;
             return demo.stop().await;
