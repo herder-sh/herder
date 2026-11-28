@@ -38,7 +38,9 @@
 //!
 //! `fake_daemon --busy` adds the load the apps are profiled under (`apple/scripts/profile-mac.sh`):
 //! on `devbox`, a session with [`BUSY_TURNS`] finished turns, about 2,000 items, whose next turn
-//! keeps streaming.
+//! keeps streaming. `fake_daemon --long` adds the same session idle, as the Mac UI tests send
+//! in it (`apple/scripts/test-mac-ui.sh`): a UI test cannot drive an app that redraws a turn
+//! streaming into a transcript that long.
 
 use std::collections::HashMap;
 use std::ffi::OsStr;
@@ -117,6 +119,10 @@ const BUSY_TURNS: usize = 100;
 const BUSY_ROUNDS: usize = 7;
 const NEXT_STEP: &str = "Next step.";
 const KEEP_GOING: &str = "Keep going.";
+/// A turn of [`BUSY_ROUNDS`] rounds a second apart: prompts sent meanwhile queue behind it.
+const SLOW_STEP: &str = "Next step, slowly.";
+/// A turn of a hundred rounds 200 ms apart, twenty seconds of a session that streams.
+const STREAM: &str = "Stream rounds.";
 
 /// The script each prompt plays, by account; other prompts get a short reply.
 /// The pull requests [`DemoGitHub`] serves: number, title, head branch and state (`open`,
@@ -465,6 +471,16 @@ const BACKS_UP: &str = "devbox";
 /// The demo's hub.
 const HUB: &str = "hub";
 
+/// The long session the demo adds, if any.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Extra {
+    None,
+    /// The busy session: a long transcript whose last turn keeps streaming.
+    Busy,
+    /// The same long transcript, idle.
+    Long,
+}
+
 /// The running demo; [`Demo::stop`] stops it and removes everything it created.
 pub struct Demo {
     /// The link a device signed in to every machine shares.
@@ -479,8 +495,8 @@ pub struct Demo {
 }
 
 impl Demo {
-    /// Starts the machines and sets the demo up on them; with `busy`, the busy session too.
-    pub async fn start(busy: bool) -> Result<Self> {
+    /// Starts the machines and sets the demo up on them, and the long session `extra` names.
+    pub async fn start(extra: Extra) -> Result<Self> {
         let tmp = tempfile::tempdir()?;
         let origins = origins(&tmp.path().join("origins"))?;
         let mut daemons = Vec::new();
@@ -516,8 +532,12 @@ impl Demo {
             daemons: &daemons,
         };
         demo.set_up().await?;
-        if busy {
-            demo.busy().await?;
+        match extra {
+            Extra::None => {}
+            Extra::Busy => demo.busy().await?,
+            Extra::Long => {
+                demo.long("A long transcript").await?;
+            }
         }
         let hub = DemoHub::start(&tmp.path().join(HUB)).await?;
         demo.back_up(&hub).await?;
@@ -856,14 +876,14 @@ impl Scenario<'_> {
 
     /// A session with a long transcript whose last turn keeps streaming.
     async fn busy(&self) -> Result<()> {
+        let session = self.long("A long transcript, still streaming").await?;
+        self.prompt("devbox", &session, KEEP_GOING).await
+    }
+
+    /// A session titled `title` with [`BUSY_TURNS`] finished turns, idle.
+    async fn long(&self, title: &str) -> Result<SessionId> {
         let session = self
-            .session(
-                "devbox",
-                "claude-personal",
-                "api",
-                "streaming-load",
-                "A long transcript, still streaming",
-            )
+            .session("devbox", "claude-personal", "api", "streaming-load", title)
             .await?;
         let devbox = self.daemon("devbox")?;
         // One at a time: prompts sent while a turn runs queue up and merge.
@@ -871,7 +891,7 @@ impl Scenario<'_> {
             self.prompt("devbox", &session, NEXT_STEP).await?;
             devbox.until(&session, finished(turns)).await?;
         }
-        self.prompt("devbox", &session, KEEP_GOING).await
+        Ok(session)
     }
 
     fn daemon(&self, name: &str) -> Result<&Daemon> {
@@ -1745,6 +1765,8 @@ fn script(dir: &Path, account: &str, text: &str, turn_id: &TurnId) -> Result<Vec
     match text {
         NEXT_STEP => return Ok(work(turn_id, BUSY_ROUNDS, 0)),
         KEEP_GOING => return Ok(work(turn_id, 3600, 1000)),
+        SLOW_STEP => return Ok(work(turn_id, BUSY_ROUNDS, 1000)),
+        STREAM => return Ok(work(turn_id, 100, 200)),
         _ => {}
     }
     let Some((_, _, file)) = SCRIPTS
