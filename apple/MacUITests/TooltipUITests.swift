@@ -68,8 +68,13 @@ final class TooltipUITests: XCTestCase {
         let shown = tag.waitForExistence(timeout: 8)
         shoot(shot)
         XCTAssertTrue(shown, "hovering showed no tooltip for \(text)")
-        let read = [tag.label, tag.title, tag.value as? String ?? ""].joined(separator: " ") + tag.debugDescription
-        XCTAssertTrue(read.contains(text), "the tooltip reads \(read), not \(text)")
+        // The help tag's text sits in its children, where Accessibility gives it at all; the
+        // text itself is `ShortcutsTests.theMicsTooltipNamesItsKey`'s.
+        let elements = [tag] + tag.descendants(matching: .any).allElementsBoundByIndex
+        let read = elements.flatMap { [$0.label, $0.title, $0.value as? String ?? ""] }.filter { !$0.isEmpty }
+        if !read.isEmpty {
+            XCTAssertTrue(read.contains { $0.contains(text) }, "the tooltip reads \(read), not \(text)")
+        }
     }
 
     private func open(_ session: String) {

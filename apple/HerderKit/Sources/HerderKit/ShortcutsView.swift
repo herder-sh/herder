@@ -19,8 +19,10 @@ struct CheatSheet: View {
                 Text("Change them in Settings (⌘,)").font(Theme.meta).foregroundStyle(Theme.tertiary)
                 #endif
             }
-            HStack(alignment: .top, spacing: 36) {
-                ForEach(Array(keymap.columns.enumerated()), id: \.offset) { _, groups in column(groups) }
+            // In a short window the columns scroll, under the title.
+            ViewThatFits(in: .vertical) {
+                columns(keymap)
+                ScrollView { columns(keymap) }.scrollIndicators(.automatic)
             }
         }
         .padding(24)
@@ -34,6 +36,12 @@ struct CheatSheet: View {
         .background {
             // Esc closes it, as a sheet.
             Button("Close", action: close).keyboardShortcut(.cancelAction).hidden()
+        }
+    }
+
+    private func columns(_ keymap: Keymap) -> some View {
+        HStack(alignment: .top, spacing: 36) {
+            ForEach(Array(keymap.columns.enumerated()), id: \.offset) { _, groups in column(groups) }
         }
     }
 

@@ -105,6 +105,7 @@ struct ArtifactViewer: View {
         current = artifacts[index + offset].id
     }
 
+    /// Toolbar items take SwiftUI's `.help`, which AppKit shows as the item's own tooltip.
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         #if os(macOS)
         ToolbarItemGroup(placement: .navigation) { stepping }
@@ -148,32 +149,32 @@ struct ArtifactViewer: View {
         Button("Previous Artifact", systemImage: "chevron.left") { step(-1) }
             .keyboardShortcut(.previousArtifact)
             .disabled(index == 0)
-            .help("Previous artifact", shortcut: .previousArtifact)
+            .help(Keymap.shared.help("Previous artifact", .previousArtifact))
     }
 
     private var nextButton: some View {
         Button("Next Artifact", systemImage: "chevron.right") { step(1) }
             .keyboardShortcut(.nextArtifact)
             .disabled(index.map { $0 + 1 >= artifacts.count } ?? true)
-            .help("Next artifact", shortcut: .nextArtifact)
+            .help(Keymap.shared.help("Next artifact", .nextArtifact))
     }
 
     @ViewBuilder private var zooming: some View {
         Button("Fit Width", systemImage: "arrow.left.and.right.square") { zoom(.fit) }
             .keyboardShortcut(.fitWidth)
-            .help("Fit width", shortcut: .fitWidth)
+            .help(Keymap.shared.help("Fit width", .fitWidth))
         Button("Zoom Out", systemImage: "minus.magnifyingglass") { zoom(Zoom.smaller(than: scale)) }
             .keyboardShortcut(.zoomOut)
-            .help("Zoom out", shortcut: .zoomOut)
+            .help(Keymap.shared.help("Zoom out", .zoomOut))
         Button { zoom(.scale(1)) } label: {
             Text("\(Int((scale * 100).rounded()))%").monospacedDigit().frame(minWidth: 44)
         }
         .keyboardShortcut(.actualSize)
-        .help("Actual size", shortcut: .actualSize)
+        .help(Keymap.shared.help("Actual size", .actualSize))
         .accessibilityLabel("Actual Size")
         Button("Zoom In", systemImage: "plus.magnifyingglass") { zoom(Zoom.larger(than: scale)) }
             .keyboardShortcut(.zoomIn)
-            .help("Zoom in", shortcut: .zoomIn)
+            .help(Keymap.shared.help("Zoom in", .zoomIn))
     }
 
     /// The public link, or on the Mac a private artifact's own file; iOS opens no local files.
@@ -202,7 +203,7 @@ struct ArtifactViewer: View {
         Button("Save As…", systemImage: "square.and.arrow.down") { saving = true }
             .keyboardShortcut(.saveArtifact)
             .disabled(data == nil)
-            .help("Save as", shortcut: .saveArtifact)
+            .help(Keymap.shared.help("Save as", .saveArtifact))
     }
 
     /// The public link when there is one, else the file itself.
