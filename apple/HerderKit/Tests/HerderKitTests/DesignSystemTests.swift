@@ -36,6 +36,22 @@ import Testing
         #expect(SortableTable.sorted(accounts, columns, by: TableSort(column: "Gone")) == accounts)
     }
 
+    /// Skills on an iPhone: a skill column, providers, three machines and a menu need more
+    /// than the 370 pt between an iPhone's margins, so the table scrolls sideways there.
+    @Test func aTableNeedsItsFixedColumnsAndRoomForTheOthers() {
+        let skills: [SortableColumn<Account>] = [
+            SortableColumn("Skill", value: \.id) { _ in EmptyView() },
+            SortableColumn("Providers", width: 70) { _ in EmptyView() },
+            SortableColumn("devbox", width: 84) { _ in EmptyView() },
+            SortableColumn("studio", width: 84) { _ in EmptyView() },
+            SortableColumn("laptop", width: 84) { _ in EmptyView() },
+            SortableColumn("", width: 30) { _ in EmptyView() },
+        ]
+        #expect(SortableTable<Account>.minimumWidth(skills) == 140 + 70 + 84 * 3 + 30 + Theme.cellPadding * 5)
+        #expect(SortableTable<Account>.minimumWidth(skills) > 370)
+        #expect(SortableTable<Account>.minimumWidth([]) == 0)
+    }
+
     @Test func clickingTheSortedColumnFlipsItAndAnotherSortsAscending() {
         let sort = TableSort(column: "Left")
         #expect(sort.toggled("Left") == TableSort(column: "Left", ascending: false))

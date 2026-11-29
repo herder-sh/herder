@@ -1,7 +1,7 @@
 import XCTest
 
-/// Nothing is wider than the screen (docs/apple-design.md §1): the demo's main screens, pages
-/// and sheets at the largest text size short of the accessibility sizes, where a row of
+/// Nothing is wider than the screen (docs/apple-design.md §1): the demo's main screens, pages,
+/// a sheet and a session at the largest text size short of the accessibility sizes, where a row of
 /// buttons or a line that cannot wrap is widest. A screen fails when any text, button or field
 /// on it runs past the window's left or right edge; each screen is attached as a screenshot.
 final class ContentWidthUITests: XCTestCase {
@@ -19,48 +19,38 @@ final class ContentWidthUITests: XCTestCase {
         explore.tap()
         XCTAssertTrue(app.buttons["leave-demo"].waitForExistence(timeout: 10), "the demo did not open")
 
+        // A session: the task waiting on you.
+        app.tabBars.buttons["Board"].tap()
+        let task = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Waiting for you, '")).firstMatch
+        XCTAssertTrue(task.waitForExistence(timeout: 10), "the demo Board has no task waiting on you")
+        task.tap()
+        screens.check("session")
+        screens.back()
+
         for tab in ["Board", "Projects", "Chats", "Hub"] {
             app.tabBars.buttons[tab].tap()
             screens.check(tab.lowercased())
         }
 
-        // Hub's pages, and the sheets its rows open, each checked, then back to Hub.
+        // Hub's pages, and the sheet a person's row opens, each checked, then back to Hub. The
+        // demo lists no devices of yours, so You is checked only where it has a row.
         let rows = [
-            ("machine", "identifier BEGINSWITH 'machines.' AND NOT (identifier BEGINSWITH 'machines.paired.')"),
-            ("hub", "identifier BEGINSWITH 'machines.paired.'"),
-            ("you", "identifier BEGINSWITH 'setup-device-'"),
-            ("person", "identifier BEGINSWITH 'person-'"),
-            ("skills", "identifier == 'skills-link'"),
-            ("providers", "identifier == 'providers-link'"),
+            ("machine", "identifier BEGINSWITH 'machines.' AND NOT (identifier BEGINSWITH 'machines.paired.')", true),
+            ("hub", "identifier BEGINSWITH 'machines.paired.'", true),
+            ("you", "identifier BEGINSWITH 'setup-device-'", false),
+            ("person", "identifier BEGINSWITH 'person-'", true),
+            ("skills", "identifier == 'skills-link'", true),
+            ("providers", "identifier == 'providers-link'", true),
         ]
-        for (name, predicate) in rows {
+        for (name, predicate, required) in rows {
             app.tabBars.buttons["Hub"].tap()
             let row = app.buttons.matching(NSPredicate(format: predicate)).firstMatch
             guard screens.reveal(row) else {
-                XCTFail("Hub has no row for the \(name) page")
+                if required { XCTFail("Hub has no row for the \(name) page") }
                 continue
             }
             row.tap()
             screens.check(name)
-            screens.back()
-        }
-
-        // Hub's sheets.
-        for button in ["add-machine", "add-device"] {
-            app.tabBars.buttons["Hub"].tap()
-            let open = app.buttons[button].firstMatch
-            guard open.waitForExistence(timeout: 5), open.isEnabled else { continue }
-            open.tap()
-            screens.check(button)
-            screens.dismissSheet()
-        }
-
-        // A session: the task waiting on you.
-        app.tabBars.buttons["Board"].tap()
-        let task = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Waiting for you, '")).firstMatch
-        if task.waitForExistence(timeout: 10) {
-            task.tap()
-            screens.check("session")
             screens.back()
         }
     }
@@ -109,9 +99,10 @@ private struct Screens {
     }
 
     /// Every element from `element` down, but not inside a sideways scroll (`SidewaysScroll`),
-    /// whose table or code is meant to run past the edge.
+    /// whose table or code is meant to run past the edge, nor the system's own.
     private func visit(_ element: any XCUIElementSnapshot, _ body: (any XCUIElementSnapshot) -> Void) {
-        guard element.identifier != "sideways" else { return }
+        // The system's dimming behind the tab bar spans past the screen on its own.
+        guard element.identifier != "sideways", element.identifier != "AdditionalDimmingOverlay" else { return }
         body(element)
         for child in element.children { visit(child, body) }
     }

@@ -100,9 +100,27 @@ struct SortableTable<Row: Identifiable>: View {
         } ?? initial
     }
 
+    /// The least room a column without a fixed width gets.
+    static var flexibleMinimum: CGFloat { 140 }
+
+    /// The fixed columns, the least for each other one, and the room between them.
+    static func minimumWidth(_ columns: [SortableColumn<Row>]) -> CGFloat {
+        columns.map { $0.width ?? flexibleMinimum }.reduce(0, +) + Theme.cellPadding * CGFloat(max(columns.count - 1, 0))
+    }
+
     var body: some View {
+        let minimum = Self.minimumWidth(columns)
+        // Narrower than its columns, as on an iPhone, the table scrolls sideways rather than
+        // squeezing its name column away and pushing the page past the screen's edges.
+        ViewThatFits(in: .horizontal) {
+            table.frame(minWidth: minimum, idealWidth: minimum, maxWidth: .infinity)
+            SidewaysScroll { table.frame(width: minimum) }
+        }
+    }
+
+    private var table: some View {
         let sort = sort
-        VStack(spacing: 0) {
+        return VStack(spacing: 0) {
             header(sort)
             LazyVStack(spacing: 0) {
                 ForEach(Self.sorted(rows, columns, by: sort)) { row in
