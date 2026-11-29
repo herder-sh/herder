@@ -12,8 +12,8 @@ import XCTest
 /// `scripts/test-mac-ui.sh` passes them on.
 ///
 /// Scrolled up while a turn streams, by a little or to the top, the transcript stays where the
-/// reader put it, until they press "New": on the owner's iPhone, a session that streams took them
-/// back to its end after their first 50 points.
+/// reader put it, until they press the arrow to the end: on the owner's iPhone, a session that
+/// streams took them back to its end after their first 50 points.
 @MainActor
 final class LongTranscriptUITests: XCTestCase {
     /// The long demo session: a hundred finished turns.
@@ -111,7 +111,7 @@ final class LongTranscriptUITests: XCTestCase {
             Thread.sleep(forTimeInterval: 3)
             XCTAssertTrue(reading.exists && reading.isHittable, "\(shape): what the reader read left the view")
             XCTAssertEqual(reading.frame.minY, frame.minY, accuracy: 1, "\(shape): the transcript moved under the reader")
-            XCTAssertTrue(pill.exists, "\(shape): no New pill as rounds came")
+            XCTAssertTrue(pill.exists, "\(shape): no arrow to the end while scrolled up")
             attachScreenshot("streaming, scrolled \(shape)")
         }
 

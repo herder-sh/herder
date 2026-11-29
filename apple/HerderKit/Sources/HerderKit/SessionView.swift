@@ -83,7 +83,7 @@ private struct SessionPane: View {
             ScrollView {
                 // Lazy, with each block under its own id: a long session draws only the rows in
                 // view, and rows added or grown above the reader do not move what they read.
-                // Its jumps (the rail, Find, the New pill) go unanimated: an animated one lands by
+                // Its jumps (the rail, Find, the arrow to the end) go unanimated: an animated one lands by
                 // estimated heights, and with a row resizing as it lands, on rows the stack never
                 // draws, blank until the reader scrolls.
                 LazyVStack(alignment: .leading, spacing: 16) {
@@ -499,13 +499,13 @@ private struct SessionPane: View {
 }
 
 /// Keeps the transcript at its end while the reader is there, following what comes, the
-/// session's history included as it loads. Scrolled up, nothing moves what they read: what
-/// comes below shows a "New" pill instead, but for a message they send, which it scrolls to.
+/// session's history included as it loads. Scrolled up, nothing moves what they read, but for
+/// a message they send, which it scrolls to; a round arrow takes them back to the end.
 /// Tells `top` the block at the top of the view.
 ///
 /// Whether the reader follows the end is theirs: only their own scrolling (or a jump to a
 /// block) changes it, never content that grows or shrinks; scrolled up, by any amount, they
-/// no longer follow it, until they scroll back to it, send or press "New". Going to the end scrolls to
+/// no longer follow it, until they scroll back to it, send or press the arrow. Going to the end scrolls to
 /// `TranscriptEnd`, a row the lazy stack lays out where it lands, rather than to the end of
 /// the content as the stack guesses its height: landed by a guess, rows measured smaller left
 /// the view past the content's end, blank until the reader scrolled.
@@ -517,14 +517,8 @@ private struct FollowsEnd: ViewModifier {
     @Binding var follows: Bool
     /// The reader is scrolling: nothing moves the view under their hand.
     @State private var scrolling = false
-    /// The transcript grew below the reader since they scrolled up.
-    @State private var unseen = false
     /// Not observed: logging the scroll state redraws nothing.
     @State private var log = TranscriptLog()
-
-    private func grew() {
-        if !follows { unseen = true }
-    }
 
     private func toEnd() {
         proxy.scrollTo(TranscriptEnd.id, anchor: .bottom)
@@ -565,42 +559,38 @@ private struct FollowsEnd: ViewModifier {
                 if next.toEnd { toEnd() }
             }
             .onChange(of: follows) { _, follows in
-                if follows { unseen = false }
                 log.atEnd(follows, blocks: blocks.count, key: key)
             }
             .onAppear { log.appeared(key, blocks: blocks.count) }
-            // A block more, or the last one grown: a running turn's "Working" line stays last.
             .onChange(of: blocks.count) { old, new in
                 log.blocks(from: old, to: new, key: key)
-                grew()
             }
-            .onChange(of: blocks.last) { grew() }
             // A message the reader sends shows where they look for it, at the end, even when
-            // they had scrolled up: under a "New" pill it looks lost.
+            // they had scrolled up: out of view it looks lost.
             .onChange(of: blocks.lastSentAt) { old, sent in
                 guard let sent, sent > old ?? .distantPast else { return }
-                unseen = false
                 follows = true
                 toEnd()
             }
             .overlay(alignment: .bottom) {
-                if unseen {
+                // One small round arrow while the reader is up the transcript, as in Messages.
+                if !follows {
                     Button {
                         follows = true
                         toEnd()
                     } label: {
-                        Label("New", systemImage: "arrow.down")
+                        Image(systemName: "arrow.down")
                             .font(.footnote.weight(.semibold))
                             .foregroundStyle(Theme.text)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                            .background(.card, in: .capsule)
-                            .overlay(Capsule().strokeBorder(Theme.stroke))
-                            .contentShape(.capsule)
+                            .frame(width: 30, height: 30)
+                            .background(.card, in: .circle)
+                            .overlay(Circle().strokeBorder(Theme.stroke))
+                            .contentShape(.circle)
                     }
                     .buttonStyle(.plain)
                     .padding(.bottom, 12)
                     .transition(.opacity)
+                    .accessibilityLabel("Jump to Latest")
                     .accessibilityIdentifier("transcript-new")
                 }
             }
