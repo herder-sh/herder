@@ -8,7 +8,7 @@ use herder_protocol::{AccountId, EventBody, ItemBody, Role, SessionStatus};
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_demo_sets_up_every_scene() -> anyhow::Result<()> {
-    let demo = demo::Demo::start(false).await?;
+    let demo = demo::Demo::start(demo::Extra::None).await?;
     assert!(demo.link.starts_with("herder://fleet?"), "{}", demo.link);
     assert!(!demo.link.contains("code="), "{}", demo.link);
     assert!(demo.passkey.contains('.'), "{}", demo.passkey);
@@ -165,7 +165,7 @@ async fn the_demo_sets_up_every_scene() -> anyhow::Result<()> {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_busy_demo_adds_a_long_transcript_that_keeps_streaming() -> anyhow::Result<()> {
-    let demo = demo::Demo::start(true).await?;
+    let demo = demo::Demo::start(demo::Extra::Busy).await?;
     let scenes = demo.scenes().await?;
     let busy = scenes
         .iter()
@@ -185,5 +185,23 @@ async fn the_busy_demo_adds_a_long_transcript_that_keeps_streaming() -> anyhow::
         .filter(|body| matches!(body, EventBody::ItemAdded { .. }))
         .count();
     assert!(items >= 2000, "{items} items");
+    demo.stop().await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_long_demo_adds_the_long_transcript_idle() -> anyhow::Result<()> {
+    let demo = demo::Demo::start(demo::Extra::Long).await?;
+    let scenes = demo.scenes().await?;
+    let long = scenes
+        .iter()
+        .find(|scene| scene.host == "devbox" && scene.title == "A long transcript")
+        .expect("no long session on devbox");
+    assert_eq!(long.status, SessionStatus::Idle);
+    let finished = long
+        .events
+        .iter()
+        .filter(|body| matches!(body, EventBody::TurnCompleted { .. }))
+        .count();
+    assert_eq!(finished, 100);
     demo.stop().await
 }

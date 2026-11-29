@@ -212,6 +212,14 @@ jobs:
           (sleep 3600 | target/debug/examples/fake_daemon --own > "$RUNNER_TEMP/fake_own.out" &)
           for _ in $(seq 60); do [ -s "$RUNNER_TEMP/fake_own.out" ] && break; sleep 1; done
           [ -s "$RUNNER_TEMP/fake_own.out" ] || { echo "the fake machine to own did not start"; exit 1; }
+          # And, for the shard that scrolls a long transcript, the demo fleet with a long session,
+          # whose person is its own. It takes half a minute to set up.
+          touch "$RUNNER_TEMP/fake_long.out"
+          if [[ "$ONLY_TESTING" == *TranscriptScrollUITests* ]]; then
+            (sleep 3600 | target/debug/examples/fake_daemon --long > "$RUNNER_TEMP/fake_long.out" &)
+            for _ in $(seq 180); do [ "$(wc -l < "$RUNNER_TEMP/fake_long.out")" -ge 2 ] && break; sleep 1; done
+            [ "$(wc -l < "$RUNNER_TEMP/fake_long.out")" -ge 2 ] || { echo "the long demo did not start"; exit 1; }
+          fi
           # After a slow first boot the simulator can refuse to launch the test runner ("Unknown
           # application display identifier"), or xcodebuild not find the booted simulator, before
           # any test runs. Nothing is spent by then, so try again, a few times. Waiting does not
@@ -223,6 +231,8 @@ jobs:
             TEST_RUNNER_HERDER_WAITING_SESSION=$(sed -n 9p "$RUNNER_TEMP/fake_daemon.out") \
             TEST_RUNNER_HERDER_HUB_LINK=$(head -1 "$RUNNER_TEMP/fake_hub.out") \
             TEST_RUNNER_HERDER_OWN_LINK=$(head -1 "$RUNNER_TEMP/fake_own.out") \
+            TEST_RUNNER_HERDER_LONG_LINK=$(head -1 "$RUNNER_TEMP/fake_long.out") \
+            TEST_RUNNER_HERDER_LONG_PASSKEY=$(sed -n 2p "$RUNNER_TEMP/fake_long.out") \
               xcodebuild test-without-building -quiet -xctestrun "$xctestrun" $ONLY_TESTING \
               -destination "platform=iOS Simulator,id=$device" -resultBundlePath "$RUNNER_TEMP/ios-tests.xcresult" \
               2>&1 | tee "$RUNNER_TEMP/ios-tests.log"
@@ -315,8 +325,9 @@ jobs:
           xcodebuild build -quiet -skipPackagePluginValidation -project apple/herder.xcodeproj -scheme herder-iOS \
             -destination "generic/platform=iOS" CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO
 
-  # The Mac UI tests (apple/MacUITests) on the demo fleet: selecting and copying transcript text
-  # with the mouse, which no log shows going wrong.
+  # The Mac UI tests (apple/MacUITests) on the demo fleet and a long session: selecting and
+  # copying transcript text with the mouse, and a long transcript staying drawn as messages are
+  # sent, which no log shows going wrong.
   mac-ui:
     name: mac-ui
     needs: [key, bindings]
@@ -355,11 +366,20 @@ jobs:
           [ -d "$bundle" ] || exit 0
           xcrun xcresulttool get test-results summary --path "$bundle" |
             jq -r '.testFailures[]? | "\(.testIdentifierString): \(.failureText)"'
+      # The transcript log's blank and shrink lines (TranscriptLog): why a transcript went blank.
+      - name: Print the transcript log's blanks
+        if: failure()
+        run: |
+          log=target/mac-ui-tests/transcript.log
+          [ -f "$log" ] || exit 0
+          grep -E " (blank|outside-content|shrank|drawn after)" "$log" | tail -200 || true
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: mac-ui-tests-xcresult
-          path: target/mac-ui-tests/tests.xcresult
+          path: |
+            target/mac-ui-tests/tests.xcresult
+            target/mac-ui-tests/transcript.log
           if-no-files-found: ignore
 
   macos:
