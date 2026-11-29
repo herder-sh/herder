@@ -390,7 +390,7 @@ jobs:
         run: |
           log=target/mac-ui-tests/transcript.log
           [ -f "$log" ] || exit 0
-          grep -E " (blank|outside-content|shrank|drawn after)" "$log" | tail -200 || true
+          grep -E " (blank|outside-content|shrank|past-end|drawn after)" "$log" | tail -200 || true
       - uses: actions/upload-artifact@v7
         if: failure()
         with:

@@ -40,12 +40,17 @@ struct TranscriptScrollState: Equatable {
                   insetTop: geometry.contentInsets.top, insetBottom: geometry.contentInsets.bottom)
     }
 
+    /// The offset that shows the content's end at the view's bottom, or its top when the
+    /// content is shorter than the view.
+    var endOffset: CGFloat { max(contentHeight + insetBottom - container.height, -insetTop) }
+
+    /// The view lies past the content's end: blank, or showing only its last few points.
+    var pastEnd: Bool { offsetY > endOffset + 1 }
+
     var placement: Placement {
         if contentHeight > 0 && (visible.minY >= contentHeight || visible.maxY <= 0) { return .outside }
-        let top = -insetTop
-        let end = max(contentHeight + insetBottom - container.height, top)
-        if offsetY < top - 1 { return .aboveTop }
-        if offsetY > end + 1 { return .pastEnd }
+        if offsetY < -insetTop - 1 { return .aboveTop }
+        if pastEnd { return .pastEnd }
         return .inside
     }
 
@@ -59,6 +64,59 @@ struct TranscriptScrollState: Equatable {
     func shrankFromUnder(_ old: Self) -> Bool {
         contentHeight < old.contentHeight && [.pastEnd, .outside].contains(placement)
     }
+
+    /// The content fits in the view, insets and all: there is nowhere to scroll.
+    var fits: Bool { contentHeight + insetTop + insetBottom <= container.height + 1 }
+
+    /// Whether the view's bottom is within `slack` of the content's end, or past it; always,
+    /// for content that fits, which the scroll view lays at the bottom, wherever its insets put
+    /// that.
+    func atEnd(within slack: CGFloat) -> Bool {
+        fits || visible.maxY >= contentHeight + insetBottom - slack
+    }
+
+    /// What the transcript does as its geometry goes from `old` to this, for a reader who
+    /// `follows` its end: whether they follow it now, and where the view goes.
+    ///
+    /// A view past the content's end goes back to it, exactly, whatever put it there: content
+    /// that shrank from under it, the composer growing a line, or a jump to the end that landed
+    /// on the stack's guess of its height. (A bounce past the end is the reader's hand, which
+    /// the view leaves alone while it scrolls: this is not asked then.) Otherwise only the
+    /// reader, or a jump to a block, moves the view while the content and the view keep their
+    /// size: they follow the end from there if they left it there. A resize (a block more, rows
+    /// measured again, the composer or the queue tray changing the view's height) is not the
+    /// reader: one that leaves a reader who follows short of the end takes them back to it,
+    /// where the scroll view's own anchor did not.
+    func follow(from old: Self, follows: Bool) -> Follow {
+        // Nowhere to scroll: a session of a few lines, or the composer just let go of its
+        // keyboard. Nothing moves the view, which would take the keyboard as it comes.
+        if fits { return Follow(follows: true, move: .none) }
+        if pastEnd { return Follow(follows: true, move: .clamp) }
+        let resized = contentHeight != old.contentHeight || container.height != old.container.height
+        guard resized else { return Follow(follows: atEnd(within: Self.endSlack), move: .none) }
+        if follows { return Follow(follows: true, move: atEnd(within: Self.endSlack) ? .none : .toEnd) }
+        return Follow(follows: atEnd(within: Self.endSlack), move: .none)
+    }
+
+    /// Whether the reader follows the end, and where the view goes.
+    struct Follow: Equatable {
+        var follows: Bool
+        var move: Move
+    }
+
+    enum Move: Equatable {
+        /// It stays.
+        case none
+        /// To the end row, which the lazy stack lays out where it lands.
+        case toEnd
+        /// Back to `endOffset`, from past it.
+        case clamp
+    }
+
+    /// How near the end the view is at it: the scroll view's own rounding. Any nearer the
+    /// top is the reader leaving it, however little: with a slack as wide as a line, a reader
+    /// dragging up a session that streams was taken back down by each block that came.
+    static let endSlack: CGFloat = 2
 }
 
 
@@ -83,6 +141,8 @@ struct TranscriptScrollState: Equatable {
     private var atEnd = true
     /// When the transcript last went blank, while it is.
     private var blankSince: ContinuousClock.Instant?
+    /// Whether this view told Sentry of a shrink already.
+    private var reported = false
 
     func appeared(_ key: SessionKey, blocks: Int) {
         self.blocks = blocks
@@ -127,6 +187,23 @@ struct TranscriptScrollState: Equatable {
         }
         toldVisible = now
     }
+
+    /// The view lay past the content's end, blank, before it went back to the end: what the
+    /// owner's transcript did after a send, kept as a signal it comes back. `shrank` when the
+    /// content shrank from under it, which also goes to Sentry, once a session view, while the
+    /// person shares diagnostics: the kind alone, no numbers or ids.
+    func pastEnd(_ state: TranscriptScrollState, shrank: Bool, blocks: Int, key: SessionKey) {
+        self.state = state
+        self.blocks = blocks
+        let line = shrank ? "shrank" : "past-end"
+        Self.logger.error("\(line, privacy: .public) \(Self.name(key), privacy: .public) \(self.summary, privacy: .public)")
+        guard shrank, !reported else { return }
+        reported = true
+        AppSentry.report(Self.shrankKind)
+    }
+
+    /// The issue Sentry gets for a transcript that shrank from under its view.
+    static let shrankKind = "TranscriptShrankFromUnder"
 
     func blocks(from old: Int, to new: Int, key: SessionKey) {
         blocks = new
