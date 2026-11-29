@@ -473,6 +473,21 @@ struct SessionCopies: Equatable {
     var others: [SessionKey: [SessionKey]] = [:]
 }
 
+extension Lists {
+    /// The requests waiting for the user from the agents under `key`: its children, theirs and
+    /// so on, newest first. Their parent's view shows them, as no one opens a child to find out
+    /// it waits.
+    func requests(under key: SessionKey) -> [PendingRequest] {
+        var under: Set<SessionKey> = []
+        var next = children[key] ?? []
+        while let child = next.popLast() {
+            guard under.insert(child).inserted else { continue }
+            next += children[child] ?? []
+        }
+        return requests.filter { under.contains($0.session.key) }
+    }
+}
+
 extension PendingRequest {
     var isQuestion: Bool {
         if case .question = kind { true } else { false }
@@ -538,6 +553,15 @@ final class ShownLists {
 
     func archivedToday(matching query: String = "", now: Date = .now, calendar: Calendar = .current) -> [TaskTree] {
         all.archivedToday(matching: query, now: now, calendar: calendar)
+    }
+
+    /// Reads only the requests and the children: a parent's view redraws with neither the
+    /// projects nor the machines.
+    func requests(under key: SessionKey) -> [PendingRequest] {
+        var lists = Lists()
+        lists.requests = requests
+        lists.children = children
+        return lists.requests(under: key)
     }
 
     func bots(_ filter: String?) -> [BotGroup] { bots.filter { filter == nil || $0.id == filter } }

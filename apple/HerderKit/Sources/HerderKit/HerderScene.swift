@@ -45,6 +45,11 @@ public struct HerderScene: Scene {
                                 }
                             }
                             .overlay { Splash(fleet: fleet) }
+                            // Every request that starts waiting for the user, a child's too, is
+                            // a notification; the demo's are not.
+                            .onChange(observing: { fleet.lists.requests }, initial: true) { _, requests in
+                                RequestNotifier.shared.show(requests)
+                            }
                             .environment(\.exploreDemo) {
                                 do {
                                     demo = try Fleet.demo()

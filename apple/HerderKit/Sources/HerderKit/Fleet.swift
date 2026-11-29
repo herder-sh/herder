@@ -667,10 +667,14 @@ public final class Fleet {
     }
 
     func answer(_ request: PendingRequest, allow: Bool) async {
-        let key = request.session.key
-        await send(
-            .answerApproval(sessionId: key.sessionId, approvalId: request.requestId, decision: allow ? .allow : .deny),
-            about: key)
+        await send(Self.approval(request, allow: allow), about: request.session.key)
+    }
+
+    /// The command that allows or denies `request`, sent to the session that asked: a child's
+    /// own, answered from its parent's view or the Board.
+    static func approval(_ request: PendingRequest, allow: Bool) -> CommandBody {
+        .answerApproval(sessionId: request.session.key.sessionId, approvalId: request.requestId,
+                        decision: allow ? .allow : .deny)
     }
 
     /// Allows `request`, an agent's `store_secret` of `secret`, storing it in `set`: a set the

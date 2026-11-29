@@ -7,8 +7,8 @@ struct RequestCard: View {
     let fleet: Fleet
     /// Shows which session asked, in a row that opens it; off inside that session's own view.
     var showsSession = true
-    /// Where the session row opens the session on iPad and the Mac; `nil` pushes it.
-    var selection: Binding<SessionKey?>? = nil
+    /// Opens the session from its row beside the list, on iPad and the Mac; `nil` pushes it.
+    var open: ((SessionKey) -> Void)? = nil
     /// The session's composer below the card takes the user's own answer, so the card has no
     /// field of its own.
     var answersInComposer = false
@@ -183,14 +183,8 @@ struct RequestCard: View {
     }
 
     /// The session that asks, opening it as a session row does.
-    @ViewBuilder private var sessionLink: some View {
-        if let selection {
-            Button { selection.wrappedValue = request.session.key } label: { sessionLine }
-                .buttonStyle(.plain)
-        } else {
-            NavigationLink(value: NavRoute.session(request.session.key)) { sessionLine }
-                .buttonStyle(.plain)
-        }
+    private var sessionLink: some View {
+        SessionButton(key: request.session.key, open: open) { sessionLine }
     }
 
     private var sessionLine: some View {

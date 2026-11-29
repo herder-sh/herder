@@ -433,6 +433,7 @@ private struct SessionPane: View {
     @ViewBuilder
     private func controls(_ model: SessionModel, _ summary: SessionSummary?) -> some View {
         VStack(spacing: 8) {
+            ChildRequests(fleet: fleet, key: key, open: open)
             if let request = pinned(model, summary) {
                 // The composer takes the user's own answer, as it would with the card gone; each
                 // answer brings in the next question.
@@ -1100,5 +1101,33 @@ enum InspectorPresentation: Equatable {
 
     init(compact: Bool) {
         self = compact ? .sheet : .pane
+    }
+}
+
+/// What the session's agents wait on the user for, a card each above its own: an agent it spawned
+/// asks the user, not it, and no one opens a child to find out it waits. Each card names the
+/// agent and opens it, and answers in place. Many scroll, so the composer stays.
+private struct ChildRequests: View {
+    let fleet: Fleet
+    let key: SessionKey
+    let open: ((SessionKey) -> Void)?
+
+    var body: some View {
+        let requests = fleet.lists.requests(under: key)
+        if !requests.isEmpty {
+            ViewThatFits(in: .vertical) {
+                cards(requests)
+                ScrollView { cards(requests) }.frame(maxHeight: 420)
+            }
+        }
+    }
+
+    private func cards(_ requests: [PendingRequest]) -> some View {
+        VStack(spacing: 8) {
+            ForEach(requests) { request in
+                RequestCard(request: request, fleet: fleet, open: open)
+                    .accessibilityIdentifier("child-request")
+            }
+        }
     }
 }

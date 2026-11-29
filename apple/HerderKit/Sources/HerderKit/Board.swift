@@ -245,6 +245,27 @@ extension Lists {
     }
 }
 
+/// The Board's first section: every approval and question waiting for the user, a card each
+/// that names the session asking and answers in place. An agent another session spawned asks
+/// here too, as it would go unseen folded under its task.
+private struct NeedsYou: View {
+    let fleet: Fleet
+    let selection: Binding<SessionKey?>?
+    let query: String
+
+    var body: some View {
+        let requests = fleet.lists.requests.filter { $0.session.matches(query) }
+        if !requests.isEmpty {
+            TaskSectionHeading(title: "Needs you", count: requests.count)
+            ForEach(requests) { request in
+                RequestCard(request: request, fleet: fleet, open: selection.map { selection in { selection.wrappedValue = $0 } })
+                    .padding(.bottom, 8)
+                    .taskListRow()
+            }
+        }
+    }
+}
+
 /// The app's home: every open task, a task tree with its agents folded under its row, in
 /// sections a day, newest first. Archiving a task completes it: the check on its row, E on the
 /// Mac or a swipe on iOS, with Undo in the toast and on ⌘Z; archiving the open task opens the next.
@@ -272,6 +293,7 @@ struct BoardView: View {
                 ForEach(fleet.starting.filter { !$0.draft.isChat }) { StartingCard(start: $0, fleet: fleet).taskListRow() }
             }
             #endif
+            NeedsYou(fleet: fleet, selection: selection, query: query)
             if sections.isEmpty {
                 Text(query.isEmpty ? "Nothing open." : "No tasks match.")
                     .foregroundStyle(Theme.tertiary)
