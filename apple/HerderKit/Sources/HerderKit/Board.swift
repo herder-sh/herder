@@ -253,12 +253,18 @@ private struct NeedsYou: View {
     let selection: Binding<SessionKey?>?
     let query: String
 
+    /// Opens the asking session beside the Board, where there is a selection; else it is pushed.
+    private var open: ((SessionKey) -> Void)? {
+        guard let selection else { return nil }
+        return { key in selection.wrappedValue = key }
+    }
+
     var body: some View {
         let requests = fleet.lists.requests.filter { $0.session.matches(query) }
         if !requests.isEmpty {
             TaskSectionHeading(title: "Needs you", count: requests.count)
             ForEach(requests) { request in
-                RequestCard(request: request, fleet: fleet, open: selection.map { selection in { selection.wrappedValue = $0 } })
+                RequestCard(request: request, fleet: fleet, open: open)
                     .padding(.bottom, 8)
                     .taskListRow()
             }

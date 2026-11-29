@@ -672,7 +672,7 @@ public final class Fleet {
 
     /// The command that allows or denies `request`, sent to the session that asked: a child's
     /// own, answered from its parent's view or the Board.
-    static func approval(_ request: PendingRequest, allow: Bool) -> CommandBody {
+    nonisolated static func approval(_ request: PendingRequest, allow: Bool) -> CommandBody {
         .answerApproval(sessionId: request.session.key.sessionId, approvalId: request.requestId,
                         decision: allow ? .allow : .deny)
     }
