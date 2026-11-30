@@ -14,7 +14,10 @@ final class IntegrationsUITests: XCTestCase {
         let explore = app.buttons["explore-demo"].firstMatch
         XCTAssertTrue(explore.waitForExistence(timeout: 15), "the empty state offers no demo")
         explore.tap()
-        app.tabBars.buttons["Hub"].tap()
+        // While the demo replaces the empty state, both can show a tab bar for a moment.
+        let hub = app.tabBars.buttons["Hub"].firstMatch
+        XCTAssertTrue(hub.waitForExistence(timeout: 10), "the demo has no Hub tab")
+        hub.tap()
 
         let link = app.descendants(matching: .any)["integrations-link"].firstMatch
         XCTAssertTrue(link.waitForExistence(timeout: 10), "Hub has no Integrations")
