@@ -170,7 +170,7 @@ final class ScreenshotTests: XCTestCase {
         bots()
         skills()
         providers()
-        botSettings()
+        integrations()
         archiving()
         project()
         #if os(iOS)
@@ -402,10 +402,10 @@ final class ScreenshotTests: XCTestCase {
         return false
     }
 
-    /// Bot Settings: every machine's bots in one table, opened from Bots under Chats, then
-    /// `trash-can`'s page, then Add Bot's steps. The demo's bots wait for a hub, so none reaches
-    /// Slack.
-    private func botSettings() {
+    /// Integrations: every machine's bots and the catalog, opened from Bots' gear, then
+    /// `trash-can`'s page, then Add Bot's steps from Slack's Install. The demo's bots wait for a
+    /// hub, so none reaches Slack.
+    private func integrations() {
         #if os(macOS)
         guard section("Bots") else { return }
         #else
@@ -415,22 +415,13 @@ final class ScreenshotTests: XCTestCase {
         guard wait(bots, "Chats' Bots switch") else { return }
         press(bots)
         #endif
-        let settings = app.buttons["bot-settings"].firstMatch
-        guard wait(settings, "Bot Settings button") else { return }
+        let settings = app.buttons["bots-integrations"].firstMatch
+        guard wait(settings, "Bots' Integrations button") else { return }
         press(settings)
-        // The Mac's table names a row after its machine and bot.
-        let bot = app.descendants(matching: .any).matching(NSPredicate(
-            format: "identifier == 'bot-trash-can' OR identifier ENDSWITH '/trash-can'")).firstMatch
-        guard wait(bot, "trash-can in Bot Settings") else { return }
+        let bot = app.descendants(matching: .any)["bot-trash-can"].firstMatch
+        guard wait(bot, "trash-can in Integrations") else { return }
         settle()
-        shoot(platform("bot-settings"))
-        #if os(macOS)
-        // Narrow, the table keeps the bot's name and status and folds the rest under the name.
-        resize(to: CGSize(width: 720, height: 900))
-        settle()
-        shoot("mac-bot-settings-narrow")
-        resize(to: CGSize(width: 1440, height: 900))
-        #endif
+        shoot(platform("integrations"))
         press(bot)
         let sam = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Sam'")).firstMatch
         guard wait(sam, "trash-can's people") else { return }
@@ -444,8 +435,8 @@ final class ScreenshotTests: XCTestCase {
             dismiss()
         }
         back()
-        let add = app.buttons["Add Bot"].firstMatch
-        guard wait(add, "Add Bot") else { return }
+        let add = app.descendants(matching: .any)["install-slack"].firstMatch
+        guard wait(add, "Slack's Install") else { return }
         press(add)
         // Return would press the sheet's default button on the Mac; on the iPhone it puts the
         // keyboard away.

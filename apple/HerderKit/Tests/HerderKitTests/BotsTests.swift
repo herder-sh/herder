@@ -98,20 +98,6 @@ struct BotsTests {
         #expect(note.text == "draugelis runs an older herder; bots need 0.12.0.")
     }
 
-    @Test func theTableHasARowPerBotAndNoneForAMachineWithout() async {
-        let list = Machine().model()
-        await list.reload()
-        let empty = MachineBots(hostId: "trash") { _ in .bots(bots: []) }
-        await empty.reload()
-        let rows = BotTableRow.rows(
-            [machine("devbox", name: "devbox", sessions: []), machine("trash", name: "trash", sessions: [])],
-            ["devbox": list, "trash": empty], projectName: { $0 })
-        #expect(rows.map(\.id) == ["devbox/trash-can"])
-        #expect(rows[0].status?.state == .waitingForHub)
-        // The machine retries on its own: neutral, not amber.
-        #expect(rows[0].status?.state.urgency == .quiet)
-    }
-
     @Test func theHeaderCountsTheBotsAndHowEachStandsLeavingOutZeros() async {
         let fleet = FleetBots()
         fleet.keep(["devbox", "old"]) { hostId in
@@ -124,7 +110,7 @@ struct BotsTests {
         #expect(fleet.status() == "")
     }
 
-    @Test func everyBotTheSidebarListsIsInBotSettingsOrSaysWhyItIsNot() async {
+    @Test func everyBotTheSidebarListsIsManagedOrSaysWhyItIsNot() async {
         func group(_ hostId: HostId, _ botId: BotId) -> BotGroup {
             BotGroup(hostId: hostId, botId: botId, kind: .slack, live: [], archived: [])
         }
@@ -143,7 +129,7 @@ struct BotsTests {
             [group("devbox", "trash-can"), group("devbox", "gone"), group("off", "a"), group("shared", "b"),
              group("asking", "c"), group("behind", "draugelis")],
             machines: machines, bots: ["devbox": devbox])
-        // The table has devbox's trash-can; asking's list has not come back yet.
+        // devbox's trash-can is managed; asking's list has not come back yet.
         #expect(unmanaged.map(\.id) == ["devbox/gone", "off/a", "shared/b", "behind/draugelis"])
         #expect(unmanaged.map(\.reason) == [
             "devbox no longer has this bot.",

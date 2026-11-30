@@ -187,7 +187,7 @@ doing; a waiting dot replaces the old Needs you section.
   the rolled-up state glyph, with the sort menu, settings and New Session. The iPhone's Projects
   list says the same status under each project's name.
 
-### 4.2.1 Bots (`BotSessions`, `BotSettingsView`)
+### 4.2.1 Bots (`BotSessions`)
 
 A bot is a way into chat, so Bots lives with Chats, as its own section, never mixed into your
 chats: on the Mac and iPad the sidebar's **Bots** row sits under Chats with a row per bot
@@ -196,13 +196,11 @@ conversations people started with the bots, a section a bot, newest created firs
 by activity (§4.7's rows, the person and the
 place in the activity line), counted by what waits for you.
 
-Its settings are one step in, not a section of their own: the pane's gear (the toolbar's on
-iPhone, while Bots shows) opens **Bot Settings** (`Page.botSettings`), every bot on every
-machine you own as one table, each opening its page (`BotPage`); a single bot's gear opens its
-page directly. **Add Bot** is in the pane's header on the Mac and Bot Settings' toolbar on
-iPhone. Screenshots: `mac-bots.png`, `mac-bots-session.png`, `ios-bots.png`,
-`mac-bot-settings.png`, `mac-bot-settings-narrow.png`, `ios-bot-settings.png`
-(`ScreenshotTests`).
+Bots keeps the conversations; the bots themselves are managed in **Integrations** (§4.11). The
+pane's gear (the toolbar's on iPhone, while Bots shows), for owners, opens Integrations: the
+Mac selects its section, the iPhone pushes it (`Page.integrations`). A single bot's gear opens
+its page (`BotPage`) directly. **Add Bot** stays in the pane's header on the Mac. Screenshots:
+`mac-bots.png`, `mac-bots-session.png`, `ios-bots.png` (`ScreenshotTests`).
 
 ### 4.3 Pull Requests
 
@@ -777,14 +775,26 @@ left and the forward button, filled `Theme.action`, bottom right. A machine adde
 forgetting the last machine brings it back. `WelcomeScreenshotTests` draws every step on the Mac
 and an iPhone (`welcome-<step>-<mac|iphone>.png`).
 
-### 4.11 Integrations, a mock (`IntegrationsMock.swift`, P30.1)
+### 4.11 Integrations (`Integrations.swift`)
 
-Only inside the demo (`Fleet.isDemo`): an **Integrations** row under Workspace after Hub (Mac
-sidebar, rail and switcher) and a link at the foot of Hub on iPhone open a catalog of canned
-integrations, each one's page (a `DetailPage`) and the install sheet (`AppSheet.installIntegration`).
-Each says it is a mock, and nothing it does reaches a daemon. The model and its open questions
-are in [`integrations.md`](integrations.md). Screenshots: `integrations-*.png`
-(`IntegrationsScreenshotTests`), `ios-integrations*.png` (`IntegrationsDemoUITests`).
+For anyone who owns a machine (`Fleet.showsIntegrations`), demo or not: an **Integrations** row
+under Workspace after Hub (Mac sidebar, rail and switcher), and a link at the foot of Hub on
+iPhone. One calm page, two sections, no filters:
+
+- **Installed**: the fleet's Slack and Telegram bots (`InstalledBot`, from `FleetBots`), a row
+  each with its logo tile, name, kind, machine and people, and its connection's `StatusChip`. A
+  row opens the bot's page (`BotPage`): its people, instructions and memory, what new threads
+  run on, its channels, Remove. A bot the sidebar lists that this device can't manage (its
+  machine offline, a member's, behind a hub, gone) has a row that says why and opens nothing; a
+  machine that can't list its bots has a `BotsNote` line under them.
+- **Available**: the catalog (`Integration.catalog`) as cards: logo tile, name, one line of what
+  it does. Slack and Telegram have **Install**, which opens Add Bot (`AppSheet.addBot`) on that
+  kind; every other entry says a quiet *Coming soon* and has no action.
+
+The Mac pane's status line is `FleetBots.status`. Logos are in
+`Resources/IntegrationLogos` (sources and licences in its NOTICE.md). Screenshots:
+`integrations-*.png` (`IntegrationsScreenshotTests`), `ios-integrations*.png`
+(`IntegrationsUITests`), `mac-integrations.png`, `ios-integrations.png` (`ScreenshotTests`).
 
 ---
 

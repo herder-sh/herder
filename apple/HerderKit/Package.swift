@@ -36,8 +36,8 @@ let package = Package(
             ],
             // Mermaid 11.17.2 (MIT, LICENSE alongside) renders diagrams offline;
             // demo.json is the demo fleet the empty state offers, from scripts/record-demo.sh;
-            // PrivacyInfo.xcprivacy is HerderKit's privacy manifest; IntegrationLogos are the
-            // Integrations mock's company logos (sources and licences in its NOTICE.md).
+            // PrivacyInfo.xcprivacy is HerderKit's privacy manifest; IntegrationLogos are
+            // Integrations' company logos (sources and licences in its NOTICE.md).
             resources: [
                 .copy("Resources/Mermaid"), .copy("Resources/demo.json"),
                 .copy("Resources/PrivacyInfo.xcprivacy"), .copy("Resources/IntegrationLogos"),

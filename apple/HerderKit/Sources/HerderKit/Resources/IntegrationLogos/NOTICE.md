@@ -1,6 +1,6 @@
 # Integration logos
 
-The marks the Integrations mock draws on each integration's tile. They are used only to name
+The marks Integrations draws on each integration's tile. They are used only to name
 the integration they belong to; every mark is a trademark of its owner, and none of them
 implies that owner endorses herder.
 
