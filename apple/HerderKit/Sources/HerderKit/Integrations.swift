@@ -314,9 +314,10 @@ private struct CatalogCard: View {
                         .accessibilityIdentifier("install-\(integration.logo)")
                 } else {
                     Text("Coming soon").font(Theme.meta).foregroundStyle(Theme.tertiary)
-                        .frame(minHeight: 28)
                 }
             }
+            // As tall with Install as without, so a row of cards lines up.
+            .frame(height: 28)
         }
         .padding(Theme.cellPadding)
         .frame(maxWidth: .infinity, alignment: .leading)

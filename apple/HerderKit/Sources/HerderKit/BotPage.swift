@@ -39,7 +39,7 @@ struct BotPage: View {
         let status = bots.statuses[botId]
         DetailPage(title: bot?.name ?? botId, chip: status.map { StatusChip(text: $0.state.label, urgency: $0.state.urgency) },
                    status: bot.map { "\($0.kind.label) · \(machine?.name ?? hostId) · \(Self.people($0.allow.count))" } ?? "",
-                   leading: { BotMark(kind: bot?.kind ?? .slack, size: 36) }) {
+                   leading: { IntegrationLogo(integration: Integration.of(bot?.kind ?? .slack), size: 36) }) {
             IconButton(symbol: "arrow.clockwise", help: "Reload") { Task { await bots.reload() } }
         } content: {
             switch bots.bots {
