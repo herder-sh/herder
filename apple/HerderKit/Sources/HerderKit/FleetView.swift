@@ -4,7 +4,7 @@ import SwiftUI
 /// The sidebar's entries.
 enum SidebarItem: Hashable {
     case board, chats, skills, providers, hub
-    /// MOCK (P30.1): the Integrations catalog, listed only in the demo (`Fleet.isDemo`).
+    /// The fleet's bots and the catalog, for owners (`Fleet.showsIntegrations`).
     case integrations
     case project(String)
     /// The bots' conversations: one bot's, by its `BotGroup.id`, or every bot's for `nil`.
@@ -758,8 +758,10 @@ struct ChatsView: View {
         .alwaysSearchable(text: $query, prompt: shown == .mine ? "Chats" : "Bot conversations")
         .toolbar {
             if shown == .bots {
-                Button("Bot Settings", systemImage: "gearshape") { pages.open(.botSettings) }
-                    .accessibilityIdentifier("bot-settings")
+                if fleet.showsIntegrations {
+                    Button("Integrations", systemImage: "gearshape") { pages.open(.integrations) }
+                        .accessibilityIdentifier("bots-integrations")
+                }
             }
         }
         .background(.ground)

@@ -144,13 +144,13 @@ struct DesktopShell: View {
                         HeaderButton(symbol: "gearshape") { pages.open(.bot(hostId: group.hostId, botId: group.botId)) }
                             .help("Bot Settings")
                             .accessibilityLabel("Bot Settings")
-                    } else {
-                        HeaderButton(symbol: "gearshape") { pages.open(.botSettings) }
-                            .help("Bot Settings")
-                            .accessibilityLabel("Bot Settings")
-                            .accessibilityIdentifier("bot-settings")
+                    } else if fleet.showsIntegrations {
+                        HeaderButton(symbol: "gearshape") { section.wrappedValue = .integrations }
+                            .help("Integrations")
+                            .accessibilityLabel("Integrations")
+                            .accessibilityIdentifier("bots-integrations")
                     }
-                    PaneButton(title: "Add Bot", symbol: "plus", prominent: true) { sheet = .addBot }
+                    PaneButton(title: "Add Bot", symbol: "plus", prominent: true) { sheet = .addBot(.slack) }
                         .disabled(fleet.botMachines.isEmpty)
                 }
             }
@@ -183,9 +183,11 @@ struct DesktopShell: View {
         case .hub:
             HubPane(fleet: fleet, people: people, sheet: $sheet, switcher: switcher)
         case .integrations:
-            // MOCK (P30.1): only the demo lists it; anywhere else it draws nothing.
-            if fleet.isDemo {
-                Pane(fleet: fleet, title: "Integrations", status: MockIntegrations.status, switcher: switcher) {
+            // Only owners list it; anywhere else it draws nothing, whatever selected it.
+            if fleet.showsIntegrations {
+                Pane(fleet: fleet, title: "Integrations",
+                     status: fleet.bots.status(elsewhere: UnmanagedBot.all(lists.bots, machines: fleet.machines, bots: fleet.bots.lists).count),
+                     switcher: switcher) {
                     IntegrationsView(fleet: fleet, sheet: $sheet)
                 } actions: {
                     EmptyView()
@@ -376,7 +378,7 @@ struct Switcher {
     static let botsSymbol = "ellipsis.bubble"
     /// The symbol of Hub, the hub card's mark.
     static let hubSymbol = "point.3.connected.trianglepath.dotted"
-    /// The symbol of Integrations (a mock, P30.1).
+    /// The symbol of Integrations.
     static let integrationsSymbol = "puzzlepiece.extension"
     let fleet: Fleet
     let item: Binding<SidebarItem>
@@ -392,7 +394,7 @@ struct Switcher {
         Button("Providers", systemImage: "person.2") { go(.providers) }
         Button("Skills", systemImage: "book.closed") { go(.skills) }
         Button("Hub", systemImage: Self.hubSymbol) { go(.hub) }
-        if fleet.isDemo {
+        if fleet.showsIntegrations {
             Button("Integrations", systemImage: Self.integrationsSymbol) { go(.integrations) }
         }
         Divider()
@@ -506,7 +508,7 @@ struct Sidebar: View {
             SidebarRow(title: "Providers", symbol: "person.2", selected: item == .providers) { select(.providers) }
             SidebarRow(title: "Skills", symbol: "book.closed", selected: item == .skills) { select(.skills) }
             SidebarRow(title: "Hub", symbol: Switcher.hubSymbol, selected: item == .hub) { select(.hub) }
-            if fleet.isDemo {
+            if fleet.showsIntegrations {
                 SidebarRow(title: "Integrations", symbol: Switcher.integrationsSymbol, selected: item == .integrations) {
                     select(.integrations)
                 }
@@ -628,7 +630,7 @@ private struct SidebarRail: View {
             rail("person.2", "Providers", .providers)
             rail("book.closed", "Skills", .skills)
             rail(Switcher.hubSymbol, "Hub", .hub)
-            if fleet.isDemo { rail(Switcher.integrationsSymbol, "Integrations", .integrations) }
+            if fleet.showsIntegrations { rail(Switcher.integrationsSymbol, "Integrations", .integrations) }
             Rectangle().fill(Theme.stroke).frame(width: 28, height: 1)
             ScrollView {
                 VStack(spacing: 10) {

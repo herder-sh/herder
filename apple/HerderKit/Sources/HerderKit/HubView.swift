@@ -384,11 +384,10 @@ private struct WorkspaceLinks: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("providers-link")
-            // MOCK (P30.1): the demo alone shows Integrations.
-            if fleet.isDemo {
+            if fleet.showsIntegrations {
                 RowDivider()
                 Button { pages.open(.integrations) } label: {
-                    link("Integrations", symbol: Switcher.integrationsSymbol, summary: MockIntegrations.status)
+                    link("Integrations", symbol: Switcher.integrationsSymbol, summary: "Slack and Telegram bots, and what comes next")
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("integrations-link")

@@ -1,9 +1,9 @@
 # Integrations
 
-Status: a proposal and a mock (P30.1). Nothing here is built yet. The mock screens are in the
-Apple app, but only inside the demo (`Fleet.isDemo`, `IntegrationsMock.swift`), and they use
-canned data. No protocol type, store table or client-core call exists for any of this. The
-user reviews this doc and the screens first. The contract todos come after.
+Status: Integrations is real in the Apple apps for Slack and Telegram (P30.2, §6), built on
+today's bots with no new protocol type, store table or client-core call. Everything else in
+this doc is still a proposal (P30.1): the rest of the catalog shows as *Coming soon*, and the
+contract todos for it come after the user reviews this doc.
 
 ## 1. The problem
 
@@ -12,7 +12,7 @@ and its own record:
 
 | today | what it is | where it runs | its secrets | its screen |
 |---|---|---|---|---|
-| Slack and Telegram **bots** (`Bot`, `BotKind`) | a chat bridge: people talk to sessions from a chat | one machine (Socket Mode, long polling) | machine secrets (`SecretRef`) | Bots › Bot Settings, `BotPage` |
+| Slack and Telegram **bots** (`Bot`, `BotKind`) | a chat bridge: people talk to sessions from a chat | one machine (Socket Mode, long polling) | machine secrets (`SecretRef`) | Integrations, `BotPage` |
 | **MCP servers** (`McpServerSettings`) | tools that sessions' CLIs get | with each session, on its machine | hub secrets via `herder secret run` | a machine's page, Providers |
 | **Skills** | instructions in the library, synced from git | every machine's library | none | Skills |
 | **Provider accounts** | the CLIs' logins and endpoints | each machine, per config dir | the vendor CLI's own; herder never reads them | Providers |
@@ -120,6 +120,8 @@ of scope until someone needs one that a manifest can't express.
 
 ## 3. The catalog
 
+What the apps draw today is in §6; this is the full proposal.
+
 - **One Integrations section** under Workspace on the Mac (sidebar, rail, the title's
   switcher), and a link at the foot of Hub on iPhone, next to Skills and Providers.
 - **Installed** first, a row each: the tile, the name, what it provides, where it runs, what it
@@ -138,7 +140,7 @@ The recommendation:
 
 | today | becomes | why |
 |---|---|---|
-| Slack, Telegram bots | **the chat-bridge part of the Slack and Telegram integrations**. The `Bot` record stays as their config underneath | the same thing, now with install, health and remove. Conversations stay under Bots. Bot Settings becomes the list of installed chat integrations, and each bot's page becomes its integration page |
+| Slack, Telegram bots | **the chat-bridge part of the Slack and Telegram integrations**. The `Bot` record stays as their config underneath | the same thing, now with install, health and remove. Conversations stay under Bots. Bot Settings is gone: Integrations lists the bots as installed, and each bot's page is its integration page (done, §6) |
 | MCP servers | **tool integrations**. One from the catalog fills in the command, URL and secrets. A custom one is "Your own MCP server" | the same record (`McpServerSettings`), with a catalog entry on top |
 | Skills | **stay separate**. An integration may *add* skills to the library | the library is its own thing (git sync, per-machine switches), and most skills come from no service |
 | Provider accounts | **stay separate**, never an integration | they're the CLIs' own logins. Product rule: herder never handles provider tokens, and putting them in a catalog next to third-party code would invite exactly that |
@@ -162,22 +164,36 @@ health chip, "Verified · Sentry · v2.1.0 · With each session", Configure or I
 attention, What it provides, What it can access (scopes, secrets, projects), Settings, Machines
 (or Runs on), Activity, About (id, version, publisher), Danger zone.
 
-## 6. The mock
+## 6. What is built (P30.2)
 
-Inside the demo only. Open the app, choose **Explore a demo**, then go to **Integrations**
-under Workspace (Mac) or **Hub › Integrations** (iPhone). The data is in `MockIntegrations`:
-Slack (healthy), Telegram (needs setup), GitHub (healthy, on the hub) and Sentry (failing:
-token expired) are installed; Linear, Jira, Discord, Playwright, Figma, Postgres, PagerDuty and
-Your own MCP server are available. Every action shows "This is a mock: nothing changed".
-Each tile shows the company's logo in white on its brand colour, the same in light and dark
-mode (`IntegrationLogo`; sources and licences in
-`apple/HerderKit/Sources/HerderKit/Resources/IntegrationLogos/NOTICE.md`).
+`apple/HerderKit/Sources/HerderKit/Integrations.swift`, for anyone who owns a machine
+(`Fleet.showsIntegrations`), on a real fleet and in the demo alike: **Integrations** under
+Workspace on the Mac (sidebar, rail, the title's switcher), **Hub › Integrations** on iPhone,
+and the gear of Bots on both. One page, no search or category chips while the catalog is this
+short:
+
+- **Installed** is the fleet's real bots (`InstalledBot`, from `FleetBots`): the tile, the name,
+  "Slack · studio · 2 people", and the connection's chip (Connected, Waiting for the hub, Token
+  rejected…). A row opens the bot's page (`BotPage`), which is where it is configured: its
+  people and roles, instructions and memory, what new threads run on, its channels, and Remove.
+  A bot this device can't manage says why instead (its machine is offline, a member's, behind a
+  hub, or no longer has it), and a machine that can't list its bots says so under them.
+- **Available** is `Integration.catalog`, a card each: the tile, the name, one line. Slack and
+  Telegram have **Install**, which opens Add Bot (`AppSheet.addBot`) on that kind: machine,
+  name, the chat's app, its tokens, which go to the hub. GitHub, Linear, Jira, Sentry, Discord,
+  Playwright, Figma, Postgres and PagerDuty say *Coming soon* and have no action.
+
+Bots, under Chats, keeps the bots' conversations only; Bot Settings is gone. Each tile shows the
+company's logo in white on its brand colour, the same in light and dark mode (`IntegrationLogo`;
+sources and licences in `apple/HerderKit/Sources/HerderKit/Resources/IntegrationLogos/NOTICE.md`).
+Health in Hub's Needs you, trust lines, versions, update and the other integrations' pages
+(§2, §5) are not built.
 
 Screenshots: `integrations-mac.png`, `integrations-mac-light.png`, `integrations-mac-narrow.png`,
-`integrations-page-{github,sentry,linear}-mac.png`, `integrations-install-mac.png`
-(`IntegrationsScreenshotTests`, in the apple workflow's `herderkit-screenshots` artifact), and
-`ios-integrations.png`, `ios-integrations-available.png`, `ios-integrations-page.png`,
-`ios-integrations-install.png` (`IntegrationsDemoUITests`, in `ios-screenshots-2`).
+`integrations-slack-bot-mac.png` (`IntegrationsScreenshotTests`, in the apple workflow's
+`herderkit-screenshots` artifact), and `ios-integrations.png`, `ios-integrations-available.png`,
+`ios-integrations-slack-bot.png`, `ios-integrations-install.png` (`IntegrationsUITests`, in
+`ios-screenshots-2`).
 
 ## 7. How others do it
 
@@ -205,9 +221,9 @@ asked for again on update.
    into each release, so it only changes when herder changes?
 5. **What can members see?** Installed integrations and their health, surely. But logs can
    carry other people's messages: owners only?
-6. **Should Bots stay a section under Chats once Slack and Telegram are integrations?** The
-   proposal says yes: conversations live with chats, configuration lives in Integrations, and
-   Bot Settings goes away in favour of the integration pages.
+6. ~~**Should Bots stay a section under Chats once Slack and Telegram are integrations?**~~
+   Settled in P30.2: yes. Conversations live with chats, configuration lives in Integrations,
+   and Bot Settings is gone.
 7. **Updates for community and verified integrations:** always manual, or automatic for patch
    versions that ask for no new scopes?
 8. **Several installs of one integration,** such as two Slack workspaces: one integration with

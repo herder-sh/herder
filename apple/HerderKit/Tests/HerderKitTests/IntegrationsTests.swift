@@ -1,0 +1,132 @@
+import Foundation
+import Herder
+@testable import HerderKit
+import Testing
+
+/// Integrations: the fleet's real bots, Slack and Telegram to install, the rest coming soon, for
+/// owners, demo or not.
+@MainActor struct IntegrationsTests {
+    @Test func theInstalledListIsTheFleetsBotsThenThoseNotManagedFromHere() async {
+        let devbox = BotsTests.Machine()
+        devbox.bots.append(BotsTests.bot("acme-ops"))
+        devbox.states["acme-ops"] = .connected
+        let bots = devbox.model()
+        await bots.reload()
+        let owned = machine("devbox", name: "devbox", sessions: [])
+        let shared = machine("shared", name: "shared", sessions: [], role: .member)
+        let installed = InstalledBot.all(
+            owned: [owned], machines: [owned, shared], bots: ["devbox": bots],
+            groups: [BotGroup(hostId: "devbox", botId: "trash-can", kind: .slack, live: [], archived: []),
+                     BotGroup(hostId: "shared", botId: "team", kind: .telegram, live: [], archived: [])])
+        // By name; a bot the sidebar lists from its conversations and its machine lists too is
+        // listed once.
+        #expect(installed.map(\.id) == ["devbox/acme-ops", "devbox/trash-can", "shared/team"])
+        #expect(installed.map(\.state) == [.connected, .waitingForHub, nil])
+        #expect(installed[0].detail == "Slack · devbox · 0 people")
+        #expect(installed[0].reason == nil)
+        #expect(installed[2].reason == "Only shared’s owners manage its bots.")
+        #expect(installed[2].detail == "Only shared’s owners manage its bots.")
+        #expect(InstalledBot.all(owned: [], machines: [], bots: [:], groups: []).isEmpty)
+    }
+
+    @Test func onlySlackAndTelegramInstallTheRestAreComingSoonWithNoAction() {
+        let catalog = Integration.catalog
+        #expect(Set(catalog.map(\.id)).count == catalog.count)
+        #expect(catalog.compactMap(\.installs) == [.slack, .telegram])
+        let soon = catalog.filter { $0.installs == nil }.map(\.name)
+        for name in ["GitHub", "Linear", "Jira", "Sentry", "Discord"] {
+            #expect(soon.contains(name), "\(name)")
+        }
+        #expect(Integration.of(.slack)?.name == "Slack")
+        #expect(Integration.of(.telegram)?.name == "Telegram")
+        #expect(Integration.of(.unknown) == nil)
+    }
+
+    /// Every integration draws its company's logo on its brand's colour.
+    @Test func everyIntegrationHasItsLogo() {
+        for integration in Integration.catalog {
+            #expect(IntegrationLogo.picture(integration.logo) != nil, "\(integration.name)")
+        }
+    }
+
+    @Test func integrationsShowOutsideTheDemoForOwnersOnly() throws {
+        guard case .opened(let fleet) = Profile.open(at: temporaryProfile(), client: "test") else {
+            throw CancellationError()
+        }
+        #expect(!fleet.showsIntegrations)
+        fleet.setMachinesForTesting([machine("shared", name: "shared", sessions: [], role: .member)])
+        #expect(!fleet.showsIntegrations)
+        fleet.setMachinesForTesting([machine("shared", name: "shared", sessions: [], role: .member),
+                                     machine("devbox", name: "devbox", sessions: [])])
+        #expect(fleet.showsIntegrations)
+        #expect(try Fleet.demo().showsIntegrations)
+        #expect(Page.integrations.title(in: fleet) == "Integrations")
+        #expect(CompactTab(.integrations) == .hub)
+    }
+}
+
+#if os(macOS)
+import AppKit
+import SwiftUI
+
+/// Draws Integrations on the demo fleet, whose devbox runs the Slack bots `trash-can` and
+/// `acme-ops`: the catalog in the Mac window with the sidebar open and in a narrow one, and
+/// `trash-can`'s page opened from it. Attaches each; with `HERDER_SCREENSHOT_DIR` set, also
+/// writes them there as `integrations-*.png`.
+@MainActor @Suite(.serialized) struct IntegrationsScreenshotTests {
+    @Test func drawsTheCatalog() async throws {
+        try await shoot(window(), size: CGSize(width: 1432, height: 900), named: "integrations-mac.png")
+    }
+
+    @Test func drawsTheCatalogInLightMode() async throws {
+        try await shoot(window(), scheme: .light, size: CGSize(width: 1432, height: 900),
+                        named: "integrations-mac-light.png")
+    }
+
+    @Test func drawsTheCatalogInANarrowWindow() async throws {
+        try await shoot(window(), collapsed: true, size: CGSize(width: 900, height: 900),
+                        named: "integrations-mac-narrow.png")
+    }
+
+    @Test func drawsASlackBotsPage() async throws {
+        try await shoot(window(page: .bot(hostId: "devbox", botId: "trash-can")), size: CGSize(width: 1432, height: 1100),
+                        named: "integrations-slack-bot-mac.png")
+    }
+
+    private func window(page: Page? = nil) throws -> some View {
+        let fleet = try Fleet.demo()
+        var pages = PageStack()
+        if let page { pages.open(page) }
+        return DesktopShell(fleet: fleet, sheet: .constant(nil), item: .constant(.integrations), pages: .constant(pages),
+                            session: .constant(nil), draft: .constant(nil), people: FleetPeople(fleet: fleet),
+                            opened: { _ in }, perform: { _ in })
+    }
+
+    private func shoot(_ content: some View, collapsed: Bool = false, scheme: ColorScheme = .dark, size: CGSize,
+                       named name: String) async throws {
+        UserDefaults.standard.set(collapsed, forKey: "sidebarCollapsed")
+        defer { UserDefaults.standard.removeObject(forKey: "sidebarCollapsed") }
+        let view = content
+            .frame(width: size.width, height: size.height)
+            .background(Theme.canvas)
+            .environment(\.colorScheme, scheme)
+        let host = NSHostingView(rootView: view)
+        host.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+        host.frame = NSRect(origin: .zero, size: size)
+        let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = host
+        // The machines list their bots, then a page shows its index once it has read its sections.
+        for _ in 0..<10 {
+            host.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        let rep = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: rep)
+        let png = try #require(rep.representation(using: .png, properties: [:]))
+        Attachment.record(png, named: name)
+        if let dir = ProcessInfo.processInfo.environment["HERDER_SCREENSHOT_DIR"] {
+            try png.write(to: URL(fileURLWithPath: dir).appendingPathComponent(name))
+        }
+    }
+}
+#endif

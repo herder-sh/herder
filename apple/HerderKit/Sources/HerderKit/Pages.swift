@@ -16,8 +16,6 @@ enum Page: Hashable {
     case hub(HostId, tab: HubPage.Tab = .overview)
     /// A provider's own sub-agent, in its session.
     case agent(SessionKey, NativeAgent.ID)
-    /// Every bot on every machine, opened from Bots, under Chats.
-    case botSettings
     /// One machine's people, opened from its page.
     case people(HostId)
     /// You: your passkeys, your devices and recovery, opened from Hub.
@@ -28,10 +26,9 @@ enum Page: Hashable {
     case bot(hostId: HostId, botId: BotId)
     /// How the fleet is reached from outside home, opened from Hub.
     case remoteAccess
-    /// MOCK (P30.1), demo only: the Integrations catalog, opened from Hub on iPhone.
+    /// Integrations, for owners: the fleet's bots and the catalog, opened from Hub or Bots on
+    /// iPhone.
     case integrations
-    /// MOCK (P30.1), demo only: one integration of the catalog, by its id.
-    case integration(String)
 }
 
 extension Page {
@@ -49,8 +46,6 @@ extension Page {
             return "Skills"
         case .agent(let key, let id):
             return fleet.session(key).flatMap { NativeAgent.find(id, in: $0) }?.title ?? "Sub-agent"
-        case .botSettings:
-            return "Bot Settings"
         case .people:
             return "People"
         case .you:
@@ -63,8 +58,6 @@ extension Page {
             return "Remote access"
         case .integrations:
             return "Integrations"
-        case .integration(let id):
-            return MockIntegrations.find(id)?.name ?? "Integration"
         }
     }
 
@@ -76,17 +69,12 @@ extension Page {
         case .skills: SkillsView(fleet: fleet, sheet: sheet)
         case .hub(let hostId, let tab): HubPage(fleet: fleet, hub: hostId, tab: tab)
         case .agent(let key, let id): NativeAgentPage(reference: id, fleet: fleet, key: key)
-        case .botSettings: BotSettingsView(fleet: fleet, sheet: sheet)
         case .people(let hostId): PeoplePage(fleet: fleet, hostId: hostId, sheet: sheet)
         case .you: YouPage(fleet: fleet, sheet: sheet)
         case .recovery: RecoveryPage(fleet: fleet)
         case .bot(let hostId, let botId): BotPage(fleet: fleet, hostId: hostId, botId: botId)
         case .remoteAccess: RemoteAccessPage(fleet: fleet)
-        // Demo only: the mocks never draw on a real fleet, whatever opens them.
-        case .integrations:
-            if fleet.isDemo { IntegrationsView(fleet: fleet, sheet: sheet) }
-        case .integration(let id):
-            if fleet.isDemo { IntegrationPage(fleet: fleet, integrationId: id, sheet: sheet) }
+        case .integrations: IntegrationsView(fleet: fleet, sheet: sheet)
         }
     }
 }

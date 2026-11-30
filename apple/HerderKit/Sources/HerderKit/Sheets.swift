@@ -25,8 +25,8 @@ enum AppSheet: Identifiable, Hashable {
     case skill(SkillEditing)
     /// A skill to import into the library.
     case importSkill
-    /// A new chat bot: pick its machine first.
-    case addBot
+    /// A new chat bot of a kind, Slack's or Telegram's: pick its machine first.
+    case addBot(BotKind)
     /// A one-time link that lets someone new join your machines: every one you can invite to,
     /// or only this one.
     case invite(HostId?)
@@ -41,8 +41,6 @@ enum AppSheet: Identifiable, Hashable {
     /// Moving your machines' old per-machine users to your passkey, and the users that need a
     /// decision: from People (Hub's Needs you), while a machine you own is not moved yet.
     case claim(ClaimPlan)
-    /// MOCK (P30.1), demo only: installing or configuring an integration of the catalog.
-    case installIntegration(String)
 
     var id: Self { self }
 }
@@ -62,7 +60,7 @@ extension AppSheet {
         case .activity: ActivitySheet(fleet: fleet)
         case .skill(let editing): SkillEditorSheet(fleet: fleet, editing: editing)
         case .importSkill: SkillImportSheet(fleet: fleet)
-        case .addBot: AddBotSheet(fleet: fleet)
+        case .addBot(let kind): AddBotSheet(fleet: fleet, kind: kind)
         case .invite(let hostId):
             InviteSheet(fleet: fleet, only: hostId)
         case .approve(let request):
@@ -75,8 +73,6 @@ extension AppSheet {
             JoinFleetSheet(fleet: fleet, link: link)
         case .acceptInvite(let link):
             JoinInviteSheet(fleet: fleet, link: link)
-        case .installIntegration(let id):
-            if fleet.isDemo { InstallIntegrationSheet(fleet: fleet, integrationId: id) }
         }
     }
 }

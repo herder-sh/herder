@@ -259,7 +259,7 @@ jobs:
           for file in "$RUNNER_TEMP"/attachments/*.txt; do
             if [ -f "$file" ]; then echo "::group::$(basename "$file")"; cat "$file"; echo "::endgroup::"; fi
           done
-      # The screenshots UI tests attach for review, such as the Integrations mock's
+      # The screenshots UI tests attach for review, such as Integrations'
       # (`ios-integrations*.png`), named after their attachment.
       - name: Export the UI tests' screenshots
         if: always()
