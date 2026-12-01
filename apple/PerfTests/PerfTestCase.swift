@@ -60,11 +60,21 @@ class PerfTestCase: XCTestCase {
             #if os(iOS)
             if down { app.swipeUp(velocity: .slow) } else { app.swipeDown(velocity: .slow) }
             #else
-            app.scrollViews.firstMatch.scroll(byDeltaX: 0, deltaY: down ? -250 : 250)
+            list.scroll(byDeltaX: 0, deltaY: down ? -250 : 250)
             #endif
             Thread.sleep(forTimeInterval: 0.5)
         }
     }
+
+    #if os(macOS)
+    /// The widest list on screen, the one a person scrolls: the sidebar and the list pane are
+    /// narrower than it, and the first scroll view can be one out of reach, such as a small one
+    /// not on screen.
+    var list: XCUIElement {
+        app.scrollViews.allElementsBoundByIndex.filter(\.isHittable).max { $0.frame.width < $1.frame.width }
+            ?? app.windows.firstMatch
+    }
+    #endif
 
     func press(_ element: XCUIElement) {
         #if os(macOS)

@@ -100,9 +100,7 @@ final class ScrollPerfTests: PerfTestCase {
     private func measureScrolling(up: Bool = false) {
         settle()
         #if os(macOS)
-        // The widest list on screen: the sidebar and the list pane are narrower than the screen's.
-        let list = app.scrollViews.allElementsBoundByIndex.filter(\.isHittable).max { $0.frame.width < $1.frame.width }
-        let target: XCUIElement = list ?? app.windows.firstMatch
+        let target = list
         #else
         let target: XCUIElement = app
         #endif
