@@ -237,7 +237,7 @@ spec:
           hostnames: ["cpa.example.com"]
       initContainers:
         - name: cliproxyapi-config
-          image: eceasy/cli-proxy-api:v8.1.1
+          image: eceasy/cli-proxy-api:v8.1.8
           command:
             - sh
             - -ec
@@ -321,7 +321,7 @@ spec:
               mountPath: /etc/herder
               readOnly: true
         - name: cliproxyapi
-          image: eceasy/cli-proxy-api:v8.1.1
+          image: eceasy/cli-proxy-api:v8.1.8
           command: ["/CLIProxyAPI/CLIProxyAPI", "-config", "/data/cliproxyapi/config.yaml"]
           ports:
             - name: cliproxyapi
