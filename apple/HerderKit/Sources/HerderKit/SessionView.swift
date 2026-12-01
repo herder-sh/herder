@@ -47,8 +47,6 @@ private struct SessionPane: View {
     @State private var top = TranscriptTop()
     /// The reader follows the transcript's end; see `FollowsEnd`. A jump to a block stops it.
     @State private var followsEnd = true
-    /// The id of the transcript's first block drawn in the plain stack; see `TranscriptTail`.
-    @State private var tailStart: String?
     @State private var find = TranscriptFind()
     /// The folded blocks shown open, by id; outside the rows, so a row drawn again keeps them.
     @State private var expanded: Set<String> = []
@@ -83,52 +81,39 @@ private struct SessionPane: View {
             Color.clear.overlay {
             ScrollViewReader { proxy in
             ScrollView {
-                // Two stacks: a lazy one for the history, so a long session draws only the rows
-                // in view, and a plain one for its newest blocks (`TranscriptTail`) and the end.
-                // A lazy stack places the rows it hasn't drawn by estimated heights, and its
-                // height with them: a guess that changes as the composer or the queue tray
-                // resizes the view, as rows are measured or a turn folds, and that can put its
-                // end hundreds of points past its last row. Kept at its end, the transcript drew
-                // nothing until the reader scrolled. Under the plain stack, the content's end is
-                // the end row's, laid out wherever the view lands, so the end always has rows.
-                // Its jumps (the rail, Find, the arrow to the end) go unanimated: an animated one
-                // lands by estimated heights, and with a row resizing as it lands, on rows the
-                // stack never draws, blank until the reader scrolls.
-                VStack(alignment: .leading, spacing: 16) {
-                    let split = TranscriptTail.index(of: tailStart, in: blocks.map(\.id))
-                    if fleet.loadingEarlier(key) || split > 0 {
-                        LazyVStack(alignment: .leading, spacing: 16) {
-                            if fleet.loadingEarlier(key) {
-                                HStack(spacing: 8) {
-                                    ProgressView().controlSize(.small).tint(Theme.secondary)
-                                    Text("Loading earlier messages").foregroundStyle(Theme.tertiary)
-                                }
-                                .frame(maxWidth: .infinity)
-                                .accessibilityIdentifier("loadingEarlier")
-                            }
-                            ForEach(blocks[..<split]) { block in row(block) }
+                // Lazy, with each block under its own id: a long session draws only the rows in
+                // view, and rows added or grown above the reader do not move what they read.
+                // Its jumps (the rail, Find, the arrow to the end) go unanimated: an animated one lands by
+                // estimated heights, and with a row resizing as it lands, on rows the stack never
+                // draws, blank until the reader scrolls.
+                LazyVStack(alignment: .leading, spacing: 16) {
+                    if fleet.loadingEarlier(key) {
+                        HStack(spacing: 8) {
+                            ProgressView().controlSize(.small).tint(Theme.secondary)
+                            Text("Loading earlier messages").foregroundStyle(Theme.tertiary)
                         }
-                        .scrollTargetLayout()
+                        .frame(maxWidth: .infinity)
+                        .accessibilityIdentifier("loadingEarlier")
                     }
-                    VStack(alignment: .leading, spacing: 16) {
-                        if model?.loaded != true && blocks.isEmpty {
-                            ProgressView().tint(Theme.secondary).frame(maxWidth: .infinity).padding(40)
-                        } else if blocks.isEmpty && model?.status != .waitingForCapacity {
-                            Text("No turns yet. Send a prompt to start.").foregroundStyle(Theme.tertiary)
-                                .frame(maxWidth: .infinity).padding(40)
-                        }
-                        ForEach(blocks[split...]) { block in row(block) }
-                        // A turn waiting for its usage limit to reset says so in its failure's card.
-                        if model?.loaded == true && model?.status == .waitingForCapacity && model?.retryAt == nil {
-                            let resources = fleet.machines.first { $0.hostId == key.hostId }?.resources
-                            WaitingForCapacityNote(load: resources.map(TurnLoad.init)) { pages.open(.machine(key.hostId)) }
-                        }
-                        // The bottom margin is the stack's spacing above this row.
-                        Color.clear.frame(height: 1).id(TranscriptEnd.id)
+                    if model?.loaded != true && blocks.isEmpty {
+                        ProgressView().tint(Theme.secondary).frame(maxWidth: .infinity).padding(40)
+                    } else if blocks.isEmpty && model?.status != .waitingForCapacity {
+                        Text("No turns yet. Send a prompt to start.").foregroundStyle(Theme.tertiary)
+                            .frame(maxWidth: .infinity).padding(40)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .scrollTargetLayout()
+                    ForEach(blocks) { block in
+                        TranscriptBlockView(block: block, fleet: fleet, key: key, open: open)
+                            .environment(\.findHighlight, find.highlight(block.id))
+                    }
+                    // A turn waiting for its usage limit to reset says so in its failure's card.
+                    if model?.loaded == true && model?.status == .waitingForCapacity && model?.retryAt == nil {
+                        let resources = fleet.machines.first { $0.hostId == key.hostId }?.resources
+                        WaitingForCapacityNote(load: resources.map(TurnLoad.init)) { pages.open(.machine(key.hostId)) }
+                    }
+                    // The bottom margin is the stack's spacing above this row.
+                    Color.clear.frame(height: 1).id(TranscriptEnd.id)
                 }
+                .scrollTargetLayout()
                 .frame(maxWidth: SessionColumn.transcript)
                 .frame(maxWidth: .infinity)
                 .padding([.horizontal, .top], SessionColumn.transcriptMargin)
@@ -138,12 +123,6 @@ private struct SessionPane: View {
             .modifier(FollowsEnd(key: opened, blocks: blocks, top: top, proxy: proxy, follows: $followsEnd))
             .id(opened)
             .environment(\.transcriptScroll) { id, anchor in jump(to: id, anchor: anchor, proxy) }
-            // The tail starts again from the newest blocks only while the reader follows the
-            // end, where the bottom anchor keeps what they read in view: blocks moved from the
-            // plain stack into the lazy one take its estimated heights there, and would move
-            // the rows under a reader who scrolled up.
-            .onChange(of: blocks.count, initial: true) { rebaseTail(blocks) }
-            .onChange(of: followsEnd) { rebaseTail(blocks) }
             .onChange(of: find.current) {
                 guard let id = find.current else { return }
                 // A match in a turn's folded work, or in earlier reports, opens it.
@@ -184,7 +163,6 @@ private struct SessionPane: View {
         }
         .onChange(of: opened) { old, _ in
             followsEnd = true
-            tailStart = TranscriptTail.start(blocks.map(\.id), kept: nil, follows: true)
             showsTerminal = false
             find = TranscriptFind()
             expanded = []
@@ -221,17 +199,6 @@ private struct SessionPane: View {
             }
         }
         #endif
-    }
-
-    /// A block of the transcript, in either stack.
-    private func row(_ block: TranscriptBlock) -> some View {
-        TranscriptBlockView(block: block, fleet: fleet, key: key, open: open)
-            .environment(\.findHighlight, find.highlight(block.id))
-    }
-
-    private func rebaseTail(_ blocks: [TranscriptBlock]) {
-        let start = TranscriptTail.start(blocks.map(\.id), kept: tailStart, follows: followsEnd)
-        if start != tailStart { tailStart = start }
     }
 
     /// Scrolls the transcript to the block `id`. The reader no longer follows the end, unless
@@ -540,9 +507,10 @@ private struct SessionPane: View {
 ///
 /// Whether the reader follows the end is theirs: only their own scrolling (or a jump to a
 /// block) changes it, never content that grows or shrinks; scrolled up, by any amount, they
-/// no longer follow it, until they scroll back to it, send or press the arrow. The content's
-/// end is the plain stack's (`TranscriptTail`), never the lazy stack's guess of its height, so
-/// the view kept there, or sent there by a jump to `TranscriptEnd`, always shows rows.
+/// no longer follow it, until they scroll back to it, send or press the arrow. Going to the end scrolls to
+/// `TranscriptEnd`, a row the lazy stack lays out where it lands, rather than to the end of
+/// the content as the stack guesses its height: landed by a guess, rows measured smaller left
+/// the view past the content's end, blank until the reader scrolled.
 private struct FollowsEnd: ViewModifier {
     let key: SessionKey
     let blocks: [TranscriptBlock]
@@ -555,6 +523,8 @@ private struct FollowsEnd: ViewModifier {
     @State private var handAt: ContinuousClock.Instant?
     /// When the transcript last moved itself, to the end or back from past it.
     @State private var movedAt: ContinuousClock.Instant?
+    /// The last geometry, for `toEnd` to check where it landed. Not observed.
+    @State private var latest = LatestScrollState()
     /// Not observed: logging the scroll state redraws nothing.
     @State private var log = TranscriptLog()
     /// Set only to take the view back to the content's end from past it, and cleared once the
@@ -576,11 +546,31 @@ private struct FollowsEnd: ViewModifier {
         position.scrollTo(y: state.endOffset)
     }
 
-    /// To the end row. It is in the plain stack under the lazy one (`TranscriptTail`), so the
-    /// jump lands where the row is, not on a guess of the lazy stack's height.
+    /// To the end row; and if that lands short of the end, as it can on the stack's guess of
+    /// where the row is, with nothing resizing after to say so, to the end's offset a moment
+    /// later. A session opened 692 pt short of its end and stayed there.
     private func toEnd() {
         movedAt = .now
         proxy.scrollTo(TranscriptEnd.id, anchor: .bottom)
+        // Short by any amount: a jump to the end row also lands a point short, and the exact
+        // move the geometry asks for then can be lost to the next layout.
+        onMainRunLoop(after: 0.15) {
+            guard follows, !scrolling, let state = latest.state, !state.fits, state.shortOfEnd else { return }
+            clamp(to: state)
+        }
+    }
+
+    /// Jumps to the end row again every 150 ms while the transcript follows its end and draws
+    /// nothing, `tries` times at most. One jump can land in the middle of the update that left
+    /// it blank and do nothing, and then nothing moved it until the next resize: a queued
+    /// prompt's send on CI stayed blank 11 s. A jump that lands mid-update again is followed by
+    /// the next.
+    private func mendBlank(tries: Int = 20) {
+        onMainRunLoop(after: 0.15) {
+            guard tries > 0, follows, !scrolling, latest.blank else { return }
+            toEnd()
+            mendBlank(tries: tries - 1)
+        }
     }
 
     func body(content: Content) -> some View {
@@ -594,9 +584,16 @@ private struct FollowsEnd: ViewModifier {
             .onScrollTargetVisibilityChange(idType: String.self, threshold: 0.01) { ids in
                 let ids = ids.filter { $0 != TranscriptEnd.id }
                 top.id = ids.first
-                // A blank is logged, the regression signal; nothing mends it. The end of the
-                // content is the plain stack's, laid out wherever the view lands.
                 log.visible(ids, blocks: blocks.count, key: key)
+                latest.blank = TranscriptScrollState.blank(visible: ids.count, blocks: blocks.count)
+                // Blank at the end: the lazy stack guessed its content taller (as the composer
+                // grew a line, or a turn folded) and the bottom anchor took the view to where no
+                // row was laid out, for seconds, until the reader scrolled. The end row is laid
+                // out where a jump to it lands; after this update, not in the middle of it.
+                if follows && latest.blank {
+                    Task { @MainActor in toEnd() }
+                    mendBlank()
+                }
             }
             // The reader's hand on the transcript lets go of the end at once: anchored at the
             // bottom, each block that came as they dragged up the first points took them back
@@ -617,6 +614,7 @@ private struct FollowsEnd: ViewModifier {
             }
             .onScrollGeometryChange(for: TranscriptScrollState.self, of: { TranscriptScrollState($0) }) { old, state in
                 log.geometry(state, blocks: blocks.count, key: key)
+                latest.state = state
                 // A clamp has moved the view: let go of its offset.
                 if position.y != nil { position = ScrollPosition() }
                 guard !scrolling else { return }
@@ -680,31 +678,20 @@ private struct FollowsEnd: ViewModifier {
     }
 }
 
-/// The transcript's newest blocks, drawn in a plain stack under the lazy one that holds the
-/// rest: all of them laid out, wherever the view lands, so the view kept at the content's end
-/// always shows rows. The tail starts at a block kept by its id, so blocks coming, or earlier
-/// ones loading, move nothing between the stacks. Once the tail holds twice `size` blocks, it
-/// starts again from the newest `size`, but only while the reader follows the end: a block
-/// moved into the lazy stack takes an estimated height there, which would move the rows under a
-/// reader scrolled up. While they are up, the tail grows.
-enum TranscriptTail {
-    /// The fewest blocks the tail holds, once the transcript has them: with a line each and
-    /// 16 pt between them, taller than most windows.
-    static let size = 32
+/// Runs `body` on the main run loop `delay` seconds from now. Not a main-actor `Task`, which
+/// waits behind every job queued on the main actor: in HerderKit's tests, whose windows lay out
+/// in a run loop each test runs, the check after a jump to the end came 20 s late, after the
+/// test had found the view still and short of its end.
+@MainActor private func onMainRunLoop(after delay: TimeInterval, _ body: @escaping @MainActor () -> Void) {
+    let timer = Timer(timeInterval: delay, repeats: false) { _ in MainActor.assumeIsolated { body() } }
+    RunLoop.main.add(timer, forMode: .common)
+}
 
-    /// Where the tail starts among `ids`: at `kept` while it is there and the tail is short of
-    /// twice `size`, or the reader doesn't follow the end; else at the newest `size` blocks.
-    static func start(_ ids: [String], kept: String?, follows: Bool) -> String? {
-        if let kept, let index = ids.lastIndex(of: kept), !follows || ids.count - index < 2 * size {
-            return kept
-        }
-        return ids.isEmpty ? nil : ids[max(0, ids.count - size)]
-    }
-
-    /// The index in `ids` of the tail's first block, `start`; the newest `size` when it is gone.
-    static func index(of start: String?, in ids: [String]) -> Int {
-        start.flatMap { ids.lastIndex(of: $0) } ?? max(0, ids.count - size)
-    }
+/// The transcript's last geometry, kept where reading it redraws nothing.
+@MainActor private final class LatestScrollState {
+    var state: TranscriptScrollState?
+    /// Whether the last blocks in view were none, though the transcript has some.
+    var blank = false
 }
 
 /// The transcript's last row: its bottom margin, under the last block by the stack's spacing.
