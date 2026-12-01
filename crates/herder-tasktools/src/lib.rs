@@ -190,15 +190,15 @@ impl Tool {
                  recording of a UI change, the captured output of a CLI or API change, or the \
                  test run of a refactor. Also use it when something reads better as a visual \
                  than as prose: data as a chart or table, a diagram, side-by-side mocks. Pass \
-                 exactly one of `path`, a file on this machine (absolute, or relative to your \
-                 working directory) of any type, or `html`, one complete self-contained HTML \
+                 exactly one of `path`, a file inside the session worktree (absolute, or relative to its \
+                 root) of any type, or `html`, one complete self-contained HTML \
                  document. An HTML page has no network: remote scripts, stylesheets, fonts and \
                  images do not load, so inline all CSS, JavaScript, SVG and data. Support light \
                  and dark with `prefers-color-scheme` and keep it readable in a column about \
                  700px wide and on a phone. At most 10 MiB; shorten or downscale a recording \
                  that is larger. Never publish secrets, credentials or customer data: anyone \
                  with the link can open it. Returns `url`, the public link, and `expires_at`; \
-                 `url` is absent when the project keeps artifacts private. Put `url` in your \
+                 `url` is absent unless the project permits public artifacts. Put `url` in your \
                  reply as a Markdown link, never a local file path. Fails with `upload_failed` \
                  when the upload fails; retry later."
             }

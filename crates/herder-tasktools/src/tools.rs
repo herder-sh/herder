@@ -435,7 +435,7 @@ pub struct SendSessionOutput {
 pub struct PublishInput {
     /// Short label shown with the artifact, e.g. "Settings screen after the fix".
     pub title: String,
-    /// A file to publish, of any type: absolute, or relative to your working directory.
+    /// A file inside the session worktree, specified by absolute or worktree-relative path.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
     /// One complete, self-contained HTML document to publish, with all CSS, JavaScript, SVG
@@ -447,8 +447,7 @@ pub struct PublishInput {
 /// Result of `publish`: the artifact is in the thread.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct PublishOutput {
-    /// Public link to the artifact, for your reply; absent when the project keeps artifacts
-    /// private.
+    /// Public link to the artifact, for your reply; absent unless the project permits public artifacts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
     /// When `url` stops working; absent when it never expires or there is no `url`.
