@@ -839,7 +839,7 @@ list pane's title and the sidebar's top bar.
 ### 5.2 Transcript
 
 - The content column is at most 760 pt, centred, with 16 pt margins (`SessionView`'s
-  `LazyVStack`), so it reads the same on a 27" display and fits a phone with no horizontal
+  transcript stacks), so it reads the same on a 27" display and fits a phone with no horizontal
   scroll. Nothing inside may force a width: code blocks and tables scroll horizontally inside
   their own box (`MarkdownText`, `MarkdownTable`, cells capped at 320 pt).
 - User messages are right-aligned bubbles (`Theme.bubble`, 18 pt corners) with 48 pt of space
@@ -847,7 +847,11 @@ list pane's title and the sidebar's top bar.
   one-line rows (`ToolGroup`, `ToolRow`), reasoning is one italic line, notices are rules across
   the column (`NoticeLine`), as the TUI renders them.
 - The transcript follows new output from the bottom; scrolled up, it stays put and returns to
-  where it was left (`TranscriptScroll`, `FollowsGrowth`).
+  where it was left (`FollowsEnd`).
+- The history is a `LazyVStack`; the newest blocks and the end are a plain `VStack` under it
+  (`TranscriptTail`). The lazy stack's height is a guess, often hundreds of points past its last
+  row; the plain stack keeps the content's end on rows it has laid out, so the view kept at
+  the end never shows blank. Nothing retries or mends a blank: `TranscriptLog` only logs it.
 
 ### 5.2.1 Turn failures (`FailureCard`, P14.8)
 
