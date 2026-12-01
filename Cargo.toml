@@ -93,7 +93,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 ulid = "3"
 ureq = "3"
-uniffi = "0.32"
+uniffi = "0.33"
 url = "2"
 uuid = { version = "1", features = ["v4", "v7"] }
 # 0.6 verifies with RustCrypto; 0.5 needs OpenSSL, which no herder build links. The daemon
