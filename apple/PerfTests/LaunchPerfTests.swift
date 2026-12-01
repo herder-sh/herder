@@ -53,7 +53,7 @@ final class LaunchPerfTests: PerfTestCase {
         measured {
             press(session)
             XCTAssertTrue(
-                app.descendants(matching: .any)["transcript"].waitForExistence(timeout: 120),
+                app.descendants(matching: .any)["transcript"].firstMatch.waitForExistence(timeout: 120),
                 "the session did not open")
             Thread.sleep(forTimeInterval: 10)
         }

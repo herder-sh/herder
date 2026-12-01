@@ -32,7 +32,7 @@ final class ScrollPerfTests: PerfTestCase {
         let session = row("A long transcript, still streaming")
         reveal(session)
         press(session)
-        XCTAssertTrue(app.descendants(matching: .any)["transcript"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.descendants(matching: .any)["transcript"].firstMatch.waitForExistence(timeout: 15))
         // It opens at its end, so it scrolls up first.
         measureScrolling(up: true)
     }
@@ -42,7 +42,7 @@ final class ScrollPerfTests: PerfTestCase {
         let session = row("Roll out 30-day log retention")
         reveal(session)
         press(session)
-        XCTAssertTrue(app.descendants(matching: .any)["transcript"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.descendants(matching: .any)["transcript"].firstMatch.waitForExistence(timeout: 15))
         measureScrolling(up: true)
     }
 
