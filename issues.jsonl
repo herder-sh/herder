@@ -1,0 +1,10 @@
+{"timestamp":"2026-12-01T10:05:48.758059Z","level":"WARN","message":"Missing oversize data for data_ref=645062770, proc=(1905, 4313)","filename":"/tmp/tmp.H71y6pothg/macos-UnifiedLogs/src/tracev3/mod.rs","line_number":664}
+{"timestamp":"2026-12-01T10:05:48.760829Z","level":"WARN","message":"Missing oversize data for data_ref=645062770, proc=(1984, 4430)","filename":"/tmp/tmp.H71y6pothg/macos-UnifiedLogs/src/tracev3/mod.rs","line_number":664}
+{"timestamp":"2026-12-01T10:05:53.402524Z","level":"WARN","message":"Missing oversize data for data_ref=74, proc=(1973, 4407)","filename":"/tmp/tmp.H71y6pothg/macos-UnifiedLogs/src/tracev3/mod.rs","line_number":664}
+{"timestamp":"2026-12-01T10:05:53.402602Z","level":"WARN","message":"Missing oversize data for data_ref=75, proc=(1973, 4407)","filename":"/tmp/tmp.H71y6pothg/macos-UnifiedLogs/src/tracev3/mod.rs","line_number":664}
+{"timestamp":"2026-12-01T10:05:53.402748Z","level":"WARN","message":"Missing oversize data for data_ref=76, proc=(1973, 4407)","filename":"/tmp/tmp.H71y6pothg/macos-UnifiedLogs/src/tracev3/mod.rs","line_number":664}
+{"timestamp":"2026-12-01T10:05:53.402875Z","level":"WARN","message":"Missing oversize data for data_ref=77, proc=(1973, 4407)","filename":"/tmp/tmp.H71y6pothg/macos-UnifiedLogs/src/tracev3/mod.rs","line_number":664}
+{"timestamp":"2026-12-01T10:05:53.403791Z","level":"WARN","message":"Missing oversize data for data_ref=78, proc=(1973, 4407)","filename":"/tmp/tmp.H71y6pothg/macos-UnifiedLogs/src/tracev3/mod.rs","line_number":664}
+{"timestamp":"2026-12-01T10:05:53.459347Z","level":"WARN","message":"Missing oversize data for data_ref=42, proc=(2042, 4616)","filename":"/tmp/tmp.H71y6pothg/macos-UnifiedLogs/src/tracev3/mod.rs","line_number":664}
+{"timestamp":"2026-12-01T10:05:53.459567Z","level":"WARN","message":"Missing oversize data for data_ref=41, proc=(2042, 4616)","filename":"/tmp/tmp.H71y6pothg/macos-UnifiedLogs/src/tracev3/mod.rs","line_number":664}
+{"timestamp":"2026-12-01T10:05:53.465398Z","level":"WARN","message":"Missing oversize data for data_ref=1, proc=(2037, 4613)","filename":"/tmp/tmp.H71y6pothg/macos-UnifiedLogs/src/tracev3/mod.rs","line_number":664}
