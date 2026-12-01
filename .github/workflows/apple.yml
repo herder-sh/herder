@@ -387,19 +387,25 @@ jobs:
           xcrun xcresulttool get test-results summary --path "$bundle" |
             jq -r '.testFailures[]? | "\(.testIdentifierString): \(.failureText)"'
       # The transcript log's blank and shrink lines (TranscriptLog): why a transcript went blank.
+      # Kept on every run, passing or not: a blank that heals inside a test's wait shows only
+      # here, and it is the regression signal for the transcript drawing nothing.
       - name: Print the transcript log's blanks
-        if: failure()
+        if: ${{ !cancelled() }}
         run: |
           log=target/mac-ui-tests/transcript.log
           [ -f "$log" ] || exit 0
           grep -E " (blank|outside-content|shrank|past-end|drawn after)" "$log" | tail -200 || true
       - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: mac-ui-transcript-log-${{ github.run_attempt }}
+          path: target/mac-ui-tests/transcript.log
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: mac-ui-tests-xcresult
-          path: |
-            target/mac-ui-tests/tests.xcresult
-            target/mac-ui-tests/transcript.log
+          name: mac-ui-tests-xcresult-${{ github.run_attempt }}
+          path: target/mac-ui-tests/tests.xcresult
           if-no-files-found: ignore
 
   macos:
