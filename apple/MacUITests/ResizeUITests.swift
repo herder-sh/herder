@@ -95,28 +95,44 @@ final class ResizeUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 2)
     }
 
-    /// View or Window > Enter (or Exit) Full Screen, as the window's green button; then waits
-    /// out the animation. ⌃⌘F, typed, left CI's window as it was.
+    /// Into full screen or out of it, the window's width telling which it is in: View or Window >
+    /// Enter (or Exit) Full Screen and its keys, fn-F and ⌃⌘F, until one works. On CI a
+    /// menu at times closes before the click and the typed keys at times do nothing.
     private func fullScreen(_ enter: Bool) {
+        let window = app.windows.firstMatch
+        let before = window.frame.width
         let title = enter ? "Enter Full Screen" : "Exit Full Screen"
-        var done = false
-        for menu in ["View", "Window"] where !done {
-            app.menuBars.menuBarItems[menu].click()
+        let keys: [() -> Void] = [
+            { self.app.typeKey("f", modifierFlags: .function) },
+            { self.app.typeKey("f", modifierFlags: [.control, .command]) },
+        ]
+        // In full screen a click on the hidden menu bar can time out, which ends the test: the
+        // keys go first there.
+        let menu: () -> Void = { self.menuItem(title) }
+        let tries = enter ? [menu] + keys : keys + [menu]
+        for attempt in tries where abs(window.frame.width - before) < 50 {
+            attempt()
+            Thread.sleep(forTimeInterval: 3)
+        }
+        XCTAssertGreaterThanOrEqual(abs(window.frame.width - before), 50, "\(title) left the window as it was")
+    }
+
+    /// Clicks the menu bar's `title`, in the View or the Window menu; in full screen the menu
+    /// bar shows once the pointer is at the top of the screen.
+    private func menuItem(_ title: String) {
+        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).hover()
+        Thread.sleep(forTimeInterval: 1.5)
+        for menu in ["View", "Window"] {
+            let bar = app.menuBars.menuBarItems[menu]
+            guard bar.exists else { continue }
+            bar.click()
             let item = app.menuBars.menuItems[title]
             if item.waitForExistence(timeout: 2) {
                 item.click()
-                done = true
-            } else {
-                app.typeKey(.escape, modifierFlags: [])
+                return
             }
+            app.typeKey(.escape, modifierFlags: [])
         }
-        let button = app.windows.firstMatch.buttons[XCUIIdentifierFullScreenWindow]
-        if !done, enter, button.exists {
-            button.click()
-            done = true
-        }
-        XCTAssertTrue(done, "no \(title)")
-        Thread.sleep(forTimeInterval: 3)
     }
 
     private func open(_ session: String) {
