@@ -2227,8 +2227,7 @@ async fn unresolved_artifact_privacy_keeps_the_attachment_local() {
 }
 
 #[tokio::test]
-async fn published_files_stay_inside_the_session_worktree() {
-    use std::os::unix::fs::symlink;
+async fn publish_accepts_a_temporary_report_and_refuses_devices() {
     let dir = tempfile::tempdir().unwrap();
     let daemon = Daemon::open(dir.path()).await;
     discover_artifact_project(&daemon, false).await;
@@ -2236,31 +2235,22 @@ async fn published_files_stay_inside_the_session_worktree() {
     daemon.manager.publish_with(links.clone()).unwrap();
     let primary = daemon.primary(PermissionMode::Ask).await;
     let mut tools = daemon.connect(&primary);
-    let worktree = daemon.worktree(&primary).await;
-    let file = worktree.join("preview.txt");
-    std::fs::write(&file, b"preview").unwrap();
-    symlink(&file, worktree.join("alias.txt")).unwrap();
-    let outside = worktree.parent().unwrap().join("other.txt");
-    std::fs::write(&outside, b"other").unwrap();
-    symlink(&outside, worktree.join("link.txt")).unwrap();
-    symlink(outside.parent().unwrap(), worktree.join("other-dir")).unwrap();
-    for path in [
-        outside,
-        "../other.txt".into(),
-        "link.txt".into(),
-        "other-dir/other.txt".into(),
-    ] {
-        let artifact = json!({ "title": "Preview", "path": path });
-        assert_eq!(tools.fails("publish", artifact).await, "invalid_arguments");
-    }
-    assert!(links.uploads().is_empty());
-    assert!(artifacts(&daemon.journal(&primary).await).is_empty());
-    for path in [file, "alias.txt".into()] {
+    let tmp = tempfile::tempdir().unwrap();
+    let report = tmp.path().join("report.txt");
+    std::fs::write(&report, b"report").unwrap();
+    tools
+        .ok("publish", json!({ "title": "CI report", "path": report }))
+        .await;
+    assert_eq!(
         tools
-            .ok("publish", json!({ "title": "Preview", "path": path }))
-            .await;
-    }
-    assert_eq!(links.uploads().len(), 2);
+            .fails("publish", json!({ "title": "Device", "path": "/dev/null" }))
+            .await,
+        "invalid_arguments"
+    );
+    assert_eq!(
+        links.uploads(),
+        [("report.txt".to_owned(), "text/plain", b"report".to_vec())]
+    );
 }
 
 /// Records the commands agents run, and refuses those it is told to.

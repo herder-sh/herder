@@ -190,8 +190,8 @@ impl Tool {
                  recording of a UI change, the captured output of a CLI or API change, or the \
                  test run of a refactor. Also use it when something reads better as a visual \
                  than as prose: data as a chart or table, a diagram, side-by-side mocks. Pass \
-                 exactly one of `path`, a file inside the session worktree (absolute, or relative to its \
-                 root) of any type, or `html`, one complete self-contained HTML \
+                 exactly one of `path`, a regular file (absolute, or relative to your \
+                 working directory) of any type, or `html`, one complete self-contained HTML \
                  document. An HTML page has no network: remote scripts, stylesheets, fonts and \
                  images do not load, so inline all CSS, JavaScript, SVG and data. Support light \
                  and dark with `prefers-color-scheme` and keep it readable in a column about \

@@ -302,46 +302,20 @@ impl SessionManager {
     }
 }
 
-/// Open the resolved relative path against the original directory handle. A rename or
-/// symlink replacement after canonicalization must not redirect the read outside it.
-fn open_artifact(root: &File, relative: &Path) -> io::Result<File> {
-    let flags = OFlag::O_RDONLY | OFlag::O_CLOEXEC | OFlag::O_NONBLOCK | OFlag::O_NOCTTY;
-    #[cfg(target_os = "linux")]
-    let fd = {
-        use nix::fcntl::{OpenHow, ResolveFlag, openat2};
-        let how = OpenHow::new()
-            .flags(flags)
-            .resolve(ResolveFlag::RESOLVE_BENEATH | ResolveFlag::RESOLVE_NO_SYMLINKS);
-        openat2(root, relative, how)?
-    };
-    #[cfg(target_vendor = "apple")]
-    let fd = {
-        let no_symlinks = OFlag::from_bits_retain(nix::libc::O_NOFOLLOW_ANY);
-        nix::fcntl::openat(
-            root,
-            relative,
-            flags | no_symlinks,
-            nix::sys::stat::Mode::empty(),
-        )?
-    };
-    Ok(fd.into())
-}
-
-/// Read a regular file inside the session worktree, keeping its requested display name.
+/// Read a regular file, keeping its requested display name.
 fn read(worktree: &Path, path: &Path) -> Result<(String, Vec<u8>), ToolError> {
     let shown = path.display();
     let cannot_read = |err: io::Error| invalid(format!("cannot read {shown}: {err}"));
-    let root = File::options()
+    let target = worktree.join(path);
+    if !target.metadata().map_err(cannot_read)?.is_file() {
+        return Err(invalid(format!("{shown} is not a file")));
+    }
+    // A replacement FIFO must not block the worker between the two metadata checks.
+    let file = File::options()
         .read(true)
-        .custom_flags((OFlag::O_DIRECTORY | OFlag::O_NOFOLLOW).bits())
-        .open(worktree)
+        .custom_flags((OFlag::O_NONBLOCK | OFlag::O_NOCTTY).bits())
+        .open(target)
         .map_err(cannot_read)?;
-    let base = worktree.canonicalize().map_err(cannot_read)?;
-    let target = base.join(path).canonicalize().map_err(cannot_read)?;
-    let relative = target
-        .strip_prefix(&base)
-        .map_err(|_| invalid("the artifact must be inside the session worktree"))?;
-    let file = open_artifact(&root, relative).map_err(cannot_read)?;
     let metadata = file.metadata().map_err(cannot_read)?;
     if !metadata.is_file() {
         return Err(invalid(format!("{shown} is not a file")));

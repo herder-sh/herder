@@ -435,7 +435,7 @@ pub struct SendSessionOutput {
 pub struct PublishInput {
     /// Short label shown with the artifact, e.g. "Settings screen after the fix".
     pub title: String,
-    /// A file inside the session worktree, specified by absolute or worktree-relative path.
+    /// A regular file specified by absolute or worktree-relative path.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
     /// One complete, self-contained HTML document to publish, with all CSS, JavaScript, SVG
