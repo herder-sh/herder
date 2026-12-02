@@ -52,9 +52,9 @@ final class ResizeUITests: XCTestCase {
             alive("zooming the window, round \(round)", wide: true)
             zoom()
             alive("zooming the window back, round \(round)")
-            fullScreen()
+            fullScreen(true)
             alive("entering full screen, round \(round)", wide: true)
-            fullScreen()
+            fullScreen(false)
             alive("leaving full screen, round \(round)")
         }
     }
@@ -95,9 +95,27 @@ final class ResizeUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 2)
     }
 
-    /// ⌃⌘F, into full screen or out of it, then waits out the animation.
-    private func fullScreen() {
-        app.typeKey("f", modifierFlags: [.control, .command])
+    /// View or Window > Enter (or Exit) Full Screen, as the window's green button; then waits
+    /// out the animation. ⌃⌘F, typed, left CI's window as it was.
+    private func fullScreen(_ enter: Bool) {
+        let title = enter ? "Enter Full Screen" : "Exit Full Screen"
+        var done = false
+        for menu in ["View", "Window"] where !done {
+            app.menuBars.menuBarItems[menu].click()
+            let item = app.menuBars.menuItems[title]
+            if item.waitForExistence(timeout: 2) {
+                item.click()
+                done = true
+            } else {
+                app.typeKey(.escape, modifierFlags: [])
+            }
+        }
+        let button = app.windows.firstMatch.buttons[XCUIIdentifierFullScreenWindow]
+        if !done, enter, button.exists {
+            button.click()
+            done = true
+        }
+        XCTAssertTrue(done, "no \(title)")
         Thread.sleep(forTimeInterval: 3)
     }
 
