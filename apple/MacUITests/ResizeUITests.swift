@@ -49,20 +49,26 @@ final class ResizeUITests: XCTestCase {
             resize(toWidth: Self.narrow)
             alive("narrowing the window, round \(round)")
             zoom()
-            alive("zooming the window, round \(round)")
+            alive("zooming the window, round \(round)", wide: true)
             zoom()
             alive("zooming the window back, round \(round)")
             fullScreen()
-            alive("entering full screen, round \(round)")
+            alive("entering full screen, round \(round)", wide: true)
             fullScreen()
             alive("leaving full screen, round \(round)")
         }
     }
 
-    private func alive(_ step: String) {
+    /// Checks the app still runs after `step`, which left the window `wide`: wide enough that
+    /// the list shows beside the session, and so took it across.
+    private func alive(_ step: String, wide: Bool = false) {
         Thread.sleep(forTimeInterval: 1)
         XCTAssertEqual(app.state, .runningForeground, "the app quit \(step)")
-        XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 10), "no window after \(step)")
+        let window = app.windows.firstMatch
+        XCTAssertTrue(window.waitForExistence(timeout: 10), "no window after \(step)")
+        let width = window.frame.width
+        XCTContext.runActivity(named: "\(step): the window is \(Int(width)) wide") { _ in }
+        if wide { XCTAssertGreaterThan(width, 1000, "\(step) left the window too narrow to cross") }
     }
 
     /// Drags the window's right edge to make it `width` wide.
