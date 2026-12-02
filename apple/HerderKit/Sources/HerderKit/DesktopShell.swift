@@ -260,32 +260,44 @@ private struct ListAndSession<List: View>: View {
     @State private var movedOn: SessionKey?
 
     var body: some View {
+        // One tree at every width: the list and the session stay where they are in it, and the
+        // width only sizes or hides them. A list in a branch that flips with the width was torn
+        // down as a zoom or full screen took the window across it, mid live resize, and SwiftUI
+        // asserted as the dying list laid out its rows again: the app crashed.
         GeometryReader { geometry in
-            if geometry.size.width >= 820 {
-                HStack(spacing: 0) {
-                    if !listHidden || (session == nil && draft == nil) {
-                        list.frame(width: 380).layer(.pane).environment(\.pageMargin, Theme.paneMargin)
-                            .environment(\.openNextTask, openNext)
-                        Rectangle().fill(Theme.stroke).frame(width: 1)
-                    }
-                    detail.frame(maxWidth: .infinity, maxHeight: .infinity)
+            let wide = geometry.size.width >= 820
+            let open = session != nil || draft != nil
+            // Narrow, the open session takes the list's place: the list stays, out of sight.
+            let covered = !wide && open
+            HStack(spacing: 0) {
+                if !listHidden || !open {
+                    list.frame(width: wide ? 380 : covered ? 0 : nil)
+                        .layer(wide ? .pane : .canvas)
+                        .environment(\.pageMargin, Theme.paneMargin)
+                        .environment(\.openNextTask, openNext)
+                        .opacity(covered ? 0 : 1)
+                        // Out of reach too: no clicks, and no J, K or E from the keyboard.
+                        .disabled(covered)
+                        .accessibilityHidden(covered)
+                    if wide { Rectangle().fill(Theme.stroke).frame(width: 1) }
                 }
-            } else if session != nil || draft != nil {
-                VStack(alignment: .leading, spacing: 0) {
-                    Button { session = nil; draft = nil } label: {
-                        Label("Back", systemImage: "chevron.left")
-                            .font(.body.weight(.medium))
-                            .foregroundStyle(Theme.text)
-                            .frame(minHeight: 44)
-                            .contentShape(.rect)
+                if wide || open {
+                    VStack(alignment: .leading, spacing: 0) {
+                        if !wide {
+                            Button { session = nil; draft = nil } label: {
+                                Label("Back", systemImage: "chevron.left")
+                                    .font(.body.weight(.medium))
+                                    .foregroundStyle(Theme.text)
+                                    .frame(minHeight: 44)
+                                    .contentShape(.rect)
+                            }
+                            .buttonStyle(.plain)
+                            .padding(.horizontal, 16)
+                        }
+                        detail
                     }
-                    .buttonStyle(.plain)
-                    .padding(.horizontal, 16)
-                    detail
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-            } else {
-                list.environment(\.pageMargin, Theme.paneMargin)
-                    .environment(\.openNextTask, openNext)
             }
         }
         .onChange(of: session) { _, key in
