@@ -71,17 +71,38 @@ final class ResizeUITests: XCTestCase {
         if wide { XCTAssertGreaterThan(width, 1000, "\(step) left the window too narrow to cross") }
     }
 
-    /// Drags the window's right edge to make it `width` wide.
+    /// Drags the window's edge to make it `width` wide; where no drag takes, Window > Move &
+    /// Resize > Left.
     private func resize(toWidth width: CGFloat) {
         let window = app.windows.firstMatch
         XCTAssertTrue(window.waitForExistence(timeout: 30))
-        // Where AppKit takes the edge for a resize differs by a few points between releases.
-        for inset in [-2, 0, 3] as [CGFloat] where abs(window.frame.width - width) > 40 {
-            let edge = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)).withOffset(CGVector(dx: inset, dy: 0))
-            edge.press(forDuration: 0.3, thenDragTo: edge.withOffset(CGVector(dx: width - window.frame.width, dy: 0)))
-            Thread.sleep(forTimeInterval: 1)
+        // Where AppKit takes an edge for a resize differs between releases: on macOS 27 none of
+        // the right edge's first three points took. A window at the screen's right edge has
+        // nothing past it, so its left edge too.
+        let edges: [(x: CGFloat, outward: CGFloat)] = [(1, 1), (0, -1)]
+        for edge in edges {
+            for inset in [-2, 0, 3, 6, 10] as [CGFloat] where window.frame.width - width > 40 {
+                let point = window.coordinate(withNormalizedOffset: CGVector(dx: edge.x, dy: 0.5))
+                    .withOffset(CGVector(dx: inset * edge.outward, dy: 0))
+                let by = (width - window.frame.width) * edge.outward
+                point.press(forDuration: 0.3, thenDragTo: point.withOffset(CGVector(dx: by, dy: 0)))
+                Thread.sleep(forTimeInterval: 1)
+            }
         }
-        XCTAssertLessThan(window.frame.width, 900, "dragging its edge did not narrow the window")
+        if window.frame.width - width > 40 {
+            app.menuBars.menuBarItems["Window"].click()
+            let move = app.menuBars.menuItems["Move & Resize"]
+            if move.waitForExistence(timeout: 2) {
+                move.hover()
+                let left = app.menuBars.menuItems["Left"]
+                if left.waitForExistence(timeout: 2) { left.click() } else { app.typeKey(.escape, modifierFlags: []) }
+            } else {
+                app.typeKey(.escape, modifierFlags: [])
+            }
+            Thread.sleep(forTimeInterval: 2)
+        }
+        // With the sidebar's rail, under 820 points for the list and the session.
+        XCTAssertLessThan(window.frame.width, 880, "neither a drag nor Move & Resize narrowed the window")
     }
 
     /// Window > Zoom, as a double click on the title bar.
