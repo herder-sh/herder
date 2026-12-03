@@ -119,6 +119,26 @@ pub struct Directory {
     pub me: Person,
     pub devices: Vec<Device>,
     pub teammates: Vec<Person>,
+    /// Each teammate's devices, by their person id.
+    pub their_devices: HashMap<String, Vec<Device>>,
+}
+
+/// A person's role across the fleet, as their row says it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FleetRole {
+    Owner,
+    Member,
+    Custom,
+}
+
+impl FleetRole {
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Owner => "Owner",
+            Self::Member => "Member",
+            Self::Custom => "Custom",
+        }
+    }
 }
 
 /// "a", "a and b", "a, b and c".
@@ -174,33 +194,144 @@ impl Directory {
                 name: "You".to_owned(),
                 roles: BTreeMap::new(),
             });
-        let paired: Vec<(HostId, UserDevice)> = columns
-            .iter()
-            .flat_map(|column| {
-                people
-                    .get(&column.id)
-                    .into_iter()
-                    .flatten()
-                    .filter(|info| me.as_ref() == Some(&info.person_id))
-                    .flat_map(|info| info.devices.iter().map(|d| (column.id.clone(), d.clone())))
-            })
-            .collect();
-        let teammates = order
+        let paired = |person: &PersonId| -> Vec<(HostId, UserDevice)> {
+            columns
+                .iter()
+                .flat_map(|column| {
+                    people
+                        .get(&column.id)
+                        .into_iter()
+                        .flatten()
+                        .filter(|info| &info.person_id == person)
+                        .flat_map(|info| {
+                            info.devices.iter().map(|d| (column.id.clone(), d.clone()))
+                        })
+                })
+                .collect()
+        };
+        let teammates: Vec<Person> = order
             .iter()
             .filter(|id| Some(*id) != me.as_ref())
             .filter_map(|id| found.get(id).cloned())
             .collect();
+        let their_devices = order
+            .iter()
+            .filter(|id| Some(*id) != me.as_ref())
+            .map(|id| (id.to_string(), devices(&paired(id), false)))
+            .collect();
         Some(Self {
+            devices: me
+                .as_ref()
+                .map(|me| devices(&paired(me), true))
+                .unwrap_or_default(),
             columns,
             me: mine,
-            devices: devices(&paired),
             teammates,
+            their_devices,
         })
+    }
+
+    /// You, then your teammates.
+    pub fn everyone(&self) -> Vec<&Person> {
+        std::iter::once(&self.me).chain(&self.teammates).collect()
+    }
+
+    /// `person`'s devices: yours, or a teammate's.
+    pub fn devices_of(&self, person: &Person) -> &[Device] {
+        if person.id == self.me.id {
+            &self.devices
+        } else {
+            self.their_devices
+                .get(&person.id)
+                .map_or(&[], Vec::as_slice)
+        }
+    }
+
+    /// The directory of one machine: its column, and the people who can use it.
+    pub fn only(&self, host_id: &HostId) -> Self {
+        let mut only = self.clone();
+        only.columns.retain(|c| &c.id == host_id);
+        only.teammates.retain(|p| p.roles.contains_key(host_id));
+        only
+    }
+
+    /// The machines that run sessions, where a member has something to do.
+    fn hosts(&self) -> impl Iterator<Item = &Column> {
+        self.columns.iter().filter(|c| !c.hub)
+    }
+
+    /// Owner when they own every machine, member when they are a member of every one that
+    /// runs sessions, and custom for anything narrower or mixed.
+    pub fn fleet_role(&self, person: &Person) -> FleetRole {
+        let role = |c: &Column| person.roles.get(&c.id).copied();
+        if !self.columns.is_empty() && self.columns.iter().all(|c| role(c) == Some(Role::Owner)) {
+            return FleetRole::Owner;
+        }
+        if self.hosts().next().is_some()
+            && self.hosts().all(|c| role(c) == Some(Role::Member))
+            && !self.columns.iter().any(|c| role(c) == Some(Role::Owner))
+        {
+            return FleetRole::Member;
+        }
+        FleetRole::Custom
+    }
+
+    /// The line under a person's name: "Owner of every machine", "All machines", "Owner on
+    /// draugelis · member elsewhere".
+    pub fn scope(&self, person: &Person) -> String {
+        match self.fleet_role(person) {
+            FleetRole::Owner => return "Owner of every machine".to_owned(),
+            FleetRole::Member => return "All machines".to_owned(),
+            FleetRole::Custom => {}
+        }
+        let role = |c: &Column| person.roles.get(&c.id).copied();
+        let owned: Vec<&Column> = self
+            .columns
+            .iter()
+            .filter(|c| role(c) == Some(Role::Owner))
+            .collect();
+        let member: Vec<String> = self
+            .hosts()
+            .filter(|c| role(c) == Some(Role::Member))
+            .map(|c| c.name.clone())
+            .collect();
+        // A hub named after its machine says so already ("draugelis’s hub").
+        let named: Vec<String> = owned
+            .iter()
+            .filter(|hub| {
+                !hub.hub
+                    || !owned
+                        .iter()
+                        .any(|c| !c.hub && hub.name.starts_with(&c.name))
+            })
+            .map(|c| c.name.clone())
+            .collect();
+        if owned.is_empty() && member.is_empty() {
+            return "No machines yet".to_owned();
+        }
+        if owned.is_empty() {
+            return format!("Member on {}", list(&member));
+        }
+        let owner = format!("Owner on {}", list(&named));
+        if member.is_empty() {
+            return owner;
+        }
+        let elsewhere: Vec<String> = self
+            .hosts()
+            .filter(|c| role(c) != Some(Role::Owner))
+            .map(|c| c.name.clone())
+            .collect();
+        if member == elsewhere {
+            format!("{owner} · member elsewhere")
+        } else {
+            format!("{owner} · member on {}", list(&member))
+        }
     }
 }
 
-/// Your devices, one per kind of client: each machine pairs a device of its own.
-fn devices(paired: &[(HostId, UserDevice)]) -> Vec<Device> {
+/// A device of a person's, one per kind of client: each machine pairs a device of its own.
+/// Only your devices can be this one.
+fn devices(paired: &[(HostId, UserDevice)], yours: bool) -> Vec<Device> {
     let mut found: Vec<Device> = Vec::new();
     for (client, kind) in KINDS {
         let mine: Vec<&(HostId, UserDevice)> = paired
@@ -230,7 +361,7 @@ fn devices(paired: &[(HostId, UserDevice)]) -> Vec<Device> {
             id: client.to_owned(),
             kind,
             last_seen,
-            current: client == THIS_CLIENT,
+            current: yours && client == THIS_CLIENT,
             paired: on,
         });
     }

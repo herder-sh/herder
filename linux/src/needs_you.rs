@@ -353,6 +353,7 @@ mod tests {
                 paired: BTreeMap::from([(HostId::new("b"), vec!["d1".to_owned()])]),
             }],
             teammates: Vec::new(),
+            their_devices: Default::default(),
         };
         let problems = found(&[a, b], Some(&directory));
         let said: Vec<(&str, &str, &str)> = problems

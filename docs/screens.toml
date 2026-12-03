@@ -392,19 +392,19 @@ linux = { todo = "P26.49" }
 id = "people"
 name = "People"
 apple = "PeopleView"
-linux = { todo = "P26.50" }
+linux = "linux/src/people.rs:section"
 
 [[screen]]
 id = "person"
 name = "A person's sheet"
 apple = "PersonSheet"
-linux = { todo = "P26.50" }
+linux = "linux/src/people.rs:sheet"
 
 [[screen]]
 id = "people-page"
 name = "A machine's people"
 apple = "PeoplePage"
-linux = { todo = "P26.50" }
+linux = "linux/src/hub.rs:open_people"
 
 [[screen]]
 id = "invite"

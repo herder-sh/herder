@@ -50,6 +50,8 @@ mod needs_you;
 #[cfg(target_os = "linux")]
 mod new_session;
 #[cfg(target_os = "linux")]
+mod people;
+#[cfg(target_os = "linux")]
 mod provider_versions;
 #[cfg(target_os = "linux")]
 mod prs;
