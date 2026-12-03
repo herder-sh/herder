@@ -460,10 +460,17 @@ private struct SessionPane: View {
             if let readOnly = readOnly(model, summary) {
                 Label(readOnly, systemImage: "lock")
                     .font(.footnote.weight(.medium))
-                    .foregroundStyle(summary?.machineOffline == true ? Theme.failure : Theme.secondary)
+                    .foregroundStyle(Theme.secondary)
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .background(.card, in: .rect(cornerRadius: Theme.corner))
             } else {
+                if let away = Fleet.away(machine: summary?.machine, offline: summary?.machineOffline == true,
+                                         reached: fleet.reachesHost(of: key)) {
+                    Label(away, systemImage: "wifi.slash")
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(Theme.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
                 Composer(fleet: fleet, key: key, draft: opened, model: model) { host, account in
                     Task {
                         guard let fork = await fleet.handOff(key, to: host, account: account) else { return }
@@ -488,14 +495,11 @@ private struct SessionPane: View {
         summary.flatMap { model.pinned($0, userOnly: false) }
     }
 
-    /// Why the session cannot be driven from here, if it cannot.
+    /// Why the session cannot be driven from here, if it cannot. A host out of reach is not
+    /// one: what is typed waits in the outbox and goes once the host is back.
     private func readOnly(_ model: SessionModel, _ summary: SessionSummary?) -> String? {
-        let host = summary?.machine ?? "The host"
         if model.state == .moved { return "Moved to another host · read-only here" }
-        if summary?.machineOffline == true { return "\(host) is offline · read-only" }
-        // Shown from a hub's copy, as while this device has no connection to its host: the
-        // hub would refuse what the composer sends.
-        if fleet.isReplica(key) { return "\(host) is not connected to this device · read-only" }
+        if !fleet.drivable(key) { return "\(summary?.machine ?? "The host") is reached only through its hub · read-only" }
         return nil
     }
 }

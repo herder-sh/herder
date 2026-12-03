@@ -290,11 +290,33 @@ public final class Fleet {
         return source
     }
 
-    /// Whether `key` is a hub's copy of a session another host runs: only that host takes
-    /// what is sent to the session, and the hub refuses it.
-    func isReplica(_ key: SessionKey) -> Bool {
+    /// `key`'s session on the host that runs it. A hub's copy takes nothing sent to it, so what
+    /// is sent about a session goes to its host, which the client core holds it for while out
+    /// of reach and delivers to once connected.
+    func origin(of key: SessionKey) -> SessionKey {
         let head = machines.first { $0.hostId == key.hostId }?.sessions.first { $0.sessionId == key.sessionId }
-        return head?.hostId.map { $0 != key.hostId } ?? false
+        guard let host = head?.hostId, host != key.hostId else { return key }
+        return SessionKey(hostId: host, sessionId: key.sessionId)
+    }
+
+    /// Whether what is sent about `key` can ever reach its host: not for a hub's copy of a
+    /// session whose host this device is not paired with.
+    func drivable(_ key: SessionKey) -> Bool {
+        let host = origin(of: key).hostId
+        return machines.contains { $0.hostId == host }
+    }
+
+    /// The line over the composer while the session's host is out of reach, saying that what
+    /// is sent waits for it.
+    nonisolated static func away(machine: String?, offline: Bool, reached: Bool) -> String? {
+        guard offline || !reached else { return nil }
+        return "\(machine ?? "The host") is out of reach · messages send once it’s back"
+    }
+
+    /// Whether this device is connected to the host that runs `key`'s session now.
+    func reachesHost(of key: SessionKey) -> Bool {
+        let host = origin(of: key).hostId
+        return machines.first { $0.hostId == host }?.connection == .connected
     }
 
     /// The copy the lists show of `key`'s session: itself, unless another stands for it.
@@ -670,15 +692,17 @@ public final class Fleet {
         }
     }
 
-    /// Sends `command` about `key`'s session to its machine, throwing what refused it.
+    /// Sends `command` about `key`'s session to the host that runs it, throwing what refused
+    /// it. Out of reach, it waits for the host, however long that takes.
     private func deliver(_ command: CommandBody, about key: SessionKey) async throws {
+        let hostId = origin(of: key).hostId
         // In a span of the app's while it shares diagnostics, which the client core's and the
         // machine's join.
         _ = try await AppSentry.traced(DiagnosticsSwitch.name(of: command)) { trace in
             if let trace {
-                return try await client.sendTraced(hostId: key.hostId, command: command, trace: trace)
+                return try await client.sendTraced(hostId: hostId, command: command, trace: trace)
             }
-            return try await client.send(hostId: key.hostId, command: command)
+            return try await client.send(hostId: hostId, command: command)
         }
     }
 

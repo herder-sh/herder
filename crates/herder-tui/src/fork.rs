@@ -5,7 +5,8 @@
 //! device from a machine that lists it, its host or a hub, and relayed. The original stays as
 //! it is. The fork dialog picks the host, sends it `fork_session`, then opens the new session
 //! there. Without such a host it shows the command to run on one, `herder fork <session>`.
-//! A hub's copy of a session whose host is offline offers the fork in place of its composer.
+//! A hub's copy of a session whose host is offline offers the fork in place of its composer,
+//! unless this device is paired with that host: what is sent then waits for it.
 //!
 //! A host that took over a session under its id, as the hub shows it, leaves the old copy
 //! `moved`, read-only; a client paired with both sees that copy go to the new host.
@@ -81,6 +82,17 @@ impl App {
         machine.hosts.iter().find(|h| h.host_id == *host)
     }
 
+    /// The machine to send what is about `key`'s session to: its host when this device is
+    /// paired with it, which holds what is sent while out of reach; else the machine that
+    /// lists it, as a hub relays to a host online.
+    pub fn send_host(&self, key: &SessionKey) -> HostId {
+        self.fleet_host(key)
+            .map(|host| &host.host_id)
+            .filter(|host| self.machines.iter().any(|m| m.host_id == **host))
+            .unwrap_or(&key.host_id)
+            .clone()
+    }
+
     /// The name of the host `key`'s session runs on: the hub's name for it, or its machine's.
     pub fn host_name(&self, key: &SessionKey) -> Option<String> {
         if let Some(host) = self.fleet_host(key) {
@@ -146,7 +158,8 @@ impl App {
     }
 
     /// Why `key`'s session takes no prompts here, in place of its composer, and whether that
-    /// offers to fork it: its host is offline, or it moved to another host.
+    /// offers to fork it: it moved to another host, or its host is offline and this device is
+    /// not paired with it.
     pub fn read_only(&self, key: &SessionKey) -> Option<(String, bool)> {
         let session = self.sessions.get(key)?;
         if session.status == SessionStatus::Moved {
@@ -156,6 +169,10 @@ impl App {
             return Some((format!("moved to {to} · read-only here"), false));
         }
         let host = self.fleet_host(key).filter(|host| !host.online)?;
+        // Paired with the host itself, what is sent waits for it and goes once it is back.
+        if self.machines.iter().any(|m| m.host_id == host.host_id) {
+            return None;
+        }
         if self.forkable(key) {
             return Some((format!("{} is offline · F fork", host.host_name), true));
         }
@@ -384,6 +401,24 @@ mod tests {
         press(&mut app, KeyCode::Enter);
         press(&mut app, KeyCode::Char('i'));
         assert_eq!(app.focus, Focus::Transcript);
+    }
+
+    #[test]
+    fn an_offline_host_this_device_is_paired_with_keeps_its_composer() {
+        let mut app = fake::hub();
+        let mut laptop = fake::machine("laptop", "laptop", &[]);
+        laptop.connection = ConnectionState::Connecting;
+        let mut machines = app.machines.clone();
+        machines.push(laptop);
+        app.update(Msg::Machines(machines));
+        assert_eq!(app.read_only(&key("v", "s2")), None);
+        // What is sent goes to the host, which holds it till it is back; the hub would refuse it.
+        assert_eq!(app.send_host(&key("v", "s2")), HostId::new("laptop"));
+        assert_eq!(app.send_host(&key("v", "s1")), HostId::new("v"));
+        select(&mut app, "s2");
+        press(&mut app, KeyCode::Enter);
+        press(&mut app, KeyCode::Char('i'));
+        assert_eq!(app.focus, Focus::Composer);
     }
 
     #[test]

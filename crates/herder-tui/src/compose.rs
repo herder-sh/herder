@@ -664,7 +664,7 @@ impl App {
                     images: Vec::new(),
                     files: Vec::new(),
                 };
-                return vec![send(&key, command, Origin::Session(key.clone()))];
+                return vec![self.send_about(&key, command, Origin::Session(key.clone()))];
             }
             // Providers take no image without a word of text.
             if !self.compose.images.is_empty() {
@@ -725,7 +725,7 @@ impl App {
                 images,
                 files: Vec::new(),
             };
-            return vec![send(&key, command, Origin::Session(key.clone()))];
+            return vec![self.send_about(&key, command, Origin::Session(key.clone()))];
         }
         // It shows at the transcript's end at once, where the daemon's item for it will; a
         // refused one before it has been seen, and goes now.
@@ -744,7 +744,7 @@ impl App {
             images,
             files: Vec::new(),
         };
-        vec![send(&key, command, Origin::Prompt(key.clone(), prompt))]
+        vec![self.send_about(&key, command, Origin::Prompt(key.clone(), prompt))]
     }
 
     fn ctrl_c(&mut self) -> Vec<Effect> {
@@ -763,7 +763,7 @@ impl App {
             let command = CommandBody::Interrupt {
                 session_id: session.id.clone(),
             };
-            return vec![send(key, command, Origin::Session(key.clone()))];
+            return vec![self.send_about(key, command, Origin::Session(key.clone()))];
         }
         if self.compose.quit_armed {
             return vec![Effect::Quit];
@@ -794,7 +794,7 @@ impl App {
             approval_id: approval.id.clone(),
             decision,
         };
-        vec![send(key, command, Origin::Session(key.clone()))]
+        vec![self.send_about(key, command, Origin::Session(key.clone()))]
     }
 
     fn choose(&mut self, index: u32) -> Vec<Effect> {
@@ -821,7 +821,7 @@ impl App {
             images: Vec::new(),
             files: Vec::new(),
         };
-        vec![send(key, command, Origin::Session(key.clone()))]
+        vec![self.send_about(key, command, Origin::Session(key.clone()))]
     }
 
     /// The command a palette line names, for the session it applies to.
@@ -885,11 +885,14 @@ impl App {
 }
 
 /// A command for a session's machine.
-fn send(key: &SessionKey, command: CommandBody, origin: Origin) -> Effect {
-    Effect::Send {
-        host_id: key.host_id.clone(),
-        command,
-        origin,
+impl App {
+    /// Sends `command` about `key`'s session to the machine [`App::send_host`] picks.
+    fn send_about(&self, key: &SessionKey, command: CommandBody, origin: Origin) -> Effect {
+        Effect::Send {
+            host_id: self.send_host(key),
+            command,
+            origin,
+        }
     }
 }
 
@@ -911,6 +914,15 @@ mod tests {
     use crate::fake::{
         self, added, approval, key, multi_select, question, started, type_text, update,
     };
+
+    /// What sending `command` about `key`'s session to the machine that lists it yields.
+    fn send(key: &SessionKey, command: CommandBody, origin: Origin) -> Effect {
+        Effect::Send {
+            host_id: key.host_id.clone(),
+            command,
+            origin,
+        }
+    }
     use crate::session::Entry;
 
     fn press(app: &mut App, code: KeyCode) -> Vec<Effect> {
