@@ -1002,3 +1002,12 @@ statuspage.compact > scrolledwindow > viewport > box {
 }
 .access-owner { color: @herder_success; }
 .access-member { color: @accent_color; }
+
+/* A hub's logins: the notice over them while one is signed out. */
+.logins-notice {
+  color: @herder_text;
+  background-color: alpha(@herder_error, 0.12);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+.chip.state-error { color: @herder_error; }

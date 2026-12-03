@@ -30,7 +30,11 @@ mod e2e;
 #[cfg(target_os = "linux")]
 mod hub;
 #[cfg(target_os = "linux")]
+mod hub_logins;
+#[cfg(target_os = "linux")]
 mod hub_page;
+#[cfg(target_os = "linux")]
+mod hub_usage;
 #[cfg(target_os = "linux")]
 mod images;
 #[cfg(target_os = "linux")]

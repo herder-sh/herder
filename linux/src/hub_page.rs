@@ -15,6 +15,8 @@ use herder_protocol::{
     SessionStatus, Timestamp,
 };
 
+use crate::hub_logins::HubLogins;
+use crate::hub_usage::HubUsage;
 use crate::session_view::Sender;
 
 /// A batch at most this old when it arrives is caught up, in seconds.
@@ -283,6 +285,8 @@ enum Load<T> {
 enum Tab {
     Overview,
     Secrets,
+    Logins,
+    Usage,
 }
 
 /// The open page. Cheap to clone.
@@ -291,6 +295,8 @@ enum Tab {
 pub struct HubPage {
     root: gtk::Box,
     state: Rc<RefCell<PageState>>,
+    logins: HubLogins,
+    usage: HubUsage,
 }
 
 struct PageState {
@@ -312,8 +318,12 @@ impl HubPage {
     pub fn new(hub: HostId, sender: Option<Sender>, remote: Rc<dyn Fn() -> gtk::Widget>) -> Self {
         let root = gtk::Box::new(gtk::Orientation::Vertical, 18);
         root.add_css_class("hub-page");
-        Self {
+        let logins = HubLogins::new(hub.clone(), sender.clone());
+        let usage = HubUsage::new(hub.clone(), sender.clone());
+        let page = Self {
             root,
+            logins,
+            usage,
             state: Rc::new(RefCell::new(PageState {
                 hub,
                 sender,
@@ -326,7 +336,12 @@ impl HubPage {
                 card: String::new(),
                 drawn: None,
             })),
-        }
+        };
+        let redraw = page.clone();
+        page.logins.set_changed(Rc::new(move || redraw.redraw()));
+        let redraw = page.clone();
+        page.usage.set_changed(Rc::new(move || redraw.redraw()));
+        page
     }
 
     pub fn widget(&self) -> &gtk::Box {
@@ -361,8 +376,14 @@ impl HubPage {
             let mut seen = stats.clone();
             seen.now = Timestamp::UNIX_EPOCH;
             format!(
-                "{seen:?} {:?} {:?} {:?} {:?} {}",
-                state.list, state.audit, state.tab, state.error, state.card
+                "{seen:?} {:?} {:?} {:?} {:?} {} {} {}",
+                state.list,
+                state.audit,
+                state.tab,
+                state.error,
+                state.card,
+                self.logins.key(),
+                self.usage.key()
             )
         };
         if self.state.borrow().drawn.as_ref() == Some(&key) {
@@ -394,6 +415,19 @@ impl HubPage {
                     self.root.append(&widget);
                 }
             }
+            Tab::Logins if stats.owned => {
+                for widget in self.logins.section() {
+                    self.root.append(&widget);
+                }
+            }
+            Tab::Usage if stats.owned => {
+                let names = machine
+                    .hosts
+                    .iter()
+                    .map(|h| (h.host_id.clone(), h.host_name.clone()))
+                    .collect();
+                self.root.append(&self.usage.section(&self.logins, &names));
+            }
             _ => {
                 for widget in self.overview(&stats) {
                     self.root.append(&widget);
@@ -402,7 +436,7 @@ impl HubPage {
         }
     }
 
-    /// Overview and Secrets, as toggle buttons linked together.
+    /// Overview, Secrets, Logins and Usage, as toggle buttons linked together.
     fn tabs(&self, tab: Tab) -> gtk::Box {
         let tabs = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         tabs.add_css_class("linked");
@@ -416,13 +450,34 @@ impl HubPage {
             .active(tab == Tab::Secrets)
             .group(&overview)
             .build();
-        for (button, picked) in [(&overview, Tab::Overview), (&secrets, Tab::Secrets)] {
+        let logins = gtk::ToggleButton::builder()
+            .label("Logins")
+            .active(tab == Tab::Logins)
+            .group(&overview)
+            .build();
+        let usage = gtk::ToggleButton::builder()
+            .label("Usage")
+            .active(tab == Tab::Usage)
+            .group(&overview)
+            .build();
+        for (button, picked) in [
+            (&overview, Tab::Overview),
+            (&secrets, Tab::Secrets),
+            (&logins, Tab::Logins),
+            (&usage, Tab::Usage),
+        ] {
             let page = self.clone();
             button.connect_toggled(move |button| {
                 if button.is_active() && page.state.borrow().tab != picked {
                     page.state.borrow_mut().tab = picked;
-                    if picked == Tab::Secrets {
-                        page.reload();
+                    match picked {
+                        Tab::Secrets => page.reload(),
+                        Tab::Logins => page.logins.reload(),
+                        Tab::Usage => {
+                            page.logins.reload();
+                            page.usage.reload();
+                        }
+                        Tab::Overview => {}
                     }
                     page.redraw();
                 }
