@@ -81,7 +81,7 @@
      "name": "How do I install herder?",
      "acceptedAnswer": {
       "@type": "Answer",
-      "text": "On Linux (x86_64 or arm64) or an Apple silicon Mac, install herder with curl -fsSL https://herder.sh/install | sh. The script downloads the binary, checks its sha256 and puts it in ~/.local/bin/herder. Then herder service install runs the herder daemon now and at every boot (systemd on Linux, launchd on macOS), and herder update moves to the latest release. herder doctor checks the machine and says how to fix what is not ready."
+      "text": "On Linux (x86_64 or arm64) or an Apple silicon Mac, install herder with curl -fsSL https://herder.sh/install | sh. The script downloads the binary, checks its sha256 and puts it in ~/.local/bin/herder. Then herder service install runs the herder daemon now and at every boot (systemd on Linux, launchd on macOS), and herder update moves to the latest release. herder doctor checks the machine and says how to fix what is not ready. On Arch, Debian, Ubuntu and Fedora, herder's signed package repos install herder and the Linux app instead, and the system updater keeps them current."
      }
     },
     {
@@ -410,17 +410,53 @@ herder session status &lt;id&gt; --json</code></pre>
           <p>x86_64 and arm64</p>
         </div>
         <div class="plat-body">
-          <div class="cmd">
-            <span class="prompt" aria-hidden="true">$</span>
-            <code id="linux-install">curl -fsSL https://herder.sh/install | sh</code>
-            <button class="copy" type="button" data-copy="linux-install" aria-label="Copy the install command"><span>copy</span></button>
+          <div class="tabs" role="tablist" aria-label="How to install on Linux">
+            <button type="button" role="tab" aria-selected="true" aria-controls="linux-script">script</button>
+            <button type="button" role="tab" aria-selected="false" aria-controls="linux-arch">arch · omarchy</button>
+            <button type="button" role="tab" aria-selected="false" aria-controls="linux-apt">debian · ubuntu</button>
+            <button type="button" role="tab" aria-selected="false" aria-controls="linux-fedora">fedora</button>
+          </div>
+          <div class="tab" id="linux-script" role="tabpanel">
+            <div class="cmd">
+              <span class="prompt" aria-hidden="true">$</span>
+              <code id="linux-install">curl -fsSL https://herder.sh/install | sh</code>
+              <button class="copy" type="button" data-copy="linux-install" aria-label="Copy the install command"><span>copy</span></button>
+            </div>
+            <p>No sudo: the script checks the binary's sha256 and puts it in <code>~/.local/bin/herder</code>. <code>herder update</code> moves to the latest release.</p>
+          </div>
+          <div class="tab" id="linux-arch" role="tabpanel">
+            <div class="cmd multi">
+              <code id="linux-arch-cmd"><span class="line">curl -fsSL https://herder.sh/pkgs/herder.asc | sudo pacman-key --add -
+</span><span class="line">sudo pacman-key --lsign-key E7C0EBCD984AB65B10F775CD775A00BEC60EFF39
+</span><span class="line">printf '\n[herder]\nSigLevel = Required\nServer = https://herder.sh/pkgs/arch/$arch\n' | sudo tee -a /etc/pacman.conf
+</span><span class="line">sudo pacman -Syu herder</span></code>
+              <button class="copy" type="button" data-copy="linux-arch-cmd" aria-label="Copy the Arch setup commands"><span>copy</span></button>
+            </div>
+            <p>Updates come with <code>sudo pacman -Syu</code>. Installs herder and the herder app for your launcher.</p>
+          </div>
+          <div class="tab" id="linux-apt" role="tabpanel">
+            <div class="cmd multi">
+              <code id="linux-apt-cmd"><span class="line">sudo curl -fsSLo /etc/apt/keyrings/herder.asc https://herder.sh/pkgs/herder.asc
+</span><span class="line">echo 'deb [signed-by=/etc/apt/keyrings/herder.asc] https://herder.sh/pkgs/apt stable main' | sudo tee /etc/apt/sources.list.d/herder.list
+</span><span class="line">sudo apt update && sudo apt install herder</span></code>
+              <button class="copy" type="button" data-copy="linux-apt-cmd" aria-label="Copy the Debian and Ubuntu setup commands"><span>copy</span></button>
+            </div>
+            <p>Updates come with <code>sudo apt upgrade</code>. Debian 13 and Ubuntu 24.04 or newer; installs herder and the herder app for your launcher.</p>
+          </div>
+          <div class="tab" id="linux-fedora" role="tabpanel">
+            <div class="cmd multi">
+              <code id="linux-fedora-cmd"><span class="line">sudo curl -fsSLo /etc/yum.repos.d/herder.repo https://herder.sh/pkgs/rpm/herder.repo
+</span><span class="line">sudo dnf install herder</span></code>
+              <button class="copy" type="button" data-copy="linux-fedora-cmd" aria-label="Copy the Fedora setup commands"><span>copy</span></button>
+            </div>
+            <p>Updates come with <code>sudo dnf upgrade</code>. Fedora 42 or newer; installs herder and the herder app for your launcher.</p>
           </div>
           <div class="cmd">
             <span class="prompt" aria-hidden="true">$</span>
             <code id="linux-service">herder service install</code>
             <button class="copy" type="button" data-copy="linux-service" aria-label="Copy the service install command"><span>copy</span></button>
           </div>
-          <p>The script checks the binary's sha256 and puts it in <code>~/.local/bin/herder</code>. <code>herder service install</code> runs the daemon now and at every boot with systemd. <code>herder doctor</code> checks the machine and says how to fix what is not ready.</p>
+          <p><code>herder service install</code> runs the daemon now and at every boot with systemd. <code>herder doctor</code> checks the machine and says how to fix what is not ready.</p>
         </div>
       </article>
       <article class="platform" id="install-mac" aria-labelledby="install-mac-h">
@@ -486,7 +522,7 @@ herder session status &lt;id&gt; --json</code></pre>
       </details>
       <details>
         <summary>How do I install herder?</summary>
-        <p>On Linux (x86_64 or arm64) or an Apple silicon Mac, install herder with <code>curl -fsSL https://herder.sh/install | sh</code>. The script downloads the binary, checks its sha256 and puts it in <code>~/.local/bin/herder</code>. Then <code>herder service install</code> runs the herder daemon now and at every boot (systemd on Linux, launchd on macOS), and <code>herder update</code> moves to the latest release. <code>herder doctor</code> checks the machine and says how to fix what is not ready.</p>
+        <p>On Linux (x86_64 or arm64) or an Apple silicon Mac, install herder with <code>curl -fsSL https://herder.sh/install | sh</code>. The script downloads the binary, checks its sha256 and puts it in <code>~/.local/bin/herder</code>. Then <code>herder service install</code> runs the herder daemon now and at every boot (systemd on Linux, launchd on macOS), and <code>herder update</code> moves to the latest release. <code>herder doctor</code> checks the machine and says how to fix what is not ready. On Arch, Debian, Ubuntu and Fedora, herder's signed package repos install herder and the Linux app instead, and the system updater keeps them current.</p>
       </details>
       <details>
         <summary>Which coding agents does herder support?</summary>

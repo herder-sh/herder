@@ -1,4 +1,4 @@
-// herder.sh: theme cycling (T, or the theme button) and the install command's copy button.
+// herder.sh: theme cycling (T, or the theme button), the install tabs and the copy buttons.
 (() => {
   const themes = [
     ["tokyo-night", "tokyo night", "#1a1b26"],
@@ -44,6 +44,17 @@
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.target.closest("input, textarea, [contenteditable]")) return;
     next();
+  });
+
+  // Install tabs: every panel shows without JavaScript; with it, only the selected one.
+  document.querySelectorAll('[role="tablist"]').forEach((list) => {
+    const tabs = [...list.querySelectorAll('[role="tab"]')];
+    const select = (tab) => tabs.forEach((t) => {
+      t.setAttribute("aria-selected", t === tab ? "true" : "false");
+      document.getElementById(t.getAttribute("aria-controls")).hidden = t !== tab;
+    });
+    tabs.forEach((tab) => tab.addEventListener("click", () => select(tab)));
+    select(tabs.find((t) => t.getAttribute("aria-selected") === "true"));
   });
 
   document.querySelectorAll("[data-copy]").forEach((button) => {

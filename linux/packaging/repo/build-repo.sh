@@ -52,6 +52,7 @@ case "$step" in
     pacman -Sy --noconfirm --needed gnupg >/dev/null
     import_key
     for arch in x86_64 aarch64; do
+      ls /packages/herder-*-"$arch".pkg.tar.zst >/dev/null 2>&1 || continue
       dir=/out/arch/$arch
       mkdir -p "$dir"
       cp /packages/herder-*-"$arch".pkg.tar.zst "$dir/"
@@ -96,6 +97,7 @@ case "$step" in
     dnf install -q -y rpm-sign createrepo_c gnupg2 >/dev/null
     import_key
     for arch in x86_64 aarch64; do
+      ls /packages/herder-*."$arch".rpm >/dev/null 2>&1 || continue
       dir=/out/rpm/$arch
       mkdir -p "$dir"
       cp /packages/herder-*."$arch".rpm "$dir/"

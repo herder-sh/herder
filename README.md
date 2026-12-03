@@ -75,6 +75,38 @@ the service is a systemd user service; on macOS it is a launchd LaunchAgent
 `~/Library/Logs/herder/daemon.log`.
 Set `HERDER_VERSION=1.2.3` to install a specific release.
 
+### From your distro's package manager
+
+herder's own signed package repos install `herder` and the herder app (`herder-gtk`, with its
+launcher entry), and your system updater keeps them current. Set the repo up once:
+
+Arch and Omarchy (updates with `sudo pacman -Syu`):
+
+```sh
+curl -fsSL https://herder.sh/pkgs/herder.asc | sudo pacman-key --add -
+sudo pacman-key --lsign-key E7C0EBCD984AB65B10F775CD775A00BEC60EFF39
+printf '\n[herder]\nSigLevel = Required\nServer = https://herder.sh/pkgs/arch/$arch\n' | sudo tee -a /etc/pacman.conf
+sudo pacman -Syu herder
+```
+
+Debian 13, Ubuntu 24.04 or newer (updates with `sudo apt upgrade`):
+
+```sh
+sudo curl -fsSLo /etc/apt/keyrings/herder.asc https://herder.sh/pkgs/herder.asc
+echo 'deb [signed-by=/etc/apt/keyrings/herder.asc] https://herder.sh/pkgs/apt stable main' | sudo tee /etc/apt/sources.list.d/herder.list
+sudo apt update && sudo apt install herder
+```
+
+Fedora 42 or newer (updates with `sudo dnf upgrade`):
+
+```sh
+sudo curl -fsSLo /etc/yum.repos.d/herder.repo https://herder.sh/pkgs/rpm/herder.repo
+sudo dnf install herder
+```
+
+Then run `herder service install` as above. The packages are for x86_64 and aarch64; how
+they are built and signed is in [linux/packaging/repo](linux/packaging/repo/README.md).
+
 The service keeps the installing shell's `PATH`, so the daemon finds the agent CLIs your shell
 does. It runs each CLI's `--version` once, and again only when its binary changes. A version
 manager's shim (mise, asdf, proto) on that `PATH` is never run: the daemon asks the manager
