@@ -48,6 +48,7 @@ mod host_secrets;
 pub mod install;
 mod link;
 pub mod pin;
+mod push;
 mod relay;
 pub mod remote_access;
 mod replicator;
@@ -70,6 +71,10 @@ use tracing::{debug, info, warn};
 pub use cliproxyapi::ClientKeys;
 pub use host_secrets::{CACHE_TTL as SECRETS_CACHE_TTL, Held, HeldSecrets, HostSecrets};
 pub use link::{Link, Setup as LinkSetup};
+pub use push::{
+    Apns, ApnsKey, Delivery, KEY_ENV as APNS_KEY_ENV, KEY_ID_ENV as APNS_KEY_ID_ENV, Notification,
+    TEAM_ID_ENV as APNS_TEAM_ID_ENV, Transport,
+};
 pub use replicator::{Replicator, WakeOnEvent};
 pub use retention::{Admin, Forgot, PRUNE_EVERY};
 pub use secrets::{KEY_ENV as SECRETS_KEY_ENV, SecretsKey};
@@ -122,6 +127,8 @@ struct Shared {
     host_id: HostId,
     /// The Durable Object relay in the owner's Cloudflare account, once deployed.
     cloudflare_relay: Arc<cloudflare_relay::Relay>,
+    /// Pushes notifications about what hosts replicate.
+    pusher: push::Pusher,
 }
 
 impl Shared {
@@ -162,6 +169,7 @@ impl Server {
             Arc::clone(&relays),
         );
         let host_id = host.id.clone();
+        let pusher = push::Pusher::new(Arc::clone(&auth), Arc::clone(&store));
         let cloudflare_relay = Arc::new(cloudflare_relay::Relay::default());
         // No session has a worktree here, so no terminal ever opens.
         let terminals = Terminals::new(Arc::clone(&fanout), terminal::login_shell());
@@ -202,6 +210,7 @@ impl Server {
                 gates: tunnel::Gates::new(),
                 host_id,
                 cloudflare_relay,
+                pusher,
             }),
         }
     }
@@ -224,6 +233,12 @@ impl Server {
             .cliproxyapi
             .set(Arc::new(keys))
             .map_err(|_| anyhow::anyhow!("the hub uses one CLIProxyAPI"))
+    }
+
+    /// Pushes notifications to the devices registered for them through `transport`, from
+    /// now on; once per server. Without it the hub pushes nothing.
+    pub fn use_push(&self, transport: Arc<dyn Transport>) -> Result<()> {
+        self.shared.pusher.use_transport(transport)
     }
 
     /// Answers owners' remote access commands, running `tunnel` and the Durable Object relay
@@ -425,6 +440,16 @@ async fn serve_with(
             endpoint = config.cliproxyapi_endpoint.as_deref().unwrap_or("not set"),
             "hosts get client keys for this CLIProxyAPI"
         );
+    }
+    match ApnsKey::from_env()? {
+        Some(key) => {
+            server.use_push(Arc::new(Apns::new(key)?))?;
+            info!("pushing notifications through APNs");
+        }
+        None => info!(
+            "no APNs key in {APNS_KEY_ENV}: this hub sends no push notifications \
+             (see deploy/README.md)"
+        ),
     }
     let settings = Arc::new(crate::settings::Settings::new(
         config,

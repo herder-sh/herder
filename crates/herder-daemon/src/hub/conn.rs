@@ -447,13 +447,14 @@ async fn receive(
                 let owner = host.clone();
                 let stored = blocking(&shared.store, move |store| {
                     let superseded = store.claim(&owner, &batch.session_id)?;
+                    let held = store.held(&owner, &batch.session_id)?;
                     let outcome = store.append(&owner, &batch)?;
                     let current = store.recovered_to(&owner, &batch.session_id)?.is_none();
-                    Ok((outcome, batch, superseded, current))
+                    Ok((outcome, batch, superseded, current, held))
                 })
                 .await;
                 match stored {
-                    Ok((Outcome::Acked(after_seq), batch, superseded, current)) => {
+                    Ok((Outcome::Acked(after_seq), batch, superseded, current, held)) => {
                         shared.supersede(superseded);
                         if let Some(newest) = batch.events.last() {
                             shared.fleet.presence().stored(host, newest.at);
@@ -462,6 +463,12 @@ async fn receive(
                         // elsewhere at the same seqs.
                         if current {
                             shared.fleet.publish(&batch);
+                            // Only events the hub held none of are news: a re-sent batch
+                            // pushes nothing again.
+                            let fresh = batch.events.partition_point(|event| event.seq <= held);
+                            shared
+                                .pusher
+                                .stored(host, &session_id, &batch.events[fresh..]);
                         }
                         shared.fleet.refresh().await;
                         HubMessage::Ack(Cursor {
@@ -469,7 +476,7 @@ async fn receive(
                             after_seq,
                         })
                     }
-                    Ok((Outcome::Rejected { held, reason }, _, superseded, _)) => {
+                    Ok((Outcome::Rejected { held, reason }, _, superseded, _, _)) => {
                         shared.supersede(superseded);
                         warn!(host_id = %host, %session_id, ?reason, "batch rejected");
                         HubMessage::Rejected {

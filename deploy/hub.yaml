@@ -286,6 +286,26 @@ spec:
                 secretKeyRef:
                   name: herder-cliproxyapi
                   key: management-secret
+            # The APNs auth key the hub pushes notifications to the apps with; without the
+            # Secret it pushes none. See README.md, "Push notifications".
+            - name: HERDER_APNS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: herder-apns
+                  key: key
+                  optional: true
+            - name: HERDER_APNS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: herder-apns
+                  key: key-id
+                  optional: true
+            - name: HERDER_APNS_TEAM_ID
+              valueFrom:
+                secretKeyRef:
+                  name: herder-apns
+                  key: team-id
+                  optional: true
           ports:
             - name: replication
               containerPort: 7447

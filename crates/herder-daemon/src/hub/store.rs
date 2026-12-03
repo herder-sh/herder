@@ -667,6 +667,30 @@ impl HubStore {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// What the fleet index holds for `host`'s `session`, if anything.
+    pub fn summary(&self, host: &HostId, session: &SessionId) -> Result<Option<SessionSummary>> {
+        let text: Option<String> = self
+            .conn
+            .prepare_cached("SELECT summary FROM sessions WHERE host_id = ?1 AND session_id = ?2")?
+            .query_row([host.as_str(), session.as_str()], |row| row.get(0))
+            .optional()?;
+        Ok(text.map(|text| serde_json::from_str(&text)).transpose()?)
+    }
+
+    /// The last seq held of `host`'s `session`, as its cursor gives it: for one dropped as
+    /// archived, the seq it was dropped at; 0 when none is held.
+    pub fn held(&self, host: &HostId, session: &SessionId) -> Result<Seq> {
+        let key = [host.as_str(), session.as_str()];
+        if let Some(seq) = self.pruned(key)? {
+            return Ok(seq);
+        }
+        Ok(self
+            .conn
+            .prepare_cached("SELECT MAX(seq) FROM events WHERE host_id = ?1 AND session_id = ?2")?
+            .query_row(key, |row| row.get::<_, Option<Seq>>(0))?
+            .unwrap_or(0))
+    }
+
     /// Up to `limit` events of `host`'s `session` after `after_seq`, oldest first.
     pub fn records(
         &self,

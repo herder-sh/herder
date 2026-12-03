@@ -450,6 +450,37 @@ Back the key up with the volume: the values stored under it cannot be read witho
 hub started with another key hands none of them out. It is not a `daemon.toml` key, so no
 client can read or change it.
 
+## Push notifications
+
+The hub tells the herder app on iPhone (and, through it, the Apple Watch) when a session needs
+you or answered your prompt, through the Apple Push Notification service. It signs with an
+APNs auth key, which only the hub holds; no client or host ever gets it. Without one the hub
+says so once at start and sends nothing.
+
+Create the key in the Apple Developer portal, under Certificates, Identifiers & Profiles >
+Keys: add a key with **Apple Push Notifications service (APNs)** enabled, and download its
+`AuthKey_‹key id›.p8` (it can be downloaded once). Note the key id, and your team id (top
+right of the portal, or Membership details). The hub reads all three from its environment:
+
+- `HERDER_APNS_KEY`: the `.p8` file's text;
+- `HERDER_APNS_KEY_ID`: the key id;
+- `HERDER_APNS_TEAM_ID`: the team id.
+
+For a hub on a machine, add them to `hub.env`, the key as one line: the `.p8` file's text
+with its line breaks removed. On Kubernetes, keep them in a
+Secret, which `hub.yaml` reads when it exists:
+
+```sh
+kubectl create secret generic -n herder herder-apns \
+  --from-file=key=AuthKey_ABC123DEFG.p8 \
+  --from-literal=key-id=ABC123DEFG \
+  --from-literal=team-id=XYZ987TEAM
+kubectl rollout restart -n herder statefulset/herder-hub
+```
+
+The hub's log says `pushing notifications through APNs` once it has the key. One key serves
+every app of the team, in both the production and the development environment.
+
 ## Provider logins
 
 One pool of provider logins for the whole fleet runs next to the hub: a

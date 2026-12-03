@@ -20,8 +20,8 @@ use herder_daemon::auth::authenticator::{Authenticator, Join};
 use herder_daemon::auth::{Auth, DeviceRole, PAIRING_TTL};
 use herder_daemon::config::{HubConfig, Retention};
 use herder_daemon::hub::{
-    Admin, ClientKeys, Held, HeldSecrets, HostSecrets, HubStore, LIVENESS_TIMEOUT, Replicator,
-    SecretsKey, Server, WakeOnEvent,
+    Admin, ClientKeys, Delivery, Held, HeldSecrets, HostSecrets, HubStore, LIVENESS_TIMEOUT,
+    Notification, Replicator, SecretsKey, Server, Transport, WakeOnEvent,
 };
 use herder_daemon::session::{Accounts, Adapters, EventSink, SessionManager, Setup};
 use herder_daemon::worktree::Worktrees;
@@ -115,6 +115,18 @@ impl Hub {
         secrets_key: Option<[u8; 32]>,
         cliproxyapi: Option<ClientKeys>,
     ) -> Self {
+        Self::start_pushing(dir, port, liveness, secrets_key, cliproxyapi, None).await
+    }
+
+    /// [`Hub::start_with`], pushing notifications through `push`.
+    async fn start_pushing(
+        dir: &Path,
+        port: u16,
+        liveness: Duration,
+        secrets_key: Option<[u8; 32]>,
+        cliproxyapi: Option<ClientKeys>,
+        push: Option<Arc<dyn Transport>>,
+    ) -> Self {
         let runtime = Runtime::new();
         let dir = dir.to_owned();
         std::fs::create_dir_all(dir.join("tls")).unwrap();
@@ -144,6 +156,9 @@ impl Hub {
                 );
                 if let Some(keys) = cliproxyapi {
                     server.use_cliproxyapi(keys).unwrap();
+                }
+                if let Some(push) = push {
+                    server.use_push(push).unwrap();
                 }
                 started
                     .send((addr, tunnel, fingerprint, auth, server.admin()))
@@ -1806,6 +1821,131 @@ async fn a_hub_offers_no_remote_access_until_it_is_set_up() {
             other => panic!("expected a refusal: {other:?}"),
         }
     }
+}
+
+/// APNs as a test sees it: what it was asked to send, and to whom.
+#[derive(Default)]
+struct FakeApns(std::sync::Mutex<Vec<(String, Notification)>>);
+
+impl Transport for FakeApns {
+    fn send<'a>(
+        &'a self,
+        to: &'a herder_protocol::PushRegistration,
+        notification: &'a Notification,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Delivery> + Send + 'a>> {
+        self.0
+            .lock()
+            .unwrap()
+            .push((to.token.clone(), notification.clone()));
+        Box::pin(std::future::ready(Delivery::Sent))
+    }
+}
+
+/// A turn a user's prompt started, answered as a host replicates it, is pushed to the device
+/// registered on the hub, once: a host that replicates it again pushes nothing more.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_hub_pushes_an_answer_to_a_users_prompt_once() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (host_dir, hub_dir) = (tmp.path().join("host"), tmp.path().join("hub"));
+    std::fs::create_dir_all(&host_dir).unwrap();
+    seed(&host_dir, 1, 0);
+    {
+        let mut store = Store::open(host_dir.join("herder.db")).unwrap();
+        let session_id = SessionId::new("s1");
+        let turn = TurnId::new("t1");
+        let item = |body: ItemBody| EventBody::ItemAdded {
+            item: Item {
+                agent_message: None,
+                follow_up: None,
+                parent_call_id: None,
+                id: ItemId::new(ulid::Ulid::generate().to_string()),
+                turn_id: turn.clone(),
+                body,
+            },
+        };
+        store
+            .append(NewEvent {
+                session_id: session_id.clone(),
+                at: Timestamp::now(),
+                by: Some(UserId::new("alice")),
+                body: item(ItemBody::UserMessage {
+                    text: "Is CI green?".into(),
+                    attachments: Vec::new(),
+                }),
+            })
+            .unwrap();
+        append(
+            &mut store,
+            &session_id,
+            EventBody::TurnStarted {
+                turn_id: turn.clone(),
+            },
+        );
+        append(
+            &mut store,
+            &session_id,
+            item(ItemBody::AssistantMessage {
+                text: "Yes, **all green**.".into(),
+            }),
+        );
+        append(
+            &mut store,
+            &session_id,
+            EventBody::TurnCompleted {
+                turn_id: turn.clone(),
+                usage: None,
+            },
+        );
+    }
+    let apns = Arc::new(FakeApns::default());
+    let hub = Hub::start_pushing(
+        &hub_dir,
+        0,
+        LIVENESS_TIMEOUT,
+        Some(SECRETS_KEY),
+        None,
+        Some(Arc::clone(&apns) as Arc<dyn Transport>),
+    )
+    .await;
+    let client = Client::open(
+        tmp.path().join("client").display().to_string(),
+        "test".into(),
+    )
+    .unwrap();
+    hub.join(&client).await;
+    client
+        .set_push(Some(herder_protocol::PushRegistration {
+            token: "beef".into(),
+            environment: herder_protocol::PushEnvironment::Production,
+            topic: "sh.herder.Herder".into(),
+        }))
+        .await
+        .unwrap();
+    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    while hub.auth.push_registrations().is_empty() {
+        assert!(tokio::time::Instant::now() < deadline, "never registered");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+
+    let config = hub.config();
+    let host = HostDaemon::start(&host_dir, config.clone()).await;
+    caught_up(&host_dir, &hub_dir).await;
+    while apns.0.lock().unwrap().is_empty() {
+        assert!(tokio::time::Instant::now() < deadline, "never pushed");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    // A restarted host replicates again from the hub's cursors: nothing new, nothing pushed.
+    host.runtime.kill().await;
+    let host = HostDaemon::start(&host_dir, config).await;
+    caught_up(&host_dir, &hub_dir).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let pushed = apns.0.lock().unwrap().clone();
+    assert_eq!(pushed.len(), 1, "{pushed:?}");
+    let (token, notification) = &pushed[0];
+    assert_eq!(token, "beef");
+    assert_eq!(notification.session_id, SessionId::new("s1"));
+    assert_eq!(notification.body, "Yes, all green.");
+    host.runtime.kill().await;
 }
 
 /// A client registers for push notifications with its hub once connected, on the device it
