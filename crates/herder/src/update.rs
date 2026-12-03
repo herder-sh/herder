@@ -122,7 +122,7 @@ mod tests {
         let err = refuse_package_managed(Path::new("/usr/bin/herder")).unwrap_err();
         assert_eq!(
             err.to_string(),
-            "herder was installed by your package manager; update it with it (e.g. `yay -Syu`)"
+            "herder was installed by your package manager; update it with it (e.g. `yay -Syu`, `sudo apt upgrade` or `sudo dnf upgrade`)"
         );
         refuse_package_managed(Path::new("/home/me/.local/bin/herder")).unwrap();
     }
