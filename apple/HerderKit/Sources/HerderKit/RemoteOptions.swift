@@ -138,7 +138,7 @@ struct RemoteOptions: Equatable {
     /// herder's WireGuard on the hub, as this device uses it.
     var hubWireGuardState: FleetReach.State {
         guard hubWireGuard != nil else { return .notSetUp }
-        if tunnels.contains(where: { $0.hub != nil && $0.up }) { return .working }
+        if tunnels.contains(where: { $0.hub != nil && $0.hub == hub && $0.up }) { return .working }
         return enrolled ? .unseen : .notSetUp
     }
 

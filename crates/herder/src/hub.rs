@@ -11,7 +11,10 @@ use herder_daemon::auth::control::{self, Request, Response};
 use herder_daemon::hub::install::cliproxyapi::{self, Proxy, Tls};
 use herder_daemon::hub::install::{self as hub_install, LocalHub};
 use herder_daemon::service::{self, Service};
-use herder_protocol::{RouteState, SecretValue};
+use herder_protocol::{
+    CommandBody, CommandResult, DEFAULT_WIREGUARD_PORT, RemoteAccess, RouteState, SecretValue,
+    WireGuardSettings,
+};
 
 use crate::pair;
 
@@ -54,6 +57,35 @@ pub enum Command {
         #[arg(long, value_name = "PATH", env = "HERDER_CONFIG", global = true)]
         config: Option<PathBuf>,
     },
+    /// Turn herder's own WireGuard endpoint on a paired hub on or off, as its owner: one UDP
+    /// port forwarded to the hub, and every device of yours reaches every machine through it.
+    Wireguard {
+        #[command(subcommand)]
+        command: WireguardCommand,
+        /// The hub, by name or host id, among the machines this terminal is signed in to
+        /// [default: the only one].
+        #[arg(long, value_name = "NAME", global = true)]
+        machine: Option<String>,
+    },
+}
+
+/// `herder hub wireguard`.
+#[derive(clap::Subcommand)]
+pub enum WireguardCommand {
+    /// Turn it on, or change where devices send to.
+    On {
+        /// Where devices send to from outside, as `host:port`: the router's public name or IP
+        /// and the port it forwards to the hub, such as home.example.net:51900.
+        #[arg(long, value_name = "HOST:PORT")]
+        endpoint: String,
+        /// The UDP port the hub binds [default: the one set before, else 51900].
+        #[arg(long)]
+        port: Option<u16>,
+    },
+    /// Turn it off; enrolled devices stop reaching the fleet through it.
+    Off,
+    /// Show whether it is on, and where.
+    Status,
 }
 
 /// `herder hub tunnel`.
@@ -139,6 +171,7 @@ pub fn run(command: Command) -> Result<()> {
         Command::Uninstall { purge } => uninstall(purge),
         Command::ForgetHost { host, config } => forget_host(host, config),
         Command::Tunnel { command, config } => tunnel(command, config),
+        Command::Wireguard { command, machine } => wireguard(command, machine.as_deref()),
     }
 }
 
@@ -294,6 +327,67 @@ fn tunnel(command: TunnelCommand, config: Option<PathBuf>) -> Result<()> {
         }
         Response::Error { message } => bail!("{message}"),
         _ => bail!("the hub sent an unexpected answer"),
+    }
+}
+
+/// `herder hub wireguard`: reads the hub's remote access settings with `get_remote_access`
+/// and, to turn it on or off, sets them back with only the WireGuard part changed.
+fn wireguard(command: WireguardCommand, machine: Option<&str>) -> Result<()> {
+    crate::session::connected(machine, false, |cli| async move {
+        let hub = cli.machine.name.clone();
+        let CommandResult::RemoteAccess { remote_access } =
+            cli.send(CommandBody::GetRemoteAccess).await?
+        else {
+            bail!("{hub} sent an unexpected answer");
+        };
+        let wanted = match command {
+            WireguardCommand::Status => {
+                println!("{}", wireguard_line(&hub, &remote_access));
+                return Ok(());
+            }
+            WireguardCommand::On { endpoint, port } => Some((endpoint, port)),
+            WireguardCommand::Off => None,
+        };
+        let Some(mut settings) = remote_access.settings else {
+            bail!("only an owner of {hub} turns its WireGuard on or off");
+        };
+        settings.wireguard = wanted.map(|(endpoint, port)| WireGuardSettings {
+            port: port
+                .or(settings.wireguard.as_ref().map(|w| w.port))
+                .unwrap_or(DEFAULT_WIREGUARD_PORT),
+            endpoint,
+        });
+        let CommandResult::RemoteAccess { remote_access } = cli
+            .send(CommandBody::SetRemoteAccess {
+                settings: Box::new(settings),
+            })
+            .await?
+        else {
+            bail!("{hub} sent an unexpected answer");
+        };
+        println!("{}", wireguard_line(&hub, &remote_access));
+        Ok(())
+    })
+}
+
+/// How herder's WireGuard on `hub` stands, in a line.
+fn wireguard_line(hub: &str, remote_access: &RemoteAccess) -> String {
+    let port = remote_access
+        .settings
+        .as_ref()
+        .and_then(|settings| settings.wireguard.as_ref())
+        .map(|wireguard| wireguard.port);
+    match (&remote_access.wireguard, port) {
+        (Some(offer), Some(port)) => format!(
+            "herder's WireGuard on {hub} is on: devices send to {}; forward UDP port {port} \
+             to {hub}",
+            offer.endpoint
+        ),
+        (Some(offer), None) => format!(
+            "herder's WireGuard on {hub} is on: devices send to {}",
+            offer.endpoint
+        ),
+        (None, _) => format!("herder's WireGuard on {hub} is off"),
     }
 }
 

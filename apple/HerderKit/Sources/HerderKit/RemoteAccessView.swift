@@ -2,10 +2,13 @@ import AuthenticationServices
 import Herder
 import SwiftUI
 
-/// Reads `FleetReach` from the fleet: looks the hub's public name up, reads this device's
-/// interfaces as connections change, and remembers what it saw working (`RemoteSightings`).
+/// Reads `FleetReach` through `hub` from the fleet: looks the hub's public name up, reads this
+/// device's interfaces as connections change, and remembers what it saw working
+/// (`RemoteSightings`). Each hub has its own remote access; a fleet with several reads each.
+/// With no hub, the routes that need none.
 struct RemoteAccessReader<Content: View>: View {
     let fleet: Fleet
+    let hub: HostId?
     @ViewBuilder var content: (FleetReach, RemoteActions) -> Content
     @State private var resolved: [String: [String]] = [:]
     @State private var interfaces: [NetworkInterface] = []
@@ -17,12 +20,12 @@ struct RemoteAccessReader<Content: View>: View {
 
     var body: some View {
         let machines = fleet.machines
-        let hub = FleetReach.hub(among: machines)
+        let hub = self.hub.flatMap { hub in machines.first { $0.hostId == hub && $0.isHub } }
         var options = offer ?? RemoteOptions()
         options.hub = hub?.hostId
         options.owner = hub?.role == .owner
         options.tunnels = tunnels
-        let access = FleetReach(machines: machines, resolved: resolved, interfaces: interfaces,
+        let access = FleetReach(machines: machines, hub: self.hub, resolved: resolved, interfaces: interfaces,
                                   seen: RemoteSightings.decode(sightings), options: options)
         return content(access, actions(hub: hub?.hostId))
             // Read this device's WireGuard configs again as connections change, and after each change.
@@ -98,50 +101,85 @@ struct RemoteAccessSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             SectionHeading(title: "Remote access")
-            Button(action: open) {
-                HStack(spacing: 12) {
-                    RouteTile(symbol: "globe", state: access.overall)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(access.summary).font(Theme.body.weight(.medium)).foregroundStyle(Theme.text)
-                            .fixedSize(horizontal: false, vertical: true)
-                        HStack(spacing: 12) {
-                            ForEach(access.routes, id: \.self) { route in
-                                HStack(spacing: 5) {
-                                    RouteMark(state: route.state)
-                                    Text(route.name).font(.caption).foregroundStyle(Theme.secondary).lineLimit(1)
-                                }
-                                .fixedSize()
-                            }
-                        }
-                    }
-                    Spacer(minLength: 8)
-                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Theme.tertiary)
-                }
-                .padding(.horizontal, Theme.cellPadding)
-                .padding(.vertical, 10)
-                .frame(maxWidth: .infinity, minHeight: Theme.tallRowHeight, alignment: .leading)
-                .background(.card, in: .rect(cornerRadius: Theme.corner))
-                .overlay(RoundedRectangle(cornerRadius: Theme.corner).strokeBorder(Theme.stroke.opacity(0.6)))
-                .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Remote access, \(access.summary)")
+            RemoteAccessCard(access: access, open: open)
         }
         .accessibilityIdentifier("hub-remote-access")
+    }
+}
+
+/// The Hub tab's Remote access with several hubs: a card per hub, its name leading, each
+/// opening that hub's Remote access page.
+struct HubsRemoteAccessSection: View {
+    let fleet: Fleet
+    let hubs: [HostId]
+    @Environment(\.pages) private var pages
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionHeading(title: "Remote access")
+            ForEach(hubs, id: \.self) { hub in
+                RemoteAccessReader(fleet: fleet, hub: hub) { access, _ in
+                    RemoteAccessCard(access: access, named: true) { pages.open(.remoteAccess(hub)) }
+                }
+            }
+        }
+        .accessibilityIdentifier("hub-remote-access")
+    }
+}
+
+/// A hub's reach in a line, each route's mark under it; with `named`, the hub's name leads.
+struct RemoteAccessCard: View {
+    let access: FleetReach
+    var named = false
+    let open: () -> Void
+
+    var body: some View {
+        let line = named ? "\(access.hub.name ?? "Hub") · \(access.summary)" : access.summary
+        Button(action: open) {
+            HStack(spacing: 12) {
+                RouteTile(symbol: "globe", state: access.overall)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(line).font(Theme.body.weight(.medium)).foregroundStyle(Theme.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 12) {
+                        ForEach(access.routes, id: \.self) { route in
+                            HStack(spacing: 5) {
+                                RouteMark(state: route.state)
+                                Text(route.name).font(.caption).foregroundStyle(Theme.secondary).lineLimit(1)
+                            }
+                            .fixedSize()
+                        }
+                    }
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Theme.tertiary)
+            }
+            .padding(.horizontal, Theme.cellPadding)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: Theme.tallRowHeight, alignment: .leading)
+            .background(.card, in: .rect(cornerRadius: Theme.corner))
+            .overlay(RoundedRectangle(cornerRadius: Theme.corner).strokeBorder(Theme.stroke.opacity(0.6)))
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Remote access, \(line)")
     }
 }
 
 /// The Remote access page: how the fleet is reached now, in a line, then a tab per way in.
 struct RemoteAccessPage: View {
     let fleet: Fleet
+    /// The hub whose remote access this is; nil with none.
+    let hub: HostId?
     @Environment(\.pages) private var pages
 
     var body: some View {
-        RemoteAccessReader(fleet: fleet) { access, actions in
+        let title = Page.remoteAccess(hub).title(in: fleet)
+        RemoteAccessReader(fleet: fleet, hub: hub) { access, actions in
             RemoteAccessView(access: access, machines: fleet.machines.map { MachineRoutes($0, among: fleet.machines) },
-                             actions: actions) { pages.open(.machine($0)) }
+                             actions: actions, title: title) { pages.open(.machine($0)) }
         }
-        .navigationTitle("Remote access")
+        .navigationTitle(title)
     }
 }
 
@@ -202,15 +240,19 @@ struct RemoteAccessView: View {
     /// Each machine's routes, for the route in use and the user's ranking.
     var machines: [MachineRoutes] = []
     var actions = RemoteActions()
+    /// "Remote access", or with several hubs "Remote access · draugelis".
+    var title = "Remote access"
     let openMachine: (HostId) -> Void
     @State private var tab: RemoteTab
     @State private var showsDetail: Bool
 
     init(access: FleetReach, machines: [MachineRoutes] = [], actions: RemoteActions = RemoteActions(),
-         tab: RemoteTab? = nil, showsDetail: Bool = false, openMachine: @escaping (HostId) -> Void) {
+         title: String = "Remote access", tab: RemoteTab? = nil, showsDetail: Bool = false,
+         openMachine: @escaping (HostId) -> Void) {
         self.access = access
         self.machines = machines
         self.actions = actions
+        self.title = title
         self.openMachine = openMachine
         _tab = State(initialValue: tab ?? RemoteTab.first(access))
         _showsDetail = State(initialValue: showsDetail)
@@ -219,7 +261,7 @@ struct RemoteAccessView: View {
     static let footnote = "Every connection is end-to-end encrypted to the machine, whatever carries it. None of these is required: use any, or none."
 
     var body: some View {
-        DetailPage(title: "Remote access") {
+        DetailPage(title: title) {
             summary
             VStack(alignment: .leading, spacing: 16) {
                 RemoteTabPicker(tab: $tab)

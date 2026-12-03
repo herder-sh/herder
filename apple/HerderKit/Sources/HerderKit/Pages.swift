@@ -24,8 +24,9 @@ enum Page: Hashable {
     case recovery
     /// A chat bot on a machine, for its owners.
     case bot(hostId: HostId, botId: BotId)
-    /// How the fleet is reached from outside home, opened from Hub.
-    case remoteAccess
+    /// How the fleet is reached from outside home through a hub, opened from Hub or the hub's
+    /// page; each hub has its own. Nil with no hub: the routes that need none.
+    case remoteAccess(HostId?)
     /// Integrations, for owners: the fleet's bots and the catalog, opened from Hub or Bots on
     /// iPhone.
     case integrations
@@ -54,8 +55,13 @@ extension Page {
             return "Recovery"
         case .bot(_, let botId):
             return botId
-        case .remoteAccess:
-            return "Remote access"
+        case .remoteAccess(let hub):
+            // With several hubs, the title says whose.
+            let hubs = fleet.machines.filter(\.isHub)
+            guard hubs.count > 1, let name = hubs.first(where: { $0.hostId == hub })?.name else {
+                return "Remote access"
+            }
+            return "Remote access · \(name)"
         case .integrations:
             return "Integrations"
         }
@@ -73,7 +79,7 @@ extension Page {
         case .you: YouPage(fleet: fleet, sheet: sheet)
         case .recovery: RecoveryPage(fleet: fleet)
         case .bot(let hostId, let botId): BotPage(fleet: fleet, hostId: hostId, botId: botId)
-        case .remoteAccess: RemoteAccessPage(fleet: fleet)
+        case .remoteAccess(let hub): RemoteAccessPage(fleet: fleet, hub: hub)
         case .integrations: IntegrationsView(fleet: fleet, sheet: sheet)
         }
     }

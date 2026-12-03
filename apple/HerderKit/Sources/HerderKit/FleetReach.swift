@@ -117,16 +117,19 @@ struct FleetReach: Equatable {
         return hubs.first(where: { $0.addresses.contains { AddressScope($0) == .anywhere } }) ?? hubs.first
     }
 
-    /// `resolved` is what each name looked up resolved to (`HostLookup`), `interfaces` this
-    /// device's (`NetworkInterface.current()`), `seen` when each route last worked
-    /// (`RemoteSightings`).
-    init(machines: [Machine], resolved: [String: [String]] = [:], interfaces: [NetworkInterface] = [],
-         seen: [String: Date] = [:], options: RemoteOptions = RemoteOptions(), now: Date = .now) {
+    /// The fleet's reach through `hub`, a fleet with several having each its own; with none
+    /// given, through `hub(among:)`. `resolved` is what each name looked up resolved to
+    /// (`HostLookup`), `interfaces` this device's (`NetworkInterface.current()`), `seen` when
+    /// each route last worked (`RemoteSightings`).
+    init(machines: [Machine], hub hubId: HostId? = nil, resolved: [String: [String]] = [:],
+         interfaces: [NetworkInterface] = [], seen: [String: Date] = [:], options: RemoteOptions = RemoteOptions(),
+         now: Date = .now) {
         self.now = now
         self.options = options
         var sightings: [String] = []
 
-        if let pick = Self.hub(among: machines) {
+        let chosen = if let hubId { machines.first { $0.hostId == hubId && $0.isHub } } else { Self.hub(among: machines) }
+        if let pick = chosen {
             let address = pick.addresses.first { AddressScope($0) == .anywhere }
             let check = address.map { PublicCheck(address: $0, of: pick, resolved: resolved) } ?? .unchecked
             let key = address.map { "hub:\($0)" }

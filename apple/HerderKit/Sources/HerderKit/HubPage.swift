@@ -118,6 +118,12 @@ struct HubPage: View {
                 audit(machine)
             } else if let stats {
                 HubOverview(fleet: fleet, hub: stats)
+                // This hub's own remote access: each hub of a fleet has its own.
+                if owned {
+                    RemoteAccessReader(fleet: fleet, hub: hub) { access, _ in
+                        RemoteAccessSection(access: access) { pages.open(.remoteAccess(hub)) }
+                    }
+                }
                 if let machine, machine.connection == .connected {
                     PeopleLink(hostId: machine.hostId)
                 }

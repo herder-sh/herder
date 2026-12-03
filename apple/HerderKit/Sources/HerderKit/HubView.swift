@@ -173,8 +173,15 @@ struct HubView: View {
                     NeedsYouSection(problems: problems.needingYou, fix: fix)
                 }
                 MachinesView(fleet: fleet, sheet: $sheet)
-                RemoteAccessReader(fleet: fleet) { access, _ in
-                    RemoteAccessSection(access: access) { pages.open(.remoteAccess) }
+                // Each hub has its own remote access: one hub's as before, several a line each.
+                let hubs = machines.filter(\.isHub).map(\.hostId)
+                if hubs.count > 1 {
+                    HubsRemoteAccessSection(fleet: fleet, hubs: hubs)
+                } else {
+                    let hub = hubs.first
+                    RemoteAccessReader(fleet: fleet, hub: hub) { access, _ in
+                        RemoteAccessSection(access: access) { pages.open(.remoteAccess(hub)) }
+                    }
                 }
                 if !problems.updates.isEmpty {
                     UpdatesSection(updates: problems.updates, fix: fix)

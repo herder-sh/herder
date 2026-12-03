@@ -251,7 +251,9 @@ order, the page has:
     **Add a hub…**.
 - **Remote access** (`RemoteAccessSection`, §4.4.1): one card that says in a line how this
   fleet is reached from outside home, "Reachable from anywhere through the hub" when all is
-  well. It opens the Remote access page.
+  well. It opens the Remote access page. Each hub has its own remote access: with several
+  hubs, a card per hub, its name leading ("draugelis-hub · Reached at home only…"), each
+  opening that hub's page (`HubsRemoteAccessSection`).
 - **Updates** (`UpdatesSection`), only while there are any: a quiet row each for a newer
   herder ("herder 0.21.0 is out", Update) and newer provider CLIs ("Claude and Codex have
   updates", Update All). An update never needs you, so it is not a card and not in the badge.
@@ -444,8 +446,14 @@ They join the Hub tab's row only once set up, so a fleet that uses none of them 
 worked from outside, so at home the page still says the router's VPN worked yesterday, rather
 than "not set up". Nothing is probed: the page reads only connections the app made anyway.
 
+**Per hub.** Remote access is a hub's: its public address, its WireGuard, its Cloudflare tunnel
+and relay. `Page.remoteAccess` carries the hub, and `FleetReach` and `RemoteAccessReader` take it.
+Each hub's page (the hub's row in Hub and machines) has the same card on its Overview, for its
+owners; with several hubs the page's title names it ("Remote access · draugelis-hub").
+Imported WireGuard configs and Tailscale are this device's and show on every hub's page alike.
+
 **On the Hub tab** (`RemoteAccessSection`): one card under **Remote access**, after Hub and
-machines: a globe tile, green when any route works, then one line (`FleetReach.summary`) over
+machines; with several hubs, one per hub, its name leading: a globe tile, green when any route works, then one line (`FleetReach.summary`) over
 each route's mark and short name (● Hub ● Tailscale ○ Router VPN), and a chevron:
 
 - "Reachable from anywhere through the hub" — the hub route works;

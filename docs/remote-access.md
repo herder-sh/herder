@@ -90,7 +90,10 @@ endpoint on one UDP port, and devices enable it with one toggle.
   a pod that is the pod's own namespace, so the node's ports are the cluster admin's to
   check (`deploy/README.md`). The router forwards that one UDP port
   to the hub (`deploy/hub.yaml` has it on the Service; `deploy/README.md`, herder's
-  WireGuard, has the steps and the patch for a hub already running).
+  WireGuard, has the steps and the patch for a hub already running). Each hub has its own:
+  the apps set it on that hub's page (Hub › the hub › Remote access), and a terminal signed
+  in to the hub with `herder hub wireguard on --endpoint home.example.net:51900 [--port
+  51900] [--machine <hub>]`, `off` and `status`.
 - **Enrolled through pairing**: the device's toggle has client-core generate an X25519 key
   on the device and send its public key with `EnrollWireGuard` on its ordinary,
   authenticated connection to the hub (at home, or through the tunnel URL). The hub stores
