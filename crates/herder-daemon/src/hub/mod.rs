@@ -591,6 +591,7 @@ mod tests {
             failover: Default::default(),
             titles: Default::default(),
             follow_ups: Default::default(),
+            publish: Default::default(),
             resources: Default::default(),
             projects: Default::default(),
             mode: crate::config::Mode::Hub,

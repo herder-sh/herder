@@ -15,11 +15,12 @@ use std::io::{self, Read};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::pin::Pin;
+use std::sync::Arc;
 use std::time::Duration;
 
 use herder_protocol::{
-    Attachment, AttachmentId, Bytes, EventBody, FILE_MEDIA_TYPE, MAX_FILE_BYTES, SessionId,
-    Timestamp,
+    Attachment, AttachmentId, Bytes, EventBody, FILE_MEDIA_TYPE, MAX_FILE_BYTES, SecretRef,
+    SecretValue, SessionId, Timestamp,
 };
 use herder_tasktools::{ErrorCode, PublishInput, PublishOutput, ToolError};
 use nix::fcntl::OFlag;
@@ -27,6 +28,7 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
 use super::{SessionManager, attachments};
+use crate::hub::HostSecrets;
 
 /// Most bytes an artifact may have: as many as a prompt's file, so a client fetches it in one
 /// message.
@@ -50,39 +52,77 @@ pub trait Publisher: Send + Sync {
     fn upload(&self, name: String, media_type: &'static str, data: Bytes) -> UploadFuture;
 }
 
-/// [krowk](https://krowk.com), without an account: each artifact's link lasts a day.
+/// What the host fetches the krowk API key from its hub for, as the hub's audit shows it.
+const KEY_PURPOSE: &str = "publish:krowk";
+
+/// [krowk](https://krowk.com). With an API key, each artifact lands in the key's workspace and
+/// its link lasts as long as that keeps it; without one, it is uploaded anonymously and its
+/// link lasts a day.
 pub struct Krowk {
     api: String,
+    key: Option<KrowkKey>,
+}
+
+/// A krowk API key, as a hub secret; fetched for the host's own use at each upload, so a
+/// rotated key is picked up.
+pub struct KrowkKey {
+    /// The secret holding the key.
+    pub secret: SecretRef,
+    /// The host's hub's secrets.
+    pub secrets: Arc<HostSecrets>,
 }
 
 impl Krowk {
-    /// krowk's API.
-    pub fn new() -> Self {
-        Self::at("https://api.krowk.com")
+    /// krowk's API, with `key` when given, otherwise anonymously.
+    pub fn new(key: Option<KrowkKey>) -> Self {
+        Self::at("https://api.krowk.com", key)
     }
 
-    fn at(api: &str) -> Self {
+    fn at(api: &str, key: Option<KrowkKey>) -> Self {
         Self {
             api: api.trim_end_matches('/').to_owned(),
+            key,
         }
-    }
-}
-
-impl Default for Krowk {
-    fn default() -> Self {
-        Self::new()
     }
 }
 
 impl Publisher for Krowk {
     fn upload(&self, name: String, media_type: &'static str, data: Bytes) -> UploadFuture {
         let api = self.api.clone();
+        let key = self
+            .key
+            .as_ref()
+            .map(|key| (key.secret.clone(), Arc::clone(&key.secrets)));
         Box::pin(async move {
-            tokio::task::spawn_blocking(move || krowk_upload(&api, &name, media_type, &data.0))
-                .await
-                .map_err(|err| format!("the upload stopped: {err}"))?
+            let key = match key {
+                Some((secret, secrets)) => Some(api_key(&secret, &secrets).await?),
+                None => None,
+            };
+            tokio::task::spawn_blocking(move || {
+                krowk_upload(&api, key.as_ref(), &name, media_type, &data.0)
+            })
+            .await
+            .map_err(|err| format!("the upload stopped: {err}"))?
         })
     }
+}
+
+/// The krowk API key in `secret`, from the host's hub; an error rather than no key, so an
+/// upload meant for the key's workspace never goes out anonymously.
+async fn api_key(secret: &SecretRef, secrets: &HostSecrets) -> Result<SecretValue, String> {
+    let mut fetched = secrets
+        .fetch_for_host(KEY_PURPOSE, std::slice::from_ref(secret))
+        .await
+        .map_err(|error| {
+            format!(
+                "cannot get the krowk API key from the hub secret {secret}: {}",
+                error.message
+            )
+        })?;
+    fetched
+        .pop()
+        .map(|fetched| fetched.value)
+        .ok_or_else(|| format!("the hub sent no value for the krowk API key {secret}"))
 }
 
 /// krowk's answer to declaring an artifact.
@@ -104,8 +144,15 @@ struct Target {
 }
 
 /// Declares the artifact, puts its bytes where krowk says, then finalizes it: krowk's upload,
-/// blocking.
-fn krowk_upload(api: &str, name: &str, media_type: &str, data: &[u8]) -> Result<Link, String> {
+/// blocking. With `key`, the declaration and finalization are authorized by it; the bytes go
+/// to a presigned URL, which takes no key.
+fn krowk_upload(
+    api: &str,
+    key: Option<&SecretValue>,
+    name: &str,
+    media_type: &str,
+    data: &[u8],
+) -> Result<Link, String> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(300)))
         .http_status_as_error(false)
@@ -121,25 +168,33 @@ fn krowk_upload(api: &str, name: &str, media_type: &str, data: &[u8]) -> Result<
         "byte_size": data.len(),
         "checksum": checksum,
     });
-    let declared: Declared = serde_json::from_str(&answer(
-        agent
-            .post(format!("{api}/v1/artifacts"))
-            .header("Content-Type", "application/json")
-            .send(declare.to_string()),
-    )?)
-    .map_err(|err| format!("krowk answered the upload unexpectedly: {err}"))?;
+    let bearer = key.map(|key| format!("Bearer {}", key.expose()));
+    let mut post = agent
+        .post(format!("{api}/v1/artifacts"))
+        .header("Content-Type", "application/json");
+    if let Some(bearer) = &bearer {
+        post = post.header("Authorization", bearer);
+    }
+    let declared: Declared = serde_json::from_str(&answer(post.send(declare.to_string()))?)
+        .map_err(|err| format!("krowk answered the upload unexpectedly: {err}"))?;
     let mut put = agent.put(&declared.upload.url);
     for (header, value) in &declared.upload.headers {
         put = put.header(header, value);
     }
     answer(put.send(data))?;
-    let finalize = serde_json::json!({ "claim_token": declared.claim_token });
-    answer(
-        agent
-            .put(format!("{api}/v1/artifacts/{}/finalization", declared.slug))
-            .header("Content-Type", "application/json")
-            .send(finalize.to_string()),
-    )?;
+    // An anonymous artifact is finalized with the claim token its declaration gave; a keyed one
+    // may get none.
+    let finalize = match &declared.claim_token {
+        Some(token) => serde_json::json!({ "claim_token": token }),
+        None => serde_json::json!({}),
+    };
+    let mut put = agent
+        .put(format!("{api}/v1/artifacts/{}/finalization", declared.slug))
+        .header("Content-Type", "application/json");
+    if let Some(bearer) = &bearer {
+        put = put.header("Authorization", bearer);
+    }
+    answer(put.send(finalize.to_string()))?;
     Ok(Link {
         url: declared.url,
         expires_at: declared.expires_at,
@@ -473,7 +528,7 @@ mod tests {
             ]
         });
         let png = Bytes(b"\x89PNG\r\n\x1a\nrest".to_vec());
-        let link = Krowk::at(&base)
+        let link = Krowk::at(&base, None)
             .upload("shot.png".into(), "image/png", png.clone())
             .await
             .unwrap();
@@ -513,6 +568,91 @@ mod tests {
             finalize,
             serde_json::json!({ "claim_token": "krowk_claim_1" })
         );
+        for request in &requests {
+            assert_eq!(header(request, "authorization"), None, "{}", request.line);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_key_authorizes_the_declaration_and_finalization_only() {
+        let (base, served) = fake_krowk(|base| {
+            let declared = serde_json::json!({
+                "slug": "art_2",
+                "state": "pending",
+                "url": "https://krowk.com/a/art_2",
+                "expires_at": null,
+                "upload": {
+                    "method": "PUT",
+                    "url": format!("{base}/bucket/log.txt?sig=2"),
+                    "headers": { "Content-Type": "text/plain" }
+                }
+            });
+            vec![
+                (201, declared.to_string()),
+                (200, String::new()),
+                (200, r#"{"slug":"art_2","state":"ready"}"#.to_owned()),
+            ]
+        });
+        let key = SecretValue::new("krowk_sk_test").unwrap();
+        let link = tokio::task::spawn_blocking(move || {
+            krowk_upload(&base, Some(&key), "log.txt", "text/plain", b"ok")
+        })
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            link,
+            Link {
+                url: "https://krowk.com/a/art_2".into(),
+                expires_at: None,
+            }
+        );
+        let requests = served.join().unwrap();
+        assert_eq!(requests[0].line, "POST /v1/artifacts HTTP/1.1");
+        assert_eq!(
+            header(&requests[0], "authorization"),
+            Some("Bearer krowk_sk_test")
+        );
+        assert_eq!(requests[1].line, "PUT /bucket/log.txt?sig=2 HTTP/1.1");
+        assert_eq!(header(&requests[1], "authorization"), None);
+        assert_eq!(
+            requests[2].line,
+            "PUT /v1/artifacts/art_2/finalization HTTP/1.1"
+        );
+        assert_eq!(
+            header(&requests[2], "authorization"),
+            Some("Bearer krowk_sk_test")
+        );
+        let finalize: serde_json::Value = serde_json::from_slice(&requests[2].body).unwrap();
+        assert_eq!(finalize, serde_json::json!({}));
+    }
+
+    #[tokio::test]
+    async fn a_key_that_cannot_be_fetched_fails_the_upload_without_sending_it() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let krowk = Krowk::at(
+            &base,
+            Some(KrowkKey {
+                secret: "personal/KROWK_API_KEY".parse().unwrap(),
+                secrets: Arc::new(HostSecrets::default()),
+            }),
+        );
+        let error = krowk
+            .upload("log.txt".into(), "text/plain", Bytes(b"ok".to_vec()))
+            .await
+            .unwrap_err();
+        assert!(
+            error.contains(
+                "cannot get the krowk API key from the hub secret personal/KROWK_API_KEY"
+            ),
+            "{error}"
+        );
+        assert!(
+            listener.accept().is_err(),
+            "nothing is uploaded anonymously"
+        );
     }
 
     #[tokio::test]
@@ -523,7 +663,7 @@ mod tests {
                 r#"{"error":{"code":"rate_limited","message":"Too many uploads"}}"#.to_owned(),
             )]
         });
-        let error = Krowk::at(&base)
+        let error = Krowk::at(&base, None)
             .upload("log.txt".into(), "text/plain", Bytes(b"ok".to_vec()))
             .await
             .unwrap_err();

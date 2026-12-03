@@ -163,6 +163,23 @@
 //! and turn servers on and off from a client, as part of the settings; a change reaches each
 //! session when its CLI next starts.
 //!
+//! # Publishing
+//!
+//! What sessions `publish` is uploaded to [krowk](https://krowk.com) for its public link
+//! ([`crate::session::publish`]). Without a key the upload is anonymous and the link expires
+//! after a day; with one it lands in the key's krowk workspace and lasts as long as that
+//! keeps it:
+//!
+//! ```toml
+//! [publish]
+//! krowk_key_secret = "personal/KROWK_API_KEY" # a krowk API key, as a hub secret
+//! ```
+//!
+//! The key is fetched from the host's hub for the host's own use, as an endpoint account's
+//! `key_secret` is (see Hub), whenever an artifact is uploaded; the hub must grant its set to
+//! the host for the host's own use. When it cannot be fetched, the upload fails rather than
+//! going out anonymously.
+//!
 //! # Resources
 //!
 //! The `[resources]` table sets the limits every session's CLI runs under and the budget turns
@@ -382,6 +399,8 @@ pub struct Config {
     pub titles: TitlesConfig,
     /// When the daemon prompts an idle agent on its own.
     pub follow_ups: FollowUpsConfig,
+    /// How artifacts are uploaded for their public links.
+    pub publish: PublishConfig,
     /// Whether the daemon shares diagnostics, and where.
     pub telemetry: TelemetryConfig,
     /// Limits for the systemd scopes sessions run in.
@@ -528,6 +547,14 @@ impl Default for FollowUpsConfig {
     }
 }
 
+/// How artifacts are uploaded for their public links: the `[publish]` table.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PublishConfig {
+    /// The hub secret holding the krowk API key uploads are made with; anonymous when absent.
+    pub krowk_key_secret: Option<SecretRef>,
+}
+
 /// Whether the daemon shares diagnostics: the `[telemetry]` table.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -584,6 +611,7 @@ struct ConfigFile {
     failover: FailoverConfig,
     titles: TitlesFile,
     follow_ups: FollowUpsConfig,
+    publish: PublishConfig,
     telemetry: TelemetryConfig,
     resources: ResourcesConfig,
     projects: ProjectsFile,
@@ -611,6 +639,7 @@ impl Default for ConfigFile {
             failover: FailoverConfig::default(),
             titles: TitlesFile::default(),
             follow_ups: FollowUpsConfig::default(),
+            publish: PublishConfig::default(),
             telemetry: TelemetryConfig::default(),
             resources: ResourcesConfig::default(),
             projects: ProjectsFile::default(),
@@ -957,6 +986,7 @@ fn resolve(
         failover: file.failover,
         titles,
         follow_ups: file.follow_ups,
+        publish: file.publish,
         telemetry: file.telemetry,
         resources: file.resources,
         projects,
@@ -2953,6 +2983,7 @@ mod tests {
                     stall_after_secs: 900,
                     max_stall_nudges: 3,
                 },
+                publish: PublishConfig::default(),
                 resources: ResourcesConfig {
                     memory_max_percent: 25,
                     memory_high_percent: 90,
@@ -2979,6 +3010,39 @@ mod tests {
                 telemetry: Default::default(),
             }
         );
+    }
+
+    #[test]
+    fn the_publish_table_names_the_krowk_key_as_a_hub_secret() {
+        let tmp = tempfile::tempdir().unwrap();
+        let unset = write(tmp.path(), "");
+        let config = Config::load_with_env(Some(&unset), env(&[("HOME", "/home/dev")])).unwrap();
+        assert_eq!(config.publish.krowk_key_secret, None);
+
+        let set = write(
+            tmp.path(),
+            "[publish]\nkrowk_key_secret = \"personal/KROWK_API_KEY\"\n",
+        );
+        let config = Config::load_with_env(Some(&set), env(&[("HOME", "/home/dev")])).unwrap();
+        assert_eq!(
+            config.publish.krowk_key_secret,
+            Some("personal/KROWK_API_KEY".parse().unwrap())
+        );
+
+        for (text, expected) in [
+            (
+                "[publish]\nkrowk_key_secret = \"not a name\"\n",
+                "not a secret name",
+            ),
+            ("[publish]\nkrowk_key = \"krowk_sk_1\"\n", "unknown field"),
+        ] {
+            let path = write(tmp.path(), text);
+            let error = format!(
+                "{:#}",
+                Config::load_with_env(Some(&path), env(&[("HOME", "/home/dev")])).unwrap_err()
+            );
+            assert!(error.contains(expected), "{text}: {error}");
+        }
     }
 
     #[test]
