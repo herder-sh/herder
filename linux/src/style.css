@@ -979,3 +979,15 @@ statuspage.compact > scrolledwindow > viewport > box {
   color: alpha(currentColor, 0.7);
 }
 .link-small.accent { color: @accent_color; }
+
+/* Hub's needs-you cards, devices, and a hub page's freshness chips. */
+.needs-you-mark { color: @herder_attention; }
+.device-tile {
+  color: @herder_text_secondary;
+  background-color: @herder_raised;
+  border-radius: 8px;
+  padding: 6px;
+}
+.chip.state-success { color: @herder_success; }
+.chip.state-attention { color: @herder_attention; }
+.hub-page { margin: 18px 0 24px; }

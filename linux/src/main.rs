@@ -25,10 +25,14 @@
 
 #[cfg(target_os = "linux")]
 mod app;
+#[cfg(target_os = "linux")]
+mod directory;
 #[cfg(all(test, target_os = "linux"))]
 mod e2e;
 #[cfg(target_os = "linux")]
 mod hub;
+#[cfg(target_os = "linux")]
+mod hub_page;
 #[cfg(target_os = "linux")]
 mod images;
 #[cfg(target_os = "linux")]
@@ -44,9 +48,13 @@ mod markdown;
 #[cfg(target_os = "linux")]
 mod mcp;
 #[cfg(target_os = "linux")]
+mod needs_you;
+#[cfg(target_os = "linux")]
 mod new_session;
 #[cfg(target_os = "linux")]
 mod project_settings;
+#[cfg(target_os = "linux")]
+mod provider_versions;
 #[cfg(target_os = "linux")]
 mod prs;
 #[cfg(target_os = "linux")]

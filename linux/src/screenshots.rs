@@ -1097,3 +1097,56 @@ fn remote_access_screenshots() {
     capture(&dialog, &dir.join("address-headers.png"));
     dialog.close();
 }
+
+#[gtk::test]
+#[ignore = "writes the PR's screenshots; needs a display"]
+fn hub_sections_screenshots() {
+    adw::init().expect("libadwaita initializes");
+    crate::theme::load();
+    if let Some(settings) = gtk::Settings::default() {
+        settings.set_gtk_enable_animations(false);
+    }
+    let dir = out_dir("linux-hub-sections");
+    let window = MainWindow::new(None);
+    window.present();
+    window.set_size(1440, 900);
+    window.set_sender(std::rc::Rc::new(|host_id, command| {
+        Box::pin(async move { crate::view_tests::hub_answers(&host_id, &command) })
+    }));
+    window.set_ops(std::rc::Rc::new(crate::view_tests::RemoteOps(
+        std::rc::Rc::default(),
+    )));
+    window.show_machines(&crate::view_tests::hub_fleet());
+    window.pick_for_test(crate::lists::Section::Hub);
+    settle(Duration::from_millis(1500));
+    window.flush();
+    settle(Duration::from_millis(500));
+    capture(&window.root(), &dir.join("hub.png"));
+    if window.hub_scroll_to(700.0) {
+        settle(Duration::from_millis(600));
+        capture(&window.root(), &dir.join("hub-2.png"));
+        window.hub_scroll_to(0.0);
+    }
+
+    window
+        .hub_rows()
+        .into_iter()
+        .find(|row| row.title() == "herder-hub-0")
+        .expect("the hub's row")
+        .emit_activate();
+    settle(Duration::from_millis(800));
+    capture(&window.root(), &dir.join("hub-page.png"));
+    let mut toggles: Vec<gtk::ToggleButton> = Vec::new();
+    crate::window::find_all_for_test(window.root().upcast_ref(), &mut toggles);
+    toggles
+        .into_iter()
+        .find(|button| button.label().as_deref() == Some("Secrets"))
+        .expect("the Secrets tab")
+        .set_active(true);
+    settle(Duration::from_millis(800));
+    capture(&window.root(), &dir.join("hub-secrets.png"));
+    if window.hub_scroll_to(700.0) {
+        settle(Duration::from_millis(600));
+        capture(&window.root(), &dir.join("hub-secrets-2.png"));
+    }
+}

@@ -702,6 +702,14 @@ impl crate::machines::MachineOps for FakeOps {
         self.0.borrow_mut().push((host_id, enabled));
         done(Ok(()));
     }
+    fn install_provider(
+        &self,
+        _: HostId,
+        _: herder_protocol::Provider,
+        done: Box<dyn FnOnce(Result<(), String>)>,
+    ) {
+        done(Ok(()));
+    }
     fn set_addresses(&self, _: HostId, _: Vec<String>) -> Result<(), String> {
         Ok(())
     }
@@ -1754,6 +1762,17 @@ impl crate::machines::MachineOps for RemoteOps {
     fn set_hub_wireguard(&self, _: HostId, _: bool, done: Box<dyn FnOnce(Result<(), String>)>) {
         done(Ok(()));
     }
+    fn install_provider(
+        &self,
+        host_id: HostId,
+        provider: herder_protocol::Provider,
+        done: Box<dyn FnOnce(Result<(), String>)>,
+    ) {
+        self.0
+            .borrow_mut()
+            .push(format!("install {} {}", provider.as_str(), host_id));
+        done(Ok(()));
+    }
     fn set_addresses(&self, host_id: HostId, addresses: Vec<String>) -> Result<(), String> {
         self.0
             .borrow_mut()
@@ -2020,4 +2039,315 @@ fn proxy_headers_are_typed_as_name_value_lines() {
             "headers herder-hub-0 wss://hub.example.com CF-Access-Client-Id=abc CF-Access-Client-Secret=s3cret"
         ]
     );
+}
+
+/// Hub as the Mac app's screenshots have it: herder-hub-0 backing up trash-can-01, caught up,
+/// and work-mbp, 6 h behind; trash-can-01 on an older herder with older CLIs and a signed-out
+/// account; draugelis offline, syncing to no hub. You are on all of them.
+pub fn hub_fleet() -> Vec<herder_client_core::Machine> {
+    use crate::lists::tests::{head, machine, project};
+    use herder_client_core::ConnectionState;
+    use herder_protocol::{PersonId, Role};
+    let now = Timestamp::now();
+    let ago = |seconds: i64| {
+        Timestamp::from_second(now.as_second() - seconds)
+            .expect("a time")
+            .to_string()
+    };
+    let session = |id: &str, host: &str, project: &str, status: SessionStatus| {
+        let mut head = head(id, Some(project));
+        head.host_id = Some(HostId::new(host));
+        head.status = status;
+        head
+    };
+    let mut hub = machine(
+        "herder-hub-0",
+        "herder-hub-0",
+        vec![
+            session("s1", "trash-can-01", "p-trip1", SessionStatus::Running),
+            session("s2", "trash-can-01", "p-trip1", SessionStatus::Idle),
+            session("s3", "trash-can-01", "p-trip1", SessionStatus::Archived),
+            session("s4", "trash-can-01", "p-herder", SessionStatus::Archived),
+            session("s5", "work-mbp", "p-herder", SessionStatus::Idle),
+            session("s6", "work-mbp", "p-herder", SessionStatus::Archived),
+            session("s7", "work-mbp", "p-trip1", SessionStatus::Archived),
+        ],
+    );
+    hub.projects = vec![project("p-trip1", "trip1"), project("p-herder", "herder")];
+    hub.hosts = serde_json::from_value(serde_json::json!([
+        { "host_id": "trash-can-01", "host_name": "trash-can-01", "online": true, "last_seen": ago(60) },
+        { "host_id": "work-mbp", "host_name": "work-mbp", "online": false, "last_seen": ago(6 * 3600 + 120) },
+    ]))
+    .expect("hosts");
+    hub.hub = Some(
+        serde_json::from_value(serde_json::json!({
+            "sessions": 7, "events": 4210, "storage_bytes": 245_000_000_u64,
+            "hosts": [
+                { "host_id": "trash-can-01", "sessions": 4, "events": 2400, "last_event_at": ago(182), "lag_ms": 2000 },
+                { "host_id": "work-mbp", "sessions": 3, "events": 1810, "last_event_at": ago(6 * 3600 + 200), "lag_ms": 3000 },
+            ],
+        }))
+        .expect("a hub status"),
+    );
+    let providers = |claude: &str, codex: &str| -> Vec<herder_protocol::ProviderStatus> {
+        serde_json::from_value(serde_json::json!([
+            { "provider": "claude", "installed": true, "version": format!("{claude} (Claude Code)"), "latest_version": "2.1.14", "can_install": true, "can_update": true },
+            { "provider": "codex", "installed": true, "version": format!("codex-cli {codex}"), "latest_version": "0.98.0", "can_install": true, "can_update": true },
+        ]))
+        .expect("providers")
+    };
+    let mut can = machine("trash-can-01", "trash-can-01", Vec::new());
+    can.herder_version = Some("0.20.0".to_owned());
+    can.providers = providers("2.1.9", "0.97.0");
+    can.accounts = serde_json::from_value(serde_json::json!([
+        { "account_id": "claude-ops", "provider": "claude", "label": "ops", "usage": [], "needs_login": ago(3600) },
+    ]))
+    .expect("accounts");
+    let mut work = machine("work-mbp", "work-mbp", Vec::new());
+    work.herder_version = Some("0.21.0".to_owned());
+    work.providers = providers("2.1.14", "0.98.0");
+    let mut draugelis = machine("draugelis", "draugelis", Vec::new());
+    draugelis.connection = ConnectionState::Disconnected {
+        error: "asleep".to_owned(),
+    };
+    let mut fleet = vec![hub, can, work, draugelis];
+    for machine in &mut fleet {
+        machine.role = Some(Role::Owner);
+        machine.person_id = Some(PersonId::new("me"));
+    }
+    fleet
+}
+
+/// What the machines of [`hub_fleet`] say of their people: you, on a Linux app and an iPhone
+/// on both machines, and a teammate.
+pub fn hub_people(host_id: &HostId) -> CommandResult {
+    let device = |id: &str, client: &str| serde_json::json!({ "device_id": format!("{id}-{host_id}"), "client": client, "paired_at": "2026-11-01T00:00:00Z", "online": true });
+    CommandResult::People {
+        people: serde_json::from_value(serde_json::json!([
+            { "person_id": "me", "name": "Robin", "role": "owner", "passkeys": [],
+              "devices": [device("gtk", "herder-gtk/0.27.4"), device("ios", "herder-ios/0.27.4")] },
+            { "person_id": "sam", "name": "Sam", "role": "member", "passkeys": [], "devices": [] },
+        ]))
+        .expect("people"),
+    }
+}
+
+/// What the machines of [`hub_fleet`] answer: their people; the hub's secrets, a set granted
+/// to trash-can-01 and an empty one, and their latest fetch.
+pub fn hub_answers(host_id: &HostId, command: &CommandBody) -> Result<CommandResult, String> {
+    Ok(match command {
+        CommandBody::ListPeople => hub_people(host_id),
+        CommandBody::ListSecrets => CommandResult::Secrets {
+            sets: serde_json::from_value(serde_json::json!([
+                { "name": "prod", "hosts": ["trash-can-01"] },
+                { "name": "staging", "hosts": [] },
+            ]))
+            .expect("sets"),
+            secrets: serde_json::from_value(serde_json::json!([
+                { "set": "prod", "name": "STRIPE_KEY", "description": "Charges in production", "updated_at": "2026-11-30T10:00:00Z" },
+                { "set": "prod", "name": "DATABASE_URL", "description": "The production database", "updated_at": "2026-11-12T09:00:00Z" },
+            ]))
+            .expect("secrets"),
+        },
+        CommandBody::ListSecretAudit { .. } => CommandResult::SecretAudit {
+            entries: serde_json::from_value(serde_json::json!([
+                { "id": 1, "at": "2026-12-01T10:00:00Z", "host_id": "trash-can-01", "purpose": "deploy", "set": "prod", "name": "STRIPE_KEY" },
+            ]))
+            .expect("entries"),
+        },
+        other => remote_answers(other)?,
+    })
+}
+
+/// The buttons labelled `label` anywhere in the window, in order.
+fn buttons(window: &MainWindow, label: &str) -> Vec<gtk::Button> {
+    let mut found: Vec<gtk::Button> = Vec::new();
+    crate::window::find_all_for_test(window.root().upcast_ref(), &mut found);
+    found.retain(|button| button.label().as_deref() == Some(label) && button.is_mapped());
+    found
+}
+
+#[gtk::test]
+fn hub_says_what_needs_you_the_updates_and_your_devices() {
+    adw::init().expect("libadwaita initializes");
+    let window = MainWindow::new(None);
+    let sent: Rc<RefCell<Vec<(HostId, CommandBody)>>> = Rc::default();
+    let log = Rc::clone(&sent);
+    window.set_sender(Rc::new(move |host_id: HostId, command| {
+        log.borrow_mut().push((host_id.clone(), command.clone()));
+        Box::pin(async move { hub_answers(&host_id, &command) })
+    }));
+    let ops = Rc::new(RefCell::new(Vec::new()));
+    window.set_ops(Rc::new(RemoteOps(Rc::clone(&ops))));
+    window.show_machines(&hub_fleet());
+    window.pick_for_test(crate::lists::Section::Hub);
+    window.root().present();
+    until("your devices", || {
+        settle(Duration::from_millis(10));
+        has(&window.hub_texts(), "Your devices")
+    });
+    let texts = window.hub_texts();
+    let at = |wanted: &str| {
+        texts
+            .iter()
+            .position(|text| text == wanted)
+            .unwrap_or_else(|| panic!("{wanted} in {texts:?}"))
+    };
+    // What needs you first, then the machines, remote access, the updates and your devices.
+    assert!(
+        has(&texts, "1 needs you"),
+        "the header's count in {texts:?}"
+    );
+    let order = [
+        "Needs you  1",
+        "Claude · ops is signed out on trash-can-01",
+        "Sessions there can’t use it until it signs in again.",
+        "Sign In…",
+        "Hub and machines",
+        "herder-hub-0",
+        "Other machines",
+        "draugelis",
+        "Remote access",
+        "Updates",
+        "herder 0.21.0 is out",
+        "trash-can-01 runs 0.20.0.",
+        "Claude and Codex have updates",
+        "On trash-can-01.",
+        "Update All",
+        "Your devices  2",
+        "Linux",
+        "On 3 machines",
+        "This device",
+        "iPhone",
+    ];
+    let places: Vec<usize> = order.iter().map(|wanted| at(wanted)).collect();
+    assert!(places.is_sorted(), "{order:?} in order in {texts:?}");
+
+    // Update updates herder when the machine is idle; Update All each CLI that can be.
+    buttons(&window, "Update")[0].emit_clicked();
+    buttons(&window, "Update All")[0].emit_clicked();
+    settle(Duration::from_millis(50));
+    assert!(sent.borrow().iter().any(|(host, command)| {
+        *host == HostId::new("trash-can-01")
+            && *command
+                == CommandBody::UpdateDaemon {
+                    when: herder_protocol::UpdateWhen::Idle,
+                }
+    }));
+    assert_eq!(
+        *ops.borrow(),
+        ["install claude trash-can-01", "install codex trash-can-01"]
+    );
+    // Sign In… opens the account's machine.
+    buttons(&window, "Sign In…")[0].emit_clicked();
+    settle(Duration::from_millis(50));
+    assert!(has(&window.hub_texts(), "trash-can-01"));
+    assert!(!has(&window.hub_texts(), "Needs you"));
+}
+
+#[gtk::test]
+fn a_hubs_page_says_how_current_each_host_is_and_keeps_its_secrets() {
+    adw::init().expect("libadwaita initializes");
+    let window = MainWindow::new(None);
+    let sent: Rc<RefCell<Vec<CommandBody>>> = Rc::default();
+    let log = Rc::clone(&sent);
+    window.set_sender(Rc::new(move |host_id: HostId, command| {
+        log.borrow_mut().push(command.clone());
+        Box::pin(async move { hub_answers(&host_id, &command) })
+    }));
+    window.set_ops(Rc::new(RemoteOps(Rc::default())));
+    window.show_machines(&hub_fleet());
+    window.pick_for_test(crate::lists::Section::Hub);
+    window.root().present();
+    settle(Duration::from_millis(50));
+    window
+        .hub_rows()
+        .into_iter()
+        .find(|row| row.title() == "herder-hub-0")
+        .expect("the hub's row")
+        .emit_activate();
+    settle(Duration::from_millis(50));
+    let texts = window.hub_texts();
+    for wanted in [
+        "herder-hub-0",
+        "Connected · backing up 2 hosts · last batch 3 min. ago",
+        "7 sessions",
+        "2 idle",
+        "4 archived",
+        "245 MB",
+        "Hosts  2",
+        "trash-can-01",
+        "✓ caught up",
+        "trip1 3 · herder 1",
+        "work-mbp",
+        "6 h behind",
+        "Why?",
+        "herder 2 · trip1 1",
+        "Remote access",
+    ] {
+        assert!(has(&texts, wanted), "{wanted} in {texts:?}");
+    }
+
+    // Secrets lists the sets, granted to hosts by switches, and the latest fetches.
+    buttons(&window, "Secrets")[0].emit_clicked();
+    until("the secrets", || {
+        settle(Duration::from_millis(10));
+        has(&window.hub_texts(), "STRIPE_KEY")
+    });
+    let texts = window.hub_texts();
+    for wanted in [
+        "prod",
+        "Granted to",
+        "trash-can-01",
+        "Charges in production",
+        "Recent access",
+        "prod/STRIPE_KEY",
+        "trash-can-01 · deploy",
+        "New set",
+    ] {
+        assert!(has(&texts, wanted), "{wanted} in {texts:?}");
+    }
+    let work = window
+        .hub_rows()
+        .into_iter()
+        .find_map(|row| {
+            row.downcast::<adw::SwitchRow>()
+                .ok()
+                .filter(|row| row.title() == "work-mbp")
+        })
+        .expect("work-mbp's switch");
+    assert!(!work.is_active());
+    work.set_active(true);
+    settle(Duration::from_millis(50));
+    assert!(sent.borrow().contains(&CommandBody::GrantSecretSet {
+        set: "prod".to_owned(),
+        host_id: HostId::new("work-mbp"),
+        host_use: false,
+        assertion: None,
+    }));
+    // A set's name is checked before it is sent.
+    let entry = window
+        .hub_rows()
+        .into_iter()
+        .find_map(|row| row.downcast::<adw::EntryRow>().ok())
+        .expect("the new set's field");
+    entry.set_text("Staging");
+    buttons(&window, "Create")[0].emit_clicked();
+    settle(Duration::from_millis(50));
+    assert!(has(
+        &window.hub_texts(),
+        "A set's name is lowercase letters, digits and single hyphens"
+    ));
+    let entry = window
+        .hub_rows()
+        .into_iter()
+        .find_map(|row| row.downcast::<adw::EntryRow>().ok())
+        .expect("the new set's field");
+    entry.set_text("staging");
+    buttons(&window, "Create")[0].emit_clicked();
+    settle(Duration::from_millis(50));
+    assert!(sent.borrow().contains(&CommandBody::CreateSecretSet {
+        set: "staging".to_owned(),
+        assertion: None,
+    }));
 }
