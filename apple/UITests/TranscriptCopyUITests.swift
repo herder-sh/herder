@@ -53,7 +53,10 @@ final class TranscriptCopyUITests: XCTestCase {
 
     /// Long-presses `message` until the edit menu shows `item`: once the session has slid in
     /// from the Board, which it is still doing when the message first exists, and up to three
-    /// times. A press during the push landed on a moving view and selected nothing.
+    /// times, as a person presses again. On a loaded CI runner the simulator can stall for
+    /// seconds: the recordings of both failures (#766, #780) show the message at rest for 4 to
+    /// 7 s before the press, and the session's "Working…" clock jumping 6:57 to 7:02 across the
+    /// press. A press that spans a stall reaches the text view as a tap and selects nothing.
     @MainActor
     private func longPress(_ message: XCUIElement, until item: XCUIElement) -> Bool {
         var frame = message.frame
