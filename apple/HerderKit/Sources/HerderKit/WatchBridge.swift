@@ -99,13 +99,11 @@ final class WatchBridge: NSObject {
     /// complication's, which wakes the watch app at once while its budget lasts.
     private func followWaiting(_ fleet: Fleet) {
         waiting = Task { [weak self] in
-            let snapshots = Observations { @MainActor in Self.snapshot(of: fleet) }
             var sent: WatchSnapshot?
-            for await snapshot in snapshots {
+            await Self.follow({ Self.snapshot(of: fleet) }, every: Self.transferEvery) { snapshot in
                 if let snapshot, snapshot.differs(from: sent), self?.transfer(snapshot, urgent: sent != nil) == true {
                     sent = snapshot
                 }
-                try? await Task.sleep(for: Self.transferEvery)
             }
         }
     }
