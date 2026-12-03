@@ -73,12 +73,18 @@ targets:
     platform: watchOS
     sources:
       - path: Watch
-        excludes: ["Info.plist"]
+        excludes: ["Info.plist", "*.entitlements"]
+      # The widget's faces, which the screenshots show through the app (`-screen widget`).
+      - path: WatchWidgets/NeedsYouViews.swift
+      - path: WatchWidgets/Assets.xcassets
     dependencies:
       - package: WatchLink
+      - target: herder-watchOS-Widgets
     settings:
       base:
         PRODUCT_MODULE_NAME: HerderWatch
+        # The App Group it keeps the widget's snapshot in.
+        CODE_SIGN_ENTITLEMENTS: Watch/herder-watchOS.entitlements
         # Under the iOS app's id, whichever that is (see herder-iOS).
         PRODUCT_BUNDLE_IDENTIFIER: $(HERDER_IOS_BUNDLE_ID:default=sh.herder.Herder).watchkitapp
         INFOPLIST_FILE: Watch/Info.plist
@@ -87,6 +93,30 @@ targets:
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: ""
         # Archived inside the iOS app only, so the archive stays one app to export.
+        SKIP_INSTALL: YES
+  # The watch app's widget: how many sessions need you, in the Smart Stack and as a complication.
+  herder-watchOS-Widgets:
+    type: app-extension
+    platform: watchOS
+    sources:
+      - path: WatchWidgets
+        excludes: ["Info.plist", "*.entitlements"]
+    dependencies:
+      - package: WatchLink
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+    settings:
+      base:
+        PRODUCT_NAME: herder-widgets
+        PRODUCT_MODULE_NAME: HerderWatchWidgets
+        PRODUCT_BUNDLE_IDENTIFIER: $(HERDER_IOS_BUNDLE_ID:default=sh.herder.Herder).watchkitapp.widgets
+        INFOPLIST_FILE: WatchWidgets/Info.plist
+        INFOPLIST_KEY_CFBundleDisplayName: herder
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
+        # The App Group the watch app keeps its snapshot in.
+        CODE_SIGN_ENTITLEMENTS: WatchWidgets/herder-watchOS-Widgets.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: ""
         SKIP_INSTALL: YES
   # The watch app's screens on demo sessions, for review; the `apple` workflow's watch job.
   herder-watchOS-Screenshots:
