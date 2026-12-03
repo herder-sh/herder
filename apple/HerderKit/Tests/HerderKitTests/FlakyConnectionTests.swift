@@ -301,20 +301,23 @@ struct FlakyConnectionTests {
     }
 
     /// While this device has no connection to the host, the session shows from the hub's
-    /// copy: the hub refuses a prompt, so the session is read-only, and its row says the
-    /// host is not connected though the hub sees it online.
+    /// copy, and its row says the host is not connected though the hub sees it online. What is
+    /// sent about it still goes to the host, which this device is paired with, once it is back:
+    /// the hub refuses it.
     @Test func aSessionShownFromTheHubSaysItsHostIsNotConnected() throws {
         let fleet = try openFleet()
         list([devbox(), hub()], on: fleet)
         #expect(rows(fleet).first?.fromHub == false)
-        #expect(!fleet.isReplica(direct))
+        #expect(fleet.origin(of: direct) == direct)
+        #expect(fleet.reachesHost(of: direct))
 
         list([devbox(.disconnected(error: "unreachable")), hub()], on: fleet)
         let row = try #require(rows(fleet).first)
         #expect(row.key == replica)
         #expect(row.fromHub)
         #expect(!row.machineOffline)
-        #expect(fleet.isReplica(replica))
-        #expect(!fleet.isReplica(direct))
+        #expect(fleet.origin(of: replica) == direct)
+        #expect(fleet.drivable(replica))
+        #expect(!fleet.reachesHost(of: replica))
     }
 }
