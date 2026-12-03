@@ -1,10 +1,17 @@
 import Herder
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 /// An agent's `request_secret`, as its card shows it: the secret's name with Decline, where it
 /// goes as a chip that changes the set, the agent's hint as a link and steps, and, fixed at the
 /// bottom, the value field with Paste or Store. Only the hint scrolls, so short of room (the
 /// keyboard up under a pinned card, a long hint) the field and Store stay in view.
+///
+/// On the Mac the card's field also opens the same ask in a sheet, as a password prompt: the
+/// field focused, ⌘V pastes the value whole (several lines too), Return stores, Esc closes it
+/// and leaves the request pending.
 struct SecretRequestAsk: View {
     let request: PendingRequest
     let fleet: Fleet
@@ -13,6 +20,15 @@ struct SecretRequestAsk: View {
     @Binding var value: SecretInput
     /// What the card shows of the session and why it routed here, under the destination.
     let context: AnyView
+    #if os(macOS)
+    /// Closes the sheet this ask is in; `nil` in the card.
+    var close: (() -> Void)?
+    /// Where ⌘V in the sheet reads the value from.
+    var pasteboard = NSPasteboard.general
+    @State private var inSheet = false
+    #endif
+    @FocusState private var focused: Bool
+    @State private var storing = false
     @State private var hub: Machine?
     @State private var sets: [String] = []
     /// The hub's secrets, to tell whether the picked set has the name already.
@@ -24,7 +40,7 @@ struct SecretRequestAsk: View {
         VStack(alignment: .leading, spacing: 10) {
             header
             destination
-            context
+            if !inSheetView { context }
             let hint = SecretHint(secret.description)
             if !hint.isEmpty {
                 // A long hint scrolls under the header rather than pushing the field out of view.
@@ -33,14 +49,77 @@ struct SecretRequestAsk: View {
                     ScrollView { hintView(hint) }.frame(maxHeight: 240)
                 }
             }
+            #if os(macOS)
+            if inSheetView {
+                valueField
+                // The card shows the machine's refusal under itself; the sheet hides the card.
+                if let refusal = fleet.refusals[request.session.key] {
+                    Text(refusal).font(.footnote).foregroundStyle(Theme.failure)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                sheetButtons
+            } else {
+                entry
+            }
+            #else
             entry
+            #endif
             if let problem {
                 Text(problem).font(.footnote).foregroundStyle(Theme.failure)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
         .task(id: request.session.key.hostId) { await load() }
+        #if os(macOS)
+        .sheet(isPresented: $inSheet) {
+            SecretRequestAsk(
+                request: request, fleet: fleet, secret: secret, picked: $picked, value: $value,
+                context: AnyView(EmptyView()), close: { inSheet = false }
+            )
+            .modifier(SecretSheetFrame())
+        }
+        // The next request of a batch is not the one the sheet was opened for.
+        .onChange(of: request.requestId) { inSheet = false }
+        #endif
     }
+
+    /// Whether this is the Mac's sheet rather than the card.
+    private var inSheetView: Bool {
+        #if os(macOS)
+        close != nil
+        #else
+        false
+        #endif
+    }
+
+    #if os(macOS)
+    /// Esc closes the sheet and leaves the request pending; ⌘V pastes the value whole, its
+    /// lines too, which a secure field would drop; Return stores.
+    private var sheetButtons: some View {
+        HStack(spacing: 10) {
+            Spacer(minLength: 0)
+            Button("Cancel") { close?() }
+                .keyboardShortcut(.cancelAction)
+                .accessibilityIdentifier("request-secret-sheet-cancel")
+            Button("Paste") { paste() }
+                .keyboardShortcut("v", modifiers: .command)
+                .help("Pastes the value (⌘V)")
+                .accessibilityIdentifier("request-secret-sheet-paste")
+            Button("Store") { Task { await store() } }
+                .keyboardShortcut(.defaultAction)
+                .disabled(value.isEmpty || storing)
+                .accessibilityIdentifier("request-secret-sheet-store")
+        }
+        .controlSize(.large)
+        .padding(.top, 4)
+    }
+
+    /// The pasteboard's text, as the value: all of it, replacing what was typed.
+    private func paste() {
+        guard let text = pasteboard.string(forType: .string), !text.isEmpty else { return }
+        value = SecretInput(text: text)
+    }
+    #endif
 
     /// The key and the secret's name, which is the question; Decline answers no.
     private var header: some View {
@@ -192,9 +271,22 @@ struct SecretRequestAsk: View {
                     #if os(iOS)
                     .textInputAutocapitalization(.never)
                     #endif
+                    .focused($focused)
                     .onSubmit { Task { await store() } }
                     .accessibilityIdentifier("request-secret-value")
             }
+            #if os(macOS)
+            if !inSheetView {
+                Button { inSheet = true } label: {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                        .foregroundStyle(Theme.tertiary).hitTarget()
+                }
+                .buttonStyle(.plain)
+                .help("Enter in a sheet: ⌘V pastes, Return stores, Esc closes")
+                .accessibilityLabel("Enter in a sheet")
+                .accessibilityIdentifier("request-secret-sheet")
+            }
+            #endif
             Button { explaining = true } label: {
                 Image(systemName: "info.circle").foregroundStyle(Theme.tertiary).hitTarget()
             }
@@ -215,12 +307,19 @@ struct SecretRequestAsk: View {
         .frame(maxWidth: .infinity, minHeight: 48)
         .background(Theme.canvas, in: .rect(cornerRadius: Theme.corner))
         .overlay(RoundedRectangle(cornerRadius: Theme.corner).strokeBorder(value.isEmpty ? Theme.accent : Theme.stroke))
+        // The sheet is there to take the value: it opens on the field.
+        .onAppear { if inSheetView { focused = true } }
     }
 
     private func store() async {
-        guard SecretRequestAsk.problem(value) == nil else { return }
+        guard !storing, SecretRequestAsk.problem(value) == nil else { return }
+        storing = true
+        defer { storing = false }
         if await fleet.supplySecret(request, secret, value: value, in: chosen) {
             value = SecretInput()
+            #if os(macOS)
+            close?()
+            #endif
         }
     }
 
@@ -297,6 +396,18 @@ struct SecretRequestAsk: View {
         return "Pasted \(SecretStoreAsk.size(UInt64(value.text.utf8.count))), \(lines) line\(lines == 1 ? "" : "s")"
     }
 }
+
+#if os(macOS)
+/// The Mac's secret sheet: as wide as a password prompt, on the sheet's colour.
+struct SecretSheetFrame: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .padding(20)
+            .frame(width: 480)
+            .background(Theme.sheet)
+    }
+}
+#endif
 
 /// An agent's one-line hint, as the card shows it: what the value is, then where to get it as
 /// numbered steps. An arrow-chained path, `https://dash.cloudflare.com/profile → API Tokens →

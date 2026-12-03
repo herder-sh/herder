@@ -73,6 +73,100 @@ import AppKit
         #expect(Self.inFullView(field, in: host), "the value field is cut off or scrolled out of view")
     }
 
+    /// The Mac's sheet for a `request_secret`, as the card's expand button opens it: with a long
+    /// hint and the warning that it replaces a value, with a short hint, and with a multi-line
+    /// value pasted; with `HERDER_SCREENSHOT_DIR` set, each is written there as
+    /// `request-secret-sheet-<case>.png`.
+    @Test(arguments: SecretSheetCase.allCases)
+    func drawsTheSecretSheet(_ shown: SecretSheetCase) throws {
+        let sheet = try SecretSheetHarness(fleet: fleet(), shown: shown)
+        let host = try hosted(sheet.view)
+        let png = try snapshot(host)
+        let name = "request-secret-sheet-\(shown).png"
+        Attachment.record(png, named: name)
+        if let dir = ProcessInfo.processInfo.environment["HERDER_SCREENSHOT_DIR"] {
+            try png.write(to: URL(fileURLWithPath: dir).appendingPathComponent(name))
+        }
+    }
+
+    /// The sheet opens with the value field taking keys, so the value goes in without a click.
+    @Test func focusesTheValueFieldWhenTheSheetOpens() async throws {
+        let sheet = try SecretSheetHarness(fleet: fleet(), shown: .short)
+        let host = try hosted(sheet.view, key: true)
+        let field = try #require(Self.subviews(of: host).first { $0 is NSSecureTextField } as? NSSecureTextField)
+        try await Self.settle { field.currentEditor() != nil }
+        #expect(field.currentEditor() != nil, "the value field is not first responder")
+        #expect(host.window?.firstResponder === field.currentEditor())
+    }
+
+    /// ⌘V puts the pasteboard's text in whole, its newlines too, which a secure field drops.
+    @Test func pastesAMultiLineValueWithCommandV() async throws {
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        pasteboard.clearContents()
+        pasteboard.setString(SecretSheetCase.pem, forType: .string)
+        let sheet = try SecretSheetHarness(fleet: fleet(), shown: .short, pasteboard: pasteboard)
+        let host = try hosted(sheet.view, key: true)
+        try Self.press("v", modifiers: .command, in: host)
+        try await Self.settle { sheet.box.value.text == SecretSheetCase.pem }
+        #expect(sheet.box.value.text == SecretSheetCase.pem)
+        host.layoutSubtreeIfNeeded()
+        #expect(!Self.subviews(of: host).contains { $0 is NSSecureTextField }, "the pasted lines show as a secure field")
+    }
+
+    /// Esc closes the sheet without answering: the request stays pending.
+    @Test func closesWithEscapeWithoutAnswering() async throws {
+        let fleet = try self.fleet()
+        let sheet = SecretSheetHarness(fleet: fleet, shown: .short)
+        sheet.box.value = SecretInput(text: "npm_abc")
+        let host = try hosted(sheet.view, key: true)
+        try Self.press("\u{1b}", keyCode: 53, in: host)
+        try await Self.settle { sheet.box.closed > 0 }
+        #expect(sheet.box.closed == 1)
+        #expect(fleet.refusals[RequestCardScreenshotCase.short.request.session.key] == nil, "Esc tried to answer")
+        #expect(sheet.box.value.text == "npm_abc")
+    }
+
+    /// Return stores the value: here, with no hub to take it, the machine's refusal shows and
+    /// the sheet stays open.
+    @Test func storesWithReturn() async throws {
+        let fleet = try self.fleet()
+        let sheet = SecretSheetHarness(fleet: fleet, shown: .short)
+        sheet.box.value = SecretInput(text: "npm_abc")
+        let host = try hosted(sheet.view, key: true)
+        let key = RequestCardScreenshotCase.short.request.session.key
+        try Self.press("\r", keyCode: 36, in: host)
+        try await Self.settle { fleet.refusals[key] != nil }
+        #expect(fleet.refusals[key] != nil, "Return did not store")
+        #expect(sheet.box.closed == 0)
+    }
+
+    /// Sends a key down as the keyboard would, to the window `host` is in.
+    private static func press(
+        _ characters: String, keyCode: UInt16 = 9, modifiers: NSEvent.ModifierFlags = [], in host: NSView
+    ) throws {
+        let window = try #require(host.window)
+        let event = try #require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, characters: characters,
+            charactersIgnoringModifiers: characters, isARepeat: false, keyCode: keyCode))
+        window.sendEvent(event)
+    }
+
+    /// Lets SwiftUI and AppKit catch up until `done`, for at most a second.
+    private static func settle(_ done: () -> Bool) async throws {
+        for _ in 0..<100 where !done() {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    private func fleet() throws -> Fleet {
+        guard case .opened(let fleet) = Profile.open(at: temporaryProfile(), client: "test") else {
+            throw ProfileUnavailable()
+        }
+        return fleet
+    }
+
     /// Whether all of `view` shows: inside `host` and every scroll view it is in.
     private static func inFullView(_ view: NSView, in host: NSView) -> Bool {
         var ancestor = view.superview
@@ -88,10 +182,7 @@ import AppKit
     }
 
     private func secretCard(_ shown: RequestCardScreenshotCase) throws -> some View {
-        guard case .opened(let fleet) = Profile.open(at: temporaryProfile(), client: "test") else {
-            throw ProfileUnavailable()
-        }
-        return RequestCard(request: shown.request, fleet: fleet)
+        try RequestCard(request: shown.request, fleet: fleet())
     }
 
     private struct ProfileUnavailable: Error {}
@@ -99,19 +190,30 @@ import AppKit
     /// `card` `width` points wide, as the app's dark appearance shows it, hosted in a window, as
     /// the field and Paste are AppKit's; `height` tall, else as tall as it fits.
     private func hosted(_ card: some View, width: Double, height: CGFloat?) throws -> NSHostingView<AnyView> {
-        let root = card
-            .frame(width: width)
-            .frame(height: height, alignment: .bottom)
-            .padding(20)
-            .background(Theme.canvas)
-            .environment(\.colorScheme, .dark)
-        let host = NSHostingView(rootView: AnyView(root))
+        try hosted(
+            card
+                .frame(width: width)
+                .frame(height: height, alignment: .bottom)
+                .padding(20)
+                .background(Theme.canvas))
+    }
+
+    /// `view` as the app's dark appearance shows it, in a window of its own size; `key`, that
+    /// window takes keys, as a sheet does.
+    private func hosted(_ view: some View, key: Bool = false) throws -> NSHostingView<AnyView> {
+        let host = NSHostingView(rootView: AnyView(view.environment(\.colorScheme, .dark)))
         host.appearance = NSAppearance(named: .darkAqua)
         host.frame = NSRect(origin: .zero, size: host.fittingSize)
-        let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        let window = KeyWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.contentView = host
+        if key { window.makeKeyAndOrderFront(nil) }
         host.layoutSubtreeIfNeeded()
         return host
+    }
+
+    /// A borderless window that can take keys, as a sheet's can.
+    private final class KeyWindow: NSWindow {
+        override var canBecomeKey: Bool { true }
     }
 
     private func snapshot(_ host: NSView) throws -> Data {
@@ -119,7 +221,53 @@ import AppKit
         host.cacheDisplay(in: host.bounds, to: rep)
         return try #require(rep.representation(using: .png, properties: [:]))
     }
+}
 
+/// The Mac's secret sheet for a test, with the value and whether it closed kept where the test
+/// reads them.
+@MainActor struct SecretSheetHarness {
+    @Observable final class Box {
+        var value = SecretInput()
+        var picked: String?
+        var closed = 0
+    }
+
+    let box = Box()
+    let fleet: Fleet
+    let shown: SecretSheetCase
+    var pasteboard = NSPasteboard.general
+
+    init(fleet: Fleet, shown: SecretSheetCase, pasteboard: NSPasteboard = .general) {
+        self.fleet = fleet
+        self.shown = shown
+        self.pasteboard = pasteboard
+        if shown == .pasted { box.value = SecretInput(text: SecretSheetCase.pem) }
+    }
+
+    var view: some View {
+        let box = box
+        let request = shown.card.request
+        return SecretRequestAsk(
+            request: request, fleet: fleet, secret: shown.card.secret,
+            picked: Binding(get: { box.picked }, set: { box.picked = $0 }),
+            value: Binding(get: { box.value }, set: { box.value = $0 }),
+            context: AnyView(EmptyView()), close: { box.closed += 1 }, pasteboard: pasteboard
+        )
+        .modifier(SecretSheetFrame())
+    }
+}
+
+/// The Mac's secret sheets the screenshot tests draw: a long hint that replaces a value, a short
+/// hint, and a PEM key pasted.
+enum SecretSheetCase: String, CaseIterable, CustomStringConvertible {
+    case long, short, pasted
+    var description: String { rawValue }
+
+    var card: RequestCardScreenshotCase { self == .short ? .short : .long }
+
+    static let pem = "-----BEGIN PRIVATE KEY-----\n"
+        + String(repeating: "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7\n", count: 26)
+        + "-----END PRIVATE KEY-----\n"
 }
 #endif
 
