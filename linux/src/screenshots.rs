@@ -611,3 +611,23 @@ fn integrations_screenshots() {
     );
     capture(&window.dialog(), &dir.join("add-bot.png"));
 }
+
+/// Welcome, on a device with no machines:
+/// `cargo test -p herder-gtk welcome_screenshot -- --ignored` writes it to
+/// `docs/screenshots/linux-welcome/`.
+#[gtk::test]
+#[ignore = "writes the PR's screenshots; needs a display"]
+fn welcome_screenshot() {
+    adw::init().expect("libadwaita initializes");
+    crate::theme::load();
+    if let Some(settings) = gtk::Settings::default() {
+        settings.set_gtk_enable_animations(false);
+    }
+    let dir = out_dir("linux-welcome");
+    let window = MainWindow::new(None);
+    window.show_machines(&[]);
+    window.present();
+    window.set_size(1440, 900);
+    settle(Duration::from_millis(1500));
+    capture(&window.root(), &dir.join("welcome.png"));
+}

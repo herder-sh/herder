@@ -322,8 +322,8 @@ impl HubPage {
         self.machines.set_remove_account(remove);
     }
 
-    pub fn add_machine(&self, parent: &impl IsA<gtk::Widget>) {
-        self.machines.add_machine(parent);
+    pub fn add_machine(&self, parent: &impl IsA<gtk::Widget>, opened: &str) {
+        self.machines.add_machine(parent, opened);
     }
 
     /// Back to Hub from a machine's page.

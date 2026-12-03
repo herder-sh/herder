@@ -2,8 +2,9 @@
 Type=Application
 Name=herder
 Comment=Watch and steer coding agents across your machines
-Exec=herder-gtk
+Exec=herder-gtk %u
 Icon=sh.herder.Herder
 Terminal=false
 Categories=Development;
 StartupNotify=true
+MimeType=x-scheme-handler/herder;

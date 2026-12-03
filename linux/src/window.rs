@@ -32,6 +32,8 @@ const REDRAW: Duration = Duration::from_millis(120);
 pub struct MainWindow {
     window: adw::ApplicationWindow,
     toasts: adw::ToastOverlay,
+    /// `shell`, or `welcome` on a device with no machines.
+    outer: gtk::Stack,
     shell: adw::OverlaySplitView,
     /// `tasks`, the list and the session; or `hub`.
     main: gtk::Stack,
@@ -286,7 +288,12 @@ impl MainWindow {
             .sync_create()
             .build();
         let toasts = adw::ToastOverlay::new();
-        toasts.set_child(Some(&shell));
+        let (welcome, welcome_new, welcome_existing) = welcome_page();
+        let outer = gtk::Stack::new();
+        outer.add_named(&shell, Some("shell"));
+        outer.add_named(&welcome, Some("welcome"));
+        outer.set_visible_child_name("shell");
+        toasts.set_child(Some(&outer));
 
         let window = adw::ApplicationWindow::builder()
             .title("herder")
@@ -317,6 +324,7 @@ impl MainWindow {
         let this = Self {
             window,
             toasts,
+            outer,
             shell,
             main,
             split,
@@ -394,19 +402,28 @@ impl MainWindow {
             }));
         let adder = this.clone();
         this.hub
-            .set_add(Rc::new(move || adder.hub.add_machine(&adder.window)));
+            .set_add(Rc::new(move || adder.hub.add_machine(&adder.window, "")));
         let adder = this.clone();
         let add_first = gtk::Button::builder().label("Add a Machine").build();
         add_first.add_css_class("pill");
         add_first.add_css_class("suggested-action");
         add_first.set_halign(gtk::Align::Center);
-        add_first.connect_clicked(move |_| adder.hub.add_machine(&adder.window));
+        add_first.connect_clicked(move |_| adder.hub.add_machine(&adder.window, ""));
         this.empty.set_child(Some(&add_first));
+        let adder = this.clone();
+        welcome_existing.connect_activated(move |_| adder.hub.add_machine(&adder.window, ""));
+        let window = this.window.clone();
+        welcome_new.connect_activated(move |_| new_to_herder(&window));
         let toaster = this.clone();
         this.integrations
             .set_toast(Rc::new(move |message| toaster.toast(message)));
         this.pick(Section::Board);
         this
+    }
+
+    /// Signs this device in from a herder:// link opened with the app.
+    pub fn open_link(&self, link: &str) {
+        self.hub.add_machine(&self.window, link);
     }
 
     pub fn present(&self) {
@@ -656,6 +673,12 @@ impl MainWindow {
             self.open(&key);
         }
         self.hub.show(machines);
+        // Welcome, as on the Mac, on a device with no machines.
+        self.outer.set_visible_child_name(if machines.is_empty() {
+            "welcome"
+        } else {
+            "shell"
+        });
         self.integrations.show(machines);
         let owner = integrations::shows_integrations(machines);
         self.integrations_row.set_visible(owner);
@@ -1166,6 +1189,71 @@ fn day(at: Timestamp) -> String {
         .map_or_else(|_| "Earlier".to_owned(), |text| text.to_string())
 }
 
+/// Welcome, on a device with no machines, as the Mac app's: what herder is, then the way in
+/// for someone who already uses it, signing in with a code an app of theirs approves, and
+/// for someone new. Its two rows, to wire.
+fn welcome_page() -> (gtk::Widget, adw::ActionRow, adw::ActionRow) {
+    let new = adw::ActionRow::builder()
+        .title("I’m new to herder")
+        .subtitle("Set up your first machine.")
+        .activatable(true)
+        .build();
+    new.add_prefix(&gtk::Image::from_icon_name("list-add-symbolic"));
+    new.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+    let existing = adw::ActionRow::builder()
+        .title("I already use herder")
+        .subtitle("Add this computer from your iPhone, Mac or another computer.")
+        .activatable(true)
+        .build();
+    existing.add_prefix(&gtk::Image::from_icon_name("avatar-default-symbolic"));
+    existing.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+    let choices = adw::PreferencesGroup::new();
+    choices.add(&new);
+    choices.add(&existing);
+    let page = adw::StatusPage::builder()
+        .icon_name("sh.herder.Herder")
+        .title("Welcome to herder")
+        .description("Run your coding agents on your own machines, and drive them from here.")
+        .child(
+            &adw::Clamp::builder()
+                .maximum_size(520)
+                .child(&choices)
+                .build(),
+        )
+        .vexpand(true)
+        .build();
+    let view = adw::ToolbarView::new();
+    view.add_top_bar(&adw::HeaderBar::builder().show_title(false).build());
+    view.set_content(Some(&page));
+    (view.upcast(), new, existing)
+}
+
+/// Someone new: the machine's install, as Welcome's second step says it. The passkey that makes
+/// it yours is made by a herder app on a Mac or iPhone; this computer then signs in to it.
+fn new_to_herder(window: &adw::ApplicationWindow) {
+    let command = gtk::Label::builder()
+        .label("curl -fsSL https://herder.sh/install | sh\nherder service install")
+        .selectable(true)
+        .xalign(0.0)
+        .build();
+    command.add_css_class("mono");
+    command.add_css_class("card");
+    command.set_margin_top(6);
+    let dialog = adw::AlertDialog::builder()
+        .heading("Install herder on a machine")
+        .body(
+            "The machine runs your agents: a server, a desktop, or a Mac. Run this there. It \
+             prints a herder://own link: open it in the herder app on your Mac or iPhone, which \
+             makes it yours with a passkey. Then add this computer from that app.",
+        )
+        .extra_child(&command)
+        .default_response("close")
+        .close_response("close")
+        .build();
+    dialog.add_responses(&[("close", "Close")]);
+    dialog.present(Some(window));
+}
+
 /// What the sidebar's foot says of the machines.
 fn footer_text(machines: &[Machine]) -> String {
     let offline = machines
@@ -1607,6 +1695,23 @@ impl MainWindow {
         dialogs.pop().expect("a dialog")
     }
 
+    /// Whether the window shows Welcome rather than the fleet.
+    pub fn shows_welcome(&self) -> bool {
+        self.outer.visible_child_name().as_deref() == Some("welcome")
+    }
+
+    /// Activates Welcome's row titled `title`.
+    pub fn welcome_choose(&self, title: &str) {
+        let mut rows: Vec<adw::ActionRow> = Vec::new();
+        if let Some(welcome) = self.outer.child_by_name("welcome") {
+            find_all(&welcome, &mut rows);
+        }
+        rows.into_iter()
+            .find(|row| row.title() == title)
+            .expect("the row")
+            .emit_activate();
+    }
+
     /// Answers the dialog the window shows with `response`, as its button does.
     pub fn respond(&self, response: &str) {
         let mut dialogs = Vec::new();
@@ -1914,15 +2019,64 @@ mod tests {
     }
 
     #[gtk::test]
-    fn a_new_profile_offers_to_add_a_machine() {
+    fn a_device_with_no_machines_shows_welcome_and_signs_in_from_it() {
         let (window, _) = open();
+        window.set_ops(Rc::new(NoOps));
+        window.present();
         window.show_machines(&[]);
-        window.flush();
-        assert_eq!(window.list_title().1, "No machines yet");
-        assert_eq!(
-            window.sidebar_texts(),
-            ["Board", "Chats", "Hub", "0 machines"]
+        assert!(window.shows_welcome());
+        let texts = window.window_texts();
+        for wanted in [
+            "Welcome to herder",
+            "Run your coding agents on your own machines, and drive them from here.",
+            "I’m new to herder",
+            "I already use herder",
+        ] {
+            assert!(texts.iter().any(|t| t == wanted), "{wanted} in {texts:?}");
+        }
+        // Someone who uses herder signs in with a link or a code an app of theirs approves.
+        window.welcome_choose("I already use herder");
+        settle(Duration::from_millis(50));
+        assert!(window.window_texts().iter().any(|t| t == "Add a Machine"));
+        // Someone new installs herder on a machine first.
+        window.welcome_choose("I’m new to herder");
+        settle(Duration::from_millis(50));
+        let texts = window.window_texts();
+        assert!(
+            texts.iter().any(|t| t == "Install herder on a machine"),
+            "{texts:?}"
         );
+        // A link opened with the app fills in Add a Machine.
+        window.open_link("herder://fleet?x");
+        settle(Duration::from_millis(50));
+        let mut entries: Vec<gtk::Entry> = Vec::new();
+        // Dialogs stack: the window has all three.
+        find_all(window.window.upcast_ref(), &mut entries);
+        assert!(entries.iter().any(|e| e.text() == "herder://fleet?x"));
+        // Once a machine is added, the fleet shows.
+        let (machines, _) = fleet();
+        window.show_machines(&machines);
+        assert!(!window.shows_welcome());
+    }
+
+    struct NoOps;
+
+    impl MachineOps for NoOps {
+        fn reconnect(&self, _: HostId) {}
+        fn rename(&self, _: HostId, _: String) -> Result<(), String> {
+            Ok(())
+        }
+        fn forget(&self, _: HostId) -> Result<(), String> {
+            Ok(())
+        }
+        fn log_in(
+            &self,
+            _: herder_client_core::FleetMachine,
+            _: Box<dyn Fn(String)>,
+            _: Box<dyn FnOnce(Result<String, String>)>,
+        ) {
+        }
+        fn set_hub_wireguard(&self, _: HostId, _: bool, _: Box<dyn FnOnce(Result<(), String>)>) {}
     }
 
     #[test]

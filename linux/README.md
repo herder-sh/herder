@@ -4,6 +4,10 @@ The herder app for Linux: GTK 4 and libadwaita, on `herder-client-core` directly
 styled as the Mac app (`apple/`, `docs/apple-design.md`), dark as it is. It opens the same
 profile as the TUI (`$XDG_CONFIG_HOME/herder`), so machines added in either show in both.
 
+- **Welcome:** a device with no machines opens on it, as the Mac app does: **I already use
+  herder** signs this device in from a link an app of yours shares, with a code that app
+  approves; **I'm new to herder** says how to install herder on a first machine. A
+  `herder://` link opened with the app (it handles the scheme) fills in Add a Machine.
 - **Sidebar:** Board (badged amber with the requests waiting on you), Chats, Hub, Integrations, then
   every project merged across machines with its live counts (amber waiting, blue running), and
   a dot per machine at the foot.

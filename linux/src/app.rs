@@ -43,14 +43,31 @@ pub fn main() -> glib::ExitCode {
             APP_ID
         })
         .build();
-    app.connect_activate(move |app| activate(app, demo));
+    // herder:// links open here: a fleet or login link signs this device in.
+    app.set_flags(gio::ApplicationFlags::HANDLES_OPEN);
+    let opened: Rc<std::cell::RefCell<Option<MainWindow>>> = Rc::default();
+    let shown = Rc::clone(&opened);
+    app.connect_activate(move |app| {
+        activate(app, demo, &shown);
+    });
+    app.connect_open(move |app, files, _| {
+        let window = activate(app, demo, &opened);
+        if let Some(link) = files.first() {
+            window.open_link(&link.uri());
+        }
+    });
     app.run_with_args(&args)
 }
 
-fn activate(app: &adw::Application, demo: bool) {
-    if let Some(window) = app.active_window() {
+/// Presents the window, opening it and its client the first time.
+fn activate(
+    app: &adw::Application,
+    demo: bool,
+    opened: &Rc<std::cell::RefCell<Option<MainWindow>>>,
+) -> MainWindow {
+    if let Some(window) = opened.borrow().as_ref() {
         window.present();
-        return;
+        return window.clone();
     }
     theme::load();
     let window = MainWindow::new(Some(app));
@@ -60,6 +77,8 @@ fn activate(app: &adw::Application, demo: bool) {
         Err(err) => window.show_error(&err),
     }
     window.present();
+    *opened.borrow_mut() = Some(window.clone());
+    window
 }
 
 /// Opens the demo fleet: its machines show as connected, and nothing is sent.

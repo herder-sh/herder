@@ -323,12 +323,14 @@ impl Machines {
 
     /// Asks for a `herder://fleet` link, or an address and fingerprint, and signs in to each
     /// machine it names, showing the code an app of yours approves.
-    pub fn add_machine(&self, parent: &impl IsA<gtk::Widget>) {
+    /// `opened` is a link opened with the app, filled in.
+    pub fn add_machine(&self, parent: &impl IsA<gtk::Widget>, opened: &str) {
         let Some(ops) = self.state.borrow().ops.clone() else {
             return;
         };
         let link = gtk::Entry::builder()
             .placeholder_text("herder://fleet?…")
+            .text(opened)
             .activates_default(true)
             .build();
         let address = gtk::Entry::builder().placeholder_text("host:port").build();
@@ -365,7 +367,7 @@ impl Machines {
             .build();
         dialog.add_responses(&[("close", "Close"), ("sign-in", "Sign In")]);
         dialog.set_response_appearance("sign-in", adw::ResponseAppearance::Suggested);
-        dialog.set_response_enabled("sign-in", false);
+        dialog.set_response_enabled("sign-in", targets(opened, "", "").is_ok());
         let enable = {
             let dialog = dialog.clone();
             let (link, address, fingerprint) = (link.clone(), address.clone(), fingerprint.clone());
