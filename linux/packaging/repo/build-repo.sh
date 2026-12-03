@@ -70,7 +70,7 @@ case "$step" in
   apt)
     apt-get update -qq && apt-get install -qq -y apt-utils gnupg >/dev/null
     import_key
-    cd /out/apt 2>/dev/null || { mkdir -p /out/apt && cd /out/apt; }
+    mkdir -p /out/apt && cd /out/apt
     mkdir -p pool/main
     cp /packages/*.deb pool/main/
     for arch in amd64 arm64; do

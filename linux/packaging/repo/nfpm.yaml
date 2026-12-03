@@ -54,11 +54,16 @@ overrides:
       - libgtk-4-1 (>= 4.12)
       - libadwaita-1-0 (>= 1.5)
       - git
+    # herder tracks pull requests with the GitHub CLI when it is there.
+    suggests:
+      - gh
   rpm:
     depends:
       - gtk4 >= 4.12
       - libadwaita >= 1.5
       - git-core
+    suggests:
+      - gh
   # Arch's gtk4 and libadwaita carry epoch 1.
   archlinux:
     depends:
@@ -67,6 +72,11 @@ overrides:
       - libadwaita>=1:1.5
       - hicolor-icon-theme
       - git
+    suggests:
+      - github-cli
+    # The app used to be its own AUR package.
+    provides:
+      - herder-gtk
     conflicts:
       - herder-gtk
     replaces:

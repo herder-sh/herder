@@ -11,7 +11,8 @@ image=$1
 repo=$(cd "$2" && pwd)
 version=$3
 work=$(mktemp -d)
-trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$work"' EXIT
+servers=
+trap 'kill $servers 2>/dev/null || true; rm -rf "$work"' EXIT
 
 case "$image" in
   archlinux*) distro=arch ;;
@@ -41,8 +42,8 @@ echo 'deb [signed-by=/etc/apt/keyrings/herder.asc] https://herder.sh/pkgs/apt st
 sudo apt update && sudo apt install herder
 EOF
 )
-    prepare='apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -qq -y curl >/dev/null'
-    noninteractive='s/apt install/DEBIAN_FRONTEND=noninteractive apt-get install -y/'
+    prepare='apt-get update -qq && apt-get install -qq -y curl >/dev/null'
+    noninteractive='s/apt install/apt-get install -y/'
     ;;
   rpm)
     setup=$(cat <<'EOF'
@@ -75,9 +76,11 @@ run() {
     echo "== tampered with $file"
   fi
   python3 -m http.server "$port" --bind 127.0.0.1 --directory "$served" >/dev/null 2>&1 &
+  servers="$servers $!"
   sleep 1
   commands=$(printf '%s\n' "$setup" | sed -e "s#https://herder.sh/pkgs#$base#g" -e "$noninteractive")
-  docker run --rm --network host -e VERSION="$version" "$image" bash -c "
+  docker run --rm --network host -e VERSION="$version" -e DEBIAN_FRONTEND=noninteractive \
+    "$image" bash -c "
     set -e
     sudo() { \"\$@\"; }
     $prepare
@@ -99,7 +102,7 @@ run() {
     esac
     echo '== herder-gtk under the broadway backend'
     command -v gtk4-broadwayd >/dev/null || case $distro in
-      apt) DEBIAN_FRONTEND=noninteractive apt-get install -qq -y libgtk-4-bin >/dev/null ;;
+      apt) apt-get install -qq -y libgtk-4-bin >/dev/null ;;
       rpm) dnf install -q -y /usr/bin/gtk4-broadwayd >/dev/null ;;
     esac
     gtk4-broadwayd :5 >/dev/null 2>&1 &
