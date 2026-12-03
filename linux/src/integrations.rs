@@ -384,6 +384,8 @@ struct State {
     open: Option<(HostId, BotId, adw::PreferencesPage)>,
     /// Why the last change to the open bot failed.
     error: Option<String>,
+    /// What each bot remembers, as last asked.
+    memory: HashMap<(HostId, BotId), crate::bots::Facts>,
     toast: Option<Toast>,
 }
 
@@ -500,7 +502,11 @@ impl IntegrationsPage {
         }
     }
 
-    fn send(&self, host_id: &HostId, command: CommandBody) -> Option<crate::session_view::Reply> {
+    pub(crate) fn send(
+        &self,
+        host_id: &HostId,
+        command: CommandBody,
+    ) -> Option<crate::session_view::Reply> {
         let sender = self.state.borrow().sender.clone()?;
         Some(sender(host_id.clone(), command))
     }
@@ -692,9 +698,28 @@ impl IntegrationsPage {
             state.error = None;
         }
         self.redraw_open();
+        crate::bots::reload_memory(self, host_id, bot_id);
     }
 
-    fn bot(&self, host_id: &HostId, bot_id: &BotId) -> Option<Bot> {
+    /// What the bot remembers, as last asked; `None` until asked.
+    pub(crate) fn memory(&self, host_id: &HostId, bot_id: &BotId) -> crate::bots::Facts {
+        self.state
+            .borrow()
+            .memory
+            .get(&(host_id.clone(), bot_id.clone()))
+            .cloned()
+            .flatten()
+    }
+
+    pub(crate) fn set_memory(&self, host_id: &HostId, bot_id: &BotId, facts: crate::bots::Facts) {
+        self.state
+            .borrow_mut()
+            .memory
+            .insert((host_id.clone(), bot_id.clone()), facts);
+        self.redraw_open();
+    }
+
+    pub(crate) fn bot(&self, host_id: &HostId, bot_id: &BotId) -> Option<Bot> {
         self.state
             .borrow()
             .bots
@@ -763,7 +788,7 @@ impl IntegrationsPage {
     }
 
     /// Applies `change` to the bot as the machine has it, then lists the bots again.
-    fn change(&self, host_id: &HostId, bot_id: &BotId, change: impl FnOnce(&mut Bot)) {
+    pub(crate) fn change(&self, host_id: &HostId, bot_id: &BotId, change: impl FnOnce(&mut Bot)) {
         let Some(mut bot) = self.bot(host_id, bot_id) else {
             return;
         };
@@ -825,7 +850,7 @@ impl IntegrationsPage {
     /// machine for its own use, then the bot on the machine. A device without a passkey has
     /// the hub ask your other devices to approve the secrets.
     // screen: add-bot
-    fn add_bot(&self, anchor: &gtk::Button, kind: BotKind) {
+    pub fn add_bot(&self, anchor: &gtk::Button, kind: BotKind) {
         let machines = self.state.borrow().machines.clone();
         let targets: Vec<(HostId, String)> = bot_machines(&machines)
             .iter()
@@ -1366,7 +1391,19 @@ impl BotPage {
                 } else {
                     String::new()
                 })
+                .activatable(true)
                 .build();
+            let page = integrations.clone();
+            let (host, id, person) = (
+                host_id.clone(),
+                bot_id.clone(),
+                user.external_user_id.clone(),
+            );
+            row.connect_activated(move |row| {
+                if let Some(sheet) = crate::bots::person_sheet(&page, &host, &id, &person) {
+                    sheet.present(Some(row));
+                }
+            });
             let mut labels: Vec<&str> = BotRole::PRESETS.iter().map(|r| r.label()).collect();
             if role == BotRole::Custom {
                 labels.push(BotRole::Custom.label());
@@ -1431,6 +1468,28 @@ impl BotPage {
         add.connect_activated(move |row| page.add_person(row, &host, &id));
         people.add(&add);
         groups.push(people);
+
+        let knowledge = adw::PreferencesGroup::builder()
+            .title("Instructions &amp; memory")
+            .build();
+        let row = adw::ActionRow::builder()
+            .title("Instructions &amp; memory")
+            .subtitle(glib::markup_escape_text(&crate::bots::summary(
+                bot.instructions.as_deref(),
+                &integrations.memory(&host_id, &bot_id),
+            )))
+            .activatable(true)
+            .build();
+        row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+        let page = integrations.clone();
+        let (host, id) = (host_id.clone(), bot_id.clone());
+        row.connect_activated(move |row| {
+            if let Some(sheet) = crate::bots::KnowledgeSheet::open(&page, &host, &id) {
+                sheet.present(Some(row));
+            }
+        });
+        knowledge.add(&row);
+        groups.push(knowledge);
 
         groups.push(Self::new_threads(integrations, machine, bot));
 

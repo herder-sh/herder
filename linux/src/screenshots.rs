@@ -987,3 +987,157 @@ fn skills_screenshots() {
     window.open_project_settings_for_test();
     dialog("project-settings.png");
 }
+
+/// `studio`, whose bots trash-can and acme-ops started conversations: one waits for the user.
+fn bots_fleet() -> (Vec<Machine>, Vec<(SessionKey, SessionUpdate)>) {
+    use crate::lists::tests::{approval, bot_head, key, update};
+    use herder_protocol::BotPlace;
+    let channel = |name: &str| BotPlace::Channel {
+        name: name.to_owned(),
+    };
+    let titled = |head: SessionHead, title: &str| SessionHead {
+        title: Some(title.to_owned()),
+        ..head
+    };
+    let sessions = vec![
+        titled(
+            bot_head("b1", "acme-ops", "Sam", BotPlace::Direct),
+            "Roll back the staging deploy",
+        ),
+        titled(
+            bot_head("b2", "trash-can", "Kim", channel("general")),
+            "Partial refunds in the refund policy",
+        ),
+        titled(
+            bot_head("b3", "trash-can", "Alex", BotPlace::Direct),
+            "Pricing page shows USD in the EU",
+        ),
+        titled(
+            bot_head("b4", "trash-can", "Kim", channel("web")),
+            "Why invoice exports time out",
+        ),
+    ];
+    let mut studio = crate::lists::tests::machine("studio", "studio", sessions);
+    studio.projects = vec![crate::lists::tests::project("p-api", "api")];
+    let mut waiting = update("b1", vec![approval("a1", "Run kubectl rollout undo")]);
+    for event in &mut waiting.events {
+        event.at = Timestamp::from_second(Timestamp::now().as_second() - 25 * 60).expect("a time");
+    }
+    let updates = vec![(key("studio", "b1"), waiting)];
+    (vec![studio], updates)
+}
+
+/// The bots the screenshots' `studio` runs, with trash-can's people and instructions.
+fn screenshot_bots() -> Vec<herder_protocol::Bot> {
+    let bot = |id: &str, allow: serde_json::Value, instructions: Option<&str>| {
+        serde_json::from_value(serde_json::json!({
+            "bot_id": id, "kind": "slack", "name": id,
+            "token": format!("bot-{id}/BOT_TOKEN"), "app_token": format!("bot-{id}/APP_TOKEN"),
+            "allow": allow, "instructions": instructions,
+        }))
+        .expect("a bot")
+    };
+    vec![
+        bot(
+            "trash-can",
+            serde_json::json!([
+                { "external_user_id": "U04SAM0001", "display_name": "Sam", "dm": true,
+                  "channels": true, "approve": true, "notify": false, "owner": true },
+                { "external_user_id": "U04KIM0003", "display_name": "Kim", "dm": true,
+                  "channels": true },
+                { "external_user_id": "U04ALEX002", "display_name": "Alex", "dm": true,
+                  "channels": true, "approve": true },
+            ]),
+            Some(
+                "Answer in British English, briefly.\nPayments questions go to the \
+                 **payments** project; anything about deploys to **infra**.",
+            ),
+        ),
+        bot("acme-ops", serde_json::json!([]), None),
+    ]
+}
+
+#[gtk::test]
+#[ignore = "writes the PR's screenshots; needs a display"]
+fn bots_screenshots() {
+    use herder_protocol::{CommandBody, CommandResult};
+    adw::init().expect("libadwaita initializes");
+    crate::theme::load();
+    if let Some(settings) = gtk::Settings::default() {
+        settings.set_gtk_enable_animations(false);
+    }
+    let dir = out_dir("linux-bots");
+    let window = MainWindow::new(None);
+    window.set_sender(std::rc::Rc::new(|_, command| {
+        Box::pin(async move {
+            let ago = |minutes: i64| {
+                Timestamp::from_second(Timestamp::now().as_second() - minutes * 60)
+                    .expect("a time")
+                    .to_string()
+            };
+            Ok(match command {
+                CommandBody::ListBots => CommandResult::Bots {
+                    bots: screenshot_bots(),
+                },
+                CommandBody::GetBotMemory { bot_id } => CommandResult::BotMemory {
+                    bot_id,
+                    memory: serde_json::from_value(serde_json::json!({ "facts": [
+                        { "id": "f1", "text": "Staging deploys go through make deploy-staging",
+                          "learned_at": ago(14), "by": "Ada",
+                          "place": { "type": "channel", "name": "infra" },
+                          "thread": { "kind": "slack", "bot_id": "trash-can", "channel_id": "C1",
+                                      "thread_id": "1.2", "url": "https://acme.slack.com/archives/C1/p12" } },
+                        { "id": "f2", "text": "Ada leads payments; refunds questions go to her",
+                          "learned_at": ago(3 * 24 * 60), "by": "Sam",
+                          "place": { "type": "direct" },
+                          "thread": { "kind": "slack", "bot_id": "trash-can", "channel_id": "D1",
+                                      "thread_id": "3.4", "url": "https://acme.slack.com/archives/D1/p34" } },
+                        { "id": "f3", "text": "Release notes are written in the CHANGELOG, never in the PR body",
+                          "learned_at": ago(8 * 24 * 60) },
+                    ] }))
+                    .expect("a memory"),
+                },
+                _ => CommandResult::Applied,
+            })
+        })
+    }));
+    let (machines, updates) = bots_fleet();
+    window.show_machines(&machines);
+    for (key, update) in &updates {
+        window.apply(key, update);
+    }
+    window.present();
+    window.set_size(1440, 900);
+    // Integrations lists the bots, which names them.
+    window.pick_for_test(crate::lists::Section::Integrations);
+    settle(Duration::from_millis(800));
+    window.pick_for_test(crate::lists::Section::Bots(None));
+    settle(Duration::from_millis(1200));
+    capture(&window.root(), &dir.join("bot-sessions.png"));
+
+    let studio = herder_protocol::HostId::new("studio");
+    window.pick_for_test(crate::lists::Section::Integrations);
+    window.open_bot(&studio, &herder_protocol::BotId::new("trash-can"));
+    settle(Duration::from_millis(800));
+    let dialog = |row: &str, shot: &str| {
+        window
+            .integrations_rows()
+            .iter()
+            .find(|each| each.title() == row)
+            .expect("the row")
+            .emit_activate();
+        settle(Duration::from_millis(1000));
+        let mut dialogs: Vec<adw::Dialog> = Vec::new();
+        crate::window::find_all_for_test(window.root().upcast_ref(), &mut dialogs);
+        let dialog = dialogs
+            .into_iter()
+            .rfind(|dialog| dialog.is_mapped())
+            .expect("the dialog");
+        capture(&dialog, &dir.join(shot));
+        dialog.close();
+        settle(Duration::from_millis(400));
+    };
+    capture(&window.root(), &dir.join("bot-page.png"));
+    dialog("Instructions &amp; memory", "bot-knowledge.png");
+    dialog("Kim", "bot-person.png");
+}

@@ -1602,3 +1602,221 @@ fn a_projects_settings_show_where_it_is_and_send_their_changes() {
         )
     );
 }
+
+/// A widget's labels and rows' titles, in order.
+fn dialog_texts(dialog: &adw::Dialog) -> Vec<String> {
+    let mut labels: Vec<gtk::Label> = Vec::new();
+    crate::window::find_all_for_test(dialog.upcast_ref(), &mut labels);
+    labels
+        .iter()
+        .filter(|label| label.is_visible())
+        .map(|label| label.label().to_string())
+        .collect()
+}
+
+/// `studio` with trash-can's people as [`trash_can`] has them, what it remembers, and a
+/// conversation it started for Kim in #general.
+fn bot_people_window() -> (MainWindow, Rc<RefCell<Vec<CommandBody>>>) {
+    use crate::lists::tests::bot_head;
+    adw::init().expect("libadwaita initializes");
+    let window = MainWindow::new(None);
+    let sent = Rc::new(RefCell::new(Vec::new()));
+    let log = Rc::clone(&sent);
+    window.set_sender(Rc::new(move |_: HostId, command: CommandBody| {
+        log.borrow_mut().push(command.clone());
+        Box::pin(async move {
+            let fact = serde_json::json!({
+                "id": "f1", "text": "Ada leads payments", "learned_at": "2026-12-01T00:00:00Z",
+                "by": "Ada", "place": { "type": "channel", "name": "infra" },
+            });
+            let memory = |facts: Vec<serde_json::Value>| CommandResult::BotMemory {
+                bot_id: herder_protocol::BotId::new("trash-can"),
+                memory: serde_json::from_value(serde_json::json!({ "facts": facts }))
+                    .expect("a memory"),
+            };
+            Ok(match command {
+                CommandBody::ListBots => CommandResult::Bots {
+                    bots: vec![trash_can()],
+                },
+                CommandBody::GetBotMemory { .. } => memory(vec![fact]),
+                CommandBody::SetBotFact { text, .. } => memory(vec![
+                    fact,
+                    serde_json::json!({
+                        "id": "f2", "text": text, "learned_at": "2026-12-02T00:00:00Z",
+                    }),
+                ]),
+                CommandBody::ListPeople => CommandResult::People {
+                    people: vec![
+                        serde_json::from_value(serde_json::json!({
+                            "person_id": "p-alex", "name": "Alex Doe", "role": "member",
+                            "passkeys": [], "devices": [],
+                        }))
+                        .expect("a person"),
+                    ],
+                },
+                _ => CommandResult::Applied,
+            })
+        })
+    }));
+    let mut fleet = bot_fleet();
+    fleet[0].sessions = vec![bot_head(
+        "b1",
+        "trash-can",
+        "Kim",
+        herder_protocol::BotPlace::Channel {
+            name: "general".to_owned(),
+        },
+    )];
+    window.show_machines(&fleet);
+    window.root().present();
+    (window, sent)
+}
+
+#[gtk::test]
+fn a_bots_person_sheet_changes_their_switches_and_herder_user() {
+    let (window, sent) = bot_people_window();
+    window.pick_for_test(crate::lists::Section::Integrations);
+    until("the bots", || {
+        has(&window.integrations_texts(), "trash-can")
+    });
+    window.open_bot(
+        &HostId::new("studio"),
+        &herder_protocol::BotId::new("trash-can"),
+    );
+    until("the memory", || {
+        has(&window.integrations_texts(), "No instructions · 1 fact")
+    });
+    window
+        .integrations_rows()
+        .iter()
+        .find(|row| row.title() == "Alex")
+        .expect("Alex's row")
+        .emit_activate();
+    let sheet = top_dialog(&window);
+    until("the machine's people", || {
+        sent.borrow().contains(&CommandBody::ListPeople)
+    });
+    settle(Duration::from_millis(50));
+    let texts = dialog_texts(&sheet);
+    for wanted in [
+        "Alex",
+        "U04ALEX002",
+        "Message the bot directly",
+        "Alex’s DMs to trash-can start sessions",
+        "May bind channels to projects and change trash-can’s memory from chat",
+        "herder user",
+        "Role: Driver",
+        "Remove Alex",
+        "Done",
+    ] {
+        assert!(has(&texts, wanted), "{wanted} in {texts:?}");
+    }
+    let mut switches: Vec<adw::SwitchRow> = Vec::new();
+    crate::window::find_all_for_test(sheet.upcast_ref(), &mut switches);
+    let on: Vec<bool> = switches.iter().map(|s| s.is_active()).collect();
+    assert_eq!(on, [true, true, false, false, false]);
+    sent.borrow_mut().clear();
+    switches[3].set_active(true);
+    let mut picks: Vec<adw::ComboRow> = Vec::new();
+    crate::window::find_all_for_test(sheet.upcast_ref(), &mut picks);
+    picks[0].set_selected(1);
+    settle(Duration::from_millis(50));
+    let puts: Vec<herder_protocol::Bot> = sent
+        .borrow()
+        .iter()
+        .filter_map(|command| match command {
+            CommandBody::PutBot { bot } => Some((**bot).clone()),
+            _ => None,
+        })
+        .collect();
+    assert!(puts[0].allow[1].notify);
+    let last = puts.last().expect("a put");
+    assert!(last.allow[1].notify);
+    assert_eq!(
+        last.allow[1].user_id.as_ref().map(|id| id.as_str()),
+        Some("p-alex")
+    );
+    assert!(has(&dialog_texts(&sheet), "Role: Custom"));
+}
+
+#[gtk::test]
+fn a_bots_instructions_and_memory_open_in_one_sheet() {
+    let (window, sent) = bot_people_window();
+    window.pick_for_test(crate::lists::Section::Integrations);
+    until("the bots", || {
+        has(&window.integrations_texts(), "trash-can")
+    });
+    window.open_bot(
+        &HostId::new("studio"),
+        &herder_protocol::BotId::new("trash-can"),
+    );
+    until("the memory", || {
+        has(&window.integrations_texts(), "No instructions · 1 fact")
+    });
+    window
+        .integrations_rows()
+        .iter()
+        .find(|row| row.title() == "Instructions &amp; memory")
+        .expect("the knowledge row")
+        .emit_activate();
+    let sheet = top_dialog(&window);
+    until("the facts", || {
+        has(&dialog_texts(&sheet), "Ada leads payments")
+    });
+    let texts = dialog_texts(&sheet);
+    for wanted in [
+        "Instructions & memory",
+        "Instructions",
+        "Markdown. Every new session the bot starts is told these first.",
+        "Memory · 1 of 40",
+        "Learned from Ada in #infra",
+        "People can also tell the bot to remember or forget things in chat.",
+        "Clear memory…",
+    ] {
+        assert!(has(&texts, wanted), "{wanted} in {texts:?}");
+    }
+    let mut entries: Vec<adw::EntryRow> = Vec::new();
+    crate::window::find_all_for_test(sheet.upcast_ref(), &mut entries);
+    let add = entries
+        .iter()
+        .find(|row| row.title() == "Add a fact, such as who leads a team")
+        .expect("the add row");
+    add.set_text("Releases go out on Tuesdays");
+    add.emit_by_name::<()>("apply", &[]);
+    until("the new fact", || {
+        has(&dialog_texts(&sheet), "Memory · 2 of 40")
+    });
+    assert!(sent.borrow().iter().any(|command| matches!(
+        command,
+        CommandBody::SetBotFact { fact_id: None, text, .. } if text == "Releases go out on Tuesdays"
+    )));
+}
+
+#[gtk::test]
+fn bots_list_the_bots_conversations_by_bot() {
+    let (window, _) = bot_people_window();
+    window.pick_for_test(crate::lists::Section::Bots(None));
+    settle(Duration::from_millis(200));
+    assert_eq!(window.list_title().0, "Bots");
+    let texts = window.list_texts();
+    for wanted in ["TRASH-CAN", "Title of b1", "Kim · #general"] {
+        assert!(has(&texts, wanted), "{wanted} in {texts:?}");
+    }
+    let sidebar = window.sidebar_texts();
+    // laptop's ops, offline, then studio's trash-can.
+    let at = sidebar.iter().position(|t| t == "Bots").expect("Bots");
+    assert_eq!(sidebar[at + 1..at + 3], ["ops", "trash-can"]);
+    // Each bot's row filters Bots to its own.
+    window.pick_for_test(crate::lists::Section::Bots(Some((
+        HostId::new("studio"),
+        herder_protocol::BotId::new("trash-can"),
+    ))));
+    settle(Duration::from_millis(200));
+    assert_eq!(window.list_title().0, "trash-can");
+    // Kept out of its project.
+    window.pick_for_test(crate::lists::Section::Project(
+        herder_protocol::ProjectId::new("p-api"),
+    ));
+    settle(Duration::from_millis(200));
+    assert!(!has(&window.list_texts(), "Title of b1"));
+}

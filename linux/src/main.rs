@@ -25,6 +25,8 @@
 
 #[cfg(target_os = "linux")]
 mod app;
+#[cfg(target_os = "linux")]
+mod bots;
 #[cfg(all(test, target_os = "linux"))]
 mod e2e;
 #[cfg(target_os = "linux")]

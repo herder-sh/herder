@@ -496,19 +496,19 @@ linux = "linux/src/integrations.rs:add_bot"
 id = "bot-person"
 name = "A bot person's details"
 apple = "BotPersonSheet"
-linux = { todo = "P26.52" }
+linux = "linux/src/bots.rs:person_sheet"
 
 [[screen]]
 id = "bot-knowledge"
 name = "Bot knowledge"
 apple = "BotKnowledgeSheet"
-linux = { todo = "P26.52" }
+linux = "linux/src/bots.rs:KnowledgeSheet"
 
 [[screen]]
 id = "bot-sessions"
 name = "Bots' conversations"
 apple = "BotSessions"
-linux = { todo = "P26.52" }
+linux = "linux/src/lists.rs:bot_view"
 
 # Projects, skills, activity and shortcuts
 

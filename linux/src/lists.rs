@@ -8,8 +8,8 @@ use std::collections::{HashMap, HashSet};
 
 use herder_client_core::{ConnectionState, Machine};
 use herder_protocol::{
-    ApprovalId, HostId, ItemBody, ProjectId, QuestionId, SessionHead, SessionId, SessionStatus,
-    Timestamp,
+    ApprovalId, BotId, HostId, ItemBody, ProjectId, QuestionId, SessionHead, SessionId,
+    SessionOrigin, SessionStatus, Timestamp,
 };
 
 use crate::session::{Entry, Session, first_line};
@@ -29,6 +29,8 @@ pub enum Section {
     Board,
     /// The sessions about no project.
     Chats,
+    /// The bots' conversations: every bot's, or one bot's, on the machine that holds it.
+    Bots(Option<(HostId, BotId)>),
     /// One project's tasks, on every machine that has it.
     Project(ProjectId),
     /// Hub: the hubs and machines, with their state.
@@ -44,6 +46,17 @@ pub enum Section {
 pub struct ProjectEntry {
     pub project_id: ProjectId,
     pub name: String,
+    /// Tasks waiting for the user, and running.
+    pub waiting: usize,
+    pub running: usize,
+}
+
+/// A bot with conversations, as the sidebar lists it under Bots.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BotEntry {
+    /// The machine that holds the bot, and the bot.
+    pub host_id: HostId,
+    pub bot_id: BotId,
     /// Tasks waiting for the user, and running.
     pub waiting: usize,
     pub running: usize,
@@ -85,6 +98,8 @@ pub struct Task {
     /// What it is doing, or last did.
     pub activity: String,
     pub project: Option<String>,
+    /// For a bot's conversation, who wrote to the bot and where: "Sam · #general".
+    pub origin: Option<String>,
     pub branch: String,
     pub machine: String,
     /// Its last event, for its age and its day.
@@ -213,6 +228,10 @@ impl Lists<'_> {
             }
         }
         for (machine, head) in self.heads() {
+            // A bot's conversations count under Bots, not their project.
+            if self.origin(machine, head).is_some() {
+                continue;
+            }
             let Some(project) = self.project_of(machine, head) else {
                 continue;
             };
@@ -227,6 +246,38 @@ impl Lists<'_> {
         }
         projects.sort_by_key(|project| project.name.to_lowercase());
         projects
+    }
+
+    /// Every bot with a conversation, by id then machine, with its live counts.
+    pub fn bots(&self) -> Vec<BotEntry> {
+        let mut bots: Vec<BotEntry> = Vec::new();
+        for (machine, head) in self.heads() {
+            let Some((host_id, origin)) = self.origin(machine, head) else {
+                continue;
+            };
+            let at = match bots
+                .iter()
+                .position(|b| b.host_id == host_id && b.bot_id == origin.bot_id)
+            {
+                Some(at) => at,
+                None => {
+                    bots.push(BotEntry {
+                        host_id,
+                        bot_id: origin.bot_id.clone(),
+                        waiting: 0,
+                        running: 0,
+                    });
+                    bots.len() - 1
+                }
+            };
+            if self.waiting(&key(machine, head), head) {
+                bots[at].waiting += 1;
+            } else if head.status == SessionStatus::Running {
+                bots[at].running += 1;
+            }
+        }
+        bots.sort_by(|a, b| (&a.bot_id, &a.host_id).cmp(&(&b.bot_id, &b.host_id)));
+        bots
     }
 
     /// The requests waiting on the user in `section`, oldest first.
@@ -317,6 +368,63 @@ impl Lists<'_> {
         }
     }
 
+    /// The bots' conversations of `section` a search finds, a section a bot named by `name`,
+    /// newest first, and the archived ones apart. Unlike the other lists it has no requests:
+    /// a waiting conversation shows on the Board.
+    // screen: bot-sessions
+    pub fn bot_view(
+        &self,
+        section: &Section,
+        query: &str,
+        name: impl Fn(&HostId, &BotId) -> String,
+    ) -> View {
+        let query = query.trim().to_lowercase();
+        let mut tasks: Vec<((HostId, BotId), Task)> = Vec::new();
+        for (machine, head) in self.heads() {
+            if !self.in_section(machine, head, section) || self.parent(machine, head).is_some() {
+                continue;
+            }
+            let Some((host_id, origin)) = self.origin(machine, head) else {
+                continue;
+            };
+            tasks.push(((host_id, origin.bot_id), self.task(machine, head)));
+        }
+        tasks.retain(|(_, task)| query.is_empty() || matches(task, &query));
+        tasks.sort_by(|(a_bot, a), (b_bot, b)| {
+            (&a_bot.1, &a_bot.0)
+                .cmp(&(&b_bot.1, &b_bot.0))
+                .then_with(|| b.at.cmp(&a.at))
+                .then_with(|| a.title.cmp(&b.title))
+        });
+        let mut days: Vec<(String, Vec<Task>)> = Vec::new();
+        let mut archived = Vec::new();
+        let mut last: Option<(HostId, BotId)> = None;
+        for (bot, task) in tasks {
+            if task.status == SessionStatus::Archived {
+                archived.push(task);
+                continue;
+            }
+            if last.as_ref() == Some(&bot) {
+                if let Some((_, tasks)) = days.last_mut() {
+                    tasks.push(task);
+                }
+            } else {
+                days.push((name(&bot.0, &bot.1), vec![task]));
+                last = Some(bot);
+            }
+        }
+        archived.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| a.title.cmp(&b.title)));
+        // "trash-can  4", as the Mac app heads a bot's section.
+        for (heading, tasks) in &mut days {
+            *heading = format!("{heading}  {}", tasks.len());
+        }
+        View {
+            requests: Vec::new(),
+            days,
+            archived,
+        }
+    }
+
     /// How many requests wait on the user, and how many tasks run, across every machine.
     pub fn counts(&self, section: &Section) -> (usize, usize) {
         let mut running = 0;
@@ -367,6 +475,9 @@ impl Lists<'_> {
             waiting,
             activity: session.map(activity).unwrap_or_default(),
             project,
+            origin: self
+                .origin(machine, head)
+                .map(|(_, origin)| crate::bots::origin_line(&origin)),
             branch: session.map(|s| s.branch.clone()).unwrap_or_default(),
             machine: self.place(machine, head),
             at: session.and_then(|session| session.last_at),
@@ -400,13 +511,65 @@ impl Lists<'_> {
             })
     }
 
+    /// Whether a session is listed in `section`. A bot's conversations are kept out of the
+    /// projects and the chats; one waiting for the user still reaches the Board.
     fn in_section(&self, machine: &Machine, head: &SessionHead, section: &Section) -> bool {
+        let origin = self.origin(machine, head);
         match section {
+            Section::Board if origin.is_some() => self.tree_waits(machine, self.top(machine, head)),
             Section::Board => !head.chat,
+            _ if origin.is_some() => match (section, origin) {
+                (Section::Bots(None), _) => true,
+                (Section::Bots(Some((host_id, bot_id))), Some((host, origin))) => {
+                    host == *host_id && origin.bot_id == *bot_id
+                }
+                _ => false,
+            },
             Section::Chats => head.chat,
             Section::Project(id) => self.project_of(machine, head).as_ref() == Some(id),
-            Section::Hub | Section::Integrations | Section::Skills => false,
+            Section::Bots(_) | Section::Hub | Section::Integrations | Section::Skills => false,
         }
+    }
+
+    /// The top of a session's task tree on its machine.
+    fn top<'m>(&self, machine: &'m Machine, head: &'m SessionHead) -> &'m SessionHead {
+        let mut top = head;
+        let mut seen = HashSet::from([&head.session_id]);
+        while self.parent(machine, top).is_some()
+            && let Some(parent) = machine
+                .sessions
+                .iter()
+                .find(|h| Some(&h.session_id) == top.parent.as_ref())
+            && seen.insert(&parent.session_id)
+        {
+            top = parent;
+        }
+        top
+    }
+
+    /// The bot that started a session's task tree, with the machine that holds the bot: a
+    /// child has the origin of its tree's top.
+    fn origin(&self, machine: &Machine, head: &SessionHead) -> Option<(HostId, SessionOrigin)> {
+        let top = self.top(machine, head);
+        let origin = top.origin.clone()?;
+        let host_id = top
+            .host_id
+            .clone()
+            .unwrap_or_else(|| machine.host_id.clone());
+        Some((host_id, origin))
+    }
+
+    /// Whether a session of the task tree under `head` waits for the user.
+    fn tree_waits(&self, machine: &Machine, head: &SessionHead) -> bool {
+        self.waiting(&key(machine, head), head)
+            || machine.sessions.iter().any(|child| {
+                child.parent.as_ref() == Some(&head.session_id)
+                    && child
+                        .parent_host
+                        .as_ref()
+                        .is_none_or(|host| *host == machine.host_id)
+                    && self.tree_waits(machine, child)
+            })
     }
 
     /// A session's title: its own, else its task's, else its id's tail.
@@ -455,6 +618,7 @@ fn matches(task: &Task, query: &str) -> bool {
         task.branch.as_str(),
         task.machine.as_str(),
         task.project.as_deref().unwrap_or_default(),
+        task.origin.as_deref().unwrap_or_default(),
     ]
     .iter()
     .any(|text| text.to_lowercase().contains(query))
@@ -735,6 +899,86 @@ pub mod tests {
         assert_eq!(task.activity, "Run cargo test");
         assert_eq!(view.archived.len(), 1);
         assert_eq!(view.archived[0].machine, "nas");
+    }
+
+    /// A session `bot` started for `by` in `place`.
+    pub fn bot_head(
+        id: &str,
+        bot: &str,
+        by: &str,
+        place: herder_protocol::BotPlace,
+    ) -> SessionHead {
+        SessionHead {
+            origin: Some(SessionOrigin {
+                bot_id: BotId::new(bot),
+                kind: herder_protocol::BotKind::Slack,
+                by: by.to_owned(),
+                place,
+            }),
+            ..head(id, Some("p-api"))
+        }
+    }
+
+    #[test]
+    fn a_bots_conversations_list_under_it_and_reach_the_board_only_waiting() {
+        let (mut machines, mut sessions) = fleet();
+        let child = SessionHead {
+            parent: Some(SessionId::new("b2")),
+            ..head("b3", Some("p-api"))
+        };
+        machines[0].sessions.extend([
+            bot_head("b1", "trash-can", "Kim", herder_protocol::BotPlace::Direct),
+            bot_head(
+                "b2",
+                "acme-ops",
+                "Sam",
+                herder_protocol::BotPlace::Channel {
+                    name: "ops".to_owned(),
+                },
+            ),
+            child,
+        ]);
+        // The child of acme-ops' conversation waits.
+        let mut b3 = Session::default();
+        b3.apply(&update("b3", vec![approval("a9", "Run kubectl")]));
+        sessions.insert(key("h1", "b3"), b3);
+        let lists = Lists {
+            machines: &machines,
+            sessions: &sessions,
+        };
+        let names = |_: &HostId, bot: &BotId| format!("bot {bot}");
+        let bots = lists.bot_view(&Section::Bots(None), "", names);
+        let headings: Vec<&str> = bots.days.iter().map(|(h, _)| h.as_str()).collect();
+        assert_eq!(headings, ["bot acme-ops  1", "bot trash-can  1"]);
+        assert_eq!(bots.days[0].1[0].origin.as_deref(), Some("Sam · #ops"));
+        assert_eq!(bots.days[0].1[0].children.len(), 1);
+        assert!(bots.requests.is_empty());
+        let one = lists.bot_view(
+            &Section::Bots(Some((HostId::new("h1"), BotId::new("trash-can")))),
+            "",
+            names,
+        );
+        assert_eq!(titles(&one), ["Title of b1"]);
+        assert!(
+            lists
+                .bot_view(&Section::Bots(None), "nothing", names)
+                .days
+                .is_empty()
+        );
+        // Kept out of the project; the waiting one reaches the Board.
+        let api = lists.view(&Section::Project(ProjectId::new("p-api")), "", |_| {
+            "Today".to_owned()
+        });
+        assert!(!titles(&api).contains(&"Title of b1".to_owned()));
+        let board = lists.view(&Section::Board, "", |_| "Today".to_owned());
+        assert!(titles(&board).contains(&"Title of b2".to_owned()));
+        assert!(!titles(&board).contains(&"Title of b1".to_owned()));
+        let sidebar = lists.bots();
+        assert_eq!(sidebar.len(), 2);
+        assert_eq!(
+            (sidebar[0].bot_id.as_str(), sidebar[0].waiting),
+            ("acme-ops", 1)
+        );
     }
 
     #[test]

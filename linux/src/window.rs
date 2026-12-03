@@ -13,8 +13,8 @@ use adw::prelude::*;
 use gtk::glib;
 use herder_client_core::{ConnectionState, Machine, SessionUpdate};
 use herder_protocol::{
-    Answer, ApprovalDecision, CommandBody, CommandResult, Event, HostId, ProjectId, SessionId,
-    SessionStatus, Timestamp,
+    Answer, ApprovalDecision, BotId, BotKind, CommandBody, CommandResult, Event, HostId, ProjectId,
+    SessionId, SessionStatus, Timestamp,
 };
 
 use crate::hub::HubPage;
@@ -43,16 +43,23 @@ pub struct MainWindow {
     main: gtk::Stack,
     split: adw::NavigationSplitView,
     sections: gtk::ListBox,
+    /// Each bot with conversations, under Bots.
+    bots: gtk::ListBox,
     workspace: gtk::ListBox,
     projects: gtk::ListBox,
     board_badge: gtk::Label,
     chats_badge: gtk::Label,
+    bots_badge: gtk::Label,
     machines_badge: gtk::Label,
     footer_dots: gtk::Box,
     footer_label: gtk::Label,
     list_page: adw::NavigationPage,
     list_title: gtk::Label,
     list_status: gtk::Label,
+    add_session: gtk::Button,
+    /// Bots' header buttons: the bots' settings, and adding one.
+    bot_settings: gtk::Button,
+    add_bot: gtk::Button,
     search: gtk::SearchEntry,
     list: gtk::Box,
     /// `list`, `empty` or `error`.
@@ -81,6 +88,8 @@ struct State {
     section: Section,
     /// The projects the sidebar lists, in row order.
     projects: Vec<ProjectId>,
+    /// The bots the sidebar lists under Bots, in row order, with their names.
+    bots: Vec<(HostId, BotId, String)>,
     /// The task trees whose agents show.
     unfolded: HashSet<SessionKey>,
     archived_open: bool,
@@ -120,8 +129,11 @@ impl MainWindow {
         let sections = nav_list();
         let (board, board_badge) = nav_row("view-list-bullet-symbolic", "Board");
         let (chats, chats_badge) = nav_row("chat-message-new-symbolic", "Chats");
+        let (bots_row, bots_badge) = nav_row("mail-send-receive-symbolic", "Bots");
         sections.append(&board);
         sections.append(&chats);
+        sections.append(&bots_row);
+        let bots = nav_list();
         let workspace = nav_list();
         let (machines_row, machines_badge) = nav_row("network-workgroup-symbolic", "Hub");
         workspace.append(&machines_row);
@@ -177,6 +189,7 @@ impl MainWindow {
         sidebar_header.pack_end(&reconnect);
         let sidebar_content = gtk::Box::new(gtk::Orientation::Vertical, 0);
         sidebar_content.append(&sections);
+        sidebar_content.append(&bots);
         sidebar_content.append(&heading("Workspace"));
         sidebar_content.append(&workspace);
         sidebar_content.append(&heading("Projects"));
@@ -235,6 +248,25 @@ impl MainWindow {
         project_settings.add_css_class("flat");
         list_header.pack_end(&add_session);
         list_header.pack_end(&project_settings);
+        let add_bot = gtk::Button::builder()
+            .child(
+                &adw::ButtonContent::builder()
+                    .icon_name("list-add-symbolic")
+                    .label("Add Bot")
+                    .build(),
+            )
+            .tooltip_text("Add Bot")
+            .visible(false)
+            .build();
+        add_bot.add_css_class("header-action");
+        list_header.pack_end(&add_bot);
+        let bot_settings = gtk::Button::builder()
+            .icon_name("emblem-system-symbolic")
+            .tooltip_text("Integrations")
+            .visible(false)
+            .build();
+        bot_settings.add_css_class("flat");
+        list_header.pack_end(&bot_settings);
         let search = gtk::SearchEntry::builder()
             .placeholder_text("Search sessions, branches, projects")
             .build();
@@ -361,16 +393,21 @@ impl MainWindow {
             main,
             split,
             sections,
+            bots,
             workspace,
             projects,
             board_badge,
             chats_badge,
+            bots_badge,
             machines_badge,
             footer_dots,
             footer_label,
             list_page,
             list_title,
             list_status,
+            add_session,
+            bot_settings,
+            add_bot,
             search,
             list,
             list_stack,
@@ -395,12 +432,33 @@ impl MainWindow {
         show_sidebar.connect_clicked(move |_| shell.set_show_sidebar(true));
         let picked = this.clone();
         this.sections.connect_row_activated(move |_, row| {
-            picked.pick(if row.index() == 0 {
-                Section::Board
-            } else {
-                Section::Chats
+            picked.pick(match row.index() {
+                0 => Section::Board,
+                1 => Section::Chats,
+                _ => Section::Bots(None),
             });
         });
+        let picked = this.clone();
+        this.bots.connect_row_activated(move |_, row| {
+            let bot = usize::try_from(row.index())
+                .ok()
+                .and_then(|at| picked.state.borrow().bots.get(at).cloned());
+            if let Some((host_id, bot_id, _)) = bot {
+                picked.pick(Section::Bots(Some((host_id, bot_id))));
+            }
+        });
+        let opened = this.clone();
+        this.bot_settings.connect_clicked(move |_| {
+            // One bot's opens its own page; every bot's, Integrations.
+            let section = opened.state.borrow().section.clone();
+            opened.pick(Section::Integrations);
+            if let Section::Bots(Some((host_id, bot_id))) = section {
+                opened.integrations.open(&host_id, &bot_id);
+            }
+        });
+        let adder = this.clone();
+        this.add_bot
+            .connect_clicked(move |button| adder.integrations.add_bot(button, BotKind::Slack));
         let picked = this.clone();
         this.workspace.connect_row_activated(move |_, row| {
             picked.pick(match row.index() {
@@ -619,6 +677,8 @@ impl MainWindow {
         let (section, workspace, project) = match &state.section {
             Section::Board => (Some(0), None, None),
             Section::Chats => (Some(1), None, None),
+            Section::Bots(None) => (Some(2), None, None),
+            Section::Bots(Some(_)) => (None, None, None),
             Section::Hub => (None, Some(0), None),
             Section::Integrations => (None, Some(1), None),
             Section::Skills => (None, Some(2), None),
@@ -628,7 +688,15 @@ impl MainWindow {
                 state.projects.iter().position(|known| known == id),
             ),
         };
+        let bot = match &state.section {
+            Section::Bots(Some((host_id, bot_id))) => state
+                .bots
+                .iter()
+                .position(|(host, id, _)| host == host_id && id == bot_id),
+            _ => None,
+        };
         select(&self.sections, section);
+        select(&self.bots, bot);
         select(&self.workspace, workspace);
         select(&self.projects, project);
     }
@@ -878,6 +946,8 @@ impl MainWindow {
         let title = match &section {
             Section::Board => "Board".to_owned(),
             Section::Chats => "Chats".to_owned(),
+            Section::Bots(None) => "Bots".to_owned(),
+            Section::Bots(Some((host_id, bot_id))) => self.bot_name(host_id, bot_id),
             Section::Hub => "Hub".to_owned(),
             Section::Integrations => "Integrations".to_owned(),
             Section::Skills => "Skills".to_owned(),
@@ -903,7 +973,25 @@ impl MainWindow {
             return;
         }
         let now = Timestamp::now();
-        let view = lists.view(&section, &self.search.text(), day);
+        let bots = matches!(section, Section::Bots(_));
+        self.add_session.set_visible(!bots);
+        let owner = integrations::shows_integrations(&state.machines);
+        self.add_bot
+            .set_visible(bots && !integrations::bot_machines(&state.machines).is_empty());
+        self.bot_settings.set_visible(bots && owner);
+        self.bot_settings
+            .set_tooltip_text(Some(if matches!(section, Section::Bots(Some(_))) {
+                "Bot Settings"
+            } else {
+                "Integrations"
+            }));
+        let view = if bots {
+            lists.bot_view(&section, &self.search.text(), |host_id, bot_id| {
+                self.bot_name(host_id, bot_id)
+            })
+        } else {
+            lists.view(&section, &self.search.text(), day)
+        };
         let open = self.session_view.key();
         let unfolded = state.unfolded.clone();
         let archived_open = state.archived_open;
@@ -922,6 +1010,16 @@ impl MainWindow {
                 ));
                 if let Some(child) = self.empty.child() {
                     child.set_visible(true);
+                }
+            } else if bots {
+                self.empty.set_title(if self.search.text().is_empty() {
+                    "No bot conversations yet."
+                } else {
+                    "No sessions match."
+                });
+                self.empty.set_description(None);
+                if let Some(child) = self.empty.child() {
+                    child.set_visible(false);
                 }
             } else {
                 self.empty.set_title("Nothing here yet");
@@ -989,6 +1087,16 @@ impl MainWindow {
         };
         set_badge(&self.board_badge, lists.counts(&Section::Board));
         set_badge(&self.chats_badge, lists.counts(&Section::Chats));
+        set_badge(&self.bots_badge, lists.counts(&Section::Bots(None)));
+        let bots: Vec<(HostId, BotId, String)> = lists
+            .bots()
+            .into_iter()
+            .map(|bot| {
+                let name = self.bot_name(&bot.host_id, &bot.bot_id);
+                (bot.host_id, bot.bot_id, name)
+            })
+            .collect();
+        let bots_changed = bots != state.bots;
         let offline = state
             .machines
             .iter()
@@ -1003,6 +1111,14 @@ impl MainWindow {
         let footer = footer_text(&state.machines);
         let machines = state.machines.clone();
         drop(state);
+        if bots_changed {
+            self.bots.remove_all();
+            for (_, _, name) in &bots {
+                self.bots.append(&bot_row(name));
+            }
+            self.state.borrow_mut().bots = bots;
+            self.mark_sidebar();
+        }
         if changed {
             self.projects.remove_all();
             for project in &projects {
@@ -1038,6 +1154,13 @@ impl MainWindow {
             self.footer_dots.append(&dot);
         }
         self.footer_label.set_label(&footer);
+    }
+
+    /// A bot's name as its machine has it, once Integrations listed its bots; else its id.
+    fn bot_name(&self, host_id: &HostId, bot_id: &BotId) -> String {
+        self.integrations
+            .bot(host_id, bot_id)
+            .map_or_else(|| bot_id.to_string(), |bot| bot.name)
     }
 
     /// A request's card: what waits, on which session, and its answers.
@@ -1442,6 +1565,18 @@ fn nav_row(icon: &str, name: &str) -> (gtk::ListBoxRow, gtk::Label) {
     (row, badge)
 }
 
+/// A bot's sidebar row under Bots: its name, indented.
+fn bot_row(name: &str) -> gtk::ListBoxRow {
+    let label = gtk::Label::builder()
+        .label(name)
+        .xalign(0.0)
+        .margin_start(30)
+        .ellipsize(gtk::pango::EllipsizeMode::End)
+        .build();
+    label.add_css_class("caption");
+    gtk::ListBoxRow::builder().child(&label).build()
+}
+
 /// A project's sidebar row: its tile, its name and its live counts.
 fn project_row(name: &str) -> (gtk::ListBoxRow, gtk::Label) {
     let content = gtk::Box::new(gtk::Orientation::Horizontal, 10);
@@ -1574,14 +1709,18 @@ fn task_row(task: &Task, now: Timestamp, open: bool, child: bool) -> gtk::ListBo
     }
     if !child {
         let meta = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        if let Some(project) = &task.project {
+        if let Some(origin) = &task.origin {
+            let line = gtk::Label::new(Some(origin));
+            line.add_css_class("meta");
+            meta.append(&line);
+        } else if let Some(project) = &task.project {
             meta.append(&tile(project));
             let name = gtk::Label::new(Some(project));
             name.add_css_class("meta");
             meta.append(&name);
         }
         if !task.branch.is_empty() {
-            if task.project.is_some() {
+            if task.project.is_some() || task.origin.is_some() {
                 let dot = gtk::Label::new(Some("·"));
                 dot.add_css_class("meta");
                 meta.append(&dot);
@@ -1681,7 +1820,7 @@ impl MainWindow {
     /// Every label's text in the sidebar, in order.
     pub fn sidebar_texts(&self) -> Vec<String> {
         let mut texts = Vec::new();
-        for list in [&self.sections, &self.workspace, &self.projects] {
+        for list in [&self.sections, &self.bots, &self.workspace, &self.projects] {
             collect_labels(list.upcast_ref(), &mut texts);
         }
         collect_labels(self.footer_label.upcast_ref(), &mut texts);
@@ -2112,6 +2251,7 @@ mod tests {
                 "Board",
                 "1",
                 "Chats",
+                "Bots",
                 "Hub",
                 // An owner of a machine sees Integrations.
                 "Integrations",
