@@ -1355,3 +1355,78 @@ fn people_screenshots() {
     settle(Duration::from_millis(800));
     capture(&window.root(), &dir.join("people-page.png"));
 }
+
+/// A hub's Logins and Usage tabs, and Add Login after it started.
+#[gtk::test]
+#[ignore = "writes the PR's screenshots; needs a display"]
+fn hub_logins_screenshots() {
+    adw::init().expect("libadwaita initializes");
+    crate::theme::load();
+    if let Some(settings) = gtk::Settings::default() {
+        settings.set_gtk_enable_animations(false);
+    }
+    let dir = out_dir("linux-hub-logins");
+    let window = MainWindow::new(None);
+    window.present();
+    window.set_size(1440, 900);
+    window.set_sender(std::rc::Rc::new(|host_id, command| {
+        Box::pin(async move { crate::view_tests::hub_answers(&host_id, &command) })
+    }));
+    window.set_ops(std::rc::Rc::new(crate::view_tests::RemoteOps(
+        std::rc::Rc::default(),
+    )));
+    window.show_machines(&crate::view_tests::hub_fleet());
+    window.pick_for_test(crate::lists::Section::Hub);
+    settle(Duration::from_millis(800));
+    window
+        .hub_rows()
+        .into_iter()
+        .find(|row| row.title() == "herder-hub-0")
+        .expect("the hub's row")
+        .emit_activate();
+    settle(Duration::from_millis(500));
+    let tab = |name: &str| {
+        let mut toggles: Vec<gtk::ToggleButton> = Vec::new();
+        crate::window::find_all_for_test(window.root().upcast_ref(), &mut toggles);
+        toggles
+            .into_iter()
+            .find(|button| button.label().as_deref() == Some(name))
+            .expect("the tab")
+            .set_active(true);
+        settle(Duration::from_millis(800));
+    };
+    tab("Logins");
+    capture(&window.root(), &dir.join("logins.png"));
+    tab("Usage");
+    if let Some(row) = window
+        .hub_rows()
+        .into_iter()
+        .find_map(|row| row.downcast::<adw::ExpanderRow>().ok())
+    {
+        row.set_expanded(true);
+    }
+    settle(Duration::from_millis(600));
+    capture(&window.root(), &dir.join("usage.png"));
+    tab("Logins");
+    let mut buttons: Vec<gtk::Button> = Vec::new();
+    crate::window::find_all_for_test(window.root().upcast_ref(), &mut buttons);
+    buttons
+        .into_iter()
+        .find(|b| b.label().as_deref() == Some("Add login"))
+        .expect("Add login")
+        .emit_clicked();
+    settle(Duration::from_millis(1200));
+    let mut dialogs: Vec<adw::Dialog> = Vec::new();
+    crate::window::find_all_for_test(window.root().upcast_ref(), &mut dialogs);
+    let dialog = dialogs.pop().expect("Add Login");
+    capture(&dialog, &dir.join("add-login.png"));
+    let mut buttons: Vec<gtk::Button> = Vec::new();
+    crate::window::find_all_for_test(dialog.upcast_ref(), &mut buttons);
+    buttons
+        .into_iter()
+        .find(|b| b.label().as_deref() == Some("Start"))
+        .expect("Start")
+        .emit_clicked();
+    settle(Duration::from_millis(600));
+    capture(&dialog, &dir.join("add-login-started.png"));
+}

@@ -2374,8 +2374,67 @@ pub fn hub_answers(host_id: &HostId, command: &CommandBody) -> Result<CommandRes
             ]))
             .expect("entries"),
         },
+        CommandBody::ListProviderLogins
+        | CommandBody::CompleteProviderLogin { .. }
+        | CommandBody::SetProviderLogin { .. } => CommandResult::ProviderLogins {
+            logins: hub_logins(),
+        },
+        CommandBody::GetHubUsage { period } => {
+            let total = |pin: &str, host: &str, day: &str, model: &str, tokens: u64, cost: f64| {
+                serde_json::json!({
+                    "pin": pin, "host_id": host, "day": day,
+                    "usage": { "account_id": "hub", "provider": "claude", "model": model, "turns": 12,
+                               "input": tokens / 2, "output": tokens / 4, "cache_read": tokens / 4,
+                               "cache_write": 0, "cost_usd": cost, "cost_estimated": false },
+                })
+            };
+            CommandResult::HubUsage {
+                period: *period,
+                since: Timestamp::now(),
+                totals: serde_json::from_value(serde_json::json!([
+                    total("p1", "trash-can-01", "2026-12-01", "claude-opus-4-5", 2_400_000, 38.20),
+                    total("p1", "work-mbp", "2026-12-02", "claude-sonnet-4-5", 900_000, 6.10),
+                    total("p2", "work-mbp", "2026-12-02", "gpt-5-codex", 400_000, 3.05),
+                ]))
+                .expect("totals"),
+                failovers: serde_json::from_value(serde_json::json!([
+                    { "pin": "p2", "host_id": "work-mbp",
+                      "failovers": { "account_id": "hub", "limit_hits": 3, "failovers_out": 1, "failovers_in": 0 } },
+                ]))
+                .expect("failovers"),
+            }
+        }
+        CommandBody::StartProviderLogin { .. } => CommandResult::ProviderLoginStarted {
+            login_id: "login-1".to_owned(),
+            url: "https://claude.ai/oauth/authorize?code=true&client_id=9d1c".to_owned(),
+        },
         other => remote_answers(other)?,
     })
+}
+
+/// The logins in the CLIProxyAPI next to [`hub_fleet`]'s hub, as the Mac's screenshot has
+/// them: one in use, a fallback one cooling down, and one signed out.
+pub fn hub_logins() -> Vec<herder_protocol::ProviderLogin> {
+    let at = |seconds: i64| {
+        Timestamp::from_second(Timestamp::now().as_second() + seconds)
+            .expect("a time")
+            .to_string()
+    };
+    serde_json::from_value(serde_json::json!([
+        { "name": "claude-ada.json", "provider": "claude", "label": "Work", "email": "ada@example.com",
+          "fallback": false, "pin": "p1", "state": "active",
+          "usage": [
+              { "window": "five_hour", "used_percent": 42.0, "resets_at": at(119 * 60 + 30) },
+              { "window": "seven_day", "used_percent": 81.0, "resets_at": at(4 * 86_400 + 3 * 3600 + 30) },
+          ] },
+        { "name": "codex-ada.json", "provider": "codex", "label": "ada@example.com", "email": "ada@example.com",
+          "fallback": true, "pin": "p2", "state": "cooling_down", "until": at(59 * 60 + 30),
+          "message": "quota exhausted",
+          "usage": [{ "window": "five_hour", "used_percent": 100.0, "resets_at": at(59 * 60 + 30) }] },
+        { "name": "claude-old.json", "provider": "claude", "fallback": false, "pin": "p3",
+          "state": "needs_sign_in", "message": "unauthorized (refresh token invalid)", "usage": [] },
+    ]))
+    .expect("logins")
 }
 
 /// The buttons labelled `label` anywhere in the window, in order.
@@ -2667,4 +2726,123 @@ fn people_list_everyone_and_a_teammates_sheet_signs_a_device_out() {
     for wanted in ["People  2", "Robin", "Sam", "Member"] {
         assert!(has(&texts, wanted), "{wanted} in {texts:?}");
     }
+}
+
+#[gtk::test]
+fn a_hubs_logins_are_listed_changed_and_added_through_the_browser() {
+    adw::init().expect("libadwaita initializes");
+    let window = MainWindow::new(None);
+    let sent: Rc<RefCell<Vec<CommandBody>>> = Rc::default();
+    let log = Rc::clone(&sent);
+    window.set_sender(Rc::new(move |host_id: HostId, command| {
+        log.borrow_mut().push(command.clone());
+        Box::pin(async move { hub_answers(&host_id, &command) })
+    }));
+    window.set_ops(Rc::new(RemoteOps(Rc::default())));
+    window.show_machines(&hub_fleet());
+    window.pick_for_test(crate::lists::Section::Hub);
+    window.root().present();
+    settle(Duration::from_millis(50));
+    window
+        .hub_rows()
+        .into_iter()
+        .find(|row| row.title() == "herder-hub-0")
+        .expect("the hub's row")
+        .emit_activate();
+    settle(Duration::from_millis(50));
+    buttons(&window, "Logins")[0].emit_clicked();
+    until("the logins", || {
+        settle(Duration::from_millis(10));
+        has(&window.hub_texts(), "Provider logins  3")
+    });
+    let texts = window.hub_texts();
+    for wanted in [
+        "claude-old.json needs signing in again",
+        "Work",
+        "Claude · ada@example.com\n5-hour 58% left · 1h 59m    Weekly 19% left · 4d 3h",
+        "In use",
+        "Fallback",
+        "Cooling down, back in 59m",
+        "Codex · quota exhausted\n5-hour 0% left · 59m",
+        "Needs signing in",
+        "Its tokens no longer work: sessions on it fail until you log in again, as its own account.",
+        "Log in again",
+    ] {
+        assert!(has(&texts, wanted), "{wanted} in {texts:?}");
+    }
+    // The fallback switch marks a login fallback-only on every host.
+    let switch = {
+        let mut switches: Vec<gtk::Switch> = Vec::new();
+        crate::window::find_all_for_test(window.root().upcast_ref(), &mut switches);
+        switches.into_iter().next().expect("Work's switch")
+    };
+    switch.set_active(true);
+    settle(Duration::from_millis(50));
+    assert!(sent.borrow().contains(&CommandBody::SetProviderLogin {
+        name: "claude-ada.json".to_owned(),
+        label: None,
+        fallback: Some(true),
+    }));
+
+    // Usage adds each login's use up, with its limits and failovers.
+    buttons(&window, "Usage")[0].emit_clicked();
+    until("the usage", || {
+        settle(Duration::from_millis(10));
+        has(&window.hub_texts(), "Usage by login") && has(&window.hub_texts(), "$44.30")
+    });
+    let texts = window.hub_texts();
+    for wanted in [
+        "3.3M   $44.30",
+        "Claude · 5-hour 58% left · 1h 59m    Weekly 19% left · 4d 3h",
+        "3 limit hits · 1 failover off it",
+        "No limits reported",
+    ] {
+        assert!(has(&texts, wanted), "{wanted} in {texts:?}");
+    }
+    buttons(&window, "Logins")[0].emit_clicked();
+    settle(Duration::from_millis(50));
+
+    // Add login starts the proxy's sign-in, then hands it the address the browser ended on.
+    buttons(&window, "Add login")[0].emit_clicked();
+    settle(Duration::from_millis(100));
+    let mut found: Vec<gtk::Button> = Vec::new();
+    crate::window::find_all_for_test(window.root().upcast_ref(), &mut found);
+    found
+        .iter()
+        .find(|b| b.label().as_deref() == Some("Start"))
+        .expect("Start")
+        .emit_clicked();
+    settle(Duration::from_millis(100));
+    assert!(sent.borrow().contains(&CommandBody::StartProviderLogin {
+        provider: herder_protocol::Provider::Claude,
+        name: None,
+    }));
+    assert!(has(
+        &window.window_texts(),
+        "https://claude.ai/oauth/authorize?code=true"
+    ));
+    let mut entries: Vec<adw::EntryRow> = Vec::new();
+    crate::window::find_all_for_test(window.root().upcast_ref(), &mut entries);
+    entries
+        .iter()
+        .find(|e| e.title().starts_with("http://localhost"))
+        .expect("the address field")
+        .set_text("http://localhost:54545/callback?code=abc");
+    found
+        .iter()
+        .find(|b| b.label().as_deref() == Some("Add Login"))
+        .expect("Add Login")
+        .emit_clicked();
+    settle(Duration::from_millis(100));
+    assert!(sent.borrow().contains(&CommandBody::CompleteProviderLogin {
+        login_id: "login-1".to_owned(),
+        redirect_url: "http://localhost:54545/callback?code=abc".to_owned(),
+    }));
+    // Finished, it cancels nothing.
+    assert!(
+        !sent
+            .borrow()
+            .iter()
+            .any(|c| matches!(c, CommandBody::CancelProviderLogin { .. }))
+    );
 }

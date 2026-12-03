@@ -372,13 +372,13 @@ linux = { todo = "P26.49" }
 id = "hub-logins"
 name = "A hub's provider logins"
 apple = "ProviderLoginsSection"
-linux = { todo = "P26.49" }
+linux = "linux/src/hub_logins.rs:section"
 
 [[screen]]
 id = "add-provider-login"
 name = "Add a hub login"
 apple = "AddProviderLoginSheet"
-linux = { todo = "P26.49" }
+linux = "linux/src/hub_logins.rs:add_login"
 
 [[screen]]
 id = "aws-sign-in"
