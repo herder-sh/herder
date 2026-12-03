@@ -319,6 +319,13 @@
           "type": "integer",
           "format": "uint32",
           "minimum": 0
+        },
+        "wireguard_key": {
+          "description": "The public half of a WireGuard key the host made, base64 as WireGuard writes keys, to\nenroll with the hub's WireGuard as a client device does with `enroll_wireguard`,\nreplacing any it enrolled before: the hub answers with [`HubHello::wireguard`], and\nthe host reaches the hub through it when the hub's address fails. Absent from a host\nthat does not use it.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [

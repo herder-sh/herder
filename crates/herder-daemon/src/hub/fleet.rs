@@ -22,6 +22,7 @@ use herder_protocol::{
     Account, AttachmentId, Batch, CommandBody, CommandId, CommandResult, DeviceId, ErrorCode,
     ErrorInfo, Event, EventBody, FleetHost, HostId, HostUsage, HubVolume, IMAGE_NOT_BACKED_UP,
     RemoteAccess, Role, Seq, SessionHead, SessionId, Timestamp, UsagePeriod, UserId,
+    WireGuardEnrollment,
 };
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
@@ -83,6 +84,35 @@ impl Fleet {
             cliproxyapi: Arc::default(),
             remote_access: Arc::default(),
         }
+    }
+
+    /// Enrolls `public_key`, a WireGuard public key in base64, as device `device`'s with the
+    /// hub's WireGuard, replacing any it enrolled before; what the device reaches the hub
+    /// with. Refused with `unsupported` while the WireGuard is off, `bad_request` for a key
+    /// that is not one.
+    pub(crate) async fn enroll_wireguard(
+        &self,
+        device: &DeviceId,
+        public_key: &str,
+    ) -> Result<WireGuardEnrollment, ErrorInfo> {
+        let off = || {
+            error(
+                ErrorCode::Unsupported,
+                "herder's WireGuard is off on this hub: its owner turns it on in the Hub tab's \
+                 Remote access"
+                    .into(),
+            )
+        };
+        let wireguard = self.remote_access.get().ok_or_else(off)?.wireguard();
+        wireguard.settings().await.ok_or_else(off)?;
+        if public_key.parse::<herder_wireguard::Key>().is_err() {
+            return Err(error(
+                ErrorCode::BadRequest,
+                "a WireGuard public key is 32 bytes in base64".into(),
+            ));
+        }
+        let address = self.auth.enroll_wireguard(device, public_key)?;
+        wireguard.enrollment(address).await.ok_or_else(off)
     }
 
     /// Answers remote access commands with `remote_access`; once.
@@ -381,26 +411,9 @@ impl Backend for Fleet {
                 })
             }
             CommandBody::EnrollWireGuard { public_key } => {
-                let off = || {
-                    error(
-                        ErrorCode::Unsupported,
-                        "herder's WireGuard is off on this hub: its owner turns it on in the \
-                         Hub tab's Remote access"
-                            .into(),
-                    )
-                };
-                let wireguard = remote_access.ok_or_else(off)?.wireguard();
-                wireguard.settings().await.ok_or_else(off)?;
-                if public_key.parse::<herder_wireguard::Key>().is_err() {
-                    return Err(error(
-                        ErrorCode::BadRequest,
-                        "a WireGuard public key is 32 bytes in base64".into(),
-                    ));
-                }
-                let address = self
-                    .auth
-                    .enroll_wireguard(&identity.device_id, &public_key)?;
-                let enrollment = wireguard.enrollment(address).await.ok_or_else(off)?;
+                let enrollment = self
+                    .enroll_wireguard(&identity.device_id, &public_key)
+                    .await?;
                 Ok(CommandResult::WireGuardEnrolled { enrollment })
             }
             CommandBody::UnenrollWireGuard => {

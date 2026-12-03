@@ -100,6 +100,17 @@ endpoint on one UDP port, and devices enable it with one toggle.
   machine in `machines.json` (private key included, never sent anywhere) and adds
   `wg://hub/<hub address>` to the hub's addresses at rank 4. Off: `UnenrollWireGuard`, and
   the local key and address are deleted.
+- **Hosts too (P26.37)**: a host linked to the hub reaches it the same way when the hub's
+  address fails, as from a laptop away from home. It makes a WireGuard key of its own once,
+  kept beside its hub device key in `<data_dir>/hub-wireguard.json` (0600), and sends the
+  public half on every replication hello (`HostHello::wireguard_key`). The hub enrolls it on
+  the host's device record as it does a client's and answers with `HubHello::wireguard`, or
+  without it while its WireGuard is off, and the host forgets any enrollment it had. Every
+  connection the host makes to the hub (replication, relay streams, the CLIProxyAPI relay
+  its hub logins run through, the session read) tries the hub's address for 5 s, then the
+  tunnel; for 5 minutes after the address failed, the tunnel goes first. The tunnel closes
+  once the address answers and nothing runs in it. Inside, the host authenticates with its
+  device key as on the hub's address, so it gets nothing it could not reach there.
 - **Revoked with the device**: the key lives on the device's record, so `RevokeDevice`,
   `RevokePerson` or a re-enrollment drops the peer at once, and its session with it.
 - **Silent to strangers**: the endpoint answers only a handshake initiation from an
@@ -252,7 +263,7 @@ answers `unsupported`):
 | --- | --- | --- |
 | `GetRemoteAccess` | any client device | `CommandResult::RemoteAccess { remote_access: RemoteAccess }`: `settings` (owners only), `wireguard: Option<WireGuardOffer { endpoint, enrolled }>`, `relay`/`tunnel: Option<RouteStatus { url, state, error }>` |
 | `SetRemoteAccess { settings: RemoteAccessSettings }` | owners | the same `RemoteAccess`, as applied |
-| `EnrollWireGuard { public_key }` | any client device | `CommandResult::WireGuardEnrolled { enrollment: WireGuardEnrollment { endpoint, hub_public_key, address, hub_address } }` |
+| `EnrollWireGuard { public_key }` | any client device (a host enrolls on its replication hello instead) | `CommandResult::WireGuardEnrolled { enrollment: WireGuardEnrollment { endpoint, hub_public_key, address, hub_address } }` |
 | `UnenrollWireGuard` | any client device | `Applied` |
 | `GetRelayToken` | any client device | `CommandResult::RelayToken { grant: RelayGrant { url, token, expires_at } }` |
 

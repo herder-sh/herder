@@ -146,6 +146,13 @@ pub struct HostHello {
     /// [`HubMessage::RelayGrant`]. Absent from a host that does not.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub cloudflare_relay: bool,
+    /// The public half of a WireGuard key the host made, base64 as WireGuard writes keys, to
+    /// enroll with the hub's WireGuard as a client device does with `enroll_wireguard`,
+    /// replacing any it enrolled before: the hub answers with [`HubHello::wireguard`], and
+    /// the host reaches the hub through it when the hub's address fails. Absent from a host
+    /// that does not use it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wireguard_key: Option<String>,
 }
 
 /// A session as the fleet index lists it.
@@ -457,6 +464,11 @@ pub struct HubHello {
     /// asks for (`docs/remote-access.md`). Renewed with [`HubMessage::RelayGrant`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub relay_grant: Option<crate::RelayGrant>,
+    /// The host's enrollment with the hub's WireGuard, answering
+    /// [`HostHello::wireguard_key`]: sent while the hub's WireGuard is on and the key is
+    /// valid, absent otherwise, and then the host holds no enrollment.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wireguard: Option<crate::WireGuardEnrollment>,
 }
 
 /// Why the hub refused a batch.

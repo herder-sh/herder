@@ -52,6 +52,7 @@ mod relay;
 pub mod remote_access;
 mod replicator;
 mod retention;
+pub mod route;
 mod secrets;
 mod store;
 mod upgrade;

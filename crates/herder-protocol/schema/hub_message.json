@@ -312,6 +312,17 @@
           "type": "integer",
           "format": "uint32",
           "minimum": 0
+        },
+        "wireguard": {
+          "description": "The host's enrollment with the hub's WireGuard, answering\n[`HostHello::wireguard_key`]: sent while the hub's WireGuard is on and the key is\nvalid, absent otherwise, and then the host holds no enrollment.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WireGuardEnrollment"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -642,6 +653,34 @@
       "required": [
         "window",
         "used_percent"
+      ]
+    },
+    "WireGuardEnrollment": {
+      "description": "A device's enrollment with a hub's WireGuard endpoint, answering `enroll_wireguard`: with\nthe private key it kept, a complete WireGuard peer config.",
+      "type": "object",
+      "properties": {
+        "address": {
+          "description": "The device's address inside the tunnel, such as `10.247.0.2`.",
+          "type": "string"
+        },
+        "endpoint": {
+          "description": "Where the device sends to, as `host:port`.",
+          "type": "string"
+        },
+        "hub_address": {
+          "description": "The hub's herder port inside the tunnel, as `ip:port`, such as `10.247.0.1:7447`:\nthe only thing the tunnel reaches.",
+          "type": "string"
+        },
+        "hub_public_key": {
+          "description": "The hub's WireGuard public key, base64 as WireGuard writes keys.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "endpoint",
+        "hub_public_key",
+        "address",
+        "hub_address"
       ]
     }
   }

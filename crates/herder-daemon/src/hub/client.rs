@@ -27,6 +27,7 @@ use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use tokio_tungstenite::tungstenite::{self, Message};
 
 use super::BUILD;
+use super::route::HubRoute;
 use crate::config::HubConfig;
 use crate::ws::tunnel::{self, Frames, Io};
 
@@ -52,21 +53,82 @@ const RELAY_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long reading the hub's session list may take.
 const READ_TIMEOUT: Duration = Duration::from_secs(120);
 
+/// How long the hub's address gets to answer, the WebSocket upgrade included, before the
+/// connection goes through the hub's WireGuard: away from the hub's network, an address the
+/// system has no route to may not fail for over a minute.
+const DIRECT_TIMEOUT: Duration = Duration::from_secs(5);
+
 /// Opens a WebSocket to the hub over TLS, pinned through `connector`.
-pub(super) async fn dial(hub: &HubConfig, connector: &TlsConnector) -> Result<Ws> {
-    Ok(dial_with(hub, connector, "/", None).await?.0)
+pub(super) async fn dial(
+    hub: &HubConfig,
+    connector: &TlsConnector,
+    route: &HubRoute,
+) -> Result<Ws> {
+    Ok(dial_with(hub, connector, route, "/", None).await?.0)
 }
 
 /// [`dial`] to `path`, with the WebSocket configured as `config` says; also the address of
-/// the socket's peer: the hub, or the edge of the tunnel to it. A refused upgrade fails
-/// with the hub's reason.
+/// the socket's peer: the hub, the edge of the tunnel to it, or the hub inside its
+/// WireGuard. The hub's address goes first, and the WireGuard when it fails, unless it failed
+/// a short while ago ([`HubRoute::prefers_tunnel`]). A refused upgrade fails with the hub's
+/// reason.
 async fn dial_with(
     hub: &HubConfig,
+    connector: &TlsConnector,
+    route: &HubRoute,
+    path: &str,
+    config: Option<WebSocketConfig>,
+) -> Result<(Ws, SocketAddr)> {
+    if route.prefers_tunnel()
+        && let Ok(Some(dialled)) = through_wireguard(hub, connector, route, path, config).await
+    {
+        return Ok(dialled);
+    }
+    let direct = async {
+        let (stream, peer) = reach(&hub.address).await?;
+        upgrade(stream, peer, connector, path, config).await
+    };
+    let failed = match tokio::time::timeout(DIRECT_TIMEOUT, direct).await {
+        Ok(Ok(dialled)) => {
+            route.reached_directly();
+            return Ok(dialled);
+        }
+        Ok(Err(err)) => err,
+        Err(_) => anyhow!("no answer in {DIRECT_TIMEOUT:?}"),
+    };
+    route.direct_failed();
+    match through_wireguard(hub, connector, route, path, config).await {
+        Ok(Some(dialled)) => Ok(dialled),
+        Ok(None) => Err(failed),
+        Err(err) => Err(failed.context(format!("{err:#}; at {}", hub.address))),
+    }
+}
+
+/// [`dial_with`] through the hub's WireGuard; `None` when the host has not enrolled with it.
+async fn through_wireguard(
+    hub: &HubConfig,
+    connector: &TlsConnector,
+    route: &HubRoute,
+    path: &str,
+    config: Option<WebSocketConfig>,
+) -> Result<Option<(Ws, SocketAddr)>> {
+    let Some((stream, peer)) = route.connect(&hub.fingerprint).await? else {
+        return Ok(None);
+    };
+    let dialled = upgrade(Box::new(stream), peer, connector, path, config)
+        .await
+        .context("through the hub's WireGuard")?;
+    Ok(Some(dialled))
+}
+
+/// The WebSocket to `path` over `stream`, inside TLS pinned through `connector`.
+async fn upgrade(
+    stream: Box<dyn Io>,
+    peer: SocketAddr,
     connector: &TlsConnector,
     path: &str,
     config: Option<WebSocketConfig>,
 ) -> Result<(Ws, SocketAddr)> {
-    let (stream, peer) = reach(&hub.address).await?;
     // The certificate is pinned by fingerprint, so the name is never checked.
     let name = ServerName::try_from("herder").context("the TLS server name")?;
     let tls = connector.connect(name, stream).await.context("TLS")?;
@@ -172,15 +234,26 @@ pub(super) async fn outer(url: &str, headers: &[(String, String)]) -> Result<(Ou
 pub(super) async fn accept_relay(
     hub: &HubConfig,
     connector: &TlsConnector,
+    route: &HubRoute,
     stream_id: &str,
 ) -> Result<(Box<dyn Io>, SocketAddr)> {
-    open_relay(hub, connector, &RelayRoute::Stream(stream_id.to_owned())).await
+    open_relay(
+        hub,
+        connector,
+        route,
+        &RelayRoute::Stream(stream_id.to_owned()),
+    )
+    .await
 }
 
 /// Opens a stream to the hub's CLIProxyAPI, for a host the hub forwards there: it
 /// carries the HTTP a CLI speaks to the proxy.
-pub(super) async fn open_proxy(hub: &HubConfig, connector: &TlsConnector) -> Result<Box<dyn Io>> {
-    let opening = open_relay(hub, connector, &RelayRoute::Proxy);
+pub(super) async fn open_proxy(
+    hub: &HubConfig,
+    connector: &TlsConnector,
+    route: &HubRoute,
+) -> Result<Box<dyn Io>> {
+    let opening = open_relay(hub, connector, route, &RelayRoute::Proxy);
     let (stream, _) = tokio::time::timeout(RELAY_TIMEOUT, opening)
         .await
         .map_err(|_| anyhow!("no answer from the hub in {RELAY_TIMEOUT:?}"))??;
@@ -192,43 +265,40 @@ pub(super) async fn open_proxy(hub: &HubConfig, connector: &TlsConnector) -> Res
 async fn open_relay(
     hub: &HubConfig,
     connector: &TlsConnector,
-    route: &RelayRoute,
+    route: &HubRoute,
+    relay: &RelayRoute,
 ) -> Result<(Box<dyn Io>, SocketAddr)> {
     // Each frame goes out as written: what runs inside decides what to batch.
-    let (ws, peer) = dial_with(hub, connector, &route.path(), Some(tunnel::config())).await?;
+    let (ws, peer) =
+        dial_with(hub, connector, route, &relay.path(), Some(tunnel::config())).await?;
     Ok((Box::new(Frames::new(ws)), peer))
 }
 
 /// Every session the hub holds, each on the host that has it now, read as `device`.
-pub(super) async fn sessions(hub: &HubConfig, device: &DeviceKey) -> Result<Vec<SessionHead>> {
-    tokio::time::timeout(READ_TIMEOUT, read_sessions(hub, device))
+pub(super) async fn sessions(
+    hub: &HubConfig,
+    device: &DeviceKey,
+    route: &HubRoute,
+) -> Result<Vec<SessionHead>> {
+    tokio::time::timeout(READ_TIMEOUT, read_sessions(hub, device, route))
         .await
         .map_err(|_| anyhow!("the hub did not answer in {READ_TIMEOUT:?}"))?
         .with_context(|| format!("reading the hub at {}", hub.address))
 }
 
-async fn read_sessions(hub: &HubConfig, device: &DeviceKey) -> Result<Vec<SessionHead>> {
+async fn read_sessions(
+    hub: &HubConfig,
+    device: &DeviceKey,
+    route: &HubRoute,
+) -> Result<Vec<SessionHead>> {
     let connector = TlsConnector::from(Arc::new(client_config(&hub.fingerprint, device)?));
-    let mut ws = dial(hub, &connector).await?;
-    let hello = ClientMessage::Hello(ClientHello {
-        protocol_version: PROTOCOL_VERSION,
-        client: BUILD.to_owned(),
-        resume: Vec::new(),
-        pairing_code: hub.pairing_code.clone(),
-        sign_in: false,
-        passkey: false,
-        deflate: false,
-    });
+    let mut ws = said_hello(hub, &connector, route).await?;
     let token = "read".to_owned();
-    for message in [
-        hello,
-        ClientMessage::Sync {
-            token: token.clone(),
-        },
-    ] {
-        ws.send(Message::text(serde_json::to_string(&message)?))
-            .await?;
-    }
+    let sync = ClientMessage::Sync {
+        token: token.clone(),
+    };
+    ws.send(Message::text(serde_json::to_string(&sync)?))
+        .await?;
     let mut sessions = Vec::new();
     loop {
         let text = match ws.next().await {
@@ -246,4 +316,21 @@ async fn read_sessions(hub: &HubConfig, device: &DeviceKey) -> Result<Vec<Sessio
     }
     let _ = ws.close(None).await;
     Ok(sessions)
+}
+
+/// A connection to the hub through `connector`, its hello sent.
+async fn said_hello(hub: &HubConfig, connector: &TlsConnector, route: &HubRoute) -> Result<Ws> {
+    let mut ws = dial(hub, connector, route).await?;
+    let hello = ClientMessage::Hello(ClientHello {
+        protocol_version: PROTOCOL_VERSION,
+        client: BUILD.to_owned(),
+        resume: Vec::new(),
+        pairing_code: hub.pairing_code.clone(),
+        sign_in: false,
+        passkey: false,
+        deflate: false,
+    });
+    ws.send(Message::text(serde_json::to_string(&hello)?))
+        .await?;
+    Ok(ws)
 }

@@ -807,9 +807,12 @@ impl Auth {
         Ok(true)
     }
 
-    /// Enrolls `public_key` as the client device `device_id`'s key for the hub's WireGuard
-    /// endpoint, replacing one it enrolled before and taking it from any other device that
-    /// had it: its address inside the tunnel, which it keeps across re-enrollments.
+    /// Enrolls `public_key` as device `device_id`'s key for the hub's WireGuard endpoint,
+    /// replacing one it enrolled before and taking it from any other device that had it: its
+    /// address inside the tunnel, which it keeps across re-enrollments. A client device enrolls
+    /// with `enroll_wireguard`, a host's device on its replication hello; either reaches only
+    /// the hub's herder port through it, and authenticates there with its device key as on the
+    /// hub's address.
     pub fn enroll_wireguard(
         &self,
         device_id: &DeviceId,
@@ -822,9 +825,6 @@ impl Auth {
             .iter()
             .find(|device| &device.device_id == device_id)
             .ok_or_else(|| forbidden("this device is not paired with the hub"))?;
-        if device.role != DeviceRole::Client {
-            return Err(forbidden("a host device does not use the hub's WireGuard"));
-        }
         let kept = device.wireguard.as_ref().map(|peer| peer.address);
         let taken: Vec<std::net::Ipv4Addr> = users
             .devices

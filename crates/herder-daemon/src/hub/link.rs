@@ -25,6 +25,7 @@ use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
 
 use super::install::LocalHub;
+use super::route::HubRoute;
 use super::{HostSecrets, Replicator};
 use crate::auth::control::Request;
 use crate::config::{self, HubConfig};
@@ -61,6 +62,9 @@ pub struct Link {
     state: Mutex<State>,
     /// Serves the clients the hub relays to this host; see [`Link::serve_relayed`].
     relayed: Arc<OnceLock<Relayed>>,
+    /// The way to the hub through its WireGuard, shared by every replicator: the tunnel
+    /// outlives a change of the link.
+    route: Arc<HubRoute>,
 }
 
 #[derive(Default)]
@@ -75,10 +79,11 @@ impl Link {
     /// without one.
     pub fn start(setup: Setup, hub: Option<HubConfig>) -> Result<Self> {
         let link = Self {
-            setup,
             changing: tokio::sync::Mutex::new(()),
             state: Mutex::new(State::default()),
             relayed: Arc::default(),
+            route: HubRoute::new(setup.data_dir.clone()),
+            setup,
         };
         link.setup.sessions.fork_from(Forks {
             host: link.setup.host.id.clone(),
@@ -352,6 +357,7 @@ impl Link {
             changed: Arc::clone(&self.setup.changed),
             secrets: Arc::clone(&self.setup.secrets),
             relayed: Arc::clone(&self.relayed),
+            route: Arc::clone(&self.route),
         })
     }
 

@@ -39,6 +39,7 @@ use tracing::{debug, info, warn};
 use super::client::{self, Ws};
 use super::host_secrets::{Ask, HostSecrets};
 use super::pin;
+use super::route::HubRoute;
 use super::store::SecretUse;
 use super::{BUILD, cloudflare_relay};
 use crate::config::HubConfig;
@@ -50,7 +51,7 @@ use crate::ws::{Host, Relayed};
 const DEVICE_FILE: &str = "hub-device.pem";
 
 /// Time to connect and get the hub's hello.
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// First wait before reconnecting; it doubles on every failed attempt up to [`BACKOFF_CAP`].
 const BACKOFF_BASE: Duration = Duration::from_secs(1);
@@ -117,6 +118,8 @@ pub struct Replicator {
     /// Serves the clients the hub relays to this host, once the daemon's server is up;
     /// until then, and for a host that runs none, the hub's requests go unanswered.
     pub relayed: Arc<OnceLock<Relayed>>,
+    /// The way to the hub through its WireGuard, when its address cannot be reached.
+    pub route: Arc<HubRoute>,
 }
 
 impl Replicator {
@@ -205,7 +208,13 @@ impl Replicator {
             .map_err(|_| anyhow!("no answer in {CONNECT_TIMEOUT:?}"))??;
         *connected = true;
         grants.send_replace(grant);
-        info!(hub = %self.hub.address, sessions = acked.len(), "replicating to the hub");
+        info!(
+            hub = %self.hub.address,
+            sessions = acked.len(),
+            wireguard = self.route.is_up(),
+            "replicating to the hub"
+        );
+
         // Sessions another host took over while this host was gone stop here before they
         // replicate again, retried on every keepalive until it worked; the hub drops this
         // connection when one is taken over later.
@@ -267,8 +276,9 @@ impl Replicator {
             return debug!(%stream_id, "not opening a relay stream: this host serves none");
         };
         let (hub, connector) = (self.hub.clone(), connector.clone());
+        let route = Arc::clone(&self.route);
         tokio::spawn(async move {
-            let accepting = client::accept_relay(&hub, &connector, &stream_id);
+            let accepting = client::accept_relay(&hub, &connector, &route, &stream_id);
             match tokio::time::timeout(CONNECT_TIMEOUT, accepting).await {
                 Ok(Ok((stream, peer))) => relayed.serve(stream, peer, device),
                 Ok(Err(err)) => info!(%stream_id, "cannot open a relay stream: {err:#}"),
@@ -292,7 +302,13 @@ impl Replicator {
     /// Makes this host's sessions that another host took over read-only; returns whether
     /// that worked.
     async fn release_recovered(&self) -> bool {
-        let released = release_recovered(&self.hub, &self.device, &self.host, &self.sessions);
+        let released = release_recovered(
+            &self.hub,
+            &self.device,
+            &self.route,
+            &self.host,
+            &self.sessions,
+        );
         match released.await {
             Ok(()) => true,
             Err(err) => {
@@ -308,7 +324,7 @@ impl Replicator {
         &self,
         connector: &TlsConnector,
     ) -> Result<(Ws, Vec<Cursor>, Option<RelayGrant>)> {
-        let mut ws = client::dial(&self.hub, connector).await?;
+        let mut ws = client::dial(&self.hub, connector, &self.route).await?;
         let hello = HostMessage::Hello(HostHello {
             replication_version: REPLICATION_VERSION,
             host_id: self.host.id.clone(),
@@ -318,6 +334,11 @@ impl Replicator {
             attachments_cap: self.hub.images_cap(),
             relay: self.hub.relay,
             cloudflare_relay: self.hub.relay,
+            wireguard_key: self
+                .route
+                .public_key()
+                .inspect_err(|err| warn!("cannot make a WireGuard key for the hub: {err:#}"))
+                .ok(),
         });
         ws.send(Message::text(serde_json::to_string(&hello)?))
             .await?;
@@ -330,10 +351,20 @@ impl Replicator {
             };
             return match serde_json::from_str(&text)? {
                 HubMessage::Hello(hello) if hello.replication_version == REPLICATION_VERSION => {
-                    let through = hello
-                        .cliproxyapi_relay
-                        .then(|| pin::Through::new(self.hub.clone(), connector.clone()));
+                    let through = hello.cliproxyapi_relay.then(|| {
+                        pin::Through::new(
+                            self.hub.clone(),
+                            connector.clone(),
+                            Arc::clone(&self.route),
+                        )
+                    });
                     self.secrets.set_cliproxyapi(hello.cliproxyapi, through);
+                    if let Err(err) = self
+                        .route
+                        .set_enrollment(&self.hub.fingerprint, hello.wireguard)
+                    {
+                        warn!("cannot keep the hub's WireGuard enrollment: {err:#}");
+                    }
                     Ok((ws, hello.acked, hello.relay_grant))
                 }
                 HubMessage::Hello(hello) => Err(anyhow!(
@@ -582,10 +613,11 @@ fn backoff(attempt: u32) -> Duration {
 async fn release_recovered(
     hub: &HubConfig,
     device: &DeviceKey,
+    route: &HubRoute,
     host: &Host,
     sessions: &SessionManager,
 ) -> Result<()> {
-    let held = client::sessions(hub, device).await?;
+    let held = client::sessions(hub, device, route).await?;
     let local: HashMap<SessionId, SessionStatus> = sessions
         .sessions()
         .await?

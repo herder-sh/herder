@@ -37,6 +37,7 @@ use tokio_util::sync::CancellationToken;
 use tracing::{debug, warn};
 
 use super::client;
+use super::route::HubRoute;
 use crate::config::HubConfig;
 use crate::ws::tunnel::Io;
 
@@ -63,11 +64,12 @@ pub struct Through(Arc<Open>);
 type Open = dyn Fn() -> BoxFuture<'static, Result<Box<dyn Io>>> + Send + Sync;
 
 impl Through {
-    /// Streams opened as `hub` is dialled, with `connector`'s pinned TLS and device key.
-    pub(super) fn new(hub: HubConfig, connector: TlsConnector) -> Self {
+    /// Streams opened as `hub` is dialled, with `connector`'s pinned TLS and device key, at
+    /// the hub's address or along `route`.
+    pub(super) fn new(hub: HubConfig, connector: TlsConnector, route: Arc<HubRoute>) -> Self {
         Self(Arc::new(move || {
-            let (hub, connector) = (hub.clone(), connector.clone());
-            Box::pin(async move { client::open_proxy(&hub, &connector).await })
+            let (hub, connector, route) = (hub.clone(), connector.clone(), Arc::clone(&route));
+            Box::pin(async move { client::open_proxy(&hub, &connector, &route).await })
         }))
     }
 

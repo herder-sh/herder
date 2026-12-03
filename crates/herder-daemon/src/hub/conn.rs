@@ -238,7 +238,16 @@ async fn serve(
     };
     drop(pass);
     if hello.replication_version != REPLICATION_VERSION {
-        send(ws, hello_message(Vec::new(), None, false, None)).await?;
+        let answer = HubHello {
+            replication_version: REPLICATION_VERSION,
+            build: BUILD.to_owned(),
+            acked: Vec::new(),
+            cliproxyapi: None,
+            cliproxyapi_relay: false,
+            relay_grant: None,
+            wireguard: None,
+        };
+        send(ws, HubMessage::Hello(answer)).await?;
         bail!(
             "host {} speaks replication {}, this hub {REPLICATION_VERSION}",
             hello.host_id,
@@ -314,7 +323,33 @@ async fn serve(
         deployed.mark_unchanged();
         host_grant(shared, &host)
     });
-    send(ws, hello_message(cursors, proxy, proxy_relayed, grant)).await?;
+    // A host away from the hub's network reaches it through its WireGuard, with the key it
+    // enrolls here on every connection.
+    let wireguard = match &hello.wireguard_key {
+        Some(key) => match shared
+            .fleet
+            .enroll_wireguard(&identity.device_id, key)
+            .await
+        {
+            Ok(enrollment) => Some(enrollment),
+            Err(error) if error.code == herder_protocol::ErrorCode::Unsupported => None,
+            Err(error) => {
+                warn!(host_id = %host, "cannot enroll the host's WireGuard key: {}", error.message);
+                None
+            }
+        },
+        None => None,
+    };
+    let answer = HubHello {
+        replication_version: REPLICATION_VERSION,
+        build: BUILD.to_owned(),
+        acked: cursors,
+        cliproxyapi: proxy,
+        cliproxyapi_relay: proxy_relayed,
+        relay_grant: grant,
+        wireguard,
+    };
+    send(ws, HubMessage::Hello(answer)).await?;
 
     // Before the host is shown online, so it is never online without its relay.
     let mut relay = hello.relay.then(|| shared.relays.host_connected(&host));
@@ -571,22 +606,6 @@ async fn next_logins(
     }
 }
 
-fn hello_message(
-    acked: Vec<Cursor>,
-    cliproxyapi: Option<String>,
-    cliproxyapi_relay: bool,
-    relay_grant: Option<RelayGrant>,
-) -> HubMessage {
-    HubMessage::Hello(HubHello {
-        replication_version: REPLICATION_VERSION,
-        build: BUILD.to_owned(),
-        acked,
-        cliproxyapi,
-        cliproxyapi_relay,
-        relay_grant,
-    })
-}
-
 async fn send(ws: &mut Ws, message: HubMessage) -> Result<()> {
     let text = serde_json::to_string(&message)?;
     ws.send(Message::text(text))
@@ -684,6 +703,7 @@ mod tests {
                     attachments_cap: Some(1 << 30),
                     relay: true,
                     cloudflare_relay: false,
+                    wireguard_key: None,
                 });
                 let mut bytes = serde_json::to_vec(&hello).unwrap();
                 for (at, byte) in edits {

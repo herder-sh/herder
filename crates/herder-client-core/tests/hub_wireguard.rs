@@ -395,6 +395,110 @@ async fn a_device_reaches_every_machine_through_the_hubs_wireguard() {
     hub.stop().await;
 }
 
+/// A host away from its hub's network, whose hub runs herder's WireGuard: it enrolled a key
+/// of its own while it reached the hub's address, and once that address fails it reaches the
+/// hub through the tunnel, so the hub still relays clients to it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_host_reaches_its_hub_through_the_hubs_wireguard_when_its_address_fails() {
+    let tmp = tempfile::tempdir().unwrap();
+    let hub = Daemon::start(&tmp.path().join("hub"), true).await;
+    let host_dir = tmp.path().join("host");
+    seed(&host_dir.join("data"), "s1");
+    let host = Daemon::start(&host_dir, false).await;
+    let client = Client::open(
+        tmp.path().join("client").to_str().unwrap().to_owned(),
+        "herder-test".into(),
+    )
+    .unwrap();
+    let (code, addresses, fingerprint) = hub.claim_code().await;
+    let (_, on_hub) = Join::claim(code)
+        .join(&client, addresses, &fingerprint, "alice")
+        .await;
+    let (code, addresses, fingerprint) = host.claim_code().await;
+    let to_host = Door::to(addresses[0].clone()).await;
+    let (_, on_host) = Join::claim(code)
+        .join(
+            &client,
+            vec![to_host.addr.to_string()],
+            &fingerprint,
+            "alice",
+        )
+        .await;
+    let (hub_id, host_id) = (on_hub.host_id.clone(), on_host.host_id.clone());
+    machine_when(&client, |m| m.host_id == hub_id && m.role.is_some()).await;
+    machine_when(&client, |m| m.host_id == host_id && m.role.is_some()).await;
+
+    // The owner turns the hub's WireGuard on, then links the host, which reaches the hub's
+    // address through a door it will leave.
+    let port = free_udp_port().await;
+    let set = CommandBody::SetRemoteAccess {
+        settings: Box::new(RemoteAccessSettings {
+            wireguard: Some(WireGuardSettings {
+                port,
+                endpoint: format!("127.0.0.1:{port}"),
+            }),
+            cloudflare: None,
+        }),
+    };
+    assert!(matches!(
+        send(&client, &hub_id, set).await,
+        CommandResult::RemoteAccess { .. }
+    ));
+    let to_hub = Door::to(on_hub.addresses[0].clone()).await;
+    let pairing = CommandBody::PairHubHost {
+        host_name: "devbox".into(),
+    };
+    let CommandResult::HostPairing { code, .. } = send(&client, &hub_id, pairing).await else {
+        panic!("no host code");
+    };
+    let linking = CommandBody::LinkHub {
+        addresses: vec![to_hub.addr.to_string()],
+        fingerprint: on_hub.fingerprint.clone(),
+        pairing_code: code,
+        backup: true,
+        secrets: true,
+    };
+    assert_eq!(
+        send(&client, &host_id, linking).await,
+        CommandResult::Applied
+    );
+    let through_hub = format!("hub://{hub_id}");
+    machine_when(&client, |m| {
+        m.host_id == host_id && m.addresses.contains(&through_hub)
+    })
+    .await;
+    let saved = host.data_dir.join("hub-wireguard.json");
+    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    while !std::fs::read_to_string(&saved).is_ok_and(|text| text.contains("\"enrolled\"")) {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the host never enrolled"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+
+    // The host leaves the hub's network, and the client reaches the host only through the
+    // hub: that works only while the host reaches the hub, now through its WireGuard.
+    to_hub.shut();
+    to_host.shut();
+    let relayed = machine_when(&client, |m| {
+        m.host_id == host_id
+            && m.connection == ConnectionState::Connected
+            && m.address.as_ref() == Some(&through_hub)
+    })
+    .await;
+    assert!(
+        relayed
+            .sessions
+            .iter()
+            .any(|s| s.session_id.as_str() == "s1")
+    );
+
+    drop(client);
+    host.stop().await;
+    hub.stop().await;
+}
+
 /// The hub's WireGuard public key, as this device saved its enrollment.
 fn tunnels_hub_key(config_dir: &Path) -> String {
     let profile: serde_json::Value =

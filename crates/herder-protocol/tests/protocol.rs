@@ -4124,6 +4124,7 @@ fn host_fixtures() -> Vec<HostMessage> {
             attachments_cap: Some(1 << 30),
             relay: true,
             cloudflare_relay: true,
+            wireguard_key: Some("xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=".into()),
         }),
         HostMessage::Hello(HostHello {
             replication_version: REPLICATION_VERSION,
@@ -4134,6 +4135,7 @@ fn host_fixtures() -> Vec<HostMessage> {
             attachments_cap: None,
             relay: false,
             cloudflare_relay: false,
+            wireguard_key: None,
         }),
         HostMessage::Session(SessionSummary {
             parent: Some(SessionId::new("01J9PRIMARY")),
@@ -4261,6 +4263,12 @@ fn hub_fixtures() -> Vec<HubMessage> {
             cliproxyapi: Some("https://cpa.lan:8317".into()),
             cliproxyapi_relay: false,
             relay_grant: None,
+            wireguard: Some(WireGuardEnrollment {
+                endpoint: "hub.example.com:51820".into(),
+                hub_public_key: "HIgo9xNzJMWLKASShiTqIybxZ0U3wGLiUeJ1PKf8ykw=".into(),
+                address: "10.247.0.3".into(),
+                hub_address: "10.247.0.1:7447".into(),
+            }),
         }),
         HubMessage::Hello(HubHello {
             replication_version: REPLICATION_VERSION,
@@ -4269,6 +4277,7 @@ fn hub_fixtures() -> Vec<HubMessage> {
             cliproxyapi: None,
             cliproxyapi_relay: true,
             relay_grant: Some(relay_grant()),
+            wireguard: None,
         }),
         HubMessage::RelayGrant {
             grant: Some(relay_grant()),
@@ -4468,8 +4477,15 @@ fn relay_fields_are_absent_unless_set() {
         attachments_cap: None,
         relay: false,
         cloudflare_relay: false,
+        wireguard_key: None,
     };
     assert!(serde_json::to_value(&hello).unwrap().get("relay").is_none());
+    assert!(
+        serde_json::to_value(&hello)
+            .unwrap()
+            .get("wireguard_key")
+            .is_none()
+    );
     assert!(
         serde_json::to_value(&hello)
             .unwrap()
@@ -4485,10 +4501,12 @@ fn relay_fields_are_absent_unless_set() {
         cliproxyapi: None,
         cliproxyapi_relay: false,
         relay_grant: None,
+        wireguard: None,
     };
     let value = serde_json::to_value(&hello).unwrap();
     assert!(value.get("cliproxyapi_relay").is_none());
     assert!(value.get("relay_grant").is_none());
+    assert!(value.get("wireguard").is_none());
 }
 
 #[test]

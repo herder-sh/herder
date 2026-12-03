@@ -84,6 +84,7 @@ impl Host {
             attachments_cap: None,
             relay: false,
             cloudflare_relay: false,
+            wireguard_key: None,
         })
     }
 
@@ -243,6 +244,7 @@ impl Hub {
                 cliproxyapi: None,
                 cliproxyapi_relay: false,
                 relay_grant: None,
+                wireguard: None,
             })];
         }
         let Some(host) = link.host.clone() else {

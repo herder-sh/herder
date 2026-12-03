@@ -275,6 +275,7 @@ impl HostDaemon {
                     changed,
                     secrets: host_secrets,
                     relayed: Arc::default(),
+                    route: herder_daemon::hub::route::HubRoute::new(dir.to_path_buf()),
                 };
                 tokio::spawn(replicator.run(shutdown));
                 sessions
@@ -848,6 +849,7 @@ async fn a_silent_host_is_offline_after_the_liveness_timeout() {
         attachments_cap: None,
         relay: false,
         cloudflare_relay: false,
+        wireguard_key: None,
     });
     let text = serde_json::to_string(&hello).unwrap();
     ws.send(Message::text(text)).await.unwrap();
@@ -1030,6 +1032,7 @@ async fn a_host_device_replicates_and_resumes_but_reads_nothing() {
         attachments_cap: None,
         relay: false,
         cloudflare_relay: false,
+        wireguard_key: None,
     });
     ws.send(Message::text(serde_json::to_string(&hello).unwrap()))
         .await
@@ -1146,6 +1149,7 @@ async fn images_are_not_backed_up_unless_the_host_says_so_and_never_fail_it() {
             attachments_cap: cap,
             relay: false,
             cloudflare_relay: false,
+            wireguard_key: None,
         });
         ws.send(Message::text(serde_json::to_string(&hello).unwrap()))
             .await
@@ -2616,6 +2620,7 @@ async fn replicating(hub: &Hub, host_dir: &Path, relay: bool) -> Ws {
         attachments_cap: None,
         relay,
         cloudflare_relay: false,
+        wireguard_key: None,
     });
     say(&mut ws, &hello).await;
     assert!(matches!(next_message(&mut ws).await, HubMessage::Hello(_)));
@@ -3092,6 +3097,7 @@ async fn a_hub_that_names_its_proxys_address_forwards_no_host_to_it() {
         attachments_cap: None,
         relay: true,
         cloudflare_relay: false,
+        wireguard_key: None,
     });
     say(&mut ws, &hello).await;
     let HubMessage::Hello(hello) = next_message(&mut ws).await else {
