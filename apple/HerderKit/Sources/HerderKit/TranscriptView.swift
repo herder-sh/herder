@@ -340,24 +340,22 @@ struct MarkdownText: View {
     @Environment(\.findHighlight) var find
 
     var body: some View {
-        let blocks = Self.blocks(parts)
+        let pieces = rendered
         VStack(alignment: .leading, spacing: 8) {
-            ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
+            ForEach(Array(pieces.enumerated()), id: \.offset) { index, piece in
                 Group {
-                    switch block.first {
+                    switch piece {
                     case .code(let code, let language):
                         CodeBlock(code: code, language: language)
                     case .diagram(let source):
                         MermaidBlock(source: source)
                     case .table(let table):
                         MarkdownTableView(table: table)
-                    case .line, .gap, nil:
-                        let lines = Self.proseLines(block)
-                        TranscriptText(string: prose(lines, last: index == blocks.count - 1), lineSpacing: 3)
+                    case .prose(let string, let section):
+                        TranscriptText(string: string, lineSpacing: 3)
                             .frame(maxWidth: Self.readingWidth, alignment: .leading)
                             // A section after a code block or a table keeps its space above.
-                            .padding(.top, index > 0 && lines.first?.section == true
-                                     ? Self.sectionSpace - 8 : 0)
+                            .padding(.top, index > 0 && section ? Self.sectionSpace - 8 : 0)
                     }
                 }
                 .environment(\.commentSegment, String(index))
@@ -368,6 +366,44 @@ struct MarkdownText: View {
         // The app's tint is the text colour, which would hide links in prose.
         .tint(Theme.link)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// One block of the text as it draws: a run of prose rendered, or what draws on its own.
+    enum Piece {
+        case code(String, language: String), diagram(String), table(MarkdownTable)
+        /// `section` when its first line is a heading or a label.
+        case prose(AttributedString, section: Bool)
+    }
+
+    private struct RenderKey: Hashable {
+        let text: String
+        let prs: PRLinks
+        let find: FindHighlight?
+    }
+
+    /// Texts rendered, kept as `RenderCache` says. A streaming one is new on every token, and
+    /// renders each time.
+    private static let renders = RenderCache<RenderKey, [Piece]>(limit: 1000)
+
+    private var rendered: [Piece] {
+        guard !streaming else { return render() }
+        return Self.renders.value(RenderKey(text: text, prs: prLinks, find: find)) { render() }
+    }
+
+    private func render() -> [Piece] {
+        let blocks = Self.blocks(parts)
+        var pieces: [Piece] = []
+        for (index, block) in blocks.enumerated() {
+            switch block.first {
+            case .code(let code, let language): pieces.append(.code(code, language: language))
+            case .diagram(let source): pieces.append(.diagram(source))
+            case .table(let table): pieces.append(.table(table))
+            case .line, .gap, nil:
+                let lines = Self.proseLines(block)
+                pieces.append(.prose(prose(lines, last: index == blocks.count - 1), section: lines.first?.section == true))
+            }
+        }
+        return pieces
     }
 
     /// The widest prose runs, for lines short enough to read. Code, tables and diagrams take the
@@ -400,6 +436,22 @@ struct MarkdownText: View {
 
     /// `text`'s inline Markdown, its code spans set on `ground` if given.
     static func inline(_ text: String, ground: Color? = nil, prs: PRLinks = PRLinks(), find: FindHighlight? = nil) -> AttributedString {
+        inlines.value(InlineKey(text: text, ground: ground, prs: prs, find: find)) {
+            renderInline(text, ground: ground, prs: prs, find: find)
+        }
+    }
+
+    private struct InlineKey: Hashable {
+        let text: String
+        let ground: Color?
+        let prs: PRLinks
+        let find: FindHighlight?
+    }
+
+    /// Inline texts rendered, as a user's messages and a table's cells: see `RenderCache`.
+    private static let inlines = RenderCache<InlineKey, AttributedString>(limit: 2000)
+
+    private static func renderInline(_ text: String, ground: Color?, prs: PRLinks, find: FindHighlight?) -> AttributedString {
         var string = markdown(text)
         if let ground {
             for run in string.runs where run.inlinePresentationIntent?.contains(.code) == true {
