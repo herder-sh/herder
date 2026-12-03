@@ -67,15 +67,19 @@ final class TranscriptScrollUITests: XCTestCase {
         for (shape, scroll) in scrolls {
             scroll()
             sleep(1)
-            guard let text = Self.textInView(transcript) else {
+            guard let (text, frame) = Self.textInView(transcript) else {
                 XCTFail("\(shape): nothing to read after scrolling up")
                 continue
             }
-            let reading = app.textViews.matching(NSPredicate(format: "value == %@", text)).firstMatch
-            let frame = reading.frame
             XCTAssertTrue(pill.waitForExistence(timeout: 5), "\(shape): no arrow to the end while scrolled up")
             sleep(2)
-            XCTAssertEqual(reading.frame.minY, frame.minY, accuracy: 1, "\(shape): the transcript moved under the reader")
+            // From a snapshot, as the text was found: asked for by its value, a row that had left
+            // the view failed the query itself ("Failed to get matching snapshot"), not the check.
+            let now = Self.frame(of: text, in: transcript)
+            XCTAssertNotNil(now, "\(shape): what the reader read left the view")
+            if let now {
+                XCTAssertEqual(now.minY, frame.minY, accuracy: 1, "\(shape): the transcript moved under the reader")
+            }
         }
 
         // The pill goes back to the end, which follows again.
@@ -105,17 +109,29 @@ final class TranscriptScrollUITests: XCTestCase {
         return false
     }
 
-    /// The text of a block in view in `transcript`, a round's if one shows: from one snapshot
-    /// of it. Asked block by block whether it was hittable, near a second apiece on a loaded
-    /// simulator, the rounds took longer than the turn streams: it ended and folded them away,
-    /// and there was nothing left to read.
+    /// The text of a block in view in `transcript`, a round's if one shows, and where it is:
+    /// from one snapshot of it. Asked block by block whether it was hittable, near a second
+    /// apiece on a loaded simulator, the rounds took longer than the turn streams: it ended and
+    /// folded them away, and there was nothing left to read.
     @MainActor
-    private static func textInView(_ transcript: XCUIElement) -> String? {
+    private static func textInView(_ transcript: XCUIElement) -> (String, CGRect)? {
         guard let snapshot = try? transcript.snapshot() else { return nil }
         let view = snapshot.frame
         let shown = texts(in: snapshot).filter { $0.frame.maxY > view.minY && $0.frame.minY < view.maxY }
-        let values = shown.compactMap { $0.value as? String }.filter { !$0.isEmpty }
-        return values.first { $0.hasPrefix("Round ") } ?? values.first
+            .compactMap { block in (block.value as? String).map { ($0, block.frame) } }
+            .filter { !$0.0.isEmpty }
+        return shown.first { $0.0.hasPrefix("Round ") } ?? shown.first
+    }
+
+    /// Where the block reading `text` is in `transcript`, from one snapshot of it; `nil` if it
+    /// is not in view.
+    @MainActor
+    private static func frame(of text: String, in transcript: XCUIElement) -> CGRect? {
+        guard let snapshot = try? transcript.snapshot() else { return nil }
+        let view = snapshot.frame
+        return texts(in: snapshot).first { $0.value as? String == text }
+            .map(\.frame)
+            .flatMap { $0.maxY > view.minY && $0.minY < view.maxY ? $0 : nil }
     }
 
     /// The text views in `snapshot`.
