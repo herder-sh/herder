@@ -61,6 +61,7 @@ enum WatchView {
 /// Answers the watch app over WatchConnectivity from the fleet: the sessions to list, a
 /// session's latest reply, and a prompt to send. While the watch app is open, pushes what it
 /// shows as that changes, at most once a second; nothing once it closes or drops out of reach.
+/// Sends its widget the sessions waiting for you as they change.
 @MainActor
 final class WatchBridge: NSObject {
     static let shared = WatchBridge()
@@ -75,11 +76,14 @@ final class WatchBridge: NSObject {
         didSet { if shown != oldValue { followShown() } }
     }
     private var pushes: Task<Void, Never>?
+    private var waiting: Task<Void, Never>?
     /// How long a send or a fetch may take before the watch is answered without it: the watch
     /// gives up on an answer after ten seconds.
     static let patience = Duration.seconds(6)
     /// How often, at most, a change is pushed to the watch.
     static let pushEvery = Duration.seconds(1)
+    /// How often, at most, the widget's snapshot goes to the watch: it has a budget.
+    static let transferEvery = Duration.seconds(5)
 
     /// Answers the watch from `fleet` from now on; once for the process.
     func start(_ fleet: Fleet) {
@@ -87,6 +91,44 @@ final class WatchBridge: NSObject {
         self.fleet = fleet
         WCSession.default.delegate = self
         WCSession.default.activate()
+        followWaiting(fleet)
+    }
+
+    /// Sends the watch's widget the sessions waiting for you as they change, while this app
+    /// runs: the first through the queue, which has no budget, and each change after it as the
+    /// complication's, which wakes the watch app at once while its budget lasts.
+    private func followWaiting(_ fleet: Fleet) {
+        waiting = Task { [weak self] in
+            let snapshots = Observations { @MainActor in Self.snapshot(of: fleet) }
+            var sent: WatchSnapshot?
+            for await snapshot in snapshots {
+                if let snapshot, snapshot.differs(from: sent), self?.transfer(snapshot, urgent: sent != nil) == true {
+                    sent = snapshot
+                }
+                try? await Task.sleep(for: Self.transferEvery)
+            }
+        }
+    }
+
+    /// The widget's snapshot; `nil` while this app reaches no machine, whose sessions may be old.
+    private static func snapshot(of fleet: Fleet) -> WatchSnapshot? {
+        guard fleet.machines.contains(where: { $0.connection == .connected }) else { return nil }
+        return WatchSnapshot.of(WatchView.sessions(fleet.lists.all))
+    }
+
+    private func transfer(_ snapshot: WatchSnapshot, urgent: Bool) -> Bool {
+        let session = WCSession.default
+        guard session.activationState == .activated, session.isPaired, session.isWatchAppInstalled,
+              let data = try? WatchCoding.encode(snapshot) else { return false }
+        // Only the latest counts.
+        for transfer in session.outstandingUserInfoTransfers { transfer.cancel() }
+        let info = [WatchSnapshot.key: data]
+        if urgent, session.isComplicationEnabled, session.remainingComplicationUserInfoTransfers > 0 {
+            session.transferCurrentComplicationUserInfo(info)
+        } else {
+            session.transferUserInfo(info)
+        }
+        return true
     }
 
     func answer(_ request: WatchRequest) async -> WatchMessage {

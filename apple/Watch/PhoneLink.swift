@@ -4,6 +4,7 @@ import Synchronization
 import WatchConnectivity
 import WatchKit
 import WatchLink
+import WidgetKit
 
 /// The watch's only line to herder: the iPhone app, over WatchConnectivity. It asks once when
 /// a screen opens; while the app is open the iPhone pushes what changes on the screen shown.
@@ -24,6 +25,9 @@ final class PhoneLink: NSObject {
 
     /// How long the iPhone has to answer.
     static let patience: Duration = .seconds(10)
+
+    /// The app's link, which the background tasks reach too.
+    static let shared = PhoneLink(demo: Demo.on)
 
     init(demo: Bool = false) {
         self.demo = demo
@@ -71,6 +75,7 @@ final class PhoneLink: NSObject {
         case .sessions(let sessions):
             self.sessions = sessions
             status = .ready
+            if !demo { Self.keepForWidget(WatchSnapshot.of(sessions)) }
         case .reply(let reply):
             // The session answered while you watched: a tap, as its notification would.
             if replies[reply.id]?.state == .running, reply.state != .running { WKInterfaceDevice.current().play(.notification) }
@@ -80,6 +85,24 @@ final class PhoneLink: NSObject {
             status = .unavailable
         case .ok, .failed:
             break
+        }
+    }
+
+    /// Keeps the widget's snapshot in the App Group, and reloads the widget when it shows
+    /// something else now: its count or its sessions.
+    nonisolated static func keepForWidget(_ snapshot: WatchSnapshot) {
+        if snapshot.save(to: UserDefaults(suiteName: WatchSnapshot.appGroup)) {
+            WidgetCenter.shared.reloadAllTimelines()
+        }
+    }
+
+    /// Keeps the app running in the background until WatchConnectivity has handed over what the
+    /// iPhone sent meanwhile, as the widget's snapshot.
+    func receivePending() async {
+        guard !demo, WCSession.isSupported() else { return }
+        let session = WCSession.default
+        for _ in 0..<50 where session.activationState != .activated || session.hasContentPending {
+            try? await Task.sleep(for: .milliseconds(100))
         }
     }
 
@@ -127,6 +150,13 @@ extension PhoneLink: WCSessionDelegate {
     nonisolated func session(
         _ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: (any Error)?
     ) {}
+
+    /// The widget's snapshot, which the iPhone sends as the sessions waiting for you change.
+    nonisolated func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any]) {
+        guard let data = userInfo[WatchSnapshot.key] as? Data,
+              let snapshot = try? WatchCoding.decode(WatchSnapshot.self, from: data) else { return }
+        Self.keepForWidget(snapshot)
+    }
 
     /// What the iPhone pushes while the app is open.
     nonisolated func session(_ session: WCSession, didReceiveMessageData messageData: Data) {

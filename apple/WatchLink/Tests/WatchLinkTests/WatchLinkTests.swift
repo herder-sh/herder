@@ -141,3 +141,43 @@ struct WatchCodingTests {
         #expect(WatchSession.parts(of: "/s1") == nil)
     }
 }
+
+struct WatchSnapshotTests {
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    private func waiting(_ title: String, minutesAgo: Double) -> WatchSession {
+        WatchSession(id: "h/\(title)", title: title, state: .needsYou, line: "",
+                     updatedAt: now.addingTimeInterval(-minutesAgo * 60))
+    }
+
+    @Test func itCountsWhatWaitsForYouAndNamesTheNewestTwo() {
+        let sessions = [
+            waiting("fix-login-flake", minutesAgo: 12),
+            WatchSession(id: "h/run", title: "run", state: .running, line: "", updatedAt: now),
+            waiting("p22-fleet-link", minutesAgo: 3),
+            waiting("old", minutesAgo: 90),
+        ]
+        let snapshot = WatchSnapshot.of(sessions)
+        #expect(snapshot.needsYou == 3)
+        #expect(snapshot.first.map(\.title) == ["p22-fleet-link", "fix-login-flake"])
+        #expect(WatchSnapshot.of([]) == WatchSnapshot(needsYou: 0, first: []))
+    }
+
+    @Test func onlyTheCountOrTheTitlesChangeTheWidget() {
+        let shown = WatchSnapshot.of([waiting("a", minutesAgo: 3), waiting("b", minutesAgo: 5)])
+        let older = WatchSnapshot.of([waiting("a", minutesAgo: 30), waiting("b", minutesAgo: 50)])
+        #expect(!older.differs(from: shown))
+        #expect(WatchSnapshot.of([waiting("a", minutesAgo: 3)]).differs(from: shown))
+        #expect(WatchSnapshot.of([waiting("c", minutesAgo: 1), waiting("a", minutesAgo: 3)]).differs(from: shown))
+        #expect(shown.differs(from: nil))
+    }
+
+    @Test func itIsKeptInTheDefaults() throws {
+        let defaults = try #require(UserDefaults(suiteName: "WatchSnapshotTests-\(UUID().uuidString)"))
+        let snapshot = WatchSnapshot.of([waiting("a", minutesAgo: 3)])
+        #expect(WatchSnapshot.load(from: defaults) == nil)
+        #expect(snapshot.save(to: defaults))
+        #expect(WatchSnapshot.load(from: defaults) == snapshot)
+        #expect(!snapshot.save(to: defaults))
+    }
+}

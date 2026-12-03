@@ -1,4 +1,4 @@
-import Foundation
+import SwiftUI
 import WatchLink
 
 /// Sessions to show without an iPhone, for the screenshots (`-demo`) and the previews. The
@@ -67,5 +67,25 @@ enum Demo {
             return .reply(replies[id] ?? WatchReply(id: id, title: "", state: .idle, text: "Nothing new here."))
         case .send, .closed: return .ok
         }
+    }
+}
+
+extension Demo {
+    static var snapshot: WatchSnapshot { WatchSnapshot.of(sessions) }
+}
+
+/// The widget's faces on the demo sessions, as the Smart Stack and a watch face show them, for
+/// the screenshots (`-screen widget`).
+struct WidgetDemo: View {
+    var body: some View {
+        VStack(spacing: 14) {
+            NeedsYouRectangle(snapshot: Demo.snapshot, date: .now)
+                .padding(.horizontal, 13)
+                .padding(.vertical, 10)
+                .background(Color(white: 0.16), in: .rect(cornerRadius: 26))
+            NeedsYouCircle(snapshot: Demo.snapshot)
+                .frame(width: 52, height: 52)
+        }
+        .padding(.horizontal, 8)
     }
 }

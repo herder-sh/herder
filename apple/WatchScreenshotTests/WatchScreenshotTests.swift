@@ -51,6 +51,12 @@ final class WatchScreenshotTests: XCTestCase {
         attach("sent")
     }
 
+    func testWidget() {
+        let app = launch("widget")
+        XCTAssertTrue(showing("need you", in: app).waitForExistence(timeout: 30))
+        attach("widget")
+    }
+
     func testUnavailable() {
         let app = launch("unavailable")
         XCTAssertTrue(showing("Open herder on your iPhone", in: app).waitForExistence(timeout: 30))
