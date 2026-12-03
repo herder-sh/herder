@@ -1,0 +1,232 @@
+name: packages
+
+# Builds the `herder` package for Arch, Debian/Ubuntu and Fedora (x86_64 and aarch64), signs
+# herder's package repositories (linux/packaging/repo) and installs from them in a fresh
+# container of each distro before anything is published.
+#
+# release.yml calls it on a tag with the run's own musl binaries; once the installs pass, the
+# repo tree goes into the GitHub Release as herder-pkgs-VERSION.tar, and the pages workflow,
+# which runs after each release, serves the newest release's tree at herder.sh/pkgs.
+# Dispatched with a tag, it does the same for that existing release: it uploads the tarball to
+# it, and pages redeploys once this run succeeds. On PRs it builds and checks only, from the
+# latest release's binaries.
+
+on:
+  workflow_call:
+    inputs:
+      from-artifacts:
+        description: Take the herder binaries from this run's build artifacts
+        type: boolean
+        required: true
+    secrets:
+      PACKAGES_GPG_PRIVATE_KEY:
+        required: false
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The release to publish into the repos, e.g. v0.27.2
+        required: true
+  pull_request:
+    paths:
+      - "linux/packaging/repo/**"
+      - ".github/workflows/packages.yml"
+
+concurrency:
+  group: packages-${{ github.workflow_ref }}-${{ github.ref }}-${{ inputs.tag }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_PROFILE_RELEASE_STRIP: symbols
+  NFPM_VERSION: 2.49.0
+
+jobs:
+  gtk:
+    name: build herder-gtk ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    # Ubuntu 24.04 (glibc 2.39, gtk 4.14, libadwaita 1.5) is the oldest release the packages
+    # support, so a herder-gtk linked here runs on it and on everything newer.
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag }}
+      - name: Install gtk4 and libadwaita
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q libgtk-4-dev libadwaita-1-dev
+      - name: Install the toolchain from rust-toolchain.toml
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: gtk-${{ matrix.arch }}
+      - name: Build herder-gtk
+        run: cargo build --release --locked -p herder-gtk
+      - name: Gather herder-gtk and its data files
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          linux/packaging/flatpak/add-metainfo-release.sh "$version" "$(date -u +%F)"
+          mkdir out
+          cp target/release/herder-gtk LICENSE linux/data/sh.herder.Herder.desktop \
+            linux/data/sh.herder.Herder.metainfo.xml \
+            linux/data/icons/hicolor/scalable/apps/sh.herder.Herder.svg out/
+          ldd out/herder-gtk
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pkgs-gtk-${{ matrix.arch }}
+          path: out/*
+          if-no-files-found: error
+
+  repo:
+    name: build the signed repos
+    needs: gtk
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Take the herder binaries from this run
+        if: inputs.from-artifacts
+        uses: actions/download-artifact@v8
+        with:
+          pattern: herder-*-unknown-linux-musl
+          path: musl
+          merge-multiple: true
+      - name: Take the herder binaries from the release
+        if: ${{ !inputs.from-artifacts }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          tag=${TAG:-$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName)}
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir musl \
+            --pattern 'herder-*-unknown-linux-musl.tar.gz*'
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: pkgs-gtk-*
+          path: gtk
+      - name: Install nfpm
+        run: |
+          cd "$RUNNER_TEMP"
+          name=nfpm_${NFPM_VERSION}_Linux_x86_64.tar.gz
+          curl -fsSLO "https://github.com/goreleaser/nfpm/releases/download/v$NFPM_VERSION/$name"
+          echo "2afaa5ffb5e3493402e31e7c67a5a1fb42133e3f66fc315ca0051934125561c7  $name" | sha256sum -c
+          tar -xzf "$name" nfpm
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Build the packages
+        id: packages
+        run: |
+          cd musl
+          sha256sum -c ./*.sha256
+          for f in ./*.tar.gz; do tar -xzf "$f"; done
+          cd ..
+          version=$(ls musl/*.tar.gz | sed -n 's#.*/herder-\(.*\)-x86_64-unknown-linux-musl.tar.gz#\1#p')
+          for arch in x86_64 aarch64; do
+            linux/packaging/repo/package.sh "$version" "$arch" \
+              "musl/herder-$version-$arch-unknown-linux-musl/herder" "gtk/pkgs-gtk-$arch/herder-gtk" \
+              "gtk/pkgs-gtk-$arch" packages
+          done
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Sign and build the repos
+        env:
+          PACKAGES_GPG_PRIVATE_KEY: ${{ secrets.PACKAGES_GPG_PRIVATE_KEY }}
+        run: |
+          key="$RUNNER_TEMP/key.asc"
+          (umask 077; printf '%s\n' "$PACKAGES_GPG_PRIVATE_KEY" > "$key")
+          if [ -z "$PACKAGES_GPG_PRIVATE_KEY" ]; then
+            # A fork's PR gets no secrets: a throwaway key still exercises the signing.
+            echo "::notice::PACKAGES_GPG_PRIVATE_KEY is not set; signing with a throwaway key"
+            export GNUPGHOME="$RUNNER_TEMP/gnupg"
+            mkdir -m700 "$GNUPGHOME"
+            gpg --batch --passphrase '' --quick-gen-key 'throwaway <packages@herder.sh>' ed25519 sign never
+            gpg --batch --armor --export-secret-keys > "$key"
+          fi
+          linux/packaging/repo/build-repo.sh packages "$key" repo
+          rm "$key"
+      - name: Check the repos are signed with herder's key
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        run: |
+          gpg --show-keys --with-colons repo/herder.asc | grep -q '^fpr:::::::::E7C0EBCD984AB65B10F775CD775A00BEC60EFF39:'
+          cmp repo/herder.asc linux/packaging/repo/herder.asc
+      - name: Pack the repo tree
+        env:
+          VERSION: ${{ steps.packages.outputs.version }}
+        run: tar -cf "herder-pkgs-$VERSION.tar" -C repo .
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pkgs-repo
+          path: herder-pkgs-*.tar
+          if-no-files-found: error
+    outputs:
+      version: ${{ steps.packages.outputs.version }}
+
+  check:
+    name: install on ${{ matrix.image }} ${{ matrix.arch }}
+    needs: repo
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Arch has no official aarch64 image.
+          - { image: "archlinux:latest", arch: x86_64, runner: ubuntu-24.04 }
+          - { image: "debian:13", arch: x86_64, runner: ubuntu-24.04 }
+          - { image: "debian:13", arch: aarch64, runner: ubuntu-24.04-arm }
+          - { image: "ubuntu:24.04", arch: x86_64, runner: ubuntu-24.04 }
+          - { image: "ubuntu:24.04", arch: aarch64, runner: ubuntu-24.04-arm }
+          - { image: "fedora:42", arch: x86_64, runner: ubuntu-24.04 }
+          - { image: "fedora:42", arch: aarch64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: pkgs-repo
+      - name: Install from the repo, and refuse it tampered
+        env:
+          IMAGE: ${{ matrix.image }}
+          VERSION: ${{ needs.repo.outputs.version }}
+        run: |
+          mkdir repo
+          tar -xf "herder-pkgs-$VERSION.tar" -C repo
+          linux/packaging/repo/check-install.sh "$IMAGE" repo "$VERSION"
+
+  # Passes the checked repo on: release.yml's publish attaches every herder-* artifact to the
+  # GitHub Release.
+  checked:
+    name: hand the checked repos to the release
+    needs: [repo, check]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: pkgs-repo
+      - uses: actions/upload-artifact@v7
+        with:
+          name: herder-pkgs
+          path: herder-pkgs-*.tar
+          if-no-files-found: error
+
+  upload:
+    name: add the repos to ${{ inputs.tag }}
+    if: github.event_name == 'workflow_dispatch'
+    needs: [repo, check]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: pkgs-repo
+      - name: Upload the repo tree to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: gh release upload "$TAG" herder-pkgs-*.tar --repo "$GITHUB_REPOSITORY" --clobber

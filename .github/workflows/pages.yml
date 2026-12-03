@@ -3,13 +3,19 @@ name: pages
 # Deploys site/ to GitHub Pages as herder.sh, with install.sh served at /install so that
 # `curl -fsSL https://herder.sh/install | sh` works. It also runs after each release, so the
 # Mac app download and the version in the hero point at the newest release.
+#
+# Every deploy also serves herder's package repos at /pkgs (linux/packaging/repo): the signed
+# tree packages.yml built and install-checked, taken from the newest release that has one
+# (herder-pkgs-VERSION.tar). The repos live in the releases, not in git or in an earlier
+# deploy, so a site-only deploy rebuilds them as they were and Pages only ever holds one
+# version's packages. A dispatched packages run that adds them to a release redeploys too.
 
 on:
   push:
     branches: [main]
     paths: ["site/**", "install.sh", ".github/workflows/pages.yml"]
   workflow_run:
-    workflows: [release]
+    workflows: [release, packages]
     types: [completed]
   workflow_dispatch:
 
@@ -24,7 +30,9 @@ concurrency:
 
 jobs:
   deploy:
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    if: >-
+      github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event != 'pull_request')
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -50,6 +58,26 @@ jobs:
               _site/index.html
             grep -q "$url" _site/index.html
           fi
+      - name: Add the package repos
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for tag in $(gh release list --repo "$GITHUB_REPOSITORY" --exclude-pre-releases \
+            --exclude-drafts --limit 10 --json tagName -q '.[].tagName'); do
+            asset=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets \
+              -q '.assets[] | select(.name | test("^herder-pkgs-.*\\.tar$")) | .name')
+            if [ -n "$asset" ]; then
+              gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$asset" --dir "$RUNNER_TEMP"
+              mkdir _site/pkgs
+              tar -xf "$RUNNER_TEMP/$asset" -C _site/pkgs
+              test -f _site/pkgs/apt/dists/stable/InRelease
+              echo "serving $asset from $tag at /pkgs"
+              exit 0
+            fi
+          done
+          echo "::warning::no release has herder-pkgs-*.tar yet; /pkgs serves only the key"
+          mkdir _site/pkgs
+          cp linux/packaging/repo/herder.asc _site/pkgs/herder.asc
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:

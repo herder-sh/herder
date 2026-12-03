@@ -1,0 +1,84 @@
+# The `herder` package, one per format (deb, rpm, pacman), built by package.sh with nfpm.
+# package.sh runs it from a directory holding the files below, with VERSION and ARCH (nfpm's
+# GOARCH-style name: amd64 or arm64) set.
+name: herder
+arch: ${ARCH}
+platform: linux
+version: ${VERSION}
+release: 1
+section: devel
+priority: optional
+maintainer: herder <packages@herder.sh>
+description: |-
+  Watch and steer coding agents across your machines.
+  herder runs coding agents (Claude Code, Codex, Cursor and OpenCode) across all your
+  accounts and machines. The package holds the herder CLI, daemon and terminal UI, and the
+  herder-gtk app.
+vendor: herder
+homepage: https://herder.sh
+license: Apache-2.0
+
+contents:
+  # The release's static musl binary: CLI, daemon and terminal UI.
+  - src: ./herder
+    dst: /usr/bin/herder
+    file_info: { mode: 0755 }
+  # The GTK app, linked against the system's gtk4 and libadwaita.
+  - src: ./herder-gtk
+    dst: /usr/bin/herder-gtk
+    file_info: { mode: 0755 }
+  - src: ./sh.herder.Herder.desktop
+    dst: /usr/share/applications/sh.herder.Herder.desktop
+  - src: ./sh.herder.Herder.svg
+    dst: /usr/share/icons/hicolor/scalable/apps/sh.herder.Herder.svg
+  - src: ./sh.herder.Herder.metainfo.xml
+    dst: /usr/share/metainfo/sh.herder.Herder.metainfo.xml
+  # Debian keeps the licence as the package's copyright file; rpm and pacman under licenses/.
+  - src: ./LICENSE
+    dst: /usr/share/doc/herder/copyright
+    packager: deb
+  - src: ./LICENSE
+    dst: /usr/share/licenses/herder/LICENSE
+    packager: rpm
+    type: license
+  - src: ./LICENSE
+    dst: /usr/share/licenses/herder/LICENSE
+    packager: archlinux
+
+overrides:
+  # Ubuntu 24.04 (gtk 4.14, libadwaita 1.5, glibc 2.39), where herder-gtk is built, is the
+  # oldest release this runs on; Debian 13 and newer Ubuntus ship newer.
+  deb:
+    depends:
+      - libc6 (>= 2.39)
+      - libgtk-4-1 (>= 4.12)
+      - libadwaita-1-0 (>= 1.5)
+      - git
+  rpm:
+    depends:
+      - gtk4 >= 4.12
+      - libadwaita >= 1.5
+      - git-core
+  # Arch's gtk4 and libadwaita carry epoch 1.
+  archlinux:
+    depends:
+      - glibc
+      - gtk4>=1:4.12
+      - libadwaita>=1:1.5
+      - hicolor-icon-theme
+      - git
+    conflicts:
+      - herder-gtk
+    replaces:
+      - herder-gtk
+
+rpm:
+  group: Development/Tools
+  summary: Watch and steer coding agents across your machines
+  compression: zstd
+
+deb:
+  compression: zstd
+
+archlinux:
+  packager: herder <packages@herder.sh>

@@ -5,7 +5,10 @@ name: release
 # the iOS and macOS apps to TestFlight. For the Linux app it builds the snap (snap.yml) and the
 # x86_64 Flatpak bundle and attaches each to the GitHub Release if it built, uploads the snap to
 # the Snap Store once the SNAPCRAFT_STORE_CREDENTIALS secret exists, and pushes the PKGBUILD to
-# the AUR once the AUR_SSH_PRIVATE_KEY secret exists. workflow_dispatch runs the same, without
+# the AUR once the AUR_SSH_PRIVATE_KEY secret exists. packages.yml builds the deb, rpm and
+# pacman packages and herder's signed repos, installs from them in each distro's container, and
+# the checked repo tree goes into the GitHub Release; the pages workflow then serves it at
+# herder.sh/pkgs. workflow_dispatch runs the same, without
 # publishing the GitHub Release. PRs that change this file or the app's release script run the
 # builds only, without the TestFlight upload; from a fork, which gets no secrets, the macOS app
 # is signed ad hoc.
@@ -285,11 +288,23 @@ jobs:
   snap:
     uses: ./.github/workflows/snap.yml
 
+  packages:
+    needs: build
+    uses: ./.github/workflows/packages.yml
+    with:
+      from-artifacts: true
+    secrets:
+      PACKAGES_GPG_PRIVATE_KEY: ${{ secrets.PACKAGES_GPG_PRIVATE_KEY }}
+    # Its upload job, for a dispatched run only, adds the repos to an existing release.
+    permissions:
+      contents: write
+
   publish:
     name: publish
-    needs: [build, macos, flatpak, snap]
-    # Only the binaries and the Mac app hold up the release: the snap and the Flatpak are
-    # attached if they built, and the release goes out without them if not.
+    needs: [build, macos, flatpak, snap, packages]
+    # Only the binaries and the Mac app hold up the release: the snap, the Flatpak and the
+    # package repos are attached if they built (and, for the repos, installed), and the
+    # release goes out without them if not.
     if: >-
       !cancelled() && github.ref_type == 'tag' &&
       needs.build.result == 'success' && needs.macos.result == 'success'
