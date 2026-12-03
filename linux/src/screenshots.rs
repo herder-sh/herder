@@ -1150,3 +1150,54 @@ fn hub_sections_screenshots() {
         capture(&window.root(), &dir.join("hub-secrets-2.png"));
     }
 }
+
+/// People on Hub, a teammate's sheet, and a machine's People page.
+#[gtk::test]
+#[ignore = "writes the PR's screenshots; needs a display"]
+fn people_screenshots() {
+    adw::init().expect("libadwaita initializes");
+    crate::theme::load();
+    if let Some(settings) = gtk::Settings::default() {
+        settings.set_gtk_enable_animations(false);
+    }
+    let dir = out_dir("linux-people");
+    let window = MainWindow::new(None);
+    window.present();
+    window.set_size(1440, 900);
+    window.set_sender(std::rc::Rc::new(|host_id, command| {
+        Box::pin(async move { crate::view_tests::hub_answers(&host_id, &command) })
+    }));
+    window.set_ops(std::rc::Rc::new(crate::view_tests::RemoteOps(
+        std::rc::Rc::default(),
+    )));
+    window.show_machines(&crate::view_tests::hub_fleet());
+    window.pick_for_test(crate::lists::Section::Hub);
+    settle(Duration::from_millis(1500));
+    window.hub_scroll_to(5000.0);
+    settle(Duration::from_millis(600));
+    capture(&window.root(), &dir.join("people.png"));
+
+    window
+        .hub_rows()
+        .into_iter()
+        .find(|row| row.title() == "Sam")
+        .expect("Sam's row")
+        .emit_activate();
+    settle(Duration::from_millis(800));
+    let mut dialogs: Vec<adw::Dialog> = Vec::new();
+    crate::window::find_all_for_test(window.root().upcast_ref(), &mut dialogs);
+    let dialog = dialogs.pop().expect("Sam's sheet");
+    capture(&dialog, &dir.join("person.png"));
+    dialog.close();
+
+    window.open_machine(&herder_protocol::HostId::new("trash-can-01"));
+    settle(Duration::from_millis(300));
+    window
+        .hub_rows()
+        .into_iter()
+        .find(|row| row.title() == "People on this machine")
+        .expect("the People row")
+        .emit_activate();
+    settle(Duration::from_millis(800));
+    capture(&window.root(), &dir.join("people-page.png"));
+}

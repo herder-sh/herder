@@ -2119,14 +2119,15 @@ pub fn hub_fleet() -> Vec<herder_client_core::Machine> {
 }
 
 /// What the machines of [`hub_fleet`] say of their people: you, on a Linux app and an iPhone
-/// on both machines, and a teammate.
+/// on both machines, and a teammate on an iPhone.
 pub fn hub_people(host_id: &HostId) -> CommandResult {
     let device = |id: &str, client: &str| serde_json::json!({ "device_id": format!("{id}-{host_id}"), "client": client, "paired_at": "2026-11-01T00:00:00Z", "online": true });
     CommandResult::People {
         people: serde_json::from_value(serde_json::json!([
             { "person_id": "me", "name": "Robin", "role": "owner", "passkeys": [],
               "devices": [device("gtk", "herder-gtk/0.27.4"), device("ios", "herder-ios/0.27.4")] },
-            { "person_id": "sam", "name": "Sam", "role": "member", "passkeys": [], "devices": [] },
+            { "person_id": "sam", "name": "Sam", "role": "member", "passkeys": [],
+              "devices": [device("sam-ios", "herder-ios/0.27.4")] },
         ]))
         .expect("people"),
     }
@@ -2350,4 +2351,102 @@ fn a_hubs_page_says_how_current_each_host_is_and_keeps_its_secrets() {
         set: "staging".to_owned(),
         assertion: None,
     }));
+}
+
+#[gtk::test]
+fn people_list_everyone_and_a_teammates_sheet_signs_a_device_out() {
+    adw::init().expect("libadwaita initializes");
+    let window = MainWindow::new(None);
+    let sent: Rc<RefCell<Vec<(HostId, CommandBody)>>> = Rc::default();
+    let log = Rc::clone(&sent);
+    window.set_sender(Rc::new(move |host_id: HostId, command| {
+        log.borrow_mut().push((host_id.clone(), command.clone()));
+        Box::pin(async move { hub_answers(&host_id, &command) })
+    }));
+    window.set_ops(Rc::new(RemoteOps(Rc::default())));
+    window.show_machines(&hub_fleet());
+    window.pick_for_test(crate::lists::Section::Hub);
+    window.root().present();
+    until("the people", || {
+        settle(Duration::from_millis(10));
+        has(&window.hub_texts(), "People  2")
+    });
+    let texts = window.hub_texts();
+    let at = |wanted: &str| {
+        texts
+            .iter()
+            .rposition(|text| text == wanted)
+            .unwrap_or_else(|| panic!("{wanted} in {texts:?}"))
+    };
+    let order = [
+        "People  2",
+        "Robin",
+        "Owner of every machine",
+        "You",
+        "Owner",
+        "Sam",
+        "All machines",
+        "Member",
+    ];
+    assert!(has(&texts, crate::people::LEGEND));
+    let places: Vec<usize> = order.iter().map(|wanted| at(wanted)).collect();
+    assert!(places.is_sorted(), "{order:?} in order in {texts:?}");
+
+    // Sam's row opens their sheet; signing their iPhone out revokes it on each machine.
+    window
+        .hub_rows()
+        .into_iter()
+        .find(|row| row.title() == "Sam")
+        .expect("Sam's row")
+        .emit_activate();
+    settle(Duration::from_millis(100));
+    let texts = window.window_texts();
+    for wanted in [
+        "Member on all your machines · 1 device",
+        "Per machine",
+        "trash-can-01",
+        "iPhone",
+        "On 3 machines",
+    ] {
+        assert!(has(&texts, wanted), "{wanted} in {texts:?}");
+    }
+    let mut found: Vec<gtk::Button> = Vec::new();
+    crate::window::find_all_for_test(window.root().upcast_ref(), &mut found);
+    found
+        .into_iter()
+        .find(|button| button.label().as_deref() == Some("Sign Out…"))
+        .expect("Sign Out…")
+        .emit_clicked();
+    settle(Duration::from_millis(100));
+    let revoked: Vec<String> = sent
+        .borrow()
+        .iter()
+        .filter_map(|(_, command)| match command {
+            CommandBody::RevokeDevice { device_id, .. } => Some(device_id.to_string()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        revoked,
+        [
+            "sam-ios-herder-hub-0",
+            "sam-ios-trash-can-01",
+            "sam-ios-work-mbp"
+        ]
+    );
+
+    // A machine's page leads to its people.
+    window.open_machine(&HostId::new("trash-can-01"));
+    settle(Duration::from_millis(50));
+    window
+        .hub_rows()
+        .into_iter()
+        .find(|row| row.title() == "People on this machine")
+        .expect("the People row")
+        .emit_activate();
+    settle(Duration::from_millis(50));
+    let texts = window.hub_texts();
+    for wanted in ["People  2", "Robin", "Sam", "Member"] {
+        assert!(has(&texts, wanted), "{wanted} in {texts:?}");
+    }
 }

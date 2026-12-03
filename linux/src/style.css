@@ -991,3 +991,14 @@ statuspage.compact > scrolledwindow > viewport > box {
 .chip.state-success { color: @herder_success; }
 .chip.state-attention { color: @herder_attention; }
 .hub-page { margin: 18px 0 24px; }
+
+/* People: a role in its box, and a role on one machine. */
+.role-box {
+  font-size: 12px;
+  padding: 3px 10px;
+  border-radius: 8px;
+  border: 1px solid @herder_stroke;
+  background-color: @herder_card_in_sheet;
+}
+.access-owner { color: @herder_success; }
+.access-member { color: @accent_color; }

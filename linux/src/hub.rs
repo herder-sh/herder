@@ -19,6 +19,7 @@ use crate::hub_page;
 use crate::machine_page::Sections;
 use crate::machines::{MachineOps, Machines, RemoveAccount};
 use crate::needs_you::{self, Fix, Problem};
+use crate::people;
 use crate::remote::{self, Reach, Sightings};
 use crate::remote_page::{self, Actions, Reader, RemotePage};
 use crate::session_view::Sender;
@@ -257,6 +258,8 @@ struct HubState {
     asked_people: HashSet<HostId>,
     /// A hub's page, while open.
     hub_page: Option<hub_page::HubPage>,
+    /// A machine's People page, while open: its machine, and the box its people go in.
+    people_page: Option<(HostId, gtk::Box)>,
 }
 
 impl HubPage {
@@ -304,6 +307,9 @@ impl HubPage {
         let opener = this.clone();
         this.sections
             .set_open_hub(Rc::new(move |hub: &HostId| opener.open(hub)));
+        let people = this.clone();
+        this.sections
+            .set_open_people(Rc::new(move |host: &HostId| people.open_people(host)));
         let changed = this.clone();
         this.state
             .borrow()
@@ -323,6 +329,7 @@ impl HubPage {
             closed.state.borrow_mut().open = None;
             closed.state.borrow_mut().remote_page = None;
             closed.state.borrow_mut().hub_page = None;
+            closed.state.borrow_mut().people_page = None;
             closed.sections.close();
         });
         this
@@ -416,6 +423,7 @@ impl HubPage {
         self.status.set_label(&needs_you::status(&problems));
         self.show_remote_page();
         self.show_hub_page(&cards);
+        self.show_people_page(directory.as_ref());
         let drawn = (structure, cards, format!("{problems:?} {directory:?}"));
         if self.state.borrow().drawn.as_ref() == Some(&drawn) {
             return;
@@ -488,6 +496,102 @@ impl HubPage {
             }
             // The account's page is not on Linux yet: its machine's lists its accounts.
             Fix::SignIn { host_id } => self.open(host_id),
+        }
+    }
+
+    /// The People section of `directory`: a teammate's row opens their sheet.
+    fn people_section(&self, directory: &Directory) -> adw::PreferencesGroup {
+        let (page, shown) = (self.clone(), directory.clone());
+        people::section(
+            directory,
+            Rc::new(move |person: &crate::directory::Person| {
+                let (signer, anchor) = (page.clone(), page.nav.clone());
+                people::sheet(
+                    &anchor,
+                    &shown,
+                    person,
+                    Rc::new(move |device, done| signer.sign_out(device, done)),
+                );
+            }),
+        )
+    }
+
+    /// Signs `device` out of each machine it is on, then asks those machines for their people
+    /// again. The daemon asks your other devices to approve each, as this one has no passkey.
+    fn sign_out(
+        &self,
+        device: &crate::directory::Device,
+        done: Box<dyn FnOnce(Result<(), String>)>,
+    ) {
+        let Some(sender) = self.state.borrow().sender.clone() else {
+            return;
+        };
+        let paired = device.paired.clone();
+        let page = self.clone();
+        glib::spawn_future_local(async move {
+            let mut result = Ok(());
+            for (host_id, ids) in &paired {
+                for id in ids {
+                    let command = CommandBody::RevokeDevice {
+                        device_id: herder_protocol::DeviceId::new(id),
+                        assertion: None,
+                    };
+                    if let Err(err) = sender(host_id.clone(), command).await {
+                        result = Err(err);
+                    }
+                }
+                page.state.borrow_mut().asked_people.remove(host_id);
+            }
+            done(result);
+            page.refresh();
+        });
+    }
+
+    /// Opens the People page of the machine `host_id`: its people, and their roles there.
+    // screen: people-page
+    pub fn open_people(&self, host_id: &HostId) {
+        let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        content.add_css_class("people-page");
+        let view = adw::ToolbarView::new();
+        view.add_top_bar(&adw::HeaderBar::new());
+        view.set_content(Some(
+            &gtk::ScrolledWindow::builder()
+                .hscrollbar_policy(gtk::PolicyType::Never)
+                .child(
+                    &adw::Clamp::builder()
+                        .maximum_size(920)
+                        .child(&content)
+                        .build(),
+                )
+                .build(),
+        ));
+        self.nav.push(
+            &adw::NavigationPage::builder()
+                .title("People")
+                .child(&view)
+                .build(),
+        );
+        self.state.borrow_mut().people_page = Some((host_id.clone(), content));
+        self.state.borrow_mut().drawn = None;
+        self.refresh();
+    }
+
+    /// Draws the open People page's people again.
+    fn show_people_page(&self, directory: Option<&Directory>) {
+        let Some((host_id, content)) = self.state.borrow().people_page.clone() else {
+            return;
+        };
+        while let Some(child) = content.first_child() {
+            content.remove(&child);
+        }
+        match directory {
+            Some(directory) => content.append(&self.people_section(&directory.only(&host_id))),
+            None => content.append(
+                &gtk::Spinner::builder()
+                    .spinning(true)
+                    .height_request(120)
+                    .build(),
+            ),
         }
     }
 
@@ -756,8 +860,11 @@ impl HubPage {
         if !updates.is_empty() {
             groups.push(needs_you::updates(&updates, &fix));
         }
-        if let Some(directory) = directory.filter(|d| !d.devices.is_empty()) {
-            groups.push(needs_you::devices(directory));
+        if let Some(directory) = directory {
+            if !directory.devices.is_empty() {
+                groups.push(needs_you::devices(directory));
+            }
+            groups.push(self.people_section(directory));
         }
         for group in &groups {
             self.page.add(group);

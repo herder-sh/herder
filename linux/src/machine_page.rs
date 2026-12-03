@@ -70,6 +70,8 @@ struct State {
     add_hub: Option<Rc<dyn Fn()>>,
     /// What **Open Secrets** does with the hub's host id.
     open_hub: Option<OpenHub>,
+    /// What **People on this machine** does with the machine's host id.
+    open_people: Option<OpenHub>,
     all: Vec<Machine>,
     page: Option<Page>,
     backup: HashMap<HostId, Asked<BackupLink>>,
@@ -141,11 +143,12 @@ const MCP: usize = 0;
 const CAPACITY: usize = 1;
 const BACKUP: usize = 2;
 const SECRETS: usize = 3;
-const PUBLIC: usize = 4;
-const CONNECTION: usize = 5;
-const ADDRESSES: usize = 6;
-const HEALTH: usize = 7;
-const HERDER: usize = 8;
+const PEOPLE: usize = 4;
+const PUBLIC: usize = 5;
+const CONNECTION: usize = 6;
+const ADDRESSES: usize = 7;
+const HEALTH: usize = 8;
+const HERDER: usize = 9;
 
 impl Sections {
     pub fn set_sender(&self, sender: Sender) {
@@ -162,6 +165,10 @@ impl Sections {
 
     pub fn set_add_hub(&self, add: Rc<dyn Fn()>) {
         self.state.borrow_mut().add_hub = Some(add);
+    }
+
+    pub fn set_open_people(&self, open: OpenHub) {
+        self.state.borrow_mut().open_people = Some(open);
     }
 
     pub fn set_open_hub(&self, open: OpenHub) {
@@ -264,6 +271,26 @@ impl Sections {
         self.mcp.set_changed(Rc::new(move || redraw.refresh()));
         self.refresh();
         page
+    }
+
+    /// A machine's way to its people: the People page, narrowed to it.
+    fn people_link(&self, host_id: &HostId) -> adw::PreferencesGroup {
+        let group = adw::PreferencesGroup::builder().title("People").build();
+        let row = adw::ActionRow::builder()
+            .title("People on this machine")
+            .subtitle("Their roles here, and who can use it")
+            .activatable(true)
+            .build();
+        row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+        let (this, host_id) = (self.clone(), host_id.clone());
+        row.connect_activated(move |_| {
+            let open = this.state.borrow().open_people.clone();
+            if let Some(open) = open {
+                open(&host_id);
+            }
+        });
+        group.add(&row);
+        group
     }
 
     /// The page closed.
@@ -372,6 +399,10 @@ impl Sections {
             let shows =
                 runs_sessions && ((owner && connected) || machine.role == Some(Role::Member));
             shows.then(|| self.secrets(&machine, &all, backup.as_ref(), sets).upcast())
+        });
+
+        slots[PEOPLE].draw(format!("{connected}"), || {
+            connected.then(|| self.people_link(&machine.host_id).upcast())
         });
 
         let public = self.state.borrow().public.get(&machine.host_id).cloned();
