@@ -108,7 +108,7 @@ final class WatchBridge: NSObject {
             shown = .session(key)
             // Sent as the composer sends it: queued behind a running turn. A machine out of
             // reach gets it once connected; the watch hears it is on its way.
-            let delivered = await Self.within(Self.patience) { await fleet.submit(text, to: key) }
+            let delivered: Void? = await Self.within(Self.patience) { await fleet.submit(text, to: key) }
             if delivered != nil, let refusal = fleet.refusals[key] { return .failed(refusal) }
             return .ok
         case .closed:
