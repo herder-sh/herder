@@ -22,6 +22,8 @@ public struct HerderScene: Scene {
         Hangs.watch()
         // Off unless the person turned it on: nothing is shared before this says so.
         DiagnosticsSwitch.shared.apply()
+        // A notification's tap or reply that launched the app comes to it.
+        RequestNotifier.shared.start()
         #if os(macOS)
         AppCommands.shared.followHotkey()
         #endif
@@ -48,7 +50,12 @@ public struct HerderScene: Scene {
                             // Every request that starts waiting for the user, a child's too, is
                             // a notification; the demo's are not.
                             .onChange(observing: { fleet.lists.requests }, initial: true) { _, requests in
-                                RequestNotifier.shared.show(requests)
+                                RequestNotifier.shared.show(
+                                    requests, hubs: fleet.machines.contains { $0.hub != nil })
+                            }
+                            // The hubs push once this device has a machine to hear from.
+                            .onChange(observing: { fleet.machines.isEmpty }, initial: true) { _, empty in
+                                if !empty { RequestNotifier.shared.askForPush() }
                             }
                             .environment(\.exploreDemo) {
                                 do {

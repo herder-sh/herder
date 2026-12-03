@@ -893,6 +893,24 @@ public final class Fleet {
         settle(key, queue(of: key), head: head(of: key))
     }
 
+    /// Sends a reply typed or dictated in a notification to `key`'s session, as `submit`
+    /// sends what was typed in its composer: the answer to its oldest question when this
+    /// device has the session with one pending, else a prompt, queued behind the turn when
+    /// one runs. A notification can come before the session was ever loaded, as when it
+    /// launches the app: then it goes as a prompt. Returns why it was not sent, if it was not.
+    func reply(_ text: String, to key: SessionKey) async -> String? {
+        if session(key) != nil {
+            await submit(text, to: key)
+            return refusals[key]
+        }
+        do {
+            try await deliver(.sendPrompt(sessionId: key.sessionId, text: text, images: [], files: []), about: key)
+            return nil
+        } catch {
+            return describe(error)
+        }
+    }
+
     /// `key` and the other copies of its session.
     private func allCopies(of key: SessionKey) -> [SessionKey] { [key] + (copies.others[key] ?? []) }
 
