@@ -75,6 +75,17 @@ the service is a systemd user service; on macOS it is a launchd LaunchAgent
 `~/Library/Logs/herder/daemon.log`.
 Set `HERDER_VERSION=1.2.3` to install a specific release.
 
+On Arch Linux (Omarchy too: menu → Install → AUR → `herder`), the `herder` AUR package
+installs herder and the Linux app to `/usr/bin` instead:
+
+```sh
+yay -S herder            # or: paru -S herder
+herder service install
+```
+
+Update it with your package manager (`yay -Syu`), then `herder service restart`;
+`herder update` leaves a packaged herder alone.
+
 The service keeps the installing shell's `PATH`, so the daemon finds the agent CLIs your shell
 does. It runs each CLI's `--version` once, and again only when its binary changes. A version
 manager's shim (mise, asdf, proto) on that `PATH` is never run: the daemon asks the manager

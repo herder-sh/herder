@@ -332,23 +332,49 @@ jobs:
         run: echo "::notice::AUR_SSH_PRIVATE_KEY is not set, so the AUR package is not updated (linux/packaging/aur/README.md)"
       - uses: actions/checkout@v7
         if: env.AUR_SSH_PRIVATE_KEY != ''
-      - name: Set the version
+      # In an Arch container (makepkg refuses root, so as a user): sets the version, the
+      # checksum of the tag's tarball and regenerates .SRCINFO.
+      - name: Set the version, checksum and .SRCINFO
         if: env.AUR_SSH_PRIVATE_KEY != ''
         run: |
-          sed -i -e "s/^pkgver=.*/pkgver=${GITHUB_REF_NAME#v}/" -e "s/^pkgrel=.*/pkgrel=1/" \
-            linux/packaging/aur/PKGBUILD
-      # In an Arch container: updates the checksum of the tag's tarball, regenerates .SRCINFO
-      # and pushes both to the AUR.
-      - uses: KSXGitHub/github-actions-deploy-aur@v4.2.0
+          docker run --rm -e VERSION="${GITHUB_REF_NAME#v}" -v "$PWD/linux/packaging/aur:/aur" \
+            archlinux:latest bash -euo pipefail -c '
+              pacman -Syu --noconfirm --needed pacman-contrib >/dev/null
+              useradd -m builder
+              install -d -o builder /home/builder/aur
+              install -o builder /aur/PKGBUILD /home/builder/aur/
+              cd /home/builder/aur
+              sed -i -e "s/^pkgver=.*/pkgver=$VERSION/" -e "s/^pkgrel=.*/pkgrel=1/" PKGBUILD
+              su builder -c "updpkgsums && makepkg --printsrcinfo > .SRCINFO"
+              cp PKGBUILD .SRCINFO /aur/'
+          git diff --stat
+      # Pushing to an AUR repo that does not exist yet creates it: the clone of it is empty,
+      # so the first commit makes `master`, the only branch the AUR takes. A failed clone or
+      # push fails the job.
+      - name: Push to the AUR
         if: env.AUR_SSH_PRIVATE_KEY != ''
-        with:
-          pkgname: herder-gtk
-          pkgbuild: linux/packaging/aur/PKGBUILD
-          updpkgsums: true
-          commit_username: github-actions[bot]
-          commit_email: 41898282+github-actions[bot]@users.noreply.github.com
-          ssh_private_key: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
-          commit_message: Update to ${{ github.ref_name }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$AUR_SSH_PRIVATE_KEY" > ~/.ssh/aur
+          chmod 600 ~/.ssh/aur
+          # The AUR's published host key, SHA256:RFzBCUItH9LZS0cKB5UE6ceAYhBD5C8GeOBip8Z11+4.
+          echo 'aur.archlinux.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEuBKrPzbawxA/k2g6NcyV5jmqwJ2s+zpgZGZ7tpLIcN' \
+            > ~/.ssh/known_hosts
+          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/aur -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes"
+          repo=$(mktemp -d)
+          git clone ssh://aur@aur.archlinux.org/herder.git "$repo"
+          cp linux/packaging/aur/PKGBUILD linux/packaging/aur/.SRCINFO "$repo/"
+          cd "$repo"
+          git symbolic-ref HEAD refs/heads/master
+          git add PKGBUILD .SRCINFO
+          if git diff --cached --quiet; then
+            echo "::notice::the AUR package already is $GITHUB_REF_NAME"
+            exit 0
+          fi
+          git -c user.name='github-actions[bot]' \
+            -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m "Update to $GITHUB_REF_NAME"
+          git push origin master
 
   snap-store:
     # stable for a release, as the GitHub Release is; edge for a pre-release tag (v1.2.0-rc.1),

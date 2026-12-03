@@ -280,6 +280,18 @@ async fn refused_where_the_binary_cannot_be_replaced_or_restarted() {
         .unwrap_err();
     assert_eq!(refused.code, ErrorCode::Unsupported);
 
+    let packaged = Arc::new(Updater::new(
+        Some(SelfUpdate {
+            exe: "/usr/bin/herder".into(),
+            base: release_server(None),
+        }),
+        None,
+        CancellationToken::new(),
+    ));
+    let refused = packaged.start(UpdateWhen::Now, &daemon.fanout).unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Unsupported);
+    assert_eq!(refused.message, release::PACKAGE_MANAGED);
+
     let dir = daemon.exe.parent().unwrap();
     let mode = |mode| {
         use std::os::unix::fs::PermissionsExt;

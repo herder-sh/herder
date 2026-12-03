@@ -50,6 +50,16 @@ pub fn download(url: &str, version: &Version, target: &str) -> Result<Vec<u8>> {
     extract_binary(&tarball, version, target)
 }
 
+/// Why an update refuses a binary a package manager installed.
+pub const PACKAGE_MANAGED: &str =
+    "herder was installed by your package manager; update it with it (e.g. `yay -Syu`)";
+
+/// Whether a package manager installed `exe`: distribution packages (the AUR's `herder`) put
+/// it under `/usr`, which herder's own installer never uses; `/usr/local` is the admin's.
+pub fn package_managed(exe: &Path) -> bool {
+    exe.starts_with("/usr") && !exe.starts_with("/usr/local")
+}
+
 /// Fails unless a new binary can be written next to `exe`, as [`replace_exe`] does.
 pub fn check_writable(exe: &Path) -> Result<()> {
     let dir = exe
@@ -207,6 +217,14 @@ mod tests {
 
     fn v(text: &str) -> Version {
         Version::parse(text).unwrap()
+    }
+
+    #[test]
+    fn a_binary_under_usr_is_package_managed() {
+        assert!(package_managed(Path::new("/usr/bin/herder")));
+        assert!(!package_managed(Path::new("/usr/local/bin/herder")));
+        assert!(!package_managed(Path::new("/home/me/.local/bin/herder")));
+        assert!(!package_managed(Path::new("/usrx/herder")));
     }
 
     #[test]
