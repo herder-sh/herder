@@ -94,7 +94,11 @@ impl Default for Tools {
 /// Runs every check against the config at `explicit`, else the daemon's default, and prints
 /// them; exits with 1 when one failed.
 pub fn run(explicit: Option<PathBuf>) -> ExitCode {
-    let checks = checks(explicit.as_deref(), &Tools::default(), service::state());
+    let mut checks = checks(explicit.as_deref(), &Tools::default(), service::state());
+    if let (Some(home), Some(path)) = (std::env::var_os("HOME"), std::env::var_os("PATH")) {
+        let local = Path::new(&home).join(".local/bin/herder");
+        checks.extend(installs_check(&local, Path::new(PACKAGED), &path));
+    }
     print!("{}", render(&checks));
     exit_code(&checks)
 }
@@ -457,6 +461,42 @@ fn tool_checks(tools: &Tools) -> Vec<Check> {
     vec![git, gh]
 }
 
+/// Where the AUR package installs herder.
+const PACKAGED: &str = "/usr/bin/herder";
+
+/// A warning when both the installer's herder (`local`, in `~/.local/bin`) and the package's
+/// (`packaged`) are installed, naming the one `herder` runs: the first on `path`. The other
+/// one goes stale, as each only updates itself.
+fn installs_check(local: &Path, packaged: &Path, path: &std::ffi::OsStr) -> Option<Check> {
+    if !local.is_file() || !packaged.is_file() {
+        return None;
+    }
+    let runs = std::env::split_paths(path)
+        .map(|dir| dir.join("herder"))
+        .find(|candidate| candidate == local || candidate == packaged);
+    let detail = match runs {
+        Some(runs) => format!(
+            "both {} and {} are installed; `herder` runs {}",
+            local.display(),
+            packaged.display(),
+            runs.display()
+        ),
+        None => format!(
+            "both {} and {} are installed; neither is on PATH",
+            local.display(),
+            packaged.display()
+        ),
+    };
+    Some(Check::warn(
+        "herder binary",
+        detail,
+        format!(
+            "keep the package's: rm {}, then run: herder service install",
+            local.display()
+        ),
+    ))
+}
+
 /// The herder service (systemd on Linux, launchd on macOS) is installed, enabled and running.
 /// On Linux without systemd it only warns: the daemon then runs under whatever this machine
 /// starts it with.
@@ -638,6 +678,49 @@ esac
             .iter()
             .map(|c| (c.status, c.subject.as_str()))
             .collect()
+    }
+
+    #[test]
+    fn two_installs_warn_naming_the_one_on_path_first() {
+        let tmp = tempfile::tempdir().unwrap();
+        let local_dir = tmp.path().join("home/.local/bin");
+        let usr_bin = tmp.path().join("usr/bin");
+        let local = local_dir.join("herder");
+        let packaged = usr_bin.join("herder");
+        std::fs::create_dir_all(&local_dir).unwrap();
+        std::fs::create_dir_all(&usr_bin).unwrap();
+        std::fs::write(&packaged, "").unwrap();
+        let path = |dirs: &[&Path]| std::env::join_paths(dirs).unwrap();
+
+        assert_eq!(
+            installs_check(&local, &packaged, &path(&[&local_dir, &usr_bin])),
+            None
+        );
+
+        std::fs::write(&local, "").unwrap();
+        let check = installs_check(&local, &packaged, &path(&[&local_dir, &usr_bin])).unwrap();
+        assert_eq!(check.status, Status::Warn);
+        assert!(
+            check
+                .detail
+                .ends_with(&format!("`herder` runs {}", local.display())),
+            "{}",
+            check.detail
+        );
+        let check = installs_check(&local, &packaged, &path(&[&usr_bin, &local_dir])).unwrap();
+        assert!(
+            check
+                .detail
+                .ends_with(&format!("`herder` runs {}", packaged.display())),
+            "{}",
+            check.detail
+        );
+        assert!(
+            check
+                .hint
+                .unwrap()
+                .contains(&format!("rm {}", local.display()))
+        );
     }
 
     #[test]

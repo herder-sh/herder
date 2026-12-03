@@ -2,6 +2,7 @@
 //! ([`herder_daemon::update::release`]).
 
 use std::io::{IsTerminal, Write};
+use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 use herder_daemon::update::release;
@@ -16,6 +17,8 @@ pub struct Args {
 }
 
 pub fn run(args: Args) -> Result<()> {
+    let exe = std::env::current_exe().context("finding the herder binary")?;
+    refuse_package_managed(&exe)?;
     let current = release::current()?;
     let target = release::this_target()?;
     let base = release::download_base();
@@ -33,7 +36,6 @@ pub fn run(args: Args) -> Result<()> {
     println!("downloading {url}");
     let binary = release::download(&url, &wanted, target)?;
 
-    let exe = std::env::current_exe().context("finding the herder binary")?;
     release::replace_exe(&exe, &binary)?;
     println!("updated {} from {current} to {wanted}", exe.display());
 
@@ -61,6 +63,15 @@ pub fn run(args: Args) -> Result<()> {
                 service.name, service.installer
             );
         }
+    }
+    Ok(())
+}
+
+/// Fails for a binary a package manager installed: the package manager updates it, and
+/// replacing it under it would leave the package's files wrong.
+fn refuse_package_managed(exe: &Path) -> Result<()> {
+    if release::package_managed(exe) {
+        bail!(release::PACKAGE_MANAGED);
     }
     Ok(())
 }
@@ -105,7 +116,16 @@ fn confirm(question: &str) -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::Path;
+
+    #[test]
+    fn a_package_managed_binary_is_not_updated() {
+        let err = refuse_package_managed(Path::new("/usr/bin/herder")).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "herder was installed by your package manager; update it with it (e.g. `yay -Syu`)"
+        );
+        refuse_package_managed(Path::new("/home/me/.local/bin/herder")).unwrap();
+    }
 
     fn v(text: &str) -> Version {
         Version::parse(text).unwrap()
