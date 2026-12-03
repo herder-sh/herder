@@ -18,6 +18,8 @@ let package = Package(
         // Crashes, hangs, slow starts and traces, only while the person shares diagnostics.
         .package(url: "https://github.com/getsentry/sentry-cocoa", from: "9.36.0"),
         .package(url: "https://github.com/sindresorhus/KeyboardShortcuts", from: "3.1.0"),
+        // What the iPhone app says to the watch app (WatchBridge), shared with the watch.
+        .package(name: "WatchLink", path: "../WatchLink"),
     ],
     targets: [
         .target(
@@ -33,6 +35,7 @@ let package = Package(
                 .product(name: "SentrySPM", package: "sentry-cocoa"),
                 // Speak to Chat's system-wide hotkey, and its recorder in Settings.
                 .product(name: "KeyboardShortcuts", package: "KeyboardShortcuts", condition: .when(platforms: [.macOS])),
+                .product(name: "WatchLink", package: "WatchLink"),
             ],
             // Mermaid 11.17.2 (MIT, LICENSE alongside) renders diagrams offline;
             // demo.json is the demo fleet the empty state offers, from scripts/record-demo.sh;
@@ -45,6 +48,8 @@ let package = Package(
             // VideoPlayer's view subclasses AVKit's player view, but the SwiftUI overlay it lives
             // in does not pull AVKit in: unlinked, the app aborts the moment a video artifact shows.
             linkerSettings: [.linkedFramework("AVKit")]),
-        .testTarget(name: "HerderKitTests", dependencies: ["HerderKit"]),
+        .testTarget(
+            name: "HerderKitTests",
+            dependencies: ["HerderKit", .product(name: "WatchLink", package: "WatchLink")]),
     ]
 )

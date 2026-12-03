@@ -25,6 +25,11 @@ public struct HerderScene: Scene {
         #if os(macOS)
         AppCommands.shared.followHotkey()
         #endif
+        #if os(iOS)
+        // The watch app asks this app for everything it shows, even while this one is in the
+        // background, so the bridge answers from launch.
+        if case .opened(let fleet) = profile { WatchBridge.shared.start(fleet) }
+        #endif
     }
 
     public var body: some Scene {

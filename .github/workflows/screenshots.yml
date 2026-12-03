@@ -78,6 +78,8 @@ jobs:
           displayplacer list | grep -E "^(Resolution|Scaling)" || true
       - name: Install the Metal toolchain (SwiftTerm's renderer needs it)
         run: xcodebuild -downloadComponent MetalToolchain
+      - name: Install the watchOS platform (the iOS app embeds the watch app)
+        run: apple/scripts/watchos-platform.sh
       - name: Generate the Xcode project
         run: |
           brew install xcodegen

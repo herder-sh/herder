@@ -7,6 +7,12 @@ the app's Application Support directory.
 - `HerderKit/`: the app itself, a Swift package with the models and the views.
 - `App/`: the thin iOS and macOS app targets over it.
 - `UITests/`: the iOS UI tests.
+- `Watch/`: the watch app, embedded in the iOS app. It links no Rust: it asks the iPhone app for
+  everything over WatchConnectivity (HerderKit's `WatchBridge`).
+- `WatchLink/`: the messages the watch and iPhone apps exchange, and the logic they share; no
+  Herder dependency. `swift test --package-path apple/WatchLink` runs anywhere Swift does.
+- `WatchScreenshotTests/`: the watch screens on demo sessions (`-demo -screen read`), which the
+  `apple` workflow's watch job uploads as `watch-screenshots`.
 - `project.yml`: the Xcode project, generated with [XcodeGen](https://github.com/yonaskolb/XcodeGen).
 
 ## Build

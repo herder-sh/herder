@@ -6,6 +6,7 @@ options:
   deploymentTarget:
     iOS: "26.0"
     macOS: "26.0"
+    watchOS: "26.0"
 settings:
   base:
     MARKETING_VERSION: 0.1.0
@@ -24,6 +25,8 @@ settings:
 packages:
   HerderKit:
     path: HerderKit
+  WatchLink:
+    path: WatchLink
 targets:
   herder-iOS:
     type: application
@@ -33,6 +36,7 @@ targets:
         excludes: ["*.entitlements", "Info.plist"]
     dependencies:
       - package: HerderKit
+      - target: herder-watchOS
     settings:
       base:
         TARGETED_DEVICE_FAMILY: "1,2"
@@ -61,6 +65,44 @@ targets:
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
     scheme:
       testTargets: [herder-iOS-UITests]
+  # The watch app, embedded in the iOS app. It links no Rust (Rust has no watchOS target): it
+  # asks the iPhone app for everything over WatchConnectivity (HerderKit's WatchBridge), in the
+  # messages WatchLink shares with it.
+  herder-watchOS:
+    type: application
+    platform: watchOS
+    sources:
+      - path: Watch
+        excludes: ["Info.plist"]
+    dependencies:
+      - package: WatchLink
+    settings:
+      base:
+        PRODUCT_MODULE_NAME: HerderWatch
+        # Under the iOS app's id, whichever that is (see herder-iOS).
+        PRODUCT_BUNDLE_IDENTIFIER: $(HERDER_IOS_BUNDLE_ID:default=sh.herder.Herder).watchkitapp
+        INFOPLIST_FILE: Watch/Info.plist
+        INFOPLIST_KEY_WKCompanionAppBundleIdentifier: $(HERDER_IOS_BUNDLE_ID:default=sh.herder.Herder)
+        INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp: NO
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: ""
+        # Archived inside the iOS app only, so the archive stays one app to export.
+        SKIP_INSTALL: YES
+  # The watch app's screens on demo sessions, for review; the `apple` workflow's watch job.
+  herder-watchOS-Screenshots:
+    type: bundle.ui-testing
+    platform: watchOS
+    sources: [WatchScreenshotTests]
+    dependencies:
+      - target: herder-watchOS
+    settings:
+      base:
+        PRODUCT_NAME: herder-watchOS-Screenshots
+        PRODUCT_MODULE_NAME: HerderWatchScreenshots
+        PRODUCT_BUNDLE_IDENTIFIER: sh.herder.Herder.watchkitapp.Screenshots
+        GENERATE_INFOPLIST_FILE: YES
+    scheme:
+      testTargets: [herder-watchOS-Screenshots]
   herder-iOS-UITests:
     type: bundle.ui-testing
     platform: iOS

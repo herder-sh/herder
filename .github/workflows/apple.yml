@@ -123,6 +123,8 @@ jobs:
           fail-on-cache-miss: true
       - name: Install the Metal toolchain (SwiftTerm's renderer needs it)
         run: xcodebuild -downloadComponent MetalToolchain
+      - name: Install the watchOS platform (the iOS app embeds the watch app)
+        run: apple/scripts/watchos-platform.sh
       - name: Generate the Xcode project
         run: |
           brew install xcodegen
@@ -326,6 +328,76 @@ jobs:
           path: ${{ runner.temp }}/ios-tests.xcresult
           if-no-files-found: ignore
 
+  # The watch app (apple/Watch): what it shares with the iPhone app (apple/WatchLink), tested
+  # here, and its screens on demo sessions in a watch simulator, uploaded as
+  # `watch-screenshots` to compare with the design. It builds no Rust, but the project's
+  # packages resolve against the bindings, so it waits for them like the jobs above.
+  watch:
+    name: watch
+    needs: [key, bindings]
+    if: ${{ !failure() && !cancelled() && needs.bindings.result != 'cancelled' }}
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache/restore@v6
+        with:
+          path: |
+            crates/herder-ffi/swift/build
+            target/debug/examples/fake_daemon
+          key: ${{ needs.key.outputs.key }}
+          fail-on-cache-miss: true
+      - name: Test what the watch shares with the iPhone app
+        run: swift test --disable-index-store --package-path apple/WatchLink
+      - name: Install the watchOS platform
+        run: apple/scripts/watchos-platform.sh
+      - name: Pick and boot a watch simulator
+        run: |
+          device=$(xcrun simctl list devices available -j |
+            jq -r '[.devices | to_entries[] | select(.key | contains("watchOS")) | .value[]
+              | select(.name | startswith("Apple Watch"))] | sort_by(.name)
+              | (map(select(.name | startswith("Apple Watch Series"))) | last) // last | .udid')
+          [ -n "$device" ] && [ "$device" != null ] || { xcrun simctl list devices available; echo "no watch simulator"; exit 1; }
+          echo "device=$device" >> "$GITHUB_ENV"
+          xcrun simctl list devices available | grep "$device"
+          xcrun simctl boot "$device"
+      - name: Generate the Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate --spec apple/project.yml
+      - name: Screenshot the watch app
+        timeout-minutes: 30
+        run: |
+          xcrun simctl bootstatus "$device"
+          xcodebuild test -quiet -skipPackagePluginValidation -project apple/herder.xcodeproj \
+            -scheme herder-watchOS-Screenshots -destination "platform=watchOS Simulator,id=$device" \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" -resultBundlePath "$RUNNER_TEMP/watch.xcresult" \
+            COMPILER_INDEX_STORE_ENABLE=NO
+      - name: Print the failing tests' assertions
+        if: failure()
+        run: |
+          bundle="$RUNNER_TEMP/watch.xcresult"
+          [ -d "$bundle" ] || exit 0
+          xcrun xcresulttool get test-results summary --path "$bundle" |
+            jq -r '.testFailures[]? | "\(.testIdentifierString): \(.failureText)"'
+      - name: Export the screenshots
+        if: always()
+        run: |
+          bundle="$RUNNER_TEMP/watch.xcresult"
+          out="$RUNNER_TEMP/watch-screenshots"
+          mkdir -p "$out"
+          [ -d "$bundle" ] || exit 0
+          xcrun xcresulttool export attachments --path "$bundle" --output-path "$RUNNER_TEMP/shots" || exit 0
+          jq -r '.[].attachments[] | select(.suggestedHumanReadableName | startswith("watch-"))
+            | "\(.exportedFileName)\t\(.suggestedHumanReadableName)"' "$RUNNER_TEMP/shots/manifest.json" |
+            while IFS=$'\t' read -r file name; do base=${name%.png}; cp "$RUNNER_TEMP/shots/$file" "$out/${base%%_*}.png"; done || true
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: watch-screenshots
+          path: ${{ runner.temp }}/watch-screenshots
+          if-no-files-found: ignore
+
   # Only ships, so main alone builds it.
   ios-device:
     name: ios-device
@@ -344,6 +416,8 @@ jobs:
           fail-on-cache-miss: true
       - name: Install the Metal toolchain (SwiftTerm's renderer needs it)
         run: xcodebuild -downloadComponent MetalToolchain
+      - name: Install the watchOS platform (the iOS app embeds the watch app)
+        run: apple/scripts/watchos-platform.sh
       - name: Build the iOS app for devices
         run: |
           brew install xcodegen
@@ -513,6 +587,9 @@ jobs:
           fail-on-cache-miss: true
       - name: Install the Metal toolchain (SwiftTerm's renderer needs it)
         run: xcodebuild -downloadComponent MetalToolchain
+      - name: Install the watchOS platform (the iOS app embeds the watch app)
+        if: matrix.platform == 'simulator'
+        run: apple/scripts/watchos-platform.sh
       - name: Measure the app
         timeout-minutes: 60
         env:

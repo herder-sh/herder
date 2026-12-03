@@ -39,13 +39,22 @@ xcodebuild archive -quiet -skipPackagePluginValidation -project apple/herder.xco
   MARKETING_VERSION="$version" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
   CODE_SIGNING_ALLOWED=NO DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
   HERDER_SENTRY_DSN="$dsn" HERDER_POSTHOG_TOKEN="${POSTHOG_PROJECT_TOKEN:-}"
-apple/scripts/check-privacy-manifest.sh "$work/herder.xcarchive/Products/Applications/herder.app"
+app="$work/herder.xcarchive/Products/Applications/herder.app"
+apple/scripts/check-privacy-manifest.sh "$app"
+# The iOS app's watch app, and the extensions in it, are signed first, inside out: codesign
+# refuses to sign a bundle with unsigned code in it.
+for watch in "$app"/Watch/*.app; do
+  if [ ! -d "$watch" ]; then continue; fi
+  for extension in "$watch"/PlugIns/*.appex; do
+    if [ -d "$extension" ]; then codesign --force --sign - "$extension"; fi
+  done
+  codesign --force --sign - "$watch"
+done
 # The export signs with the entitlements it finds in the archived app's signature, and an
 # unsigned app has none: without this ad-hoc signature carrying them, the app lacks
 # webcredentials:herder.sh and every passkey approval fails as "not associated with domain"
 # (and the Mac app, its sandbox, which the App Store requires).
-codesign --force --sign - --entitlements "$entitlements" \
-  "$work/herder.xcarchive/Products/Applications/herder.app"
+codesign --force --sign - --entitlements "$entitlements" "$app"
 
 cat > "$work/ExportOptions.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
