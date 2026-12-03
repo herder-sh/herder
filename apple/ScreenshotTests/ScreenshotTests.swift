@@ -1,4 +1,7 @@
 import XCTest
+#if os(iOS)
+import UIKit
+#endif
 
 /// Takes the screenshots on herder.sh: launches the app on the demo fleet whose link is in
 /// `HERDER_PAIR_LINK`, with the demo user's passkey in `HERDER_PASSKEY` (`fake_daemon --demo`
@@ -9,6 +12,9 @@ import XCTest
 ///
 /// A screen that cannot be reached is skipped with the view tree attached, so one run shows
 /// every screen that works and why the others did not; the test then fails.
+///
+/// On an iPad, which shows the sidebar as the Mac does, it takes only the App Store listing's
+/// screens (apple/listing/listing.toml), named `ipad-` where the iPhone's are `ios-`.
 @MainActor
 final class ScreenshotTests: XCTestCase {
     private let app = XCUIApplication()
@@ -35,6 +41,9 @@ final class ScreenshotTests: XCTestCase {
         // The Board: every open task by day, the one waiting on you an amber dot.
         guard wait(row("Upgrade date-fns to v4"), "board") else { return finish() }
         settle()
+        #if os(iOS)
+        if pad { return padScreenshots() }
+        #endif
         #if os(macOS)
         shoot("mac-home")
         #else
@@ -179,6 +188,46 @@ final class ScreenshotTests: XCTestCase {
         #endif
         finish()
     }
+
+    #if os(iOS)
+    /// Whether this is an iPad, whose regular width shows the sidebar rather than the tab bar.
+    private var pad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+
+    /// The App Store listing's screens on the iPad: the Board, an approval, a task's agents,
+    /// Hub, Providers, a bot conversation and a session's terminal.
+    private func padScreenshots() {
+        shoot("ipad-home")
+        if open("Upgrade date-fns to v4") { shoot("ipad-approval") }
+        agents()
+        if section("Hub") { shoot("ipad-machines") }
+        if section("Providers") { shoot("ipad-providers") }
+        if section("Bots") {
+            let row = row("Why invoice exports time out")
+            if wait(row, "a bot conversation") {
+                press(row)
+                settle()
+                shoot("ipad-bots")
+            }
+        }
+        // The wide session header's Terminal button, as on the Mac.
+        if open("Roll out 30-day log retention") {
+            let button = app.buttons["Terminal"].firstMatch
+            if wait(button, "the header's Terminal") {
+                press(button)
+                let terminal = app.descendants(matching: .any)["session-terminal"].firstMatch
+                if wait(terminal, "session terminal") {
+                    press(terminal)
+                    settle()
+                    app.typeText("PS1='devbox:log-retention $ '; clear\n")
+                    app.typeText("git status && git log --oneline --decorate -3\n")
+                    settle()
+                    shoot("ipad-terminal")
+                }
+            }
+        }
+        finish()
+    }
+    #endif
 
     /// The conversations people started from Slack through the bots, a section a bot, beside one
     /// of them on the Mac: on the iPhone, Chats' Bots switch.
@@ -811,7 +860,7 @@ final class ScreenshotTests: XCTestCase {
         #if os(macOS)
         "mac-\(name)"
         #else
-        "ios-\(name)"
+        pad ? "ipad-\(name)" : "ios-\(name)"
         #endif
     }
 
@@ -868,10 +917,18 @@ final class ScreenshotTests: XCTestCase {
         }
     }
 
-    /// Switches to the section named `name`: a tab on the iPhone, a sidebar row on the Mac, found
+    /// Switches to the section named `name`: a tab on the iPhone, a sidebar row on the iPad and the Mac, found
     /// by its label: the name in the rail, with a count after it in the sidebar.
     private func section(_ name: String) -> Bool {
         #if os(iOS)
+        if pad {
+            let row = app.buttons.matching(NSPredicate(
+                format: "label == %@ OR label BEGINSWITH %@", name, "\(name), ")).firstMatch
+            guard wait(row, "\(name) in the sidebar") else { return false }
+            row.tap()
+            settle()
+            return true
+        }
         // Back from a session to the list, with the edge swipe: a session hides the tab bar.
         for _ in 0..<3 where app.descendants(matching: .any)["composer"].exists {
             let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5))
