@@ -11,7 +11,7 @@ extension EnvironmentValues {
 
 /// Where `#123` in a session's text leads: a pull request the session knows by that number,
 /// else that number in the repository its pull requests are in.
-struct PRLinks: Equatable {
+struct PRLinks: Hashable {
     private var known: [UInt64: URL] = [:]
     private var repository: URL?
 
@@ -37,7 +37,7 @@ struct PRLinks: Equatable {
 
 /// What a find marks in a block of text: every occurrence of the query, stronger in the block
 /// the find is on.
-struct FindHighlight: Equatable {
+struct FindHighlight: Hashable {
     let query: String
     let current: Bool
 

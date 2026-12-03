@@ -28,11 +28,37 @@ struct TranscriptText: View {
     var lineLimit: Int?
     @Environment(\.colorScheme) private var scheme
     @Environment(\.displayScale) private var scale
+    /// Not read but for the key: the text's fonts are the size the reader chose.
+    @Environment(\.dynamicTypeSize) private var size
+
+    private struct AttributedKey: Hashable {
+        let string: AttributedString
+        let style: Font.TextStyle
+        let weight: PlatformFont.Weight
+        let monospaced: Bool
+        let italic: Bool
+        let lineSpacing: CGFloat
+        let color: Color
+        let alignment: NSTextAlignment
+        let dark: Bool
+        let scale: CGFloat
+        let size: DynamicTypeSize
+    }
+
+    /// The texts built, kept as `RenderCache` says.
+    private static let texts = RenderCache<AttributedKey, NSAttributedString>(limit: 2000)
 
     var body: some View {
-        let text = Self.attributed(string, style: style, weight: weight, monospaced: monospaced, italic: italic,
-                                   lineSpacing: lineSpacing, color: PlatformColor(color), alignment: alignment,
-                                   dark: scheme == .dark, scale: scale)
+        let key = AttributedKey(string: string, style: style, weight: weight, monospaced: monospaced, italic: italic,
+                                lineSpacing: lineSpacing, color: color, alignment: alignment, dark: scheme == .dark,
+                                scale: scale, size: size)
+        // The same text object each time, which the text view tells unchanged by identity, and
+        // whose size it keeps.
+        let text = Self.texts.value(key) {
+            Self.attributed(string, style: style, weight: weight, monospaced: monospaced, italic: italic,
+                            lineSpacing: lineSpacing, color: PlatformColor(color), alignment: alignment,
+                            dark: scheme == .dark, scale: scale)
+        }
         let font = text.length > 0 ? text.attribute(.font, at: 0, effectiveRange: nil) as? PlatformFont : nil
         SelectableTextView(text: text, lineLimit: lineLimit)
             // On the line of the text beside it, as a `Text` would be.
@@ -267,6 +293,27 @@ private extension Font.TextStyle {
     }
 }
 
+/// The sizes `fit` gave one text, by the width proposed: SwiftUI asks a text's size several
+/// times in each layout, and once more each time the stack lays the row out again, and laying a
+/// long reply out to answer took a scrolling transcript's frames.
+@MainActor private final class Fits {
+    private var text: NSAttributedString?
+    private var lineLimit: Int?
+    private var sizes: [CGFloat: CGSize] = [:]
+
+    func size(of text: NSAttributedString, in proposal: ProposedViewSize, lineLimit: Int?) -> CGSize {
+        if self.text !== text || self.lineLimit != lineLimit {
+            (self.text, self.lineLimit) = (text, lineLimit)
+            sizes = [:]
+        }
+        let width = proposal.width ?? -1
+        if let size = sizes[width] { return size }
+        let size = fit(text, in: proposal, lineLimit: lineLimit)
+        sizes[width] = size
+        return size
+    }
+}
+
 /// The size of `text` laid out in `proposal`'s width, in at most `lineLimit` lines.
 @MainActor private func fit(_ text: NSAttributedString, in proposal: ProposedViewSize, lineLimit: Int?) -> CGSize {
     let width = proposal.width.map { $0.isFinite ? $0 : .greatestFiniteMagnitude } ?? .greatestFiniteMagnitude
@@ -313,20 +360,22 @@ private struct SelectableTextView: UIViewRepresentable {
         context.coordinator.openURL = context.environment.openURL
         context.coordinator.message = context.environment.messageText
         // Setting the same text again would drop a selection, as a streaming message redraws.
-        if context.coordinator.text != text {
+        // The same object, as the cache gives, is unchanged without comparing every character.
+        if context.coordinator.text !== text && context.coordinator.text != text {
             context.coordinator.text = text
             view.attributedText = text
         }
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
-        fit(text, in: proposal, lineLimit: lineLimit)
+        context.coordinator.fits.size(of: text, in: proposal, lineLimit: lineLimit)
     }
 
     @MainActor final class Coordinator: NSObject, UITextViewDelegate {
         var text: NSAttributedString?
         var message: String?
         var openURL: OpenURLAction?
+        let fits = Fits()
 
         func textView(_ textView: UITextView, editMenuForTextIn range: NSRange,
                       suggestedActions: [UIMenuElement]) -> UIMenu? {
@@ -438,20 +487,22 @@ private struct SelectableTextView: NSViewRepresentable {
         context.coordinator.openURL = context.environment.openURL
         context.coordinator.message = context.environment.messageText
         // Setting the same text again would drop a selection, as a streaming message redraws.
-        if context.coordinator.text != text {
+        // The same object, as the cache gives, is unchanged without comparing every character.
+        if context.coordinator.text !== text && context.coordinator.text != text {
             context.coordinator.text = text
             view.textStorage?.setAttributedString(text)
         }
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSTextView, context: Context) -> CGSize? {
-        fit(text, in: proposal, lineLimit: lineLimit)
+        context.coordinator.fits.size(of: text, in: proposal, lineLimit: lineLimit)
     }
 
     @MainActor final class Coordinator: NSObject, NSTextViewDelegate {
         var text: NSAttributedString?
         var message: String?
         var openURL: OpenURLAction?
+        let fits = Fits()
 
         func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
             if let span = textView.textStorage?.codeSpan(at: charIndex) {
