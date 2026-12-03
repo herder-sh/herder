@@ -51,8 +51,7 @@ pub fn download(url: &str, version: &Version, target: &str) -> Result<Vec<u8>> {
 }
 
 /// Why an update refuses a binary a package manager installed.
-pub const PACKAGE_MANAGED: &str =
-    "herder was installed by your package manager; update it with it (e.g. `yay -Syu`)";
+pub const PACKAGE_MANAGED: &str = "herder was installed by your package manager; update it with it (e.g. `yay -Syu`, `sudo apt upgrade` or `sudo dnf upgrade`)";
 
 /// Whether a package manager installed `exe`: distribution packages (the AUR's `herder`) put
 /// it under `/usr`, which herder's own installer never uses; `/usr/local` is the admin's.
