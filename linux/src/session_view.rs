@@ -1600,6 +1600,31 @@ impl SessionView {
             .emit_clicked();
     }
 
+    /// Types `text` into the composer, without sending it.
+    #[cfg(test)]
+    pub fn type_prompt(&self, text: &str) {
+        self.composer.text.buffer().set_text(text);
+    }
+
+    /// The composer's controls row, left to right: each visible button's icon name.
+    #[cfg(test)]
+    pub fn composer_controls(&self) -> Vec<String> {
+        let mut icons = Vec::new();
+        let row = self.composer.attach.parent().expect("attach is in the controls row");
+        let mut child = row.first_child();
+        while let Some(widget) = child {
+            if widget.is_visible()
+                && let Some(icon) = widget
+                    .downcast_ref::<gtk::Button>()
+                    .and_then(|button| button.icon_name())
+            {
+                icons.push(icon.to_string());
+            }
+            child = widget.next_sibling();
+        }
+        icons
+    }
+
     /// Types `text` into the composer and presses Enter.
     #[cfg(test)]
     pub fn submit(&self, text: &str) {
@@ -1814,8 +1839,9 @@ impl Composer {
         let (mode, mode_label) = control("");
         model_label.set_ellipsize(pango::EllipsizeMode::Middle);
         model_label.set_max_width_chars(24);
+        // A +, leading the controls row as the Mac's and the iPhone's do, far from Send.
         let attach = gtk::Button::builder()
-            .icon_name("mail-attachment-symbolic")
+            .icon_name("list-add-symbolic")
             .tooltip_text("Attach images (or paste or drop them)")
             .css_classes(["flat", "control"])
             .valign(gtk::Align::Center)

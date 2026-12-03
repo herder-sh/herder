@@ -706,3 +706,39 @@ fn question_screenshots() {
         capture(&window.root(), &dir.join(format!("question-{name}.png")));
     }
 }
+
+/// The composer at the foot of the api session, wide and narrow: empty, with a prompt typed,
+/// and during a turn, with Stop.
+#[gtk::test]
+#[ignore = "writes the PR's screenshots; needs a display"]
+fn composer_screenshots() {
+    adw::init().expect("libadwaita initializes");
+    crate::theme::load();
+    if let Some(settings) = gtk::Settings::default() {
+        settings.set_gtk_enable_animations(false);
+    }
+    let dir = out_dir("linux-composer");
+    let key = SessionKey {
+        host_id: herder_protocol::HostId::new("h1"),
+        session_id: herder_protocol::SessionId::new("s-api"),
+    };
+    for (moment_name, text, state) in [
+        ("switched", "", "empty"),
+        ("switched", "Fix the flaky test", "text"),
+        ("chat", "", "stop"),
+    ] {
+        let window = MainWindow::new(None);
+        let (status, update) = moment(moment_name);
+        window.show_machines(&machines(status));
+        window.apply(&key, &update);
+        window.open(&key);
+        window.session_view().type_prompt(text);
+        window.present();
+        for (width, height, name) in [(1100, 760, "wide"), (420, 760, "narrow")] {
+            window.set_size(width, height);
+            settle(Duration::from_millis(1200));
+            capture(&window.root(), &dir.join(format!("composer-{name}-{state}.png")));
+        }
+        window.root().close();
+    }
+}
