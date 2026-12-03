@@ -163,10 +163,6 @@ jobs:
           echo "device=$device" >> "$GITHUB_ENV"
           # Booted first, so the tests do not wait out a cold boot.
           xcrun simctl boot "$device"
-          # The photo library loads on its first use, which can take longer than the photo test
-          # waits: the picker then shows only "Loading...". Opening Photos loads it during the boot.
-          nohup sh -c "xcrun simctl bootstatus '$device' && xcrun simctl launch '$device' com.apple.mobileslideshow" \
-            > "$RUNNER_TEMP/photos-warmup.log" 2>&1 &
       - uses: actions/checkout@v7
       - uses: actions/cache/restore@v6
         with:
@@ -187,7 +183,11 @@ jobs:
       # Apart from the tests' own limit: a cold boot's data migration alone can take 7 minutes.
       - name: Wait for the simulator to boot
         timeout-minutes: 15
-        run: xcrun simctl bootstatus "$device"
+        run: |
+          xcrun simctl bootstatus "$device"
+          # The photo library loads on its first use, which can take longer than the photo test
+          # waits: the picker then shows only "Loading...". Opening Photos loads it now.
+          xcrun simctl launch "$device" com.apple.mobileslideshow
       - name: Test the iOS app on a simulator against the fake daemons
         # A UI test that loses its way can leave xcodebuild waiting forever. A healthy shard takes 5
         # to 8 minutes, writing the result bundle included, so stop at 20.
@@ -199,6 +199,10 @@ jobs:
           # photos can still be loading when it runs, and the picker then never hands one over;
           # this one is in the library, ready, once addmedia returns.
           xcrun simctl addmedia "$device" apple/App/Assets.xcassets/AppIcon.appiconset/icon-ios-1024.png
+          # The library is loaded once addmedia returns; quit Photos so no test runs beside it.
+          # Left loading in front, it froze the simulator through the shard's first test, which
+          # launched over it ("◀ Photos") and saw its tap do nothing: "the demo did not open".
+          xcrun simctl terminate "$device" com.apple.mobileslideshow || true
           # Two daemons, the link a device signed in to both shares and their owner's passkey, which
           # the app signs in with. They run until stdin closes, so keep it open for the job.
           (sleep 3600 | target/debug/examples/fake_daemon --share > "$RUNNER_TEMP/fake_daemon.out" &)
