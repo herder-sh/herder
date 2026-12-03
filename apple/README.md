@@ -85,19 +85,22 @@ review. Left to do once, by hand; the first three in App Store Connect, as the A
 2. Pricing and Availability: Free, in every country or region.
 3. The EU Digital Services Act trader status (App Store Connect › Business).
 4. The App Review contact: in `listing.toml`'s `[review]`, or `REVIEW_CONTACT_*` in the
-   environment, so it stays out of the repository.
+   environment, so it stays out of the repository, or in App Store Connect on the version.
 
 Then, for each release, once its iOS build has processed on TestFlight and the app has an
 editable iOS App Store version (App Store Connect › the app › iOS App › +):
 
 ```sh
-apple/scripts/listing-screenshots.py <shots> <frames>   # frame the screenshots
-apple/scripts/app-store-listing.py upload <frames>      # copy, categories, age rating, review notes, screenshots
+apple/scripts/listing-screenshots.py <shots> <frames>   # frame the iPhone and 13" iPad screenshots
+apple/scripts/app-store-listing.py upload <frames>      # copy, categories, copyright, rights, age rating, review notes, screenshots
 apple/scripts/app-store-listing.py submit               # newest valid build, to App Review
 ```
 
 Both run under `herder secret run` with the App Store Connect key, as the script's docstring
-shows. `submit` takes the editable iOS version `upload` sets, renames it to match the newest valid
+shows. The `screenshots` workflow shoots the listing's screens on an iPhone and on a 13" iPad, as
+App Review needs both (the app runs on the iPad). `submit` first checks the version has a review
+contact, a copyright, the content rights declaration and both screenshot sets, and changes
+nothing if not. It takes the editable iOS version `upload` sets, renames it to match the newest valid
 iOS build's version (builds carry the herder release, such as 0.27.2), attaches that build, and
 submits it for review; it is the only command that submits.
 

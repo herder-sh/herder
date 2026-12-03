@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Uploads the iPhone app's App Store listing from apple/listing/listing.toml through the App
-Store Connect API: the en-US copy, the categories, the age rating, the App Review notes and
-contact, and the screenshots that listing-screenshots.py framed. Only `submit` submits anything
-for review: it picks the newest valid build of the editable version, sets it on the version and
-sends the version to App Review.
+"""Uploads the iOS app's App Store listing from apple/listing/listing.toml through the App
+Store Connect API: the en-US copy, the categories, the age rating, the copyright, the content
+rights declaration, the App Review notes and contact, and the iPhone and iPad screenshots that
+listing-screenshots.py framed. Only `submit` submits anything for review: it checks the version
+has all App Review needs, picks the newest valid build, sets it on the version and sends the
+version to App Review.
 
 usage: apple/scripts/app-store-listing.py upload <frames>   set it all, then show it
        apple/scripts/app-store-listing.py submit            submit the version for review
@@ -12,7 +13,8 @@ usage: apple/scripts/app-store-listing.py upload <frames>   set it all, then sho
 
 The App Review contact comes from listing.toml's [review] contact_* keys, or from
 REVIEW_CONTACT_FIRST_NAME, REVIEW_CONTACT_LAST_NAME, REVIEW_CONTACT_EMAIL and
-REVIEW_CONTACT_PHONE in the environment, which win; `submit` fails without it.
+REVIEW_CONTACT_PHONE in the environment, which win; without them, the contact already saved on
+the version in App Store Connect stays. `submit` fails, before it changes anything, without one.
 
 Needs ASC_KEY_ID, ASC_ISSUER_ID and ASC_PRIVATE_KEY (the .p8's contents) in the environment,
 as `herder secret run apple-herder/ASC_KEY_ID apple-herder/ASC_ISSUER_ID
@@ -36,8 +38,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 API = "https://api.appstoreconnect.apple.com"
 LOCALE = "en-US"
-# The 6.9" iPhone's set, which takes its 1320×2868 screenshots.
-DISPLAY = "APP_IPHONE_67"
+# The screenshot set of each device listing-screenshots.py frames for, by the frames' prefix:
+# the 6.9" iPhone's, which takes 1320×2868, and the 13" iPad's, which takes 2064×2752.
+DISPLAYS = {"ios": "APP_IPHONE_67", "ipad": "APP_IPAD_PRO_3GEN_129"}
 # The version and app info states whose metadata can still change.
 EDITABLE = {"PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED", "REJECTED", "METADATA_REJECTED"}
 # The App Review contact's fields: listing.toml's key, the environment's, and the API's.
@@ -129,17 +132,64 @@ def editable(items: list[dict], state: str) -> dict:
     return found[0]
 
 
-def contact(review: dict, environ: dict) -> dict | None:
-    """The App Review contact as the API names it, when every field of it is set.
+def contact(review: dict, environ: dict, saved: dict | None = None) -> dict | None:
+    """The App Review contact as the API names it, when every field of it is set: the one in the
+    environment or listing.toml, else the one `saved` on the version's appStoreReviewDetail.
 
     >>> contact({"contact_first_name": "A", "contact_last_name": "B", "contact_email": "c@d.e"},
     ...         {"REVIEW_CONTACT_PHONE": "+1 555 0100", "REVIEW_CONTACT_EMAIL": "f@g.h"})
     {'contactFirstName': 'A', 'contactLastName': 'B', 'contactEmail': 'f@g.h', 'contactPhone': '+1 555 0100'}
     >>> contact({"contact_first_name": "A"}, {}) is None
     True
+    >>> saved = {"contactFirstName": "S", "contactLastName": "T", "contactEmail": "s@t.u",
+    ...          "contactPhone": "+1 555 0199", "notes": "old"}
+    >>> contact({"contact_first_name": "A"}, {}, saved)
+    {'contactFirstName': 'S', 'contactLastName': 'T', 'contactEmail': 's@t.u', 'contactPhone': '+1 555 0199'}
+    >>> contact({}, {}, saved | {"contactPhone": None}) is None
+    True
     """
     found = {api: (environ.get(env) or review.get(key) or "").strip() for key, env, api in CONTACT}
+    if all(found.values()):
+        return found
+    found = {api: ((saved or {}).get(api) or "").strip() for _, _, api in CONTACT}
     return found if all(found.values()) else None
+
+
+def problems(person: dict | None, copyright: str | None, rights: str | None, shots: dict) -> list[str]:
+    """What App Review needs that the version lacks, given its contact, copyright, the app's
+    content rights declaration and how many screenshots each of DISPLAYS' sets holds.
+
+    >>> problems({"contactEmail": "x"}, "2026 herder contributors", "DOES_NOT_USE_THIRD_PARTY_CONTENT",
+    ...          {"APP_IPHONE_67": 7, "APP_IPAD_PRO_3GEN_129": 7})
+    []
+    >>> for problem in problems(None, None, None, {"APP_IPHONE_67": 7}):
+    ...     print(problem)
+    no App Review contact: set contact_* in listing.toml's [review] or REVIEW_CONTACT_* in the environment, or in App Store Connect
+    no copyright: run upload
+    no content rights declaration: run upload
+    no APP_IPAD_PRO_3GEN_129 screenshots: run upload with its frames
+    """
+    found = []
+    if person is None:
+        found.append("no App Review contact: set contact_* in listing.toml's [review] or "
+                     "REVIEW_CONTACT_* in the environment, or in App Store Connect")
+    if not copyright:
+        found.append("no copyright: run upload")
+    if not rights:
+        found.append("no content rights declaration: run upload")
+    found += [f"no {display} screenshots: run upload with its frames"
+              for display in DISPLAYS.values() if not shots.get(display)]
+    return found
+
+
+def display(frame: str) -> str | None:
+    """The screenshot set a frame of listing-screenshots.py's goes in, by its name.
+
+    >>> display("01-ios-home.png"), display("07-ipad-terminal.png"), display("notes.png")
+    ('APP_IPHONE_67', 'APP_IPAD_PRO_3GEN_129', None)
+    """
+    device = frame.split("-")[1] if frame.count("-") >= 2 else None
+    return DISPLAYS.get(device)
 
 
 def newest_build(builds: dict) -> tuple[dict, str] | None:
@@ -218,22 +268,25 @@ class Listing:
             "secondaryCategory": to("appCategories", self.listing["secondary_category"]),
         })
 
+    def rights(self) -> None:
+        """The version's copyright and the app's content rights declaration."""
+        self.version = self.api.patch("appStoreVersions", self.version["id"], {"copyright": self.listing["copyright"]})
+        self.api.patch("apps", self.listing["app"], {"contentRightsDeclaration": self.listing["content_rights"]})
+
     def age_rating(self) -> None:
         declaration = self.api.get(f"/v1/appInfos/{self.info['id']}/ageRatingDeclaration")["data"]
         self.api.patch("ageRatingDeclarations", declaration["id"], self.listing["age_rating"])
 
-    def review(self, required: bool = False) -> None:
-        """The App Review notes, and the contact when it is set; `required` fails without it."""
-        detail = self.api.get(f"/v1/appStoreVersions/{self.version['id']}/appStoreReviewDetail")["data"]
+    def review_detail(self) -> dict | None:
+        return self.api.get(f"/v1/appStoreVersions/{self.version['id']}/appStoreReviewDetail")["data"]
+
+    def review(self) -> None:
+        """The App Review notes, and the contact when there is one."""
+        detail = self.review_detail()
         attributes = {"notes": self.listing["review"]["notes"], "demoAccountRequired": False}
-        person = contact(self.listing["review"], os.environ)
+        person = contact(self.listing["review"], os.environ, detail and detail["attributes"])
         if person:
             attributes |= person
-        elif required:
-            sys.exit("set the App Review contact first: contact_first_name, contact_last_name, "
-                     "contact_email and contact_phone in listing.toml's [review], or "
-                     "REVIEW_CONTACT_FIRST_NAME, REVIEW_CONTACT_LAST_NAME, REVIEW_CONTACT_EMAIL "
-                     "and REVIEW_CONTACT_PHONE in the environment")
         if detail:
             # A change needs the contact filled in, which a new detail does not.
             if any(detail["attributes"].get(key) != value for key, value in attributes.items()):
@@ -242,9 +295,17 @@ class Listing:
             self.api.post("appStoreReviewDetails", attributes,
                           {"appStoreVersion": to("appStoreVersions", self.version["id"])})
 
+    def shots(self) -> dict:
+        """How many screenshots each of the version's sets holds, by its display type."""
+        localization = self.version_localization()["id"]
+        sets = self.api.get(f"/v1/appStoreVersionLocalizations/{localization}/appScreenshotSets")["data"]
+        return {s["attributes"]["screenshotDisplayType"]:
+                len(self.api.get(f"/v1/appScreenshotSets/{s['id']}/appScreenshots")["data"]) for s in sets}
+
     def submit(self) -> None:
-        """Names the version after the newest valid build, sets that build on it and submits the
-        version for review."""
+        """Checks the version has all App Review needs, names it after the newest valid build,
+        sets that build on it and submits it for review. It changes nothing until every check
+        passes."""
         app, platform = self.listing["app"], self.listing["platform"]
         builds = self.api.get(f"/v1/builds?filter[app]={app}&filter[preReleaseVersion.platform]={platform}"
                               "&include=preReleaseVersion&sort=-uploadedDate&limit=50")
@@ -253,12 +314,18 @@ class Listing:
             sys.exit("no valid processed build: upload one (upload-testflight.sh ios) "
                      "and wait for App Store Connect to process it")
         build, number = found
+        detail = self.review_detail()
+        person = contact(self.listing["review"], os.environ, detail and detail["attributes"])
+        rights = self.api.get(f"/v1/apps/{app}")["data"]["attributes"].get("contentRightsDeclaration")
+        missing = problems(person, self.version["attributes"].get("copyright"), rights, self.shots())
+        if missing:
+            sys.exit("cannot submit yet:\n" + "\n".join(f"- {problem}" for problem in missing))
         # Builds carry the herder release; the version takes the newest build's number.
         named = self.version["attributes"]["versionString"]
         if named != number:
             self.version = self.api.patch("appStoreVersions", self.version["id"], {"versionString": number})
             print(f"renamed version {named} to {number}")
-        self.review(required=True)
+        self.review()
         print(f"set the App Review notes and contact on {number}")
         self.api.patch("appStoreVersions", self.version["id"], relationships={"build": to("builds", build["id"])})
         print(f"set build {build['attributes']['version']} on {number}")
@@ -284,15 +351,22 @@ class Listing:
         print(f"submitted {number} ({build['attributes']['version']}) for review: {submitted['attributes']['state']}")
 
     def screenshots(self, frames: Path) -> None:
-        """Replaces the 6.9" set's screenshots with `frames`, in the order of their names."""
+        """Replaces the screenshots of each set `frames` has frames for with them, in the order of
+        their names."""
         files = sorted(frames.glob("*.png"))
         if not files:
             sys.exit(f"no frames in {frames}")
+        for kind in DISPLAYS.values():
+            mine = [file for file in files if display(file.name) == kind]
+            if mine:
+                self.screenshot_set(kind, mine)
+
+    def screenshot_set(self, kind: str, files: list[Path]) -> None:
         localization = self.version_localization()["id"]
         sets = self.api.get(f"/v1/appStoreVersionLocalizations/{localization}/appScreenshotSets")["data"]
-        set = next((s for s in sets if s["attributes"]["screenshotDisplayType"] == DISPLAY), None)
+        set = next((s for s in sets if s["attributes"]["screenshotDisplayType"] == kind), None)
         if set is None:
-            set = self.api.post("appScreenshotSets", {"screenshotDisplayType": DISPLAY},
+            set = self.api.post("appScreenshotSets", {"screenshotDisplayType": kind},
                                 {"appStoreVersionLocalization": to("appStoreVersionLocalizations", localization)})
         for old in self.api.get(f"/v1/appScreenshotSets/{set['id']}/appScreenshots")["data"]:
             self.api.call("DELETE", f"/v1/appScreenshots/{old['id']}")
@@ -333,6 +407,9 @@ class Listing:
     def show(self) -> None:
         version, info = self.version, self.info
         print(f"version {version['attributes']['versionString']}: {version['attributes']['appStoreState']}")
+        print("copyright:", version["attributes"].get("copyright"))
+        print("contentRightsDeclaration:",
+              self.api.get(f"/v1/apps/{self.listing['app']}")["data"]["attributes"].get("contentRightsDeclaration"))
         localization = self.version_localization()
         for key in ["description", "keywords", "promotionalText", "supportUrl", "marketingUrl"]:
             print(f"{key}: {localization['attributes'][key]}")
@@ -347,6 +424,9 @@ class Listing:
         print("appStoreAgeRating:", self.api.get(f"/v1/appInfos/{info['id']}")["data"]["attributes"]["appStoreAgeRating"])
         detail = self.api.get(f"/v1/appStoreVersions/{version['id']}/appStoreReviewDetail")["data"]
         print("review notes:", detail and detail["attributes"]["notes"])
+        # Whether there is one, never who.
+        saved = contact(self.listing["review"], os.environ, detail and detail["attributes"])
+        print("review contact:", "set" if saved else "missing")
         sets = self.api.get(f"/v1/appStoreVersionLocalizations/{localization['id']}/appScreenshotSets")["data"]
         for set in sets:
             shots = self.api.get(f"/v1/appScreenshotSets/{set['id']}/appScreenshots")["data"]
@@ -366,6 +446,7 @@ def main() -> None:
         listing.copy()
         listing.categories()
         listing.age_rating()
+        listing.rights()
         listing.review()
         listing.screenshots(Path(sys.argv[2]))
     if command == "submit":
