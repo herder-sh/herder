@@ -44,6 +44,8 @@ mod design;
 #[cfg(target_os = "linux")]
 mod destructive;
 #[cfg(target_os = "linux")]
+mod directory;
+#[cfg(target_os = "linux")]
 mod draft;
 #[cfg(all(test, target_os = "linux"))]
 mod e2e;
@@ -55,6 +57,8 @@ mod find;
 mod folders;
 #[cfg(target_os = "linux")]
 mod hub;
+#[cfg(target_os = "linux")]
+mod hub_page;
 #[cfg(target_os = "linux")]
 mod images;
 #[cfg(target_os = "linux")]
@@ -74,6 +78,8 @@ mod mcp;
 #[cfg(target_os = "linux")]
 mod name_label;
 #[cfg(target_os = "linux")]
+mod needs_you;
+#[cfg(target_os = "linux")]
 mod new_session;
 #[cfg(target_os = "linux")]
 mod passage_comment;
@@ -81,6 +87,8 @@ mod passage_comment;
 mod project_settings;
 #[cfg(target_os = "linux")]
 mod provider_logos;
+#[cfg(target_os = "linux")]
+mod provider_versions;
 #[cfg(target_os = "linux")]
 mod prs;
 #[cfg(target_os = "linux")]
