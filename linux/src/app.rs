@@ -10,7 +10,7 @@ use std::rc::Rc;
 use adw::prelude::*;
 use gtk::{gio, glib};
 use herder_client_core::{Client, Demo, FleetMachine, Machine, RouteChoice, WireGuardTunnel};
-use herder_protocol::HostId;
+use herder_protocol::{HostId, Provider};
 
 use crate::lists::{self, SessionKey};
 use crate::machines::MachineOps;
@@ -272,6 +272,33 @@ impl MachineOps for Fleet {
                 done_rx
                     .await
                     .unwrap_or_else(|_| Err("the sign-in stopped".to_owned())),
+            );
+        });
+    }
+
+    fn install_provider(
+        &self,
+        host_id: HostId,
+        provider: Provider,
+        done: Box<dyn FnOnce(Result<(), String>)>,
+    ) {
+        let client = self.0.clone();
+        let (done_tx, done_rx) = tokio::sync::oneshot::channel();
+        tokio::spawn(async move {
+            // The installer runs in a terminal on the machine, which keeps going once this
+            // stream is dropped; its CLI's new version shows in the machine's providers.
+            let result = client
+                .install_provider(host_id, provider, 100, 30)
+                .await
+                .map(drop)
+                .map_err(|err| err.to_string());
+            let _ = done_tx.send(result);
+        });
+        glib::spawn_future_local(async move {
+            done(
+                done_rx
+                    .await
+                    .unwrap_or_else(|_| Err("it stopped".to_owned())),
             );
         });
     }

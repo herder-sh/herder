@@ -16,7 +16,7 @@ use gtk::glib;
 use herder_client_core::{
     ConnectionState, FleetLink, FleetMachine, LoginUri, Machine, RouteChoice, WireGuardTunnel,
 };
-use herder_protocol::{Account, AccountId, HostId, Role, SessionStatus};
+use herder_protocol::{Account, AccountId, HostId, Provider, Role, SessionStatus};
 
 use crate::lists;
 
@@ -42,6 +42,14 @@ pub trait MachineOps {
         &self,
         host_id: HostId,
         enabled: bool,
+        done: Box<dyn FnOnce(Result<(), String>)>,
+    );
+    /// Starts installing or updating `provider`'s CLI on `host_id`, in a terminal there that
+    /// outlives this device's view of it; `done` says whether it started.
+    fn install_provider(
+        &self,
+        host_id: HostId,
+        provider: Provider,
         done: Box<dyn FnOnce(Result<(), String>)>,
     );
     /// Sets the machine's addresses, in the order they are tried.

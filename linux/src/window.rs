@@ -2184,6 +2184,13 @@ mod tests {
         ) {
         }
         fn set_hub_wireguard(&self, _: HostId, _: bool, _: Box<dyn FnOnce(Result<(), String>)>) {}
+        fn install_provider(
+            &self,
+            _: HostId,
+            _: herder_protocol::Provider,
+            _: Box<dyn FnOnce(Result<(), String>)>,
+        ) {
+        }
         fn set_addresses(&self, _: HostId, _: Vec<String>) -> Result<(), String> {
             Ok(())
         }

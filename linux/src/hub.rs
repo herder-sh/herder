@@ -1,19 +1,24 @@
-//! Hub, as the Mac app's: each hub with the machines that sync to it under it, then the
-//! machines that sync to none; each hub's remote access; and a machine's page a click away.
+//! Hub, as the Mac app's: what needs you, each with its fix; each hub with the machines that
+//! sync to it under it, then the machines that sync to none; each hub's remote access; the
+//! updates that are out, and your devices. A hub's page and a machine's are a click away.
 //! **Add a Machine** signs this device in, as [`crate::machines`] does.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use adw::prelude::*;
 use gtk::glib;
 use herder_client_core::{ConnectionState, Machine, RouteKind, route_kind};
-use herder_protocol::{CommandBody, CommandResult, HostId, RemoteAccess, Role, SessionStatus};
+use herder_protocol::{
+    CommandBody, CommandResult, HostId, PersonInfo, RemoteAccess, Role, SessionStatus, UpdateWhen,
+};
 
-use crate::lists;
+use crate::directory::Directory;
+use crate::hub_page;
 use crate::machine_page::Sections;
 use crate::machines::{MachineOps, Machines, RemoveAccount};
+use crate::needs_you::{self, Fix, Problem};
 use crate::remote::{self, Reach, Sightings};
 use crate::remote_page::{self, Actions, Reader, RemotePage};
 use crate::session_view::Sender;
@@ -226,8 +231,9 @@ pub struct HubPage {
     state: Rc<RefCell<HubState>>,
 }
 
-/// What Hub draws: its structure, and each Remote access card, by its line and marks.
-type Drawn = (Structure, Vec<String>);
+/// What Hub draws: its structure, each Remote access card by its line and marks, and what
+/// needs you, the updates and your devices.
+type Drawn = (Structure, Vec<String>, String);
 
 #[derive(Default)]
 struct HubState {
@@ -245,6 +251,12 @@ struct HubState {
     reader: Reader,
     /// The Remote access page, while open.
     remote_page: Option<RemotePage>,
+    /// What each machine said of its people, as last asked.
+    people: HashMap<HostId, Vec<PersonInfo>>,
+    /// The connected machines asked for their people; asked again once they reconnect.
+    asked_people: HashSet<HostId>,
+    /// A hub's page, while open.
+    hub_page: Option<hub_page::HubPage>,
 }
 
 impl HubPage {
@@ -310,6 +322,7 @@ impl HubPage {
         this.nav.connect_popped(move |_, _| {
             closed.state.borrow_mut().open = None;
             closed.state.borrow_mut().remote_page = None;
+            closed.state.borrow_mut().hub_page = None;
             closed.sections.close();
         });
         this
@@ -358,9 +371,6 @@ impl HubPage {
         }
         self.state.borrow_mut().all = machines.to_vec();
         self.sections.show(machines);
-        // Hubs keep sessions rather than run them: the count is of the machines.
-        let hosts: Vec<Machine> = machines.iter().filter(|m| !is_hub(m)).cloned().collect();
-        self.status.set_label(&lists::fleet_status(&hosts));
         self.refresh();
         let open = self.state.borrow().open.clone();
         if let Some((host_id, holder)) = open {
@@ -393,18 +403,178 @@ impl HubPage {
                 self.ask(&hub.host_id, CommandBody::GetRemoteAccess);
             }
         }
+        if showing {
+            self.ask_people(&machines);
+        }
         let reaches = self.reaches(&machines, &structure);
-        let cards = reaches
+        let cards: Vec<String> = reaches
             .iter()
             .map(|reach| format!("{} {:?}", reach.summary(), reach.routes()))
             .collect();
+        let directory = Directory::new(&machines, &self.state.borrow().people);
+        let problems = needs_you::found(&machines, directory.as_ref());
+        self.status.set_label(&needs_you::status(&problems));
         self.show_remote_page();
-        let drawn = (structure, cards);
+        self.show_hub_page(&cards);
+        let drawn = (structure, cards, format!("{problems:?} {directory:?}"));
         if self.state.borrow().drawn.as_ref() == Some(&drawn) {
             return;
         }
-        self.draw(&drawn.0, &reaches);
+        self.draw(&drawn.0, &reaches, &problems, directory.as_ref());
         self.state.borrow_mut().drawn = Some(drawn);
+    }
+
+    /// Asks each connected machine you have a role on for its people, once per connection.
+    fn ask_people(&self, machines: &[Machine]) {
+        let Some(sender) = self.state.borrow().sender.clone() else {
+            return;
+        };
+        let connected: Vec<HostId> = machines
+            .iter()
+            .filter(|m| m.role.is_some() && m.connection == ConnectionState::Connected)
+            .map(|m| m.host_id.clone())
+            .collect();
+        self.state
+            .borrow_mut()
+            .asked_people
+            .retain(|host_id| connected.contains(host_id));
+        for host_id in connected {
+            if !self.state.borrow_mut().asked_people.insert(host_id.clone()) {
+                continue;
+            }
+            let reply = sender(host_id.clone(), CommandBody::ListPeople);
+            let page = self.clone();
+            glib::spawn_future_local(async move {
+                // A machine that cannot say keeps what it said before.
+                if let Ok(CommandResult::People { people }) = reply.await {
+                    page.state.borrow_mut().people.insert(host_id, people);
+                    page.refresh();
+                }
+            });
+        }
+    }
+
+    /// Runs a problem's or an update's fix.
+    fn fix(&self, fix: &Fix) {
+        let sender = self.state.borrow().sender.clone();
+        match fix {
+            // Add a Device's sheet is not on Linux yet: its button does not show.
+            Fix::AddDevice => {}
+            Fix::UpdateHerder(hosts) => {
+                let Some(sender) = sender else {
+                    return;
+                };
+                for host_id in hosts {
+                    let reply = sender(
+                        host_id.clone(),
+                        CommandBody::UpdateDaemon {
+                            when: UpdateWhen::Idle,
+                        },
+                    );
+                    glib::spawn_future_local(async move {
+                        // Its update shows on the machine as it goes.
+                        let _ = reply.await;
+                    });
+                }
+            }
+            Fix::UpdateClis => {
+                let Some(ops) = self.machines.ops() else {
+                    return;
+                };
+                let machines = self.state.borrow().all.clone();
+                for cell in crate::provider_versions::updatable(&machines) {
+                    ops.install_provider(cell.host_id, cell.provider, Box::new(|_| {}));
+                }
+            }
+            // The account's page is not on Linux yet: its machine's lists its accounts.
+            Fix::SignIn { host_id } => self.open(host_id),
+        }
+    }
+
+    /// Shows the open hub page its hub as it is now.
+    fn show_hub_page(&self, cards: &[String]) {
+        let (page, machine) = {
+            let state = self.state.borrow();
+            let Some(page) = state.hub_page.clone() else {
+                return;
+            };
+            let machine = state.all.iter().find(|m| m.host_id == page.hub()).cloned();
+            (page, machine)
+        };
+        match machine {
+            Some(machine) => page.show(&machine, &cards.join("\n")),
+            None => self.pop_to_root(),
+        }
+    }
+
+    /// Opens the hub's page: how current its copy of each host is, and its secrets.
+    pub fn open_hub(&self, host_id: &HostId) {
+        let Some(machine) = self
+            .state
+            .borrow()
+            .all
+            .iter()
+            .find(|m| &m.host_id == host_id)
+            .cloned()
+        else {
+            return;
+        };
+        let (carder, hub) = (self.clone(), host_id.clone());
+        let card: Rc<dyn Fn() -> gtk::Widget> = Rc::new(move || {
+            let machines = carder.state.borrow().all.clone();
+            let structure = Structure::new(&machines);
+            let several = structure.hubs.len() > 1;
+            let reach = carder
+                .reaches(&machines, &structure)
+                .into_iter()
+                .find(|reach| reach.options.hub.as_ref() == Some(&hub));
+            let group = adw::PreferencesGroup::builder()
+                .title("Remote access")
+                .build();
+            if let Some(reach) = reach {
+                let (opener, hub) = (carder.clone(), hub.clone());
+                group.add(&remote_page::card(
+                    &reach,
+                    several,
+                    Rc::new(move || opener.open_remote(Some(hub.clone()))),
+                ));
+            }
+            group.upcast()
+        });
+        let sender = self.state.borrow().sender.clone();
+        let page = hub_page::HubPage::new(host_id.clone(), sender, card);
+        self.pop_to_root();
+        let settings = gtk::Button::builder()
+            .icon_name("emblem-system-symbolic")
+            .tooltip_text("Machine Settings")
+            .build();
+        let (opener, hub) = (self.clone(), host_id.clone());
+        settings.connect_clicked(move |_| opener.open(&hub));
+        // The page says the hub's name, as the Mac's does.
+        let header = adw::HeaderBar::builder().show_title(false).build();
+        header.pack_end(&settings);
+        let view = adw::ToolbarView::new();
+        view.add_top_bar(&header);
+        view.set_content(Some(
+            &gtk::ScrolledWindow::builder()
+                .hscrollbar_policy(gtk::PolicyType::Never)
+                .child(
+                    &adw::Clamp::builder()
+                        .maximum_size(920)
+                        .child(page.widget())
+                        .build(),
+                )
+                .build(),
+        ));
+        self.nav.push(
+            &adw::NavigationPage::builder()
+                .title(&machine.name)
+                .child(&view)
+                .build(),
+        );
+        self.state.borrow_mut().hub_page = Some(page);
+        self.state.borrow_mut().drawn = None;
+        self.refresh();
     }
 
     /// Each hub's reach, or the fleet's with no hub.
@@ -527,12 +697,26 @@ impl HubPage {
         });
     }
 
-    fn draw(&self, structure: &Structure, reaches: &[Reach]) {
+    fn draw(
+        &self,
+        structure: &Structure,
+        reaches: &[Reach],
+        problems: &[Problem],
+        directory: Option<&Directory>,
+    ) {
         let groups = std::mem::take(&mut self.state.borrow_mut().groups);
         for group in groups {
             self.page.remove(&group);
         }
         let mut groups = Vec::new();
+        let fixer = self.clone();
+        let fix: Rc<dyn Fn(&Fix)> = Rc::new(move |fix: &Fix| fixer.fix(fix));
+        let (needing, updates): (Vec<Problem>, Vec<Problem>) =
+            problems.iter().cloned().partition(|p| !p.suggestion);
+        if !needing.is_empty() {
+            let can_fix: needs_you::CanFix = Rc::new(|fix: &Fix| *fix != Fix::AddDevice);
+            groups.push(needs_you::section(&needing, &can_fix, &fix));
+        }
         for (index, hub) in structure.hubs.iter().enumerate() {
             let group = adw::PreferencesGroup::new();
             if index == 0 {
@@ -569,6 +753,12 @@ impl HubPage {
             groups.push(group);
         }
         groups.push(self.remote_group(structure, reaches));
+        if !updates.is_empty() {
+            groups.push(needs_you::updates(&updates, &fix));
+        }
+        if let Some(directory) = directory.filter(|d| !d.devices.is_empty()) {
+            groups.push(needs_you::devices(directory));
+        }
         for group in &groups {
             self.page.add(group);
         }
@@ -587,10 +777,19 @@ impl HubPage {
             .build();
         row.add_css_class("hub-row");
         row.add_prefix(&gtk::Image::from_icon_name("network-workgroup-symbolic"));
+        let settings = gtk::Button::builder()
+            .icon_name("emblem-system-symbolic")
+            .tooltip_text("Machine Settings")
+            .valign(gtk::Align::Center)
+            .build();
+        settings.add_css_class("flat");
+        let (page, host_id) = (self.clone(), hub.host_id.clone());
+        settings.connect_clicked(move |_| page.open(&host_id));
+        row.add_suffix(&settings);
         row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
         let page = self.clone();
         let host_id = hub.host_id.clone();
-        row.connect_activated(move |_| page.open(&host_id));
+        row.connect_activated(move |_| page.open_hub(&host_id));
         row
     }
 
