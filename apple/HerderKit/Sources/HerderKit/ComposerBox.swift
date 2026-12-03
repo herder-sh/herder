@@ -188,10 +188,14 @@ struct ComposerBox<Footer: View>: View {
         }
     }
 
-    /// The model and permission menus, dictation, attach and send, inside the box's bottom edge.
+    /// Attach, the model and permission menus, dictation and send, inside the box's bottom edge.
+    /// Attach leads the row and the mic sits by Send, on its far side, so a thumb reaching for
+    /// one does not land on the other.
     private func toolbar(labels: Bool) -> some View {
         HStack(spacing: 4) {
+            attachControl.composerControl("attach")
             ModelPicker(groups: models, current: current, sections: settings, choose: choose)
+                .composerControl("model")
             Divider().frame(height: 16).overlay(Theme.stroke)
             Menu {
                 ForEach([PermissionMode.readOnly, .ask, .autoEdit, .fullAccess], id: \.self) { option in
@@ -209,44 +213,52 @@ struct ComposerBox<Footer: View>: View {
             } else if dictation.downloading {
                 Text("Downloading the speech model…").font(.caption).foregroundStyle(Theme.secondary)
             }
-            DictationButton(listening: dictation.listening, action: toggleDictation)
-            #if os(macOS)
-            Button(action: attach) { attachLabel }
-                .buttonStyle(.plain)
-                .help("Attach files and images (or paste or drop them)")
-            #else
-            Menu {
-                if CameraPicker.available {
-                    Button { takingPhoto = true } label: { Label("Take Photo", systemImage: "camera") }
-                        .accessibilityIdentifier("attach-camera")
-                }
-                // A `PhotosPicker` in a menu goes with the menu as it closes, before it presents.
-                Button { pickingPhotos = true } label: { Label("Photo Library", systemImage: "photo.on.rectangle") }
-                    .accessibilityIdentifier("attach-images")
-                Button { importing = true } label: { Label("Choose Files", systemImage: "folder") }
-                    .accessibilityIdentifier("attach-files")
-            } label: {
-                attachLabel
-            }
-            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
-            .accessibilityLabel("Attach")
-            .accessibilityIdentifier("attach")
-            #endif
+            DictationButton(listening: dictation.listening, action: toggleDictation).composerControl("dictate")
             if running && nothingToSend {
-                CircleButton(symbol: "stop.fill", help: "Interrupt", action: stop)
+                CircleButton(symbol: "stop.fill", help: "Interrupt", action: stop).composerControl("stop")
             } else {
                 CircleButton(symbol: "arrow.up", help: "Send", shortcut: .send, action: submit)
                     .disabled(nothingToSend)
                     .opacity(nothingToSend ? 0.35 : 1)
                     .keyboardShortcut(.send)
+                    .composerControl("send")
             }
         }
+    }
+
+    /// Attach: on the Mac it picks files; on iOS it offers the camera, the photo library and
+    /// files.
+    @ViewBuilder private var attachControl: some View {
+        #if os(macOS)
+        Button(action: attach) { attachLabel }
+            .buttonStyle(.plain)
+            .help("Attach files and images (or paste or drop them)")
+            .accessibilityLabel("Attach")
+            .accessibilityIdentifier("attach")
+        #else
+        Menu {
+            if CameraPicker.available {
+                Button { takingPhoto = true } label: { Label("Take Photo", systemImage: "camera") }
+                    .accessibilityIdentifier("attach-camera")
+            }
+            // A `PhotosPicker` in a menu goes with the menu as it closes, before it presents.
+            Button { pickingPhotos = true } label: { Label("Photo Library", systemImage: "photo.on.rectangle") }
+                .accessibilityIdentifier("attach-images")
+            Button { importing = true } label: { Label("Choose Files", systemImage: "folder") }
+                .accessibilityIdentifier("attach-files")
+        } label: {
+            attachLabel
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+        .accessibilityLabel("Attach")
+        .accessibilityIdentifier("attach")
+        #endif
     }
 
     private var isFocused: Bool { editing }
 
     private var attachLabel: some View {
-        SwiftUI.Image(systemName: "paperclip").font(.callout.weight(.semibold))
+        SwiftUI.Image(systemName: "plus").font(.body.weight(.semibold))
             .foregroundStyle(Theme.secondary).frame(width: 30, height: 30).contentShape(.rect)
             .hitTarget()
     }
@@ -512,6 +524,24 @@ extension Fleet {
     /// account for its provider, else that machine's default.
     func draftChoice(_ choice: ModelCatalog.Choice, movedTo hostId: HostId, projectId: String?) -> ModelCatalog.Choice {
         providers(on: hostId).contains(choice.provider) ? choice : draftChoice(on: hostId, projectId: projectId)
+    }
+}
+
+/// Where the composer's bottom-row controls lay out, by name, in global coordinates: what
+/// `ComposerLayoutTests` checks the row's order against.
+struct ComposerControlFrames: PreferenceKey {
+    static let defaultValue: [String: CGRect] = [:]
+
+    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
+        value.merge(nextValue()) { $1 }
+    }
+}
+
+extension View {
+    fileprivate func composerControl(_ name: String) -> some View {
+        background(GeometryReader { proxy in
+            Color.clear.preference(key: ComposerControlFrames.self, value: [name: proxy.frame(in: .global)])
+        })
     }
 }
 

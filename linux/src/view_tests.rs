@@ -294,6 +294,24 @@ fn until(what: &str, done: impl Fn() -> bool) {
     }
 }
 
+/// Attach leads the controls row, as a +, and Send ends it: a click meant for one never lands
+/// on the other.
+#[gtk::test]
+fn the_composer_leads_with_attach_and_ends_with_send() {
+    let (window, _) = open("chat");
+    let controls = window.session_view().composer_controls();
+    assert_eq!(
+        controls.first().map(String::as_str),
+        Some("list-add-symbolic"),
+        "{controls:?}"
+    );
+    assert_eq!(
+        controls.last().map(String::as_str),
+        Some("go-up-symbolic"),
+        "{controls:?}"
+    );
+}
+
 #[gtk::test]
 fn the_composer_attaches_images_and_sends_them_with_the_prompt() {
     let (window, sent) = open("chat");
