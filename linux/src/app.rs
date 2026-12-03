@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use adw::prelude::*;
 use gtk::{gio, glib};
-use herder_client_core::{Client, Demo, FleetMachine, Machine};
+use herder_client_core::{Client, Demo, FleetMachine, Machine, RouteChoice, WireGuardTunnel};
 use herder_protocol::HostId;
 
 use crate::lists::{self, SessionKey};
@@ -128,6 +128,12 @@ fn profile_dir(
 fn connect(app: &adw::Application, window: &MainWindow, client: Client) {
     wire(window, &client);
     window.set_ops(Rc::new(Fleet(client.clone())));
+    // What Remote access saw working from outside, so at home it still says what worked away.
+    window.set_sightings(crate::remote::Sightings::at(
+        glib::user_data_dir()
+            .join("herder")
+            .join("remote-sightings.json"),
+    ));
 
     let reconnect = gio::SimpleAction::new("reconnect", None);
     let woken = client.clone();
@@ -344,6 +350,81 @@ impl MachineOps for Fleet {
                 done_rx
                     .await
                     .unwrap_or_else(|_| Err("it stopped".to_owned())),
+            );
+        });
+    }
+    fn set_route(
+        &self,
+        host_id: HostId,
+        address: String,
+        choice: RouteChoice,
+    ) -> Result<(), String> {
+        self.0
+            .set_route(host_id, address, choice)
+            .map_err(|err| err.to_string())
+    }
+
+    fn wireguard_tunnels(&self) -> Vec<WireGuardTunnel> {
+        self.0.wireguard_tunnels().unwrap_or_else(|err| {
+            glib::g_warning!("herder", "reading the WireGuard configs: {err}");
+            Vec::new()
+        })
+    }
+
+    fn import_wireguard(&self, name: String, config: String) -> Result<(), String> {
+        self.0
+            .import_wireguard(name, config)
+            .map(|_| ())
+            .map_err(|err| err.to_string())
+    }
+
+    fn remove_wireguard(&self, id: String) -> Result<(), String> {
+        self.0.remove_wireguard(id).map_err(|err| err.to_string())
+    }
+
+    fn set_address_headers(
+        &self,
+        host_id: HostId,
+        address: String,
+        headers: HashMap<String, String>,
+    ) -> Result<(), String> {
+        self.0
+            .set_address_headers(host_id, address, headers)
+            .map_err(|err| err.to_string())
+    }
+
+    fn front_door_sign_in(
+        &self,
+        host_id: HostId,
+        address: String,
+        open: Box<dyn FnOnce(String)>,
+        done: Box<dyn FnOnce(Result<(), String>)>,
+    ) {
+        let client = self.0.clone();
+        let (url_tx, url_rx) = tokio::sync::oneshot::channel();
+        let (done_tx, done_rx) = tokio::sync::oneshot::channel();
+        // It waits on the proxy, then on the person signing in: on the runtime, with the page
+        // to open and the end handed back to this thread.
+        tokio::spawn(async move {
+            let result = match client.begin_front_door_sign_in(host_id, address).await {
+                Ok(sign_in) => {
+                    let _ = url_tx.send(sign_in.url());
+                    sign_in.finish().await
+                }
+                Err(err) => Err(err),
+            };
+            let _ = done_tx.send(result.map_err(|err| err.to_string()));
+        });
+        glib::spawn_future_local(async move {
+            if let Ok(url) = url_rx.await {
+                open(url);
+            }
+        });
+        glib::spawn_future_local(async move {
+            done(
+                done_rx
+                    .await
+                    .unwrap_or_else(|_| Err("the sign-in stopped".to_owned())),
             );
         });
     }

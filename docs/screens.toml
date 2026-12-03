@@ -322,13 +322,13 @@ linux = "linux/src/machine_page.rs:update_button"
 id = "remote-access"
 name = "Remote access"
 apple = "RemoteAccessPage"
-linux = { todo = "P26.48" }
+linux = "linux/src/remote_page.rs:RemotePage"
 
 [[screen]]
 id = "address-headers"
 name = "Tunnel address headers"
 apple = "AddressHeadersSheet"
-linux = { todo = "P26.48" }
+linux = "linux/src/remote_page.rs:address_headers"
 
 [[screen]]
 id = "add-machine"

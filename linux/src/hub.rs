@@ -9,14 +9,13 @@ use std::rc::Rc;
 use adw::prelude::*;
 use gtk::glib;
 use herder_client_core::{ConnectionState, Machine, RouteKind, route_kind};
-use herder_protocol::{
-    CommandBody, CommandResult, DEFAULT_WIREGUARD_PORT, HostId, RemoteAccess, RemoteAccessSettings,
-    Role, RouteState, RouteStatus, SessionStatus, WireGuardSettings,
-};
+use herder_protocol::{CommandBody, CommandResult, HostId, RemoteAccess, Role, SessionStatus};
 
 use crate::lists;
 use crate::machine_page::Sections;
 use crate::machines::{MachineOps, Machines, RemoveAccount};
+use crate::remote::{self, Reach, Sightings};
+use crate::remote_page::{self, Actions, Reader, RemotePage};
 use crate::session_view::Sender;
 
 /// Hub's structure: each hub with the machines that sync to it, then the machines that sync
@@ -209,7 +208,7 @@ fn keeps(sessions: usize) -> String {
 
 /// What a hub said of its remote access.
 #[derive(Clone, Debug, PartialEq, Eq)]
-enum Remote {
+pub enum Remote {
     Asking,
     Answered(Box<RemoteAccess>),
     Failed(String),
@@ -227,8 +226,8 @@ pub struct HubPage {
     state: Rc<RefCell<HubState>>,
 }
 
-/// What Hub draws: its structure, and each hub's remote access.
-type Drawn = (Structure, Vec<(HostId, Option<Remote>)>);
+/// What Hub draws: its structure, and each Remote access card, by its line and marks.
+type Drawn = (Structure, Vec<String>);
 
 #[derive(Default)]
 struct HubState {
@@ -243,6 +242,9 @@ struct HubState {
     /// The machine whose page is open, and the box its card goes in; its sections are
     /// under it.
     open: Option<(HostId, gtk::Box)>,
+    reader: Reader,
+    /// The Remote access page, while open.
+    remote_page: Option<RemotePage>,
 }
 
 impl HubPage {
@@ -290,6 +292,11 @@ impl HubPage {
         let opener = this.clone();
         this.sections
             .set_open_hub(Rc::new(move |hub: &HostId| opener.open(hub)));
+        let changed = this.clone();
+        this.state
+            .borrow()
+            .reader
+            .set_changed(Rc::new(move || changed.redraw_remote()));
         let adder = this.clone();
         add.connect_clicked(move |_| {
             let add = adder.state.borrow().add.clone();
@@ -302,6 +309,7 @@ impl HubPage {
         let closed = this.clone();
         this.nav.connect_popped(move |_, _| {
             closed.state.borrow_mut().open = None;
+            closed.state.borrow_mut().remote_page = None;
             closed.sections.close();
         });
         this
@@ -385,20 +393,112 @@ impl HubPage {
                 self.ask(&hub.host_id, CommandBody::GetRemoteAccess);
             }
         }
-        let remote: Vec<(HostId, Option<Remote>)> = {
-            let state = self.state.borrow();
-            structure
-                .hubs
-                .iter()
-                .map(|hub| (hub.host_id.clone(), state.remote.get(&hub.host_id).cloned()))
-                .collect()
-        };
-        let drawn = (structure, remote);
+        let reaches = self.reaches(&machines, &structure);
+        let cards = reaches
+            .iter()
+            .map(|reach| format!("{} {:?}", reach.summary(), reach.routes()))
+            .collect();
+        self.show_remote_page();
+        let drawn = (structure, cards);
         if self.state.borrow().drawn.as_ref() == Some(&drawn) {
             return;
         }
-        self.draw(&drawn.0);
+        self.draw(&drawn.0, &reaches);
         self.state.borrow_mut().drawn = Some(drawn);
+    }
+
+    /// Each hub's reach, or the fleet's with no hub.
+    fn reaches(&self, machines: &[Machine], structure: &Structure) -> Vec<Reach> {
+        let state = self.state.borrow();
+        let ops = self.machines.ops();
+        let hubs: Vec<Option<&HostId>> = if structure.hubs.is_empty() {
+            vec![None]
+        } else {
+            structure
+                .hubs
+                .iter()
+                .map(|hub| Some(&hub.host_id))
+                .collect()
+        };
+        hubs.into_iter()
+            .map(|hub| {
+                state.reader.reach(
+                    machines,
+                    hub,
+                    hub.and_then(|hub| state.remote.get(hub)),
+                    ops.as_ref(),
+                )
+            })
+            .collect()
+    }
+
+    /// Draws Hub's cards and the open Remote access page again, after a change the
+    /// machines do not show, such as a WireGuard config imported or a name looked up.
+    fn redraw_remote(&self) {
+        self.state.borrow_mut().drawn = None;
+        self.refresh();
+    }
+
+    /// Shows the open Remote access page the machines and what its hub said.
+    fn show_remote_page(&self) {
+        let (page, machines, said) = {
+            let state = self.state.borrow();
+            let Some(page) = state.remote_page.clone() else {
+                return;
+            };
+            let said = page.hub().and_then(|hub| state.remote.get(&hub).cloned());
+            (page, state.all.clone(), said)
+        };
+        page.show(&machines, said.as_ref());
+    }
+
+    /// What the Remote access page does, through Hub.
+    fn remote_actions(&self) -> Actions {
+        let (asker, user, opener, changed) =
+            (self.clone(), self.clone(), self.clone(), self.clone());
+        Actions {
+            ops: self.machines.ops(),
+            sender: self.state.borrow().sender.clone(),
+            ask: Rc::new(move |hub: &HostId, command| asker.ask(hub, command)),
+            use_wireguard: Rc::new(move |hub: &HostId, on| user.use_wireguard(hub, on)),
+            open_machine: Rc::new(move |host_id: &HostId| opener.open(host_id)),
+            changed: Rc::new(move || changed.redraw_remote()),
+        }
+    }
+
+    /// Opens the Remote access page of `hub`; `None` with no hub.
+    pub fn open_remote(&self, hub: Option<HostId>) {
+        let machines = self.state.borrow().all.clone();
+        let title = remote_page::title(&machines, hub.as_ref());
+        let reader = self.state.borrow().reader.clone();
+        let page = RemotePage::new(hub, reader, self.remote_actions());
+        self.pop_to_root();
+        let view = adw::ToolbarView::new();
+        view.add_top_bar(&adw::HeaderBar::new());
+        view.set_content(Some(
+            &gtk::ScrolledWindow::builder()
+                .hscrollbar_policy(gtk::PolicyType::Never)
+                .child(
+                    &adw::Clamp::builder()
+                        .maximum_size(920)
+                        .child(page.widget())
+                        .build(),
+                )
+                .build(),
+        ));
+        self.nav.push(
+            &adw::NavigationPage::builder()
+                .title(&title)
+                .child(&view)
+                .build(),
+        );
+        self.state.borrow_mut().remote_page = Some(page);
+        self.show_remote_page();
+    }
+
+    /// Keeps what was seen working from outside in `sightings`.
+    pub fn set_sightings(&self, sightings: Sightings) {
+        self.state.borrow().reader.set_sightings(sightings);
     }
 
     /// Sends `command`, a remote access one, to the hub `host_id`, and redraws with its answer.
@@ -420,14 +520,14 @@ impl HubPage {
                     Remote::Answered(remote_access)
                 }
                 Ok(other) => Remote::Failed(format!("The hub answered {other:?}")),
-                Err(err) => Remote::Failed(explain(&err)),
+                Err(err) => Remote::Failed(remote::explain(&err)),
             };
             page.state.borrow_mut().remote.insert(host_id, remote);
             page.refresh();
         });
     }
 
-    fn draw(&self, structure: &Structure) {
+    fn draw(&self, structure: &Structure, reaches: &[Reach]) {
         let groups = std::mem::take(&mut self.state.borrow_mut().groups);
         for group in groups {
             self.page.remove(&group);
@@ -468,10 +568,7 @@ impl HubPage {
             }
             groups.push(group);
         }
-        let several = structure.hubs.len() > 1;
-        for hub in &structure.hubs {
-            groups.push(self.remote_group(hub, several));
-        }
+        groups.push(self.remote_group(structure, reaches));
         for group in &groups {
             self.page.add(group);
         }
@@ -528,150 +625,22 @@ impl HubPage {
         row
     }
 
-    /// A hub's remote access: herder's WireGuard on it, which an owner turns on or off and
-    /// this device uses or not, and what it runs in Cloudflare.
-    fn remote_group(&self, hub: &HubEntry, several: bool) -> adw::PreferencesGroup {
+    /// Remote access: a card per hub, each opening its page; one with no hub.
+    fn remote_group(&self, structure: &Structure, reaches: &[Reach]) -> adw::PreferencesGroup {
         let group = adw::PreferencesGroup::builder()
-            .title(if several {
-                format!("Remote access · {}", hub.name)
-            } else {
-                "Remote access".to_owned()
-            })
+            .title("Remote access")
             .build();
-        let remote = self.state.borrow().remote.get(&hub.host_id).cloned();
-        let access = match remote {
-            None => {
-                group.set_description(Some(&format!("Shows once {} is connected.", hub.name)));
-                return group;
-            }
-            Some(Remote::Asking) => {
-                group.set_description(Some(&format!("Asking {}…", hub.name)));
-                return group;
-            }
-            Some(Remote::Failed(why)) => {
-                group.set_description(Some(&why));
-                return group;
-            }
-            Some(Remote::Answered(access)) => access,
-        };
-        let wireguard = adw::ActionRow::builder()
-            .title("herder’s WireGuard on the hub")
-            .subtitle(glib::markup_escape_text(&wireguard_line(
-                &access, hub.owner,
-            )))
-            .subtitle_lines(0)
-            .build();
-        if hub.owner {
-            let on = access.wireguard.is_some();
-            let button = gtk::Button::builder()
-                .label(if on { "Turn Off" } else { "Turn On…" })
-                .valign(gtk::Align::Center)
-                .build();
-            if on {
-                button.add_css_class("destructive-action");
-            }
+        let several = structure.hubs.len() > 1;
+        for reach in reaches {
             let page = self.clone();
-            let host_id = hub.host_id.clone();
-            let settings = access.settings.clone().unwrap_or_default();
-            button.connect_clicked(move |button| {
-                if on {
-                    let settings = RemoteAccessSettings {
-                        wireguard: None,
-                        ..settings.clone()
-                    };
-                    page.set_remote(&host_id, settings);
-                } else {
-                    page.turn_on(button, &host_id, &settings);
-                }
-            });
-            wireguard.add_suffix(&button);
-        }
-        group.add(&wireguard);
-        if let Some(offer) = &access.wireguard {
-            let use_here = adw::SwitchRow::builder()
-                .title("Use on this device")
-                .active(offer.enrolled)
-                .build();
-            let page = self.clone();
-            let host_id = hub.host_id.clone();
-            use_here
-                .connect_active_notify(move |row| page.use_wireguard(&host_id, row.is_active()));
-            group.add(&use_here);
-        }
-        for (title, line) in [
-            (
-                "Cloudflare tunnel",
-                route_line(access.tunnel.as_ref(), "Up at", hub.owner, TUNNEL_OFF),
-            ),
-            (
-                "Cloudflare relay",
-                route_line(access.relay.as_ref(), "Relaying at", hub.owner, RELAY_OFF),
-            ),
-        ] {
-            group.add(
-                &adw::ActionRow::builder()
-                    .title(title)
-                    .subtitle(glib::markup_escape_text(&line))
-                    .subtitle_lines(0)
-                    .build(),
-            );
+            let hub = reach.options.hub.clone();
+            group.add(&remote_page::card(
+                reach,
+                several,
+                Rc::new(move || page.open_remote(hub.clone())),
+            ));
         }
         group
-    }
-
-    /// Asks for the WireGuard endpoint and port, then turns herder's WireGuard on the hub on.
-    fn turn_on(&self, anchor: &gtk::Button, host_id: &HostId, settings: &RemoteAccessSettings) {
-        let endpoint = gtk::Entry::builder()
-            .placeholder_text(format!(
-                "Your router’s public name and port, e.g. home.example.net:{DEFAULT_WIREGUARD_PORT}"
-            ))
-            .activates_default(true)
-            .build();
-        let port = gtk::Entry::builder()
-            .placeholder_text(format!("UDP port on the hub, {DEFAULT_WIREGUARD_PORT}"))
-            .build();
-        let fields = gtk::Box::new(gtk::Orientation::Vertical, 6);
-        fields.append(&endpoint);
-        fields.append(&port);
-        let dialog = adw::AlertDialog::builder()
-            .heading("herder’s WireGuard on the hub")
-            .body(
-                "Forward that UDP port on your router to the hub. Only devices you paired get \
-                 an answer; to anyone else the port looks closed.",
-            )
-            .extra_child(&fields)
-            .default_response("on")
-            .close_response("cancel")
-            .build();
-        dialog.add_responses(&[("cancel", "Cancel"), ("on", "Turn On")]);
-        dialog.set_response_appearance("on", adw::ResponseAppearance::Suggested);
-        let page = self.clone();
-        let host_id = host_id.clone();
-        let settings = settings.clone();
-        dialog.connect_response(Some("on"), move |_, _| {
-            let endpoint = endpoint.text().trim().to_owned();
-            let port = port.text().trim().parse().unwrap_or(DEFAULT_WIREGUARD_PORT);
-            if endpoint.is_empty() {
-                return;
-            }
-            page.set_remote(
-                &host_id,
-                RemoteAccessSettings {
-                    wireguard: Some(WireGuardSettings { port, endpoint }),
-                    ..settings.clone()
-                },
-            );
-        });
-        dialog.present(Some(anchor));
-    }
-
-    fn set_remote(&self, host_id: &HostId, settings: RemoteAccessSettings) {
-        self.ask(
-            host_id,
-            CommandBody::SetRemoteAccess {
-                settings: Box::new(settings),
-            },
-        );
     }
 
     /// Enrolls this device with the hub's WireGuard, or drops it, then asks the hub again.
@@ -745,54 +714,6 @@ impl HubPage {
             holder.remove(&child);
         }
         holder.append(&self.machines.card(machine));
-    }
-}
-
-const TUNNEL_OFF: &str =
-    "Not set up. The hub creates and runs a Cloudflare Tunnel on a hostname of yours.";
-const RELAY_OFF: &str = "Not set up. For no public IP and no domain: the hub deploys a relay to your Cloudflare account.";
-
-/// The hub's WireGuard, in a line.
-fn wireguard_line(access: &RemoteAccess, owner: bool) -> String {
-    match &access.wireguard {
-        None if owner => "Off. One UDP port forwarded to the hub, and every device of yours \
-                          reaches every machine through it."
-            .to_owned(),
-        None => "Off. An owner of the hub turns it on.".to_owned(),
-        Some(offer) if offer.enrolled => format!(
-            "On, at {} · this device uses it away from home",
-            offer.endpoint
-        ),
-        Some(offer) => format!("On, at {} · not used on this device", offer.endpoint),
-    }
-}
-
-/// A route the hub runs in Cloudflare, in a line.
-fn route_line(status: Option<&RouteStatus>, up: &str, owner: bool, off: &str) -> String {
-    let Some(status) = status else {
-        return if owner {
-            off.to_owned()
-        } else {
-            "Not set up. An owner of the hub sets it up.".to_owned()
-        };
-    };
-    let host = host(&status.url);
-    match status.state {
-        RouteState::Up => format!("{up} {host}"),
-        RouteState::Failed => format!(
-            "Failed: {}",
-            status.error.as_deref().unwrap_or("Cloudflare refused it")
-        ),
-        RouteState::SettingUp => format!("Setting up {host}…"),
-    }
-}
-
-/// Why a hub could not say what it offers, in a line.
-fn explain(error: &str) -> String {
-    if error.contains("unsupported") || error.contains("unknown variant") {
-        "The hub’s herder is too old for this. Update it.".to_owned()
-    } else {
-        error.to_owned()
     }
 }
 

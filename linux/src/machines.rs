@@ -7,12 +7,15 @@
 //! machine's hub gives it.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::str::FromStr;
 
 use adw::prelude::*;
 use gtk::glib;
-use herder_client_core::{ConnectionState, FleetLink, FleetMachine, LoginUri, Machine};
+use herder_client_core::{
+    ConnectionState, FleetLink, FleetMachine, LoginUri, Machine, RouteChoice, WireGuardTunnel,
+};
 use herder_protocol::{Account, AccountId, HostId, Role, SessionStatus};
 
 use crate::lists;
@@ -49,6 +52,36 @@ pub trait MachineOps {
         &self,
         host_id: HostId,
         address: String,
+        done: Box<dyn FnOnce(Result<(), String>)>,
+    );
+    /// Pins `address`, one of the machine's, as the only one dialled, never dials it, or puts
+    /// it back in the race.
+    fn set_route(
+        &self,
+        host_id: HostId,
+        address: String,
+        choice: RouteChoice,
+    ) -> Result<(), String>;
+    /// The WireGuard configs herder's connections may run through: imported, then the hubs'.
+    fn wireguard_tunnels(&self) -> Vec<WireGuardTunnel>;
+    /// Imports a WireGuard config's text as `name`.
+    fn import_wireguard(&self, name: String, config: String) -> Result<(), String>;
+    fn remove_wireguard(&self, id: String) -> Result<(), String>;
+    /// Sends `headers` on the upgrade of `address`, one of the machine's tunnels; none
+    /// removes them.
+    fn set_address_headers(
+        &self,
+        host_id: HostId,
+        address: String,
+        headers: HashMap<String, String>,
+    ) -> Result<(), String>;
+    /// Signs in with a browser to the login proxy in front of `address`, one of the
+    /// machine's tunnels: `open` gets the page to open, `done` how it went.
+    fn front_door_sign_in(
+        &self,
+        host_id: HostId,
+        address: String,
+        open: Box<dyn FnOnce(String)>,
         done: Box<dyn FnOnce(Result<(), String>)>,
     );
 }

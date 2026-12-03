@@ -19,6 +19,7 @@ use crate::hub::{is_hub, route_name};
 use crate::machines::MachineOps;
 use crate::mcp::McpServers;
 use crate::session_view::Sender;
+use crate::{remote, remote_page};
 
 /// Where a machine backs its sessions up, as it answers `get_hub_link`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -89,6 +90,8 @@ struct State {
     /// The address a Connect is switching to, and the address the last failed on, with why.
     connecting: Option<String>,
     connect_failure: Option<(String, String)>,
+    /// The tunnel address a browser sign-in to its login proxy is under way for.
+    signing_in: Option<String>,
 }
 
 /// Opens a hub's page, by its host id.
@@ -384,16 +387,21 @@ impl Sections {
             ConnectionFacts::new(&machine, &all, self.log(&machine.host_id), Timestamp::now());
         slots[CONNECTION].draw(format!("{facts:?}"), || Some(facts.card().upcast()));
 
-        let (connecting, failure) = {
+        let (connecting, failure, signing_in) = {
             let state = self.state.borrow();
-            (state.connecting.clone(), state.connect_failure.clone())
+            (
+                state.connecting.clone(),
+                state.connect_failure.clone(),
+                state.signing_in.clone(),
+            )
         };
         slots[ADDRESSES].draw(
             format!(
-                "{:?}{:?}{connecting:?}{failure:?}{:?}{:?}",
+                "{:?}{:?}{connecting:?}{failure:?}{signing_in:?}{:?}{:?}{:?}",
                 machine.addresses,
                 machine.address,
                 machine.address_headers,
+                machine.front_doors,
                 self.error(&machine.host_id, "addresses")
             ),
             || Some(self.addresses(&machine, &all).upcast()),
@@ -1398,6 +1406,9 @@ impl Sections {
             remove.connect_clicked(move |_| this.set_addresses(&host_id, kept.clone()));
             line.append(&remove);
             content.append(&line);
+            if remote::takes_headers(address) {
+                content.append(&self.tunnel_lines(machine, address));
+            }
             if let Some((failed, message)) = &failure
                 && failed == address
             {
@@ -1447,6 +1458,104 @@ impl Sections {
             content.append(&label);
         }
         content
+    }
+
+    /// Under a tunnel's address: the headers it sends a proxy in front of it, and the
+    /// login proxy's browser sign-in.
+    fn tunnel_lines(&self, machine: &Machine, address: &str) -> gtk::Box {
+        let lines = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        lines.set_margin_start(17);
+        let names = machine
+            .address_headers
+            .get(address)
+            .cloned()
+            .unwrap_or_default();
+        let headers = gtk::Button::builder()
+            .label(remote::headers_summary(&names).unwrap_or_else(|| "Proxy headers…".to_owned()))
+            .tooltip_text(
+                "Headers a proxy in front of this tunnel wants, such as a Cloudflare Access \
+                 service token",
+            )
+            .halign(gtk::Align::Start)
+            .build();
+        headers.add_css_class("link-small");
+        let this = self.clone();
+        let (host_id, wanted) = (machine.host_id.clone(), address.to_owned());
+        headers.connect_clicked(move |button| {
+            if let Some(ops) = this.state.borrow().ops.clone() {
+                remote_page::address_headers(button, ops, &host_id, &wanted, &names);
+            }
+        });
+        lines.append(&headers);
+        let Some(door) = machine.front_doors.iter().find(|d| d.address == address) else {
+            return lines;
+        };
+        let signing_in = self.state.borrow().signing_in.as_deref() == Some(address);
+        let said = |text: &str| {
+            let label = gtk::Label::builder().label(text).xalign(0.0).build();
+            label.add_css_class("caption");
+            label.add_css_class("dim-label");
+            label
+        };
+        if signing_in {
+            lines.append(&said("Waiting for you to sign in in the browser…"));
+        } else if door.sign_in {
+            let sign_in = gtk::Button::builder()
+                .label(if door.expires_at.is_none() {
+                    "Sign In…"
+                } else {
+                    "Sign In Again…"
+                })
+                .tooltip_text(
+                    "Sign in to the login proxy in front of this tunnel, such as Cloudflare Access",
+                )
+                .halign(gtk::Align::Start)
+                .build();
+            sign_in.add_css_class("link-small");
+            sign_in.add_css_class("accent");
+            let this = self.clone();
+            let (host_id, wanted) = (machine.host_id.clone(), address.to_owned());
+            sign_in.connect_clicked(move |button| this.sign_in(button, &host_id, &wanted));
+            lines.append(&sign_in);
+        } else {
+            lines.append(&said("Signed in to its login proxy"));
+        }
+        lines
+    }
+
+    /// Signs in with a browser to the login proxy in front of `address`.
+    fn sign_in(&self, anchor: &gtk::Button, host_id: &HostId, address: &str) {
+        let Some(ops) = self.state.borrow().ops.clone() else {
+            return;
+        };
+        {
+            let mut state = self.state.borrow_mut();
+            state.signing_in = Some(address.to_owned());
+            state.connect_failure = None;
+        }
+        self.refresh();
+        let window = anchor.root().and_downcast::<gtk::Window>();
+        let this = self.clone();
+        let wanted = address.to_owned();
+        ops.front_door_sign_in(
+            host_id.clone(),
+            address.to_owned(),
+            Box::new(move |url| {
+                gtk::UriLauncher::new(&url).launch(
+                    window.as_ref(),
+                    gtk::gio::Cancellable::NONE,
+                    |_| {},
+                );
+            }),
+            Box::new(move |result| {
+                {
+                    let mut state = this.state.borrow_mut();
+                    state.signing_in = None;
+                    state.connect_failure = result.err().map(|err| (wanted, err));
+                }
+                this.refresh();
+            }),
+        );
     }
 
     fn set_addresses(&self, host_id: &HostId, addresses: Vec<String>) {

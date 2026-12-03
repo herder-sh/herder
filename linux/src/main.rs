@@ -45,6 +45,10 @@ mod mcp;
 mod new_session;
 #[cfg(target_os = "linux")]
 mod prs;
+#[cfg(target_os = "linux")]
+mod remote;
+#[cfg(target_os = "linux")]
+mod remote_page;
 #[cfg(all(test, target_os = "linux"))]
 mod screenshots;
 #[cfg(target_os = "linux")]
