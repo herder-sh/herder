@@ -936,3 +936,46 @@ statuspage.compact > scrolledwindow > viewport > box {
 .trip.good { background-color: @herder_success; }
 .trip.fair { background-color: @herder_attention; }
 .trip.poor { background-color: @herder_error; }
+
+/* Remote access: each route's mark and tile, never red; a route not set up is a choice. */
+.route-mark {
+  min-width: 8px;
+  min-height: 8px;
+  border-radius: 999px;
+}
+.route-mark.working { background-color: @herder_success; }
+.route-mark.idle { background-color: alpha(currentColor, 0.45); }
+.route-mark.unseen,
+.route-mark.not-set-up {
+  min-width: 5px;
+  min-height: 5px;
+  border: 1.5px solid alpha(currentColor, 0.45);
+}
+.route-mark.unseen { border-style: dashed; }
+.route-tile {
+  min-width: 32px;
+  min-height: 32px;
+  border-radius: 8px;
+  color: alpha(currentColor, 0.55);
+  background-color: alpha(currentColor, 0.08);
+}
+.route-tile.working {
+  color: @herder_success;
+  background-color: alpha(@herder_success, 0.16);
+}
+.route-tile.wont-work {
+  color: @herder_attention;
+  background-color: alpha(@herder_attention, 0.16);
+}
+.route-header { padding: 12px; }
+.route-row > * { padding: 8px 12px; }
+.route-row > .route-header { padding: 12px; }
+.remote-access { margin: 24px 12px; }
+.link-small {
+  padding: 0;
+  min-height: 0;
+  background: none;
+  font-size: smaller;
+  color: alpha(currentColor, 0.7);
+}
+.link-small.accent { color: @accent_color; }

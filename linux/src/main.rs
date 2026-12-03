@@ -49,6 +49,10 @@ mod new_session;
 mod project_settings;
 #[cfg(target_os = "linux")]
 mod prs;
+#[cfg(target_os = "linux")]
+mod remote;
+#[cfg(target_os = "linux")]
+mod remote_page;
 #[cfg(all(test, target_os = "linux"))]
 mod screenshots;
 #[cfg(target_os = "linux")]

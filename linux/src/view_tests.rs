@@ -706,6 +706,39 @@ impl crate::machines::MachineOps for FakeOps {
         Ok(())
     }
     fn connect_through(&self, _: HostId, _: String, _: Box<dyn FnOnce(Result<(), String>)>) {}
+    fn set_route(
+        &self,
+        _: HostId,
+        _: String,
+        _: herder_client_core::RouteChoice,
+    ) -> Result<(), String> {
+        Ok(())
+    }
+    fn wireguard_tunnels(&self) -> Vec<herder_client_core::WireGuardTunnel> {
+        Vec::new()
+    }
+    fn import_wireguard(&self, _: String, _: String) -> Result<(), String> {
+        Ok(())
+    }
+    fn remove_wireguard(&self, _: String) -> Result<(), String> {
+        Ok(())
+    }
+    fn set_address_headers(
+        &self,
+        _: HostId,
+        _: String,
+        _: std::collections::HashMap<String, String>,
+    ) -> Result<(), String> {
+        Ok(())
+    }
+    fn front_door_sign_in(
+        &self,
+        _: HostId,
+        _: String,
+        _: Box<dyn FnOnce(String)>,
+        _: Box<dyn FnOnce(Result<(), String>)>,
+    ) {
+    }
 }
 
 #[gtk::test]
@@ -735,8 +768,10 @@ fn hub_hangs_each_hubs_machines_under_it_with_its_remote_access() {
     window.show_machines(&two_hubs());
     window.pick_for_test(crate::lists::Section::Hub);
     window.root().present();
+    let card = "home-hub · Reached at home only · set up access from anywhere";
     until("the hubs' remote access", || {
-        has(&window.hub_texts(), "Use on this device")
+        settle(Duration::from_millis(10));
+        has(&window.hub_texts(), card)
     });
     let texts = window.hub_texts();
     let at = |wanted: &str| {
@@ -745,7 +780,8 @@ fn hub_hangs_each_hubs_machines_under_it_with_its_remote_access() {
             .position(|text| text == wanted)
             .unwrap_or_else(|| panic!("{wanted} in {texts:?}"))
     };
-    // Each hub, then the machines that sync to it, then the others.
+    // Each hub, then the machines that sync to it, then the others, then a Remote access
+    // card per hub.
     let order = [
         "Hub and machines",
         "home-hub",
@@ -755,8 +791,9 @@ fn hub_hangs_each_hubs_machines_under_it_with_its_remote_access() {
         "studio",
         "Other machines",
         "spare",
-        "Remote access · home-hub",
-        "Remote access · office-hub",
+        "Remote access",
+        card,
+        "office-hub · Reached at home only · set up access from anywhere",
     ];
     let places: Vec<usize> = order.iter().map(|wanted| at(wanted)).collect();
     assert!(places.is_sorted(), "{order:?} in order in {texts:?}");
@@ -764,35 +801,57 @@ fn hub_hangs_each_hubs_machines_under_it_with_its_remote_access() {
         "Hub · Connected\nReachable on its network only\nKeeps session copies, secrets and provider logins",
         "On another network",
         "These don’t sync to the hub. An owner turns it on from the machine’s page.",
-        "On, at home.example.net:51900 · not used on this device",
-        "Up at hub.example.com",
-        "The hub’s herder is too old for this. Update it.",
     ] {
         assert!(
             texts.iter().any(|text| text == wanted),
             "{wanted} in {texts:?}"
         );
     }
-    // Both hubs were asked; only the owned one offers to turn WireGuard off.
+    // Both hubs were asked.
     let hubs: Vec<HostId> = asked
         .borrow()
         .iter()
         .map(|(host, _)| host.clone())
         .collect();
     assert!(hubs.contains(&HostId::new("home-hub")) && hubs.contains(&HostId::new("office-hub")));
-    let mut buttons = Vec::new();
-    for row in window.hub_rows() {
-        let mut found = Vec::new();
-        crate::window::find_all_for_test(row.upcast_ref(), &mut found);
-        buttons.extend(
-            found
-                .into_iter()
-                .filter_map(|button: gtk::Button| button.label()),
-        );
+
+    // The card opens the hub's page, titled with its name among several hubs; the owned hub
+    // offers to turn its WireGuard off, the other says why it cannot say.
+    let open = |name: &str| {
+        window.hub_pop_to_root_for_test();
+        window
+            .hub_rows()
+            .into_iter()
+            .find(|row| {
+                row.title()
+                    .starts_with(&format!("Remote access, {name} · "))
+            })
+            .expect("the card")
+            .emit_activate();
+        settle(Duration::from_millis(50));
+    };
+    open("office-hub");
+    let texts = window.hub_texts();
+    for wanted in [
+        "Remote access · office-hub",
+        "The hub’s herder is too old for this. Update it from Hub › Updates.",
+    ] {
+        assert!(has(&texts, wanted), "{wanted} in {texts:?}");
     }
-    assert_eq!(buttons, ["Turn Off"]);
+    open("home-hub");
+    let texts = window.hub_texts();
+    for wanted in [
+        "Remote access · home-hub",
+        "On, at home.example.net:51900 · not used on this device",
+        "Up at hub.example.com",
+        "Turn Off",
+        "Change…",
+    ] {
+        assert!(has(&texts, wanted), "{wanted} in {texts:?}");
+    }
 
     // Using it on this device enrolls through the client, then asks the hub again.
+    let asked_before = asked.borrow().len();
     let switch = window
         .hub_rows()
         .into_iter()
@@ -801,8 +860,10 @@ fn hub_hangs_each_hubs_machines_under_it_with_its_remote_access() {
     switch.set_active(true);
     settle(Duration::from_millis(50));
     assert_eq!(*switched.borrow(), [(HostId::new("home-hub"), true)]);
+    assert!(asked.borrow().len() > asked_before);
 
     // A machine's row opens its page.
+    window.hub_pop_to_root_for_test();
     let devbox = window
         .hub_rows()
         .into_iter()
@@ -1600,5 +1661,363 @@ fn a_projects_settings_show_where_it_is_and_send_their_changes() {
                 path: None
             }
         )
+    );
+}
+
+/// A hub reached through its tunnel, a machine pinned to the hub's relay, one on Tailscale,
+/// one at home: as the Mac's Remote access screenshots show it.
+pub fn remote_fleet() -> Vec<herder_client_core::Machine> {
+    use crate::lists::tests::machine;
+    let host = |id: &str, relay: bool| -> herder_protocol::FleetHost {
+        serde_json::from_value(serde_json::json!({ "host_id": id, "host_name": id, "online": true, "last_seen": "2026-11-01T00:00:00Z", "relay": relay }))
+            .expect("a host")
+    };
+    let connected = |machine: &mut herder_client_core::Machine, address: &str, rtt: u32| {
+        machine.address = Some(address.to_owned());
+        machine.quality.last_rtt_ms = Some(rtt);
+        machine.quality.average_rtt_ms = Some(rtt);
+    };
+    let mut hub = machine("herder-hub-0", "herder-hub-0", Vec::new());
+    hub.hosts = vec![
+        host("work-mbp", true),
+        host("trash-can-01", true),
+        host("draugelis", false),
+    ];
+    hub.addresses = vec![
+        "192.168.1.4:7448".to_owned(),
+        "wss://hub.example.com".to_owned(),
+    ];
+    connected(&mut hub, "wss://hub.example.com", 20);
+    hub.address_headers.insert(
+        "wss://hub.example.com".to_owned(),
+        vec![
+            "cf-access-client-id".to_owned(),
+            "cf-access-client-secret".to_owned(),
+        ],
+    );
+    let mut work = machine("work-mbp", "work-mbp", Vec::new());
+    work.addresses = vec![
+        "work.tail1.ts.net:7447".to_owned(),
+        "hub://herder-hub-0".to_owned(),
+    ];
+    connected(&mut work, "hub://herder-hub-0", 12);
+    work.pinned_address = Some("hub://herder-hub-0".to_owned());
+    let mut can = machine("trash-can-01", "trash-can-01", Vec::new());
+    can.addresses = vec!["can.tail1.ts.net:7447".to_owned()];
+    connected(&mut can, "can.tail1.ts.net:7447", 38);
+    let mut draugelis = machine("draugelis", "draugelis", Vec::new());
+    draugelis.addresses = vec!["172.20.40.12:7447".to_owned()];
+    connected(&mut draugelis, "172.20.40.12:7447", 61);
+    vec![work, can, draugelis, hub]
+}
+
+/// What the hub of [`remote_fleet`] says of its remote access: its WireGuard on, to an owner.
+pub fn remote_answers(command: &CommandBody) -> Result<CommandResult, String> {
+    Ok(match command {
+        CommandBody::GetRemoteAccess | CommandBody::SetRemoteAccess { .. } => {
+            CommandResult::RemoteAccess {
+                remote_access: Box::new(
+                    serde_json::from_value(serde_json::json!({
+                        "settings": { "wireguard": { "port": 51900, "endpoint": "home.example.net:51900" } },
+                        "wireguard": { "endpoint": "home.example.net:51900", "enrolled": true },
+                    }))
+                    .expect("remote access"),
+                ),
+            }
+        }
+        CommandBody::ListSecrets => CommandResult::Secrets {
+            sets: Vec::new(),
+            secrets: Vec::new(),
+        },
+        _ => CommandResult::Applied,
+    })
+}
+
+/// The client as Remote access drives it, each call logged.
+pub struct RemoteOps(pub Rc<RefCell<Vec<String>>>);
+
+impl crate::machines::MachineOps for RemoteOps {
+    fn reconnect(&self, _: HostId) {}
+    fn rename(&self, _: HostId, _: String) -> Result<(), String> {
+        Ok(())
+    }
+    fn forget(&self, _: HostId) -> Result<(), String> {
+        Ok(())
+    }
+    fn log_in(
+        &self,
+        _: herder_client_core::FleetMachine,
+        _: Box<dyn Fn(String)>,
+        _: Box<dyn FnOnce(Result<String, String>)>,
+    ) {
+    }
+    fn set_hub_wireguard(&self, _: HostId, _: bool, done: Box<dyn FnOnce(Result<(), String>)>) {
+        done(Ok(()));
+    }
+    fn set_addresses(&self, host_id: HostId, addresses: Vec<String>) -> Result<(), String> {
+        self.0
+            .borrow_mut()
+            .push(format!("addresses {host_id} {}", addresses.join(" ")));
+        Ok(())
+    }
+    fn connect_through(&self, _: HostId, _: String, _: Box<dyn FnOnce(Result<(), String>)>) {}
+    fn set_route(
+        &self,
+        host_id: HostId,
+        address: String,
+        choice: herder_client_core::RouteChoice,
+    ) -> Result<(), String> {
+        self.0
+            .borrow_mut()
+            .push(format!("route {host_id} {address} {choice:?}"));
+        Ok(())
+    }
+    fn wireguard_tunnels(&self) -> Vec<herder_client_core::WireGuardTunnel> {
+        vec![herder_client_core::WireGuardTunnel {
+            id: "home-router".to_owned(),
+            name: "Home router".to_owned(),
+            endpoint: "home.example.net:51821".to_owned(),
+            addresses: vec!["10.8.0.2/32".to_owned()],
+            allowed_ips: vec!["172.20.40.0/24".to_owned()],
+            kind: herder_client_core::WireGuardKind::Imported,
+            up: true,
+        }]
+    }
+    fn import_wireguard(&self, name: String, config: String) -> Result<(), String> {
+        if !config.contains("[Peer]") {
+            return Err("the config has no [Peer]".to_owned());
+        }
+        self.0.borrow_mut().push(format!("import {name}"));
+        Ok(())
+    }
+    fn remove_wireguard(&self, id: String) -> Result<(), String> {
+        self.0.borrow_mut().push(format!("remove {id}"));
+        Ok(())
+    }
+    fn set_address_headers(
+        &self,
+        host_id: HostId,
+        address: String,
+        headers: std::collections::HashMap<String, String>,
+    ) -> Result<(), String> {
+        let mut names: Vec<String> = headers
+            .into_iter()
+            .map(|(n, v)| format!("{n}={v}"))
+            .collect();
+        names.sort();
+        self.0
+            .borrow_mut()
+            .push(format!("headers {host_id} {address} {}", names.join(" ")));
+        Ok(())
+    }
+    fn front_door_sign_in(
+        &self,
+        _: HostId,
+        _: String,
+        _: Box<dyn FnOnce(String)>,
+        _: Box<dyn FnOnce(Result<(), String>)>,
+    ) {
+    }
+}
+
+/// Every widget of type `W` in the window, dialogs too.
+fn all_in<W: IsA<gtk::Widget>>(window: &MainWindow) -> Vec<W> {
+    let mut found = Vec::new();
+    crate::window::find_all_for_test(window.root().upcast_ref(), &mut found);
+    found
+}
+
+#[gtk::test]
+fn remote_access_reads_the_fleets_reach_and_changes_its_routes() {
+    adw::init().expect("libadwaita initializes");
+    let window = MainWindow::new(None);
+    let sent = Rc::new(RefCell::new(Vec::new()));
+    let log = Rc::clone(&sent);
+    window.set_sender(Rc::new(move |_: HostId, command: CommandBody| {
+        log.borrow_mut().push(command.clone());
+        Box::pin(async move { remote_answers(&command) })
+    }));
+    let calls = Rc::new(RefCell::new(Vec::new()));
+    window.set_ops(Rc::new(RemoteOps(Rc::clone(&calls))));
+    window.show_machines(&remote_fleet());
+    window.pick_for_test(crate::lists::Section::Hub);
+    window.root().present();
+    let summary = "Reachable from anywhere through the hub";
+    until("the remote access card", || {
+        has(&window.hub_texts(), summary)
+    });
+    window
+        .hub_rows()
+        .into_iter()
+        .find(|row| row.title() == format!("Remote access, {summary}"))
+        .expect("the card")
+        .emit_activate();
+    settle(Duration::from_millis(50));
+
+    // The summary, then the hub's facts and each machine's route, then the tabs.
+    let texts = window.hub_texts();
+    for wanted in [
+        "Remote access",
+        summary,
+        "All 4 connected · 4 routes · 12–61 ms",
+        "Public address",
+        "hub.example.com",
+        "Connected through it now",
+        "Sends cf-access-client-id, cf-access-client-secret",
+        "trash-can-01 and work-mbp",
+        "Public addresses and proxy headers are set on herder-hub-0’s page.",
+        "Open herder-hub-0",
+        "Your VPN",
+        "Hub WireGuard",
+        "Cloudflare",
+        "Tailscale & others",
+        "WireGuard configs",
+        "1 config · up now",
+        "Home router",
+        "Import Another…",
+        "On, at home.example.net:51900 · this device uses it away from home",
+        "These carry herder by themselves once they reach your machines: nothing to set up here.",
+        "On 2 machines · 1 answers on it now",
+        "Every connection is end-to-end encrypted to the machine, whatever carries it. None of these is required: use any, or none.",
+    ] {
+        assert!(has(&texts, wanted), "{wanted} in {texts:?}");
+    }
+    // The hub's facts and the machines show once the summary is open.
+    let rows = window.hub_rows();
+    let machine_row = rows
+        .iter()
+        .find(|row| row.title() == "work-mbp")
+        .expect("work-mbp's routes");
+    assert!(!machine_row.is_visible());
+    let summary_row = rows
+        .iter()
+        .find_map(|row| row.clone().downcast::<adw::ExpanderRow>().ok())
+        .expect("the summary");
+    summary_row.set_expanded(true);
+    assert!(machine_row.is_visible());
+    let texts = window.hub_texts();
+    for wanted in [
+        "Through herder-hub-0 · 12 ms · pinned",
+        "Tailscale · 38 ms",
+        "Local network · 61 ms",
+    ] {
+        assert!(has(&texts, wanted), "{wanted} in {texts:?}");
+    }
+
+    // A route is pinned, disabled or moved through its menu.
+    let menus: Vec<gtk::MenuButton> = all_in(&window);
+    let menu = menus
+        .iter()
+        .find(|m| m.tooltip_text().as_deref() == Some("How this route is used"))
+        .expect("a route's menu");
+    assert_eq!(menu.label().as_deref(), Some("Auto"));
+    menu.activate_action("route.choice", Some(&"disabled".to_variant()))
+        .expect("the choice");
+    menu.activate_action("route.later", None).expect("later");
+    assert_eq!(
+        *calls.borrow(),
+        [
+            "route work-mbp work.tail1.ts.net:7447 Disabled",
+            "addresses work-mbp hub://herder-hub-0 work.tail1.ts.net:7447",
+        ]
+    );
+    calls.borrow_mut().clear();
+
+    // A config is imported from its text, after a refusal shows in the dialog.
+    let import: Vec<gtk::Button> = all_in(&window);
+    import
+        .iter()
+        .find(|b| b.label().as_deref() == Some("Import Another…"))
+        .expect("Import Another…")
+        .emit_clicked();
+    settle(Duration::from_millis(50));
+    let views: Vec<gtk::TextView> = all_in(&window);
+    let text = views.last().expect("the config's text");
+    text.buffer().set_text("[Interface]");
+    let entries: Vec<adw::EntryRow> = all_in(&window);
+    entries
+        .iter()
+        .find(|e| e.title() == "Name, e.g. Home router")
+        .expect("the name")
+        .set_text("Office");
+    let buttons: Vec<gtk::Button> = all_in(&window);
+    let save = buttons
+        .iter()
+        .find(|b| b.label().as_deref() == Some("Import"))
+        .expect("Import")
+        .clone();
+    save.emit_clicked();
+    assert!(has(&window.window_texts(), "the config has no [Peer]"));
+    text.buffer().set_text("[Interface]\n[Peer]");
+    save.emit_clicked();
+    settle(Duration::from_millis(50));
+    assert_eq!(*calls.borrow(), ["import Office"]);
+    calls.borrow_mut().clear();
+
+    // Turning the hub's WireGuard off keeps the rest of its settings.
+    let buttons: Vec<gtk::Button> = all_in(&window);
+    buttons
+        .iter()
+        .find(|b| b.label().as_deref() == Some("Turn Off"))
+        .expect("Turn Off")
+        .emit_clicked();
+    settle(Duration::from_millis(50));
+    assert!(sent.borrow().iter().any(|command| matches!(
+        command,
+        CommandBody::SetRemoteAccess { settings } if settings.wireguard.is_none()
+    )));
+}
+
+#[gtk::test]
+fn proxy_headers_are_typed_as_name_value_lines() {
+    adw::init().expect("libadwaita initializes");
+    let window = MainWindow::new(None);
+    window.root().present();
+    let calls = Rc::new(RefCell::new(Vec::new()));
+    crate::remote_page::address_headers(
+        &window.root(),
+        Rc::new(RemoteOps(Rc::clone(&calls))),
+        &HostId::new("herder-hub-0"),
+        "wss://hub.example.com",
+        &[
+            "cf-access-client-secret".to_owned(),
+            "cf-access-client-id".to_owned(),
+        ],
+    );
+    settle(Duration::from_millis(50));
+    let texts = window.window_texts();
+    for wanted in [
+        "Proxy headers",
+        "wss://hub.example.com",
+        "Headers",
+        "Sends cf-access-client-id, cf-access-client-secret now. Saving replaces them.",
+        "Kept on this device only, never sent to the machine.",
+        "Remove",
+    ] {
+        assert!(has(&texts, wanted), "{wanted} in {texts:?}");
+    }
+    let views: Vec<gtk::TextView> = all_in(&window);
+    let text = views.last().expect("the headers");
+    let buttons: Vec<gtk::Button> = all_in(&window);
+    let save = buttons
+        .iter()
+        .find(|b| b.label().as_deref() == Some("Save"))
+        .expect("Save")
+        .clone();
+    text.buffer().set_text("CF-Access-Client-Id abc");
+    save.emit_clicked();
+    assert!(has(
+        &window.window_texts(),
+        "“CF-Access-Client-Id abc” is not Name: value"
+    ));
+    assert!(calls.borrow().is_empty());
+    text.buffer()
+        .set_text("CF-Access-Client-Id: abc\nCF-Access-Client-Secret: s3cret\n");
+    save.emit_clicked();
+    assert_eq!(
+        *calls.borrow(),
+        [
+            "headers herder-hub-0 wss://hub.example.com CF-Access-Client-Id=abc CF-Access-Client-Secret=s3cret"
+        ]
     );
 }

@@ -2629,6 +2629,7 @@ dependencies = [
  "herder-protocol",
  "herder-store",
  "libadwaita",
+ "nix 0.32.0",
  "serde_json",
  "similar 3.2.1",
  "tempfile",

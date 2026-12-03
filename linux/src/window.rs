@@ -565,6 +565,11 @@ impl MainWindow {
         self.hub.set_ops(ops);
     }
 
+    /// Keeps what Remote access saw working from outside in `sightings`.
+    pub fn set_sightings(&self, sightings: crate::remote::Sightings) {
+        self.hub.set_sightings(sightings);
+    }
+
     /// Sends `command` to `host_id`; a refusal shows as a toast.
     fn send(&self, host_id: HostId, command: CommandBody) {
         let Some(sender) = self.state.borrow().sender.clone() else {
@@ -1791,6 +1796,11 @@ impl MainWindow {
         rows
     }
 
+    /// Back to Hub from a page it opened.
+    pub fn hub_pop_to_root_for_test(&self) {
+        self.hub.pop_to_root();
+    }
+
     /// Opens the machine's page from Hub, as its row does.
     pub fn open_machine(&self, host_id: &HostId) {
         self.hub.open(host_id);
@@ -2268,6 +2278,39 @@ mod tests {
             Ok(())
         }
         fn connect_through(&self, _: HostId, _: String, _: Box<dyn FnOnce(Result<(), String>)>) {}
+        fn set_route(
+            &self,
+            _: HostId,
+            _: String,
+            _: herder_client_core::RouteChoice,
+        ) -> Result<(), String> {
+            Ok(())
+        }
+        fn wireguard_tunnels(&self) -> Vec<herder_client_core::WireGuardTunnel> {
+            Vec::new()
+        }
+        fn import_wireguard(&self, _: String, _: String) -> Result<(), String> {
+            Ok(())
+        }
+        fn remove_wireguard(&self, _: String) -> Result<(), String> {
+            Ok(())
+        }
+        fn set_address_headers(
+            &self,
+            _: HostId,
+            _: String,
+            _: std::collections::HashMap<String, String>,
+        ) -> Result<(), String> {
+            Ok(())
+        }
+        fn front_door_sign_in(
+            &self,
+            _: HostId,
+            _: String,
+            _: Box<dyn FnOnce(String)>,
+            _: Box<dyn FnOnce(Result<(), String>)>,
+        ) {
+        }
     }
 
     #[test]
