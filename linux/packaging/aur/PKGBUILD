@@ -3,38 +3,42 @@
 # Kept in the herder repo (linux/packaging/aur); the release workflow sets pkgver and the
 # checksum for each tag and pushes this file and its .SRCINFO to the AUR.
 
-pkgname=herder-gtk
-_name=herder
-pkgver=0.25.0
+pkgname=herder
+pkgver=0.27.2
 pkgrel=1
-pkgdesc='Watch and steer coding agents across your machines (GTK app)'
+pkgdesc='Watch and steer coding agents across your machines (CLI, daemon, TUI and GTK app)'
 arch=('x86_64' 'aarch64')
 url='https://github.com/herder-sh/herder'
 license=('Apache-2.0')
-depends=('gdk-pixbuf2' 'glib2' 'glibc' 'graphene' 'gtk4' 'hicolor-icon-theme' 'libadwaita' 'libgcc' 'pango')
+depends=('gdk-pixbuf2' 'git' 'glib2' 'glibc' 'graphene' 'gtk4' 'hicolor-icon-theme' 'libadwaita'
+  'libgcc' 'pango')
 makedepends=('cargo')
+optdepends=('github-cli: track the pull requests sessions open')
+provides=('herder-gtk')
+conflicts=('herder-gtk')
 # makepkg's -flto makes ring's C objects GCC LTO bitcode, which rust-lld cannot link.
 options=('!lto')
-source=("$_name-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('50f8e2fe116df732f2bfe1b145d6c163f67ee5833aae954c701d0e09ebd0c813')
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('d35a51a765c42414375fc3cc99d2760639e2daf948b23c9a7a0698bb5907b6aa')
 
 prepare() {
-  cd "$_name-$pkgver"
+  cd "$pkgname-$pkgver"
   export RUSTUP_TOOLCHAIN=stable
   cargo fetch --locked --target "$(rustc --print host-tuple)"
 }
 
 build() {
-  cd "$_name-$pkgver"
+  cd "$pkgname-$pkgver"
   export RUSTUP_TOOLCHAIN=stable
   export CARGO_TARGET_DIR=target
-  cargo build --frozen --release -p herder-gtk
+  cargo build --frozen --release -p herder -p herder-gtk
 }
 
 check() {
-  cd "$_name-$pkgver"
+  cd "$pkgname-$pkgver"
   export RUSTUP_TOOLCHAIN=stable
   export CARGO_TARGET_DIR=target
+  target/release/herder --version
   # The window tests need a display; gtk4 ships the broadway backend, which needs none.
   gtk4-broadwayd :17 &
   local broadwayd=$!
@@ -46,13 +50,11 @@ check() {
 }
 
 package() {
-  cd "$_name-$pkgver"
-  install -Dm755 target/release/herder-gtk -t "$pkgdir/usr/bin"
+  cd "$pkgname-$pkgver"
+  install -Dm755 target/release/herder target/release/herder-gtk -t "$pkgdir/usr/bin"
   install -Dm644 linux/data/sh.herder.Herder.desktop -t "$pkgdir/usr/share/applications"
   install -Dm644 linux/data/icons/hicolor/scalable/apps/sh.herder.Herder.svg \
     -t "$pkgdir/usr/share/icons/hicolor/scalable/apps"
-  # The AppStream metadata arrives with the Flatpak; older tags lack it.
-  if [[ -f linux/data/sh.herder.Herder.metainfo.xml ]]; then
-    install -Dm644 linux/data/sh.herder.Herder.metainfo.xml -t "$pkgdir/usr/share/metainfo"
-  fi
+  install -Dm644 linux/data/sh.herder.Herder.metainfo.xml -t "$pkgdir/usr/share/metainfo"
+  install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
 }

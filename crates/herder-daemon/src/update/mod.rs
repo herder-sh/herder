@@ -85,6 +85,9 @@ impl Updater {
                  onto a new herder; run herder update on its machine",
             ));
         };
+        if release::package_managed(&update.exe) {
+            return Err(error(ErrorCode::Unsupported, release::PACKAGE_MANAGED));
+        }
         release::check_writable(&update.exe).map_err(|err| {
             error(
                 ErrorCode::Unsupported,
