@@ -195,6 +195,7 @@ enum CommandRoute: Equatable {
 
 /// The session on show's commands, for the menu bar.
 struct SessionCommands {
+    var passageComments: PassageComments? = nil
     /// Opens or closes the terminal; `nil` where you may not have one (it is owner-only).
     var terminal: (() -> Void)?
     let showsTerminal: Bool
@@ -257,6 +258,13 @@ public struct HerderCommands: Commands {
             }
         }
         CommandMenu("Session") {
+            #if os(macOS)
+            Button("Comment on Selection") {
+                session?.passageComments?.selectionAction?()
+            }
+            .keyboardShortcut(.commentSelection)
+            .disabled(session?.passageComments?.selectionAction == nil)
+            #endif
             Button(dictation?.listening == true ? "Stop Dictating" : "Dictate") { dictation?.toggle() }
                 .keyboardShortcut(.dictate)
                 .disabled(dictation == nil)

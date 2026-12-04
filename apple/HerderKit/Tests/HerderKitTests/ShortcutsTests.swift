@@ -15,7 +15,7 @@ struct ShortcutsTests {
             .newSession: "⌘N", .newChat: "⌥⌘N", .speakToChat: "⌃⌥⌘D", .reconnect: "⌘R", .cheatSheet: "⌘/",
             .sidebar: "⇧⌘\\", .sessionList: "⌘\\", .inspector: "⌥⌘I",
             .board: "⌘1", .chats: "⌘2", .bots: "⌘3", .providers: "⌘4", .skills: "⌘5", .hub: "⌘6", .back: "⌘[",
-            .dictate: "⇧⌘D", .send: "⌘↩", .find: "⌘F", .previousMatch: "⇧⌘G", .nextMatch: "⌘G", .terminal: "⌘`",
+            .commentSelection: "⇧⌘M", .dictate: "⇧⌘D", .send: "⌘↩", .find: "⌘F", .previousMatch: "⇧⌘G", .nextMatch: "⌘G", .terminal: "⌘`",
             .previousArtifact: "⌘[", .nextArtifact: "⌘]", .fitWidth: "⌘9", .zoomOut: "⌘-", .actualSize: "⌘0",
             .zoomIn: "⌘=", .saveArtifact: "⌘S",
         ]

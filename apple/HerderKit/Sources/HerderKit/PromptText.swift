@@ -73,3 +73,41 @@ enum PromptText {
         }
     }
 }
+
+/// Pending comments are plain prompt text by the time they reach the session or its queue.
+extension PromptText {
+    static func commenting(_ text: String, comments: [PassageComment]) -> String {
+        let blocks = comments.compactMap { item -> String? in
+            let raw = item.quote.replacingOccurrences(of: "\r\n", with: "\n")
+                .replacingOccurrences(of: "\r", with: "\n")
+            guard !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+            var lines = raw.components(separatedBy: "\n").map { line in
+                String(line.reversed().drop(while: { $0 == " " || $0 == "\t" }).reversed())
+            }
+            while lines.first?.isEmpty == true { lines.removeFirst() }
+            while lines.last?.isEmpty == true { lines.removeLast() }
+            if item.isCode {
+                // A fence longer than any run in the code cannot close inside the quote.
+                let run = raw.reduce(into: (current: 0, max: 0)) { result, char in
+                    result.current = char == "`" ? result.current + 1 : 0
+                    result.max = Swift.max(result.max, result.current)
+                }.max
+                let fence = String(repeating: "`", count: max(3, run + 1))
+                lines = [fence] + lines + [fence]
+            } else {
+                lines = lines.map { line in
+                    let trimmed = line.drop(while: { $0 == " " || $0 == "\t" })
+                    return trimmed.hasPrefix(">") ? String(line.prefix(line.count - trimmed.count)) + "\\" + trimmed : line
+                }
+            }
+            let quote = lines.map { $0.isEmpty ? ">" : "> " + $0 }.joined(separator: "\n")
+            let comment = item.comment.trimmingCharacters(in: .whitespacesAndNewlines)
+                .components(separatedBy: "\n").map { line in
+                    let trimmed = line.drop(while: { $0 == " " || $0 == "\t" })
+                    return trimmed.hasPrefix(">") ? String(line.prefix(line.count - trimmed.count)) + "\\" + trimmed : line
+                }.joined(separator: "\n")
+            return quote + (comment.isEmpty ? "" : "\n\n" + comment)
+        }
+        return (blocks + (text.isEmpty ? [] : [text])).joined(separator: "\n\n")
+    }
+}

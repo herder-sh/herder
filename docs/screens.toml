@@ -138,6 +138,8 @@ linux = "linux/src/session_view.rs:SessionView"
 
 [[screen]]
 id = "composer"
+# Selection comments: native selection on Apple and the GTK assistant labels; both feed
+# quoted passages and comments into the session composer.
 name = "Composer"
 apple = "ComposerBox"
 linux = "linux/src/session_view.rs:Composer"
@@ -559,3 +561,9 @@ id = "diagnostics-ask"
 name = "Diagnostics question"
 apple = "DiagnosticsAsk"
 linux = { na = "the Linux app sends no diagnostics, so there is nothing to ask" }
+
+[[screen]]
+id = "passage-comment"
+name = "Comment on a selected assistant passage"
+apple = "PassageCommentField"
+linux = "linux/src/passage_comment.rs:show_editor"

@@ -81,4 +81,20 @@ struct PromptDraftsTests {
         drafts.save(.init(text: "start over", images: [], draft: app), for: app.key)
         #expect(drafts.load(app.key)?.text == "start over")
     }
+    @Test func commentsSurviveSessionSwitchAndRelaunchAndClearOnSend() throws {
+        let comment = PassageComment(message: "reply", segment: "0/code", range: NSRange(location: 1, length: 3),
+                                     quote: "abc", comment: "Why?", isCode: true)
+        let first = drafts.passageComments(for: "first")
+        first.items = [comment]
+        drafts.save(.init(text: "", images: [], comments: first.items), for: "first")
+        #expect(drafts.passageComments(for: "second").items.isEmpty)
+        #expect(drafts.passageComments(for: "first") === first)
+        let relaunched = PromptDrafts(directory: directory)
+        #expect(relaunched.passageComments(for: "first").items == [comment])
+        first.items = []
+        drafts.save(.init(text: "", images: [], comments: first.items), for: "first")
+        #expect(drafts.load("first") == nil)
+        #expect(PromptDrafts(directory: directory).passageComments(for: "first").items.isEmpty)
+    }
+
 }
