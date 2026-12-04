@@ -13,6 +13,13 @@ derived=$2
 bundle=sh.herder.Herder.watchkitapp
 reports=~/Library/Logs/DiagnosticReports
 
+# A runner's simulators can come paired; paired, the build would take the iPhone for its
+# destination.
+xcrun simctl list pairs -j | jq -r --arg watch "$watch" '.pairs | to_entries[]
+  | select(.value.watch.udid == $watch) | .key' | while read -r pair; do
+  xcrun simctl unpair "$pair"
+done
+
 xcodebuild build -quiet -skipPackagePluginValidation -project apple/herder.xcodeproj -scheme herder-watchOS \
   -configuration Release -destination "platform=watchOS Simulator,id=$watch" -derivedDataPath "$derived" \
   COMPILER_INDEX_STORE_ENABLE=NO
@@ -29,6 +36,8 @@ launch() {
   xcrun simctl launch --console-pty --terminate-running-process "$watch" "$bundle" >"$log" 2>&1 &
   local console=$!
   sleep 10
+  echo "--- the app's log ($label)"
+  xcrun simctl spawn "$watch" log show --last 1m --style compact --predicate 'process == "herder"' | tail -40 || true
   if kill -0 "$console" 2>/dev/null; then
     kill "$console" 2>/dev/null || true
     xcrun simctl terminate "$watch" "$bundle" 2>/dev/null || true
@@ -45,12 +54,6 @@ launch() {
   done
   return 1
 }
-
-# A runner's simulators can come paired.
-xcrun simctl list pairs -j | jq -r --arg watch "$watch" '.pairs | to_entries[]
-  | select(.value.watch.udid == $watch) | .key' | while read -r pair; do
-  xcrun simctl unpair "$pair"
-done
 
 status=0
 launch "no iPhone" || status=1

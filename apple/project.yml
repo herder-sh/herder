@@ -94,6 +94,8 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: ""
         # Archived inside the iOS app only, so the archive stays one app to export.
         SKIP_INSTALL: YES
+    # Its own, so CI builds the watch app alone, not the iOS app with it.
+    scheme: {}
   # The watch app's widget: how many sessions need you, in the Smart Stack and as a complication.
   herder-watchOS-Widgets:
     type: app-extension
