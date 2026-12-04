@@ -100,9 +100,13 @@ impl Adapter for Echo {
                             if text == "Hang." {
                                 continue;
                             }
-                            if text == "Fail." {
+                            if text == "Fail." || text == "Sign in again." {
                                 let error = TurnError {
-                                    class: ErrorClass::Fatal,
+                                    class: if text == "Sign in again." {
+                                        ErrorClass::Auth
+                                    } else {
+                                        ErrorClass::Fatal
+                                    },
                                     message: "it broke".into(),
                                 };
                                 let failed = AdapterEvent::TurnFailed { turn_id, error };
@@ -254,6 +258,12 @@ struct Daemon {
 impl Daemon {
     /// A daemon on `dir`, which a later daemon may open again.
     async fn open(dir: &Path) -> Self {
+        Self::open_with(dir, false).await
+    }
+
+    /// A daemon on `dir` that, when `second_provider`, also has an account of a second
+    /// provider, `echo-2`, whose agent answers like `echo`.
+    async fn open_with(dir: &Path, second_provider: bool) -> Self {
         let mut adapters = Adapters::new();
         adapters.register(Provider::Other("echo".into()), Arc::new(Echo));
         let mut accounts = Accounts::new();
@@ -267,6 +277,19 @@ impl Daemon {
                 endpoint: None,
             },
         );
+        if second_provider {
+            adapters.register(Provider::Other("echo-2".into()), Arc::new(Echo));
+            accounts.insert(
+                AccountId::new("account-2"),
+                AccountConfig {
+                    provider: Provider::Other("echo-2".into()),
+                    label: "Account 2".into(),
+                    config_dir: None,
+                    fallback: false,
+                    endpoint: None,
+                },
+            );
+        }
         let setup = Setup {
             store: Store::open(dir.join("herder.db")).unwrap(),
             adapters,
@@ -689,6 +712,83 @@ async fn a_child_never_gets_a_permission_mode_above_its_primarys() {
             ..
         }
     ));
+}
+
+#[tokio::test]
+async fn a_child_runs_on_another_provider_with_an_account_here() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = Daemon::open_with(dir.path(), true).await;
+    let primary = daemon.primary(PermissionMode::AutoEdit).await;
+    let mut tools = daemon.connect(&primary);
+
+    // A provider with no account here is refused, and nothing is created.
+    let none = json!({ "task": "T", "prompt": "Do it.", "provider": "codex" });
+    assert_eq!(tools.fails("spawn", none).await, "not_allowed");
+    assert_eq!(
+        tools.ok("status", json!({})).await,
+        json!({ "children": [] })
+    );
+
+    // Another provider with an account: the child runs there, not on the primary's model.
+    let other = json!({ "task": "Review", "prompt": "Review it.", "provider": "echo-2" });
+    let child = id(&tools.ok("spawn", other).await["child"]);
+    let journal = daemon.journal(&child).await;
+    let EventBody::SessionCreated {
+        provider,
+        account_id,
+        model,
+        parent,
+        ..
+    } = &journal[0].body
+    else {
+        panic!("expected session_created, got {:?}", journal[0].body);
+    };
+    assert_eq!(*provider, Provider::Other("echo-2".into()));
+    assert_eq!(*account_id, AccountId::new("account-2"));
+    assert_ne!(model, "echo-1");
+    assert_eq!(parent.as_ref(), Some(&primary));
+
+    // A model named for the other provider is kept.
+    let named = json!({ "task": "T", "prompt": "Do it.", "provider": "echo-2", "model": "m-2" });
+    let child = id(&tools.ok("spawn", named).await["child"]);
+    let journal = daemon.journal(&child).await;
+    assert!(matches!(
+        &journal[0].body,
+        EventBody::SessionCreated { model, .. } if model == "m-2"
+    ));
+
+    // Its report reaches the primary like any child's.
+    let event = tools.ok("wait_for", json!({ "timeout_secs": 10 })).await;
+    assert_eq!(event["kind"], "report", "{event}");
+}
+
+#[tokio::test]
+async fn spawn_explains_when_the_other_providers_account_needs_login() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = Daemon::open_with(dir.path(), true).await;
+    let primary = daemon.primary(PermissionMode::AutoEdit).await;
+    let mut tools = daemon.connect(&primary);
+    let input = json!({ "task": "Review", "prompt": "Sign in again.", "provider": "echo-2" });
+    let child = id(&tools.ok("spawn", input.clone()).await["child"]);
+    daemon
+        .until(&child, |event| {
+            matches!(
+                event,
+                EventBody::SessionStatusChanged {
+                    status: SessionStatus::NeedsLogin,
+                    ..
+                }
+            )
+        })
+        .await;
+    let result = tools.call("spawn", input).await;
+    assert!(result.is_error);
+    let error: Value = serde_json::from_str(&result.content[0].text).unwrap();
+    assert_eq!(error["code"], "not_allowed");
+    assert!(
+        error["message"].as_str().unwrap().contains("need sign-in"),
+        "{error}"
+    );
 }
 
 #[tokio::test]
