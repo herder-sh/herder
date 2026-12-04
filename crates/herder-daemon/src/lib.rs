@@ -204,7 +204,7 @@ pub async fn serve(
             changed: journal_grew,
             data_dir: data_dir.root().to_owned(),
             shutdown: shutdown.clone(),
-            secrets,
+            secrets: Arc::clone(&secrets),
             local: local_hub,
         },
         config.hub.clone(),
@@ -264,7 +264,12 @@ pub async fn serve(
         let shutdown = shutdown.clone();
         async move { admission.run(&fanout, shutdown).await }
     });
-    sessions.publish_with(Arc::new(session::publish::Krowk::new()))?;
+    let krowk_key = config
+        .publish
+        .krowk_key_secret
+        .clone()
+        .map(|secret| session::publish::KrowkKey { secret, secrets });
+    sessions.publish_with(Arc::new(session::publish::Krowk::new(krowk_key)))?;
     let herder = herder_binary()?;
     sessions.serve_mcp(mcp::Config {
         data_dir: data_dir.root().to_owned(),
@@ -404,6 +409,7 @@ mod tests {
             failover: Default::default(),
             titles: Default::default(),
             follow_ups: Default::default(),
+            publish: Default::default(),
             resources: Default::default(),
             projects: Default::default(),
             mode: config::Mode::Host,
