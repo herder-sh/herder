@@ -103,8 +103,8 @@ private struct SessionPane: View {
                             .frame(maxWidth: .infinity).padding(40)
                     }
                     ForEach(blocks) { block in
-                        TranscriptBlockView(block: block, fleet: fleet, key: key, open: open)
-                            .environment(\.findHighlight, find.highlight(block.id))
+                        TranscriptRow(block: block, fleet: fleet, key: key, open: open, highlight: find.highlight(block.id))
+                            .equatable()
                     }
                     // A turn waiting for its usage limit to reset says so in its failure's card.
                     if model?.loaded == true && model?.status == .waitingForCapacity && model?.retryAt == nil {
@@ -502,6 +502,32 @@ private struct SessionPane: View {
         if model.state == .moved { return "Moved to another host · read-only here" }
         if !fleet.drivable(key) { return "\(summary?.machine ?? "The host") is reached only through its hub · read-only" }
         return nil
+    }
+}
+
+/// One block of the transcript, marked by find. It draws again only when its block or its mark
+/// changes: the session view draws again on every event the session gets, as each one a long
+/// session replays as it opens, and on the reader starting and ending a scroll, and its
+/// closure, always new, drew every row in view with it, their Markdown and text laid out
+/// again on the main thread while the reader scrolled.
+private struct TranscriptRow: View {
+    let block: TranscriptBlock
+    let fleet: Fleet
+    let key: SessionKey
+    let open: ((SessionKey) -> Void)?
+    let highlight: FindHighlight?
+
+    var body: some View {
+        TranscriptBlockView(block: block, fleet: fleet, key: key, open: open)
+            .environment(\.findHighlight, highlight)
+    }
+}
+
+extension TranscriptRow: Equatable {
+    nonisolated static func == (a: Self, b: Self) -> Bool {
+        MainActor.assumeIsolated {
+            a.block == b.block && a.key == b.key && a.highlight == b.highlight && a.fleet === b.fleet
+        }
     }
 }
 
