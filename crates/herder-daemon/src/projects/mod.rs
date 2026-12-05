@@ -140,6 +140,33 @@ impl Overrides {
         &self.icons
     }
 
+    /// Confirm the discovered project still permits public links using the current overrides.
+    pub(crate) fn allows_public_artifacts(
+        &self,
+        host: &HostId,
+        repo: &Path,
+        known: &Project,
+    ) -> bool {
+        let Ok(origin) = scan::read_origin(repo) else {
+            return false;
+        };
+        let config = self.config();
+        if config.exclude.iter().any(|path| path == repo)
+            || entry_of(&config.entries, known).is_some_and(|i| config.entries[i].private_artifacts)
+        {
+            return false;
+        }
+        let repo = Repo {
+            path: repo.to_owned(),
+            origin,
+        };
+        resolve(host, &[repo], &config.entries)
+            .pop()
+            .is_some_and(|current| {
+                current.project_id == known.project_id && !current.private_artifacts
+            })
+    }
+
     /// Resolves once a client changed the entries or an uploaded icon since the last call
     /// returned.
     pub async fn changed(&self) {

@@ -2064,10 +2064,39 @@ async fn fetched(daemon: &Daemon, session_id: &SessionId, attachment: &Attachmen
     }
 }
 
+async fn discover_artifact_project(daemon: &Daemon, private: bool) {
+    use herder_daemon::projects::{Repo, resolve};
+    let host = HostId::new("host-1");
+    let config = ProjectsConfig {
+        entries: vec![ProjectEntry {
+            paths: vec![daemon.repo.clone()],
+            private_artifacts: private,
+            ..ProjectEntry::default()
+        }],
+        ..ProjectsConfig::default()
+    };
+    let repo = Repo {
+        path: daemon.repo.clone(),
+        origin: None,
+    };
+    let projects = resolve(&host, &[repo], &config.entries);
+    let overrides = Overrides::new(
+        daemon.data_dir.join("daemon.toml"),
+        daemon.data_dir.join("icons"),
+        config,
+    );
+    daemon
+        .manager
+        .manage_projects(host, Arc::new(overrides))
+        .unwrap();
+    daemon.manager.set_projects(&projects).await;
+}
+
 #[tokio::test]
 async fn a_published_artifact_is_kept_in_the_thread_with_its_public_link() {
     let dir = tempfile::tempdir().unwrap();
     let daemon = Daemon::open(dir.path()).await;
+    discover_artifact_project(&daemon, false).await;
     let links = Arc::new(Links::default());
     daemon.manager.publish_with(links.clone()).unwrap();
     let primary = daemon.primary(PermissionMode::Ask).await;
@@ -2145,23 +2174,7 @@ async fn a_project_that_keeps_artifacts_private_shows_them_without_a_link() {
     let daemon = Daemon::open(dir.path()).await;
     let links = Arc::new(Links::default());
     daemon.manager.publish_with(links.clone()).unwrap();
-    let projects = ProjectsConfig {
-        entries: vec![ProjectEntry {
-            paths: vec![daemon.repo.clone()],
-            private_artifacts: true,
-            ..ProjectEntry::default()
-        }],
-        ..ProjectsConfig::default()
-    };
-    let overrides = Overrides::new(
-        dir.path().join("daemon.toml"),
-        dir.path().join("icons"),
-        projects,
-    );
-    daemon
-        .manager
-        .manage_projects(HostId::new("host-1"), Arc::new(overrides))
-        .unwrap();
+    discover_artifact_project(&daemon, true).await;
     let primary = daemon.primary(PermissionMode::Ask).await;
     let mut tools = daemon.connect(&primary);
     let page = json!({ "title": "Customers", "html": "<p>internal</p>" });
@@ -2173,6 +2186,70 @@ async fn a_project_that_keeps_artifacts_private_shows_them_without_a_link() {
     assert_eq!(
         fetched(&daemon, &primary, &published[0].1).await,
         b"<p>internal</p>"
+    );
+}
+
+#[tokio::test]
+async fn unresolved_artifact_privacy_keeps_the_attachment_local() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = Daemon::open(dir.path()).await;
+    let links = Arc::new(Links::default());
+    daemon.manager.publish_with(links.clone()).unwrap();
+    let primary = daemon.primary(PermissionMode::Ask).await;
+    let mut tools = daemon.connect(&primary);
+    let page = json!({ "title": "Preview", "html": "<p>local</p>" });
+    assert_eq!(tools.ok("publish", page.clone()).await, json!({}));
+
+    discover_artifact_project(&daemon, false).await;
+    std::fs::rename(
+        daemon.repo.join(".git/config"),
+        daemon.repo.join(".git/config.saved"),
+    )
+    .unwrap();
+    assert_eq!(tools.ok("publish", page.clone()).await, json!({}));
+    daemon.manager.set_projects(&[]).await;
+    std::fs::rename(
+        daemon.repo.join(".git/config.saved"),
+        daemon.repo.join(".git/config"),
+    )
+    .unwrap();
+    assert_eq!(tools.ok("publish", page).await, json!({}));
+    assert!(links.uploads().is_empty());
+    let published = artifacts(&daemon.journal(&primary).await);
+    assert_eq!(published.len(), 3);
+    for (_, attachment, url) in published {
+        assert_eq!(url, None);
+        assert_eq!(
+            fetched(&daemon, &primary, &attachment).await,
+            b"<p>local</p>"
+        );
+    }
+}
+
+#[tokio::test]
+async fn publish_accepts_a_temporary_report_and_refuses_devices() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = Daemon::open(dir.path()).await;
+    discover_artifact_project(&daemon, false).await;
+    let links = Arc::new(Links::default());
+    daemon.manager.publish_with(links.clone()).unwrap();
+    let primary = daemon.primary(PermissionMode::Ask).await;
+    let mut tools = daemon.connect(&primary);
+    let tmp = tempfile::tempdir().unwrap();
+    let report = tmp.path().join("report.txt");
+    std::fs::write(&report, b"report").unwrap();
+    tools
+        .ok("publish", json!({ "title": "CI report", "path": report }))
+        .await;
+    assert_eq!(
+        tools
+            .fails("publish", json!({ "title": "Device", "path": "/dev/null" }))
+            .await,
+        "invalid_arguments"
+    );
+    assert_eq!(
+        links.uploads(),
+        [("report.txt".to_owned(), "text/plain", b"report".to_vec())]
     );
 }
 

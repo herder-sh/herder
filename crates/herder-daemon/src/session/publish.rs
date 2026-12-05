@@ -3,13 +3,16 @@
 //!
 //! The daemon reads the file, or takes the page, and keeps it with the session's attachments
 //! ([`super::attachments`]), so clients render it from `get_attachment` whatever the link does.
-//! Unless the session's project keeps artifacts private, a [`Publisher`] uploads it first for
+//! When the session's project permits public links, a [`Publisher`] uploads it first for
 //! its public link; a failed upload fails the call, keeping nothing. The session's journal
 //! records `artifact_published` with the file and the link: clients render that event, for
 //! every provider alike, and the hub and forks copy the file as they do a prompt's.
 
 use std::collections::BTreeMap;
+use std::fs::File;
 use std::future::Future;
+use std::io::{self, Read};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::pin::Pin;
 use std::time::Duration;
@@ -19,10 +22,11 @@ use herder_protocol::{
     Timestamp,
 };
 use herder_tasktools::{ErrorCode, PublishInput, PublishOutput, ToolError};
+use nix::fcntl::OFlag;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
-use super::{SessionManager, attachments, projects};
+use super::{SessionManager, attachments};
 
 /// Most bytes an artifact may have: as many as a prompt's file, so a client fetches it in one
 /// message.
@@ -237,7 +241,12 @@ impl SessionManager {
             .map_err(|err| internal(format!("{err:#}")))?
             .ok_or_else(|| internal(format!("the calling session {caller} does not exist")))?;
         let (name, data) = match (input.path, input.html) {
-            (Some(path), None) => read(&Path::new(&session.worktree).join(path)).await?,
+            (Some(path), None) => {
+                let worktree = session.worktree;
+                tokio::task::spawn_blocking(move || read(Path::new(&worktree), Path::new(&path)))
+                    .await
+                    .map_err(|err| internal(format!("reading the artifact stopped: {err}")))??
+            }
             (None, Some(html)) if html.trim().is_empty() => {
                 return Err(invalid("`html` is empty; pass a complete HTML document"));
             }
@@ -253,7 +262,7 @@ impl SessionManager {
         }
         let data = Bytes(data);
         let link = match self.inner.publisher.get() {
-            Some(publisher) if !self.inner.private_artifacts(Path::new(&session.repo)).await => {
+            Some(publisher) if self.inner.allows_public_artifacts(&session.repo).await => {
                 let link = publisher.upload(name.clone(), media_type(&name), data.clone());
                 Some(link.await.map_err(|message| {
                     ToolError::new(
@@ -293,12 +302,21 @@ impl SessionManager {
     }
 }
 
-/// The name and bytes of the file at `path`, within [`MAX_ARTIFACT_BYTES`].
-async fn read(path: &Path) -> Result<(String, Vec<u8>), ToolError> {
+/// Read a regular file, keeping its requested display name.
+fn read(worktree: &Path, path: &Path) -> Result<(String, Vec<u8>), ToolError> {
     let shown = path.display();
-    let metadata = tokio::fs::metadata(path)
-        .await
-        .map_err(|err| invalid(format!("cannot read {shown}: {err}")))?;
+    let cannot_read = |err: io::Error| invalid(format!("cannot read {shown}: {err}"));
+    let target = worktree.join(path);
+    if !target.metadata().map_err(cannot_read)?.is_file() {
+        return Err(invalid(format!("{shown} is not a file")));
+    }
+    // A replacement FIFO must not block the worker between the two metadata checks.
+    let file = File::options()
+        .read(true)
+        .custom_flags((OFlag::O_NONBLOCK | OFlag::O_NOCTTY).bits())
+        .open(target)
+        .map_err(cannot_read)?;
+    let metadata = file.metadata().map_err(cannot_read)?;
     if !metadata.is_file() {
         return Err(invalid(format!("{shown} is not a file")));
     }
@@ -313,25 +331,31 @@ async fn read(path: &Path) -> Result<(String, Vec<u8>), ToolError> {
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .ok_or_else(|| invalid(format!("{shown} names no file")))?;
-    let data = tokio::fs::read(path)
-        .await
-        .map_err(|err| invalid(format!("cannot read {shown}: {err}")))?;
+    let mut data = Vec::new();
+    file.take(MAX_ARTIFACT_BYTES as u64 + 1)
+        .read_to_end(&mut data)
+        .map_err(cannot_read)?;
     Ok((name, data))
 }
 
 impl super::Inner {
-    /// Whether `repo`'s project keeps its artifacts private.
-    async fn private_artifacts(&self, repo: &Path) -> bool {
+    /// Only a known project with current public settings can publish externally.
+    async fn allows_public_artifacts(&self, repo: &str) -> bool {
         let Some((host, overrides)) = self.projects.get().cloned() else {
             return false;
         };
-        let entries = overrides.config().entries;
-        let repo = repo.to_owned();
-        tokio::task::spawn_blocking(move || projects::of_repo(&host, &repo, &entries))
-            .await
-            .ok()
-            .flatten()
-            .is_some_and(|project| project.private_artifacts)
+        let Some(project) = self.journal.projects().of_repo(repo).cloned() else {
+            return false;
+        };
+        if project.private_artifacts {
+            return false;
+        }
+        let repo = std::path::PathBuf::from(repo);
+        tokio::task::spawn_blocking(move || {
+            overrides.allows_public_artifacts(&host, &repo, &project)
+        })
+        .await
+        .unwrap_or(false)
     }
 }
 
