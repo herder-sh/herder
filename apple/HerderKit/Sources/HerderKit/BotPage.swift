@@ -124,7 +124,7 @@ struct BotPage: View {
     }
 
     /// Removing `bot` from `machine`, stated in full: what goes with it from the machine's
-    /// config, and what stays (its tokens in the hub, the sessions it started).
+    /// config. Its tokens stay in the hub and its sessions on the machine.
     static func removal(of bot: Bot, machine: String, remove: @escaping @MainActor () async -> String?) -> DestructiveAction {
         let channels = bot.channelBindings.count
         let settings = [
@@ -138,8 +138,7 @@ struct BotPage: View {
             detail: bot.botId == bot.name ? "" : bot.botId, scope: .machine(machine),
             consequences: [
                 "It stops answering in \(bot.kind.label) now.",
-                "Its settings are deleted: \(ListFormatter.localizedString(byJoining: settings)).",
-                "Its tokens stay in the hub, and the sessions it started stay on \(machine).",
+                "Its settings: \(ListFormatter.localizedString(byJoining: settings)).",
             ],
             recovery: nil, perform: remove)
     }
@@ -444,8 +443,7 @@ struct BotPersonSheet: View {
         return DestructiveAction(
             verb: "Remove", object: "person", identity: user.displayName, detail: user.externalUserId,
             scope: .bot(bot, machine: machine),
-            consequences: ["\(user.displayName) can no longer start sessions or approve requests through \(bot).",
-                           "Sessions they started keep running."],
+            consequences: ["\(user.displayName) can no longer start sessions or approve requests through \(bot)."],
             recovery: "Add them again with member ID \(user.externalUserId).") {
             remove()
             return nil
@@ -500,7 +498,7 @@ private struct ChannelSheet: View {
         let fallback = bot.defaults.projectId.map(projectName) ?? "a chat"
         return DestructiveAction(
             verb: "Remove", object: "channel", identity: binding.channelId, scope: .bot(bot.name, machine: machine),
-            consequences: ["New threads in it start on the default, \(fallback), instead of \(projectName(binding.projectId))."],
+            consequences: ["Its own project: new threads in it start on the default, \(fallback), instead of \(projectName(binding.projectId))."],
             recovery: "Add the channel again under Channels.") {
             remove()
             return nil

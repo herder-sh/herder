@@ -17,7 +17,6 @@ use herder_protocol::{
     HostId, PermissionMode, Provider, Role, SecretRef, SecretValue,
 };
 
-use crate::destructive::{Removal, Scope};
 use crate::hub::is_hub;
 use crate::session_view::Sender;
 
@@ -440,16 +439,6 @@ impl IntegrationsPage {
         this
     }
 
-    /// The name of the machine `host_id`, or its id while it is not listed.
-    pub fn machine_name(&self, host_id: &HostId) -> String {
-        let state = self.state.borrow();
-        let machine = state
-            .machines
-            .iter()
-            .find(|machine| &machine.host_id == host_id);
-        machine.map_or_else(|| host_id.to_string(), |machine| machine.name.clone())
-    }
-
     pub fn widget(&self) -> &adw::NavigationView {
         &self.nav
     }
@@ -728,6 +717,16 @@ impl IntegrationsPage {
             .memory
             .insert((host_id.clone(), bot_id.clone()), facts);
         self.redraw_open();
+    }
+
+    /// The machine `host_id`'s name, or its id once it is gone.
+    pub(crate) fn machine_name(&self, host_id: &HostId) -> String {
+        self.state
+            .borrow()
+            .machines
+            .iter()
+            .find(|m| &m.host_id == host_id)
+            .map_or_else(|| host_id.to_string(), |m| m.name.clone())
     }
 
     pub(crate) fn bot(&self, host_id: &HostId, bot_id: &BotId) -> Option<Bot> {
@@ -1279,10 +1278,52 @@ impl BotRole {
     }
 }
 
-const LEGEND: &str = "Driver: DMs and channels. Owner: an approver who also manages the bot \
-                      from chat: binds channels, changes its memory. Approver: a driver who may \
-                      also press Allow. Watcher: only gets notified. Custom: any mix of the five \
-                      switches.";
+const LEGEND: &str = "Driver: starts sessions in DMs and channels. Approver: a driver who may \
+                      also press Allow. Owner: an approver who also manages the bot from chat, \
+                      binding channels and changing its memory. Watcher: only gets notified. \
+                      Custom: any mix of a person's switches.";
+
+/// Removing `bot` from `machine`, stated in full: what goes with it from the machine's config.
+/// Its tokens stay in the hub and its sessions on the machine.
+fn bot_removal(bot: &Bot, machine: &str) -> crate::design::DestructiveAction {
+    let channels = bot.channel_bindings.len();
+    let mut settings = Vec::new();
+    if !bot.allow.is_empty() {
+        settings.push(format!("its {}", people_count(bot.allow.len())));
+    }
+    match channels {
+        0 => {}
+        1 => settings.push("1 channel project".to_owned()),
+        n => settings.push(format!("{n} channel projects")),
+    }
+    if bot.instructions.is_some() {
+        settings.push("its instructions".to_owned());
+    }
+    settings.push("its defaults for new threads".to_owned());
+    let settings = match settings.split_last() {
+        Some((last, [])) => last.clone(),
+        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+        None => String::new(),
+    };
+    let kind = kind_label(bot.kind);
+    crate::design::DestructiveAction {
+        verb: "Remove".to_owned(),
+        object: format!("{kind} bot"),
+        identity: bot.name.clone(),
+        detail: if bot.bot_id.as_str() == bot.name {
+            String::new()
+        } else {
+            bot.bot_id.to_string()
+        },
+        scope: crate::design::Scope::Machine(machine.to_owned()),
+        preposition: "from".to_owned(),
+        consequences: vec![
+            format!("It stops answering in {kind} now."),
+            format!("Its settings: {settings}."),
+        ],
+        recovery: None,
+    }
+}
 
 /// What a person may do, in a few words: "DMs, channels, approves".
 fn abilities(user: &BotUser) -> String {
@@ -1330,7 +1371,7 @@ impl BotPage {
         let summary = adw::ActionRow::builder()
             .title(glib::markup_escape_text(&bot.name))
             .subtitle(glib::markup_escape_text(&format!(
-                "{} · {} · {}",
+                "{} bot on {} · {}",
                 kind_label(bot.kind),
                 machine.name,
                 people_count(bot.allow.len())
@@ -1371,27 +1412,33 @@ impl BotPage {
         groups.push(top);
 
         // People.
-        let people = adw::PreferencesGroup::builder()
-            .title("People")
-            .description(LEGEND)
+        let people = adw::PreferencesGroup::builder().title("People").build();
+        let legend = gtk::Image::builder()
+            .icon_name("help-about-symbolic")
+            .tooltip_text(LEGEND)
+            .valign(gtk::Align::Center)
             .build();
+        legend.add_css_class("dim-label");
+        people.set_header_suffix(Some(&legend));
         if bot.allow.is_empty() {
-            people.add(
-                &adw::ActionRow::builder()
-                    .title("No one yet: the bot answers no one until you add them.")
-                    .title_lines(0)
-                    .build(),
-            );
+            let row = adw::ActionRow::builder()
+                .title("No one yet. The bot answers only the people listed here.")
+                .title_lines(0)
+                .build();
+            row.add_css_class("dim-label");
+            people.add(&row);
         } else if !bot.allow.iter().any(|user| user.owner) {
-            people.add(
-                &adw::ActionRow::builder()
-                    .title(
-                        "No owner: anyone driving can rebind channels and change memory. Make \
-                         someone Owner.",
-                    )
-                    .title_lines(0)
-                    .build(),
-            );
+            let row = adw::ActionRow::builder()
+                .title("No owner")
+                .subtitle(
+                    "Anyone driving the bot can rebind its channels and change its memory. Make \
+                     someone Owner.",
+                )
+                .subtitle_lines(0)
+                .build();
+            row.add_css_class("warning");
+            row.add_prefix(&gtk::Image::from_icon_name("dialog-warning-symbolic"));
+            people.add(&row);
         }
         for user in &bot.allow {
             let role = BotRole::of(user);
@@ -1449,24 +1496,7 @@ impl BotPage {
                 });
             });
             row.add_suffix(&pick);
-            let remove = gtk::Button::builder()
-                .icon_name("user-trash-symbolic")
-                .tooltip_text(format!("Remove {}", user.display_name))
-                .valign(gtk::Align::Center)
-                .build();
-            remove.add_css_class("flat");
-            let page = integrations.clone();
-            let (host, id, person) = (
-                host_id.clone(),
-                bot_id.clone(),
-                user.external_user_id.clone(),
-            );
-            remove.connect_clicked(move |_| {
-                page.change(&host, &id, |bot| {
-                    bot.allow.retain(|u| u.external_user_id != person);
-                });
-            });
-            row.add_suffix(&remove);
+            row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
             people.add(&row);
         }
         let add = adw::ActionRow::builder()
@@ -1483,23 +1513,38 @@ impl BotPage {
         let knowledge = adw::PreferencesGroup::builder()
             .title("Instructions &amp; memory")
             .build();
-        let row = adw::ActionRow::builder()
-            .title("Instructions &amp; memory")
-            .subtitle(glib::markup_escape_text(&crate::bots::summary(
-                bot.instructions.as_deref(),
-                &integrations.memory(&host_id, &bot_id),
-            )))
-            .activatable(true)
-            .build();
-        row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
-        let page = integrations.clone();
-        let (host, id) = (host_id.clone(), bot_id.clone());
-        row.connect_activated(move |row| {
-            if let Some(sheet) = crate::bots::KnowledgeSheet::open(&page, &host, &id) {
-                sheet.present(Some(row));
-            }
-        });
-        knowledge.add(&row);
+        let rows = [
+            (
+                "Instructions",
+                crate::bots::instructions_summary(bot.instructions.as_deref()),
+            ),
+            (
+                "Memory",
+                crate::bots::memory_summary(&integrations.memory(&host_id, &bot_id)),
+            ),
+        ];
+        for (title, value) in rows {
+            let row = adw::ActionRow::builder()
+                .title(title)
+                .activatable(true)
+                .build();
+            let value = gtk::Label::builder()
+                .label(&value)
+                .ellipsize(gtk::pango::EllipsizeMode::End)
+                .max_width_chars(36)
+                .build();
+            value.add_css_class("dim-label");
+            row.add_suffix(&value);
+            row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+            let page = integrations.clone();
+            let (host, id) = (host_id.clone(), bot_id.clone());
+            row.connect_activated(move |row| {
+                if let Some(sheet) = crate::bots::KnowledgeSheet::open(&page, &host, &id) {
+                    sheet.present(Some(row));
+                }
+            });
+            knowledge.add(&row);
+        }
         groups.push(knowledge);
 
         groups.push(Self::new_threads(integrations, machine, bot));
@@ -1513,9 +1558,6 @@ impl BotPage {
         ];
         if let Some(app) = &bot.app_token {
             facts.push(("App token", app.to_string()));
-        }
-        if let Some(error) = status.and_then(|s| s.last_error.as_ref()) {
-            facts.push(("Last error", error.message.clone()));
         }
         for (label, value) in facts {
             let row = adw::ActionRow::builder()
@@ -1531,8 +1573,8 @@ impl BotPage {
 
         let danger = adw::PreferencesGroup::new();
         let remove = adw::ActionRow::builder()
-            .title("Remove this bot")
-            .subtitle("Its tokens stay in the hub; linked sessions keep their threads")
+            .title("Remove bot")
+            .subtitle(format!("It stops answering in {}", kind_label(bot.kind)))
             .build();
         let button = gtk::Button::builder()
             .label("Remove…")
@@ -1541,18 +1583,15 @@ impl BotPage {
         button.add_css_class("destructive-action");
         let page = integrations.clone();
         let (host, id) = (host_id.clone(), bot_id.clone());
-        let removal = Removal::new(
-            "Remove",
-            "bot",
-            &bot.name,
-            Scope::Machine(machine.name.clone()),
-        )
-        .also("It disconnects from its chat now, and its settings are deleted.")
-        .undo("Its tokens stay in the hub, so it can be added again.");
+        let (removed, machine_name) = (bot.clone(), machine.name.clone());
         button.connect_clicked(move |button| {
             let page = page.clone();
             let (host, id) = (host.clone(), id.clone());
-            crate::destructive::confirm(button, &removal, move || page.remove(&host, &id));
+            crate::design::confirm_destructive(
+                button,
+                &bot_removal(&removed, &machine_name),
+                move || page.remove(&host, &id),
+            );
         });
         remove.add_suffix(&button);
         danger.add(&remove);
@@ -1589,7 +1628,7 @@ impl BotPage {
 
         // Project.
         let projects: Vec<_> = machine.projects.clone();
-        let mut labels = vec!["None: a chat".to_owned()];
+        let mut labels = vec!["None, a chat".to_owned()];
         labels.extend(projects.iter().map(|p| p.name.clone()));
         let at = defaults
             .project_id
@@ -1598,7 +1637,7 @@ impl BotPage {
             .map_or(0, |at| at + 1);
         let project = combo(
             "Project",
-            Some("Used when the channel has no project"),
+            Some("When the channel has none of its own"),
             &labels,
             at,
         );
@@ -1625,7 +1664,7 @@ impl BotPage {
         {
             providers.push(provider.clone());
         }
-        let mut labels = vec!["As new sessions pick".to_owned()];
+        let mut labels = vec!["Default".to_owned()];
         labels.extend(providers.iter().map(provider_name));
         let at = defaults
             .provider
@@ -1695,7 +1734,7 @@ impl BotPage {
             PermissionMode::AutoEdit,
             PermissionMode::FullAccess,
         ];
-        let mut labels = vec!["As new sessions pick".to_owned()];
+        let mut labels = vec!["Default".to_owned()];
         labels.extend(MODES.iter().map(|m| mode_label(*m).to_owned()));
         let at = defaults
             .permission_mode

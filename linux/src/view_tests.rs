@@ -1018,7 +1018,7 @@ fn integrations_lists_the_machines_bots_then_the_catalog() {
         "New threads",
         "Project",
         "api",
-        "Remove this bot",
+        "Remove bot",
     ] {
         assert!(
             texts.iter().any(|text| text == wanted),
@@ -1772,9 +1772,7 @@ fn a_bots_person_sheet_changes_their_switches_and_herder_user() {
         &HostId::new("studio"),
         &herder_protocol::BotId::new("trash-can"),
     );
-    until("the memory", || {
-        has(&window.integrations_texts(), "No instructions · 1 fact")
-    });
+    until("the memory", || has(&window.integrations_texts(), "1 fact"));
     window
         .integrations_rows()
         .iter()
@@ -1795,7 +1793,7 @@ fn a_bots_person_sheet_changes_their_switches_and_herder_user() {
         "May bind channels to projects and change trash-can’s memory from chat",
         "herder user",
         "Role: Driver",
-        "Remove Alex",
+        "Remove…",
         "Done",
     ] {
         assert!(has(&texts, wanted), "{wanted} in {texts:?}");
@@ -1826,6 +1824,36 @@ fn a_bots_person_sheet_changes_their_switches_and_herder_user() {
         Some("p-alex")
     );
     assert!(has(&dialog_texts(&sheet), "Role: Custom"));
+
+    // Removing them asks first, naming the bot they are removed from, and only then removes.
+    sent.borrow_mut().clear();
+    let mut buttons: Vec<gtk::Button> = Vec::new();
+    crate::window::find_all_for_test(sheet.upcast_ref(), &mut buttons);
+    buttons
+        .iter()
+        .find(|button| button.label().as_deref() == Some("Remove…"))
+        .expect("Remove…")
+        .emit_clicked();
+    settle(Duration::from_millis(50));
+    let ask = top_dialog(&window);
+    assert_eq!(ask.title(), "Remove person Alex from bot trash-can?");
+    let texts = dialog_texts(&ask);
+    for wanted in ["U04ALEX002", "Can be undone", "Remove from bot trash-can"] {
+        assert!(has(&texts, wanted), "{wanted} in {texts:?}");
+    }
+    assert!(sent.borrow().is_empty());
+    let mut buttons: Vec<gtk::Button> = Vec::new();
+    crate::window::find_all_for_test(ask.upcast_ref(), &mut buttons);
+    buttons
+        .iter()
+        .find(|button| button.label().as_deref() == Some("Remove from bot trash-can"))
+        .expect("the confirm button")
+        .emit_clicked();
+    settle(Duration::from_millis(50));
+    assert!(sent.borrow().iter().any(|command| matches!(
+        command,
+        CommandBody::PutBot { bot } if !bot.allow.iter().any(|u| u.external_user_id == "U04ALEX002")
+    )));
 }
 
 #[gtk::test]
@@ -1839,13 +1867,12 @@ fn a_bots_instructions_and_memory_open_in_one_sheet() {
         &HostId::new("studio"),
         &herder_protocol::BotId::new("trash-can"),
     );
-    until("the memory", || {
-        has(&window.integrations_texts(), "No instructions · 1 fact")
-    });
+    until("the memory", || has(&window.integrations_texts(), "1 fact"));
+    assert!(has(&window.integrations_texts(), "None"));
     window
         .integrations_rows()
         .iter()
-        .find(|row| row.title() == "Instructions &amp; memory")
+        .find(|row| row.title() == "Memory")
         .expect("the knowledge row")
         .emit_activate();
     let sheet = top_dialog(&window);
@@ -1857,10 +1884,10 @@ fn a_bots_instructions_and_memory_open_in_one_sheet() {
         "Instructions & memory",
         "Instructions",
         "Markdown. Every new session the bot starts is told these first.",
-        "Memory · 1 of 40",
+        "Memory · 1",
         "Learned from Ada in #infra",
         "People can also tell the bot to remember or forget things in chat.",
-        "Clear memory…",
+        "Clear Memory…",
     ] {
         assert!(has(&texts, wanted), "{wanted} in {texts:?}");
     }
@@ -1872,9 +1899,7 @@ fn a_bots_instructions_and_memory_open_in_one_sheet() {
         .expect("the add row");
     add.set_text("Releases go out on Tuesdays");
     add.emit_by_name::<()>("apply", &[]);
-    until("the new fact", || {
-        has(&dialog_texts(&sheet), "Memory · 2 of 40")
-    });
+    until("the new fact", || has(&dialog_texts(&sheet), "Memory · 2"));
     assert!(sent.borrow().iter().any(|command| matches!(
         command,
         CommandBody::SetBotFact { fact_id: None, text, .. } if text == "Releases go out on Tuesdays"
