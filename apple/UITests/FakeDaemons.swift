@@ -35,6 +35,6 @@ extension XCUIApplication {
         launchEnvironment["HERDER_FAKE_FLEET"] = try Self.fakeFleet(extra)
         launchEnvironment["HERDER_FAKE_PASSKEY"] = try Self.fakePasskey()
         launch()
-        XCTAssertTrue(tabBars.buttons["Board"].waitForExistence(timeout: 30), "the app did not show the Board")
+        XCTAssertTrue(tabBars.buttons["Sessions"].waitForExistence(timeout: 30), "the app did not show the Board")
     }
 }

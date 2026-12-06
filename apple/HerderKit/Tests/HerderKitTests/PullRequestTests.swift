@@ -371,11 +371,12 @@ struct ProjectIconLookupTests {
 
 struct CompactTabTests {
     @Test func compactWidthReachesEverySidebarSection() {
-        #expect(CompactTab.allCases.map(\.title) == ["Board", "Chats", "Projects", "Hub"])
+        #expect(CompactTab.allCases.map(\.title) == ["Sessions", "Chats", "Projects", "Hub"])
         #expect(CompactTab(.project("p")) == .projects)
         #expect(CompactTab(.chats) == .chats)
         #expect(CompactTab(.board) == .board)
         #expect(CompactTab(.skills) == .hub)
+        #expect(CompactTab(.machines) == .hub)
         // Usage shows on Providers, inside Hub.
         #expect(CompactTab(.providers) == .hub)
         #expect(CompactTab(.hub) == .hub)
