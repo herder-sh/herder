@@ -64,11 +64,8 @@ struct ToastView: View {
             .buttonStyle(.secondary)
             .controlSize(.small)
             if toast.failed {
-                Button { dismiss(toast) } label: { Image(systemName: "xmark") }
-                    .buttonStyle(IconButtonStyle())
+                IconButton(symbol: "xmark", help: "Dismiss") { dismiss(toast) }
                     .controlSize(.small)
-                    .help("Dismiss")
-                    .accessibilityLabel("Dismiss")
             }
         }
         .padding(.leading, Space.p16)
@@ -115,11 +112,8 @@ struct ToastDetails: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: Space.p8)
                 CopyButton(text: message)
-                Button { dismiss() } label: { Image(systemName: "xmark") }
-                    .buttonStyle(IconButtonStyle())
+                IconButton(symbol: "xmark", help: "Close") { dismiss() }
                     .keyboardShortcut(.cancelAction)
-                    .help("Close")
-                    .accessibilityLabel("Close")
             }
             .padding(Space.p16)
             Rectangle().fill(Theme.stroke).frame(height: 1)
