@@ -158,15 +158,6 @@ extension WelcomeFlow.Install {
 }
 
 extension EnvironmentValues {
-    /// Draws Welcome as on a phone: a back chevron at the top, buttons docked at the bottom. A
-    /// test sets it to draw the phone's layout on the Mac.
-    @Entry var welcomeCompact: Bool = {
-        #if os(iOS)
-        true
-        #else
-        false
-        #endif
-    }()
     /// The device Welcome is on, as it names it ("iPhone"); nil for this one.
     @Entry var welcomeDevice: String?
 }
@@ -237,7 +228,7 @@ struct WelcomeScreen: View {
     let approve: () async -> Void
     let finish: (AppSheet?) -> Void
     var biometry = Biometry.name
-    @Environment(\.welcomeCompact) private var compact
+    @Environment(\.touchLayout) private var compact
     @Environment(\.welcomeDevice) private var device
     @Environment(\.exploreDemo) private var explore
     @FocusState private var naming: Bool
@@ -281,7 +272,7 @@ struct WelcomeScreen: View {
                         .padding(.bottom, Space.p20)
                         .accessibilityHidden(true)
                     Text("Welcome to herder")
-                        .font(Theme.page)
+                        .font(Font.welcomeTitle)
                         .foregroundStyle(Theme.text)
                     Text("Run your coding agents on your own machines, and drive them from anywhere.")
                         .font(Theme.body)
@@ -450,7 +441,7 @@ struct WelcomeScreen: View {
                 .font(Theme.meta)
                 .accessibilityHidden(true)
                 Text("\(name) is yours")
-                    .font(Theme.page)
+                    .font(Font.welcomeTitle)
                     .foregroundStyle(Theme.text)
                     .accessibilityIdentifier("welcome-done")
                 Text("Your passkey “\(flow.person)” is saved in \(Self.passkeyHome).")
@@ -484,6 +475,12 @@ struct WelcomeScreen: View {
     }
 }
 
+extension Font {
+    /// A Welcome step's title: larger than a page's toolbar title, as a setup assistant's, in
+    /// the system's title style so it follows Dynamic Type.
+    static let welcomeTitle = Font.title2.bold()
+}
+
 /// The column Welcome reads in, on wide screens.
 private let welcomeColumn: CGFloat = 520
 
@@ -500,7 +497,7 @@ struct WelcomePage<Content: View, Dock: View>: View {
     var back: (() -> Void)?
     @ViewBuilder var content: Content
     @ViewBuilder var dock: Dock
-    @Environment(\.welcomeCompact) private var compact
+    @Environment(\.touchLayout) private var compact
 
     static var steps: [String] { ["You", "Machine", "Approve"] }
 
@@ -520,7 +517,7 @@ struct WelcomePage<Content: View, Dock: View>: View {
                     if !title.isEmpty {
                         VStack(alignment: .leading, spacing: Space.p6) {
                             Text(title)
-                                .font(Theme.page)
+                                .font(Font.welcomeTitle)
                                 .foregroundStyle(Theme.text)
                             if !subtitle.isEmpty {
                                 Text(subtitle).font(Theme.body).foregroundStyle(Theme.secondary)
@@ -583,7 +580,7 @@ struct WelcomeButton: View {
     /// Fills the width it is given; a phone's dock always does.
     var wide = false
     let action: () -> Void
-    @Environment(\.welcomeCompact) private var compact
+    @Environment(\.touchLayout) private var compact
 
     var body: some View {
         Button(action: action) {
