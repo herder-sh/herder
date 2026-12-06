@@ -148,31 +148,6 @@ extension WelcomeFlow.Install {
         }
     }
 
-    var detail: String {
-        switch self {
-        case .linuxOrMac: "Install herder and run it as a service"
-        case .container: "Run herder’s image, then ask it for a code"
-        case .hasHerder: "Run herder claim there for a code"
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .linuxOrMac: "desktopcomputer"
-        case .container: "shippingbox"
-        case .hasHerder: "terminal"
-        }
-    }
-
-    /// What to run, and where.
-    var lead: String {
-        switch self {
-        case .linuxOrMac: "The machine runs your agents: a server, a desktop, or a Mac. Run this there:"
-        case .container: "Where herder’s container runs, ask it for a code:"
-        case .hasHerder: "On the machine, run:"
-        }
-    }
-
     var command: String {
         switch self {
         case .linuxOrMac: "curl -fsSL https://herder.sh/install | sh\nherder service install"
@@ -299,36 +274,35 @@ struct WelcomeScreen: View {
     private var choice: some View {
         VStack(spacing: 0) {
             ScrollView {
-                VStack(spacing: 28) {
-                    VStack(spacing: 10) {
-                        Wordmark()
-                            .aspectRatio(Wordmark.size.width / Wordmark.size.height, contentMode: .fit)
-                            .frame(maxWidth: compact ? 170 : 200)
-                            .padding(.bottom, 18)
-                            .accessibilityHidden(true)
-                        Text(compact ? "Run your coding agents on your own machines" : "Welcome to herder")
-                            .font(Font.welcomeTitle(compact: compact, mac: 30))
-                            .foregroundStyle(Theme.text)
-                        Text(compact ? "Start, watch and answer them from anywhere."
-                             : "Run your coding agents on your own machines, and drive them from here.")
-                            .font(compact ? Font.subheadline : Font.body)
-                            .foregroundStyle(Theme.tertiary)
+                VStack(spacing: Space.p12) {
+                    Wordmark()
+                        .aspectRatio(Wordmark.size.width / Wordmark.size.height, contentMode: .fit)
+                        .frame(maxWidth: compact ? 160 : 180)
+                        .padding(.bottom, Space.p20)
+                        .accessibilityHidden(true)
+                    Text("Welcome to herder")
+                        .font(Theme.page)
+                        .foregroundStyle(Theme.text)
+                    Text("Run your coding agents on your own machines, and drive them from anywhere.")
+                        .font(Theme.body)
+                        .foregroundStyle(Theme.secondary)
+                    if !compact {
+                        choices.frame(maxWidth: 280).padding(.top, Space.p24)
                     }
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, compact ? 96 : 72)
-                    if !compact { choices }
                 }
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: welcomeColumn)
-                .padding(.horizontal, compact ? 20 : 32)
-                .padding(.bottom, 24)
+                .padding(.horizontal, Theme.margin)
+                .padding(.top, compact ? 120 : 96)
+                .padding(.bottom, Space.p24)
                 .frame(maxWidth: .infinity)
             }
             if compact {
-                VStack(spacing: 10) { choices }
+                choices
                     .frame(maxWidth: welcomeColumn)
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, 12)
+                    .padding(.horizontal, Theme.margin)
+                    .padding(.bottom, Space.p12)
                     .frame(maxWidth: .infinity)
             }
         }
@@ -336,31 +310,27 @@ struct WelcomeScreen: View {
         .layer(.canvas)
     }
 
-    @ViewBuilder private var choices: some View {
-        VStack(spacing: 10) {
-            WelcomeChoice(symbol: "plus", title: "I’m new to herder",
-                          detail: "Set up your first machine. About 3 minutes.", highlighted: true) { flow.begin() }
+    /// New to herder, the one primary action; already using it; and, quieter, an invite and the
+    /// demo.
+    private var choices: some View {
+        VStack(spacing: Space.p8) {
+            WelcomeButton(title: "Get Started", wide: true) { flow.begin() }
                 .accessibilityIdentifier("welcome-new")
-            WelcomeChoice(symbol: "qrcode", title: "I already use herder",
-                          detail: here == "Mac" ? "Add this Mac from your iPhone or another computer."
-                              : "Add this \(here) from your Mac or another device.") { existing() }
+            WelcomeButton(title: "I Already Use herder", kind: .secondary, wide: true) { existing() }
                 .accessibilityIdentifier("welcome-existing")
-            if let invite {
-                Button(action: invite) {
-                    Text("Got an invite from a teammate? \(Text("Open it").foregroundStyle(Theme.link))")
-                        .font(.footnote).foregroundStyle(Theme.tertiary)
-                        .frame(minHeight: 32)
+            if invite != nil || explore != nil {
+                HStack(spacing: Space.p4) {
+                    if let invite {
+                        Button("Open an Invite", action: invite)
+                            .accessibilityIdentifier("welcome-invite")
+                    }
+                    if let explore {
+                        Button("Explore the Demo", action: explore)
+                            .accessibilityIdentifier("explore-demo")
+                    }
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("welcome-invite")
-            }
-            if let explore {
-                Button("Explore a demo", action: explore)
-                    .buttonStyle(.plain)
-                    .font(.footnote)
-                    .foregroundStyle(Theme.link)
-                    .frame(minHeight: 32)
-                    .accessibilityIdentifier("explore-demo")
+                .buttonStyle(.ghost)
+                .padding(.top, Space.p4)
             }
         }
     }
@@ -368,29 +338,22 @@ struct WelcomeScreen: View {
     // MARK: 1 of 3 · You
 
     private var nameStep: some View {
-        WelcomePage(progress: 0, title: "What should we call you?",
-                    subtitle: "Your machines and teammates will know you by this name.", back: { flow.back() }) {
-            TextField("Your name", text: Bindable(flow).name)
-                .textFieldStyle(.plain)
-                .font(.title3)
-                .foregroundStyle(Theme.text)
-                #if os(iOS)
-                .textContentType(.name)
-                #endif
-                .focused($naming)
-                .onSubmit { flow.confirmName() }
-                .padding(.horizontal, 14)
-                .frame(minHeight: 50)
-                .background(.card, in: .rect(cornerRadius: Radius.lg))
-                .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
-                .accessibilityIdentifier("welcome-name")
-                .onAppear { naming = true }
-            WelcomeNote(symbol: "key", text: Text("Your passkey is saved under this name. herder makes it when you approve your first machine, and uses the same one everywhere after."))
-            Button(action: existing) {
-                WelcomeNote(symbol: "person", text: Text("Already have a herder passkey? \(Text("Use it instead").foregroundStyle(Theme.link)), so you stay one person."))
+        WelcomePage(progress: 0, title: "What should we call you?", back: { flow.back() }) {
+            FormField(label: "Your name", help: "Teammates see this name, and your passkey is saved under it.") {
+                TextInput(placeholder: "Name", text: Bindable(flow).name)
+                    #if os(iOS)
+                    .textContentType(.name)
+                    #endif
+                    .focused($naming)
+                    .onSubmit { flow.confirmName() }
+                    .accessibilityIdentifier("welcome-name")
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("welcome-use-passkey")
+            .onAppear { naming = true }
+            Button("I Already Have a herder Passkey", action: existing)
+                .buttonStyle(.ghost)
+                .controlSize(.small)
+                .padding(.leading, -Space.p8)
+                .accessibilityIdentifier("welcome-use-passkey")
         } dock: {
             WelcomeButton(title: "Continue") { flow.confirmName() }
                 .disabled(flow.person.isEmpty)
@@ -401,29 +364,30 @@ struct WelcomeScreen: View {
     // MARK: 2 of 3 · Machine
 
     private var machineStep: some View {
-        WelcomePage(progress: 1, title: "Install herder on a machine", subtitle: flow.install.lead, back: { flow.back() }) {
-            WelcomeCommand(command: flow.install.command)
-            WelcomeNote(symbol: "qrcode", text: scan == nil
-                ? Text("It prints a herder://own link and a QR code. Copy the link, then paste it here.")
-                : Text("It prints a QR code. Keep it on screen, then scan it."))
-            SettingsList(title: "Where herder runs") {
-                ForEach(Array(WelcomeFlow.Install.allCases.enumerated()), id: \.element) { index, install in
-                    if index > 0 { RowDivider() }
-                    SummaryRow(title: install.title, summary: install.detail, open: { flow.install = install }) {
-                        Image(systemName: install.symbol).foregroundStyle(Theme.secondary).frame(width: 22)
-                    } accessory: {
-                        Image(systemName: "checkmark").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.accent)
-                            .opacity(install == flow.install ? 1 : 0)
-                    }
-                    .accessibilityAddTraits(install == flow.install ? .isSelected : [])
+        WelcomePage(progress: 1, title: "Install herder on a machine",
+                    subtitle: "The machine runs your agents: a server, a desktop or a Mac.", back: { flow.back() }) {
+            FormField(label: "Where it runs") {
+                Picker("Where it runs", selection: Bindable(flow).install) {
+                    ForEach(WelcomeFlow.Install.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .fixedSize()
             }
-            WelcomeProblem(text: flow.problem)
+            FormField(label: "Run this there", help: scan == nil
+                      ? "It prints a herder://own link. Copy it, then paste it here."
+                      : "It prints a QR code. Keep it on screen, then scan it.") {
+                CommandBlock(command: flow.install.command)
+            }
+            if let problem = flow.problem {
+                Callout(.danger, title: "That link didn’t work", message: problem)
+                    .accessibilityIdentifier("welcome-problem")
+            }
         } dock: {
             if let scan {
                 WelcomeButton(title: "Scan the Code", symbol: "camera", action: scan)
                     .accessibilityIdentifier("welcome-scan")
-                WelcomeButton(title: "Paste a Link Instead", kind: .plain, action: paste)
+                WelcomeButton(title: "Paste a Link Instead", kind: .ghost, action: paste)
                     .accessibilityIdentifier("welcome-paste")
             } else {
                 WelcomeButton(title: "Paste the Link", symbol: "doc.on.clipboard", action: paste)
@@ -436,17 +400,33 @@ struct WelcomeScreen: View {
 
     private var approveStep: some View {
         WelcomePage(progress: 2, title: "Make \(flow.request?.name ?? "it") yours",
+                    subtitle: "Check that the code matches the one on the machine’s screen.",
                     hint: "Uses \(biometry) once.", back: { flow.back() }) {
             if let request = flow.request {
-                WelcomeMachineCard(request: request)
+                KeyValueList(keyWidth: 88) {
+                    KeyValueRow("Machine", request.name)
+                    if !request.about.isEmpty && request.about != request.name {
+                        KeyValueRow("Address", request.about, mono: true)
+                    }
+                    KeyValueRow(key: "Code") {
+                        Text(request.spokenCode)
+                            .font(Theme.mono.weight(.semibold))
+                            .foregroundStyle(Theme.text)
+                            .accessibilityIdentifier("approval-code")
+                    }
+                    KeyValueRow("Passkey", "\(flow.person), new")
+                }
+                .padding(Theme.cellPadding)
+                .surface()
             }
-            VStack(alignment: .leading, spacing: 8) {
-                SectionHeading(title: "You’ll sign in as")
-                WelcomePasskeyCard(name: flow.person, detail: "New passkey · saved in \(Self.passkeyHome)")
+            Text("You’ll own this machine: you can do everything on it, terminals included. Your passkey is saved in \(Self.passkeyHome).")
+                .font(Theme.meta)
+                .foregroundStyle(Theme.tertiary)
+                .fixedSize(horizontal: false, vertical: true)
+            if let problem = flow.problem {
+                Callout(.danger, title: "The machine wasn’t approved", message: problem)
+                    .accessibilityIdentifier("welcome-problem")
             }
-            .padding(.top, 6)
-            WelcomeNote(symbol: "checkmark.shield", text: Text("Owners can do everything there, terminals included. You can add teammates later."))
-            WelcomeProblem(text: flow.problem)
         } dock: {
             WelcomeButton(title: "Create Passkey and Approve", symbol: biometry == "Touch ID" ? "touchid" : "faceid",
                           busy: flow.approving) {
@@ -462,32 +442,29 @@ struct WelcomeScreen: View {
     private var doneStep: some View {
         let name = flow.request?.name ?? "Your machine"
         return WelcomePage(progress: 3) {
-            VStack(spacing: 8) {
-                Image(systemName: "checkmark")
-                    .font(.system(size: 34, weight: .bold))
-                    .foregroundStyle(.white)
-                    .frame(width: 76, height: 76)
-                    .background(Theme.success, in: .circle)
-                    .padding(.bottom, 10)
+            VStack(alignment: .leading, spacing: Space.p8) {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.largeTitle)
+                    .foregroundStyle(Theme.success)
+                    .padding(.bottom, Space.p8)
+                    .accessibilityHidden(true)
                 Text("\(name) is yours")
-                    .font(Font.welcomeTitle(compact: compact, mac: 26))
+                    .font(Theme.page)
                     .foregroundStyle(Theme.text)
                     .accessibilityIdentifier("welcome-done")
                 Text("Your passkey “\(flow.person)” is saved in \(Self.passkeyHome).")
-                    .font(.subheadline).foregroundStyle(Theme.tertiary)
+                    .font(Theme.body).foregroundStyle(Theme.secondary)
             }
-            .multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 12)
-            SettingsList(title: "When you’re ready") {
-                next("Add another machine", "Same three steps", symbol: "server.rack", .addMachine())
+            .padding(.bottom, Space.p12)
+            SectionHeader("Next")
+            SettingsGroup {
+                next("Add another machine", symbol: "server.rack", .addMachine())
                 RowDivider()
-                next("Use herder on your \(other)", "Show a code it scans", symbol: other == "Mac" ? "laptopcomputer" : "iphone",
-                     .addDevice)
+                next("Use herder on your \(other)", symbol: other == "Mac" ? "laptopcomputer" : "iphone", .addDevice)
                 if let machine = flow.machine {
                     RowDivider()
-                    next("Invite a teammate", "A code that lets them in", symbol: "person.2", .invite(machine))
+                    next("Invite a teammate", symbol: "person.2", .invite(machine))
                 }
             }
         } dock: {
@@ -497,19 +474,12 @@ struct WelcomeScreen: View {
         }
     }
 
-    private func next(_ title: String, _ summary: String, symbol: String, _ sheet: AppSheet) -> some View {
-        SummaryRow(title: title, summary: summary, open: { finish(sheet) }) {
+    private func next(_ title: String, symbol: String, _ sheet: AppSheet) -> some View {
+        SummaryRow(title: title, open: { finish(sheet) }) {
             Image(systemName: symbol).foregroundStyle(Theme.secondary).frame(width: 22)
         } accessory: {
             EmptyView()
         }
-    }
-}
-
-extension Font {
-    /// A Welcome step's title: the phone's title 2, larger on the Mac.
-    static func welcomeTitle(compact: Bool, mac size: CGFloat) -> Font {
-        compact ? .title2.weight(.bold) : .system(size: size, weight: .bold)
     }
 }
 
@@ -531,63 +501,54 @@ struct WelcomePage<Content: View, Dock: View>: View {
     @ViewBuilder var dock: Dock
     @Environment(\.welcomeCompact) private var compact
 
+    static var steps: [String] { ["You", "Machine", "Approve"] }
+
     var body: some View {
         VStack(spacing: 0) {
             if compact, let back {
                 HStack {
-                    Button(action: back) {
-                        Image(systemName: "chevron.left")
-                            .font(.body.weight(.semibold))
-                            .foregroundStyle(Theme.text)
-                            .frame(width: 40, height: 40)
-                            .background(Theme.raised, in: .circle)
-                            .contentShape(.circle)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Back")
-                    .accessibilityIdentifier("welcome-back")
+                    IconButton(symbol: "chevron.left", help: "Back", action: back)
+                        .accessibilityIdentifier("welcome-back")
                     Spacer()
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 4)
+                .padding(.horizontal, Space.p8)
             }
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    if let progress { WelcomeProgress(step: progress).padding(.bottom, 10) }
+                VStack(alignment: .leading, spacing: Space.p20) {
+                    if let progress { FlowProgress(steps: Self.steps, current: progress).padding(.bottom, Space.p12) }
                     if !title.isEmpty {
-                        VStack(alignment: .leading, spacing: 6) {
+                        VStack(alignment: .leading, spacing: Space.p6) {
                             Text(title)
-                                .font(Font.welcomeTitle(compact: compact, mac: 26))
+                                .font(Theme.page)
                                 .foregroundStyle(Theme.text)
                             if !subtitle.isEmpty {
-                                Text(subtitle).font(compact ? Font.subheadline : Font.body).foregroundStyle(Theme.tertiary)
+                                Text(subtitle).font(Theme.body).foregroundStyle(Theme.secondary)
                             }
                         }
                         .fixedSize(horizontal: false, vertical: true)
-                        .padding(.bottom, 6)
                     }
                     content
                 }
                 .frame(maxWidth: welcomeColumn, alignment: .leading)
-                .padding(.horizontal, compact ? 20 : 32)
-                .padding(.top, compact ? 12 : 56)
-                .padding(.bottom, 24)
+                .padding(.horizontal, Theme.margin)
+                .padding(.top, compact ? Space.p12 : Space.p48)
+                .padding(.bottom, Space.p24)
                 .frame(maxWidth: .infinity)
             }
             if compact {
-                VStack(spacing: 10) {
+                VStack(spacing: Space.p8) {
                     dock
                     if !hint.isEmpty {
-                        Text(hint).font(.footnote).foregroundStyle(Theme.tertiary).multilineTextAlignment(.center)
+                        Text(hint).font(Theme.meta).foregroundStyle(Theme.tertiary).multilineTextAlignment(.center)
                     }
                 }
                 .frame(maxWidth: welcomeColumn)
-                .padding(.horizontal, 20)
-                .padding(.top, 8)
-                .padding(.bottom, 12)
+                .padding(.horizontal, Theme.margin)
+                .padding(.top, Space.p8)
+                .padding(.bottom, Space.p12)
                 .frame(maxWidth: .infinity)
             } else {
-                HStack(spacing: 12) {
+                HStack(spacing: Space.p12) {
                     if let back {
                         WelcomeButton(title: "Back", kind: .secondary, action: back)
                             .keyboardShortcut(.cancelAction)
@@ -595,14 +556,15 @@ struct WelcomePage<Content: View, Dock: View>: View {
                     }
                     Spacer()
                     if !hint.isEmpty {
-                        Text(hint).font(.footnote).foregroundStyle(Theme.tertiary)
+                        Text(hint).font(Theme.meta).foregroundStyle(Theme.tertiary)
                     }
                     dock
                 }
                 .frame(maxWidth: welcomeColumn)
-                .padding(.horizontal, 32)
-                .padding(.vertical, 24)
+                .padding(.horizontal, Theme.margin)
+                .padding(.vertical, Space.p24)
                 .frame(maxWidth: .infinity)
+                .overlay(alignment: .top) { Theme.stroke.frame(height: 1) }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -610,226 +572,31 @@ struct WelcomePage<Content: View, Dock: View>: View {
     }
 }
 
-/// The new path's progress: three bars, You · Machine · Approve, filled up to the step on.
-struct WelcomeProgress: View {
-    /// 0, 1 or 2 for the step on; 3 once all are done.
-    let step: Int
-
-    static let steps = ["You", "Machine", "Approve"]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                ForEach(Self.steps.indices, id: \.self) { index in
-                    Capsule().fill(index <= step ? Theme.accent : Theme.raised).frame(height: 4)
-                }
-            }
-            if step < Self.steps.count {
-                HStack(spacing: 6) {
-                    ForEach(Self.steps.indices, id: \.self) { index in
-                        Text(Self.steps[index])
-                            .font(.caption.weight(index == step ? .semibold : .regular))
-                            .foregroundStyle(index == step ? Theme.text : Theme.tertiary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-            }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(step < Self.steps.count ? "Step \(step + 1) of 3, \(Self.steps[step])" : "All 3 steps done")
-    }
-}
-
-/// A Welcome button: the one forward step in the action colour, a capsule docked on a phone and
-/// a filled button on the Mac; a quiet secondary one (Back); or plain text in the link colour.
+/// A Welcome button in herder's button style: full width and large on a phone, where it docks
+/// at the bottom; its own width on the Mac. While `busy`, a spinner leads its title.
 struct WelcomeButton: View {
-    enum Kind { case forward, secondary, plain }
     let title: String
     var symbol: String?
-    var kind = Kind.forward
+    var kind = HerderButtonStyle.Kind.primary
     var busy = false
+    /// Fills the width it is given; a phone's dock always does.
+    var wide = false
     let action: () -> Void
     @Environment(\.welcomeCompact) private var compact
-    @Environment(\.isEnabled) private var enabled
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 7) {
+            HStack(spacing: Space.p6) {
                 if busy {
-                    ProgressView().controlSize(.small).tint(.white)
+                    ProgressView().controlSize(.small).tint(kind == .primary ? Theme.onAccent : Theme.text)
                 } else if let symbol {
-                    Image(systemName: symbol)
+                    Image(systemName: symbol).imageScale(.small)
                 }
                 Text(title)
             }
-            .font(compact ? Font.body.weight(.semibold) : Theme.body.weight(.semibold))
-            .foregroundStyle(foreground)
-            .padding(.horizontal, compact ? 20 : 16)
-            .frame(maxWidth: compact ? CGFloat.infinity : nil)
-            .frame(height: compact ? (kind == .plain ? 40 : 52) : 34)
-            .background(background, in: compact ? AnyShape(Capsule()) : AnyShape(RoundedRectangle(cornerRadius: 8)))
-            .opacity(enabled ? 1 : 0.45)
-            .contentShape(.rect)
+            .frame(maxWidth: compact || wide ? .infinity : nil)
         }
-        .buttonStyle(.plain)
-    }
-
-    private var foreground: Color {
-        switch kind {
-        case .forward: .white
-        case .secondary: Theme.text
-        case .plain: Theme.link
-        }
-    }
-
-    private var background: Color {
-        switch kind {
-        case .forward: Theme.accent
-        case .secondary: Theme.raised
-        case .plain: .clear
-        }
-    }
-}
-
-/// One of Welcome's two doors: its mark, what it is and what follows, and a chevron.
-struct WelcomeChoice: View {
-    let symbol: String
-    let title: String
-    let detail: String
-    var highlighted = false
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 14) {
-                Image(systemName: symbol)
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(highlighted ? .white : Theme.text)
-                    .frame(width: 44, height: 44)
-                    .background(highlighted ? Theme.accent : Theme.raised, in: .rect(cornerRadius: 12))
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(title).font(.body.weight(.semibold)).foregroundStyle(Theme.text)
-                    Text(detail).font(.footnote).foregroundStyle(Theme.tertiary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .multilineTextAlignment(.leading)
-                Spacer(minLength: 8)
-                Image(systemName: "chevron.right").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.tertiary)
-            }
-            .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.card, in: .rect(cornerRadius: 16))
-            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(highlighted ? Theme.accent.opacity(0.6) : Theme.stroke))
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-    }
-}
-
-/// A line of help with its mark, in secondary text.
-struct WelcomeNote: View {
-    let symbol: String
-    let text: Text
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: symbol).foregroundStyle(Theme.tertiary).frame(width: 20)
-            text.foregroundStyle(Theme.secondary).fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-        }
-        .font(.footnote)
-        .multilineTextAlignment(.leading)
-    }
-}
-
-/// What went wrong, where there is something.
-struct WelcomeProblem: View {
-    let text: String?
-
-    var body: some View {
-        if let text {
-            Text(LocalizedStringKey(text)).font(.footnote).foregroundStyle(Theme.danger)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("welcome-problem")
-        }
-    }
-}
-
-/// The commands to run on the machine, ready to copy.
-struct WelcomeCommand: View {
-    let command: String
-
-    var body: some View {
-        HStack(alignment: .top) {
-            Text(command)
-                .font(Theme.mono)
-                .foregroundStyle(Theme.text)
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.vertical, 12)
-            Spacer(minLength: 8)
-            CopyButton(text: command).padding(.top, 6)
-        }
-        .padding(.leading, 14)
-        .padding(.trailing, 6)
-        .background(.card, in: .rect(cornerRadius: Radius.lg))
-        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
-    }
-}
-
-/// The machine a link offers: its name, its address, and the code its terminal shows, small,
-/// to compare.
-struct WelcomeMachineCard: View {
-    let request: ApprovalRequest
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "server.rack")
-                .foregroundStyle(Theme.secondary)
-                .frame(width: 36, height: 36)
-                .background(Theme.raised, in: .rect(cornerRadius: 9))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(request.name).font(.body.weight(.semibold)).foregroundStyle(Theme.text).lineLimit(1)
-                if !request.about.isEmpty && request.about != request.name {
-                    Text(request.about).font(Theme.monoSmall).foregroundStyle(Theme.tertiary).lineLimit(1)
-                }
-            }
-            Spacer(minLength: 8)
-            VStack(alignment: .trailing, spacing: 2) {
-                Text("Terminal shows").font(.caption).foregroundStyle(Theme.tertiary)
-                Text(request.spokenCode)
-                    .font(.system(.subheadline, design: .monospaced).weight(.semibold))
-                    .foregroundStyle(Theme.text)
-                    .accessibilityIdentifier("approval-code")
-            }
-        }
-        .padding(12)
-        .background(.card, in: .rect(cornerRadius: Radius.lg))
-        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
-    }
-}
-
-/// The passkey an approval makes or uses: whose it is, and where it is kept.
-struct WelcomePasskeyCard: View {
-    let name: String
-    let detail: String
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "key.fill")
-                .foregroundStyle(Theme.accent)
-                .frame(width: 36, height: 36)
-                .background(Theme.accent.opacity(0.16), in: .rect(cornerRadius: 9))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(name).font(.body.weight(.semibold)).foregroundStyle(Theme.text).lineLimit(1)
-                Text(detail).font(.footnote).foregroundStyle(Theme.tertiary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(12)
-        .background(.card, in: .rect(cornerRadius: Radius.lg))
-        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
-        .accessibilityElement(children: .combine)
+        .buttonStyle(HerderButtonStyle(kind))
+        .controlSize(compact ? .large : .regular)
     }
 }
