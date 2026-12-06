@@ -484,7 +484,8 @@ private struct InspectorStats: View {
             }
             KeyValueRow("Created", stats.createdAt?.formatted(date: .abbreviated, time: .shortened) ?? "")
         }
-        .font(Theme.meta)
+        .padding(Space.p12)
+        .surface()
     }
 
     private func section(_ title: String, trailing: String? = nil, @ViewBuilder _ content: () -> some View) -> some View {
