@@ -127,9 +127,9 @@ impl Machines {
             .xalign(0.0)
             .ellipsize(gtk::pango::EllipsizeMode::End)
             .build();
-        name.add_css_class("ds-heading");
+        name.add_css_class("title-4");
         top.append(&name);
-        top.append(&design::status_chip(
+        top.append(&design::status(
             &status_words(machine),
             connection_tone(&machine.connection),
         ));
@@ -139,7 +139,7 @@ impl Machines {
             ("Rename…", design::Kind::Secondary, Act::Rename),
             ("Forget…", design::Kind::Danger, Act::Forget),
         ] {
-            let button = design::button(label, kind, design::Size::Small);
+            let button = design::button(label, kind);
             button.set_valign(gtk::Align::Center);
             let page = self.clone();
             let host_id = machine.host_id.clone();
@@ -159,14 +159,14 @@ impl Machines {
             .xalign(0.0)
             .selectable(true)
             .build();
-        address.add_css_class("ds-mono");
-        address.add_css_class("ds-meta");
+        address.add_css_class("monospace");
+        address.add_css_class("dim-label");
         let facts = gtk::Label::builder()
             .label(facts(machine))
             .xalign(0.0)
             .wrap(true)
             .build();
-        facts.add_css_class("ds-meta");
+        facts.add_css_class("dim-label");
         let about = gtk::Box::new(gtk::Orientation::Vertical, 2);
         about.append(&address);
         about.append(&facts);
@@ -176,7 +176,7 @@ impl Machines {
         if let ConnectionState::Disconnected { error } = &machine.connection
             && !error.is_empty()
         {
-            let retry = design::button("Reconnect", design::Kind::Secondary, design::Size::Small);
+            let retry = design::button("Reconnect", design::Kind::Secondary);
             let ops = self.ops();
             let host_id = machine.host_id.clone();
             retry.connect_clicked(move |_| {
@@ -193,58 +193,44 @@ impl Machines {
         }
 
         if !machine.hosts.is_empty() {
-            let section = gtk::Box::new(gtk::Orientation::Vertical, 8);
-            section.append(&design::section_header(
-                "Machines on this hub",
-                Some(machine.hosts.len()),
-            ));
-            let rows: Vec<gtk::Box> = machine
-                .hosts
-                .iter()
-                .map(|host| {
-                    let (words, tone) = if host.online {
-                        ("Online", design::Tone::Success)
-                    } else {
-                        ("Offline", design::Tone::Neutral)
-                    };
-                    design::data_row(
-                        &host.host_name,
-                        "",
-                        &[design::status_chip(words, tone).upcast()],
-                    )
-                })
-                .collect();
-            section.append(&design::group(&rows));
-            card.append(&section);
+            let hosts = design::group("Machines on this hub", None);
+            for host in &machine.hosts {
+                let (words, tone) = if host.online {
+                    ("Online", design::Tone::Success)
+                } else {
+                    ("Offline", design::Tone::Neutral)
+                };
+                hosts.add(&design::data_row(
+                    &host.host_name,
+                    "",
+                    &design::mark(Some("computer-symbolic"), ""),
+                    &[design::status(words, tone).upcast()],
+                    false,
+                ));
+            }
+            card.append(&hosts);
         }
         if !machine.accounts.is_empty() {
-            let section = gtk::Box::new(gtk::Orientation::Vertical, 8);
-            section.append(&design::section_header(
-                "Accounts",
-                Some(machine.accounts.len()),
-            ));
+            let accounts = design::group("Accounts", None);
             let owner = machine.role == Some(Role::Owner);
-            let rows: Vec<gtk::Box> = machine
-                .accounts
-                .iter()
-                .map(|account| self.account_row(machine, account, owner))
-                .collect();
-            section.append(&design::group(&rows));
-            card.append(&section);
+            for account in &machine.accounts {
+                accounts.add(&self.account_row(machine, account, owner));
+            }
+            card.append(&accounts);
         }
         card
     }
 
     /// An account of `machine`: its label, provider and login, and for an owner a remove
     /// button, which a hub's login has not: it is removed on the hub, which its tag says.
-    fn account_row(&self, machine: &Machine, account: &Account, owner: bool) -> gtk::Box {
+    fn account_row(&self, machine: &Machine, account: &Account, owner: bool) -> adw::ActionRow {
         let mut about = vec![account.provider.as_str().to_owned()];
         if let Some(email) = &account.email {
             about.push(email.clone());
         }
-        let mut accessories: Vec<gtk::Widget> = Vec::new();
+        let mut suffixes: Vec<gtk::Widget> = Vec::new();
         if account.hub_login.is_some() {
-            accessories.push(design::scope_tag(&design::Scope::Hub(String::new())).upcast());
+            suffixes.push(design::scope_tag(&design::Scope::Hub(String::new())).upcast());
         }
         if owner && account.hub_login.is_none() {
             let remove = design::icon_button("user-trash-symbolic", "Remove Account…");
@@ -255,9 +241,16 @@ impl Machines {
             remove.connect_clicked(move |button| {
                 page.remove_account(button, &host_id, &machine, &account);
             });
-            accessories.push(remove.upcast());
+            suffixes.push(remove.upcast());
         }
-        design::data_row(&account.label, &about.join(" · "), &accessories)
+        let initial: String = account.label.chars().take(1).collect();
+        design::data_row(
+            &account.label,
+            &about.join(" · "),
+            &design::mark(None, &initial),
+            &suffixes,
+            false,
+        )
     }
 
     /// Asks before removing `account` from the machine `host_id`, named `machine`: the
@@ -359,13 +352,19 @@ impl Machines {
         let Some(ops) = self.state.borrow().ops.clone() else {
             return;
         };
-        let link = design::input("herder://fleet?…", opened);
+        let entry = |placeholder: &str, text: &str| {
+            let entry = gtk::Entry::builder()
+                .placeholder_text(placeholder)
+                .text(text)
+                .hexpand(true)
+                .build();
+            entry.add_css_class("monospace");
+            entry
+        };
+        let link = entry("herder://fleet?…", opened);
         link.set_activates_default(true);
-        let address = design::input("host:port", "");
-        let fingerprint = design::input("SHA-256 fingerprint", "");
-        for entry in [&link, &address, &fingerprint] {
-            entry.add_css_class("ds-mono");
-        }
+        let address = entry("host:port", "");
+        let fingerprint = entry("SHA-256 fingerprint", "");
         let by_address = gtk::Box::new(gtk::Orientation::Vertical, 6);
         by_address.append(&address);
         by_address.append(&fingerprint);
