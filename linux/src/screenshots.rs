@@ -1362,8 +1362,38 @@ fn bots_screenshots() {
         settle(Duration::from_millis(400));
     };
     capture(&window.root(), &dir.join("bot-page.png"));
-    dialog("Instructions &amp; memory", "bot-knowledge.png");
+    dialog("Memory", "bot-knowledge.png");
     dialog("Kim", "bot-person.png");
+
+    // Removing Kim asks first, naming the bot she is removed from.
+    window
+        .integrations_rows()
+        .iter()
+        .find(|each| each.title() == "Kim")
+        .expect("Kim's row")
+        .emit_activate();
+    settle(Duration::from_millis(1000));
+    let mut dialogs: Vec<adw::Dialog> = Vec::new();
+    crate::window::find_all_for_test(window.root().upcast_ref(), &mut dialogs);
+    let sheet = dialogs
+        .into_iter()
+        .rfind(|dialog| dialog.is_mapped())
+        .expect("Kim's sheet");
+    let mut buttons: Vec<gtk::Button> = Vec::new();
+    crate::window::find_all_for_test(sheet.upcast_ref(), &mut buttons);
+    buttons
+        .iter()
+        .find(|button| button.label().as_deref() == Some("Remove…"))
+        .expect("Remove…")
+        .emit_clicked();
+    settle(Duration::from_millis(1000));
+    let mut dialogs: Vec<adw::Dialog> = Vec::new();
+    crate::window::find_all_for_test(window.root().upcast_ref(), &mut dialogs);
+    let ask = dialogs
+        .into_iter()
+        .rfind(|dialog| dialog.is_mapped())
+        .expect("the confirmation");
+    capture(&ask, &dir.join("bot-remove-person.png"));
 }
 
 /// The Remote access page over the Mac's screenshot fleet: its summary open on Your VPN, each
