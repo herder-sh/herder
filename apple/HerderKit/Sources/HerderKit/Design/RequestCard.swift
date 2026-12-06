@@ -29,11 +29,12 @@ struct RequestCard: View {
     @State private var answering = false
     /// Whether Allow or Deny was pressed and the answer is on its way: both wait for it.
     @State private var settling = false
+    @Environment(\.touchLayout) private var touch
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.p12) {
             if compact, let ask = request.plainAsk {
-                compactApproval(ask)
+                marked { compactApproval(ask) }
             } else if let secret = request.secretRequest {
                 SecretRequestAsk(
                     request: request, fleet: fleet, secret: secret, picked: $storeSet, value: $secretValue,
@@ -42,24 +43,28 @@ struct RequestCard: View {
                         reasonLines
                     }))
             } else if case .question(let text, let labels, let multiSelect) = request.kind {
-                header
-                if showsSession { sessionLink }
-                questionAsk(QuestionText(text, choices: labels), multiSelect: multiSelect)
-            } else {
-                header
-                if showsSession { sessionLink }
-                // A long approval scrolls under the header rather than pushing it out of view.
-                ViewThatFits(in: .vertical) {
-                    approval
-                    ScrollView { approval }.frame(maxHeight: 360)
+                marked {
+                    header
+                    if showsSession { sessionLink }
+                    questionAsk(QuestionText(text, choices: labels), multiSelect: multiSelect)
                 }
-                // Outside the scroll, so short of room (the keyboard up under a pinned card) the
-                // approval's text gives way and Allow and Deny stay.
-                answerButtons(allow: request.secret == nil ? "Allow" : "Store") {
-                    if let secret = request.secret {
-                        await fleet.storeSecret(request, secret, in: storeSet ?? secret.set)
-                    } else {
-                        await fleet.answer(request, allow: true)
+            } else {
+                marked {
+                    header
+                    if showsSession { sessionLink }
+                    // A long approval scrolls under the header rather than pushing it out of view.
+                    ViewThatFits(in: .vertical) {
+                        approval
+                        ScrollView { approval }.frame(maxHeight: 360)
+                    }
+                    // Outside the scroll, so short of room (the keyboard up under a pinned card)
+                    // the approval's text gives way and Allow and Deny stay.
+                    answerButtons(allow: request.secret == nil ? "Allow" : "Store") {
+                        if let secret = request.secret {
+                            await fleet.storeSecret(request, secret, in: storeSet ?? secret.set)
+                        } else {
+                            await fleet.answer(request, allow: true)
+                        }
                     }
                 }
             }
@@ -68,7 +73,7 @@ struct RequestCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(Space.p16)
+        .padding(Space.p12)
         .surface()
         // The next question of a batch starts with nothing ticked.
         .onChange(of: request.requestId) {
@@ -81,7 +86,7 @@ struct RequestCard: View {
     }
 
     private func compactApproval(_ ask: (tool: String, detail: String?)) -> some View {
-        VStack(alignment: .leading, spacing: Space.p12) {
+        VStack(alignment: .leading, spacing: Space.p8) {
             SessionButton(key: request.session.key, open: open) {
                 Text("\(Text(request.session.title).fontWeight(.semibold)) wants to use \(ask.tool)")
                     .font(Theme.body)
@@ -102,23 +107,32 @@ struct RequestCard: View {
         }
     }
 
-    /// Deny and the answer that lets the agent go on, side by side and full width; both wait
+    /// The card's needs-you glyph in its own column, as a callout's, with what it asks beside it.
+    private func marked(@ViewBuilder _ content: () -> some View) -> some View {
+        HStack(alignment: .top, spacing: Space.p12) {
+            Image(systemName: request.isQuestion ? "questionmark.circle.fill" : "hand.raised.fill")
+                .font(.body)
+                .foregroundStyle(Theme.attention)
+                .frame(height: 18)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: Space.p8) { content() }
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    /// The answer that lets the agent go on, then Deny, as a callout's push buttons; both wait
     /// while either answer is on its way, so a second tap sends nothing the machine refuses.
     private func answerButtons(allow: String, _ approve: @escaping () async -> Void) -> some View {
         HStack(spacing: Space.p8) {
-            Button { settle { await fleet.answer(request, allow: false) } } label: {
-                Text("Deny").frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.secondary)
             Button { settle(approve) } label: {
-                Group {
-                    if settling { ProgressView().controlSize(.small).tint(Theme.onAccent) } else { Text(allow) }
-                }
-                .frame(maxWidth: .infinity)
+                if settling { ProgressView().controlSize(.small).tint(Theme.onAccent) } else { Text(allow) }
             }
             .buttonStyle(.primary)
+            Button("Deny") { settle { await fleet.answer(request, allow: false) } }
+                .buttonStyle(.secondary)
         }
-        .controlSize(.large)
+        .controlSize(touch ? .regular : .small)
+        .padding(.top, Space.p4)
         .disabled(settling)
     }
 
@@ -138,16 +152,12 @@ struct RequestCard: View {
             .background(Theme.raised, in: .rect(cornerRadius: Radius.md))
     }
 
-    /// What the card asks of the user, in words: "Question", "Wants to use Bash", "Wants to
-    /// store a secret"; how many more wait after it, and how long it has waited.
+    /// What the card asks of the user, as a question: "Allow Bash?", "Store a secret?", or
+    /// "Question"; how many more wait after it, and how long it has waited.
     private var header: some View {
-        HStack(spacing: Space.p8) {
-            Image(systemName: request.isQuestion ? "questionmark.bubble.fill" : "hand.raised.fill")
-                .font(Theme.title)
-                .foregroundStyle(Theme.attention)
-                .accessibilityHidden(true)
+        HStack(alignment: .firstTextBaseline, spacing: Space.p8) {
             Text(headline)
-                .font(Theme.title)
+                .font(Theme.heading)
                 .foregroundStyle(Theme.text)
                 .lineLimit(1)
                 .truncationMode(.tail)
@@ -163,9 +173,9 @@ struct RequestCard: View {
 
     private var headline: String {
         if request.isQuestion { return "Question" }
-        if request.secret != nil { return "Wants to store a secret" }
-        guard let ask = request.plainAsk, ask.detail != nil else { return "Needs your approval" }
-        return "Wants to use \(ask.tool)"
+        if request.secret != nil { return "Store a secret?" }
+        guard let ask = request.plainAsk, ask.detail != nil else { return "Allow this?" }
+        return "Allow \(ask.tool)?"
     }
 
     /// What an approval asks; its Allow and Deny are under it, outside its scroll.

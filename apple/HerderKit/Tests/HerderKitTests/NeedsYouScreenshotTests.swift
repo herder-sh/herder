@@ -155,8 +155,8 @@ import Testing
     private func shootAll(_ what: String, layer: Layer = .canvas, _ content: () -> some View) async throws {
         for (device, width) in Self.devices {
             for (scheme, colorScheme) in Self.schemes {
-                try await shoot(content(), width: width, layer: layer, scheme: colorScheme,
-                                named: "needs-you-\(what)-\(device)-\(scheme).png")
+                try await shoot(content().environment(\.touchLayout, device == "iphone"), width: width, layer: layer,
+                                scheme: colorScheme, named: "needs-you-\(what)-\(device)-\(scheme).png")
             }
         }
     }
@@ -168,6 +168,7 @@ import Testing
             .fixedSize(horizontal: false, vertical: true)
             .layer(layer)
             .environment(\.colorScheme, scheme)
+            .environment(\.forcedColorScheme, nil)
         let host = NSHostingView(rootView: view)
         host.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
         host.frame = NSRect(origin: .zero, size: host.fittingSize)

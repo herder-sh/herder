@@ -1383,6 +1383,7 @@ impl MainWindow {
     // screen: request-card
     fn request_card(&self, request: &Request, now: Timestamp) -> gtk::Box {
         let card = gtk::Box::new(gtk::Orientation::Vertical, 8);
+        card.add_css_class("card");
         card.add_css_class("request-card");
         let (what, shown) = lists::request_ask(&request.kind);
         let icon = match &request.kind {
@@ -1446,15 +1447,15 @@ impl MainWindow {
                 let buttons = gtk::Box::builder()
                     .orientation(gtk::Orientation::Horizontal)
                     .spacing(8)
-                    .homogeneous(true)
+                    .halign(gtk::Align::Start)
                     .build();
                 // A secret is stored from the session's card, which takes the value.
                 let decisions: &[_] = if *secret {
                     &[("Deny", ApprovalDecision::Deny, "deny")]
                 } else {
                     &[
-                        ("Deny", ApprovalDecision::Deny, "deny"),
                         ("Allow", ApprovalDecision::Allow, "allow"),
+                        ("Deny", ApprovalDecision::Deny, "deny"),
                     ]
                 };
                 for &(label, decision, class) in decisions {
@@ -1463,7 +1464,7 @@ impl MainWindow {
                     } else {
                         crate::design::Kind::Secondary
                     };
-                    let button = crate::design::button(label, kind, crate::design::Size::Large);
+                    let button = crate::design::button(label, kind);
                     button.add_css_class(class);
                     let window = self.clone();
                     let key = request.key.clone();
@@ -1482,11 +1483,7 @@ impl MainWindow {
                     buttons.append(&button);
                 }
                 if *secret {
-                    let open = crate::design::button(
-                        "Open",
-                        crate::design::Kind::Primary,
-                        crate::design::Size::Large,
-                    );
+                    let open = crate::design::button("Open", crate::design::Kind::Primary);
                     open.add_css_class("allow");
                     let window = self.clone();
                     let key = request.key.clone();
@@ -1511,11 +1508,7 @@ impl MainWindow {
                 question.add_css_class("request-text");
                 card.append(&question);
                 if choices.is_empty() || *multi_select {
-                    let answer = crate::design::button(
-                        "Answer…",
-                        crate::design::Kind::Primary,
-                        crate::design::Size::Large,
-                    );
+                    let answer = crate::design::button("Answer…", crate::design::Kind::Primary);
                     answer.add_css_class("allow");
                     let window = self.clone();
                     let key = request.key.clone();

@@ -246,7 +246,7 @@ struct FailureCardView: View {
                     .padding(.leading, Space.p32)
             }
         }
-        .padding(Space.p16)
+        .padding(Space.p12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .surface()
         .accessibilityIdentifier("failure-card")

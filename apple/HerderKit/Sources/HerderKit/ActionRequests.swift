@@ -18,14 +18,17 @@ struct ActionRequest: Identifiable, Equatable {
     var title: String { "\(request.action) on \(machine)?" }
 
     /// "From the TUI · herder 0.17.0": the device asking, by its client.
-    var from: String {
+    var from: String { "From \(asker)" }
+
+    /// "the TUI · herder 0.17.0": the device asking, by its client.
+    var asker: String {
         let parts = request.client.split(separator: "/", maxSplits: 1).map(String.init)
         let device = switch parts.first {
         case "herder-tui": "the TUI"
         case "herder-cli": "the herder CLI"
         default: parts.first ?? request.client
         }
-        return (["From \(device)"] + parts.dropFirst().map { "herder \($0)" }).joined(separator: " · ")
+        return ([device] + parts.dropFirst().map { "herder \($0)" }).joined(separator: " · ")
     }
 
     var expires: Date? { Timestamp.date(request.expiresAt) }
@@ -89,54 +92,43 @@ struct ActionRequestSheet: View {
     /// When the expiry is counted from; the live sheet counts from now.
     var now: Date?
 
+    @Environment(\.touchLayout) private var touch
+
     private var request: ActionRequest { approval.request }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.p20) {
+        VStack(alignment: .leading, spacing: Space.p16) {
             VStack(alignment: .leading, spacing: Space.p4) {
                 Text(request.title).font(Theme.heading).foregroundStyle(Theme.text)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("action-request-title")
-                Text(request.from).font(Theme.meta).foregroundStyle(Theme.secondary)
-            }
-            VStack(alignment: .leading, spacing: Space.p4) {
                 Text("Approving lets it do this once, and nothing else.")
-                    .font(Theme.body).foregroundStyle(Theme.text)
+                    .font(Theme.body).foregroundStyle(Theme.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                expiry.font(Theme.meta).foregroundStyle(Theme.secondary)
             }
+            VStack(spacing: 0) {
+                fact("Asked by") {
+                    Text(request.asker).font(Theme.body).foregroundStyle(Theme.secondary).lineLimit(1)
+                }
+                if request.expires != nil {
+                    RowDivider()
+                    fact("Expires") { expiry.font(Theme.body.monospacedDigit()).foregroundStyle(Theme.secondary) }
+                }
+            }
+            .surface()
             if case .failed(let why) = approval.state {
                 Callout(.danger, title: "Couldn’t send your answer", message: why)
             }
-            VStack(spacing: Space.p8) {
-                Button { Task { await approval.approve() } } label: {
-                    Group {
-                        if approval.state == .signing {
-                            ProgressView().controlSize(.small).tint(Theme.onAccent)
-                        } else {
-                            Text("Approve with \(biometry)")
-                        }
-                    }
-                    .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.primary)
-                .keyboardShortcut(.defaultAction)
-                .accessibilityIdentifier("approve-action")
-                Button { Task { await approval.refuse() } } label: {
-                    Text("Refuse").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.secondary)
-                .accessibilityIdentifier("refuse-action")
-            }
-            .controlSize(.large)
-            .disabled(approval.state == .signing || approval.state == .settled)
+            buttons
+                .disabled(approval.state == .signing || approval.state == .settled)
         }
-        .padding(Space.p24)
+        .padding(Space.p20)
         .frame(maxWidth: .infinity, alignment: .leading)
         .layer(.sheet)
         #if os(macOS)
-        .frame(idealWidth: 420)
+        .frame(minWidth: 320, idealWidth: 460, maxWidth: 460)
+        .fixedSize(horizontal: false, vertical: true)
         #else
         .presentationDetents([.medium])
         .presentationBackground(Theme.sheet)
@@ -144,13 +136,51 @@ struct ActionRequestSheet: View {
         .forcedColorScheme()
     }
 
-    /// "Expires in 1:52 if you do nothing."
+    private func fact<Value: View>(_ key: String, @ViewBuilder value: () -> Value) -> some View {
+        HStack(spacing: Space.p12) {
+            Text(key).font(Theme.body).foregroundStyle(Theme.text)
+            Spacer(minLength: Space.p8)
+            value()
+        }
+        .padding(.horizontal, Theme.cellPadding)
+        .frame(minHeight: Theme.rowHeight)
+    }
+
+    /// Refuse and Approve: right-aligned push buttons on the Mac, Approve last; stacked and full
+    /// width on a touch screen, Approve first.
+    @ViewBuilder private var buttons: some View {
+        let refuse = Button { Task { await approval.refuse() } } label: {
+            Text("Refuse").frame(maxWidth: touch ? .infinity : nil)
+        }
+        .buttonStyle(.secondary)
+        .accessibilityIdentifier("refuse-action")
+        let approve = Button { Task { await approval.approve() } } label: {
+            Group {
+                if approval.state == .signing {
+                    ProgressView().controlSize(.small).tint(Theme.onAccent)
+                } else {
+                    Text("Approve with \(biometry)")
+                }
+            }
+            .frame(maxWidth: touch ? .infinity : nil)
+        }
+        .buttonStyle(.primary)
+        .keyboardShortcut(.defaultAction)
+        .accessibilityIdentifier("approve-action")
+        if touch {
+            VStack(spacing: Space.p8) { approve; refuse }.controlSize(.large)
+        } else {
+            HStack(spacing: Space.p8) { Spacer(); refuse; approve }.padding(.top, Space.p4)
+        }
+    }
+
+    /// "in 1:52": how long the request still waits.
     @ViewBuilder private var expiry: some View {
         if let expires = request.expires {
             if let now {
-                Text("Expires in \(Duration.seconds(max(0, expires.timeIntervalSince(now))).formatted(.time(pattern: .minuteSecond))) if you do nothing.")
+                Text("in \(Duration.seconds(max(0, expires.timeIntervalSince(now))).formatted(.time(pattern: .minuteSecond)))")
             } else {
-                Text("Expires in \(Text(timerInterval: Date.now...max(expires, .now), countsDown: true)) if you do nothing.")
+                Text("in \(Text(timerInterval: Date.now...max(expires, .now), countsDown: true))")
             }
         }
     }
