@@ -73,7 +73,7 @@ struct MachineRoute: Hashable {
         case .tunnel: "Tunnel"
         case .internet: "Internet"
         case .hub(let hub): "Through \(hub)"
-        case .ownVpn: "Your VPN"
+        case .ownVpn: "Your WireGuard"
         case .hubWireGuard: "Hub WireGuard"
         case .relay: "Cloudflare relay"
         }
@@ -121,10 +121,10 @@ struct SignalLabel: View {
 
     var body: some View {
         if let word = signal.word {
-            HStack(spacing: 4) {
+            HStack(spacing: Space.p4) {
                 switch signal {
                 case .slow:
-                    Image(systemName: "tortoise.fill").font(.caption2).foregroundStyle(Theme.attention)
+                    Image(systemName: "tortoise.fill").imageScale(.small).foregroundStyle(Theme.attention)
                 case .connecting:
                     ReachMark(reach: .connecting)
                 default:
@@ -156,7 +156,12 @@ struct ConnectionFacts: Equatable {
     /// `log` is the machine's connection log since the app opened, oldest first.
     init(machine: Machine, among machines: [Machine], log: [ConnectionChange], now: Date) {
         name = machine.name
-        state = machine.connection.labelCounting(addresses: machine.addresses.count)
+        // Offline, the reason is the Why row's, so the title does not say it twice.
+        state = if case .disconnected = machine.connection {
+            "Offline"
+        } else {
+            machine.connection.labelCounting(addresses: machine.addresses.count)
+        }
         signal = ConnectionSignal(machine)
         var rows: [Row] = []
         let route = MachineRoute(machine, among: machines)
@@ -225,35 +230,42 @@ struct ConnectionCard: View {
     var openMachine: (() -> Void)?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Space.p12) {
             if let machine = fleet.machines.first(where: { $0.hostId == hostId }) {
                 let facts = ConnectionFacts(machine: machine, among: fleet.machines,
                                             log: fleet.connectionLog[hostId] ?? [], now: .now)
                 if titled {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    HStack(alignment: .firstTextBaseline, spacing: Space.p8) {
                         ConnectionMark(state: machine.connection)
-                        Text(facts.name).font(.headline).foregroundStyle(Theme.text)
-                        Text(facts.state).font(.subheadline).foregroundStyle(Theme.secondary).lineLimit(2)
+                        Text(facts.name).font(Theme.heading).foregroundStyle(Theme.text).lineLimit(1)
+                        Text(facts.state).font(Theme.body).foregroundStyle(Theme.secondary).lineLimit(1)
                     }
-                    .padding(.bottom, 2)
                 }
-                ForEach(facts.rows) { row in
-                    DetailRow(label: row.label, value: row.value, mono: row.mono)
+                KeyValueList(keyWidth: 110) {
+                    ForEach(facts.rows) { row in
+                        KeyValueRow(key: row.label) {
+                            Text(row.value)
+                                .font(row.mono ? Theme.mono : Theme.body)
+                                .foregroundStyle(Theme.text)
+                                .lineLimit(row.mono ? 1 : 3)
+                                .truncationMode(.middle)
+                                .textSelection(.enabled)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    OutboxRow(fleet: fleet, hostId: hostId)
                 }
-                OutboxRow(fleet: fleet, hostId: hostId)
                 if let openMachine {
-                    Button("Machine Page", action: openMachine)
-                        .buttonStyle(.plain)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Theme.link)
-                        .padding(.top, 4)
+                    Button("Open Machine Page", action: openMachine)
+                        .buttonStyle(.secondary)
+                        .controlSize(.small)
                         .accessibilityIdentifier("connection-machine-page")
                 }
             } else {
-                Text("This machine is no longer paired with this device.").foregroundStyle(Theme.secondary)
+                Text("This machine is no longer paired with this device.").font(Theme.body).foregroundStyle(Theme.secondary)
             }
         }
-        .padding(titled ? 16 : 0)
+        .padding(titled ? Space.p16 : 0)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityIdentifier("connection-card")
     }
@@ -268,7 +280,7 @@ private struct OutboxRow: View {
     var body: some View {
         let outbox = fleet.sessions.filter { $0.key.hostId == hostId }.values.flatMap(\.outbox)
         if let messages = ConnectionFacts.messages(outbox) {
-            DetailRow(label: "Messages", value: messages)
+            KeyValueRow("Messages", messages)
         }
     }
 }
