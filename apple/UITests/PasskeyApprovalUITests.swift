@@ -15,7 +15,7 @@ final class PasskeyApprovalUITests: XCTestCase {
 
         app.open(try XCTUnwrap(URL(string: link)))
 
-        XCTAssertTrue(app.staticTexts["fake-own wants you as its owner"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Make fake-own yours?"].waitForExistence(timeout: 10))
         // The code in two halves, as the terminal prints it: "KSJ-B18" reads "KSJ · B18".
         let halves = code.split(separator: "-").joined(separator: " · ")
         XCTAssertEqual(app.staticTexts["approval-code"].label, halves)

@@ -125,13 +125,16 @@ struct ActivityPanel: View {
     /// Closes the sheet, where there is one to close.
     var close: (() -> Void)?
     @State private var picked: JobKey?
+    /// The failed job whose Fix with AI asks before it starts.
+    @State private var fixing: JobKey?
 
     var body: some View {
         if let picked, fleet.activity[picked] != nil {
             ActivityDetail(fleet: fleet, key: picked) { self.picked = nil }
         } else {
             ActivityList(items: fleet.activityItems, clear: fleet.clearFinished, close: close,
-                         open: { picked = $0 }, retry: fleet.retry, fix: { key in Task { await fleet.fix(key) } })
+                         open: { picked = $0 }, retry: fleet.retry, fix: { fixing = $0 })
+                .fixConfirmation($fixing, fleet: fleet)
         }
     }
 }
@@ -258,7 +261,7 @@ struct ActivityRow: View {
                     if let url = URL(string: device.verificationUrl) { openURL(url) }
                 }
             case .failed:
-                if item.fixable { PillButton(title: "Fix with AI", symbol: "sparkles", action: fix) }
+                if item.fixable { PillButton(title: "Fix with AI…", symbol: "sparkles", action: fix) }
                 PillButton(title: "Retry", action: retry)
             default: EmptyView()
             }
@@ -281,6 +284,8 @@ struct ActivityDetail: View {
     let key: JobKey
     let back: () -> Void
     @Environment(\.openURL) private var openURL
+    /// The job whose Fix with AI asks before it starts.
+    @State private var fixing: JobKey?
 
     var body: some View {
         let progress = fleet.progress(key)
@@ -346,7 +351,8 @@ struct ActivityDetail: View {
             HStack(spacing: 8) {
                 PillButton(title: "Retry", symbol: "arrow.clockwise", prominent: true) { fleet.retry(key) }
                 if fleet.canFix(key) {
-                    PillButton(title: "Fix with AI", symbol: "sparkles") { Task { await fleet.fix(key) } }
+                    PillButton(title: "Fix with AI…", symbol: "sparkles") { fixing = key }
+                        .fixConfirmation($fixing, fleet: fleet)
                 }
             }
         default:

@@ -359,6 +359,8 @@ struct ProvidersView: View {
     @State private var removing: DestructiveAction?
     /// Why the last rename from the list was refused.
     @State private var changeError: String?
+    /// The failed job whose Fix with AI asks before it starts.
+    @State private var fixing: JobKey?
     private let period = UsagePeriod.week
 
     /// A login renamed from the list, and what that changes.
@@ -472,7 +474,7 @@ struct ProvidersView: View {
             open: { pages.open(.account(loginId: $0.id)) },
             signIn: { fleet.relogin($0.accountId, on: $0.place.hostId) },
             retry: { fleet.retry($0) },
-            fix: { key in Task { await fleet.fix(key) } },
+            fix: { fixing = $0 },
             install: { fleet.install($0.provider, on: $0.hostId) },
             setUp: { presented = .setUp },
             addAccount: { sheet = .addAccount },
@@ -484,6 +486,7 @@ struct ProvidersView: View {
             remove: { login, target, row in
                 removing = target.removal(of: login, row: row, through: LoginChanges(fleet: fleet))
             }))
+            .fixConfirmation($fixing, fleet: fleet)
         HerderVersionsSection(fleet: fleet).padding(.top, 28)
         if !fleet.mcpMachines.isEmpty { McpServersSection(fleet: fleet).padding(.top, 28) }
         if let report, !report.models.isEmpty { models(report.models).padding(.top, 28) }
@@ -661,7 +664,7 @@ struct ProvidersPage: View {
                 } fix: {
                     HStack(spacing: 8) {
                         if overview.fixable.contains(failed.key) {
-                            PillButton(title: "Fix with AI", symbol: "sparkles") { actions.fix(failed.key) }
+                            PillButton(title: "Fix with AI…", symbol: "sparkles") { actions.fix(failed.key) }
                         }
                         PillButton(title: "Retry", prominent: true) { actions.retry(failed.key) }
                     }

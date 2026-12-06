@@ -9,21 +9,26 @@ struct QuestionRecord: View {
 
     var body: some View {
         let text = QuestionText(question.text, choices: question.choices)
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Image(systemName: "questionmark.bubble").foregroundStyle(Theme.secondary)
+        VStack(alignment: .leading, spacing: Space.p12) {
+            HStack(spacing: Space.p8) {
+                Image(systemName: "questionmark.bubble")
+                    .foregroundStyle(waitsForYou ? Theme.attention : Theme.tertiary)
+                    .accessibilityHidden(true)
                 Text(question.routedTo == .primary ? "Question for the primary session" : "Question")
-                    .fontWeight(.semibold).foregroundStyle(Theme.text)
-                Spacer(minLength: 8)
-                Text(status).foregroundStyle(waitsForYou ? Theme.attention : Theme.tertiary)
+                    .font(Theme.title).foregroundStyle(Theme.text)
+                Spacer(minLength: Space.p8)
+                if waitsForYou {
+                    Badge(status, tone: .warning)
+                } else {
+                    Text(status).font(Theme.meta).foregroundStyle(Theme.tertiary)
+                }
             }
-            .font(.footnote)
             if let reason = question.reason {
-                Label(reason.text, systemImage: "arrow.turn.up.right").font(.caption).foregroundStyle(Theme.tertiary)
+                Label(reason.text, systemImage: "arrow.turn.up.right").font(Theme.meta).foregroundStyle(Theme.tertiary)
             }
             MarkdownText(text: text.body)
             if question.answer != nil && !text.choices.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: Space.p8) {
                     ForEach(Array(text.choices.enumerated()), id: \.offset) { index, choice in
                         ChoiceLine(choice: choice, picked: question.picked.contains(index))
                     }
@@ -31,17 +36,15 @@ struct QuestionRecord: View {
             }
             if case .text(let typed)? = question.answer {
                 TranscriptText(typed, style: .subheadline)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 8)
+                    .padding(.horizontal, Space.p12)
+                    .padding(.vertical, Space.p8)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Theme.raised, in: .rect(cornerRadius: 8))
+                    .background(Theme.raised, in: .rect(cornerRadius: Radius.md))
             }
         }
-        .padding(14)
+        .padding(Space.p16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.card, in: .rect(cornerRadius: Radius.lg))
-        .overlay(RoundedRectangle(cornerRadius: Radius.lg)
-            .strokeBorder(waitsForYou ? Theme.attention.opacity(0.6) : Theme.stroke))
+        .surface(border: waitsForYou ? Theme.attentionBorder : Theme.stroke)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("question-\(question.id)")
     }
@@ -63,25 +66,24 @@ private struct ChoiceLine: View {
     let picked: Bool
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
+        HStack(alignment: .firstTextBaseline, spacing: Space.p8) {
             Image(systemName: picked ? "checkmark.circle.fill" : "circle")
                 .imageScale(.small)
-                .foregroundStyle(picked ? Theme.attention : Theme.tertiary)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
+                .foregroundStyle(picked ? Theme.accent : Theme.tertiary)
+            VStack(alignment: .leading, spacing: Space.p2) {
+                HStack(spacing: Space.p6) {
                     Text(choice.label)
-                        .font(.subheadline.weight(picked ? .semibold : .regular))
+                        .font(picked ? Theme.title : Theme.body)
                         .foregroundStyle(picked ? Theme.text : Theme.secondary)
                     if choice.recommended {
-                        Text("Recommended").font(.caption2.weight(.medium)).foregroundStyle(Theme.tertiary)
+                        Text("Recommended").font(Theme.caption).foregroundStyle(Theme.tertiary)
                     }
                 }
                 if let detail = choice.detail {
-                    Text(MarkdownText.inline(detail)).font(.footnote).foregroundStyle(Theme.tertiary)
+                    Text(MarkdownText.inline(detail)).font(Theme.meta).foregroundStyle(Theme.tertiary)
                 }
             }
         }
-        .opacity(picked ? 1 : 0.75)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(picked ? .isSelected : [])
     }

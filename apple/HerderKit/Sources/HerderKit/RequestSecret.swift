@@ -38,7 +38,7 @@ struct SecretRequestAsk: View {
     @State private var explaining = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Space.p12) {
             header
             destination
             if !inSheetView { context }
@@ -55,7 +55,7 @@ struct SecretRequestAsk: View {
                 valueField
                 // The card shows the machine's refusal under itself; the sheet hides the card.
                 if let refusal = fleet.refusals[request.session.key] {
-                    Text(refusal).font(.footnote).foregroundStyle(Theme.failure)
+                    Text(refusal).font(Theme.meta).foregroundStyle(Theme.failure)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 sheetButtons
@@ -66,7 +66,7 @@ struct SecretRequestAsk: View {
             entry
             #endif
             if let problem {
-                Text(problem).font(.footnote).foregroundStyle(Theme.failure)
+                Text(problem).font(Theme.meta).foregroundStyle(Theme.failure)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -97,7 +97,7 @@ struct SecretRequestAsk: View {
     /// Esc closes the sheet and leaves the request pending; ⌘V pastes the value whole, its
     /// lines too, which a secure field would drop; Return stores.
     private var sheetButtons: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Space.p8) {
             Spacer(minLength: 0)
             Button("Cancel") { close?() }
                 .keyboardShortcut(.cancelAction)
@@ -124,30 +124,25 @@ struct SecretRequestAsk: View {
 
     /// The key and the secret's name, which is the question; Decline answers no.
     private var header: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Space.p8) {
             Image(systemName: "key.fill")
-                .font(.subheadline.weight(.bold))
+                .font(Theme.title)
                 .foregroundStyle(Theme.attention)
+                .accessibilityHidden(true)
             Text(secret.name)
-                .font(.system(.subheadline, design: .monospaced).weight(.semibold))
+                .font(Theme.mono.weight(.semibold))
                 .foregroundStyle(Theme.text)
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .textSelection(.enabled)
                 .accessibilityIdentifier("request-secret-name")
-            Spacer(minLength: 4)
-            Text(request.age).font(.caption).foregroundStyle(Theme.tertiary)
-            Button { Task { await fleet.answer(request, allow: false) } } label: {
-                Text("Decline")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Theme.secondary)
-                    .padding(.horizontal, 10)
-                    .frame(minHeight: Self.small)
-                    .background(Theme.raised, in: .capsule)
-                    .hitTarget()
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("request-secret-decline")
+            Spacer(minLength: Space.p4)
+            Text(request.age).font(Theme.meta).foregroundStyle(Theme.tertiary)
+            Button("Decline") { Task { await fleet.answer(request, allow: false) } }
+                .buttonStyle(.secondary)
+                .controlSize(.small)
+                .fixedSize()
+                .accessibilityIdentifier("request-secret-decline")
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Secret requested: \(secret.name)")
@@ -155,24 +150,23 @@ struct SecretRequestAsk: View {
 
     /// "→ coingate · hub-0", a menu of the hub's sets, and whether storing replaces a value.
     private var destination: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Space.p8) {
             Menu {
                 Picker("Set", selection: Binding(get: { chosen }, set: { picked = $0 })) {
                     ForEach(choices, id: \.self) { Text($0).tag($0) }
                 }
                 .pickerStyle(.inline)
             } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: "arrow.right").font(.caption2.weight(.bold))
-                    Text(Self.destination(set: chosen, hub: hub?.name)).lineLimit(1)
-                    Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.semibold))
+                HStack(spacing: Space.p6) {
+                    Text("Into").foregroundStyle(Theme.tertiary)
+                    Text(Self.destination(set: chosen, hub: hub?.name)).foregroundStyle(Theme.text).lineLimit(1)
+                    Image(systemName: "chevron.up.chevron.down").imageScale(.small)
                         .foregroundStyle(Theme.tertiary)
                 }
-                .font(.caption.weight(.medium))
-                .foregroundStyle(Theme.secondary)
-                .padding(.horizontal, 9)
-                .frame(minHeight: Self.small)
-                .background(Theme.raised, in: .capsule)
+                .font(Theme.meta.weight(.medium))
+                .padding(.horizontal, Space.p8)
+                .frame(minHeight: ControlHeight.sm)
+                .surface(radius: Radius.sm, border: Theme.strokeStrong)
                 .hitTarget()
             }
             .menuStyle(.button)
@@ -183,10 +177,7 @@ struct SecretRequestAsk: View {
             .accessibilityHint("Picks another set")
             .accessibilityIdentifier("request-secret-set")
             if Self.replaces(secret, set: chosen, held: held) {
-                Label("Replaces its value", systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(Theme.attention)
-                    .lineLimit(1)
+                Badge("Replaces its value", symbol: "exclamationmark.triangle.fill", tone: .warning)
                     .help("\(chosen) already holds \(secret.name): storing replaces its value.")
                     .accessibilityLabel("\(chosen) already holds \(secret.name): storing replaces its value.")
                     .accessibilityIdentifier("request-secret-replaces")
@@ -197,23 +188,23 @@ struct SecretRequestAsk: View {
 
     /// What the value is, then where to get it, a numbered step a line, links tappable.
     private func hintView(_ hint: SecretHint) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: Space.p6) {
             if !hint.lead.isEmpty {
                 Text(Self.linked(hint.lead))
-                    .font(.footnote)
+                    .font(Theme.body)
                     .foregroundStyle(Theme.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             ForEach(Array(hint.steps.enumerated()), id: \.offset) { index, step in
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: Space.p8) {
                     Text("\(index + 1)")
-                        .font(.caption2.weight(.bold).monospacedDigit())
+                        .font(Theme.caption.monospacedDigit())
                         .foregroundStyle(Theme.secondary)
                         .frame(width: 18, height: 18)
                         .background(Theme.raised, in: .circle)
                         .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
                     Text(Self.linked(step))
-                        .font(.footnote)
+                        .font(Theme.body)
                         .foregroundStyle(Theme.text)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -229,7 +220,7 @@ struct SecretRequestAsk: View {
     /// The value, and beside it Paste while it is empty, Store once it is not: never a grey
     /// button with nothing to say. Return in the field stores too.
     private var entry: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Space.p8) {
             valueField
             if value.isEmpty {
                 PasteButton(payloadType: String.self) { strings in
@@ -237,14 +228,21 @@ struct SecretRequestAsk: View {
                     Task { @MainActor in value = SecretInput(text: text) }
                 }
                 .labelStyle(.titleAndIcon)
-                .buttonBorderShape(.roundedRectangle(radius: Radius.lg))
+                .buttonBorderShape(.roundedRectangle(radius: Radius.md))
                 .controlSize(.large)
-                .tint(Theme.attention)
+                .tint(Theme.accent)
                 .accessibilityIdentifier("request-secret-paste")
             } else {
-                ActionButton(title: "Store", style: .primary) { await store() }
-                    .frame(width: 92)
-                    .accessibilityIdentifier("request-secret-store")
+                Button { Task { await store() } } label: {
+                    Group {
+                        if storing { ProgressView().controlSize(.small).tint(Theme.onAccent) } else { Text("Store") }
+                    }
+                    .frame(minWidth: 64)
+                }
+                .buttonStyle(.primary)
+                .controlSize(.large)
+                .disabled(storing)
+                .accessibilityIdentifier("request-secret-store")
             }
         }
     }
@@ -252,10 +250,10 @@ struct SecretRequestAsk: View {
     /// A secure field for one line, or what was pasted for a value of several, such as a PEM
     /// key, whose newlines a secure field drops: its size, and a button that clears it.
     private var valueField: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Space.p6) {
             if Self.isMultiline(value) {
                 Image(systemName: "doc.on.clipboard").foregroundStyle(Theme.secondary)
-                Text(Self.pasted(value)).font(.subheadline).foregroundStyle(Theme.text).lineLimit(1)
+                Text(Self.pasted(value)).font(Theme.body).foregroundStyle(Theme.text).lineLimit(1)
                     .accessibilityIdentifier("request-secret-pasted")
                 Spacer(minLength: 0)
                 Button { value = SecretInput() } label: {
@@ -297,17 +295,16 @@ struct SecretRequestAsk: View {
             .accessibilityIdentifier("request-secret-info")
             .popover(isPresented: $explaining) {
                 Text(Self.reassurance)
-                    .font(.footnote)
+                    .font(Theme.body)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(width: 240)
-                    .padding(14)
+                    .padding(Space.p12)
                     .presentationCompactAdaptation(.popover)
             }
         }
-        .padding(.horizontal, 12)
-        .frame(maxWidth: .infinity, minHeight: 48)
-        .background(Theme.canvas, in: .rect(cornerRadius: Radius.lg))
-        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(value.isEmpty ? Theme.attention : Theme.stroke))
+        .padding(.horizontal, Space.p12)
+        .frame(maxWidth: .infinity, minHeight: ControlHeight.lg)
+        .surface(radius: Radius.md, fill: .ground, border: focused ? Theme.accent : Theme.strokeStrong)
         // The sheet is there to take the value: it opens on the field.
         .onAppear { if inSheetView { focused = true } }
     }
@@ -323,13 +320,6 @@ struct SecretRequestAsk: View {
             #endif
         }
     }
-
-    /// The height of the header's and the destination's small controls.
-    #if os(iOS)
-    private static var small: CGFloat { 32 }
-    #else
-    private static var small: CGFloat { 24 }
-    #endif
 
     private var chosen: String { picked ?? secret.set }
 
@@ -403,7 +393,7 @@ struct SecretRequestAsk: View {
 struct SecretSheetFrame: ViewModifier {
     func body(content: Content) -> some View {
         content
-            .padding(20)
+            .padding(Space.p24)
             .frame(width: 480)
             .background(Theme.sheet)
     }

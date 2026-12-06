@@ -1,9 +1,9 @@
 import Herder
 import SwiftUI
 
-/// Approving a new machine or a terminal sign-in: what asks, the large code to compare with the
-/// terminal's, the fingerprint, then Approve with Face ID or Not mine; once approved, what comes
-/// next.
+/// Approving a new machine or a terminal sign-in: the question, the code to compare with the
+/// terminal's, what approving does, then Approve with Face ID or Not Mine; once approved, what
+/// comes next.
 // screen: approve
 struct ApprovalSheet: View {
     let approval: Approval
@@ -23,18 +23,17 @@ struct ApprovalSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: Space.p20) {
             switch approval.state {
             case .approved: approved
             default: asking
             }
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 20)
+        .padding(Space.p24)
         .frame(maxWidth: .infinity, alignment: .leading)
         .layer(.sheet)
         #if os(macOS)
-        .frame(idealWidth: 400)
+        .frame(idealWidth: 420)
         #else
         .presentationDetents([.medium, .large])
         .presentationBackground(Theme.sheet)
@@ -46,45 +45,60 @@ struct ApprovalSheet: View {
     private var request: ApprovalRequest { approval.request }
 
     @ViewBuilder private var asking: some View {
-        Text(eyebrow).font(.caption).foregroundStyle(Theme.tertiary)
-        Text(title).font(.title3.weight(.bold)).foregroundStyle(Theme.text)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.top, 2)
-        Text(about).font(Theme.body).foregroundStyle(Theme.secondary).padding(.top, 4)
-        Text(request.spokenCode)
-            .font(.system(size: 30, weight: .bold, design: .monospaced))
-            .tracking(3.6)
-            .foregroundStyle(Theme.text)
-            .frame(maxWidth: .infinity)
-            .padding(.top, 14)
-            .accessibilityIdentifier("approval-code")
-        Text("Check that the terminal shows the same code")
-            .font(.caption).foregroundStyle(Theme.secondary)
-            .frame(maxWidth: .infinity)
-            .padding(.top, 4)
-        VStack(alignment: .leading, spacing: 2) {
-            Text("Fingerprint \(Text(request.shortFingerprint).font(Theme.monoSmall).foregroundStyle(Theme.secondary))")
-            Text(consequence).fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: Space.p4) {
+            Text(title).font(Theme.heading).foregroundStyle(Theme.text)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            if !about.isEmpty {
+                Text(about).font(Theme.meta).foregroundStyle(Theme.secondary)
+            }
         }
-        .font(.footnote)
-        .foregroundStyle(Theme.text)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, 10)
-        .padding(.horizontal, 12)
-        .background(.card, in: .rect(cornerRadius: Radius.lg))
-        .padding(.vertical, 12)
+        VStack(spacing: Space.p6) {
+            Text(request.spokenCode)
+                .font(.system(.largeTitle, design: .monospaced).weight(.semibold))
+                .tracking(3)
+                .foregroundStyle(Theme.text)
+                .accessibilityIdentifier("approval-code")
+            Text("Check that the terminal shows the same code")
+                .font(Theme.meta).foregroundStyle(Theme.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, Space.p16)
+        .padding(.horizontal, Space.p12)
+        .surface()
+        VStack(alignment: .leading, spacing: Space.p12) {
+            Text(consequence).font(Theme.body).foregroundStyle(Theme.text)
+                .fixedSize(horizontal: false, vertical: true)
+            KeyValueList(keyWidth: 88) {
+                KeyValueRow("Fingerprint", request.shortFingerprint, mono: true)
+            }
+        }
         if case .failed(let why) = approval.state {
-            Text(why).font(.footnote).foregroundStyle(Theme.danger).padding(.bottom, 8)
+            Callout(.danger, title: "Couldn’t approve", message: why)
         }
-        WideButton(title: "Approve with \(biometry)", primary: true) { Task { await approval.approve() } }
+        VStack(spacing: Space.p8) {
+            Button { Task { await approval.approve() } } label: {
+                Group {
+                    if approval.state == .signing {
+                        ProgressView().controlSize(.small).tint(Theme.onAccent)
+                    } else {
+                        Text("Approve with \(biometry)")
+                    }
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.primary)
             .disabled(approval.state == .signing)
             .keyboardShortcut(.defaultAction)
             .accessibilityIdentifier("approve")
-        WideButton(title: request.kind == .login ? "Not me" : "Not mine", danger: true) {
-            approval.decline()
+            Button { approval.decline() } label: {
+                Text(request.kind == .login ? "Not Me" : "Not Mine").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.secondary)
+            .disabled(approval.state == .signing)
+            .accessibilityIdentifier("decline")
         }
-        .padding(.top, 8)
-        .accessibilityIdentifier("decline")
+        .controlSize(.large)
         if offersNewPasskey, request.kind == .machine { newPasskey }
     }
 
@@ -92,79 +106,65 @@ struct ApprovalSheet: View {
     /// or each of their devices would become a person of its own.
     @ViewBuilder private var newPasskey: some View {
         if naming {
-            TextField("Your name", text: $newName)
-                .textFieldStyle(.roundedBorder)
-                .padding(.top, 14)
-                .accessibilityIdentifier("new-passkey-name")
             let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
-            WideButton(title: "Create Passkey as \(name.isEmpty ? "…" : name)") {
-                Task { await approval.approve(newPasskey: name) }
+            VStack(alignment: .leading, spacing: Space.p8) {
+                FormField(label: "Your name") {
+                    TextInput(placeholder: "Your name", text: $newName)
+                        .accessibilityIdentifier("new-passkey-name")
+                }
+                Button { Task { await approval.approve(newPasskey: name) } } label: {
+                    Text("Create Passkey as \(name.isEmpty ? "…" : name)").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.secondary)
+                .controlSize(.large)
+                .disabled(name.isEmpty || approval.state == .signing)
             }
-            .disabled(name.isEmpty || approval.state == .signing)
-            .padding(.top, 8)
         } else {
             Button("New to herder? Create a passkey") { naming = true }
-                .font(.footnote)
-                .buttonStyle(.plain)
-                .foregroundStyle(Theme.secondary)
+                .buttonStyle(.ghost)
+                .controlSize(.small)
                 .frame(maxWidth: .infinity)
-                .padding(.top, 14)
         }
     }
 
     @ViewBuilder private var approved: some View {
-        Image(systemName: "face.smiling")
-            .font(.system(size: 26))
-            .foregroundStyle(Theme.accent)
-            .frame(width: 58, height: 58)
-            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Theme.accent, lineWidth: 2.5))
-            .frame(maxWidth: .infinity)
-            .padding(.top, 4)
-            .padding(.bottom, 10)
-        Text(doneTitle).font(.title3.weight(.bold)).foregroundStyle(Theme.text)
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity)
-            .accessibilityIdentifier("approved")
-        Text(doneDetail).font(Theme.body).foregroundStyle(Theme.secondary)
-            .multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity)
-            .padding(.top, 4)
-            .padding(.bottom, 12)
-        if request.kind == .machine, !hubs.isEmpty {
-            Button(action: linkHub) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Next: \(Text("Link a hub").bold()) for backup and secrets").foregroundStyle(Theme.text)
-                    Text(hubs.joined(separator: " · ")).foregroundStyle(Theme.secondary)
-                }
-                .font(.footnote)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 10)
-                .padding(.horizontal, 12)
-                .background(.card, in: .rect(cornerRadius: Radius.lg))
-                .contentShape(.rect)
+        VStack(spacing: Space.p8) {
+            Image(systemName: "checkmark.circle.fill")
+                .font(.largeTitle)
+                .foregroundStyle(Theme.success)
+                .accessibilityHidden(true)
+            Text(doneTitle).font(Theme.heading).foregroundStyle(Theme.text)
+                .multilineTextAlignment(.center)
+                .accessibilityIdentifier("approved")
+            Text(doneDetail).font(Theme.body).foregroundStyle(Theme.secondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, Space.p8)
+        VStack(spacing: Space.p8) {
+            Button {
+                if request.kind == .machine { open() }
+                dismiss()
+            } label: {
+                Text(request.kind == .login ? "Done" : "Open \(request.name)").frame(maxWidth: .infinity)
             }
-            .buttonStyle(.plain)
-            .padding(.bottom, 12)
+            .buttonStyle(.primary)
+            .keyboardShortcut(.defaultAction)
+            if request.kind == .machine, !hubs.isEmpty {
+                Button(action: linkHub) {
+                    Text("Link a Hub for Backup and Secrets…").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.secondary)
+            }
         }
-        WideButton(title: request.kind == .login ? "Done" : "Open \(request.name)", primary: true) {
-            if request.kind == .machine { open() }
-            dismiss()
-        }
-        .keyboardShortcut(.defaultAction)
-    }
-
-    private var eyebrow: String {
-        switch request.kind {
-        case .machine: "NEW MACHINE"
-        case .login: "TERMINAL SIGN-IN"
-        }
+        .controlSize(.large)
     }
 
     private var title: String {
         switch request.kind {
-        case .machine: "\(request.name) wants you as its owner"
-        case .login: "A terminal on \(request.name) wants to sign in as you"
+        case .machine: "Make \(request.name) yours?"
+        case .login: "Sign in a terminal on \(request.name) as you?"
         }
     }
 
@@ -178,10 +178,10 @@ struct ApprovalSheet: View {
     private var consequence: String {
         switch request.kind {
         case .machine:
-            teammates.isEmpty ? "It becomes yours; nobody else gets access unless you add them."
-                : "It becomes yours; \(Directory.list(teammates)) get\(teammates.count == 1 ? "s" : "") access only if you add them."
+            teammates.isEmpty ? "You become its owner. Nobody else gets access unless you add them."
+                : "You become its owner. \(Directory.list(teammates)) get\(teammates.count == 1 ? "s" : "") access only if you add them."
         case .login:
-            "It gets its own sign-in under you, listed with your devices. Your passkey stays on this device."
+            "The terminal gets its own sign-in under your name, listed with your devices. Your passkey stays on this device."
         }
     }
 
@@ -194,8 +194,8 @@ struct ApprovalSheet: View {
 
     private var doneDetail: String {
         switch request.kind {
-        case .machine: "Your \(devices) can use it now: no code needed on them."
-        case .login: "It's listed under your devices in People; sign it out there."
+        case .machine: "Your \(devices) can use it now, no code needed."
+        case .login: "Sign it out from your devices in People."
         }
     }
 }

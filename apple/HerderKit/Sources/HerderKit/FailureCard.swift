@@ -199,53 +199,56 @@ struct FailureCardView: View {
         }
     }
 
-    private var tint: Color { card.kind == .problem ? Theme.failure : Theme.attention }
+    /// A turn that failed is danger; a signed-out account or a used-up limit, which the user
+    /// can fix or wait out, is a warning.
+    private var tone: Tone { card.kind == .problem ? .danger : .warning }
 
     private var content: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top, spacing: 10) {
-                Image(systemName: card.kind == .limit ? "hourglass" : "exclamationmark.circle.fill")
-                    .font(.subheadline.weight(.bold))
-                    .foregroundStyle(tint)
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(card.title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text)
+        VStack(alignment: .leading, spacing: Space.p12) {
+            HStack(alignment: .top, spacing: Space.p12) {
+                Image(systemName: card.kind == .limit ? "hourglass" : tone.symbol)
+                    .font(.body)
+                    .foregroundStyle(tone.foreground)
+                    .frame(height: 18)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: Space.p4) {
+                    HStack(alignment: .firstTextBaseline, spacing: Space.p6) {
+                        Text(card.title).font(Theme.title).foregroundStyle(Theme.text)
                             .fixedSize(horizontal: false, vertical: true)
                         if failure.count > 1 {
-                            Text("×\(failure.count)").font(.caption.weight(.semibold)).monospacedDigit()
+                            Text("×\(failure.count)").font(Theme.meta.weight(.semibold)).monospacedDigit()
                                 .foregroundStyle(Theme.secondary)
                                 .accessibilityLabel("\(failure.count) times")
                         }
                     }
-                    Text(card.message).font(.footnote).foregroundStyle(Theme.secondary)
+                    Text(card.message).font(Theme.body).foregroundStyle(Theme.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                Spacer(minLength: 0)
-                Button { fleet.dismissFailure(key) } label: {
-                    Image(systemName: "xmark").font(.caption.weight(.semibold)).foregroundStyle(Theme.tertiary)
-                        .frame(width: 24, height: 24).contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .help("Close; it stays in the transcript as a line")
-                .accessibilityLabel("Close")
+                .frame(maxWidth: .infinity, alignment: .leading)
+                IconButton(symbol: "xmark", help: "Close; it stays in the transcript as a line") { fleet.dismissFailure(key) }
+                    .controlSize(.small)
             }
-            FlowLayout(spacing: 8) {
+            FlowLayout(spacing: Space.p8) {
                 ForEach(Array(card.actions.enumerated()), id: \.offset) { _, action in button(action) }
             }
+            .controlSize(.small)
+            .padding(.leading, Space.p32)
             if details {
                 TranscriptText(failure.error.message, style: .caption, monospaced: true, color: Theme.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(10)
-                    .background(.ground, in: .rect(cornerRadius: 8))
+                    .padding(Space.p8)
+                    .background(.ground, in: .rect(cornerRadius: Radius.sm))
+                    .padding(.leading, Space.p32)
             }
             if let refusal = fleet.refusals[key] {
-                Text(refusal).font(.footnote).foregroundStyle(Theme.failure)
+                Text(refusal).font(Theme.meta).foregroundStyle(Theme.failure)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, Space.p32)
             }
         }
-        .padding(14)
+        .padding(Space.p12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.card, in: .rect(cornerRadius: Radius.lg))
-        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(tint.opacity(0.7), lineWidth: 1.5))
+        .surface(radius: Radius.md, fill: tone.fill, border: tone.border)
         .accessibilityIdentifier("failure-card")
     }
 
@@ -254,14 +257,15 @@ struct FailureCardView: View {
         case .signIn:
             let job = failure.accountId.map { JobKey(hostId: key.hostId, kind: .relogin($0)) }
             let signingIn = job.map { fleet.activity[$0] != nil && fleet.activity.phase($0) != .ended } ?? false
-            PillButton(title: signingIn ? "Signing in… see Activity" : "Sign in again", prominent: true) {
+            Button(signingIn ? "Signing In… See Activity" : "Sign In Again") {
                 guard let accountId = failure.accountId else { return }
                 fleet.relogin(accountId, on: key.hostId)
             }
+            .buttonStyle(.primary)
             .disabled(signingIn)
             .help("Logs the account in again in Activity; the held messages send once it works")
         case .continueOn(let accountId, let label):
-            PillButton(title: "Continue on \(label) account") {
+            Button("Continue on \(label) Account") {
                 guard let account = fleet.machines.first(where: { $0.hostId == key.hostId })?
                     .accounts.first(where: { $0.accountId == accountId }) else { return }
                 let resend = card.kind == .limit ? failure.prompt : nil
@@ -271,16 +275,21 @@ struct FailureCardView: View {
                     if let resend, fleet.refusals[key] == nil { await fleet.submit(resend, to: key) }
                 }
             }
+            .buttonStyle(.secondary)
+            .help("Moves this session to the \(label) account")
         case .wait:
-            PillButton(title: "Wait", prominent: true) { waiting = true }
+            Button("Wait") { waiting = true }
+                .buttonStyle(.primary)
                 .help("The machine sends the message again once the limit resets")
         case .retry:
-            PillButton(title: "Retry", prominent: true) {
+            Button("Retry") {
                 guard let prompt = failure.prompt else { return }
                 Task { await fleet.submit(prompt, to: key) }
             }
+            .buttonStyle(.primary)
         case .details:
-            PillButton(title: details ? "Hide Details" : "Details") { details.toggle() }
+            Button(details ? "Hide Details" : "Details") { details.toggle() }
+                .buttonStyle(.ghost)
         }
     }
 }
