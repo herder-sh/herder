@@ -90,7 +90,7 @@ impl FolderBrowser {
     pub fn new(sender: Sender, host_id: HostId, picked: &gtk::Entry) -> Self {
         let up = gtk::Button::builder()
             .icon_name("go-up-symbolic")
-            .tooltip_text("The folder above")
+            .tooltip_text("Parent folder")
             .css_classes(["flat"])
             .build();
         let path = gtk::Label::builder()
@@ -281,9 +281,8 @@ impl FolderBrowser {
             } else {
                 "folder-symbolic"
             });
-            if entry.is_repo {
-                icon.add_css_class("accent");
-            } else {
+            // A repository's icon in the text colour, a plain folder's dimmed.
+            if !entry.is_repo {
                 icon.add_css_class("dim-label");
             }
             row.append(&icon);
