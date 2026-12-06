@@ -14,6 +14,7 @@ use herder_protocol::{
     PermissionMode, Project, ProjectId, Role, SessionStatus,
 };
 
+use crate::design::{self, DestructiveAction, Scope, Tone};
 use crate::session_view::Sender;
 use crate::skills::ProjectSkills;
 
@@ -294,11 +295,7 @@ impl ProjectSettings {
             (Some(machine), Some(project)) => {
                 if let Some(notice) = owners_only(machine) {
                     let group = adw::PreferencesGroup::new();
-                    let row = adw::ActionRow::builder()
-                        .title(glib::markup_escape_text(&notice))
-                        .build();
-                    row.add_prefix(&gtk::Image::from_icon_name("dialog-information-symbolic"));
-                    group.add(&row);
+                    group.add(&design::callout(Tone::Info, &notice, "", &[]));
                     groups.push(group);
                 }
                 groups.push(self.appearance(machine, project));
@@ -318,12 +315,12 @@ impl ProjectSettings {
         groups.push(self.skills_link(&state.machines));
         if let Some(error) = &state.error {
             let group = adw::PreferencesGroup::new();
-            let row = adw::ActionRow::builder()
-                .title(glib::markup_escape_text(error))
-                .build();
-            row.add_prefix(&gtk::Image::from_icon_name("dialog-warning-symbolic"));
-            row.add_css_class("error");
-            group.add(&row);
+            group.add(&design::callout(
+                Tone::Danger,
+                "That didn’t work",
+                error,
+                &[],
+            ));
             groups.push(group);
         }
         if !reach.clones.is_empty() {
@@ -822,22 +819,21 @@ impl ProjectSettings {
     }
 
     fn confirm_remove(&self, clone: &Clone) {
-        let name = self.title.title();
-        let dialog = adw::AlertDialog::builder()
-            .heading(format!("Remove project {name} from {}?", clone.name))
-            .body(format!(
-                "herder stops listing it on {} only; your other machines keep it. Its folder stays \
-                 on disk and archived sessions keep their history. You can add it to {} again.",
-                clone.name, clone.name
-            ))
-            .build();
-        let confirm = format!("Remove from {}", clone.name);
-        dialog.add_responses(&[("cancel", "Cancel"), ("remove", &confirm)]);
-        dialog.set_response_appearance("remove", adw::ResponseAppearance::Destructive);
-        dialog.set_close_response("cancel");
+        let action = DestructiveAction {
+            verb: "Remove".to_owned(),
+            object: "project".to_owned(),
+            identity: self.title.title().to_string(),
+            detail: String::new(),
+            scope: Scope::Machine(clone.name.clone()),
+            preposition: "from".to_owned(),
+            consequences: vec![
+                "Its clones stay on disk. Archived sessions keep their history.".to_owned(),
+            ],
+            recovery: Some(format!("Add the project to {} again.", clone.name)),
+        };
         let page = self.clone();
         let host_id = clone.host_id.clone();
-        dialog.connect_response(Some("remove"), move |_, _| {
+        design::confirm_destructive(&self.page, &action, move || {
             page.run(
                 host_id.clone(),
                 CommandBody::RemoveProject {
@@ -845,7 +841,6 @@ impl ProjectSettings {
                 },
             );
         });
-        dialog.present(Some(&self.page));
     }
 }
 
