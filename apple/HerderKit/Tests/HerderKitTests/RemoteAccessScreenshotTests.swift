@@ -145,12 +145,18 @@ import Testing
     }
 
     private func shoot(_ content: some View, size: CGSize, named name: String) async throws {
+        try await shoot(content, size: size, named: name, scheme: .dark)
+        try await shoot(content, size: size, named: name.replacingOccurrences(of: ".png", with: "-light.png"),
+                        scheme: .light)
+    }
+
+    private func shoot(_ content: some View, size: CGSize, named name: String, scheme: ColorScheme) async throws {
         let view = content
             .frame(width: size.width, height: size.height, alignment: .topLeading)
             .background(Theme.canvas)
-            .environment(\.colorScheme, .dark)
+            .environment(\.colorScheme, scheme)
         let host = NSHostingView(rootView: view)
-        host.appearance = NSAppearance(named: .darkAqua)
+        host.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
         host.frame = NSRect(origin: .zero, size: size)
         let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.contentView = host
