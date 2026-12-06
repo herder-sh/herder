@@ -357,11 +357,8 @@ pub enum Asked {
 pub fn card(failure: &Failure, card: &Card, ask: Rc<dyn Fn(Asked)>) -> gtk::Box {
     let frame = vbox(10);
     frame.add_css_class("failure-card");
-    frame.add_css_class(if card.problem {
-        "problem"
-    } else {
-        "notice-card"
-    });
+    frame.add_css_class("ds-callout");
+    frame.add_css_class(if card.problem { "danger" } else { "warning" });
     let top = hbox(10);
     let icon = gtk::Image::from_icon_name(if card.limit {
         "alarm-symbolic"
@@ -369,7 +366,7 @@ pub fn card(failure: &Failure, card: &Card, ask: Rc<dyn Fn(Asked)>) -> gtk::Box 
         "dialog-error-symbolic"
     });
     icon.set_valign(gtk::Align::Start);
-    icon.add_css_class("failure-icon");
+    icon.add_css_class("ds-callout-icon");
     top.append(&icon);
     let texts = vbox(3);
     texts.set_hexpand(true);
@@ -434,14 +431,13 @@ pub fn card(failure: &Failure, card: &Card, ask: Rc<dyn Fn(Asked)>) -> gtk::Box 
             Action::Retry => ("Retry".to_owned(), true),
             Action::Details => ("Details".to_owned(), false),
         };
-        let button = gtk::Button::builder()
-            .label(&label)
-            .css_classes(["pill-small"])
-            .halign(gtk::Align::Start)
-            .build();
-        if prominent && at == 0 {
-            button.add_css_class("suggested-action");
-        }
+        let kind = match action {
+            Action::Details => crate::design::Kind::Ghost,
+            _ if prominent && at == 0 => crate::design::Kind::Primary,
+            _ => crate::design::Kind::Secondary,
+        };
+        let button = crate::design::button(&label, kind, crate::design::Size::Small);
+        button.set_halign(gtk::Align::Start);
         let ask = Rc::clone(&ask);
         let details = details.clone();
         let prompt = failure.prompt.clone();

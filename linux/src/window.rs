@@ -1458,11 +1458,13 @@ impl MainWindow {
                     ]
                 };
                 for &(label, decision, class) in decisions {
-                    let button = gtk::Button::with_label(label);
+                    let kind = if decision == ApprovalDecision::Allow {
+                        crate::design::Kind::Primary
+                    } else {
+                        crate::design::Kind::Secondary
+                    };
+                    let button = crate::design::button(label, kind, crate::design::Size::Large);
                     button.add_css_class(class);
-                    if decision == ApprovalDecision::Allow {
-                        button.add_css_class("suggested-action");
-                    }
                     let window = self.clone();
                     let key = request.key.clone();
                     let id = id.clone();
@@ -1480,9 +1482,12 @@ impl MainWindow {
                     buttons.append(&button);
                 }
                 if *secret {
-                    let open = gtk::Button::with_label("Open");
+                    let open = crate::design::button(
+                        "Open",
+                        crate::design::Kind::Primary,
+                        crate::design::Size::Large,
+                    );
                     open.add_css_class("allow");
-                    open.add_css_class("suggested-action");
                     let window = self.clone();
                     let key = request.key.clone();
                     open.connect_clicked(move |_| window.open(&key));
@@ -1506,9 +1511,12 @@ impl MainWindow {
                 question.add_css_class("request-text");
                 card.append(&question);
                 if choices.is_empty() || *multi_select {
-                    let answer = gtk::Button::with_label("Answer…");
+                    let answer = crate::design::button(
+                        "Answer…",
+                        crate::design::Kind::Primary,
+                        crate::design::Size::Large,
+                    );
                     answer.add_css_class("allow");
-                    answer.add_css_class("suggested-action");
                     let window = self.clone();
                     let key = request.key.clone();
                     answer.connect_clicked(move |_| window.open(&key));
