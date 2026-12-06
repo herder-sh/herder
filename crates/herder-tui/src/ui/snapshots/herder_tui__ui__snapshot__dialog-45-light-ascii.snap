@@ -15,25 +15,25 @@ expression: dump(&buffer)
 |behind the dialog: what it covers dims       |
 |behind the dialog: what it covers dims       |
 
- 0   0..45  fg=#737373 bg=#fafafa
- 1   0..45  fg=#737373 bg=#fafafa
- 2   0..1   fg=#171717 bg=#ffffff
- 2   1..2   fg=#737373 bg=#ffffff
- 2   2..7   fg=#171717 bg=#ffffff BOLD
- 2   7..44  fg=#737373 bg=#ffffff
- 2  44..45  fg=#171717 bg=#ffffff
- 3   0..45  fg=#171717 bg=#ffffff
- 4   0..45  fg=#171717 bg=#ffffff
- 5   0..45  fg=#171717 bg=#ffffff
- 6   0..45  fg=#171717 bg=#ffffff
- 7   0..3   fg=#171717 bg=#ffffff
- 7   3..8   fg=#171717 bg=#ffffff BOLD
- 7   8..13  fg=#737373 bg=#ffffff
- 7  13..15  fg=#171717 bg=#ffffff
- 7  15..18  fg=#171717 bg=#ffffff BOLD
- 7  18..24  fg=#737373 bg=#ffffff
- 7  24..45  fg=#171717 bg=#ffffff
- 8   0..45  fg=#171717 bg=#ffffff
- 9   0..45  fg=#171717 bg=#ffffff
-10   0..45  fg=#737373 bg=#fafafa
-11   0..45  fg=#737373 bg=#fafafa
+ 0   0..45  fg=#7a7a7e bg=#ffffff
+ 1   0..45  fg=#7a7a7e bg=#ffffff
+ 2   0..1   fg=#1d1d1f bg=#f7f7f7
+ 2   1..2   fg=#7a7a7e bg=#f7f7f7
+ 2   2..7   fg=#1d1d1f bg=#f7f7f7 BOLD
+ 2   7..44  fg=#7a7a7e bg=#f7f7f7
+ 2  44..45  fg=#1d1d1f bg=#f7f7f7
+ 3   0..45  fg=#1d1d1f bg=#f7f7f7
+ 4   0..45  fg=#1d1d1f bg=#f7f7f7
+ 5   0..45  fg=#1d1d1f bg=#f7f7f7
+ 6   0..45  fg=#1d1d1f bg=#f7f7f7
+ 7   0..3   fg=#1d1d1f bg=#f7f7f7
+ 7   3..8   fg=#1d1d1f bg=#f7f7f7 BOLD
+ 7   8..13  fg=#7a7a7e bg=#f7f7f7
+ 7  13..15  fg=#1d1d1f bg=#f7f7f7
+ 7  15..18  fg=#1d1d1f bg=#f7f7f7 BOLD
+ 7  18..24  fg=#7a7a7e bg=#f7f7f7
+ 7  24..45  fg=#1d1d1f bg=#f7f7f7
+ 8   0..45  fg=#1d1d1f bg=#f7f7f7
+ 9   0..45  fg=#1d1d1f bg=#f7f7f7
+10   0..45  fg=#7a7a7e bg=#ffffff
+11   0..45  fg=#7a7a7e bg=#ffffff

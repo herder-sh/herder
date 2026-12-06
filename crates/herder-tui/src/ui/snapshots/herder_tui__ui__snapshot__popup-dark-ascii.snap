@@ -9,17 +9,17 @@ expression: dump(&buffer)
 |  /switch        account, provider or model  |
 |                                             |
 
- 0   0..45  fg=#ededed bg=#272727
- 1   0..27  fg=#ededed bg=#272727
- 1  27..43  fg=#7e7e7e bg=#272727
- 1  43..45  fg=#ededed bg=#272727
- 2   0..1   fg=#ededed bg=#272727
- 2   1..44  fg=#111111 bg=#0a84ff
- 2  44..45  fg=#ededed bg=#272727
- 3   0..25  fg=#ededed bg=#272727
- 3  25..43  fg=#7e7e7e bg=#272727
- 3  43..45  fg=#ededed bg=#272727
- 4   0..17  fg=#ededed bg=#272727
- 4  17..43  fg=#7e7e7e bg=#272727
- 4  43..45  fg=#ededed bg=#272727
- 5   0..45  fg=#ededed bg=#272727
+ 0   0..45  fg=#ececec bg=#3a3a3a
+ 1   0..27  fg=#ececec bg=#3a3a3a
+ 1  27..43  fg=#858585 bg=#3a3a3a
+ 1  43..45  fg=#ececec bg=#3a3a3a
+ 2   0..1   fg=#ececec bg=#3a3a3a
+ 2   1..44  fg=#ffffff bg=#0a84ff
+ 2  44..45  fg=#ececec bg=#3a3a3a
+ 3   0..25  fg=#ececec bg=#3a3a3a
+ 3  25..43  fg=#858585 bg=#3a3a3a
+ 3  43..45  fg=#ececec bg=#3a3a3a
+ 4   0..17  fg=#ececec bg=#3a3a3a
+ 4  17..43  fg=#858585 bg=#3a3a3a
+ 4  43..45  fg=#ececec bg=#3a3a3a
+ 5   0..45  fg=#ececec bg=#3a3a3a

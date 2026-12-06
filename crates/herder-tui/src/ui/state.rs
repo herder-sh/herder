@@ -112,11 +112,12 @@ pub fn dot(ui: Ui, state: State) -> Span<'static> {
     Span::styled(ui.glyphs.state(state), style(ui, state))
 }
 
-/// A status dot and the state in words: `◉ needs you`.
+/// A status dot and the state in words: `◉ needs you`. Only the dot is coloured; the words
+/// are neutral, as the apps draw a status.
 pub fn labelled(ui: Ui, state: State) -> Line<'static> {
     Line::from(vec![
         dot(ui, state),
-        Span::styled(format!(" {}", state.label()), style(ui, state)),
+        Span::styled(format!(" {}", state.label()), ui.secondary()),
     ])
 }
 

@@ -12,10 +12,9 @@ expression: dump(&buffer)
  0  15..27  fg=DarkGray bg=Reset
  0  27..34  fg=Reset bg=Reset
  1   0..7   fg=DarkGray bg=Reset
- 1   7..22  fg=Magenta bg=Reset
+ 1   7..22  fg=Reset bg=Reset
  1  22..27  fg=DarkGray bg=Reset
- 1  27..32  fg=Magenta bg=Reset
- 1  32..34  fg=Reset bg=Reset
+ 1  27..34  fg=Reset bg=Reset
  2   0..7   fg=DarkGray bg=Reset
  2   7..25  fg=Red bg=Reset
  2  25..27  fg=DarkGray bg=Reset

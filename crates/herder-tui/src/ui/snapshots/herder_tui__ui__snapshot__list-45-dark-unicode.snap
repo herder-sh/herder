@@ -15,63 +15,63 @@ expression: dump(&buffer)
 |  ○ write tests · app                    box |
 |                                             |
 
- 0   0..1   fg=#ededed bg=#111111
- 0   1..10  fg=#ededed bg=#111111 BOLD
- 0  10..36  fg=#ededed bg=#111111
- 0  36..44  fg=#7e7e7e bg=#111111
- 0  44..45  fg=#ededed bg=#111111
- 1   0..1   fg=#0a84ff bg=#272727
- 1   1..2   fg=#ededed bg=#272727
- 1   2..3   fg=#f5a524 bg=#272727 BOLD
- 1   3..8   fg=#ededed bg=#272727 BOLD
- 1   8..14  fg=#7e7e7e bg=#272727 BOLD
- 1  14..41  fg=#ededed bg=#272727
- 1  41..44  fg=#7e7e7e bg=#272727
- 1  44..45  fg=#ededed bg=#272727
- 2   0..4   fg=#ededed bg=#272727
- 2   4..44  fg=#7e7e7e bg=#272727
- 2  44..45  fg=#ededed bg=#272727
- 3   0..45  fg=#ededed bg=#272727
- 4   0..1   fg=#0a84ff bg=#111111
- 4   1..2   fg=#ededed bg=#111111
- 4   2..3   fg=#ff6166 bg=#111111
- 4   3..18  fg=#ededed bg=#111111
- 4  18..26  fg=#7e7e7e bg=#111111
- 4  26..41  fg=#ededed bg=#111111
- 4  41..44  fg=#7e7e7e bg=#111111
- 4  44..45  fg=#ededed bg=#111111
- 5   0..1   fg=#0a84ff bg=#111111
- 5   1..2   fg=#ededed bg=#111111
- 5   2..3   fg=#3fb950 bg=#111111
- 5   3..13  fg=#ededed bg=#111111
- 5  13..19  fg=#7e7e7e bg=#111111
- 5  19..41  fg=#ededed bg=#111111
- 5  41..44  fg=#7e7e7e bg=#111111
- 5  44..45  fg=#ededed bg=#111111
- 6   0..1   fg=#0a84ff bg=#111111
- 6   1..2   fg=#ededed bg=#111111
- 6   2..3   fg=#0a84ff bg=#111111
- 6   3..42  fg=#ededed bg=#111111
- 6  42..44  fg=#7e7e7e bg=#111111
- 6  44..45  fg=#ededed bg=#111111
- 7   0..45  fg=#ededed bg=#111111
- 8   0..1   fg=#ededed bg=#111111
- 8   1..5   fg=#ededed bg=#111111 BOLD
- 8   5..45  fg=#ededed bg=#111111
- 9   0..1   fg=#0a84ff bg=#111111
- 9   1..2   fg=#ededed bg=#111111
- 9   2..3   fg=#8f8f8f bg=#111111
- 9   3..10  fg=#ededed bg=#111111
- 9  10..16  fg=#7e7e7e bg=#111111
- 9  16..42  fg=#ededed bg=#111111
- 9  42..44  fg=#7e7e7e bg=#111111
- 9  44..45  fg=#ededed bg=#111111
-10   0..1   fg=#0a84ff bg=#111111
-10   1..2   fg=#ededed bg=#111111
-10   2..3   fg=#5c5c5c bg=#111111
-10   3..15  fg=#ededed bg=#111111
-10  15..21  fg=#7e7e7e bg=#111111
-10  21..41  fg=#ededed bg=#111111
-10  41..44  fg=#7e7e7e bg=#111111
-10  44..45  fg=#ededed bg=#111111
-11   0..45  fg=#ededed bg=#111111
+ 0   0..1   fg=#ececec bg=#1e1e1e
+ 0   1..10  fg=#ececec bg=#1e1e1e BOLD
+ 0  10..36  fg=#ececec bg=#1e1e1e
+ 0  36..44  fg=#858585 bg=#1e1e1e
+ 0  44..45  fg=#ececec bg=#1e1e1e
+ 1   0..1   fg=#0a84ff bg=#3a3a3a
+ 1   1..2   fg=#ececec bg=#3a3a3a
+ 1   2..3   fg=#ff9f0a bg=#3a3a3a BOLD
+ 1   3..8   fg=#ececec bg=#3a3a3a BOLD
+ 1   8..14  fg=#858585 bg=#3a3a3a BOLD
+ 1  14..41  fg=#ececec bg=#3a3a3a
+ 1  41..44  fg=#858585 bg=#3a3a3a
+ 1  44..45  fg=#ececec bg=#3a3a3a
+ 2   0..4   fg=#ececec bg=#3a3a3a
+ 2   4..44  fg=#858585 bg=#3a3a3a
+ 2  44..45  fg=#ececec bg=#3a3a3a
+ 3   0..45  fg=#ececec bg=#3a3a3a
+ 4   0..1   fg=#0a84ff bg=#1e1e1e
+ 4   1..2   fg=#ececec bg=#1e1e1e
+ 4   2..3   fg=#ff453a bg=#1e1e1e
+ 4   3..18  fg=#ececec bg=#1e1e1e
+ 4  18..26  fg=#858585 bg=#1e1e1e
+ 4  26..41  fg=#ececec bg=#1e1e1e
+ 4  41..44  fg=#858585 bg=#1e1e1e
+ 4  44..45  fg=#ececec bg=#1e1e1e
+ 5   0..1   fg=#0a84ff bg=#1e1e1e
+ 5   1..2   fg=#ececec bg=#1e1e1e
+ 5   2..3   fg=#30d158 bg=#1e1e1e
+ 5   3..13  fg=#ececec bg=#1e1e1e
+ 5  13..19  fg=#858585 bg=#1e1e1e
+ 5  19..41  fg=#ececec bg=#1e1e1e
+ 5  41..44  fg=#858585 bg=#1e1e1e
+ 5  44..45  fg=#ececec bg=#1e1e1e
+ 6   0..1   fg=#0a84ff bg=#1e1e1e
+ 6   1..2   fg=#ececec bg=#1e1e1e
+ 6   2..3   fg=#0a84ff bg=#1e1e1e
+ 6   3..42  fg=#ececec bg=#1e1e1e
+ 6  42..44  fg=#858585 bg=#1e1e1e
+ 6  44..45  fg=#ececec bg=#1e1e1e
+ 7   0..45  fg=#ececec bg=#1e1e1e
+ 8   0..1   fg=#ececec bg=#1e1e1e
+ 8   1..5   fg=#ececec bg=#1e1e1e BOLD
+ 8   5..45  fg=#ececec bg=#1e1e1e
+ 9   0..1   fg=#0a84ff bg=#1e1e1e
+ 9   1..2   fg=#ececec bg=#1e1e1e
+ 9   2..3   fg=#8e8e93 bg=#1e1e1e
+ 9   3..10  fg=#ececec bg=#1e1e1e
+ 9  10..16  fg=#858585 bg=#1e1e1e
+ 9  16..42  fg=#ececec bg=#1e1e1e
+ 9  42..44  fg=#858585 bg=#1e1e1e
+ 9  44..45  fg=#ececec bg=#1e1e1e
+10   0..1   fg=#0a84ff bg=#1e1e1e
+10   1..2   fg=#ececec bg=#1e1e1e
+10   2..3   fg=#5a5a5a bg=#1e1e1e
+10   3..15  fg=#ececec bg=#1e1e1e
+10  15..21  fg=#858585 bg=#1e1e1e
+10  21..41  fg=#ececec bg=#1e1e1e
+10  41..44  fg=#858585 bg=#1e1e1e
+10  44..45  fg=#ececec bg=#1e1e1e
+11   0..45  fg=#ececec bg=#1e1e1e

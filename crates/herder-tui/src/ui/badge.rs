@@ -91,7 +91,7 @@ mod tests {
                     Span::raw(" "),
                     neutral(ui, "NAVIGATE"),
                     Span::raw(" "),
-                    solid(ui, "APPROVAL", theme.attention),
+                    neutral(ui, "APPROVAL"),
                 ]),
                 line(vec![
                     Span::raw(" "),

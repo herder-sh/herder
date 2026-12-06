@@ -7,23 +7,23 @@ expression: dump(&buffer)
 |  ✗ deploy-preview · infra               box |
 |▶ ✓ fix-login · app                      box |
 
- 0   0..4   fg=Indexed(255) bg=Indexed(233)
- 0   4..44  fg=Indexed(244) bg=Indexed(233)
- 0  44..45  fg=Indexed(255) bg=Indexed(233)
- 1   0..45  fg=Indexed(255) bg=Indexed(233)
- 2   0..1   fg=Indexed(244) bg=Indexed(233)
- 2   1..2   fg=Indexed(255) bg=Indexed(233)
- 2   2..3   fg=Indexed(203) bg=Indexed(233)
- 2   3..18  fg=Indexed(255) bg=Indexed(233)
- 2  18..26  fg=Indexed(244) bg=Indexed(233)
- 2  26..41  fg=Indexed(255) bg=Indexed(233)
- 2  41..44  fg=Indexed(244) bg=Indexed(233)
- 2  44..45  fg=Indexed(255) bg=Indexed(233)
- 3   0..1   fg=Indexed(244) bg=Indexed(233)
- 3   1..2   fg=Indexed(255) bg=Indexed(233)
- 3   2..3   fg=Indexed(71) bg=Indexed(233) BOLD
- 3   3..13  fg=Indexed(255) bg=Indexed(233) BOLD
- 3  13..19  fg=Indexed(244) bg=Indexed(233) BOLD
- 3  19..41  fg=Indexed(255) bg=Indexed(233)
- 3  41..44  fg=Indexed(244) bg=Indexed(233)
- 3  44..45  fg=Indexed(255) bg=Indexed(233)
+ 0   0..4   fg=Indexed(255) bg=Indexed(234)
+ 0   4..44  fg=Indexed(102) bg=Indexed(234)
+ 0  44..45  fg=Indexed(255) bg=Indexed(234)
+ 1   0..45  fg=Indexed(255) bg=Indexed(234)
+ 2   0..1   fg=Indexed(102) bg=Indexed(234)
+ 2   1..2   fg=Indexed(255) bg=Indexed(234)
+ 2   2..3   fg=Indexed(203) bg=Indexed(234)
+ 2   3..18  fg=Indexed(255) bg=Indexed(234)
+ 2  18..26  fg=Indexed(102) bg=Indexed(234)
+ 2  26..41  fg=Indexed(255) bg=Indexed(234)
+ 2  41..44  fg=Indexed(102) bg=Indexed(234)
+ 2  44..45  fg=Indexed(255) bg=Indexed(234)
+ 3   0..1   fg=Indexed(102) bg=Indexed(234)
+ 3   1..2   fg=Indexed(255) bg=Indexed(234)
+ 3   2..3   fg=Indexed(77) bg=Indexed(234) BOLD
+ 3   3..13  fg=Indexed(255) bg=Indexed(234) BOLD
+ 3  13..19  fg=Indexed(102) bg=Indexed(234) BOLD
+ 3  19..41  fg=Indexed(255) bg=Indexed(234)
+ 3  41..44  fg=Indexed(102) bg=Indexed(234)
+ 3  44..45  fg=Indexed(255) bg=Indexed(234)

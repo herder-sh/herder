@@ -5,39 +5,39 @@ expression: dump(&buffer)
 |  PROMPT   enter send  shift+enter newline  / commands  @ mention  esc navigate  ● box  ● m2  ◌ hub |
 |  NAVIGATE   / commands  @ mention  esc navigate                                                    |
 
- 0   0..1   fg=#ededed bg=#111111
- 0   1..9   fg=#111111 bg=#0a84ff BOLD
- 0   9..11  fg=#ededed bg=#111111
- 0  11..16  fg=#ededed bg=#111111 BOLD
- 0  16..21  fg=#7e7e7e bg=#111111
- 0  21..23  fg=#ededed bg=#111111
- 0  23..34  fg=#ededed bg=#111111 BOLD
- 0  34..42  fg=#7e7e7e bg=#111111
- 0  42..44  fg=#ededed bg=#111111
- 0  44..45  fg=#ededed bg=#111111 BOLD
- 0  45..54  fg=#7e7e7e bg=#111111
- 0  54..56  fg=#ededed bg=#111111
- 0  56..57  fg=#ededed bg=#111111 BOLD
- 0  57..65  fg=#7e7e7e bg=#111111
- 0  65..67  fg=#ededed bg=#111111
- 0  67..70  fg=#ededed bg=#111111 BOLD
- 0  70..79  fg=#7e7e7e bg=#111111
- 0  79..81  fg=#ededed bg=#111111
- 0  81..82  fg=#3fb950 bg=#111111
- 0  82..88  fg=#ededed bg=#111111
- 0  88..89  fg=#3fb950 bg=#111111
- 0  89..94  fg=#ededed bg=#111111
- 0  94..95  fg=#f5a524 bg=#111111
- 0  95..100 fg=#ededed bg=#111111
- 1   0..1   fg=#ededed bg=#111111
- 1   1..11  fg=#ededed bg=#272727 BOLD
- 1  11..13  fg=#ededed bg=#111111
- 1  13..14  fg=#ededed bg=#111111 BOLD
- 1  14..23  fg=#7e7e7e bg=#111111
- 1  23..25  fg=#ededed bg=#111111
- 1  25..26  fg=#ededed bg=#111111 BOLD
- 1  26..34  fg=#7e7e7e bg=#111111
- 1  34..36  fg=#ededed bg=#111111
- 1  36..39  fg=#ededed bg=#111111 BOLD
- 1  39..48  fg=#7e7e7e bg=#111111
- 1  48..100 fg=#ededed bg=#111111
+ 0   0..1   fg=#ececec bg=#1e1e1e
+ 0   1..9   fg=#ffffff bg=#0a84ff BOLD
+ 0   9..11  fg=#ececec bg=#1e1e1e
+ 0  11..16  fg=#ececec bg=#1e1e1e BOLD
+ 0  16..21  fg=#858585 bg=#1e1e1e
+ 0  21..23  fg=#ececec bg=#1e1e1e
+ 0  23..34  fg=#ececec bg=#1e1e1e BOLD
+ 0  34..42  fg=#858585 bg=#1e1e1e
+ 0  42..44  fg=#ececec bg=#1e1e1e
+ 0  44..45  fg=#ececec bg=#1e1e1e BOLD
+ 0  45..54  fg=#858585 bg=#1e1e1e
+ 0  54..56  fg=#ececec bg=#1e1e1e
+ 0  56..57  fg=#ececec bg=#1e1e1e BOLD
+ 0  57..65  fg=#858585 bg=#1e1e1e
+ 0  65..67  fg=#ececec bg=#1e1e1e
+ 0  67..70  fg=#ececec bg=#1e1e1e BOLD
+ 0  70..79  fg=#858585 bg=#1e1e1e
+ 0  79..81  fg=#ececec bg=#1e1e1e
+ 0  81..82  fg=#30d158 bg=#1e1e1e
+ 0  82..88  fg=#ececec bg=#1e1e1e
+ 0  88..89  fg=#30d158 bg=#1e1e1e
+ 0  89..94  fg=#ececec bg=#1e1e1e
+ 0  94..95  fg=#ff9f0a bg=#1e1e1e
+ 0  95..100 fg=#ececec bg=#1e1e1e
+ 1   0..1   fg=#ececec bg=#1e1e1e
+ 1   1..11  fg=#ececec bg=#3a3a3a BOLD
+ 1  11..13  fg=#ececec bg=#1e1e1e
+ 1  13..14  fg=#ececec bg=#1e1e1e BOLD
+ 1  14..23  fg=#858585 bg=#1e1e1e
+ 1  23..25  fg=#ececec bg=#1e1e1e
+ 1  25..26  fg=#ececec bg=#1e1e1e BOLD
+ 1  26..34  fg=#858585 bg=#1e1e1e
+ 1  34..36  fg=#ececec bg=#1e1e1e
+ 1  36..39  fg=#ececec bg=#1e1e1e BOLD
+ 1  39..48  fg=#858585 bg=#1e1e1e
+ 1  48..100 fg=#ececec bg=#1e1e1e

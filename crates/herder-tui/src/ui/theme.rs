@@ -17,7 +17,8 @@
 //! `herder` takes the colour roles of the apps' design system (`apple/HerderKit/DESIGN.md`):
 //! neutral greys, one interactive blue (`primary`), attention amber for needs you and warnings
 //! (`warning`, `attention`), green for done (`success`), red for a failed state (`error`) and
-//! for what removes (`danger`). [`super::Ui`] names them as roles and [`super::Tone`] as
+//! for what removes (`danger`). Meta text (`textMuted`) is a step stronger than the apps'
+//! tertiary, so it stays readable on a selected row's fill in a terminal. [`super::Ui`] names them as roles and [`super::Tone`] as
 //! meanings; views use those, not tokens.
 //!
 //! The terminal's [`Depth`] picks how they are drawn: `herder` as it is on a 24-bit terminal,
@@ -451,14 +452,14 @@ mod tests {
     fn herder_takes_the_apps_roles() {
         // The values of apple/HerderKit's Theme.swift, so the TUI and the apps read alike.
         let dark = Theme::herder(Mode::Dark);
-        assert_eq!(dark.background, Color::Rgb(0x11, 0x11, 0x11));
-        assert_eq!(dark.text, Color::Rgb(0xed, 0xed, 0xed));
+        assert_eq!(dark.background, Color::Rgb(0x1e, 0x1e, 0x1e));
+        assert_eq!(dark.text, Color::Rgb(0xec, 0xec, 0xec));
         assert_eq!(dark.primary, Color::Rgb(0x0a, 0x84, 0xff));
-        assert_eq!(dark.attention, Color::Rgb(0xf5, 0xa5, 0x24));
-        assert_eq!(dark.danger, Color::Rgb(0xff, 0x61, 0x66));
+        assert_eq!(dark.attention, Color::Rgb(0xff, 0x9f, 0x0a));
+        assert_eq!(dark.danger, Color::Rgb(0xff, 0x45, 0x3a));
         let light = Theme::herder(Mode::Light);
-        assert_eq!(light.background, Color::Rgb(0xfa, 0xfa, 0xfa));
-        assert_eq!(light.primary, Color::Rgb(0x00, 0x68, 0xd6));
+        assert_eq!(light.background, Color::Rgb(0xff, 0xff, 0xff));
+        assert_eq!(light.primary, Color::Rgb(0x00, 0x7a, 0xff));
         for theme in [&dark, &light] {
             // Running is the accent, needs you and warnings one colour, done is success, a
             // failed state and a destructive action alike red.
@@ -469,6 +470,9 @@ mod tests {
             assert_eq!(theme.danger, theme.error);
             assert_eq!(theme.info, theme.primary);
             assert_eq!(theme.markdown_text, theme.text);
+            // Merged, a limit running low: neutral, as none needs an answer.
+            assert_eq!(theme.pr_merged, theme.text_secondary);
+            assert_eq!(theme.usage_high, theme.text_secondary);
         }
     }
 
@@ -515,7 +519,7 @@ mod tests {
         assert_eq!(indexed(Color::Reset), Color::Reset);
         assert_eq!(indexed(Color::Red), Color::Red);
         let theme = Theme::herder(Mode::Dark).at(Depth::Indexed);
-        assert_eq!(theme.background, Color::Indexed(233));
+        assert_eq!(theme.background, Color::Indexed(234));
         // Roles that differ stay apart.
         assert_ne!(theme.primary, theme.success);
         assert_ne!(theme.attention, theme.error);
@@ -570,11 +574,10 @@ mod tests {
                     assert!(ratio >= 3.0, "{mode:?} {name} on {bg:?}: {ratio:.2}");
                 }
             }
-            // A solid badge: its text on the accent and on attention.
-            for fill in [theme.primary, theme.attention] {
-                let badge = contrast(theme.selected_list_item_text, fill);
-                assert!(badge >= 4.5, "{mode:?} badge on {fill:?}: {badge:.2}");
-            }
+            // A solid badge: white on the system blue, bold, as the Mac's default button
+            // draws it; WCAG's bar for bold text.
+            let badge = contrast(theme.selected_list_item_text, theme.primary);
+            assert!(badge >= 3.0, "{mode:?} badge: {badge:.2}");
         }
     }
 

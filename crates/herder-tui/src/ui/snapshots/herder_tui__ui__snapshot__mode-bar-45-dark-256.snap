@@ -5,24 +5,24 @@ expression: dump(&buffer)
 |  PROMPT   esc navigate   ● box  ● m2  ◌ hub |
 |  NAVIGATE   / commands  esc navigate        |
 
- 0   0..1   fg=Indexed(255) bg=Indexed(233)
- 0   1..9   fg=Indexed(233) bg=Indexed(33) BOLD
- 0   9..11  fg=Indexed(255) bg=Indexed(233)
- 0  11..14  fg=Indexed(255) bg=Indexed(233) BOLD
- 0  14..23  fg=Indexed(244) bg=Indexed(233)
- 0  23..26  fg=Indexed(255) bg=Indexed(233)
- 0  26..27  fg=Indexed(71) bg=Indexed(233)
- 0  27..33  fg=Indexed(255) bg=Indexed(233)
- 0  33..34  fg=Indexed(71) bg=Indexed(233)
- 0  34..39  fg=Indexed(255) bg=Indexed(233)
- 0  39..40  fg=Indexed(214) bg=Indexed(233)
- 0  40..45  fg=Indexed(255) bg=Indexed(233)
- 1   0..1   fg=Indexed(255) bg=Indexed(233)
- 1   1..11  fg=Indexed(255) bg=Indexed(235) BOLD
- 1  11..13  fg=Indexed(255) bg=Indexed(233)
- 1  13..14  fg=Indexed(255) bg=Indexed(233) BOLD
- 1  14..23  fg=Indexed(244) bg=Indexed(233)
- 1  23..25  fg=Indexed(255) bg=Indexed(233)
- 1  25..28  fg=Indexed(255) bg=Indexed(233) BOLD
- 1  28..37  fg=Indexed(244) bg=Indexed(233)
- 1  37..45  fg=Indexed(255) bg=Indexed(233)
+ 0   0..1   fg=Indexed(255) bg=Indexed(234)
+ 0   1..9   fg=Indexed(231) bg=Indexed(33) BOLD
+ 0   9..11  fg=Indexed(255) bg=Indexed(234)
+ 0  11..14  fg=Indexed(255) bg=Indexed(234) BOLD
+ 0  14..23  fg=Indexed(102) bg=Indexed(234)
+ 0  23..26  fg=Indexed(255) bg=Indexed(234)
+ 0  26..27  fg=Indexed(77) bg=Indexed(234)
+ 0  27..33  fg=Indexed(255) bg=Indexed(234)
+ 0  33..34  fg=Indexed(77) bg=Indexed(234)
+ 0  34..39  fg=Indexed(255) bg=Indexed(234)
+ 0  39..40  fg=Indexed(214) bg=Indexed(234)
+ 0  40..45  fg=Indexed(255) bg=Indexed(234)
+ 1   0..1   fg=Indexed(255) bg=Indexed(234)
+ 1   1..11  fg=Indexed(255) bg=Indexed(237) BOLD
+ 1  11..13  fg=Indexed(255) bg=Indexed(234)
+ 1  13..14  fg=Indexed(255) bg=Indexed(234) BOLD
+ 1  14..23  fg=Indexed(102) bg=Indexed(234)
+ 1  23..25  fg=Indexed(255) bg=Indexed(234)
+ 1  25..28  fg=Indexed(255) bg=Indexed(234) BOLD
+ 1  28..37  fg=Indexed(102) bg=Indexed(234)
+ 1  37..45  fg=Indexed(255) bg=Indexed(234)
