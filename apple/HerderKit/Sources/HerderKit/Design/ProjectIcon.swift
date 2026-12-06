@@ -79,7 +79,7 @@ struct ProjectIcon: View {
         }
         .frame(width: size, height: size)
         .clipShape(shape)
-        .overlay(shape.strokeBorder(Theme.text.opacity(0.08)))
+        .overlay(shape.strokeBorder(Theme.stroke))
         .accessibilityHidden(true)
     }
 

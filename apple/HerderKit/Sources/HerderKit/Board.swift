@@ -347,14 +347,11 @@ struct BoardView: View {
                 ForEach(section.trees, content: row)
             }
             if !archived.isEmpty {
-                archivedLine(archived.count)
+                ArchivedDisclosure(title: "Archived today", count: archived.count, shown: $showsArchived)
                 if showsArchived {
                     ForEach(archived, content: row)
                 }
             }
-            #if os(macOS)
-            if !rows.isEmpty { keys }
-            #endif
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
@@ -384,39 +381,6 @@ struct BoardView: View {
         .equatable()
         .onAppear { Launch.mark(.content) }
     }
-
-    /// "Archived today", with the button that shows or hides those tasks.
-    private func archivedLine(_ count: Int) -> some View {
-        HStack(spacing: 8) {
-            Text("Archived today · \(count)")
-            Button(showsArchived ? "Hide Archived" : "Show Archived") {
-                withAnimation(.snappy) { showsArchived.toggle() }
-            }
-            .buttonStyle(.plain)
-            .underline()
-            .foregroundStyle(Theme.secondary)
-            Spacer()
-        }
-        .font(.caption)
-        .foregroundStyle(Theme.tertiary)
-        .padding(.vertical, 10)
-        .taskListRow()
-    }
-
-    #if os(macOS)
-    private var keys: some View {
-        HStack(spacing: 4) {
-            KeyCap("J"); KeyCap("K"); Text("move ·")
-            KeyCap("↩"); Text("open ·")
-            KeyCap("E"); Text("archive ·")
-            KeyCap("⌘Z"); Text("undo")
-        }
-        .font(.caption)
-        .foregroundStyle(Theme.tertiary)
-        .padding(.vertical, 14)
-        .taskListRow()
-    }
-    #endif
 }
 
 extension TaskTree {
@@ -885,7 +849,7 @@ private struct TaskAgentRow: View {
             TaskGlyph(state: state)
         }
         .padding(.vertical, 4)
-        .background(hovering ? Theme.raised.opacity(0.6) : .clear, in: .rect(cornerRadius: 7))
+        .background(hovering ? Theme.raised.opacity(0.6) : .clear, in: .rect(cornerRadius: Radius.sm))
         .contentShape(.rect)
         .onHover { hovering = $0 }
         .accessibilityElement(children: .combine)
@@ -929,22 +893,6 @@ private struct ArchiveCircle: View {
     }
 }
 
-#if os(macOS)
-/// A key as the Board's legend shows it.
-private struct KeyCap: View {
-    let key: String
-
-    init(_ key: String) { self.key = key }
-
-    var body: some View {
-        Text(key)
-            .font(.caption2.monospaced())
-            .padding(.horizontal, 4)
-            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Theme.stroke))
-    }
-}
-#endif
-
 extension View {
     /// A row of a task list, on the page's margins, with no separator. A task's row is
     /// `highlighted` while it is the keyboard's or open, its fill reaching half the margin out.
@@ -969,9 +917,39 @@ private struct TaskListInsets: ViewModifier {
             .listRowInsets(EdgeInsets(top: 0, leading: inset, bottom: 0, trailing: inset))
             .listRowSeparator(.hidden)
             .listRowBackground(
-                RoundedRectangle(cornerRadius: Radius.lg - 2)
+                RoundedRectangle(cornerRadius: Radius.md)
                     .fill(highlighted ? Theme.raised : .clear)
                     .padding(.horizontal, margin / 2))
+    }
+}
+
+/// The line under a task list's open tasks that shows or hides its archived ones: "Archived ·
+/// 3 ›", the chevron turning down while they show. The Board's says "Archived today".
+struct ArchivedDisclosure: View {
+    var title = "Archived"
+    let count: Int
+    @Binding var shown: Bool
+
+    var body: some View {
+        Button {
+            withAnimation(Motion.standard) { shown.toggle() }
+        } label: {
+            HStack(spacing: Space.p6) {
+                Text("\(title) · \(count)")
+                Image(systemName: "chevron.right")
+                    .font(Theme.caption)
+                    .rotationEffect(.degrees(shown ? 90 : 0))
+                Spacer()
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .font(Theme.meta)
+        .foregroundStyle(Theme.tertiary)
+        .padding(.vertical, Space.p12)
+        .accessibilityLabel(shown ? "Hide Archived" : "Show Archived")
+        .accessibilityValue("\(count)")
+        .taskListRow()
     }
 }
 

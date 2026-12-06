@@ -9,41 +9,41 @@ struct SessionRow: View {
     var projectIcon: ProjectIconImage?
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
+        HStack(alignment: .top, spacing: Space.p8) {
             if session.depth > 0 {
                 TreeLine().frame(width: CGFloat(session.depth) * 14)
             }
             StatusGlyph(state: session.state)
                 .padding(.top, 1)
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
+            VStack(alignment: .leading, spacing: Space.p2) {
+                HStack(alignment: .firstTextBaseline, spacing: Space.p6) {
                     Text(session.title)
-                        .font(.body.weight(.semibold))
+                        .font(Theme.title)
                         .foregroundStyle(Theme.text)
                         .lineLimit(1)
                     if session.children > 0 {
                         Label("\(session.children)", systemImage: "point.3.connected.trianglepath.dotted")
                             .labelStyle(.titleAndIcon)
-                            .font(.caption.weight(.semibold))
+                            .font(Theme.caption)
                             .foregroundStyle(Theme.secondary)
                             .help(session.children == 1 ? "1 child session" : "\(session.children) child sessions")
                     }
                     if session.childrenNeedYou > 0 {
                         Text("\(session.childrenNeedYou) need you")
-                            .font(.caption.weight(.bold))
+                            .font(Theme.caption)
                             .foregroundStyle(Theme.attention)
                     }
                     Spacer(minLength: 4)
                     CatchingUpMark(catchingUp: session.catchingUp)
                     Text(session.age)
-                        .font(.caption)
+                        .font(Theme.meta)
                         .foregroundStyle(Theme.tertiary)
                 }
                 Text(session.activity)
-                    .font(.subheadline)
+                    .font(Theme.body)
                     .foregroundStyle(session.state == .needsYou ? Theme.attention : Theme.secondary)
                     .lineLimit(1)
-                HStack(spacing: 6) {
+                HStack(spacing: Space.p6) {
                     if showsProject && !session.project.isEmpty {
                         ProjectIcon(projectId: session.projectId, name: session.project, image: projectIcon, size: 14)
                         Text(session.project).foregroundStyle(Theme.secondary)
@@ -73,16 +73,17 @@ struct SessionRow: View {
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
-                .font(.caption)
+                .font(Theme.meta)
             }
         }
-        .padding(.vertical, 8)
+        .padding(.vertical, Space.p8)
         .contentShape(.rect)
     }
 }
 
-/// A session being written and not sent yet, laid out as a session row but dashed and quiet,
-/// so it reads as a draft: a click opens it, the cross drops it.
+/// A session being written and not sent yet, laid out as a task row: a pencil where the state
+/// glyph goes, its prompt as the title, "Draft" and its project under it. Filled while it is the
+/// draft open beside the list. A click opens it; the cross, on hover or while open, drops it.
 struct DraftCard: View {
     let draft: Draft
     let fleet: Fleet
@@ -92,57 +93,20 @@ struct DraftCard: View {
     let open: Bool
     let select: () -> Void
     let drop: () -> Void
+    @State private var hovering = false
 
     var body: some View {
         let prompt = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "pencil")
-                .font(.system(size: 10, weight: .bold))
-                .foregroundStyle(Theme.tertiary)
-                .frame(width: 10, height: 10)
-                .padding(.top, 4)
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(prompt.isEmpty ? "New session" : prompt.prefix { !$0.isNewline })
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(prompt.isEmpty ? Theme.tertiary : Theme.secondary)
-                        .lineLimit(1)
-                    Spacer(minLength: 4)
-                    Text("Draft")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Theme.tertiary)
-                    Button(action: drop) {
-                        Image(systemName: "xmark")
-                            .font(.caption.weight(.bold))
-                            .foregroundStyle(Theme.tertiary)
-                            .contentShape(.rect)
-                    }
-                    .buttonStyle(.plain)
-                    .help("Drop draft")
-                    .accessibilityLabel("Drop draft")
-                }
-                Text("Not sent yet")
-                    .font(.subheadline)
-                    .italic()
-                    .foregroundStyle(Theme.tertiary)
-                if !project.isEmpty {
-                    Text(project)
-                        .font(.caption)
-                        .foregroundStyle(Theme.tertiary)
-                        .lineLimit(1)
-                }
-            }
-        }
-        .padding(.vertical, 8)
-        .padding(.horizontal, 12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.card.opacity(open ? 1 : 0.5), in: .rect(cornerRadius: Radius.lg))
-        .overlay {
-            RoundedRectangle(cornerRadius: Radius.lg)
-                .strokeBorder(open ? Theme.secondary : Theme.stroke, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+        PendingRow(symbol: "pencil", title: prompt.isEmpty ? "New session" : String(prompt.prefix { !$0.isNewline }),
+                   line: ["Draft", project].filter { !$0.isEmpty }.joined(separator: " · "), filled: open,
+                   hovering: hovering) {
+            IconButton(symbol: "xmark", help: "Drop draft", action: drop)
+                .controlSize(.small)
+                .opacity(hovering || open ? 1 : 0)
         }
         .contentShape(.rect)
         .onTapGesture(perform: select)
+        .onHover { hovering = $0 }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(prompt.isEmpty ? "New session draft" : "Draft: \(prompt)")
         .accessibilityAddTraits(.isButton)
@@ -157,37 +121,55 @@ struct DraftCard: View {
     }
 }
 
-/// A session sent from a draft while its machine creates it, laid out as a draft's card with
-/// a spinner, until the session itself takes its place in the list.
+/// A session sent from a draft while its machine creates it, laid out as a draft's row with a
+/// spinner, until the session itself takes its place in the list.
 struct StartingCard: View {
     let start: StartingSession
     let fleet: Fleet
 
     var body: some View {
         let machine = fleet.machines.first { $0.hostId == start.draft.hostId }?.name ?? start.draft.hostId
-        HStack(alignment: .top, spacing: 10) {
-            ProgressView().controlSize(.mini).tint(Theme.secondary).frame(width: 10, height: 10).padding(.top, 4)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(start.prompt.isEmpty ? "New session" : start.prompt.prefix { !$0.isNewline })
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(Theme.secondary)
-                    .lineLimit(1)
-                Text("Starting on \(machine)…")
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.tertiary)
+        PendingRow(symbol: nil, title: start.prompt.isEmpty ? "New session" : String(start.prompt.prefix { !$0.isNewline }),
+                   line: "Starting on \(machine)…", filled: false, hovering: false) { EmptyView() }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("starting-session")
+    }
+}
+
+/// A draft's or a starting session's row, on a task row's grid: `symbol`, or a spinner for
+/// `nil`, in the state glyph's column, the title, and its line under it in the meta colour.
+private struct PendingRow<Trailing: View>: View {
+    let symbol: String?
+    let title: String
+    let line: String
+    let filled: Bool
+    let hovering: Bool
+    @ViewBuilder var trailing: Trailing
+
+    var body: some View {
+        HStack(alignment: .top, spacing: Space.p8) {
+            Group {
+                if let symbol {
+                    Image(systemName: symbol).font(Theme.caption).foregroundStyle(Theme.tertiary)
+                } else {
+                    ProgressView().controlSize(.mini).tint(Theme.secondary)
+                }
             }
-            Spacer(minLength: 0)
+            .frame(width: 16, height: 16)
+            .padding(.top, 1)
+            VStack(alignment: .leading, spacing: Space.p2) {
+                Text(title).font(Theme.title).foregroundStyle(Theme.secondary).lineLimit(1)
+                Text(line).font(Theme.body).foregroundStyle(Theme.tertiary).lineLimit(1)
+            }
+            Spacer(minLength: Space.p8)
+            trailing
         }
-        .padding(.vertical, 8)
-        .padding(.horizontal, 12)
+        .padding(.vertical, Space.p8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.card.opacity(0.5), in: .rect(cornerRadius: Radius.lg))
-        .overlay {
-            RoundedRectangle(cornerRadius: Radius.lg)
-                .strokeBorder(Theme.stroke, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("starting-session")
+        // The fill reaches past the content, as a task row's highlight does, so the text stays
+        // on the list's edge.
+        .background(filled ? Theme.raised : hovering ? Theme.raised.opacity(0.6) : .clear,
+                    in: RoundedRectangle(cornerRadius: Radius.md).inset(by: -Space.p8))
     }
 }
 

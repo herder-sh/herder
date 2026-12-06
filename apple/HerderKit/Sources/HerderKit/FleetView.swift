@@ -39,7 +39,7 @@ enum CompactTab: Hashable, CaseIterable {
         switch self {
         case .board: "checklist"
         case .chats: Switcher.chatSymbol
-        case .projects: "square.stack.3d.up"
+        case .projects: "shippingbox"
         case .hub: Switcher.hubSymbol
         }
     }
@@ -548,7 +548,7 @@ struct FleetView: View {
         switch tab {
         case .projects:
             NavigationStack(path: projectsStack) {
-                ProjectsTab(fleet: fleet, draft: $draft)
+                ProjectsTab(fleet: fleet)
                     .toolbar {
                         ActivityToolbarButton(fleet: fleet) { sheet = .activity }
                         Button("Add Project", systemImage: "plus") { sheet = .newProject }
@@ -615,26 +615,22 @@ struct ConnectionLine: View {
         return machines.count == 1 ? "1 machine connected" : "All \(machines.count) machines connected"
     }
 
+    /// Only while a machine is not connected: all being well needs no line.
     var body: some View {
-        let connected = machines.filter(\.connected).count
-        if !machines.isEmpty {
-            HStack(spacing: 8) {
-                Circle().fill(connected == machines.count ? Theme.success : Theme.attention)
-                    .frame(width: 7, height: 7)
-                Text(Self.text(machines))
-            }
-            .font(.footnote.weight(.medium))
-            .foregroundStyle(Theme.secondary)
+        if machines.contains(where: { !$0.connected }) {
+            Label(Self.text(machines), systemImage: "exclamationmark.triangle.fill")
+                .font(Theme.meta.weight(.medium))
+                .foregroundStyle(Theme.attention)
+                .padding(.vertical, Space.p4)
         }
     }
 }
 
-/// The projects as compact rows, most recently active first, each opening its own screen and
-/// starting a session from its plus. A search keeps the projects whose name or path matches,
+/// The projects as compact rows, most recently active first, each opening its own screen, where
+/// a session starts. A search keeps the projects whose name or path matches,
 /// and those with sessions that match, listing those sessions under it.
 struct ProjectsView: View {
     let fleet: Fleet
-    @Binding var draft: Draft?
     let projects: [ProjectGroup]
     @State private var query = ""
 
@@ -667,37 +663,23 @@ struct ProjectsView: View {
         .navigationTitle("Projects")
     }
 
-    /// A project's one compact row: its icon and name, its live status, how long since anything
-    /// happened in it, and a plus that starts a session in it.
+    /// A project's one compact row: its icon and name, its live status, and how long since
+    /// anything happened in it.
     private func header(_ project: ProjectGroup) -> some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Space.p12) {
             ProjectIcon(projectId: project.projectId, name: project.name, image: fleet.projectIcon(project.projectId),
-                        size: 24)
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 6) {
-                    Text(project.name).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text)
-                        .lineLimit(1)
-                    if let state = project.state {
-                        StatusGlyph(state: state, size: 7, pulses: false)
-                    }
-                }
+                        size: 28)
+            VStack(alignment: .leading, spacing: Space.p2) {
+                Text(project.name).font(Theme.title).foregroundStyle(Theme.text).lineLimit(1)
                 Text(ProjectSessions.status(live: project.live, archived: project.archived))
-                    .font(.caption).foregroundStyle(Theme.tertiary).lineLimit(1)
+                    .font(Theme.meta).foregroundStyle(Theme.tertiary).lineLimit(1)
             }
-            Spacer(minLength: 4)
+            Spacer(minLength: Space.p4)
             if !project.age.isEmpty {
-                Text(project.age).font(.caption).foregroundStyle(Theme.tertiary)
-            }
-            if let id = project.projectId {
-                let started = Draft.inProject(id, fleet: fleet)
-                // Borderless, so tapping it starts a session rather than opening the project.
-                Button("New Session", systemImage: "plus") { draft = started }
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.borderless)
-                    .foregroundStyle(Theme.secondary)
-                    .disabled(started == nil)
+                Text(project.age).font(Theme.meta).foregroundStyle(Theme.tertiary)
             }
         }
+        .padding(.vertical, Space.p4)
         .contentShape(.rect)
     }
 
@@ -706,7 +688,7 @@ struct ProjectsView: View {
             SessionRow(session: session, showsProject: false)
         }
         .listRowBackground(Theme.card)
-        .padding(.leading, 24)
+        .padding(.leading, Space.p24)
     }
 }
 
@@ -764,8 +746,8 @@ struct ChatsView: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
+            .padding(.horizontal, Theme.margin)
+            .padding(.vertical, Space.p8)
             Group {
                 switch shown {
                 case .bots:
@@ -829,10 +811,9 @@ extension View {
 /// change to the lists would draw the whole app again.
 private struct ProjectsTab: View {
     let fleet: Fleet
-    @Binding var draft: Draft?
 
     var body: some View {
-        ProjectsView(fleet: fleet, draft: $draft, projects: fleet.lists.projects)
+        ProjectsView(fleet: fleet, projects: fleet.lists.projects)
     }
 }
 

@@ -136,21 +136,18 @@ struct PageTrail: View {
     let back: (Int) -> Void
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Space.p6) {
             Button { back(crumbs.count - 2) } label: {
                 Image(systemName: "chevron.left")
-                    .font(.callout.weight(.semibold))
-                    .foregroundStyle(Theme.secondary)
-                    .frame(width: 28, height: 28)
-                    .hitTarget()
             }
-            .buttonStyle(.plain)
+            .buttonStyle(IconButtonStyle())
+            .controlSize(.small)
             .keyboardShortcut(.back)
             .help("Back to \(crumbs.dropLast().last ?? "")", shortcut: .back)
             .accessibilityLabel("Back")
             ForEach(Array(crumbs.enumerated()), id: \.offset) { index, crumb in
                 if index > 0 {
-                    Image(systemName: "chevron.right").font(.caption2.weight(.bold)).foregroundStyle(Theme.tertiary)
+                    Image(systemName: "chevron.right").font(Theme.caption).foregroundStyle(Theme.tertiary)
                 }
                 if index == crumbs.count - 1 {
                     Text(crumb).foregroundStyle(Theme.text).lineLimit(1)
@@ -163,8 +160,8 @@ struct PageTrail: View {
             }
             Spacer(minLength: 0)
         }
-        .font(Theme.body.weight(.medium))
-        .padding(.horizontal, 14)
-        .frame(height: 40)
+        .font(Theme.label)
+        .padding(.horizontal, Space.p12)
+        .frame(height: ControlHeight.lg)
     }
 }
