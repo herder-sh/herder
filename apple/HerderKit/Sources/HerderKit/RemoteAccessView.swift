@@ -214,6 +214,12 @@ enum WayIn: Hashable, CaseIterable {
     /// Whether the hub runs it, so it needs one and reads from the hub's answer.
     var needsHub: Bool { [.publicAddress, .hubWireGuard, .cloudflare, .frontDoor].contains(self) }
 
+    /// Whether it is set up anywhere: its state says so, or the hub runs its WireGuard and
+    /// only this device has yet to use it.
+    func isSetUp(_ access: FleetReach) -> Bool {
+        state(access) != .notSetUp || (self == .hubWireGuard && access.options.hubWireGuard != nil)
+    }
+
     /// How it stands, in a few words: "Working", "Not set up", "On 2 machines".
     func value(_ access: FleetReach) -> String {
         let options = access.options
@@ -306,8 +312,8 @@ struct RemoteAccessView: View {
 
     var body: some View {
         DetailPage(title: title, status: access.summary) {
-            // Nothing reaches the fleet from outside: the one thing to do is bring a way in.
-            if access.overall == .notSetUp && !importing {
+            // No way in is set up: the one thing to do is bring one.
+            if !WayIn.allCases.contains(where: { $0.isSetUp(access) }) && !importing {
                 Button("Import WireGuard Config…") {
                     withAnimation(Motion.standard) {
                         open = .ownVpn
@@ -362,7 +368,7 @@ private struct WayInDetail: View {
     var body: some View {
         let state = way.state(access)
         VStack(alignment: .leading, spacing: Space.p12) {
-            if state == .notSetUp && !(way == .ownVpn && importing) {
+            if !way.isSetUp(access) && !(way == .ownVpn && importing) {
                 Text(way.about).font(Theme.body).foregroundStyle(Theme.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
