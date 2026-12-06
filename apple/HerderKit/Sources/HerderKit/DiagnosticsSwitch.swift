@@ -106,34 +106,36 @@ struct DiagnosticsAsk: View {
     let answer: (Bool) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Space.p8) {
             Text("Help make herder faster?")
-                .font(Theme.title)
+                .font(Theme.heading)
                 .foregroundStyle(Theme.text)
-            Text(DiagnosticsRow.explanation)
-                .font(.footnote)
+            Text(ThisAppSection.explanation)
+                .font(Theme.body)
                 .foregroundStyle(Theme.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 10) {
+            HStack(spacing: Space.p8) {
                 Spacer(minLength: 0)
-                SettingsButton(title: "Not Now", style: .quiet) { answer(false) }
-                    .fixedSize()
+                Button("Not Now") { answer(false) }
+                    .buttonStyle(.secondary)
                     .accessibilityIdentifier("diagnostics-not-now")
-                SettingsButton(title: "Share Diagnostics", style: .primary) { answer(true) }
-                    .fixedSize()
+                Button("Share Diagnostics") { answer(true) }
+                    .buttonStyle(.primary)
                     .accessibilityIdentifier("diagnostics-share")
             }
+            .padding(.top, Space.p8)
         }
-        .padding(16)
+        .padding(Space.p16)
         .frame(maxWidth: 480)
-        .background(Theme.raised, in: RoundedRectangle(cornerRadius: Radius.lg))
-        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
-        .padding(16)
+        .surface(radius: Radius.xl, fill: Theme.sheet)
+        .floating()
+        .padding(Space.p16)
     }
 }
 
-/// The switch on the You page.
-struct DiagnosticsRow: View {
+/// The You page's last group: what this app does on this device. Sharing diagnostics, and on
+/// iPad its keyboard shortcuts.
+struct ThisAppSection: View {
     @Bindable var diagnostics: DiagnosticsSwitch
 
     static let explanation = "Share how long herder takes to connect, send and load, and its errors and crashes, "
@@ -141,23 +143,17 @@ struct DiagnosticsRow: View {
         + "Off until you turn it on; see herder.sh/privacy."
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            SectionHeading(title: "Diagnostics")
-            SettingsGroup {
-                HStack {
-                    Text("Share diagnostics").font(.subheadline).foregroundStyle(Theme.text)
-                    Spacer(minLength: 8)
-                    Toggle("Share diagnostics", isOn: Binding(get: { diagnostics.on }, set: { diagnostics.set($0) }))
-                        .labelsHidden()
-                        .toggleStyle(.settings)
-                        .accessibilityIdentifier("diagnostics-switch")
-                }
-                .padding(.horizontal, Theme.cellPadding)
-                .frame(minHeight: Theme.rowHeight)
+        SettingsList(title: "This app") {
+            SwitchRow(title: "Share diagnostics", detail: "Timings, errors and crashes. Never your prompts or files.",
+                      isOn: Binding(get: { diagnostics.on }, set: { diagnostics.set($0) }))
+                .accessibilityIdentifier("diagnostics-switch")
+                .help(Self.explanation)
+            #if os(iOS)
+            if ShortcutsRow.shows {
+                RowDivider()
+                ShortcutsRow()
             }
-            Text(Self.explanation)
-                .font(.footnote).foregroundStyle(Theme.tertiary)
-                .fixedSize(horizontal: false, vertical: true)
+            #endif
         }
     }
 }
