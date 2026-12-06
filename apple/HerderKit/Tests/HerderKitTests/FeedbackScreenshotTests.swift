@@ -123,7 +123,7 @@ import Testing
     static func items() -> [ActivityItem] {
         let now = Date.now
         return [
-            item(.add("claude-ops"), on: "trash-can-01", .running, "claude"),
+            item(.add("ops-team-shared@acme-corporation.example.com"), on: "build-server-eu-west-1", .running, "claude"),
             item(.install("codex"), on: "work-mbp", .installing, "codex", before: "0.48.0"),
             item(.install("codex"), on: "trash-can-01", .queued, "codex", before: "0.48.0"),
             item(.install("claude"), on: "work-mbp", .updated(from: "2.1.303", to: "2.1.310"), "claude",
