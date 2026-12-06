@@ -131,9 +131,17 @@ pub fn dialog(
         .max_content_height(360)
         .child(&list)
         .build();
+    // Why the list holds no project: nothing found, or no machine to start on.
+    let note = gtk::Label::builder()
+        .xalign(0.0)
+        .wrap(true)
+        .visible(false)
+        .css_classes(["dim-label", "pick-note"])
+        .build();
     let palette = vbox(0);
     palette.append(&search);
     palette.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+    palette.append(&note);
     palette.append(&scroller);
 
     let stack = gtk::Stack::builder()
@@ -150,11 +158,22 @@ pub fn dialog(
     let shown: Rc<std::cell::RefCell<Vec<Target>>> = Rc::default();
     let fill = {
         let list = list.clone();
+        let note = note.clone();
         let shown = Rc::clone(&shown);
         let addable = stack.child_by_name("add").is_some();
         move |query: &str| {
             list.remove_all();
             let rows = found(&targets, query);
+            let query = query.trim();
+            let why = if targets.is_empty() {
+                "No machine is connected.".to_owned()
+            } else if rows.is_empty() && !query.is_empty() {
+                format!("No project matches “{query}”.")
+            } else {
+                String::new()
+            };
+            note.set_label(&why);
+            note.set_visible(!why.is_empty());
             for target in &rows {
                 let icon = if target.draft.project_id.is_some() {
                     "folder-symbolic"
@@ -164,7 +183,7 @@ pub fn dialog(
                 list.append(&row(icon, &target.title, &target.detail));
             }
             if addable {
-                list.append(&row("folder-new-symbolic", "Other repository…", ""));
+                list.append(&row("list-add-symbolic", "Add project…", ""));
             }
             *shown.borrow_mut() = rows;
         }
@@ -204,6 +223,15 @@ pub fn dialog(
     dialog
 }
 
+/// A form field's label, over its control.
+fn field_label(text: &str) -> gtk::Label {
+    gtk::Label::builder()
+        .label(text)
+        .xalign(0.0)
+        .css_classes(["heading"])
+        .build()
+}
+
 /// The Add project form: a machine, then a repository on it, typed or browsed; adding it opens
 /// a draft in it.
 fn add_project(
@@ -217,7 +245,7 @@ fn add_project(
         .collect();
     let close = gtk::Button::builder()
         .icon_name("window-close-symbolic")
-        .tooltip_text("Cancel")
+        .tooltip_text("Close")
         .css_classes(["flat", "circular"])
         .valign(gtk::Align::Start)
         .build();
@@ -227,12 +255,12 @@ fn add_project(
         &gtk::Label::builder()
             .label("Add project")
             .xalign(0.0)
-            .css_classes(["title-3"])
+            .css_classes(["title-4"])
             .build(),
     );
     titles.append(
         &gtk::Label::builder()
-            .label("Choose a repository on the machine where you’ll work.")
+            .label("A repository on the machine where you’ll work.")
             .xalign(0.0)
             .wrap(true)
             .css_classes(["dim-label"])
@@ -247,14 +275,12 @@ fn add_project(
     form.append(&top);
 
     let names: Vec<&str> = hosts.iter().map(|(_, name)| name.as_str()).collect();
-    let machine = gtk::DropDown::from_strings(&names);
-    let machine_row = hbox(8);
-    let machine_label = hbox(6);
-    machine_label.add_css_class("dim-label");
-    machine_label.set_hexpand(true);
-    machine_label.append(&gtk::Image::from_icon_name("computer-symbolic"));
-    machine_label.append(&gtk::Label::new(Some("Machine")));
-    machine_row.append(&machine_label);
+    let machine = gtk::DropDown::builder()
+        .model(&gtk::StringList::new(&names))
+        .halign(gtk::Align::Start)
+        .build();
+    let machine_row = vbox(8);
+    machine_row.append(&field_label("Machine"));
     machine_row.append(&machine);
 
     let repo = gtk::Entry::builder()
@@ -262,30 +288,25 @@ fn add_project(
         .css_classes(["mono"])
         .build();
     let browser_slot = adw::Bin::builder().height_request(220).build();
-    let field = vbox(8);
-    field.append(
-        &gtk::Label::builder()
-            .label("Repository")
-            .xalign(0.0)
-            .css_classes(["heading"])
-            .build(),
-    );
-    field.append(&repo);
-    field.append(&browser_slot);
-    field.append(
-        &gtk::Label::builder()
-            .label("Browse or enter a repository path on the selected machine.")
-            .xalign(0.0)
-            .wrap(true)
-            .css_classes(["dim-label", "caption"])
-            .build(),
-    );
+    // The help under the field, which an error replaces until the path changes.
+    let help = gtk::Label::builder()
+        .label("Type its path or pick it below.")
+        .xalign(0.0)
+        .wrap(true)
+        .css_classes(["dim-label", "caption"])
+        .build();
     let error = gtk::Label::builder()
         .xalign(0.0)
         .wrap(true)
-        .css_classes(["error"])
+        .css_classes(["error", "caption"])
         .visible(false)
         .build();
+    let field = vbox(8);
+    field.append(&field_label("Repository"));
+    field.append(&repo);
+    field.append(&help);
+    field.append(&error);
+    field.append(&browser_slot);
     if hosts.is_empty() {
         form.append(
             &gtk::Label::builder()
@@ -298,20 +319,15 @@ fn add_project(
         form.append(&machine_row);
         form.append(&field);
     }
-    form.append(&error);
 
-    let cancel = gtk::Button::with_label("Cancel");
     let add = gtk::Button::builder()
-        .label("Add project")
+        .label("Add Project")
         .css_classes(["suggested-action"])
         .sensitive(false)
+        .halign(gtk::Align::End)
         .width_request(160)
         .build();
-    let buttons = hbox(8);
-    buttons.append(&cancel);
-    buttons.append(&gtk::Box::builder().hexpand(true).build());
-    buttons.append(&add);
-    form.append(&buttons);
+    form.append(&add);
 
     let host = {
         let hosts = hosts.clone();
@@ -341,27 +357,27 @@ fn add_project(
     machine.connect_selected_notify(move |_| browse());
     let ready = {
         let add = add.clone();
-        let error = error.clone();
+        let (error, help) = (error.clone(), help.clone());
         move |entry: &gtk::Entry| {
             let path = entry.text();
             let path = path.trim();
             add.set_sensitive(path.starts_with('/') || path.starts_with("~/"));
             error.set_visible(false);
+            help.set_visible(true);
+            entry.remove_css_class("error");
         }
     };
     repo.connect_changed(ready);
-    for button in [&close, &cancel] {
-        let dialog = dialog.clone();
-        button.connect_clicked(move |_| {
-            dialog.close();
-        });
-    }
+    let closing = dialog.clone();
+    close.connect_clicked(move |_| {
+        closing.close();
+    });
     // Registers the repository as a project on the machine, then opens a draft in it.
     let submit = {
         let dialog = dialog.clone();
         let repo = repo.clone();
         let add = add.clone();
-        let error = error.clone();
+        let (error, help) = (error.clone(), help.clone());
         move || {
             let Some(host_id) = host() else {
                 return;
@@ -371,11 +387,13 @@ fn add_project(
                 return;
             }
             add.set_sensitive(false);
-            let (sender, dialog, add, error, picked) = (
+            let (sender, dialog, add, error, help, repo, picked) = (
                 sender.clone(),
                 dialog.clone(),
                 add.clone(),
                 error.clone(),
+                help.clone(),
+                repo.clone(),
                 picked.clone(),
             );
             gtk::glib::spawn_future_local(async move {
@@ -397,6 +415,8 @@ fn add_project(
                     Err(message) => {
                         error.set_label(&message);
                         error.set_visible(true);
+                        help.set_visible(false);
+                        repo.add_css_class("error");
                     }
                 }
             });

@@ -2223,6 +2223,25 @@ impl SessionView {
             .unwrap_or_else(|| panic!("a button {tooltip}"))
     }
 
+    /// The items of each ⋯ menu in the transcript, in order.
+    #[cfg(test)]
+    pub fn transcript_menus(&self) -> Vec<Vec<String>> {
+        let mut buttons: Vec<gtk::MenuButton> = Vec::new();
+        crate::window::find_all_for_test(self.transcript.upcast_ref(), &mut buttons);
+        buttons
+            .iter()
+            .filter_map(gtk::MenuButton::menu_model)
+            .map(|menu| {
+                (0..menu.n_items())
+                    .filter_map(|at| {
+                        menu.item_attribute_value(at, "label", None)
+                            .and_then(|label| label.get::<String>())
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
     /// The transcript's last blocks, from the latest prompt on, in a column of their own.
     #[cfg(test)]
     pub fn transcript_column(&self) -> gtk::Widget {
