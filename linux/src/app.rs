@@ -9,8 +9,10 @@ use std::rc::Rc;
 
 use adw::prelude::*;
 use gtk::{gio, glib};
-use herder_client_core::{Client, Demo, FleetMachine, Machine, RouteChoice, WireGuardTunnel};
-use herder_protocol::HostId;
+use herder_client_core::{
+    Client, Demo, Error, FleetMachine, Machine, RouteChoice, WireGuardTunnel,
+};
+use herder_protocol::{ErrorCode, HostId};
 
 use crate::lists::{self, SessionKey};
 use crate::machines::MachineOps;
@@ -117,7 +119,7 @@ fn open_client() -> Result<Client, String> {
         config_dir,
         format!("herder-gtk/{}", env!("CARGO_PKG_VERSION")),
     )
-    .map_err(|err| err.to_string())
+    .map_err(describe)
 }
 
 /// The profile's directory, the TUI's: `$XDG_CONFIG_HOME/herder`. In the Flatpak,
@@ -168,12 +170,7 @@ pub(crate) fn wire(window: &MainWindow, client: &Client) {
     let sender = client.clone();
     window.set_sender(Rc::new(move |host_id, command| {
         let client = sender.clone();
-        Box::pin(async move {
-            client
-                .send(host_id, command)
-                .await
-                .map_err(|err| err.to_string())
-        })
+        Box::pin(async move { client.send(host_id, command).await.map_err(describe) })
     }));
     let shows = client.clone();
     window.set_show(Rc::new(move |host_id, session_ids| {
@@ -252,11 +249,11 @@ impl MachineOps for Fleet {
     }
 
     fn rename(&self, host_id: HostId, name: String) -> Result<(), String> {
-        self.0.rename(host_id, name).map_err(|err| err.to_string())
+        self.0.rename(host_id, name).map_err(describe)
     }
 
     fn forget(&self, host_id: HostId) -> Result<(), String> {
-        self.0.forget(host_id).map_err(|err| err.to_string())
+        self.0.forget(host_id).map_err(describe)
     }
 
     fn log_in(
@@ -277,7 +274,7 @@ impl MachineOps for Fleet {
                 })
                 .await
                 .map(|machine| machine.name)
-                .map_err(|err| err.to_string());
+                .map_err(describe);
             let _ = done_tx.send(result);
         });
         glib::spawn_future_local(async move {
@@ -307,7 +304,7 @@ impl MachineOps for Fleet {
             let result = client
                 .set_hub_wireguard(host_id, enabled)
                 .await
-                .map_err(|err| err.to_string());
+                .map_err(describe);
             let _ = done_tx.send(result);
         });
         glib::spawn_future_local(async move {
@@ -320,9 +317,7 @@ impl MachineOps for Fleet {
     }
 
     fn set_addresses(&self, host_id: HostId, addresses: Vec<String>) -> Result<(), String> {
-        self.0
-            .set_addresses(host_id, addresses)
-            .map_err(|err| err.to_string())
+        self.0.set_addresses(host_id, addresses).map_err(describe)
     }
 
     fn connect_through(
@@ -342,7 +337,7 @@ impl MachineOps for Fleet {
             .chain(addresses.into_iter().filter(|a| a != &address))
             .collect();
         if let Err(err) = client.set_addresses(host_id.clone(), first) {
-            done(Err(err.to_string()));
+            done(Err(describe(err)));
             return;
         }
         let (done_tx, done_rx) = tokio::sync::oneshot::channel();
@@ -351,7 +346,7 @@ impl MachineOps for Fleet {
             let result = client
                 .reconnect(host_id)
                 .await
-                .map_err(|err| err.to_string())
+                .map_err(describe)
                 .and_then(|used| {
                     if used == address {
                         Ok(())
@@ -377,9 +372,7 @@ impl MachineOps for Fleet {
         address: String,
         choice: RouteChoice,
     ) -> Result<(), String> {
-        self.0
-            .set_route(host_id, address, choice)
-            .map_err(|err| err.to_string())
+        self.0.set_route(host_id, address, choice).map_err(describe)
     }
 
     fn wireguard_tunnels(&self) -> Vec<WireGuardTunnel> {
@@ -393,11 +386,11 @@ impl MachineOps for Fleet {
         self.0
             .import_wireguard(name, config)
             .map(|_| ())
-            .map_err(|err| err.to_string())
+            .map_err(describe)
     }
 
     fn remove_wireguard(&self, id: String) -> Result<(), String> {
-        self.0.remove_wireguard(id).map_err(|err| err.to_string())
+        self.0.remove_wireguard(id).map_err(describe)
     }
 
     fn set_address_headers(
@@ -408,7 +401,7 @@ impl MachineOps for Fleet {
     ) -> Result<(), String> {
         self.0
             .set_address_headers(host_id, address, headers)
-            .map_err(|err| err.to_string())
+            .map_err(describe)
     }
 
     fn front_door_sign_in(
@@ -431,7 +424,7 @@ impl MachineOps for Fleet {
                 }
                 Err(err) => Err(err),
             };
-            let _ = done_tx.send(result.map_err(|err| err.to_string()));
+            let _ = done_tx.send(result.map_err(describe));
         });
         glib::spawn_future_local(async move {
             if let Ok(url) = url_rx.await {
@@ -445,6 +438,33 @@ impl MachineOps for Fleet {
                     .unwrap_or_else(|_| Err("the sign-in stopped".to_owned())),
             );
         });
+    }
+}
+
+/// A client error as a sentence for the UI: what failed and what to do next, in the words the
+/// Mac and iPhone apps use. The client's own `Display` is terse, for logs.
+pub fn describe(err: Error) -> String {
+    match err {
+        Error::InvalidLink { message }
+        | Error::Local { message }
+        | Error::SignInRefused { message, .. } => message,
+        Error::Unreachable { message } => {
+            format!("Could not reach the machine ({message}). Check that it is on and online.")
+        }
+        Error::UnknownMachine { host_id } => {
+            format!("This device is not paired with machine {host_id}. Pair it again.")
+        }
+        // The machine refused a command it does not know: its herder is older than this app.
+        Error::Rejected { info }
+            if info.code == ErrorCode::BadRequest && info.message.contains("unknown variant `") =>
+        {
+            "The herder on that machine is too old for this. Update it, then try again.".to_owned()
+        }
+        Error::Rejected { info } => info.message,
+        Error::Closed => {
+            "The app closed its connection before this finished. Try again.".to_owned()
+        }
+        Error::Demo => "This is the demo, so nothing was sent.".to_owned(),
     }
 }
 
@@ -489,6 +509,33 @@ mod tests {
         assert_eq!(
             profile_dir(env(&vars), sandbox),
             PathBuf::from("/home/u/conf/herder")
+        );
+    }
+
+    #[test]
+    fn an_error_says_what_failed_and_what_to_do_next() {
+        assert_eq!(
+            describe(Error::Unreachable {
+                message: "timed out".into()
+            }),
+            "Could not reach the machine (timed out). Check that it is on and online."
+        );
+        let unknown = herder_protocol::ErrorInfo {
+            code: ErrorCode::BadRequest,
+            message: "unknown variant `hub_status`, expected one of `send`".into(),
+        };
+        assert_eq!(
+            describe(Error::Rejected { info: unknown }),
+            "The herder on that machine is too old for this. Update it, then try again."
+        );
+        let refused = herder_protocol::ErrorInfo {
+            code: ErrorCode::Forbidden,
+            message: "owners only".into(),
+        };
+        assert_eq!(describe(Error::Rejected { info: refused }), "owners only");
+        assert_eq!(
+            describe(Error::Demo),
+            "This is the demo, so nothing was sent."
         );
     }
 }
