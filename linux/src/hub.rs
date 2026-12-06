@@ -135,7 +135,7 @@ fn reach(machine: &Machine, heard: bool, machines: &[Machine]) -> String {
 pub fn route_name(address: &str, machines: &[Machine]) -> String {
     match route_kind(address.to_owned()) {
         RouteKind::HomeNetwork => "Local network".to_owned(),
-        RouteKind::OwnVpn { .. } => "Your VPN".to_owned(),
+        RouteKind::OwnVpn { .. } => "Your WireGuard".to_owned(),
         RouteKind::Direct => "Internet".to_owned(),
         RouteKind::SystemVpn => "Tailscale".to_owned(),
         RouteKind::HubWireGuard => "Hub WireGuard".to_owned(),
@@ -396,7 +396,7 @@ impl HubPage {
         let reaches = self.reaches(&machines, &structure);
         let cards = reaches
             .iter()
-            .map(|reach| format!("{} {:?}", reach.summary(), reach.routes()))
+            .map(|reach| format!("{} {:?}", reach.summary(), reach.overall()))
             .collect();
         self.show_remote_page();
         let drawn = (structure, cards);
