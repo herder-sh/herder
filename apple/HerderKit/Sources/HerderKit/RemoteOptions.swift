@@ -81,6 +81,8 @@ struct RemoteOptions: Equatable {
     var answered = false
     /// Why the hub could not say: "needs herder 0.22 or newer on the hub", offline.
     var problem: String?
+    /// Whether this device is connected to the hub, so it can be asked.
+    var online = true
     /// herder's WireGuard on the hub: its endpoint while it is on.
     var hubWireGuard: String?
     /// Whether this device is enrolled with it.
@@ -144,7 +146,7 @@ struct RemoteOptions: Equatable {
 
     var relayState: FleetReach.State { relay?.state ?? .notSetUp }
 
-    /// Cloudflare as one card: the worse of the tunnel and the relay when one failed, else the
+    /// Cloudflare as one row: the worse of the tunnel and the relay when one failed, else the
     /// better.
     var cloudflareState: FleetReach.State {
         let states = [tunnelState, relayState]
@@ -153,13 +155,12 @@ struct RemoteOptions: Equatable {
         return states.contains(.unseen) ? .unseen : .notSetUp
     }
 
-    /// The Cloudflare card's line: the tunnel's, then the relay's, those set up.
-    var cloudflareLine: String {
-        if let problem { return problem }
-        let lines = [tunnel.map { _ in tunnelLine }, relay.map { _ in relayLine }].compactMap(\.self)
-        guard lines.isEmpty else { return lines.joined(separator: "\n") }
-        return owner ? "Not set up. With a Cloudflare API token, the hub runs a tunnel on a hostname of yours, or a relay on workers.dev for no public IP and no domain."
-            : "Not set up. An owner of the hub sets it up."
+    /// What the options the hub runs say while its answer is not in: "Checking…", "Hub
+    /// offline", "Couldn’t check"; nil once it answered, or with no hub.
+    var pending: String? {
+        guard hub != nil, !answered else { return nil }
+        if problem != nil { return "Couldn’t check" }
+        return online ? "Checking…" : "Hub offline"
     }
 
     /// Why the hub could not say what it offers, in a line.
@@ -170,55 +171,6 @@ struct RemoteOptions: Equatable {
         return describe(error)
     }
     var tunnelState: FleetReach.State { tunnel?.state ?? .notSetUp }
-
-    /// Your VPN's line: "1 config · up now"; each config's own status is on its row.
-    var ownVpnLine: String {
-        guard !imported.isEmpty else {
-            return "Not set up. Import your WireGuard server’s config (a UniFi gateway’s, say), and herder reaches home through it, beside any other VPN."
-        }
-        let count = imported.count == 1 ? "1 config" : "\(imported.count) configs"
-        return "\(count) · " + (imported.contains(where: \.up) ? "up now" : "idle until herder needs one")
-    }
-
-    /// The hub's WireGuard line.
-    var hubWireGuardLine: String {
-        if let problem { return problem }
-        guard let endpoint = hubWireGuard else {
-            return owner ? "Off. One UDP port forwarded to the hub, and every device of yours reaches every machine through it."
-                : "Off. An owner of the hub turns it on."
-        }
-        return enrolled ? "On, at \(endpoint) · this device uses it away from home"
-            : "On, at \(endpoint) · not used on this device"
-    }
-
-    /// The managed tunnel's line.
-    var tunnelLine: String {
-        if let problem { return problem }
-        guard let tunnel else {
-            return owner ? "Not set up. The hub creates and runs a Cloudflare Tunnel on a hostname of yours."
-                : "Not set up. An owner of the hub sets it up."
-        }
-        return Self.line(tunnel, up: "Up at")
-    }
-
-    /// The Durable Object relay's line.
-    var relayLine: String {
-        if let problem { return problem }
-        guard let relay else {
-            return owner ? "Not set up. For no public IP and no domain: the hub deploys a relay to your Cloudflare account."
-                : "Not set up. An owner of the hub sets it up."
-        }
-        return Self.line(relay, up: "Relaying at")
-    }
-
-    private static func line(_ status: Status, up: String) -> String {
-        let host = URL(string: status.url)?.host ?? status.url
-        return switch status.state {
-        case .working: "\(up) \(host)"
-        case .wontWork: "Failed: \(status.error ?? "Cloudflare refused it")"
-        default: "Setting up \(host)…"
-        }
-    }
 
     /// The settings that turn herder's WireGuard on at `endpoint`, port `port`, keeping the
     /// rest; nil turns it off.
@@ -302,34 +254,12 @@ struct MachineRoutes: Equatable, Identifiable {
         return pinned.inUse ? "\(said) · pinned" : "\(said) · pinned to \(pinned.name)"
     }
 
-    /// Every machine's route in one line, the Remote access summary's: "All 4 connected ·
-    /// Tailscale · 38 ms", "3 of 4 connected · 3 routes · 12–61 ms".
-    static func line(_ machines: [MachineRoutes]) -> String {
-        let connected = machines.filter { $0.route != nil }
-        guard !connected.isEmpty else { return machines.isEmpty ? "" : "No machine connected right now" }
-        let count = if connected.count < machines.count {
-            "\(connected.count) of \(machines.count) connected"
-        } else {
-            machines.count == 1 ? "Connected" : "All \(machines.count) connected"
-        }
-        var routes: [String] = []
-        for route in connected.compactMap(\.route) where !routes.contains(route) { routes.append(route) }
-        let over = routes.count <= 2 ? FleetReach.joined(routes) : "\(routes.count) routes"
-        let trips = connected.compactMap(\.roundTripMs)
-        let trip: String? = switch (trips.min(), trips.max()) {
-        case let (low?, high?) where low == high: "\(low) ms"
-        case let (low?, high?): "\(low)–\(high) ms"
-        default: nil
-        }
-        return [count, over, trip].compactMap(\.self).joined(separator: " · ")
-    }
-
     /// What a route's choice says beside it.
-    static func label(_ choice: RouteChoice) -> String? {
+    static func label(_ choice: RouteChoice) -> String {
         switch choice {
-        case .auto: nil
+        case .auto: "Automatic"
         case .pinned: "Only this"
-        case .disabled: "Never"
+        case .disabled: "Don’t use"
         }
     }
 }

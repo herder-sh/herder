@@ -12,6 +12,9 @@ struct PublicAddressesSection: View {
     @State var addresses: [String]?
     @State private var newAddress = ""
     @State private var error: String?
+    @State private var removal: DestructiveAction?
+    /// Bumped to read the addresses again after a failed read.
+    @State private var reads = 0
 
     static let caption = "A port forward or TCP proxy to port 7447, or a VPN address, as host:port; or a tunnel that unwraps HTTPS, such as a Cloudflare Tunnel, as its https:// address. Every device picks these up when it next connects."
 
@@ -19,51 +22,66 @@ struct PublicAddressesSection: View {
         SettingsList(title: "Public addresses", caption: Self.caption) {
             if let addresses {
                 if addresses.isEmpty {
-                    SettingRow(label: "None yet", hint: "Reached only on its own networks, or through a hub") { EmptyView() }
+                    EmptyRow(text: "None yet: reached only on its own networks, or through a hub")
                 }
                 ForEach(Array(addresses.enumerated()), id: \.element) { index, address in
                     if index > 0 { RowDivider() }
-                    SettingRow(label: address) {
-                        Button("Remove", systemImage: "minus.circle") {
-                            Task { await save(addresses.filter { $0 != address }) }
+                    DataRow(title: address, titleTruncation: .middle) {
+                        EmptyView()
+                    } menu: {
+                        Button("Remove from \(machine.name)…", systemImage: "trash", role: .destructive) {
+                            remove(address, from: addresses)
                         }
-                        .labelStyle(.iconOnly)
-                        .buttonStyle(.borderless)
                         .accessibilityIdentifier("public-address-remove")
                     }
                 }
                 RowDivider()
-                HStack(spacing: 10) {
-                    InputBox(placeholder: "e.g. home.example.net:7447 or https://hub.example.com",
-                             text: $newAddress, mono: true)
+                HStack(spacing: Space.p8) {
+                    TextInput(placeholder: "home.example.net:7447 or https://hub.example.com", text: $newAddress, mono: true)
                         .accessibilityIdentifier("public-address-new")
-                    ActionButton(title: "Add", style: .secondary) {
+                    Button("Add") {
                         let typed = newAddress.trimmingCharacters(in: .whitespaces)
-                        guard !typed.isEmpty else { return }
-                        if await save(addresses + [typed]) { newAddress = "" }
+                        Task { if await save(addresses + [typed]) { newAddress = "" } }
                     }
-                    .frame(width: 120)
+                    .buttonStyle(.secondary)
                     .disabled(newAddress.trimmingCharacters(in: .whitespaces).isEmpty)
                     .accessibilityIdentifier("public-address-add")
                 }
                 .padding(Theme.cellPadding)
-            } else if error == nil {
-                SettingRow(label: "Public addresses") { ProgressView().controlSize(.small) }
-            }
-            if let error {
-                RowDivider()
-                Text(error).font(.footnote).foregroundStyle(Theme.failure)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 14).frame(minHeight: 36)
+                if let error {
+                    Callout(.danger, title: error).padding([.horizontal, .bottom], Theme.cellPadding)
+                }
+            } else if let error {
+                Callout(tone: .warning, title: "Couldn’t read \(machine.name)’s public addresses", message: error) {
+                    Button("Try Again") {
+                        self.error = nil
+                        reads += 1
+                    }
+                    .buttonStyle(.secondary)
+                }
+                .padding(Theme.cellPadding)
+            } else {
+                SettingRow(label: "Reading its addresses…") { ProgressView().controlSize(.small) }
             }
         }
-        .task(id: machine.hostId) {
+        .task(id: "\(machine.hostId) \(reads)") {
             guard addresses == nil else { return }
             do {
                 addresses = try await fleet.publicAddresses(on: machine.hostId)
             } catch {
                 self.error = describe(error)
             }
+        }
+        .destructiveConfirmation($removal)
+    }
+
+    /// Asks before removing `address` from the machine, which every device stops dialling.
+    private func remove(_ address: String, from addresses: [String]) {
+        removal = DestructiveAction(
+            verb: "Remove", object: "public address", identity: address, scope: .machine(machine.name),
+            consequences: ["Devices outside \(machine.name)’s networks stop dialling it the next time they connect."],
+            recovery: "Add it again here.") {
+            await save(addresses.filter { $0 != address }) ? nil : error
         }
     }
 
