@@ -166,7 +166,7 @@ struct MachinePage: View {
     /// "owner · 2 running": the user's role and what runs there.
     private func status(_ machine: Machine) -> String {
         let running = fleet.lists.machines.first { $0.hostId == hostId }?.running ?? 0
-        let role = machine.role.map { $0 == .owner ? "owner" : "member" }
+        let role = machine.role.map { $0 == .owner ? "Owner" : "Member" }
         return [role, running > 0 ? "\(running) running" : nil].compactMap(\.self).joined(separator: " · ")
     }
 
@@ -324,7 +324,8 @@ struct MachinePage: View {
     /// The herder the machine runs, and its Update.
     private func herder(_ machine: Machine) -> some View {
         SettingsList(title: "herder") {
-            SettingRow(label: "Version", hint: machine.herderVersion ?? "Too old to say") {
+            SettingRow(label: "Version",
+                       hint: machine.herderVersion ?? "Too old to update from here: run herder update on it once") {
                 HerderUpdateButton(fleet: fleet, hostId: hostId)
             }
         }
