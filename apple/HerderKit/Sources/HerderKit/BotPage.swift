@@ -125,6 +125,9 @@ struct BotPage: View {
 
     /// Removing `bot` from `machine`, stated in full: what goes with it from the machine's
     /// config. Its tokens stay in the hub and its sessions on the machine.
+    /// What removing a bot loses for good.
+    static let removalLoss = "herder deletes its settings. To bring it back, add the bot again and set up its people and channels anew."
+
     static func removal(of bot: Bot, machine: String, remove: @escaping @MainActor () async -> String?) -> DestructiveAction {
         let channels = bot.channelBindings.count
         let settings = [
@@ -140,7 +143,7 @@ struct BotPage: View {
                 "It stops answering in \(bot.kind.label) now.",
                 "Its settings: \(ListFormatter.localizedString(byJoining: settings)).",
             ],
-            recovery: nil, perform: remove)
+            recovery: nil, irreversible: removalLoss, perform: remove)
     }
 
     /// Applies `change` to the bot, showing how it went beside `row`.

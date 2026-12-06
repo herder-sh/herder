@@ -14,6 +14,10 @@ use herder_protocol::{
 use crate::design::{DestructiveAction, Scope, confirm_destructive};
 use crate::integrations::{BotRole, IntegrationsPage};
 
+/// What clearing a bot's memory loses for good.
+const CLEARING_LOSS: &str =
+    "herder keeps no copy. The bot knows these facts again only if someone tells it.";
+
 /// What a bot remembers, as last asked: `None` while asking.
 pub type Facts = Option<Result<Vec<BotFact>, String>>;
 
@@ -329,6 +333,7 @@ pub fn person_sheet(
                 "{name} can no longer start sessions or approve requests through {bot_name}."
             )],
             recovery: Some(format!("Add them again with member ID {person}.")),
+            irreversible: None,
         };
         let (closing, page, host, id, person) = (
             closing.clone(),
@@ -586,6 +591,7 @@ impl KnowledgeSheet {
                     format!("All {count} facts it remembers. Its instructions stay.")
                 }],
                 recovery: None,
+                irreversible: Some(CLEARING_LOSS.to_owned()),
             };
             let clearing = clearing.clone();
             confirm_destructive(button, &removal, move || {
@@ -772,6 +778,7 @@ impl KnowledgeSheet {
                     bot.name
                 )],
                 recovery: Some("Add it again under Memory, or tell the bot in chat.".to_owned()),
+                irreversible: None,
             };
             let (deleting, id) = (deleting.clone(), id.clone());
             confirm_destructive(button, &removal, move || {

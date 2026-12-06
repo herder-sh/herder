@@ -1285,6 +1285,9 @@ const LEGEND: &str = "Driver: starts sessions in DMs and channels. Approver: a d
 
 /// Removing `bot` from `machine`, stated in full: what goes with it from the machine's config.
 /// Its tokens stay in the hub and its sessions on the machine.
+/// What removing a bot loses for good.
+const BOT_REMOVAL_LOSS: &str = "herder deletes its settings. To bring it back, add the bot again and set up its people and channels anew.";
+
 fn bot_removal(bot: &Bot, machine: &str) -> crate::design::DestructiveAction {
     let channels = bot.channel_bindings.len();
     let mut settings = Vec::new();
@@ -1322,6 +1325,7 @@ fn bot_removal(bot: &Bot, machine: &str) -> crate::design::DestructiveAction {
             format!("Its settings: {settings}."),
         ],
         recovery: None,
+        irreversible: Some(BOT_REMOVAL_LOSS.to_owned()),
     }
 }
 
@@ -1900,6 +1904,20 @@ mod tests {
         );
         setup.name.clear();
         assert_eq!(setup.bot_id(), "studio");
+    }
+
+    #[test]
+    fn removing_a_bot_says_its_settings_are_lost_for_good() {
+        let setup = BotSetup {
+            kind: BotKind::Slack,
+            name: "trash-can".to_owned(),
+            machine: "studio".to_owned(),
+            token: "xoxb-1".to_owned(),
+            app_token: "xapp-1".to_owned(),
+        };
+        let removal = bot_removal(&setup.bot().expect("a bot"), "studio");
+        assert_eq!(removal.title(), "Remove Slack bot trash-can from studio?");
+        assert_eq!(removal.irreversible_message(), BOT_REMOVAL_LOSS);
     }
 
     #[test]
