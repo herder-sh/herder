@@ -75,7 +75,7 @@ struct YouTests {
     @Test func devicesSayHowManyMachinesTheyAreOn() {
         let you = You.demo(now: .now)
         #expect(you.devices.map(YouSections.name) == ["iPhone", "Mac", "Terminal on trash-can-01"])
-        #expect(you.reach(you.devices[0]) == "On 5 of 5 machines")
+        #expect(you.reach(you.devices[0]) == "On 5 machines")
         #expect(you.roles == "Owner of 5 machines")
         #expect(You.short("7Q2FbN8sHc1JdK9F9") == "7Q2F…K9F9")
     }
