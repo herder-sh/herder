@@ -132,11 +132,13 @@ struct ProvidersListTests {
         #expect(asked.detail == "Sam Secutity")
         #expect(asked.scope == .hub("home-hub"))
         #expect(asked.scope.reach == "every machine on hub home-hub")
-        #expect(asked.consequences.first == "The sign-in is deleted. To use it again, someone has to sign in to Claude again.")
+        #expect(asked.irreversible
+                == "The sign-in is deleted. To use sam.security@example.com again, someone has to sign in to Claude again.")
+        #expect(asked.consequences == ["Sessions on it move to the hub’s other Claude logins."])
         #expect(asked.recovery == nil)
         #expect(asked.confirmTitle == "Delete from hub home-hub")
         for jargon in ["CLIProxyAPI", "token"] {
-            #expect(!([asked.title] + asked.consequences).contains { $0.contains(jargon) })
+            #expect(!([asked.title, asked.irreversible ?? ""] + asked.consequences).contains { $0.contains(jargon) })
         }
         // The button stays off until the email is typed.
         #expect(asked.needsTyping)

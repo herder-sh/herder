@@ -65,6 +65,9 @@ struct DestructiveAction: Identifiable {
     var consequences: [String] = []
     /// How to get it back, if it can be. Nil when it cannot be undone.
     var recovery: String?
+    /// What is lost for good, said in place of "This can’t be undone." when there is more to
+    /// say: "The sign-in is deleted. To use … again, someone has to sign in again."
+    var irreversible: String?
     /// Carries the removal out: nil once done, else the refusal to show.
     let perform: @MainActor () async -> String?
 
@@ -124,7 +127,7 @@ struct DestructiveConfirmation: View {
                     .foregroundStyle(action.scope.isFleetWide ? Theme.danger : Theme.text)
                     .accessibilityIdentifier("destructive-reach")
                 ForEach(action.consequences, id: \.self) { Text($0).foregroundStyle(Theme.secondary) }
-                Text(action.recovery ?? "This can’t be undone.")
+                Text(action.recovery ?? action.irreversible ?? "This can’t be undone.")
                     .foregroundStyle(action.recovery == nil ? Theme.text : Theme.secondary)
             }
             .font(.subheadline)

@@ -43,8 +43,8 @@ struct HubPage: View {
             case .secret(let secret):
                 DestructiveAction(verb: "Delete", object: "secret", identity: secret.name, detail: "In the set \(secret.set)",
                                   scope: .hub(hub),
-                                  consequences: ["Its value is deleted. Sessions that use it no longer get it.",
-                                                 "To use it again, someone has to enter the value again."],
+                                  consequences: ["Sessions that use it no longer get it."],
+                                  irreversible: "Its value is deleted. To use it again, someone has to enter the value again.",
                                   perform: perform)
             }
         }

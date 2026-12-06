@@ -38,7 +38,8 @@ import Testing
         #expect(asked.title == "Delete hub login sam.security@example.com from hub home-hub?")
         #expect(asked.detail == "Sam Secutity")
         #expect(asked.needsTyping)
-        #expect(asked.consequences.first == "The sign-in is deleted. To use it again, someone has to sign in to Claude again.")
+        #expect(asked.irreversible
+                == "The sign-in is deleted. To use sam.security@example.com again, someone has to sign in to Claude again.")
     }
 
     @Test func aSecretsValueIsGoneForGoodSoItsNameIsTyped() {
@@ -48,7 +49,7 @@ import Testing
         #expect(asked.detail == "In the set prod")
         #expect(asked.recovery == nil)
         #expect(asked.needsTyping)
-        #expect(asked.consequences.first == "Its value is deleted. Sessions that use it no longer get it.")
+        #expect(asked.irreversible == "Its value is deleted. To use it again, someone has to enter the value again.")
     }
 
     @Test func twoPasskeysOrDevicesOfOneKindReadApart() {
