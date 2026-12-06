@@ -121,44 +121,25 @@ impl Machines {
     // screen: machine-page
     pub fn card(&self, machine: &Machine) -> gtk::Box {
         let card = gtk::Box::new(gtk::Orientation::Vertical, 12);
-        let top = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         let name = gtk::Label::builder()
             .label(&machine.name)
             .xalign(0.0)
-            .ellipsize(gtk::pango::EllipsizeMode::End)
+            .wrap(true)
+            .wrap_mode(gtk::pango::WrapMode::WordChar)
             .build();
         name.add_css_class("title-4");
-        top.append(&name);
-        top.append(&design::status(
-            &status_words(machine),
-            connection_tone(&machine.connection),
-        ));
-        top.append(&gtk::Box::builder().hexpand(true).build());
-        for (label, kind, act) in [
-            ("Reconnect", design::Kind::Secondary, Act::Reconnect),
-            ("Rename…", design::Kind::Secondary, Act::Rename),
-            ("Forget…", design::Kind::Danger, Act::Forget),
-        ] {
-            let button = design::button(label, kind);
-            button.set_valign(gtk::Align::Center);
-            let page = self.clone();
-            let host_id = machine.host_id.clone();
-            let name = machine.name.clone();
-            button.connect_clicked(move |button| page.act(button, act, &host_id, &name));
-            top.append(&button);
-        }
-        card.append(&top);
+        let title = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        title.append(&name);
+        let status = design::status(&status_words(machine), connection_tone(&machine.connection));
+        status.set_valign(gtk::Align::Center);
+        title.append(&status);
 
         let address = machine
             .address
             .clone()
             .or_else(|| machine.addresses.first().cloned())
             .unwrap_or_default();
-        let address = gtk::Label::builder()
-            .label(&address)
-            .xalign(0.0)
-            .selectable(true)
-            .build();
+        let address = gtk::Label::builder().label(&address).xalign(0.0).build();
         address.add_css_class("monospace");
         address.add_css_class("dim-label");
         let facts = gtk::Label::builder()
@@ -168,9 +149,32 @@ impl Machines {
             .build();
         facts.add_css_class("dim-label");
         let about = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        about.append(&title);
         about.append(&address);
         about.append(&facts);
         card.append(&about);
+
+        // Under the facts, so a long name never gives way to them. Reconnect is the offline
+        // callout's own when it shows.
+        let failed = matches!(&machine.connection,
+            ConnectionState::Disconnected { error } if !error.is_empty());
+        let actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        for (label, kind, act) in [
+            ("Reconnect", design::Kind::Secondary, Act::Reconnect),
+            ("Rename…", design::Kind::Secondary, Act::Rename),
+            ("Forget…", design::Kind::Danger, Act::Forget),
+        ] {
+            if failed && act == Act::Reconnect {
+                continue;
+            }
+            let button = design::button(label, kind);
+            let page = self.clone();
+            let host_id = machine.host_id.clone();
+            let name = machine.name.clone();
+            button.connect_clicked(move |button| page.act(button, act, &host_id, &name));
+            actions.append(&button);
+        }
+        card.append(&actions);
 
         // Why it is offline, with the way to try again.
         if let ConnectionState::Disconnected { error } = &machine.connection
@@ -491,7 +495,7 @@ impl Machines {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 enum Act {
     Reconnect,
     Rename,
