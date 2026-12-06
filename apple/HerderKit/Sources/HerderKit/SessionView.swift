@@ -596,7 +596,13 @@ private struct FollowsEnd: ViewModifier {
     private func mendBlank(tries: Int = 20) {
         onMainRunLoop(after: 0.15) {
             guard tries > 0, !scrolling, latest.blank else { return }
-            if follows { toEnd() } else { backToSeen() }
+            if follows {
+                toEnd()
+            } else if !moving.now && !handJustMoved && !wheeled {
+                // Not while the view still moves: rows flicked past can show none for a frame,
+                // and going back then took the flick back by hundreds of points.
+                backToSeen()
+            }
             mendBlank(tries: tries - 1)
         }
     }
@@ -670,8 +676,10 @@ private struct FollowsEnd: ViewModifier {
                 // grew a line, or a turn folded) and the bottom anchor took the view to where no
                 // row was laid out, for seconds, until the reader scrolled. The end row is laid
                 // out where a jump to it lands; after this update, not in the middle of it.
-                if latest.blank && (follows || !scrolling) {
-                    Task { @MainActor in if follows { toEnd() } else { backToSeen() } }
+                if follows && latest.blank {
+                    Task { @MainActor in toEnd() }
+                    mendBlank()
+                } else if latest.blank && !scrolling {
                     mendBlank()
                 }
             }
