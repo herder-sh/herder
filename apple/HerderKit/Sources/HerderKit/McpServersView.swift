@@ -184,17 +184,7 @@ struct McpServersSection: View {
                 }
             }
             Divider()
-            Button("Remove…", systemImage: "trash", role: .destructive) {
-                let machines = row.places.map(\.machine)
-                removing = DestructiveAction(
-                    verb: "Remove", object: "MCP server", identity: row.name,
-                    scope: machines.count == 1 ? .machine(machines[0]) : .allMachines,
-                    consequences: ["Sessions on \(Directory.list(machines)) lose it from their agent’s next start."],
-                    recovery: "Add it again with its settings.") {
-                    change(row) { servers, _ in servers.filter { $0.name != row.name } }
-                    return nil
-                }
-            }
+            Button("Remove…", systemImage: "trash", role: .destructive) { removing = removal(row) }
         } label: {
             Image(systemName: "ellipsis").font(.callout.weight(.semibold)).foregroundStyle(Theme.secondary)
                 .frame(width: 28, height: 28).contentShape(.rect)
@@ -239,6 +229,19 @@ struct McpServersSection: View {
     }
 
     /// Changes the servers on each machine that has `row`'s server and this device can change.
+    /// What removing `row`'s server from every machine it is on asks first.
+    private func removal(_ row: McpServerTable.Row) -> DestructiveAction {
+        let machines = row.places.map(\.machine)
+        let scope: Scope = machines.count == 1 ? .machine(machines[0]) : .allMachines
+        return DestructiveAction(
+            verb: "Remove", object: "MCP server", identity: row.name, scope: scope,
+            consequences: ["Sessions on \(Directory.list(machines)) lose it from their agent’s next start."],
+            recovery: "Add it again with its settings.") {
+            change(row) { servers, _ in servers.filter { $0.name != row.name } }
+            return nil
+        }
+    }
+
     private func change(_ row: McpServerTable.Row,
                         _ body: @escaping ([McpServerSettings], HostId) -> [McpServerSettings]) {
         guard let lists else { return }
@@ -416,15 +419,7 @@ struct McpMachineServers: View {
                 }
             }
             Divider()
-            Button("Remove…", systemImage: "trash", role: .destructive) {
-                removing = DestructiveAction(
-                    verb: "Remove", object: "MCP server", identity: server.name, scope: .machine(machine.name),
-                    consequences: ["Sessions on \(machine.name) lose it from their agent’s next start. Other machines keep theirs."],
-                    recovery: "Add it again with its settings.") {
-                    change { $0.filter { $0.name != server.name } }
-                    return nil
-                }
-            }
+            Button("Remove…", systemImage: "trash", role: .destructive) { removing = removal(server) }
         } label: {
             Image(systemName: "ellipsis").font(.callout.weight(.semibold)).foregroundStyle(Theme.secondary)
                 .frame(width: 28, height: 28).contentShape(.rect)
@@ -439,6 +434,17 @@ struct McpMachineServers: View {
 
     private func projectName(_ project: ProjectId) -> String {
         machine.projects.first { $0.projectId == project }?.name ?? project
+    }
+
+    /// What removing `server` from this machine asks first.
+    private func removal(_ server: McpServerSettings) -> DestructiveAction {
+        DestructiveAction(
+            verb: "Remove", object: "MCP server", identity: server.name, scope: .machine(machine.name),
+            consequences: ["Sessions on \(machine.name) lose it from their agent’s next start. Other machines keep theirs."],
+            recovery: "Add it again with its settings.") {
+            change { $0.filter { $0.name != server.name } }
+            return nil
+        }
     }
 
     private func change(_ body: @escaping ([McpServerSettings]) -> [McpServerSettings]) {

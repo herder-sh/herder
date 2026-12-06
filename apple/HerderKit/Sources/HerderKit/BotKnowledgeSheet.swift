@@ -20,16 +20,7 @@ struct BotKnowledgeSheet: View {
         } footer: {
             Spacer()
             if knowledge.editable {
-                DangerButton(title: "Clear memory…") {
-                    confirming = DestructiveAction(
-                        verb: "Clear", object: "the memory of", identity: name, preposition: "on",
-                        scope: .machine(machine.isEmpty ? "its machine" : machine),
-                        consequences: ["What it learned is deleted. Its instructions stay.",
-                                       "New conversations start knowing nothing else."]) {
-                        await knowledge.clear()
-                        return nil
-                    }
-                }
+                DangerButton(title: "Clear memory…") { confirming = clearing() }
                     .disabled(knowledge.list.isEmpty)
                     .accessibilityIdentifier("bot-clear-memory")
             }
@@ -39,6 +30,18 @@ struct BotKnowledgeSheet: View {
         }
         .task { await knowledge.reload() }
         .destructiveConfirmation($confirming)
+    }
+    /// What clearing the bot's memory asks first.
+    private func clearing() -> DestructiveAction {
+        let knowledge = knowledge
+        return DestructiveAction(
+            verb: "Clear", object: "the memory of", identity: name,
+            scope: .machine(machine.isEmpty ? "its machine" : machine), preposition: "on",
+            consequences: ["What it learned is deleted. Its instructions stay.",
+                           "New conversations start knowing nothing else."]) {
+            await knowledge.clear()
+            return nil
+        }
     }
 }
 

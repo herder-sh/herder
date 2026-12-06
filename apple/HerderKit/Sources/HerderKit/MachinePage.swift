@@ -132,16 +132,7 @@ struct MachinePage: View {
                 }
                 DangerZone {
                     SettingRow(label: "Forget this machine", hint: "Pair again to get it back") {
-                        DangerButton(title: "Forget…") {
-                            confirming = DestructiveAction(
-                                verb: "Forget", object: "machine", identity: machine.name, preposition: "on", scope: .device,
-                                consequences: ["The machine, its sessions and your other devices are not changed."],
-                                recovery: "Pair this device with it again.") {
-                                perform { try fleet.forget(hostId) }
-                                pages.close()
-                                return nil
-                            }
-                        }
+                        DangerButton(title: "Forget…") { confirming = forgetting(machine.name) }
                     }
                 }
             } else {
@@ -572,6 +563,18 @@ struct MachinePage: View {
         var addresses = addresses
         addresses.swapAt(from, to)
         perform { try fleet.setAddresses(hostId, to: addresses) }
+    }
+
+    /// What forgetting the machine, `name`, on this device asks first.
+    private func forgetting(_ name: String) -> DestructiveAction {
+        DestructiveAction(
+            verb: "Forget", object: "machine", identity: name, scope: .device, preposition: "on",
+            consequences: ["The machine, its sessions and your other devices are not changed."],
+            recovery: "Pair this device with it again.") {
+            perform { try fleet.forget(hostId) }
+            pages.close()
+            return nil
+        }
     }
 
     private func perform(_ action: () throws -> Void) {

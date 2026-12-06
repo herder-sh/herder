@@ -365,21 +365,7 @@ struct YouPage: View {
                     YouSections(you: you,
                                 open: { shown = .passkey($0.id) },
                                 addPasskey: { shown = .add },
-                                signOut: { device in
-                                    signingOut = DestructiveAction(
-                                        verb: "Sign out", object: "device", identity: YouSections.name(device),
-                                        detail: YouSections.detail(device), scope: .allMachines, consequences: ["Every machine you are on forgets it."],
-                                        recovery: "It can sign in again with your passkey.") {
-                                        error = nil
-                                        do {
-                                            try await people.signOut(device, machines: machines, sign: sign)
-                                        } catch where isCancelled(error) {
-                                        } catch {
-                                            return describe(error)
-                                        }
-                                        return nil
-                                    }
-                                },
+                                signOut: { signingOut = signOutAction($0, machines: machines) },
                                 addDevice: fleet.canShare ? { sheet = .addDevice } : nil,
                                 recovery: { pages.open(.recovery) })
                 } else if people.failures.isEmpty {
@@ -412,6 +398,25 @@ struct YouPage: View {
             }
         }
         .destructiveConfirmation($signingOut)
+    }
+
+    /// What signing `device` out of `machines` asks first.
+    private func signOutAction(_ device: Directory.Device, machines: [Machine]) -> DestructiveAction {
+        let (people, sign) = (people, sign)
+        return DestructiveAction(
+            verb: "Sign out", object: "device", identity: YouSections.name(device),
+            detail: YouSections.detail(device), scope: .allMachines,
+            consequences: ["Every machine you are on forgets it."],
+            recovery: "It can sign in again with your passkey.") {
+            error = nil
+            do {
+                try await people.signOut(device, machines: machines, sign: sign)
+            } catch where isCancelled(error) {
+            } catch {
+                return describe(error)
+            }
+            return nil
+        }
     }
 }
 
@@ -636,16 +641,18 @@ struct PasskeySheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        PasskeyDetails(you: you, passkey: passkey, removing: removing, error: error) {
-            confirming = DestructiveAction(
-                verb: "Remove", object: "passkey", identity: passkey.store ?? "passkey",
-                detail: You.detail(passkey), scope: .allMachines,
-                consequences: [you.afterRemoving(passkey)]) {
-                remove()
-                return nil
-            }
-        }
+        PasskeyDetails(you: you, passkey: passkey, removing: removing, error: error) { confirming = removal() }
             .destructiveConfirmation($confirming)
+    }
+
+    /// What removing the passkey asks first.
+    private func removal() -> DestructiveAction {
+        DestructiveAction(
+            verb: "Remove", object: "passkey", identity: passkey.store ?? "passkey",
+            detail: You.detail(passkey), scope: .allMachines, consequences: [you.afterRemoving(passkey)]) {
+            remove()
+            return nil
+        }
     }
 
     private func remove() {

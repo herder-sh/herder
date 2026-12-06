@@ -144,14 +144,7 @@ struct ProjectSettingsPage: View {
                     ForEach(clones) { clone in
                         Button(clone.live == 0 ? clone.name
                                : "\(clone.name) · archive its \(clone.live) live session\(clone.live == 1 ? "" : "s") first") {
-                            removing = DestructiveAction(
-                                verb: "Remove", object: "project", identity: group?.name ?? "the project",
-                                scope: .machine(clone.name),
-                                consequences: ["Its clones stay on disk. Archived sessions keep their history."],
-                                recovery: "Add the project to \(clone.name) again.") {
-                                await remove(from: clone.hostId)
-                                return nil
-                            }
+                            removing = removal(from: clone)
                         }
                         .disabled(!clone.owner || clone.live > 0)
                     }
@@ -167,6 +160,17 @@ struct ProjectSettingsPage: View {
                 .fixedSize()
                 .disabled(!clones.contains { $0.owner })
             }
+        }
+    }
+
+    /// What removing the project from `clone`'s machine asks first.
+    private func removal(from clone: ProjectReach.Clone) -> DestructiveAction {
+        DestructiveAction(
+            verb: "Remove", object: "project", identity: group?.name ?? "the project", scope: .machine(clone.name),
+            consequences: ["Its clones stay on disk. Archived sessions keep their history."],
+            recovery: "Add the project to \(clone.name) again.") {
+            await remove(from: clone.hostId)
+            return nil
         }
     }
 

@@ -75,20 +75,7 @@ struct BotPage: View {
                     }
                     DangerZone {
                         SettingRow(label: "Remove this bot", hint: "Its tokens stay in the hub; linked sessions keep their threads") {
-                            DangerButton(title: "Remove…") {
-                                confirming = DestructiveAction(
-                                    verb: "Remove", object: "bot", identity: bot.name, scope: .machine(machine?.name ?? hostId),
-                                    consequences: ["It disconnects from its chat now, and its settings are deleted."],
-                                    recovery: "Its tokens stay in the hub, so it can be added again.") {
-                                    do {
-                                        try await bots.remove(botId)
-                                        pages.close()
-                                        return nil
-                                    } catch {
-                                        return describe(error)
-                                    }
-                                }
-                            }
+                            DangerButton(title: "Remove…") { confirming = removal(bot.name, on: machine?.name ?? hostId) }
                         }
                     }
                 } else {
@@ -120,6 +107,23 @@ struct BotPage: View {
             }
         }
         .destructiveConfirmation($confirming)
+    }
+
+    /// What removing the bot `name` from the machine `machine` asks first.
+    private func removal(_ name: String, on machine: String) -> DestructiveAction {
+        let (bots, botId, pages) = (bots, botId, pages)
+        return DestructiveAction(
+            verb: "Remove", object: "bot", identity: name, scope: .machine(machine),
+            consequences: ["It disconnects from its chat now, and its settings are deleted."],
+            recovery: "Its tokens stay in the hub, so it can be added again.") {
+            do {
+                try await bots.remove(botId)
+                pages.close()
+                return nil
+            } catch {
+                return describe(error)
+            }
+        }
     }
 
     static func people(_ count: Int) -> String {

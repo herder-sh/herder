@@ -105,11 +105,7 @@ struct HubPage: View {
             if owned && tab == .logins {
                 ProviderLoginsSection(logins: logins, owner: owned, add: { adding = LoginAdder(logins: logins) },
                                       signInAgain: { adding = LoginAdder(logins: logins, again: $0) },
-                                      remove: { login in
-                                          confirming = Self.removal(of: login, hub: machine?.name ?? "") {
-                                              await attempt { try await logins.remove(login) }
-                                          }
-                                      })
+                                      remove: { confirming = removal(of: $0, hub: machine?.name ?? "") })
                 if let error {
                     Text(error).font(.footnote).foregroundStyle(Theme.failure)
                         .accessibilityIdentifier("provider-logins-change-error")
@@ -256,6 +252,11 @@ struct HubPage: View {
         } catch {
             return describe(error)
         }
+    }
+
+    /// What deleting `login` from the hub named `hub` asks first.
+    private func removal(of login: ProviderLogin, hub: String) -> DestructiveAction {
+        Self.removal(of: login, hub: hub) { await attempt { try await logins.remove(login) } }
     }
 
     /// Asks before deleting a set or a secret from the hub `machine`.
