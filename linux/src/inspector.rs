@@ -177,11 +177,14 @@ pub struct Inspector {
 impl Inspector {
     pub fn new() -> Self {
         let stack = gtk::Stack::new();
-        let events = vbox(12);
+        let events = vbox(20);
         events.add_css_class("inspector-content");
         let stats = vbox(18);
         stats.add_css_class("inspector-content");
-        for (name, title, content) in [("events", "Events", &events), ("stats", "Stats", &stats)] {
+        for (name, title, content) in [
+            ("events", "Activity", &events),
+            ("stats", "Details", &stats),
+        ] {
             let scroller = gtk::ScrolledWindow::builder()
                 .hscrollbar_policy(gtk::PolicyType::Never)
                 .vexpand(true)
@@ -215,7 +218,7 @@ impl Inspector {
     }
 
     /// Shows `session`, which runs on `machine`, as it stands.
-    pub fn show(&self, session: &Session, machine: &str, status: &str) {
+    pub fn show(&self, session: &Session, machine: &str) {
         clear(&self.events);
         let groups = groups(&session.entries);
         let stats = stats(&session.entries);
@@ -226,7 +229,7 @@ impl Inspector {
                 format!("{} turns", stats.turns)
             })
             .xalign(0.0)
-            .css_classes(["dim-label", "caption"])
+            .css_classes(["ds-meta"])
             .build();
         self.events.append(&count);
         let running = session.running();
@@ -243,11 +246,11 @@ impl Inspector {
             .column_homogeneous(true)
             .build();
         let tools: usize = stats.tools.iter().map(|(_, count)| count).sum();
-        for (at, (label, value, class)) in [
-            ("Turns", stats.turns.to_string(), "state-running"),
-            ("Working", duration(stats.working), "state-done"),
-            ("Prompts", stats.prompts.to_string(), "accent"),
-            ("Tools", tools.to_string(), "state-waiting"),
+        for (at, (label, value)) in [
+            ("Turns", stats.turns.to_string()),
+            ("Working", duration(stats.working)),
+            ("Prompts", stats.prompts.to_string()),
+            ("Tools", tools.to_string()),
         ]
         .into_iter()
         .enumerate()
@@ -257,18 +260,16 @@ impl Inspector {
             tile.append(
                 &gtk::Label::builder()
                     .label(&value)
-                    .xalign(0.0)
-                    .css_classes(["title-3", "numeric", class])
+                    .css_classes(["ds-title", "numeric"])
                     .build(),
             );
             tile.append(
                 &gtk::Label::builder()
                     .label(label)
-                    .xalign(0.0)
-                    .css_classes(["dim-label", "caption"])
+                    .css_classes(["ds-meta"])
                     .build(),
             );
-            tiles.attach(&tile, (at % 2) as i32, (at / 2) as i32, 1, 1);
+            tiles.attach(&tile, at as i32, 0, 1, 1);
         }
         self.stats.append(&tiles);
         self.stats.append(&section(
@@ -296,7 +297,7 @@ impl Inspector {
                         .width_chars(10)
                         .max_width_chars(14)
                         .ellipsize(gtk::pango::EllipsizeMode::Middle)
-                        .css_classes(["caption"])
+                        .css_classes(["ds-meta", "ds-secondary"])
                         .build(),
                 );
                 let bar = gtk::LevelBar::builder()
@@ -310,13 +311,12 @@ impl Inspector {
                 row.append(
                     &gtk::Label::builder()
                         .label(count.to_string())
-                        .css_classes(["dim-label", "caption", "numeric"])
+                        .css_classes(["ds-meta", "numeric"])
                         .build(),
                 );
                 self.stats.append(&row);
             }
         }
-        self.stats.append(&section("Session", None));
         let grid = gtk::Grid::builder()
             .column_spacing(12)
             .row_spacing(6)
@@ -330,7 +330,6 @@ impl Inspector {
         };
         let pairs = [
             ("Machine", or_dash(machine)),
-            ("Status", or_dash(status)),
             ("Model", or_dash(&session.model)),
             (
                 "Account",
@@ -342,9 +341,6 @@ impl Inspector {
             ),
             ("Branch", or_dash(&session.branch)),
             ("Worktree", or_dash(&session.worktree)),
-            ("Replies", stats.replies.to_string()),
-            ("Handoffs", stats.switches.to_string()),
-            ("Pull requests", session.prs.len().to_string()),
         ];
         for (row, (label, value)) in pairs.into_iter().enumerate() {
             let row = row as i32;
@@ -352,7 +348,7 @@ impl Inspector {
                 &gtk::Label::builder()
                     .label(label)
                     .xalign(0.0)
-                    .css_classes(["dim-label"])
+                    .css_classes(["ds-body", "ds-secondary"])
                     .build(),
                 0,
                 row,
@@ -366,6 +362,7 @@ impl Inspector {
                     .hexpand(true)
                     .selectable(true)
                     .ellipsize(gtk::pango::EllipsizeMode::Middle)
+                    .css_classes(["ds-body"])
                     .build(),
                 1,
                 row,
@@ -373,7 +370,8 @@ impl Inspector {
                 1,
             );
         }
-        self.stats.append(&grid);
+        // What the session runs on leads, as on the Mac; the numbers follow.
+        self.stats.prepend(&grid);
     }
 
     /// The events pane's texts, newest turn first.
@@ -408,17 +406,17 @@ fn section(title: &str, trailing: Option<&str>) -> gtk::Box {
     let row = hbox(8);
     row.append(
         &gtk::Label::builder()
-            .label(title.to_uppercase())
+            .label(title)
             .xalign(0.0)
             .hexpand(true)
-            .css_classes(["heading", "caption", "dim-label"])
+            .css_classes(["ds-title"])
             .build(),
     );
     if let Some(trailing) = trailing {
         row.append(
             &gtk::Label::builder()
                 .label(trailing)
-                .css_classes(["dim-label", "caption"])
+                .css_classes(["ds-meta"])
                 .build(),
         );
     }
@@ -433,9 +431,9 @@ fn group_card(group: &Group, running: bool, session: &Session) -> gtk::Box {
         card.add_css_class("turn");
         card.append(
             &gtk::Label::builder()
-                .label(format!("TURN {turn}"))
+                .label(format!("Turn {turn}"))
                 .xalign(0.0)
-                .css_classes(["caption", "heading", "dim-label"])
+                .css_classes(["ds-caption"])
                 .build(),
         );
     }
@@ -505,7 +503,7 @@ fn moment_line(moment: &Moment, session: &Session) -> gtk::Box {
         Moment::Spawned(task) => line(
             "system-users-symbolic",
             "accent",
-            &format!("Spawned {task}"),
+            &format!("Started {task}"),
             "",
         ),
         Moment::Reported(summary) => line(
