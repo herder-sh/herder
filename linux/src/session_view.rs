@@ -639,8 +639,7 @@ impl SessionView {
                 .as_ref()
                 .and_then(|(_, people)| people.as_ref())
                 .is_some_and(|people| !people.iter().any(|id| *id == user.as_str()));
-            self.acts_for
-                .set_title(&acts_for_title(&user, &machine.name));
+            self.acts_for.set_title(&acts_for_title(&machine.name));
             self.acts_for.set_revealed(gone);
             (
                 asking.then(|| state.people.clone()).flatten(),
@@ -666,7 +665,7 @@ impl SessionView {
                 }
                 state.people = Some((key, Some(ids)));
             }
-            view.acts_for.set_title(&acts_for_title(&user, &name));
+            view.acts_for.set_title(&acts_for_title(&name));
             view.acts_for.set_revealed(gone);
         });
     }
@@ -2772,10 +2771,11 @@ fn command_view(command: &str) -> gtk::Widget {
 }
 
 /// What the acts-for banner says of `user`, gone from the machine `machine`.
-fn acts_for_title(user: &herder_protocol::UserId, machine: &str) -> String {
+/// The banner's words: the person is gone from the machine, so it names no one, nor their id.
+fn acts_for_title(machine: &str) -> String {
     format!(
-        "Agents here act as {user}, who isn't on {machine} anymore. Send a prompt and they act \
-         as you."
+        "These agents act for someone who is no longer on {machine}. Send a prompt and they act \
+         for you."
     )
 }
 
