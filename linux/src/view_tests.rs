@@ -599,7 +599,14 @@ fn an_owner_removes_an_account_after_confirming_and_sees_a_refusal() {
     // What the page's sections asked the machine for.
     sent.borrow_mut().clear();
     let texts = window.hub_texts();
-    for wanted in ["Accounts", "Claude (work)", "codex", "Claude (hub)", "Hub"] {
+    // The hub's login is tagged as the hub's, so it never reads as this machine's.
+    for wanted in [
+        "Accounts",
+        "Claude (work)",
+        "codex",
+        "Claude (hub)",
+        "Hub · all machines",
+    ] {
         assert!(
             texts.iter().any(|text| text == wanted),
             "{wanted} in {texts:?}"
@@ -608,6 +615,17 @@ fn an_owner_removes_an_account_after_confirming_and_sees_a_refusal() {
     // The hub's login has no remove: it is removed on the hub.
     let removes = window.machines_buttons("Remove Account…");
     assert_eq!(removes.len(), 3);
+    // The confirmation's button: Cancel, or the red one that names the machine again.
+    let press = |label: &str| {
+        let buttons: Vec<gtk::Button> = all_in(&window);
+        buttons
+            .iter()
+            .rev()
+            .find(|button| button.label().as_deref() == Some(label))
+            .unwrap_or_else(|| panic!("no {label} button"))
+            .emit_clicked();
+        settle(Duration::from_millis(50));
+    };
 
     // Cancelling sends nothing.
     removes[2].emit_clicked();
@@ -618,19 +636,16 @@ fn an_owner_removes_an_account_after_confirming_and_sees_a_refusal() {
     assert!(
         has(
             &texts,
-            "Only box loses it; your other machines keep theirs. Archive its sessions there \
-             first. Its login stays in its config directory, so adding it again brings it back."
+            "Its login stays in its config directory, so adding the account again brings it back."
         ),
         "{texts:?}"
     );
-    window.respond("cancel");
-    settle(Duration::from_millis(50));
+    press("Cancel");
     assert!(sent.borrow().is_empty());
 
     removes[2].emit_clicked();
     settle(Duration::from_millis(50));
-    window.respond(crate::destructive::CONFIRM);
-    settle(Duration::from_millis(50));
+    press("Remove from box");
     assert_eq!(
         *sent.borrow(),
         [CommandBody::RemoveAccount {
@@ -645,7 +660,7 @@ fn an_owner_removes_an_account_after_confirming_and_sees_a_refusal() {
     }));
     removes[2].emit_clicked();
     settle(Duration::from_millis(50));
-    window.respond(crate::destructive::CONFIRM);
+    press("Remove from box");
     until("the refusal", || has(&window.window_texts(), refusal));
 
     // A member sees the accounts but cannot remove them.

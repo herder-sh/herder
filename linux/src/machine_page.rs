@@ -1062,10 +1062,12 @@ impl Sections {
         let working = self.working(&machine.host_id, "secrets");
         // A way to the hub's secrets, not the page's one primary action.
         let open = |title: &str, hub: &HostId| {
-            let button = gtk::Button::builder()
-                .label(title)
-                .valign(gtk::Align::Center)
-                .build();
+            let button = crate::design::button(
+                title,
+                crate::design::Kind::Secondary,
+                crate::design::Size::Small,
+            );
+            button.set_valign(gtk::Align::Center);
             let this = self.clone();
             let hub = hub.clone();
             button.connect_clicked(move |_| {
@@ -1646,7 +1648,10 @@ impl Sections {
                 ))
                 .valign(gtk::Align::Center)
                 .build();
-            copy.add_css_class("mono");
+            copy.add_css_class("ds-button");
+            copy.add_css_class("secondary");
+            copy.add_css_class("ds-sm");
+            copy.add_css_class("ds-mono");
             copy.connect_clicked(|button| button.clipboard().set_text("herder update"));
             return copy.upcast();
         }
@@ -1658,24 +1663,21 @@ impl Sections {
             && !(machine.update.is_none()
                 && self.state.borrow().updates.get(&machine.host_id)
                     != Some(&machine.herder_version));
-        let button = gtk::Button::builder()
-            .child(
-                &adw::ButtonContent::builder()
-                    .label(if underway { "Updating…" } else { "Update" })
-                    .icon_name("software-update-available-symbolic")
-                    .build(),
-            )
-            .tooltip_text(format!(
-                "Update herder on {} to the latest release and restart it",
-                machine.name
-            ))
-            .valign(gtk::Align::Center)
-            .sensitive(
-                !underway
-                    && machine.role == Some(Role::Owner)
-                    && machine.connection == ConnectionState::Connected,
-            )
-            .build();
+        let button = crate::design::button(
+            if underway { "Updating…" } else { "Update" },
+            crate::design::Kind::Secondary,
+            crate::design::Size::Small,
+        );
+        button.set_tooltip_text(Some(&format!(
+            "Update herder on {} to the latest release and restart it",
+            machine.name
+        )));
+        button.set_valign(gtk::Align::Center);
+        button.set_sensitive(
+            !underway
+                && machine.role == Some(Role::Owner)
+                && machine.connection == ConnectionState::Connected,
+        );
         let this = self.clone();
         let (host_id, name, version) = (
             machine.host_id.clone(),
