@@ -685,13 +685,28 @@ impl SkillsPage {
             let stack_page = stack.add_titled(&page, Some(tab.name()), tab.title());
             pages.push((tab, page, stack_page));
         }
-        let switcher = gtk::StackSwitcher::builder()
-            .stack(&stack)
-            .halign(gtk::Align::Center)
-            .margin_top(12)
-            .build();
+        let switcher = gtk::StackSwitcher::builder().stack(&stack).build();
+        // What the shown tab is for, behind an info button rather than under the tabs.
+        let about = crate::design::icon_button("help-about-symbolic", Tab::Library.about());
+        stack.connect_visible_child_name_notify({
+            let about = about.clone();
+            move |stack| {
+                let name = stack.visible_child_name();
+                if let Some(tab) = Tab::ALL
+                    .into_iter()
+                    .find(|t| Some(t.name()) == name.as_deref())
+                {
+                    about.set_tooltip_text(Some(tab.about()));
+                }
+            }
+        });
+        let tabs = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        tabs.set_halign(gtk::Align::Center);
+        tabs.set_margin_top(12);
+        tabs.append(&switcher);
+        tabs.append(&about);
         let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        content.append(&switcher);
+        content.append(&tabs);
         content.append(&stack);
         let pull = gtk::Button::builder()
             .icon_name("folder-download-symbolic")
@@ -955,9 +970,7 @@ impl SkillsPage {
                 &format!("{lead}{}", Tab::Library.about()),
             ));
         } else {
-            let group = adw::PreferencesGroup::builder()
-                .description(Tab::Library.about())
-                .build();
+            let group = adw::PreferencesGroup::new();
             for skill in &library.skills {
                 group.add(&self.skill_row(library, skill, expanded));
             }
@@ -1175,9 +1188,7 @@ impl SkillsPage {
         let Some(shown) = shown else {
             return vec![empty("No project skills", Tab::Project.about())];
         };
-        let group = adw::PreferencesGroup::builder()
-            .description(Tab::Project.about())
-            .build();
+        let group = adw::PreferencesGroup::new();
         if projects.len() > 1 {
             let names: Vec<&str> = projects.iter().map(|p| p.name.as_str()).collect();
             let combo = adw::ComboRow::builder()
@@ -1272,9 +1283,7 @@ fn account_tab(accounts: &[AccountSkills]) -> Vec<adw::PreferencesGroup> {
     if accounts.is_empty() {
         return vec![empty("No account skills", Tab::Account.about())];
     }
-    let group = adw::PreferencesGroup::builder()
-        .description(Tab::Account.about())
-        .build();
+    let group = adw::PreferencesGroup::new();
     let mut rows: Vec<(&SessionSkill, &str)> = accounts
         .iter()
         .flat_map(|a| a.skills.iter().map(move |s| (s, a.title.as_str())))
@@ -1384,7 +1393,7 @@ fn instructions_box() -> (gtk::Widget, gtk::TextView) {
         .min_content_height(180)
         .child(&text)
         .build();
-    scroll.add_css_class("ds-surface");
+    scroll.add_css_class("card");
     (scroll.upcast(), text)
 }
 

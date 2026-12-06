@@ -1466,7 +1466,29 @@ fn skills_lists_the_library_and_its_switches_and_writes_through_the_sheets() {
         skills.tab_titles(),
         ["Library 2", "Accounts 1", "Projects 1"]
     );
+    // What a tab is for is behind the info button, which follows the shown tab.
+    let about = |tab: crate::skills::Tab| {
+        let mut buttons: Vec<gtk::Button> = Vec::new();
+        crate::window::find_all_for_test(window.root().upcast_ref(), &mut buttons);
+        buttons
+            .iter()
+            .any(|b| b.tooltip_text().as_deref() == Some(tab.about()))
+    };
+    assert!(about(crate::skills::Tab::Library));
+    let account = skills.rows(crate::skills::Tab::Account);
+    let page = account.first().expect("an account skill");
+    let stack = page
+        .ancestor(gtk::Stack::static_type())
+        .and_downcast::<gtk::Stack>()
+        .expect("the tabs");
+    let shown = page
+        .ancestor(adw::PreferencesPage::static_type())
+        .expect("the account tab");
+    stack.set_visible_child(&shown);
+    assert!(about(crate::skills::Tab::Account) && !about(crate::skills::Tab::Library));
+    stack.set_visible_child_name("library");
     let texts = skills.texts();
+    assert!(!has(&texts, crate::skills::Tab::Library.about()));
     for wanted in [
         "review-pr",
         "Review a pull request for bugs and style",
@@ -1625,7 +1647,7 @@ fn skills_lists_the_library_and_its_switches_and_writes_through_the_sheets() {
         .find(|b| b.label().as_deref() == Some("Delete from all your machines"))
         .expect("Delete from all your machines");
     assert!(!delete.is_sensitive());
-    let mut entries: Vec<gtk::Entry> = Vec::new();
+    let mut entries: Vec<adw::EntryRow> = Vec::new();
     crate::window::find_all_for_test(confirmation.upcast_ref(), &mut entries);
     entries
         .first()
