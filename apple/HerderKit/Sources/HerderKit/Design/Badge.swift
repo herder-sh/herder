@@ -94,14 +94,14 @@ enum Scope: Hashable {
 
     var symbol: String {
         switch self {
-        case .hub: "point.3.filled.connected.trianglepath.dotted"
-        case .allMachines: "square.stack.3d.up"
-        case .machine: "desktopcomputer"
+        case .hub: return "point.3.filled.connected.trianglepath.dotted"
+        case .allMachines: return "square.stack.3d.up"
+        case .machine: return "desktopcomputer"
         case .device:
             #if os(iOS)
-            "iphone"
+            return "iphone"
             #else
-            "laptopcomputer"
+            return "laptopcomputer"
             #endif
         }
     }

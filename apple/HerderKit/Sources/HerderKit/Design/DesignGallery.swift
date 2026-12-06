@@ -97,18 +97,18 @@ struct DesignGallery: View {
         VStack(alignment: .leading, spacing: Space.p20) {
             FlowLayout(spacing: Space.p16, lineSpacing: Space.p12) {
                 ForEach([("p4", Space.p4), ("p8", Space.p8), ("p12", Space.p12), ("p16", Space.p16),
-                         ("p24", Space.p24), ("p32", Space.p32), ("p48", Space.p48)], id: \.0) { name, value in
+                         ("p24", Space.p24), ("p32", Space.p32), ("p48", Space.p48)], id: \.0) { step in
                     VStack(alignment: .leading, spacing: Space.p4) {
-                        Rectangle().fill(Theme.accent.opacity(0.55)).frame(width: value, height: 12)
-                        Text(name).font(Theme.monoSmall).foregroundStyle(Theme.tertiary)
+                        Rectangle().fill(Theme.accent.opacity(0.55)).frame(width: step.1, height: 12)
+                        Text(step.0).font(Theme.monoSmall).foregroundStyle(Theme.tertiary)
                     }
                 }
             }
             FlowLayout(spacing: Space.p16, lineSpacing: Space.p12) {
-                ForEach([("xs", Radius.xs), ("sm", Radius.sm), ("md", Radius.md), ("lg", Radius.lg), ("xl", Radius.xl)], id: \.0) { name, value in
+                ForEach([("xs", Radius.xs), ("sm", Radius.sm), ("md", Radius.md), ("lg", Radius.lg), ("xl", Radius.xl)], id: \.0) { radius in
                     VStack(alignment: .leading, spacing: Space.p4) {
-                        Color.clear.frame(width: 48, height: 32).surface(radius: value)
-                        Text("\(name) \(Int(value))").font(Theme.monoSmall).foregroundStyle(Theme.tertiary)
+                        Color.clear.frame(width: 48, height: 32).surface(radius: radius.1)
+                        Text("\(radius.0) \(Int(radius.1))").font(Theme.monoSmall).foregroundStyle(Theme.tertiary)
                     }
                 }
                 VStack(alignment: .leading, spacing: Space.p4) {
@@ -127,16 +127,16 @@ struct DesignGallery: View {
 
     private var buttons: some View {
         VStack(alignment: .leading, spacing: Space.p16) {
-            ForEach([(ControlSize.small, "sm"), (.regular, "md")], id: \.1) { size, name in
+            ForEach([(ControlSize.small, "sm"), (ControlSize.regular, "md")], id: \.1) { size in
                 FlowLayout(spacing: Space.p8, lineSpacing: Space.p8) {
-                    Text(name).font(Theme.monoSmall).foregroundStyle(Theme.tertiary).frame(width: 24, alignment: .leading)
+                    Text(size.1).font(Theme.monoSmall).foregroundStyle(Theme.tertiary).frame(width: 24, alignment: .leading)
                     Button("Add Account", systemImage: "plus") {}.buttonStyle(.primary)
                     Button("Edit…") {}.buttonStyle(.secondary)
                     Button("Skip") {}.buttonStyle(.ghost)
                     Button("Remove…") {}.buttonStyle(.danger)
                     Button("Disabled") {}.buttonStyle(.secondary).disabled(true)
                 }
-                .controlSize(size)
+                .controlSize(size.0)
             }
             HStack(spacing: Space.p8) {
                 Text("lg").font(Theme.monoSmall).foregroundStyle(Theme.tertiary).frame(width: 24, alignment: .leading)
@@ -360,12 +360,12 @@ private struct SwatchRow: View {
         VStack(alignment: .leading, spacing: Space.p8) {
             Text(title).font(Theme.label).foregroundStyle(Theme.secondary)
             FlowLayout(spacing: Space.p12, lineSpacing: Space.p12) {
-                ForEach(swatches, id: \.0) { name, color in
+                ForEach(swatches, id: \.0) { swatch in
                     VStack(alignment: .leading, spacing: Space.p6) {
-                        RoundedRectangle(cornerRadius: Radius.md).fill(color)
+                        RoundedRectangle(cornerRadius: Radius.md).fill(swatch.1)
                             .overlay(RoundedRectangle(cornerRadius: Radius.md).strokeBorder(Theme.stroke))
                             .frame(width: 96, height: 44)
-                        Text(name).font(Theme.monoSmall).foregroundStyle(Theme.secondary)
+                        Text(swatch.0).font(Theme.monoSmall).foregroundStyle(Theme.secondary)
                     }
                 }
             }

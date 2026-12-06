@@ -804,7 +804,8 @@ struct ProviderAccountRow: View {
             if let rename { Button("Rename…", systemImage: "pencil", action: rename) }
             if let remove {
                 Divider()
-                Button("Remove…", systemImage: "trash", role: .destructive, action: remove)
+                Button(login.hubLogin != nil ? "Remove from Hub…" : "Remove…", systemImage: "trash",
+                       role: .destructive, action: remove)
             }
         }
         #if os(iOS)
@@ -868,6 +869,8 @@ struct ProviderAccountRow: View {
             if subtitle, let label = login.subtitle {
                 Text(label).foregroundStyle(Theme.tertiary).lineLimit(1).truncationMode(.tail)
             }
+            // One email can be a hub login and a machine login at once: the tag tells them apart.
+            if login.hubLogin != nil { ScopeTag(.hub(login.hub?.name ?? "")) }
             if login.endpoint != nil && !login.isHubProxy { Badge(text: "Endpoint") }
             if !login.fallbackOn.isEmpty { Badge(text: "Fallback") }
         }
@@ -877,10 +880,7 @@ struct ProviderAccountRow: View {
     /// endpoint account, whose server holds its limits.
     @ViewBuilder private func session(resets: Bool) -> some View {
         if login.signedOutEverywhere {
-            Text("Signed out").font(Theme.meta.weight(.medium)).foregroundStyle(Theme.attention)
-                .padding(.horizontal, 8).padding(.vertical, 2)
-                .background(Theme.attention.opacity(0.12), in: .capsule)
-                .fixedSize()
+            Badge("Signed out", tone: .warning)
         } else if let session = login.session {
             limit(session, resets: resets)
         } else {
