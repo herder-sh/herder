@@ -435,7 +435,7 @@ extension View {
             .foregroundStyle(active ? Theme.text : Theme.secondary)
             .padding(.horizontal, Space.p8)
             .frame(height: ControlHeight.md)
-            .background(active ? Theme.raised : .clear, in: .rect(cornerRadius: Radius.sm))
+            .background(active ? Theme.hover : .clear, in: .rect(cornerRadius: Radius.sm))
             .contentShape(.rect)
             .animation(Motion.quick, value: active)
             .hitTarget()
@@ -457,8 +457,8 @@ struct DictationButton: View {
                 .foregroundStyle(listening || hovering ? Theme.text : Theme.secondary)
                 .symbolEffect(.pulse, isActive: listening)
                 .frame(width: ControlHeight.md, height: ControlHeight.md)
-                .background(listening || hovering ? Theme.raised : .clear,
-                            in: .rect(cornerRadius: Radius.md))
+                .background(listening ? Theme.raised : hovering ? Theme.hover : .clear,
+                            in: .rect(cornerRadius: Radius.sm))
                 .animation(Motion.quick, value: hovering)
                 .hitTarget()
         }

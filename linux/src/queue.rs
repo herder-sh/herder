@@ -11,7 +11,7 @@ use gtk::{gdk, gio, glib};
 use herder_client_core::Machine;
 use herder_protocol::{CommandBody, PromptId, QueuedPrompt};
 
-use crate::design::{self, Kind, Size};
+use crate::design::{self, Kind};
 use crate::lists::SessionKey;
 use crate::session_view::Sender;
 use crate::transcript::{hbox, vbox};
@@ -83,14 +83,14 @@ impl QueueTray {
         // The design system's section header: a title and the count of what it holds.
         let heading = gtk::Label::builder()
             .xalign(0.0)
-            .css_classes(["ds-title"])
+            .css_classes(["heading"])
             .build();
         let count = gtk::Label::builder()
             .xalign(0.0)
             .hexpand(true)
-            .css_classes(["ds-count"])
+            .css_classes(["dim-label", "numeric"])
             .build();
-        let merge = design::button("Merge into One", Kind::Ghost, Size::Small);
+        let merge = design::button("Merge into One", Kind::Ghost);
         merge.set_tooltip_text(Some(
             "Merge your queued messages into one, so they run as one turn",
         ));
@@ -109,6 +109,7 @@ impl QueueTray {
             .child(&list)
             .build();
         let frame = vbox(0);
+        frame.add_css_class("card");
         frame.add_css_class("queue-tray");
         frame.set_overflow(gtk::Overflow::Hidden);
         frame.append(&top);
@@ -390,7 +391,8 @@ impl QueueTray {
         texts.set_hexpand(true);
         if let Some(sender) = sender {
             let from = icon_label("system-users-symbolic", sender);
-            from.add_css_class("ds-caption");
+            from.add_css_class("dim-label");
+            from.add_css_class("caption");
             from.set_tooltip_text(Some("Sent by another agent"));
             texts.append(&from);
         }
@@ -408,11 +410,12 @@ impl QueueTray {
         ] {
             if count > 0 {
                 let label = icon_label(icon, &count.to_string());
-                label.add_css_class("ds-meta");
+                label.add_css_class("dim-label");
+                label.add_css_class("caption");
                 row.append(&label);
             }
         }
-        let send = design::button("Send Now", Kind::Secondary, Size::Small);
+        let send = design::button("Send Now", Kind::Secondary);
         send.set_tooltip_text(Some("Stop the running turn and run this message next"));
         send.set_valign(gtk::Align::Center);
         send.set_action_name(Some("queue.send-now"));

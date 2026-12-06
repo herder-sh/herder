@@ -2547,7 +2547,7 @@ impl Composer {
         let attach = gtk::Button::builder()
             .icon_name("list-add-symbolic")
             .tooltip_text("Attach images (or paste or drop them)")
-            .css_classes(["ds-icon", "control"])
+            .css_classes(["flat", "control"])
             .valign(gtk::Align::Center)
             .build();
         let images = hbox(6);
@@ -2662,6 +2662,9 @@ impl Composer {
     /// The composer's frame: the images attached and the editor above its controls.
     fn build_frame(&self) -> gtk::Box {
         let frame = vbox(4);
+        // The design system's composer: a card at the xl radius.
+        frame.add_css_class("card");
+        frame.add_css_class("ds-composer");
         frame.add_css_class("composer");
         frame.append(&self.images_row);
         let scroller = gtk::ScrolledWindow::builder()
