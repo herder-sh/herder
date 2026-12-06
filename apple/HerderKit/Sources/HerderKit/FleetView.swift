@@ -654,8 +654,8 @@ struct ProjectsView: View {
         .environment(\.defaultMinListRowHeight, 36)
         .overlay {
             if projects.isEmpty {
-                ContentUnavailableView("No sessions", systemImage: "square.stack.3d.up",
-                                       description: Text("Sessions on your machines appear here."))
+                EmptyState(symbol: "square.stack.3d.up", title: "No sessions yet",
+                           message: "Sessions on your machines show here, by project.")
             } else if shown.isEmpty {
                 ContentUnavailableView.search(text: query)
             }
@@ -772,8 +772,8 @@ struct ChatsView: View {
                     BotSessions(fleet: fleet, groups: lists.bots, query: query)
                 // With no chats it says so, rather than the list's "No sessions match."
                 case .mine where empty:
-                    ContentUnavailableView("No chats", systemImage: Switcher.chatSymbol,
-                                           description: Text("Ask anything, about no project."))
+                    EmptyState(symbol: Switcher.chatSymbol, title: "No chats yet",
+                               message: "A chat is a session about no project: ask anything.")
                 case .mine:
                     ProjectSessions(fleet: fleet, live: lists.chats, archived: lists.archivedChats, query: query,
                                     starting: starting)
