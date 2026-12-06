@@ -101,7 +101,7 @@ struct ClaimSheet: View {
         .presentationDetents([.large])
         .presentationBackground(Theme.sheet)
         #endif
-        .preferredColorScheme(.dark)
+        .forcedColorScheme()
         .onChange(of: fleet?.machines.map(\.herderVersion), initial: true) {
             if let fleet { claim.refresh(fleet.machines) }
         }

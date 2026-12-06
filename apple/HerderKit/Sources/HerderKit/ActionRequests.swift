@@ -133,7 +133,7 @@ struct ActionRequestSheet: View {
         .presentationDetents([.medium])
         .presentationBackground(Theme.sheet)
         #endif
-        .preferredColorScheme(.dark)
+        .forcedColorScheme()
     }
 
     /// "It expires in 1:52 unless you approve it."

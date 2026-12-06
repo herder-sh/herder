@@ -34,6 +34,17 @@ pub fn main() -> glib::ExitCode {
     // run on this thread.
     let _runtime = runtime.enter();
     let mut args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|arg| arg == "--design-gallery") {
+        args.retain(|arg| arg != "--design-gallery");
+        let app = adw::Application::builder()
+            .application_id("sh.herder.Herder.Gallery")
+            .build();
+        app.connect_activate(|app| {
+            theme::load();
+            crate::design::gallery_window(app).present();
+        });
+        return app.run_with_args(&args);
+    }
     let demo = args.iter().any(|arg| arg == "--demo");
     args.retain(|arg| arg != "--demo");
     let app = adw::Application::builder()

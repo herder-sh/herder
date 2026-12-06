@@ -175,6 +175,45 @@ never removes. The red button names the scope again ("Remove from trash-can-01")
 shown in the sheet. Removals that must first pick a machine pick it in a plain chooser, then
 open this for that one machine (see `ProvidersView.confirmRemoval`).
 
+## Screenshot tests
+
+Render a screen with `NSHostingView` in a borderless window (text fields and menus are
+AppKit's, which `ImageRenderer` leaves out), once per appearance: `.environment(\.colorScheme,
+…)` plus `.environment(\.forcedColorScheme, nil)`, as sheets otherwise force dark. For an
+iPhone shot drawn on the Mac, set the iPhone's width and `.environment(\.touchLayout, true)`,
+so views with a touch variant (`FlowProgress`) draw it. `DesignGalleryScreenshotTests` is the
+pattern.
+
+## Linux (GTK)
+
+The Linux app (`linux/`) uses the same tokens and components, so a screen looks and reads the
+same on all three. `linux/src/theme.rs` holds the colour roles with the same light and dark hex
+values as `Theme.swift` (as `@herder_<role>`; the accent is `herder_primary`, failure
+`herder_error`, the text levels `text`, `text_secondary`, `text_muted`). `linux/src/style.css`
+holds the type, spacing, radii and component rules as `ds-` classes, and `linux/src/design.rs`
+builds the components:
+
+| Apple | Linux (`design.rs`) | Classes |
+|---|---|---|
+| `Theme.page` … `caption`, `mono` | — | `ds-page`, `ds-heading`, `ds-title`, `ds-label`, `ds-body`, `ds-meta`, `ds-caption`, `ds-mono`; `ds-secondary` |
+| `surface()` | `group` | `ds-surface`, `ds-hairline`, `ds-canvas` |
+| `.buttonStyle(.primary …)`, `controlSize` | `button(label, Kind, Size)` | `ds-button` + `primary`/`secondary`/`ghost`/`danger`/`danger-solid`, `ds-sm`/`ds-lg` |
+| `IconButton` | `icon_button(icon, tooltip)` | `ds-icon` |
+| `Badge`, `dot` | `badge(text, icon, Tone)`, `status_chip(text, Tone)` | `ds-badge` + tone, `ds-dot` |
+| `Scope`, `ScopeTag` | `Scope`, `scope_tag(&Scope)` | `ds-badge` (`info` when fleet-wide) |
+| `SectionHeader` | `section_header(title, count)` | `ds-title`, `ds-count` |
+| `DataRow`, `SettingsGroup` | `data_row(title, subtitle, accessories)`, `group(rows)` | `ds-row` |
+| `KeyValueList` | `key_values(rows)` | — |
+| `Callout` | `callout(Tone, title, message, actions)` | `ds-callout` + tone |
+| `EmptyState` | `empty_state(icon, title, message, action)` | `ds-empty-icon` |
+| `FormField`, `TextInput` | `form_field(label, help, error, entry)`, `input(…)` | `ds-input`, `ds-invalid`, `ds-field-error` |
+| `DestructiveAction`, `.destructiveConfirmation` | `DestructiveAction`, `confirm_destructive(parent, &action, perform)` | an `adw::Dialog` with the same content |
+
+`herder-gtk --design-gallery` opens the Linux gallery; `cargo test -p herder-gtk
+design_gallery_screenshots -- --ignored` (with a display, such as broadway) writes it in dark
+and light to `docs/screenshots/ds-1/`. A Linux screen moves onto these the same way a Swift one
+does (the checklist below); `docs/screens.toml` maps each screen's Swift view to its Linux item.
+
 ## Migrating a screen
 
 1. Replace literal colours, fonts, paddings and radii with tokens (`Theme.*`, `Space.*`,
@@ -194,5 +233,7 @@ open this for that one machine (see `ProvidersView.confirmRemoval`).
    `Callout` with the fix.
 9. Forms use `FormField` + `TextInput`; errors go in the field, not in an alert.
 10. Move ids and rarely needed facts behind disclosure: `AboutSection` / `KeyValueList`.
-11. Check light and dark, Mac and iPhone widths (a screenshot test in your PR), VoiceOver
+11. Do the same on Linux with `design.rs` and the `ds-` classes (or mark the screen's
+    `linux` entry in `docs/screens.toml` as a todo, per AGENTS.md).
+12. Check light and dark, Mac and iPhone widths (a screenshot test in your PR), VoiceOver
     labels on icon-only controls, and 44 pt hit areas on iOS.

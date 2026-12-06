@@ -39,7 +39,7 @@ struct ApprovalSheet: View {
         .presentationDetents([.medium, .large])
         .presentationBackground(Theme.sheet)
         #endif
-        .preferredColorScheme(.dark)
+        .forcedColorScheme()
         .onChange(of: approval.state) { if approval.state == .declined { dismiss() } }
     }
 

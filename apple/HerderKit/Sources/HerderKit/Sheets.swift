@@ -236,7 +236,7 @@ struct ProjectPicker: View {
         .frame(maxHeight: .infinity, alignment: .top)
         #endif
         .layer(.sheet)
-        .preferredColorScheme(.dark)
+        .forcedColorScheme()
         .onAppear {
             hostId = machines.first?.hostId ?? ""
             searching = !newProject

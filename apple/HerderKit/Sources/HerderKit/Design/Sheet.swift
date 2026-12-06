@@ -52,7 +52,7 @@ struct SheetScaffold<Content: View, Footer: View>: View {
         // indicator.
         .presentationBackground(Theme.sheet)
         #endif
-        .preferredColorScheme(.dark)
+        .forcedColorScheme()
     }
 }
 

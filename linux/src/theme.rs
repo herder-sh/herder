@@ -1,9 +1,9 @@
-//! The app's theme: the Mac app's palette (`apple/HerderKit/.../Design/Theme.swift`) carried
-//! over to libadwaita. Like the Mac app, it is dark only for now; the light values stay
-//! defined for later.
+//! The app's theme: the design system's tokens (`apple/HerderKit/DESIGN.md`, `Theme.swift`)
+//! carried over to libadwaita, with the same light and dark values. Like the Mac app, it is
+//! dark only for now; the light values are defined and drawn in the design gallery.
 //!
-//! The palette's `action` blue is libadwaita's accent, so suggested buttons, focus rings and
-//! links take it; amber (`attention`) is spent on what needs the user and nothing else. The
+//! The accent blue (`primary`, the Mac's `Theme.accent`) is libadwaita's accent, so suggested
+//! buttons, focus rings and links take it; amber (`attention`) is spent on what needs the user. The
 //! surfaces are the Mac's elevation scale: the canvas under a session, a pane for the sidebar
 //! and the list, a card on either. Views style their widgets only through the classes in
 //! `style.css`, never with colours of their own.
@@ -12,31 +12,50 @@ use gtk::gdk;
 
 /// A token's dark and light values, from `Theme.swift`.
 const TOKENS: &[(&str, &str, &str)] = &[
-    ("primary", "#5b8cff", "#3d6fe0"),
-    ("secondary", "#7fa6f5", "#1c1c1c"),
-    ("attention", "#e69f00", "#2e7d7a"),
-    ("error", "#d55e00", "#5a5a58"),
-    ("warning", "#e69f00", "#8e4a75"),
-    ("success", "#009e73", "#1c1c1c"),
-    ("info", "#7fa6f5", "#1c1c1c"),
-    ("running", "#5382ee", "#1c1c1c"),
-    ("idle", "#666666", "#b6b6b4"),
-    ("child", "#9d8cf0", "#3c3c3a"),
-    ("text", "#f7f7f7", "#1c1c1c"),
-    ("text_secondary", "#d1d1d1", "#6a6a6a"),
-    ("text_muted", "#939393", "#8c8c8a"),
-    ("canvas", "#161618", "#e6e6e4"),
-    ("pane", "#1b1b1e", "#ededeb"),
-    ("card", "#222226", "#f4f4f2"),
-    ("sheet", "#26262a", "#ededeb"),
-    ("card_in_sheet", "#2e2e33", "#f7f7f5"),
-    ("raised", "#313136", "#dadad8"),
-    ("stroke", "#34343a", "#c9c9c7"),
-    ("bubble", "#2a2a2f", "#333333"),
-    ("pr_open", "#009e73", "#1c1c1c"),
-    ("pr_draft", "#939393", "#8c8c8a"),
-    ("pr_merged", "#cc79a7", "#5a5a58"),
-    ("pr_closed", "#d55e00", "#5a5a58"),
+    // The accent: the one interactive colour (`Theme.accent`).
+    ("primary", "#0a84ff", "#0068d6"),
+    ("secondary", "#52a8ff", "#0068d6"),
+    ("accent_subtle", "#0f2236", "#ebf3fe"),
+    ("accent_border", "#1e426b", "#b9d4f6"),
+    // Status: needs you, failure, success, running (`Theme.attention` and the rest).
+    ("attention", "#f5a524", "#a35200"),
+    ("attention_subtle", "#271d0b", "#fff6e5"),
+    ("attention_border", "#5a4112", "#f3d9a6"),
+    ("error", "#ff6166", "#cb2a2f"),
+    ("warning", "#f5a524", "#a35200"),
+    ("success", "#3fb950", "#1a7f37"),
+    ("success_subtle", "#0e2216", "#eaf6ee"),
+    ("success_border", "#1e4a2c", "#bce3c8"),
+    ("info", "#52a8ff", "#0068d6"),
+    ("running", "#0a84ff", "#0068d6"),
+    ("waiting", "#8f8f8f", "#8f8f8f"),
+    ("idle", "#5c5c5c", "#bdbdbd"),
+    ("merged", "#bf7af0", "#8445bc"),
+    ("limit", "#e57bb8", "#b4467f"),
+    ("child", "#9d8cf0", "#6e56cf"),
+    // Danger: what removes, forgets or cannot be undone (`Theme.danger…`).
+    ("danger", "#ff6166", "#cb2a2f"),
+    ("danger_subtle", "#2a1314", "#fff0f0"),
+    ("danger_border", "#5a1f23", "#f6c6c8"),
+    ("danger_strong", "#e5484d", "#d93036"),
+    // Text, three levels.
+    ("text", "#ededed", "#171717"),
+    ("text_secondary", "#a1a1a1", "#525252"),
+    ("text_muted", "#7e7e7e", "#737373"),
+    // Surfaces, lowest first, and borders.
+    ("canvas", "#111111", "#fafafa"),
+    ("pane", "#161616", "#f4f4f4"),
+    ("card", "#1a1a1a", "#ffffff"),
+    ("sheet", "#1c1c1c", "#f7f7f7"),
+    ("card_in_sheet", "#242424", "#ffffff"),
+    ("raised", "#272727", "#efefef"),
+    ("stroke", "#2b2b2b", "#e5e5e5"),
+    ("stroke_strong", "#3d3d3d", "#d0d0d0"),
+    ("bubble", "#262626", "#ebebeb"),
+    ("pr_open", "#3fb950", "#1a7f37"),
+    ("pr_draft", "#7e7e7e", "#737373"),
+    ("pr_merged", "#bf7af0", "#8445bc"),
+    ("pr_closed", "#ff6166", "#cb2a2f"),
     ("diff_added_bg", "#14291f", "#dcf2e1"),
     ("diff_removed_bg", "#33201a", "#f8dde1"),
 ];
@@ -116,6 +135,8 @@ pub fn css(dark: bool) -> String {
         ("dialog_fg_color", "text"),
         ("warning_color", "attention"),
         ("error_color", "error"),
+        ("destructive_color", "danger"),
+        ("destructive_bg_color", "danger_strong"),
         ("success_color", "success"),
     ] {
         let value = token(name);
@@ -154,9 +175,9 @@ mod tests {
             }
             assert!(css.contains("@define-color accent_bg_color"));
         }
-        assert!(css(true).contains("herder_primary #5b8cff"));
-        assert!(css(true).contains("@define-color window_bg_color #161618"));
-        assert!(css(false).contains("herder_primary #3d6fe0"));
+        assert!(css(true).contains("herder_primary #0a84ff"));
+        assert!(css(true).contains("@define-color window_bg_color #111111"));
+        assert!(css(false).contains("herder_primary #0068d6"));
         // Every token the rules use is defined.
         for word in RULES.split(|c: char| !(c.is_alphanumeric() || c == '_')) {
             if let Some(name) = word.strip_prefix("herder_") {

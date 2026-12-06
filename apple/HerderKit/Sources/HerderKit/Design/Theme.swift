@@ -345,9 +345,37 @@ extension View {
 }
 
 extension EnvironmentValues {
+    /// The appearance herder forces on its windows and sheets: dark, as the apps are dark only
+    /// for now (`HerderScene`). A screenshot test sets nil to draw a sheet in light too.
+    @Entry var forcedColorScheme: ColorScheme? = .dark
+    /// Whether views take their touch layout (the iPhone's and iPad's) rather than the Mac's,
+    /// such as `FlowProgress`'s bars. A test that draws an iPhone screen on the Mac sets it.
+    @Entry var touchLayout: Bool = {
+        #if os(iOS)
+        true
+        #else
+        false
+        #endif
+    }()
     @Entry var layer = Layer.canvas
     /// The page margin in use: `Theme.margin`, or `Theme.paneMargin` in a list pane.
     @Entry var pageMargin = Theme.margin
+}
+
+extension View {
+    /// Applies the `forcedColorScheme` in use: what every sheet and window root sets in place
+    /// of `preferredColorScheme(.dark)`.
+    func forcedColorScheme() -> some View {
+        modifier(ForcedColorScheme())
+    }
+}
+
+private struct ForcedColorScheme: ViewModifier {
+    @Environment(\.forcedColorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        content.preferredColorScheme(scheme)
+    }
 }
 
 extension View {

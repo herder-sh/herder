@@ -283,7 +283,7 @@ private struct MermaidExpanded: View {
         #if os(macOS)
         .frame(minWidth: 640, idealWidth: 960, minHeight: 440, idealHeight: 680)
         #endif
-        .preferredColorScheme(.dark)
+        .forcedColorScheme()
     }
 }
 

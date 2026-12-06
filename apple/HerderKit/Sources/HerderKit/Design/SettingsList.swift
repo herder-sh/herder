@@ -283,7 +283,7 @@ struct DetailSheet<Content: View>: View {
         .presentationDetents([.medium, .large])
         .presentationBackground(Theme.sheet)
         #endif
-        .preferredColorScheme(.dark)
+        .forcedColorScheme()
     }
 }
 

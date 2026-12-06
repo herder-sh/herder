@@ -22,6 +22,7 @@
 //! - `skills`: Skills: the library, the accounts' and the projects' skills, and their sheets.
 //! - `project_settings`: a project's settings.
 //! - `theme`: the colour tokens and the rules that use them.
+//! - `design`: the design system's components and their gallery (`--design-gallery`).
 //!
 //! GTK and libadwaita are Linux's, so on any other OS the binary only says where it runs and
 //! the workspace still builds there.
@@ -38,6 +39,8 @@ mod bots;
 mod checkpoints;
 #[cfg(target_os = "linux")]
 mod children;
+#[cfg(target_os = "linux")]
+mod design;
 #[cfg(target_os = "linux")]
 mod draft;
 #[cfg(all(test, target_os = "linux"))]

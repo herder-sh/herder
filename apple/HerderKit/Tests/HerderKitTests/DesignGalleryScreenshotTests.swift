@@ -17,6 +17,8 @@ import Testing
         let root = DesignGallery(compact: name == "iphone")
             .frame(width: width)
             .environment(\.colorScheme, dark ? .dark : .light)
+            .environment(\.forcedColorScheme, nil)
+            .environment(\.touchLayout, name == "iphone")
         let view = NSHostingView(rootView: root)
         let height = view.fittingSize.height
         #expect(height > 1500)

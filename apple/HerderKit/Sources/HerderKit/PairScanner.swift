@@ -66,7 +66,7 @@ struct QRScanner: View {
                     .padding(20)
             }
         }
-        .preferredColorScheme(.dark)
+        .forcedColorScheme()
         .task {
             await camera.start(rejected: rejected, otherwise: otherwise) { payload in
                 guard accept(payload) else { return false }

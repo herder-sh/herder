@@ -1,19 +1,17 @@
 import SwiftUI
 
 /// Where a guided flow is: its steps in order, those before `current` done. On the Mac a
-/// numbered circle per step, a ✓ once done, joined by lines; on the iPhone a bar per step with
-/// its name under it. Past the last step every one is done.
+/// numbered circle per step, a ✓ once done, joined by lines; in the touch layout
+/// (`touchLayout`, iPhone and iPad) a bar per step with its name under it. Past the last step
+/// every one is done.
 struct FlowProgress: View {
     let steps: [String]
     /// The step showing, from 0; `steps.count` once the flow is over.
     let current: Int
+    @Environment(\.touchLayout) private var touch
 
     var body: some View {
-        #if os(iOS)
-        bars
-        #else
-        circles
-        #endif
+        if touch { bars } else { circles }
     }
 
     /// The Mac's: "① Install —— ② Approve —— ③ Done".
