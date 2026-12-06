@@ -65,6 +65,8 @@ struct State {
 pub struct QueueTray {
     frame: gtk::Box,
     heading: gtk::Label,
+    /// How many messages wait, after the heading.
+    count: gtk::Label,
     merge: gtk::Button,
     list: gtk::ListBox,
     scroller: gtk::ScrolledWindow,
@@ -77,22 +79,26 @@ const ROW: i32 = 38;
 
 impl QueueTray {
     pub fn new() -> Self {
+        // The design system's section header: a title and the count of what it holds.
         let heading = gtk::Label::builder()
             .xalign(0.0)
+            .css_classes(["ds-title"])
+            .build();
+        let count = gtk::Label::builder()
+            .xalign(0.0)
             .hexpand(true)
-            .css_classes(["dim-label", "caption"])
+            .css_classes(["ds-count"])
             .build();
         let merge = gtk::Button::builder()
-            .label("Merge into one")
+            .label("Merge into One")
             .tooltip_text("Merge your queued messages into one, so they run as one turn")
-            .css_classes(["pill-small"])
+            .css_classes(["ds-button", "ghost", "ds-sm"])
+            .valign(gtk::Align::Center)
             .build();
         let top = hbox(6);
         top.add_css_class("queue-heading");
-        let clock = gtk::Image::from_icon_name("alarm-symbolic");
-        clock.add_css_class("dim-label");
-        top.append(&clock);
         top.append(&heading);
+        top.append(&count);
         top.append(&merge);
         let list = gtk::ListBox::builder()
             .selection_mode(gtk::SelectionMode::None)
@@ -113,6 +119,7 @@ impl QueueTray {
         let this = Self {
             frame,
             heading,
+            count,
             merge,
             list,
             scroller,
@@ -305,10 +312,11 @@ impl QueueTray {
         let state = self.state.borrow();
         self.frame.set_visible(!state.queue.is_empty());
         self.heading.set_label(if state.running {
-            "Queued · runs when this turn ends"
+            "Runs after this turn"
         } else {
-            "Queued · runs in this order"
+            "Queued"
         });
+        self.count.set_label(&state.queue.len().to_string());
         let merging = mergeable(&state.queue);
         self.merge.set_visible(!merging.is_empty());
         self.list.remove_all();
@@ -382,8 +390,7 @@ impl QueueTray {
         texts.set_hexpand(true);
         if let Some(sender) = sender {
             let from = icon_label("system-users-symbolic", sender);
-            from.add_css_class("dim-label");
-            from.add_css_class("caption");
+            from.add_css_class("ds-caption");
             from.set_tooltip_text(Some("Sent by another agent"));
             texts.append(&from);
         }
@@ -401,22 +408,22 @@ impl QueueTray {
         ] {
             if count > 0 {
                 let label = icon_label(icon, &count.to_string());
-                label.add_css_class("dim-label");
-                label.add_css_class("caption");
+                label.add_css_class("ds-meta");
                 row.append(&label);
             }
         }
         let send = gtk::Button::builder()
             .child(&icon_label("go-up-symbolic", "Send Now"))
             .tooltip_text("Stop the running turn and run this message next")
-            .css_classes(["pill-small"])
+            .css_classes(["ds-button", "secondary", "ds-sm"])
+            .valign(gtk::Align::Center)
             .action_name("queue.send-now")
             .action_target(&(at as u32).to_variant())
             .build();
         let remove = gtk::Button::builder()
             .icon_name("window-close-symbolic")
-            .tooltip_text("Remove from the queue")
-            .css_classes(["circular", "flat"])
+            .tooltip_text("Remove from Queue")
+            .css_classes(["ds-icon"])
             .valign(gtk::Align::Center)
             .action_name("queue.remove")
             .action_target(&(at as u32).to_variant())
