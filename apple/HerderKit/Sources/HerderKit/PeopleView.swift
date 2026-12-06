@@ -211,9 +211,9 @@ struct PersonSheet: View {
     }
 
     private func machineRow(_ machine: Directory.Column) -> some View {
-        HStack {
-            Text(machine.name).font(Theme.body).foregroundStyle(Theme.text).lineLimit(1)
-            Spacer()
+        DataRow(title: machine.name, open: nil) {
+            EmptyView()
+        } accessories: {
             ValueMenu(title: "\(person.name) on \(machine.name)",
                       selection: Binding(get: { person.roles[machine.id] }, set: { setRole($0, machine.id) }),
                       label: Self.access(person.roles[machine.id])) {
@@ -222,9 +222,9 @@ struct PersonSheet: View {
                 Text("No access").tag(Role?.none)
             }
             .controlSize(.small)
+        } menu: {
+            EmptyView()
         }
-        .padding(.horizontal, Theme.cellPadding)
-        .frame(minHeight: Theme.rowHeight)
     }
 
     /// "Owner", "Member", "No access".

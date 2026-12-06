@@ -330,17 +330,14 @@ private struct InviteJoinRow: View {
             JoinMark(state: mark)
             VStack(alignment: .leading, spacing: Space.p2) {
                 Text(row.name).font(Theme.label).foregroundStyle(Theme.text).lineLimit(1)
-                Text(status).font(Theme.meta).foregroundStyle(mark == .done ? Theme.success : Theme.secondary)
+                Text(joinRowLine(status, address: row.name == address ? "" : address)).font(Theme.meta).foregroundStyle(Theme.secondary)
                 let help = row.state.help(by: by)
                 if !help.isEmpty {
                     Text(help).font(Theme.meta).foregroundStyle(Theme.tertiary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            Spacer(minLength: Space.p8)
-            if row.name != address {
-                Text(address).font(Theme.monoSmall).foregroundStyle(Theme.tertiary).lineLimit(1)
-            }
+            Spacer(minLength: 0)
         }
         .padding(.horizontal, Theme.cellPadding)
         .padding(.vertical, Space.p12)
