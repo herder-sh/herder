@@ -92,8 +92,9 @@ import Testing
         }
     }
 
-    @Test(arguments: [BotKind.slack, .telegram])
-    func drawsAddBot(kind: BotKind) async throws {
+    @Test(arguments: ["slack", "telegram"])
+    func drawsAddBot(named: String) async throws {
+        let kind: BotKind = named == "slack" ? .slack : .telegram
         for device in Self.devices {
             for scheme in Self.schemes {
                 let setup = BotSetup(hostId: nil, send: { _, _ in .bots(bots: []) }, hubOf: { _ in "hub" })
@@ -107,7 +108,7 @@ import Testing
                     ActionButton(title: setup.actionTitle, style: .primary) {}.frame(width: 220)
                 }
                 try await shoot(form, width: min(device.width, 560), height: 760, scheme: scheme,
-                                named: "botsds-add-\(kind.label.lowercased())-\(device.name)")
+                                named: "botsds-add-\(named)-\(device.name)")
             }
         }
     }
