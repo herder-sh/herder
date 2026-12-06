@@ -206,7 +206,7 @@ struct MermaidBlock: View {
             .padding(.leading, Space.p12).padding(.trailing, Space.p4).padding(.top, Space.p4)
             content
         }
-        .surface(radius: Radius.md)
+        .surface()
         .task(id: source) { outcome = await MermaidRenderer.shared.render(source) }
         .task(id: copied) {
             guard copied else { return }

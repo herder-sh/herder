@@ -582,7 +582,7 @@ private struct CodeBlock: View {
             MarkdownText.codeText(code, language: language)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .surface(radius: Radius.md)
+        .background(Theme.raised, in: .rect(cornerRadius: Radius.lg))
     }
 }
 
@@ -600,7 +600,7 @@ private struct ToolGroup: View {
                 ToolRow(call: call)
             }
         }
-        .surface(radius: Radius.md)
+        .surface()
     }
 }
 
@@ -637,7 +637,7 @@ private struct ToolRow: View {
             if !call.output.isEmpty {
                 Text(call.output + (call.moreLines > 0 ? "  +\(call.moreLines) lines" : ""))
                     .font(Theme.monoSmall)
-                    .foregroundStyle(call.outcome == .failed ? Theme.failure : Theme.tertiary)
+                    .foregroundStyle(call.outcome == .failed ? Theme.secondary : Theme.tertiary)
                     .lineLimit(1)
                     .padding(.leading, Space.p16 + Space.p8)
             }

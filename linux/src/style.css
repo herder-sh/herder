@@ -60,13 +60,13 @@ button.tool-header label.tool-label {
 
 /* The user's message on a neutral fill: blue is for what can be clicked. */
 .user-message {
-  background-color: @herder_raised;
+  background-color: @herder_bubble;
   border-radius: 14px;
   padding: 8px 12px;
 }
 
 .user-message.queued {
-  background-color: alpha(@herder_raised, 0.6);
+  opacity: 0.6;
 }
 
 .badge {
@@ -95,9 +95,8 @@ button.tool-header label.tool-label {
 }
 
 .assistant .code {
-  background-color: @card_bg_color;
-  border: 1px solid @herder_stroke;
-  border-radius: 8px;
+  background-color: @herder_raised;
+  border-radius: 10px;
   padding: 8px 12px;
 }
 
@@ -366,13 +365,9 @@ spinner.tool-status {
 .tool-body {
   background-color: @card_bg_color;
   border: 1px solid @herder_stroke;
-  border-radius: 8px;
+  border-radius: 10px;
   padding: 4px 0;
   margin: 4px 0 8px 0;
-}
-
-.tool-body.failed {
-  border-color: alpha(@herder_error, 0.5);
 }
 
 .tool-body .output {

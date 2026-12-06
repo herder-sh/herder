@@ -83,8 +83,8 @@ struct MarkdownTableView: View {
                     }
                 }
             }
-            .clipShape(.rect(cornerRadius: Radius.md))
-            .overlay(RoundedRectangle(cornerRadius: Radius.md).strokeBorder(Theme.stroke))
+            .clipShape(.rect(cornerRadius: Radius.lg))
+            .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
