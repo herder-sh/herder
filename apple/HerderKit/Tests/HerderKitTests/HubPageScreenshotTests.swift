@@ -110,6 +110,46 @@ import Testing
         }
     }
 
+    /// Logins with long names and emails, the kind that cut titles and push tags under them.
+    static var longLogins: [ProviderLogin] {
+        [
+            ProviderLogin(name: "claude-platform-engineering-oncall@payments-infrastructure.example.com.json",
+                          provider: "claude", label: "Production deploys for the payments platform team",
+                          email: "platform-engineering-oncall@payments-infrastructure.example.com", pin: "long-1",
+                          state: .coolingDown, until: Date.now.addingTimeInterval(3600).ISO8601Format(),
+                          message: "quota exhausted"),
+            ProviderLogin(name: "codex-platform-engineering-oncall@payments-infrastructure.example.com.json",
+                          provider: "codex", label: "platform-engineering-oncall@payments-infrastructure.example.com",
+                          email: "platform-engineering-oncall@payments-infrastructure.example.com", fallback: true,
+                          pin: "long-2", state: .needsSignIn, until: nil, message: "unauthorized"),
+        ] + sampleProviderLogins()
+    }
+
+    /// The Logins and Usage tabs and a removal with those logins, at the iPhone's width.
+    @Test func drawsLongNamesAtTheIPhonesWidth() async throws {
+        for scheme in Self.schemes {
+            for tab in [HubPage.Tab.logins, .usage] {
+                let fake = FakeLoginsHub()
+                fake.logins = Self.longLogins
+                let logins = fake.model()
+                await logins.reload()
+                let usage = FakeUsageHub().model()
+                await usage.reload()
+                let page = HubPage(fleet: try fleet(), hub: "h-hub", tab: tab, secrets: secrets(), logins: logins,
+                                   usage: usage)
+                try await shoot(page, width: 393, height: 1000, scheme: scheme, named: "hubds-long-\(tab)-iphone")
+            }
+            let fake = FakeLoginsHub()
+            fake.logins = Self.longLogins
+            let logins = fake.model()
+            await logins.reload()
+            let removal = logins.removal(logins.logins[0], hub: "a-hub-with-a-rather-long-name",
+                                         hosts: ["work-macbook-pro-16", "trash-can-01", "build-server-eu-west"])
+            try await shoot(DestructiveConfirmation(action: removal), width: 393, height: 900, scheme: scheme,
+                            named: "hubds-long-remove-login-iphone")
+        }
+    }
+
     @Test func drawsTheAddLoginSheet() async throws {
         for scheme in Self.schemes {
             let adder = LoginAdder(logins: FakeLoginsHub().model())
