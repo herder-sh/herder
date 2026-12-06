@@ -300,44 +300,70 @@ struct FleetView: View {
         }
         // A draft belongs to the Board or its own project, a chat to Chats;
         // leaving for elsewhere closes it, and its card stays in those lists.
-        .onChange(of: item) {
-            if let draft {
-                let home: SidebarItem = draft.isChat ? .chats : .project(draft.projectId ?? "")
-                if item != home && (draft.isChat || !showsEverySession) { self.draft = nil }
-            }
-            reopenLastSession()
-        }
+        .onChange(of: item) { closeDraftAway() }
     }
 
-    /// Remembers the session open in a project's pane or pushed from its screen, and opens it
-    /// again on switching to the project (`ProjectMemory`).
+    private func closeDraftAway() {
+        guard let draft else { return }
+        let home: SidebarItem = draft.isChat ? .chats : .project(draft.projectId ?? "")
+        if item != home && (draft.isChat || !showsEverySession) { self.draft = nil }
+    }
+
+    /// The Mac and iPad's section, chosen from the sidebar, the switcher or a command. A project
+    /// opens its recent session in the same change that selects it, so its list never shows
+    /// alone first.
+    private func select(_ next: SidebarItem) {
+        if item != next { session = nil }
+        item = next
+        closeDraftAway()
+        reopenLastSession()
+    }
+
+    private var selection: Binding<SidebarItem> {
+        Binding(get: { item }, set: select)
+    }
+
+    /// The Projects tab's stack on iPhone: entering a project's screen pushes its recent session
+    /// over it in the same change, so the screen never shows first and Back lands on its list.
+    private var projectsStack: Binding<[NavRoute]> {
+        Binding(get: { projectsPath }, set: { next in
+            projectsPath = compact ? ProjectMemory.reopening(next, from: projectsPath, last: lastSession) : next
+        })
+    }
+
+    private func lastSession(in projectId: String) -> SessionKey? {
+        fleet.lists.projects.first { $0.id == projectId }.flatMap { ProjectMemory.shared.last(in: $0) }
+    }
+
+    /// Remembers the session open in a project's pane or pushed from its screen, with when it
+    /// was last viewed there: on opening it, and again on leaving it (`ProjectMemory`). Opening it
+    /// again on switching to the project is `select`'s and `projectsStack`'s.
     private var remembering: some View {
         commanded
-            .onChange(of: session) {
-                guard !compact, let session, case .project(let id) = item,
-                      let project = fleet.lists.projects.first(where: { $0.id == id }) else { return }
-                ProjectMemory.shared.remember(session, in: project)
+            .onChange(of: PaneShown(item: item, session: session)) { old, new in
+                guard !compact else { return }
+                for shown in [old, new] {
+                    guard let session = shown.session, case .project(let id) = shown.item else { continue }
+                    remember(session, in: id)
+                }
             }
             .onChange(of: projectsPath) { old, new in
-                if let shown = ProjectMemory.shown(in: new),
-                   let project = fleet.lists.projects.first(where: { $0.id == shown.projectId }) {
-                    ProjectMemory.shared.remember(shown.session, in: project)
+                for path in [old, new] {
+                    if let shown = ProjectMemory.shown(in: path) { remember(shown.session, in: shown.projectId) }
                 }
-                // On iPhone the session goes on top of the project's screen, so Back returns to
-                // its list rather than trap the user in the session.
-                guard compact, let id = ProjectMemory.entered(from: old, to: new),
-                      let project = fleet.lists.projects.first(where: { $0.id == id }),
-                      let last = ProjectMemory.shared.last(in: project) else { return }
-                projectsPath.append(.session(last))
             }
+    }
+
+    private func remember(_ session: SessionKey, in projectId: String) {
+        guard let project = fleet.lists.projects.first(where: { $0.id == projectId }) else { return }
+        ProjectMemory.shared.remember(session, in: project)
     }
 
     /// On the Mac and iPad, switching to a project with no session chosen opens the one last
-    /// open in it, if it still can.
+    /// viewed in it, if that was recent and it still can.
     private func reopenLastSession() {
-        guard !compact, session == nil, draft == nil, case .project(let id) = item,
-              let project = fleet.lists.projects.first(where: { $0.id == id }) else { return }
-        session = ProjectMemory.shared.last(in: project)
+        guard !compact, session == nil, draft == nil, case .project(let id) = item else { return }
+        session = lastSession(in: id)
     }
 
     /// Whether the tabs show rather than the sidebar.
@@ -354,7 +380,7 @@ struct FleetView: View {
     private var showsEverySession: Bool { item == .board }
 
     private var shell: some View {
-        DesktopShell(fleet: fleet, sheet: $sheet, item: $item, pages: $pages, session: $session, draft: $draft,
+        DesktopShell(fleet: fleet, sheet: $sheet, item: selection, pages: $pages, session: $session, draft: $draft,
                      people: people, opened: opened, perform: perform)
     }
 
@@ -391,10 +417,9 @@ struct FleetView: View {
             sheet = next
         case .section(let next):
             pages.back(to: 0)
-            if item != next { session = nil }
-            item = next
+            select(next)
             tab = CompactTab(next)
-            if case .project(let id) = next { projectsPath = [.project(id)] }
+            if case .project(let id) = next { projectsStack.wrappedValue = [.project(id)] }
         case .session(let key):
             linkProblem = nil
             linked = key
@@ -522,7 +547,7 @@ struct FleetView: View {
     @ViewBuilder private func tab(_ tab: CompactTab) -> some View {
         switch tab {
         case .projects:
-            NavigationStack(path: $projectsPath) {
+            NavigationStack(path: projectsStack) {
                 ProjectsTab(fleet: fleet, draft: $draft)
                     .toolbar {
                         ActivityToolbarButton(fleet: fleet) { sheet = .activity }
@@ -530,7 +555,7 @@ struct FleetView: View {
                     }
                     .navigationDestination(for: NavRoute.self, destination: destination)
             }
-            .environment(\.sessionPath, $projectsPath)
+            .environment(\.sessionPath, projectsStack)
         case .chats:
             NavigationStack(path: $chatsPath) {
                 ChatsView(fleet: fleet)
@@ -873,4 +898,10 @@ private struct ObservedTask<ID: Equatable>: ViewModifier {
     func body(content: Content) -> some View {
         content.task(id: id(), action)
     }
+}
+
+/// What the Mac and iPad's panes show: the section and the session open beside it.
+private struct PaneShown: Equatable {
+    let item: SidebarItem
+    let session: SessionKey?
 }

@@ -146,9 +146,13 @@ Rules:
   device and by its id, the session last open *inside it*: selected in its pane on the Mac and
   iPad, or pushed from its screen on iPhone. A session opened anywhere else (the Board, Chats,
   a link, a notification) counts once it is viewed inside the project. Switching to the project
-  opens that session beside its list; on iPhone it is pushed over the project's screen, so Back
-  returns to the list, and coming Back to the list does not push it again. A session gone or
-  archived is forgotten, and the project opens on its list as before.
+  opens that session beside its list, only if it was viewed there within the last hour
+  (`ProjectMemory.window`); coming back later, such as the next day, opens the project on its
+  list. The session is chosen in the same state change that selects the project (the sidebar's
+  selection, the Projects tab's path), never after its screen appears, so the list never flashes
+  first. On iPhone it is pushed over the project's screen in that one change, so Back returns to
+  the list, and coming Back to the list does not push it again. A session gone or archived is
+  forgotten, and the project opens on its list as before.
 - **Back always returns to where the user came from**: the stack's back button on iPhone,
   `ListAndSession`'s Back on narrow regular, `ChildBanner`'s Back (⌘[) from a child to its
   parent, a page's breadcrumb (`PageTrail`, ⌘[) to what it opened over.

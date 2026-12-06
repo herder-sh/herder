@@ -12,6 +12,11 @@ private func project(_ projectId: String?, live: [SessionSummary], archived: [Se
     ProjectGroup(projectId: projectId, name: projectId ?? "No project yet", live: live, archived: archived)
 }
 
+/// A clock the tests move by hand.
+private final class Clock {
+    var now = Date(timeIntervalSince1970: 1_800_000_000)
+}
+
 @MainActor
 struct ProjectMemoryTests {
     /// A store of its own, so tests neither share nor leave state.
@@ -26,6 +31,37 @@ struct ProjectMemoryTests {
         memory.remember(SessionKey(hostId: "h", sessionId: "c"), in: api)
         #expect(memory.last(in: app) == SessionKey(hostId: "h", sessionId: "b"))
         #expect(memory.last(in: api) == SessionKey(hostId: "h", sessionId: "c"))
+    }
+
+    @Test func reopensOnlyASessionViewedWithinTheWindow() {
+        let clock = Clock()
+        let memory = ProjectMemory(defaults: UserDefaults(suiteName: "ProjectMemoryTests-\(UUID().uuidString)")!,
+                                   now: { clock.now })
+        let app = project("acme/app", live: [summary("a")])
+        let a = SessionKey(hostId: "h", sessionId: "a")
+        memory.remember(a, in: app)
+        clock.now += ProjectMemory.window
+        #expect(memory.last(in: app) == a)
+        // The next day, or just past the hour, the project opens on its list.
+        clock.now += 1
+        #expect(memory.last(in: app) == nil)
+        // Viewing it again starts the window again.
+        memory.remember(a, in: app)
+        clock.now += ProjectMemory.window / 2
+        #expect(memory.last(in: app) == a)
+        clock.now += 24 * 60 * 60
+        #expect(memory.last(in: app) == nil)
+    }
+
+    @Test func pushesARecentSessionInTheSameChangeThatEntersItsProject() {
+        let a = SessionKey(hostId: "h", sessionId: "a")
+        let last: (String) -> SessionKey? = { $0 == "acme/app" ? a : nil }
+        #expect(ProjectMemory.reopening([.project("acme/app")], from: [], last: last) == [.project("acme/app"), .session(a)])
+        // None recent: the project's screen alone.
+        #expect(ProjectMemory.reopening([.project("acme/api")], from: [], last: last) == [.project("acme/api")])
+        // Back from the session lands on the list.
+        #expect(ProjectMemory.reopening([.project("acme/app")], from: [.project("acme/app"), .session(a)], last: last)
+            == [.project("acme/app")])
     }
 
     @Test func survivesANewStoreOnTheSameDefaults() {
