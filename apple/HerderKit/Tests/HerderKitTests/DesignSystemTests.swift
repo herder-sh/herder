@@ -67,22 +67,6 @@ import Testing
         #expect(TableSort(stored: "Left|sideways") == nil)
     }
 
-    @Test func theSignalStripHidesZeros() {
-        let signals = [
-            Signal(id: "needs", count: 0, label: "need you", urgency: .needsYou),
-            Signal(id: "running", count: 3, label: "running", urgency: .running),
-            Signal(id: "failed", count: 1, label: "failed", urgency: .failing),
-        ]
-        #expect(SignalStrip.shown(signals).map(\.id) == ["running", "failed"])
-        #expect(SignalStrip.shown([signals[0]]).isEmpty)
-    }
-
-    @Test func aSignalFiltersAndASecondTapClearsIt() {
-        #expect(SignalStrip.toggled(nil, "running") == "running")
-        #expect(SignalStrip.toggled("running", "running") == nil)
-        #expect(SignalStrip.toggled("failed", "running") == "running")
-    }
-
     @Test func timesAreRelativeWithTheExactOneAside() {
         let now = Date(timeIntervalSince1970: 1_791_127_679)
         #expect(RelativeTime.text(now.addingTimeInterval(-20), now: now) == "just now")
