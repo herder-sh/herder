@@ -1283,10 +1283,10 @@ impl Sections {
                     ));
                     group.add(&row);
                 }
-                let entry =
-                    remote_page::input("home.example.net:7447 or https://hub.example.com", "");
-                entry.add_css_class("monospace");
-                entry.set_hexpand(true);
+                let entry = adw::EntryRow::builder()
+                    .title("Add an address, as host:port or https://host")
+                    .use_markup(false)
+                    .build();
                 let add = design::button("Add", Kind::Secondary);
                 add.set_sensitive(false);
                 {
@@ -1315,21 +1315,13 @@ impl Sections {
                 let adding = Rc::new(adding);
                 {
                     let adding = Rc::clone(&adding);
-                    entry.connect_activate(move |_| adding());
+                    entry.connect_entry_activated(move |_| adding());
                 }
                 add.connect_clicked(move |_| adding());
-                let line = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-                line.add_css_class("route-row-content");
-                line.append(&entry);
-                line.append(&add);
-                group.add(&remote_page::boxed(&line));
+                entry.add_suffix(&add);
+                group.add(&entry);
                 if let Some(error) = error {
-                    group.add(&remote_page::boxed(&design::callout(
-                        Tone::Danger,
-                        &error,
-                        "",
-                        &[],
-                    )));
+                    group.add(&design::callout(Tone::Danger, &error, "", &[]));
                 }
             }
             Some(Asked::Failed(why)) => {
@@ -1337,12 +1329,12 @@ impl Sections {
                 let this = self.clone();
                 let host_id = machine.host_id.clone();
                 again.connect_clicked(move |_| this.settings_addresses(&host_id, None));
-                group.add(&remote_page::boxed(&design::callout(
+                group.add(&design::callout(
                     Tone::Warning,
                     &format!("Couldn’t read {}’s public addresses", machine.name),
                     why,
                     &[again],
-                )));
+                ));
             }
             Some(Asked::Asking) | None => {
                 let row = adw::ActionRow::builder()

@@ -2267,12 +2267,7 @@ fn remote_access_reads_the_fleets_reach_and_changes_its_routes() {
     let views: Vec<gtk::TextView> = all_in(&window);
     let text = views.last().expect("the config's text");
     text.buffer().set_text("[Interface]");
-    let entries: Vec<gtk::Entry> = all_in(&window);
-    entries
-        .iter()
-        .find(|e| e.placeholder_text().as_deref() == Some("Home router"))
-        .expect("the name")
-        .set_text("Office");
+    entry(&window.root(), "Name").set_text("Office");
     let buttons: Vec<gtk::Button> = all_in(&window);
     let save = buttons
         .iter()
