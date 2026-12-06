@@ -1624,6 +1624,7 @@ fn a_projects_settings_show_where_it_is_and_send_their_changes() {
         "/home/dev/src/web",
         "1 session",
         "Not cloned · clones git@github.com:acme/web.git into its projects folder",
+        "MCP servers &amp; skills",
         "1 checked-in skill",
         "Danger zone",
     ] {
