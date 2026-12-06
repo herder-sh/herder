@@ -9,19 +9,19 @@ import Testing
 /// Draws a session's transcript as the session view lays it out, in light and dark, at the Mac's
 /// transcript width and an iPhone's: `reading`, a prompt and a finished turn's reply in rich
 /// Markdown, and `details`, a turn's work opened, the events between turns, and the states a
-/// message from this device goes through. Attaches each, and with `HERDER_SCREENSHOT_DIR` set,
+/// message from this device goes through; `stress`, long names, paths, links and a wide table. Attaches each, and with `HERDER_SCREENSHOT_DIR` set,
 /// also writes them there as `transcript-<scene>-<device>-<scheme>.png`.
 @MainActor @Suite(.serialized) struct TranscriptScreenshotTests {
     static let devices: [(String, CGFloat)] = [("mac", 760), ("iphone", 390)]
 
-    @Test(arguments: ["reading", "details"], [ColorScheme.light, .dark])
+    @Test(arguments: ["reading", "details", "stress"], [ColorScheme.light, .dark])
     func drawsTheTranscript(scene: String, scheme: ColorScheme) async throws {
         guard case .opened(let fleet) = Profile.open(at: temporaryProfile(), client: "test") else {
             Issue.record("no profile")
             return
         }
         let key = SessionKey(hostId: "studio", sessionId: "01TRANSCRIPT")
-        let blocks = scene == "reading" ? Self.reading : Self.details
+        let blocks = scene == "reading" ? Self.reading : scene == "details" ? Self.details : Self.stress
         let expanded: Set<String> = scene == "details" ? ["work-t2", "tools-t2/c1"] : []
         for (device, width) in Self.devices {
             let view = LazyVStack(alignment: .leading, spacing: 16) {
@@ -128,6 +128,40 @@ import Testing
               outgoing: Outgoing(text: "And Safari on iOS.", state: .failed("the machine is offline"))),
         .held(id: "h1", text: "Then open the PR for review."),
         .working(since: nil, waiting: false),
+    ]
+
+    static let longAccount = "platform-oncall-shared-claude-max@a-very-long-company-domain.example.com"
+
+    static let stress: [TranscriptBlock] = [
+        .user(id: "u6", text: "Review https://github.com/acme/web/pull/212/files#diff-3f1c9e0a7b5d2c4e6f8a0b1c2d3e4f5a6b7c8d9e and "
+              + "say whether the iframe wait is safe for every locale.", outgoing: nil,
+              agentMessage: AgentMessage(senderSessionId: "01JSENDERSESSIONWITHAVERYLONGID", messageId: "m1", hopCount: 1,
+                                         permissionCeiling: .ask)),
+        .work(TurnWork(turnId: "t6", duration: 7_384, blocks: [
+            .tools(id: "tools-t6/c1", calls: [
+                ToolCall(id: "c1", name: "Read", kind: .read,
+                         summary: "web/src/features/checkout/payment/providers/stripe/elements/CardFieldIframeLoader.tsx",
+                         outcome: .ok),
+            ]),
+        ])),
+        .assistant(id: "a6", text: """
+        It is safe. `CardFieldIframeLoaderWithLocaleFallbackAndRetry` waits on the same event in every locale.
+
+        | Locale | Iframe load (p50) | Iframe load (p99) | Card field editable after | Notes from the staging run |
+        |---|---:|---:|---:|---|
+        | en-US | 180 ms | 1.9 s | 210 ms | The baseline every other locale is compared against |
+        | ja-JP | 240 ms | 2.6 s | 290 ms | Font loading adds about 50 ms before the field is ready |
+
+        ```sh
+        pnpm playwright test e2e/checkout.spec.ts --project=webkit --repeat-each=20 --grep "pays with a saved card in every supported locale"
+        ```
+        """, streaming: false),
+        .notice(Notice(id: 7, text: "Turn failed: the account \(longAccount) reached its usage limit; herder continued on another account",
+                       tone: .error)),
+        .handoff(Handoff(id: 8, kind: .account,
+                         from: Handoff.Side(provider: "claude", model: "opus", accountId: longAccount),
+                         to: Handoff.Side(provider: "claude", model: "opus", accountId: "backup-claude-max@example.com"))),
+        .user(id: "u7", text: "Rebase", outgoing: nil, followUp: FollowUp(reason: .conflicting, pr: 1_234_567, headSha: "abc123")),
     ]
 }
 #endif

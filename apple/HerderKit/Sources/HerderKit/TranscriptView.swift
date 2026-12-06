@@ -334,6 +334,8 @@ struct HandoffSide: View {
                 Text(ModelCatalog.name(side.model ?? "", provider: side.provider))
             }
         }
+        // Account names are emails: cut in the middle, so both ends still tell them apart.
+        .truncationMode(.middle)
     }
 
     private func account(_ id: AccountId?) -> String {
