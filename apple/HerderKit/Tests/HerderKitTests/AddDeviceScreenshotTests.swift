@@ -114,8 +114,9 @@ import Testing
 }
 
 /// A sheet as the Mac draws it (`SheetScaffold`, 560 wide), or at the iPhone's width its
-/// content as the phone's full-width sheet lays it out.
-private struct SheetPreview<Content: View, Footer: View>: View {
+/// content as the phone's full-width sheet lays it out. The invite and claim tests draw theirs
+/// with it too.
+struct SheetPreview<Content: View, Footer: View>: View {
     let title: String
     let subtitle: String
     let hint: String
@@ -132,7 +133,9 @@ private struct SheetPreview<Content: View, Footer: View>: View {
             VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title).font(.title3.weight(.bold)).foregroundStyle(Theme.text)
-                    Text(subtitle).font(.subheadline).foregroundStyle(Theme.secondary)
+                    if !subtitle.isEmpty {
+                        Text(subtitle).font(.subheadline).foregroundStyle(Theme.secondary)
+                    }
                 }
                 .padding(20)
                 VStack(alignment: .leading, spacing: 18) { content }

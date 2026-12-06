@@ -39,17 +39,14 @@ import Testing
                         named: "identity-login-done-iphone.png")
     }
 
-    @Test(arguments: [("mac", 640.0), ("iphone", 390.0)])
+    @Test(arguments: [("mac", 560.0), ("iphone", 390.0)])
     func drawsClaim(width: (name: String, points: Double)) async throws {
         let claim = Claim(.demo, authenticator: FakeAuthenticator()) { _, _ in .applied }
-        let sheet = ClaimSheet(claim: claim)
-            // The iPhone's sheet fills the screen; the Mac's is its own height.
-            .frame(width: width.points, height: width.name == "iphone" ? Self.phone.height : nil)
-        try await shoot(sheet, width: width.points, named: "identity-claim-\(width.name).png")
+        try await shoot(claimSheet(claim, width: width.points), width: width.points, named: "identity-claim-\(width.name).png")
     }
 
     /// Two of the mockup's machines on herder 0.16: they offer Update, and one that refused says why.
-    @Test(arguments: [("mac", 640.0), ("iphone", 390.0)])
+    @Test(arguments: [("mac", 560.0), ("iphone", 390.0)])
     func drawsClaimWithOldMachines(width: (name: String, points: Double)) async throws {
         var plan = ClaimPlan.demo
         plan.machines[1].version = "0.16.0"
@@ -62,9 +59,17 @@ import Testing
         }
         await claim.claim()
         claim.update("draugelis")
-        let sheet = ClaimSheet(claim: claim)
-            .frame(width: width.points, height: width.name == "iphone" ? Self.phone.height : nil)
-        try await shoot(sheet, width: width.points, named: "identity-claim-old-\(width.name).png")
+        try await shoot(claimSheet(claim, width: width.points), width: width.points, named: "identity-claim-old-\(width.name).png")
+    }
+
+    /// Claim your machines as `ClaimSheet` lays it out, at the Mac sheet's width or the iPhone's.
+    private func claimSheet(_ claim: Claim, width: Double) -> some View {
+        SheetPreview(title: ClaimSheet.title, subtitle: claim.plan.headline, hint: claim.plan.detail) {
+            ClaimContent(claim: claim)
+        } footer: {
+            ClaimButtons(claim: claim)
+        }
+        .frame(width: width, height: width < 500 ? Self.phone.height : 620)
     }
 
     /// The Mac's approval sheet.
