@@ -119,7 +119,8 @@ also gives `place`, `reach` and `isFleetWide` for sentences.
 `SortableTable(id, rows:, sortedBy:, columns:, open:, menu:)` with `SortableColumn(title,
 width:, alignment:, truncation:, value:, cell:)`. `DataRow(title:subtitle:titleTruncation:
 open:leading:accessories:menu:)` for short lists of objects, in a `SettingsGroup` with
-`RowDivider`s.
+`RowDivider`s. That full init takes every part at once (a leading mark, accessories and a ⋯
+menu); shorter inits leave out what a row doesn't use.
 - Truncation: one line per cell; names cut at the end, ids, emails and paths in the middle;
   numbers trailing with `monospacedDigit()`. Too narrow, the table scrolls sideways.
 - Hover lights only rows that act (open or menu). Row actions go in the trailing menu; the
