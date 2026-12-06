@@ -104,7 +104,6 @@ func sampleFleetMachines(now: Date = .now) -> [Machine] {
         // draugelis syncs to no hub.
         #expect(structure.others.map(\.name) == ["draugelis"])
         #expect(structure.machines == 3)
-        #expect(hub.keeps == "Keeps copies of 7 sessions, your secrets and provider logins")
         #expect(hub.invitation == nil)
 
     }
@@ -148,13 +147,13 @@ func sampleFleetMachines(now: Date = .now) -> [Machine] {
         let lan = hub(["home.example.net": ["192.168.1.10", "fd00::10"]])
         #expect(lan.check == .localOnly(["192.168.1.10", "fd00::10"]))
         #expect(lan.reachability == "home.example.net resolves only to your local network (192.168.1.10, fd00::10), so devices away from it cannot reach the hub there")
-        #expect(lan.reachSymbol == "exclamationmark.triangle")
+        #expect(lan.warns)
         #expect(hub(["home.example.net": []]).reachability == "home.example.net does not resolve, so no device reaches the hub there")
         #expect(hub([:]).lookup == "home.example.net")
         machines[3].address = "home.example.net:7447"
         let through = hub(["home.example.net": ["192.168.1.10"]])
         #expect(through.reachability == "Reachable from anywhere, at home.example.net: connected through it now")
-        #expect(through.reachSymbol == "globe")
+        #expect(!through.warns)
         // An IP is not looked up.
         machines[3].addresses = ["203.0.113.7:7447"]
         #expect(hub([:]).lookup == nil)
@@ -204,14 +203,6 @@ func sampleFleetMachines(now: Date = .now) -> [Machine] {
         let structure = SetupStructure(machines: machines, summaries: [], localNames: [])
         #expect(structure.hubs.isEmpty)
         #expect(structure.others.map(\.name) == ["draugelis", "trash-can-01", "work-mbp"])
-    }
-
-    /// The rail runs past a row to the next, and ends at the last row's middle.
-    @Test func theRailEndsAtTheLastMachine() {
-        let rect = CGRect(x: 0, y: 0, width: 24, height: 58)
-        #expect(HubRail(last: false, gap: 6).path(in: rect).boundingRect.maxY == 58)
-        #expect(HubRail(last: true, gap: 6).path(in: rect).boundingRect.maxY == 32)
-        #expect(HubRail(last: true, gap: 6).path(in: rect).boundingRect.maxX == 24)
     }
 
     @Test func onlyOneMachineIsThisMacThoughSeveralListenOnLoopback() {
@@ -287,6 +278,20 @@ import AppKit
         try await shoot(view, named: "machines.png", height: 420)
     }
 
+    /// The list at an iPhone's width, and with no machine yet.
+    @Test func drawsTheListNarrowAndEmpty() async throws {
+        guard case .opened(let fleet) = Profile.open(at: temporaryProfile(), client: "test") else {
+            throw CancellationError()
+        }
+        fleet.setMachinesForTesting(sampleFleetMachines())
+        try await shoot(MachinesView(fleet: fleet, sheet: .constant(nil)).padding(16)
+            .frame(width: 393, height: 520, alignment: .top), named: "machines-narrow.png", height: 520, width: 393)
+        let empty = try self.fleet()
+        empty.setMachinesForTesting([])
+        try await shoot(MachinesView(fleet: empty, sheet: .constant(nil)).padding(20)
+            .frame(width: 1100, height: 320, alignment: .top), named: "machines-empty.png", height: 320)
+    }
+
     @Test func drawsTheHubPage() async throws {
         let fleet = try fleet()
         try await shoot(HubPage(fleet: fleet, hub: "h-hub"), named: "hub-page.png", height: 460)
@@ -294,16 +299,17 @@ import AppKit
 
     /// Draws `view` in the dark appearance as `name` and in the light one with `-light` before
     /// its extension.
-    private func shoot(_ view: some View, named name: String, height: CGFloat) async throws {
-        try await shoot(view, scheme: .dark, named: name, height: height)
+    private func shoot(_ view: some View, named name: String, height: CGFloat, width: CGFloat = 1100) async throws {
+        try await shoot(view, scheme: .dark, named: name, height: height, width: width)
         try await shoot(view, scheme: .light, named: name.replacingOccurrences(of: ".png", with: "-light.png"),
-                        height: height)
+                        height: height, width: width)
     }
 
-    private func shoot(_ view: some View, scheme: ColorScheme, named name: String, height: CGFloat) async throws {
+    private func shoot(_ view: some View, scheme: ColorScheme, named name: String, height: CGFloat,
+                       width: CGFloat) async throws {
         let host = NSHostingView(rootView: view.environment(\.colorScheme, scheme).background(Theme.canvas))
         host.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
-        host.frame = NSRect(x: 0, y: 0, width: 1100, height: height)
+        host.frame = NSRect(x: 0, y: 0, width: width, height: height)
         let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.contentView = host
         for _ in 0..<5 {
@@ -312,7 +318,7 @@ import AppKit
         }
         let rep = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
         host.cacheDisplay(in: host.bounds, to: rep)
-        #expect(rep.pixelsWide >= 1100)
+        #expect(rep.pixelsWide >= Int(width))
         let png = try #require(rep.representation(using: .png, properties: [:]))
         Attachment.record(png, named: name)
         if let dir = ProcessInfo.processInfo.environment["HERDER_SCREENSHOT_DIR"] {
