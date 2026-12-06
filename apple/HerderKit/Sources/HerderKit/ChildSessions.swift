@@ -50,11 +50,11 @@ struct ChildrenCard: View {
                 Text(children.count == 1 ? "Started 1 agent" : "Started \(children.count) agents")
                     .font(Theme.title).foregroundStyle(Theme.text)
                 Text(ChildProgress.summary(progress))
-                        .font(Theme.meta)
-                        .foregroundStyle(progress.contains(.running) ? Theme.running
-                                         : progress.contains(.needsYou) ? Theme.attention
-                                         : progress.contains(.failed) ? Theme.failure : Theme.tertiary)
-                        .lineLimit(1)
+                    .font(Theme.meta)
+                    .foregroundStyle(progress.contains(.running) ? Theme.running
+                                     : progress.contains(.needsYou) ? Theme.attention
+                                     : progress.contains(.failed) ? Theme.failure : Theme.tertiary)
+                    .lineLimit(1)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, Space.p12)
