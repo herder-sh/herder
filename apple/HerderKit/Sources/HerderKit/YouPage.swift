@@ -482,7 +482,7 @@ struct YouSections: View {
                 SectionHeader("Recovery")
                 SettingsGroup {
                     DataRow(title: "If you lose your devices", subtitle: Self.cover(you), open: recovery) {
-                        if !you.covered { Badge("One passkey", tone: .warning) }
+                        EmptyView()
                     }
                     .accessibilityIdentifier("you-recovery")
                 }
@@ -658,8 +658,6 @@ struct PasskeyDetails: View {
                 KeyValueRow("Added", passkey.addedAt?.formatted(.dateTime.month(.abbreviated).day().year()) ?? "—")
                 KeyValueRow("Credential", passkey.id, mono: true, copyable: true)
             }
-            .padding(Space.p16)
-            .surface()
             VStack(alignment: .leading, spacing: Space.p8) {
                 SectionHeader("Known by", count: passkey.machines.count)
                 SettingsGroup {
@@ -785,10 +783,10 @@ private struct PlaceChoice: View {
                 }
                 Spacer(minLength: Space.p8)
                 Image(systemName: picked ? "checkmark.circle.fill" : "circle")
-                    .font(.title3).foregroundStyle(picked ? Theme.accent : Theme.tertiary)
+                    .font(.title3).foregroundStyle(picked ? Theme.text : Theme.tertiary)
             }
             .padding(Theme.cellPadding)
-            .surface(fill: picked ? Theme.accentSubtle : Theme.cardInSheet, border: picked ? Theme.accentBorder : Theme.stroke)
+            .surface(fill: Theme.cardInSheet, border: picked ? Theme.strokeStrong : Theme.stroke)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
