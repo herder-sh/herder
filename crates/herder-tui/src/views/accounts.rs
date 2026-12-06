@@ -29,6 +29,7 @@ use ratatui::widgets::Paragraph;
 use crate::account_screen::{self, AccountScreen, Pick, Removing};
 use crate::app::App;
 use crate::mouse::{Click, Hits, List as Rows, Wheel};
+use crate::removal::Removal;
 use crate::ui::dialog::{Dialog, Size};
 use crate::ui::hints::Hint;
 use crate::ui::list::{ListView, Row};
@@ -194,11 +195,8 @@ fn remove_dialog(frame: &mut Frame, area: Rect, app: &App, removing: &Removing, 
             || removing.host_id.to_string(),
             |machine| machine.name.clone(),
         );
-    let label = account_screen::find(&app.machines, &removing.host_id, &removing.account_id)
-        .map_or_else(
-            || removing.account_id.to_string(),
-            |account| account.label.clone(),
-        );
+    let removal = account_screen::find(&app.machines, &removing.host_id, &removing.account_id)
+        .map(|account| Removal::account(account, &machine));
     let width = usize::from(
         Size::Medium
             .width()
@@ -212,18 +210,25 @@ fn remove_dialog(frame: &mut Frame, area: Rect, app: &App, removing: &Removing, 
             .map(|line| Line::styled(line.into_owned(), style))
             .collect()
     };
-    let mut lines = wrapped(
-        &format!("Remove {label} from {machine}?"),
-        Style::new().fg(ui.theme.warning),
-    );
-    lines.push(Line::default());
-    lines.extend(wrapped(
-        &format!(
-            "Archive the sessions that run on it first: {machine} refuses while any does. Its \
-             config dir stays on {machine}, with its login in it."
+    let (question, scope, consequence, action) = match &removal {
+        Some(removal) => (
+            removal.question.clone(),
+            removal.scope.clone(),
+            removal.consequence.clone(),
+            removal.action.clone(),
         ),
-        ui.muted(),
-    ));
+        // Gone from the list while asked: its id is all there is to name it by.
+        None => (
+            format!("Remove {} from {machine}?", removing.account_id),
+            format!("Only from {machine}."),
+            String::new(),
+            format!("remove from {machine}"),
+        ),
+    };
+    let mut lines = wrapped(&question, Style::new().fg(ui.theme.warning));
+    lines.push(Line::default());
+    lines.extend(wrapped(&scope, ui.text()));
+    lines.extend(wrapped(&consequence, ui.muted()));
     if removing.sending {
         lines.push(Line::default());
         lines.push(Line::styled(
@@ -231,7 +236,7 @@ fn remove_dialog(frame: &mut Frame, area: Rect, app: &App, removing: &Removing, 
             ui.muted(),
         ));
     }
-    let hints = [Hint::new("y", "remove"), Hint::new("n", "keep")];
+    let hints = [Hint::new("y", action), Hint::new("n", "keep")];
     let narrow = area.width < super::NARROW;
     let height = u16::try_from(lines.len()).unwrap_or(u16::MAX);
     let areas = Dialog::new(ui, "remove account", Size::Medium)

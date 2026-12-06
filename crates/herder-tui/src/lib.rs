@@ -41,6 +41,7 @@ mod projects;
 mod prompt;
 mod prs;
 mod remote_access;
+mod removal;
 mod secrets;
 mod selection;
 mod session;

@@ -1464,6 +1464,60 @@ fn removing_an_account_asks_first_over_the_accounts_screen() {
 }
 
 #[test]
+fn removing_an_account_names_its_email_and_only_its_machine() {
+    let mut app = with_accounts();
+    let mut machines = app.machines.clone();
+    machines[0].accounts[0].email = Some("ana@acme.dev".into());
+    app.update(Msg::Machines(machines));
+    press(&mut app, KeyCode::Char('A'));
+    press(&mut app, KeyCode::Char('d'));
+    let screen = render(&mut app, 100, 30).backend().to_string();
+    for text in [
+        "Remove ana@acme.dev (Main) from box?",
+        "Only from box. Other machines and the hub",
+        "The sign-in stays on box's disk, so adding",
+        "y remove from box  n keep",
+    ] {
+        assert!(screen.contains(text), "{text}\n{screen}");
+    }
+}
+
+#[test]
+fn deleting_a_secret_names_the_hub_and_asks_for_its_name() {
+    let mut app = fake::secrets();
+    press(&mut app, KeyCode::Char('j'));
+    press(&mut app, KeyCode::Char('j'));
+    press(&mut app, KeyCode::Char('d'));
+    typed(&mut app, "DB_");
+    insta::assert_snapshot!("secrets_delete", render(&mut app, 100, 30).backend());
+    let screen = render(&mut app, 100, 30).backend().to_string();
+    for text in [
+        "Delete the secret coingate-prod/DB_URL?",
+        "so from every host granted coingate-prod.",
+        "gone for good",
+        "Type DB_URL to delete it.",
+        "enter delete secret  esc keep",
+    ] {
+        assert!(screen.contains(text), "{text}\n{screen}");
+    }
+}
+
+#[test]
+fn forgetting_a_machine_says_it_is_only_on_this_device() {
+    let mut app = with_accounts();
+    press(&mut app, KeyCode::Char('m'));
+    press(&mut app, KeyCode::Char('d'));
+    let screen = render(&mut app, 120, 30).backend().to_string();
+    for text in [
+        "Forget box on this device?",
+        "Only on this device. box keeps running",
+        "y forget on this device  n keep",
+    ] {
+        assert!(screen.contains(text), "{text}\n{screen}");
+    }
+}
+
+#[test]
 fn the_add_account_dialog_takes_an_endpoint_and_masks_its_key() {
     let mut app = with_accounts();
     press(&mut app, KeyCode::Char('A'));
