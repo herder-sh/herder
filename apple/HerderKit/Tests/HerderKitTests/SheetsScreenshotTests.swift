@@ -14,16 +14,18 @@ import Testing
 @MainActor @Suite(.serialized) struct SheetsScreenshotTests {
     nonisolated static let schemes: [ColorScheme] = [.dark, .light]
 
-    @Test(arguments: schemes) func drawsTheNewSessionPalette(scheme: ColorScheme) async throws {
+    @Test(arguments: [(ColorScheme.dark, 520.0), (.light, 520.0), (.dark, 390.0)])
+    func drawsTheNewSessionPalette(scheme: ColorScheme, width: Double) async throws {
         let fleet = try sampleFleet()
-        try await shoot(ProjectPicker(fleet: fleet, newProject: false) { _ in }, width: 520,
-                        named: "project-picker", scheme: scheme)
+        try await shoot(ProjectPicker(fleet: fleet, newProject: false) { _ in }, width: width,
+                        named: "project-picker-\(width > 500 ? "mac" : "iphone")", scheme: scheme)
     }
 
-    @Test(arguments: schemes) func drawsAddProject(scheme: ColorScheme) async throws {
+    @Test(arguments: [(ColorScheme.dark, 560.0), (.light, 560.0), (.dark, 390.0)])
+    func drawsAddProject(scheme: ColorScheme, width: Double) async throws {
         let fleet = try sampleFleet()
-        try await shoot(ProjectPicker(fleet: fleet, newProject: true) { _ in }, width: 520,
-                        named: "add-project", scheme: scheme)
+        try await shoot(ProjectPicker(fleet: fleet, newProject: true) { _ in }, width: width,
+                        named: "add-project-\(width > 500 ? "mac" : "iphone")", scheme: scheme)
     }
 
     @Test(arguments: schemes) func drawsASheetOfTheSharedParts(scheme: ColorScheme) async throws {
@@ -49,7 +51,8 @@ import Testing
                         named: name, scheme: scheme, titled: true)
     }
 
-    @Test(arguments: schemes) func drawsAddressesAndLinkQuality(scheme: ColorScheme) async throws {
+    @Test(arguments: [(ColorScheme.dark, 560.0), (.light, 560.0), (.dark, 390.0)])
+    func drawsAddressesAndLinkQuality(scheme: ColorScheme, width: Double) async throws {
         let quality = ConnectionQuality(connectedSince: nil, reconnects: 1, lastRttMs: 44, averageRttMs: 182,
                                         minRttMs: 31, maxRttMs: 640, missedPongs: 0)
         let trips = (0..<40).map { RoundTrip(at: .now.addingTimeInterval(Double($0 - 40) * 10),
@@ -59,19 +62,21 @@ import Testing
                        connect: {}, move: { _ in }, remove: {})
             AddressRow(index: 1, address: "192.168.1.20:7447", count: 3, status: .connecting, busy: true,
                        connect: {}, move: { _ in }, remove: {})
-            AddressRow(index: 2, address: "hub via herder.example.com", count: 3,
+            AddressRow(index: 2, address: "studio via hub ops-hub-eu-west-1.herder.example.com:7447", count: 3,
                        status: .failed("Connection refused: nothing listens on 7447"), busy: false,
                        connect: {}, move: { _ in }, remove: {})
             Divider()
             LinkQualityView(quality: quality, roundTrips: trips)
         }
         .padding(20)
-        try await shoot(view, width: 560, named: "addresses", scheme: scheme, layer: .canvas)
+        try await shoot(view, width: width, named: "addresses-\(width > 500 ? "mac" : "iphone")", scheme: scheme,
+                        layer: .canvas)
     }
 
     // MARK: - Samples
 
-    /// Two machines, studio and devbox, with three projects between them.
+    /// Two machines, one with a long name, with four projects between them, one with a long
+    /// name: the rows must cut them, not wrap or push their machines off.
     private func sampleFleet() throws -> Fleet {
         guard case .opened(let fleet) = Profile.open(at: temporaryProfile(), client: "test") else {
             throw CancellationError()
@@ -83,8 +88,9 @@ import Testing
             machine("studio", name: "studio", sessions: [], projects: [
                 project("github.com/acme/api", "api"), project("github.com/acme/web", "web"),
             ]),
-            machine("devbox", name: "devbox", sessions: [], projects: [
+            machine("devbox", name: "devbox-ubuntu-24-04-build-runner-eu-west", sessions: [], projects: [
                 project("github.com/acme/api", "api"), project("github.com/acme/infra", "infra"),
+                project("github.com/acme/payments", "payments-reconciliation-service-and-ledger-exports"),
             ]),
         ])
         return fleet
@@ -120,13 +126,13 @@ import Testing
         }
         let events = [
             script.event(created()),
-            script.event(.artifactPublished(title: "Settings screen, dark", attachment: attachment("01PNG", "settings.png", png.count),
+            script.event(.artifactPublished(title: "Settings screen, dark, after moving the account rows onto the design system's grouped list", attachment: attachment("01PNG", "settings.png", png.count),
                                             url: "https://herder.example.com/a/settings", expiresAt: nil)),
             script.event(.artifactPublished(title: "Retry helper", attachment: attachment("01TXT", "retry.swift", code.count),
                                             url: nil, expiresAt: nil)),
             script.event(.artifactPublished(title: "Quarterly report", attachment: attachment("01PDF", "report.pdf", pdf.count),
                                             url: "https://herder.example.com/a/report", expiresAt: "2026-01-01T00:00:00Z")),
-            script.event(.artifactPublished(title: "Build output", attachment: attachment("01ZIP", "build.zip", zip.count),
+            script.event(.artifactPublished(title: "Build output", attachment: attachment("01ZIP", "herder-build-output-2026-12-06-linux-x86_64-release.zip", zip.count),
                                             url: nil, expiresAt: nil)),
             script.event(.artifactPublished(title: "Invoices mockup", attachment: attachment("01HTM", "invoices.html", 24_000),
                                             url: nil, expiresAt: nil)),
