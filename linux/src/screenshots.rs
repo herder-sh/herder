@@ -1389,10 +1389,13 @@ fn remote_access_screenshots() {
             settle(Duration::from_millis(600));
             capture(&window.root(), &dir.join(format!("{name}{suffix}.png")));
         };
-        let window = MainWindow::new(None);
-        window.present();
-        window.set_size(1200, 900);
-        window.set_sender(std::rc::Rc::new(|_, command| {
+        // The demo fleet on a fresh window, at its Hub. Each open way gets one: broadway's
+        // server fails when an open row with rows inside closes.
+        let open = || {
+            let window = MainWindow::new(None);
+            window.present();
+            window.set_size(1200, 900);
+            window.set_sender(std::rc::Rc::new(|_, command| {
             Box::pin(async move {
                 Ok(match command {
                     CommandBody::GetRemoteAccess => CommandResult::RemoteAccess {
@@ -1416,52 +1419,36 @@ fn remote_access_screenshots() {
                 })
             })
         }));
-        window.set_ops(std::rc::Rc::new(crate::view_tests::RemoteOps(
-            std::rc::Rc::default(),
-        )));
-        let mut fleet = crate::view_tests::remote_fleet();
-        if let Some(hub) = fleet.iter_mut().find(|m| m.name == "herder-hub-0") {
-            hub.front_doors = vec![herder_client_core::FrontDoor {
-                address: "wss://hub.example.com".to_owned(),
-                expires_at: Some("2026-12-31T00:00:00Z".parse().expect("a time")),
-                sign_in: false,
-            }];
-        }
-        window.show_machines(&fleet);
-        window.pick_for_test(crate::lists::Section::Hub);
-        settle(Duration::from_millis(1500));
-        window.flush();
-        shot(&window, "hub");
-
-        window
-            .hub_rows()
-            .into_iter()
-            .find(|row| row.has_css_class("remote-card"))
-            .expect("the remote access row")
-            .emit_activate();
-        settle(Duration::from_millis(800));
-        shot(&window, "page");
-        let ways = || -> Vec<adw::ExpanderRow> {
-            let mut rows: Vec<adw::ExpanderRow> = Vec::new();
-            crate::window::find_all_for_test(window.root().upcast_ref(), &mut rows);
-            rows.into_iter()
-                .filter(|row| row.has_css_class("way-in"))
-                .collect()
+            window.set_ops(std::rc::Rc::new(crate::view_tests::RemoteOps(
+                std::rc::Rc::default(),
+            )));
+            let mut fleet = crate::view_tests::remote_fleet();
+            if let Some(hub) = fleet.iter_mut().find(|m| m.name == "herder-hub-0") {
+                hub.front_doors = vec![herder_client_core::FrontDoor {
+                    address: "wss://hub.example.com".to_owned(),
+                    expires_at: Some("2026-12-31T00:00:00Z".parse().expect("a time")),
+                    sign_in: false,
+                }];
+            }
+            window.show_machines(&fleet);
+            window.pick_for_test(crate::lists::Section::Hub);
+            settle(Duration::from_millis(1500));
+            window.flush();
+            window
         };
-        for way in ["own-vpn", "hub-wireguard", "cloudflare", "public-address"] {
-            let row = ways()
+        let to_page = |window: &MainWindow| {
+            window
+                .hub_rows()
                 .into_iter()
-                .find(|row| row.widget_name() == way)
-                .expect("the way in");
-            row.set_expanded(true);
-            settle(Duration::from_millis(600));
-            // The ways in, on the page's canvas, this one open.
-            let group = row
-                .ancestor(adw::PreferencesGroup::static_type())
-                .expect("the ways in");
-            group.add_css_class("ds-canvas");
-            capture(&group, &dir.join(format!("way-{way}{suffix}.png")));
-        }
+                .find(|row| row.has_css_class("remote-card"))
+                .expect("the remote access row")
+                .emit_activate();
+            settle(Duration::from_millis(800));
+        };
+        let window = open();
+        shot(&window, "hub");
+        to_page(&window);
+        shot(&window, "page");
         let machine = window
             .hub_rows()
             .into_iter()
@@ -1473,8 +1460,26 @@ fn remote_access_screenshots() {
             .expect("a machine's routes");
         machine.set_expanded(true);
         shot(&window, "machine");
-        machine.set_expanded(false);
-        window.hub_scroll_to(0.0);
+        window.root().close();
+        for way in ["own-vpn", "hub-wireguard", "cloudflare", "public-address"] {
+            let page = open();
+            to_page(&page);
+            let mut rows: Vec<adw::ExpanderRow> = Vec::new();
+            crate::window::find_all_for_test(page.root().upcast_ref(), &mut rows);
+            let row = rows
+                .into_iter()
+                .find(|row| row.widget_name() == way)
+                .expect("the way in");
+            row.set_expanded(true);
+            // The ways in, on the page's canvas, this one open.
+            let group = row
+                .ancestor(adw::PreferencesGroup::static_type())
+                .expect("the ways in");
+            group.add_css_class("background");
+            settle(Duration::from_millis(1500));
+            capture(&group, &dir.join(format!("way-{way}{suffix}.png")));
+            page.root().close();
+        }
         // The proxy headers dialog's content in a window of its own: broadway's server
         // fails presenting a dialog over the full page.
         let dialog = crate::remote_page::address_headers_dialog(
@@ -1530,7 +1535,6 @@ fn remote_access_screenshots() {
             .emit_activate();
         shot(&none, "none");
         none.root().close();
-        window.root().close();
     }
 }
 
