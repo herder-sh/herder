@@ -72,6 +72,20 @@ struct YouTests {
         #expect(alone.afterRemoving(alone.passkeys[0]) == "This is your only passkey, so it can’t be removed. Add another first.")
     }
 
+    /// The id shows only when another passkey is kept in the same place, as only then is it needed.
+    @MainActor @Test func aPasskeysRowShowsItsIdOnlyBesideATwin() {
+        var you = You.demo(now: .now)
+        func summary(_ index: Int) -> String {
+            YouSections(you: you, open: { _ in }, addPasskey: {}, signOut: { _ in }, recovery: {})
+                .summary(you.passkeys[index])
+        }
+        #expect(!summary(1).contains(You.short(you.passkeys[1].id)))
+        let twin = PasskeyKey(credentialId: "Zt4mW8pQ1rK6yH3n", publicKey: "{}",
+                              aaguid: "fbfc3007-154e-4ecc-8c0b-6e020557d7bd", addedAt: "2026-11-30T09:00:00Z")
+        you.passkeys[1] = You.Passkey(key: twin, machines: you.columns)
+        #expect(summary(1).hasPrefix("Zt4m…yH3n · "))
+    }
+
     @Test func devicesSayHowManyMachinesTheyAreOn() {
         let you = You.demo(now: .now)
         #expect(you.devices.map(YouSections.name) == ["iPhone", "Mac", "Terminal on trash-can-01"])
