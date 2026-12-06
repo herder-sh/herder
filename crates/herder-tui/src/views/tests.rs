@@ -1680,6 +1680,30 @@ fn accounts_with_one_email_on_two_machines_name_their_machine() {
 }
 
 #[test]
+fn a_long_account_label_never_hides_its_scope_tag_on_a_phone() {
+    let mut app = fake::tree();
+    let mut machines = app.machines.clone();
+    machines[0].accounts = vec![herder_protocol::Account {
+        email: Some("ada.lovelace.analytical-engine@example.com".into()),
+        ..fake::hub_login_account(
+            "work",
+            "claude-ada.json",
+            "Ada Lovelace, analytical engine team, primary",
+        )
+    }];
+    app.update(Msg::Machines(machines));
+    press(&mut app, KeyCode::Char('A'));
+    let screen = render(&mut app, 45, 20).backend().to_string();
+    let row = screen
+        .lines()
+        .find(|row| row.contains("Ada"))
+        .unwrap_or_else(|| panic!("{screen}"));
+    // The label is cut, the tag kept whole on the same row.
+    assert!(row.contains("Hub - all machines"), "{screen}");
+    assert!(!row.contains("primary"), "{screen}");
+}
+
+#[test]
 fn the_switch_dialog_marks_hub_logins_and_fallback_accounts() {
     let mut app = with_accounts();
     press(&mut app, KeyCode::Enter);

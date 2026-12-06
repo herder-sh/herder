@@ -315,15 +315,23 @@ fn account_row(
         left.push(Span::raw(" ".repeat(GAP)));
         left.push(badge::subtle(ui, "fallback", ui.theme.text_secondary));
     }
+    // The scope tag sits at the right, which a long label is cut to make room for, so it
+    // always shows.
+    let mut right = Vec::new();
     if let Some(tag) = scope(app, machine, account) {
-        left.push(Span::raw(" ".repeat(GAP)));
-        left.push(badge::subtle(ui, &tag, ui.theme.text_secondary));
+        right.push(badge::subtle(ui, &tag, ui.theme.text_secondary));
     }
-    let right = match sessions {
+    let count = match sessions {
         0 => String::new(),
         1 => "1 session".to_owned(),
         n => format!("{n} sessions"),
     };
+    if !count.is_empty() {
+        if !right.is_empty() {
+            right.push(Span::raw(" ".repeat(GAP)));
+        }
+        right.push(Span::styled(count, ui.muted()));
+    }
     let mut body = Vec::new();
     let hub_login = account.hub_login.is_some();
     // A login that has reported no usage yet shows none: no line says so.
@@ -344,7 +352,7 @@ fn account_row(
         }
     }
     Row::item(Line::from(left))
-        .right(Span::styled(right, ui.muted()))
+        .right(Line::from(right))
         .body(body)
 }
 
