@@ -609,7 +609,7 @@ private struct SetupSteps: View {
                             .rotationEffect(.degrees(shown ? 180 : 0))
                     }
                     .font(Theme.label)
-                    .foregroundStyle(Theme.accent)
+                    .foregroundStyle(Theme.secondary)
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
