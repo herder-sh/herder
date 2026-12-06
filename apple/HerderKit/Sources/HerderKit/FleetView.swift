@@ -618,10 +618,13 @@ struct ConnectionLine: View {
     /// Only while a machine is not connected: all being well needs no line.
     var body: some View {
         if machines.contains(where: { !$0.connected }) {
-            Label(Self.text(machines), systemImage: "exclamationmark.triangle.fill")
-                .font(Theme.meta.weight(.medium))
-                .foregroundStyle(Theme.attention)
-                .padding(.vertical, Space.p4)
+            // Colour on the glyph alone; the words stay neutral.
+            HStack(spacing: Space.p6) {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.attention)
+                Text(Self.text(machines)).foregroundStyle(Theme.secondary)
+            }
+            .font(Theme.meta.weight(.medium))
+            .padding(.vertical, Space.p4)
         }
     }
 }
