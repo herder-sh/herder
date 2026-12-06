@@ -8,8 +8,8 @@ import Testing
 
 /// Draws every Bots screen in light and dark, at the Mac's width and at the iPhone's: a bot's
 /// page, healthy and failing with no one on it, a person's sheet, the New threads sheet, the
-/// Instructions & memory sheet for an owner, a member and with nothing in it, Add Bot, and the
-/// bots' conversations. Attaches each; with `HERDER_SCREENSHOT_DIR` set, also writes them there
+/// Instructions & memory sheet for an owner, a member and with nothing in it, Add Bot, the
+/// bots' conversations, and removing the bot. Attaches each; with `HERDER_SCREENSHOT_DIR` set, also writes them there
 /// as `botsds-<screen>-<device>-<scheme>.png`.
 @MainActor @Suite(.serialized) struct BotsDesignScreenshotTests {
     private static let devices: [(name: String, width: CGFloat)] = [("mac", 1040), ("iphone", 393)]
@@ -45,6 +45,19 @@ import Testing
                 try await shoot(BotPersonSheet(bot: "trash-can", machine: "studio", user: kim, set: { _ in }, remove: {}),
                                 width: min(device.width, 480), height: 560, scheme: scheme,
                                 named: "botsds-person-\(device.name)")
+            }
+        }
+    }
+
+    @Test func drawsTheBotsRemoval() async throws {
+        for device in Self.devices {
+            for scheme in Self.schemes {
+                let (_, bots) = try sample()
+                await bots.reload()
+                let bot = try #require(bots.bot("trash-can"))
+                try await shoot(DestructiveConfirmation(action: BotPage.removal(of: bot, machine: "studio") { nil }),
+                                width: min(device.width, 480), height: 620, scheme: scheme,
+                                named: "botsds-remove-\(device.name)")
             }
         }
     }
