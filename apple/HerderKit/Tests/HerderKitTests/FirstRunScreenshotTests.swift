@@ -58,7 +58,8 @@ import Testing
 
     @Test func drawsAwsSignInWhenListingFails() async throws {
         let fleet = try emptyFleet()
-        fleet.setMachinesForTesting([machine("studio", name: "studio", sessions: [])])
+        fleet.setMachinesForTesting([machine("studio", name: "studio", sessions: []),
+                                     machine("gpu", name: "build-runner-eu-west-1-gpu-large-07", sessions: [])])
         let sheet = AwsSignInSheet(fleet: fleet)
         try await shoot(sheet, width: 560, height: 600, named: "aws-failed-mac")
     }
