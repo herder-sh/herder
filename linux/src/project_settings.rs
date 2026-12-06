@@ -749,10 +749,12 @@ impl ProjectSettings {
             .find(|p| p.project_id.as_ref() == Some(&self.project_id))
             .map_or(0, |p| p.skills.len());
         let group = adw::PreferencesGroup::builder()
-            .title("MCP servers & skills")
+            .title("MCP servers &amp; skills")
             .build();
         let row = adw::ActionRow::builder()
-            .title(if count == 1 {
+            .title(if count == 0 {
+                "No checked-in skills".to_owned()
+            } else if count == 1 {
                 "1 checked-in skill".to_owned()
             } else {
                 format!("{count} checked-in skills")
