@@ -264,7 +264,7 @@ import AppKit
 
 /// Draws Hub's hub with its machines under it, and the hub's page, and attaches them;
 /// with `HERDER_SCREENSHOT_DIR` set, also writes them there as `machines.png` and
-/// `hub-page.png`.
+/// `hub-page.png`, each with a `-light` twin.
 @MainActor struct MachinesScreenshotTests {
     private func fleet() throws -> Fleet {
         guard case .opened(let fleet) = Profile.open(at: temporaryProfile(), client: "test") else {
@@ -292,9 +292,17 @@ import AppKit
         try await shoot(HubPage(fleet: fleet, hub: "h-hub"), named: "hub-page.png", height: 460)
     }
 
+    /// Draws `view` in the dark appearance as `name` and in the light one with `-light` before
+    /// its extension.
     private func shoot(_ view: some View, named name: String, height: CGFloat) async throws {
-        let host = NSHostingView(rootView: view.environment(\.colorScheme, .dark).background(Theme.canvas))
-        host.appearance = NSAppearance(named: .darkAqua)
+        try await shoot(view, scheme: .dark, named: name, height: height)
+        try await shoot(view, scheme: .light, named: name.replacingOccurrences(of: ".png", with: "-light.png"),
+                        height: height)
+    }
+
+    private func shoot(_ view: some View, scheme: ColorScheme, named name: String, height: CGFloat) async throws {
+        let host = NSHostingView(rootView: view.environment(\.colorScheme, scheme).background(Theme.canvas))
+        host.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
         host.frame = NSRect(x: 0, y: 0, width: 1100, height: height)
         let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.contentView = host

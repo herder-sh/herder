@@ -55,12 +55,19 @@ import Testing
                   named: "mac-add-hub.png")
     }
 
+    /// Draws `preview` in the dark appearance as `name` and in the light one with `-light`
+    /// before its extension.
     private func shoot(_ preview: AddMachinePreview, height: Double, named name: String) throws {
+        try shoot(preview, height: height, scheme: .dark, named: name)
+        try shoot(preview, height: height, scheme: .light, named: name.replacingOccurrences(of: ".png", with: "-light.png"))
+    }
+
+    private func shoot(_ preview: AddMachinePreview, height: Double, scheme: ColorScheme, named name: String) throws {
         let width = 560.0
-        let view = NSHostingView(rootView: preview.environment(\.colorScheme, .dark).frame(width: width, height: height))
+        let view = NSHostingView(rootView: preview.environment(\.colorScheme, scheme).frame(width: width, height: height))
         view.frame = CGRect(x: 0, y: 0, width: width, height: height)
         let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
-        window.appearance = NSAppearance(named: .darkAqua)
+        window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
         window.contentView = view
         view.layoutSubtreeIfNeeded()
         let rep = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))

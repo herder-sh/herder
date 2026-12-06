@@ -6,7 +6,7 @@ import Herder
 import SwiftUI
 import Testing
 
-/// Draws the machine page as the app's dark appearance shows it, for a machine the user owns
+/// Draws the machine page in the app's dark and light appearances, for a machine the user owns
 /// (a signed-out account, two CLI updates, a login missing there, backing up to a hub) and
 /// for one they are a member on, and one they own linked to no hub, and attaches each; with
 /// `HERDER_SCREENSHOT_DIR` set, also writes them there as `machine-owner.png`,
@@ -18,19 +18,19 @@ import Testing
         fleet.backupLinks["trash-can-01"] = .linked(LinkedHub(address: "10.0.0.9:7447", fingerprint: "ab12",
                                                                 backup: true, secrets: true))
         try await shoot(MachinePage(fleet: fleet, hostId: "trash-can-01", sheet: .constant(nil)),
-                        crumbs: ["Hub", "trash-can-01"], height: 1900, named: "machine-owner.png")
+                        crumbs: ["Hub", "trash-can-01"], height: 2500, named: "machine-owner")
     }
 
     @Test func drawsAnUnlinkedPage() async throws {
         let fleet = try sampleFleet()
         fleet.backupLinks["work-mbp"] = .nowhere(localHub: false)
         try await shoot(MachinePage(fleet: fleet, hostId: "work-mbp", sheet: .constant(nil)),
-                        crumbs: ["Hub", "work-mbp"], height: 1700, named: "machine-unlinked.png")
+                        crumbs: ["Hub", "work-mbp"], height: 2300, named: "machine-unlinked")
     }
 
     @Test func drawsAMembersPage() async throws {
         try await shoot(MachinePage(fleet: try sampleFleet(), hostId: "team-box", sheet: .constant(nil)), crumbs: ["Hub", "team-box"],
-                        height: 1000, named: "machine-member.png")
+                        height: 1500, named: "machine-member")
     }
 
     @Test func drawsThePublicAddresses() async throws {
@@ -80,15 +80,24 @@ import Testing
         }
     }
 
+    /// Draws `page` in the dark appearance as `<name>.png` and in the light one as `<name>-light.png`.
     private func shoot(_ page: MachinePage, crumbs: [String], height: CGFloat, named name: String) async throws {
+        for scheme in [ColorScheme.dark, .light] {
+            try await shoot(page, crumbs: crumbs, height: height, scheme: scheme,
+                            named: scheme == .dark ? "\(name).png" : "\(name)-light.png")
+        }
+    }
+
+    private func shoot(_ page: MachinePage, crumbs: [String], height: CGFloat, scheme: ColorScheme,
+                       named name: String) async throws {
         let view = VStack(spacing: 0) {
             PageTrail(crumbs: crumbs) { _ in }
             page
         }
         .background(Theme.canvas)
-        .environment(\.colorScheme, .dark)
+        .environment(\.colorScheme, scheme)
         let host = NSHostingView(rootView: view)
-        host.appearance = NSAppearance(named: .darkAqua)
+        host.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
         host.frame = NSRect(x: 0, y: 0, width: 1040, height: height)
         let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.contentView = host
