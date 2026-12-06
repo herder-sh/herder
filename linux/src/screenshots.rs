@@ -1394,6 +1394,26 @@ fn bots_screenshots() {
         .rfind(|dialog| dialog.is_mapped())
         .expect("the confirmation");
     capture(&ask, &dir.join("bot-remove-person.png"));
+    ask.close();
+    sheet.close();
+    settle(Duration::from_millis(400));
+
+    // Removing the bot can't be undone, so it says what is lost and asks for its name.
+    let mut buttons: Vec<gtk::Button> = Vec::new();
+    crate::window::find_all_for_test(window.root().upcast_ref(), &mut buttons);
+    buttons
+        .iter()
+        .rfind(|button| button.label().as_deref() == Some("Remove…") && button.is_mapped())
+        .expect("Remove…")
+        .emit_clicked();
+    settle(Duration::from_millis(1000));
+    let mut dialogs: Vec<adw::Dialog> = Vec::new();
+    crate::window::find_all_for_test(window.root().upcast_ref(), &mut dialogs);
+    let ask = dialogs
+        .into_iter()
+        .rfind(|dialog| dialog.is_mapped())
+        .expect("the confirmation");
+    capture(&ask, &dir.join("bot-remove.png"));
 }
 
 /// The Remote access page over the Mac's screenshot fleet: its summary open on Your VPN, each
