@@ -251,12 +251,10 @@ impl Library {
         mut consequences: Vec<String>,
     ) -> DestructiveAction {
         let delete = verb == "Delete";
-        if delete {
-            if let Some(repo) = self.repo() {
-                consequences.push(format!(
-                    "The deletion is pushed to {repo}, so every machine that pulls it loses the skill."
-                ));
-            }
+        if let (true, Some(repo)) = (delete, self.repo()) {
+            consequences.push(format!(
+                "The deletion is pushed to {repo}, so every machine that pulls it loses the skill."
+            ));
         }
         DestructiveAction {
             verb: verb.to_owned(),
@@ -1399,8 +1397,14 @@ fn skill_editor(page: &SkillsPage, editing: Option<(String, String)>) -> adw::Di
         "Saved to the library on your machines",
         if is_new { "Save" } else { "Replace…" },
     );
-    sheet.hint.set_label(REPLACE_HINT);
-    sheet.hint.set_visible(!is_new);
+    let warning = crate::design::callout(
+        crate::design::Tone::Warning,
+        "Saving replaces the skill on every machine it reaches",
+        REPLACE_HINT,
+        &[],
+    );
+    warning.set_visible(!is_new);
+    sheet.content.append(&warning);
     let fields = adw::PreferencesGroup::new();
     let name_row = adw::EntryRow::builder()
         .title("Name")
@@ -1429,7 +1433,7 @@ fn skill_editor(page: &SkillsPage, editing: Option<(String, String)>) -> adw::Di
     };
     let action = sheet.action.clone();
     let check = {
-        let (page, name_row, hint) = (page.clone(), name_row.clone(), sheet.hint.clone());
+        let (page, name_row, hint) = (page.clone(), name_row.clone(), warning.clone());
         Rc::new(move || {
             action.set_sensitive(ready());
             // A new skill named as one of the library's replaces it, so the sheet says so.
@@ -1535,6 +1539,14 @@ fn skill_import(page: &SkillsPage) -> adw::Dialog {
     git_fields.add(&url_row);
     git_fields.add(&path_row);
     sheet.content.append(&folder_fields);
+    let replacing = crate::design::callout(
+        crate::design::Tone::Warning,
+        "The library has a skill of this name",
+        "Importing replaces it, with all of its files, on every machine it reaches.",
+        &[],
+    );
+    replacing.set_visible(false);
+    sheet.content.append(&replacing);
     sheet.content.append(&git_fields);
 
     let files: Rc<RefCell<Vec<SkillFile>>> = Rc::default();
@@ -1555,11 +1567,13 @@ fn skill_import(page: &SkillsPage) -> adw::Dialog {
     };
     let action = sheet.action.clone();
     let check: Rc<dyn Fn()> = {
-        let (page, folder_toggle, name_row) = (page.clone(), folder_toggle.clone(), name_row.clone());
+        let (page, folder_toggle, name_row) =
+            (page.clone(), folder_toggle.clone(), name_row.clone());
         Rc::new(move || {
             action.set_sensitive(ready());
             let replaces = folder_toggle.is_active() && page.has(&name_row.text());
             action.set_label(if replaces { "Replace…" } else { "Import" });
+            replacing.set_visible(replaces);
         })
     };
     check();

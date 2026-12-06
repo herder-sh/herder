@@ -630,11 +630,13 @@ impl IntegrationsPage {
                 .subtitle(integration.summary)
                 .build();
             row.add_prefix(&logo(Some(integration.logo), 34));
-            let install = gtk::Button::builder()
-                .label("Install")
-                .valign(gtk::Align::Center)
-                .sensitive(can_install)
-                .build();
+            let install = crate::design::button(
+                "Install",
+                crate::design::Kind::Secondary,
+                crate::design::Size::Small,
+            );
+            install.set_valign(gtk::Align::Center);
+            install.set_sensitive(can_install);
             let page = self.clone();
             install.connect_clicked(move |button| page.add_bot(button, kind));
             row.add_suffix(&install);
@@ -650,14 +652,14 @@ impl IntegrationsPage {
             let line = gtk::Box::new(gtk::Orientation::Horizontal, 6);
             line.set_margin_top(12);
             let title = gtk::Label::new(Some("Coming soon"));
-            title.add_css_class("heading");
-            title.add_css_class("dim-label");
+            title.add_css_class("ds-label");
+            title.add_css_class("ds-secondary");
             let names = gtk::Label::builder()
                 .label(crate::skills::join_names(&soon))
                 .wrap(true)
                 .xalign(0.0)
                 .build();
-            names.add_css_class("dim-label");
+            names.add_css_class("ds-meta");
             line.append(&title);
             line.append(&names);
             available.add(&line);

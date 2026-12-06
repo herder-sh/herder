@@ -18,8 +18,8 @@ use herder_protocol::{
 use serde_json::Value;
 
 use crate::design::{DestructiveAction, Scope, confirm_destructive};
-use crate::skills::join_names;
 use crate::session_view::Sender;
+use crate::skills::join_names;
 
 /// How a CLI reaches an MCP server, as the form picks it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -952,7 +952,9 @@ impl McpServers {
             detail: String::new(),
             scope: Scope::Machine(join_names(&taken)),
             preposition: "on".to_owned(),
-            consequences: vec![format!("Its settings there are overwritten with {source}'s.")],
+            consequences: vec![format!(
+                "Its settings there are overwritten with {source}'s."
+            )],
             recovery: None,
         };
         let (this, anchor, server, machines) = (
