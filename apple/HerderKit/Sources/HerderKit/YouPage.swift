@@ -179,7 +179,7 @@ final class PasskeyAdding {
 
         var title: String {
             switch self {
-            case .waiting: "Next"
+            case .waiting: "Waiting"
             case .adding: "Adding…"
             case .added: "Added"
             case .failed(let why): why
@@ -350,11 +350,11 @@ struct YouPage: View {
         let machines = fleet.machines
         let you = people.directory(machines).map { You($0, people: people.people, thisDevice: ThisDevicePasskey.credentialId) }
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: Space.p24) {
                 if let you {
                     YouHeader(you: you)
                     if let error {
-                        Text(error).font(.footnote).foregroundStyle(Theme.failure).accessibilityIdentifier("you-error")
+                        Callout(.danger, title: "Couldn’t sign it out", message: error).accessibilityIdentifier("you-error")
                     }
                     YouSections(you: you,
                                 open: { shown = .passkey($0.id) },
@@ -365,13 +365,12 @@ struct YouPage: View {
                 } else if people.failures.isEmpty {
                     ProgressView().frame(maxWidth: .infinity, minHeight: 120)
                 } else {
-                    Text(people.failures.values.sorted().joined(separator: "\n"))
-                        .font(Theme.body).foregroundStyle(Theme.secondary)
+                    EmptyState(symbol: "exclamationmark.triangle", title: "Couldn’t load your passkeys",
+                               message: people.failures.values.sorted().joined(separator: "\n")) {
+                        Button("Try Again") { Task { await people.reload(machines) } }.buttonStyle(.secondary)
+                    }
                 }
-                DiagnosticsRow(diagnostics: .shared)
-                #if os(iOS)
-                ShortcutsRow()
-                #endif
+                ThisAppSection(diagnostics: .shared)
             }
             .pageColumn()
         }
@@ -425,21 +424,22 @@ struct YouHeader: View {
     let you: You
 
     var body: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: Space.p16) {
             Avatar(name: you.person.name, id: you.person.id, size: 52)
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: Space.p4) {
                 Text(you.person.name).font(Theme.page).foregroundStyle(Theme.text).lineLimit(1)
                 Text(you.roles).font(Theme.body).foregroundStyle(Theme.secondary).lineLimit(1)
             }
             Spacer(minLength: 0)
         }
-        .padding(.top, 14)
+        .padding(.top, Space.p16)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("you-header")
     }
 }
 
-/// The You page's sections: Passkeys, Devices and Recovery.
+/// The You page's sections: Passkeys, Devices and Recovery. Each passkey row says where it is
+/// kept and ends in its credential id, so two kept in one place never read alike.
 struct YouSections: View {
     let you: You
     let open: (You.Passkey) -> Void
@@ -448,11 +448,13 @@ struct YouSections: View {
     /// Opens Add a Device, while this device has machines to share.
     var addDevice: (() -> Void)?
     let recovery: () -> Void
+    /// When the devices' last-seen times are counted from.
+    var now = Date()
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 22) {
-            VStack(alignment: .leading, spacing: 8) {
-                SectionHeading(title: "Passkeys", count: you.passkeys.count)
+        VStack(alignment: .leading, spacing: Space.p24) {
+            VStack(alignment: .leading, spacing: Space.p8) {
+                SectionHeader("Passkeys", count: you.passkeys.count)
                 SettingsGroup {
                     ForEach(you.passkeys) { passkey in
                         passkeyRow(passkey)
@@ -461,12 +463,9 @@ struct YouSections: View {
                     AddRow(title: Self.adding("Add a passkey"), action: addPasskey)
                         .accessibilityIdentifier("you-add-passkey")
                 }
-                Text("A passkey is how machines know it’s you. Each one is a copy you can sign in with.")
-                    .font(.footnote).foregroundStyle(Theme.tertiary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
-            VStack(alignment: .leading, spacing: 8) {
-                SectionHeading(title: "Devices", count: you.devices.count)
+            VStack(alignment: .leading, spacing: Space.p8) {
+                SectionHeader("Devices", count: you.devices.count)
                 SettingsGroup {
                     ForEach(Array(you.devices.enumerated()), id: \.element.id) { index, device in
                         if index > 0 { RowDivider() }
@@ -479,15 +478,12 @@ struct YouSections: View {
                     }
                 }
             }
-            VStack(alignment: .leading, spacing: 8) {
-                SectionHeading(title: "Recovery")
+            VStack(alignment: .leading, spacing: Space.p8) {
+                SectionHeader("Recovery")
                 SettingsGroup {
-                    Button(action: recovery) {
-                        YouRow(symbol: "checkmark.shield", title: "If you lose your devices", summary: Text("How to get back in")) {
-                            chevron
-                        }
+                    DataRow(title: "If you lose your devices", subtitle: Self.cover(you), open: recovery) {
+                        if !you.covered { Badge("One passkey", tone: .warning) }
                     }
-                    .buttonStyle(.plain)
                     .accessibilityIdentifier("you-recovery")
                 }
             }
@@ -503,15 +499,6 @@ struct YouSections: View {
         #endif
     }
 
-    /// "This Mac", "This iPhone": this device, as its passkey row says it.
-    static var thisDevice: String {
-        #if os(macOS)
-        "This Mac"
-        #else
-        "This iPhone"
-        #endif
-    }
-
     /// "Mac", "iPhone", "Terminal on trash-can-01".
     static func name(_ device: Directory.Device) -> String {
         switch device.kind {
@@ -521,47 +508,50 @@ struct YouSections: View {
         }
     }
 
-    private var chevron: some View {
-        Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Theme.tertiary)
+    /// The Recovery row's line: covered and how, or what to add.
+    static func cover(_ you: You) -> String {
+        you.covered ? "Covered: \(you.coverage.dropLast())" : "Add a second passkey so losing one never locks you out"
+    }
+
+    /// "Apple Passwords", or "Passkey" when the machines were not told where it is kept.
+    static func title(_ passkey: You.Passkey) -> String {
+        passkey.store ?? "Passkey"
+    }
+
+    /// "7Q2F…K9F9 · added Nov 11 · on 5 machines": the id first, as it alone tells two
+    /// passkeys kept in one place apart.
+    func summary(_ passkey: You.Passkey) -> String {
+        let added = passkey.addedAt.map { "added \($0.formatted(.dateTime.month(.abbreviated).day()))" }
+        return [You.short(passkey.id), added, you.reach(passkey)].compactMap(\.self).joined(separator: " · ")
+    }
+
+    /// "On 5 of 5 machines · seen 2 hours ago", or for a terminal "herder login · 1 machine".
+    func summary(_ device: Directory.Device) -> String {
+        let reach = device.kind == .terminal ? "herder login · \(You.machines(device.paired.count))" : you.reach(device)
+        return device.current ? reach : "\(reach) · seen \(device.seen(now: now))"
     }
 
     private func passkeyRow(_ passkey: You.Passkey) -> some View {
-        let added = passkey.addedAt.map { "Added \($0.formatted(.dateTime.month(.abbreviated).day())) · " } ?? ""
-        #if os(macOS)
-        let summary = Text(added + you.reach(passkey))
-        #else
-        let summary = passkey.thisDevice
-            ? Text("\(added + you.reach(passkey)) · \(Text("this iPhone uses it").fontWeight(.semibold))")
-            : Text(added + you.reach(passkey))
-        #endif
-        return Button { open(passkey) } label: {
-            YouRow(symbol: "key", title: you.person.name, tag: passkey.store, summary: summary) {
-                #if os(macOS)
-                if passkey.thisDevice { Pill(text: "\(Self.thisDevice) uses it", tint: Theme.accent) }
-                #endif
-                chevron
-            }
+        DataRow(title: Self.title(passkey), subtitle: summary(passkey), open: { open(passkey) }) {
+            if passkey.thisDevice { Badge("This device") }
         }
-        .buttonStyle(.plain)
         .accessibilityIdentifier("you-passkey-\(passkey.id)")
     }
 
-    private func deviceRow(_ device: Directory.Device) -> some View {
-        let summary = device.kind == .terminal
-            ? Text("Signed in with \(Text("herder login").font(Theme.monoSmall)) · \(You.machines(device.paired.count))")
-            : Text("\(you.reach(device)) · the \(device.kind == .mac ? "Mac" : "iPhone") app")
-        return YouRow(symbol: device.symbol, title: Self.name(device), tag: device.current ? "This device" : nil,
-                      summary: summary) {
-            if !device.current {
-                Button { signOut(device) } label: {
-                    Text("Sign out…").font(.subheadline.weight(.medium)).foregroundStyle(Theme.secondary)
-                        .padding(.horizontal, 8).frame(minHeight: 28).contentShape(.rect).hitTarget()
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Sign out \(Self.name(device))")
+    @ViewBuilder private func deviceRow(_ device: Directory.Device) -> some View {
+        if device.current {
+            DataRow(title: Self.name(device), subtitle: summary(device)) {
+                Badge("This device")
             }
+            .accessibilityIdentifier("you-device-\(device.id)")
+        } else {
+            DataRow(title: Self.name(device), subtitle: summary(device)) {
+                EmptyView()
+            } menu: {
+                Button("Sign Out…", role: .destructive) { signOut(device) }
+            }
+            .accessibilityIdentifier("you-device-\(device.id)")
         }
-        .accessibilityIdentifier("you-device-\(device.id)")
     }
 }
 
@@ -660,42 +650,32 @@ struct PasskeyDetails: View {
     let remove: () -> Void
 
     var body: some View {
-        DetailSheet(title: [you.person.name, passkey.store].compactMap(\.self).joined(separator: " · "),
+        DetailSheet(title: passkey.store.map { "\($0) passkey" } ?? "Passkey", id: You.short(passkey.id),
                     destructive: you.passkeys.count > 1 ? (removing ? "Removing…" : "Remove Passkey…") : "",
                     onDestructive: { if !removing { remove() } }) {
-            Text(passkey.store.map { "Saved in \($0)" } ?? "Saved where you made it: the machines were not told where.")
-                .font(.subheadline).foregroundStyle(Theme.secondary)
-            if let added = passkey.addedAt {
-                SettingsGroup {
-                    DetailRow(label: "Added", value: added.formatted(.dateTime.month(.abbreviated).day().year()))
-                }
+            KeyValueList(keyWidth: 96) {
+                KeyValueRow("Kept in", passkey.store ?? "Not known")
+                KeyValueRow("Added", passkey.addedAt?.formatted(.dateTime.month(.abbreviated).day().year()) ?? "—")
+                KeyValueRow("Credential", passkey.id, mono: true, copyable: true)
             }
-            VStack(alignment: .leading, spacing: 8) {
-                SectionHeading(title: "Known by \(You.machines(passkey.machines.count))")
+            .padding(Space.p16)
+            .surface()
+            VStack(alignment: .leading, spacing: Space.p8) {
+                SectionHeader("Known by", count: passkey.machines.count)
                 SettingsGroup {
                     ForEach(Array(passkey.machines.enumerated()), id: \.element.id) { index, machine in
                         if index > 0 { RowDivider() }
-                        HStack(spacing: 10) {
-                            Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.success)
-                            Text(machine.name).font(Theme.body).foregroundStyle(Theme.text)
-                            Spacer()
-                        }
-                        .padding(.horizontal, Theme.cellPadding)
-                        .frame(minHeight: Theme.rowHeight)
+                        DataRow(title: machine.name) { EmptyView() }
                     }
                 }
             }
-            HStack(spacing: 6) {
-                Text("Credential")
-                Text(You.short(passkey.id)).font(Theme.monoSmall).textSelection(.enabled)
-            }
-            .font(.caption).foregroundStyle(Theme.tertiary)
-            Text(you.afterRemoving(passkey))
-                .font(.footnote).foregroundStyle(Theme.tertiary)
-                .fixedSize(horizontal: false, vertical: true)
-            if let error {
-                Text(error).font(.footnote).foregroundStyle(Theme.failure)
+            if you.passkeys.count == 1 {
+                Text(you.afterRemoving(passkey))
+                    .font(Theme.meta).foregroundStyle(Theme.tertiary)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+            if let error {
+                Callout(.danger, title: "Couldn’t remove it everywhere", message: error)
             }
         }
         .accessibilityIdentifier("passkey-sheet")
@@ -756,7 +736,7 @@ struct AddPasskeyView: View {
                     }
                 }
             } else {
-                VStack(spacing: 10) {
+                VStack(spacing: Space.p8) {
                     PlaceChoice(symbol: "key", title: "In another password manager",
                                 detail: "1Password, Bitwarden… you pick it next. Not the one this device uses.",
                                 picked: adding.place == .passwordManager) { adding.place = .passwordManager }
@@ -767,18 +747,19 @@ struct AddPasskeyView: View {
         } footer: {
             Spacer()
             if !adding.started {
-                SettingsButton(title: "Create Passkey", style: .primary) { Task { await adding.run() } }
+                Button("Create Passkey") { Task { await adding.run() } }
+                    .buttonStyle(.primary)
                     .keyboardShortcut(.defaultAction)
                     .accessibilityIdentifier("create-passkey")
             } else if adding.pending > 0 {
-                SettingsButton(title: "Done") { dismiss() }
-                SettingsButton(title: adding.running ? "Adding…" : "Try Again", style: .primary) {
-                    Task { await adding.run() }
-                }
-                .disabled(adding.running)
-                .keyboardShortcut(.defaultAction)
+                Button("Done") { dismiss() }.buttonStyle(.secondary)
+                Button(adding.running ? "Adding…" : "Try Again") { Task { await adding.run() } }
+                    .buttonStyle(.primary)
+                    .disabled(adding.running)
+                    .keyboardShortcut(.defaultAction)
             } else {
-                SettingsButton(title: "Done", style: .primary) { dismiss() }
+                Button("Done") { dismiss() }
+                    .buttonStyle(.primary)
                     .keyboardShortcut(.defaultAction)
             }
         }
@@ -795,20 +776,19 @@ private struct PlaceChoice: View {
 
     var body: some View {
         Button(action: pick) {
-            HStack(spacing: 12) {
+            HStack(spacing: Space.p12) {
                 Image(systemName: symbol).font(.title3).foregroundStyle(Theme.secondary).frame(width: 32)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(Theme.body.weight(.semibold)).foregroundStyle(Theme.text)
-                    Text(detail).font(.caption).foregroundStyle(Theme.secondary)
+                VStack(alignment: .leading, spacing: Space.p2) {
+                    Text(title).font(Theme.title).foregroundStyle(Theme.text)
+                    Text(detail).font(Theme.meta).foregroundStyle(Theme.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                Spacer(minLength: 8)
+                Spacer(minLength: Space.p8)
                 Image(systemName: picked ? "checkmark.circle.fill" : "circle")
                     .font(.title3).foregroundStyle(picked ? Theme.accent : Theme.tertiary)
             }
             .padding(Theme.cellPadding)
-            .background(Theme.cardInSheet, in: .rect(cornerRadius: Radius.lg))
-            .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(picked ? Theme.accent : Theme.stroke))
+            .surface(fill: picked ? Theme.accentSubtle : Theme.cardInSheet, border: picked ? Theme.accentBorder : Theme.stroke)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -822,17 +802,17 @@ private struct AddingRow: View {
     let row: PasskeyAdding.Row
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
+        HStack(alignment: .top, spacing: Space.p12) {
             glyph.frame(width: 22, height: 22)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(row.name).font(Theme.body.weight(.medium)).foregroundStyle(Theme.text).lineLimit(1)
-                Text(row.state.title).font(.caption).foregroundStyle(tint)
+            VStack(alignment: .leading, spacing: Space.p2) {
+                Text(row.name).font(Theme.label).foregroundStyle(Theme.text).lineLimit(1)
+                Text(row.state.title).font(Theme.meta).foregroundStyle(tint)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
         }
         .padding(.horizontal, Theme.cellPadding)
-        .padding(.vertical, 11)
+        .padding(.vertical, Space.p12)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("adding-\(row.id)")
     }
@@ -842,7 +822,7 @@ private struct AddingRow: View {
         case .adding: ProgressView().controlSize(.small).tint(Theme.running)
         case .added: Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.success)
         case .waiting: Image(systemName: "circle.dashed").foregroundStyle(Theme.tertiary)
-        case .failed: Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Theme.attention)
+        case .failed: Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Theme.failure)
         }
     }
 
@@ -894,18 +874,16 @@ struct RecoveryView: View {
     let addPasskey: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Text("If you lose your devices").font(Theme.page).foregroundStyle(Theme.text).padding(.top, 14)
+        VStack(alignment: .leading, spacing: Space.p20) {
+            Text("If you lose your devices").font(Theme.page).foregroundStyle(Theme.text).padding(.top, Space.p16)
             if let you {
                 if you.covered {
-                    status(symbol: "checkmark", tint: Theme.success, title: "You’re covered", detail: you.coverage)
+                    Callout(.success, title: "You’re covered", message: you.coverage)
                         .accessibilityIdentifier("recovery-covered")
                 } else {
-                    HStack(alignment: .center, spacing: 12) {
-                        status(symbol: "key", tint: Theme.accent, title: "Add a second passkey",
-                               detail: "With one passkey, losing it locks you out of every machine.")
-                        SettingsButton(title: YouSections.adding("Add a passkey"), style: .primary, action: addPasskey)
-                            .fixedSize()
+                    Callout(tone: .warning, title: "Add a second passkey",
+                            message: "With one passkey, losing it locks you out of every machine.") {
+                        Button(YouSections.adding("Add a passkey"), action: addPasskey).buttonStyle(.primary)
                     }
                     .accessibilityIdentifier("recovery-add-passkey")
                 }
@@ -922,22 +900,6 @@ struct RecoveryView: View {
             }
         }
     }
-
-    private func status(symbol: String, tint: Color, title: String, detail: String) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: symbol)
-                .font(.body.weight(.bold))
-                .foregroundStyle(tint)
-                .frame(width: 32, height: 32)
-                .background(tint.opacity(0.13), in: .rect(cornerRadius: 8))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(Theme.body.weight(.semibold)).foregroundStyle(Theme.text)
-                Text(detail).font(.caption).foregroundStyle(Theme.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 0)
-        }
-    }
 }
 
 /// One way to get back in: what was lost, and what to do.
@@ -947,21 +909,20 @@ private struct RecoveryCase: View {
     let detail: String
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
+        HStack(alignment: .top, spacing: Space.p12) {
             Image(systemName: symbol)
                 .font(.body)
                 .foregroundStyle(Theme.secondary)
-                .frame(width: 32, height: 32)
-                .background(Theme.raised, in: .rect(cornerRadius: 8))
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(Theme.body.weight(.medium)).foregroundStyle(Theme.text)
-                Text(LocalizedStringKey(detail)).font(.caption).foregroundStyle(Theme.secondary)
+                .frame(width: 24, height: 20)
+            VStack(alignment: .leading, spacing: Space.p4) {
+                Text(title).font(Theme.title).foregroundStyle(Theme.text)
+                Text(LocalizedStringKey(detail)).font(Theme.body).foregroundStyle(Theme.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
         }
         .padding(.horizontal, Theme.cellPadding)
-        .padding(.vertical, 11)
+        .padding(.vertical, Space.p12)
     }
 }
 
