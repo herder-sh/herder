@@ -302,8 +302,7 @@ pub fn person_sheet(
     content.append(&linked);
     content.append(&role);
 
-    let remove = gtk::Button::with_label("Remove…");
-    remove.add_css_class("destructive-action");
+    let remove = crate::design::button("Remove…", crate::design::Kind::Danger);
     let done = gtk::Button::with_label("Done");
     done.add_css_class("suggested-action");
     let gap = gtk::Box::builder().hexpand(true).build();
@@ -540,8 +539,7 @@ impl KnowledgeSheet {
             .build();
         footnote.add_css_class("caption");
         footnote.add_css_class("dim-label");
-        let clear = gtk::Button::with_label("Clear Memory…");
-        clear.add_css_class("destructive-action");
+        let clear = crate::design::button("Clear Memory…", crate::design::Kind::Danger);
         let done = gtk::Button::with_label("Done");
         done.add_css_class("suggested-action");
         let bar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
