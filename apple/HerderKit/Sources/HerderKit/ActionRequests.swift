@@ -92,43 +92,51 @@ struct ActionRequestSheet: View {
     private var request: ActionRequest { approval.request }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("TERMINAL REQUEST").font(.caption).foregroundStyle(Theme.tertiary)
-            Text(request.title).font(.title3.weight(.bold)).foregroundStyle(Theme.text)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 2)
-                .accessibilityIdentifier("action-request-title")
-            Text(request.from).font(Theme.body).foregroundStyle(Theme.secondary).padding(.top, 4)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Approving lets it do this once; it gets nothing else.")
+        VStack(alignment: .leading, spacing: Space.p20) {
+            VStack(alignment: .leading, spacing: Space.p4) {
+                Text(request.title).font(Theme.heading).foregroundStyle(Theme.text)
                     .fixedSize(horizontal: false, vertical: true)
-                expiry.foregroundStyle(Theme.secondary)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("action-request-title")
+                Text(request.from).font(Theme.meta).foregroundStyle(Theme.secondary)
             }
-            .font(.footnote)
-            .foregroundStyle(Theme.text)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, 10)
-            .padding(.horizontal, 12)
-            .background(.card, in: .rect(cornerRadius: Radius.lg))
-            .padding(.vertical, 12)
+            VStack(alignment: .leading, spacing: Space.p4) {
+                Text("Approving lets it do this once, and nothing else.")
+                    .font(Theme.body).foregroundStyle(Theme.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                expiry.font(Theme.meta).foregroundStyle(Theme.secondary)
+            }
             if case .failed(let why) = approval.state {
-                Text(why).font(.footnote).foregroundStyle(Theme.danger).padding(.bottom, 8)
+                Callout(.danger, title: "Couldn’t send your answer", message: why)
             }
-            WideButton(title: "Approve with \(biometry)", primary: true) { Task { await approval.approve() } }
-                .disabled(approval.state == .signing || approval.state == .settled)
+            VStack(spacing: Space.p8) {
+                Button { Task { await approval.approve() } } label: {
+                    Group {
+                        if approval.state == .signing {
+                            ProgressView().controlSize(.small).tint(Theme.onAccent)
+                        } else {
+                            Text("Approve with \(biometry)")
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.primary)
                 .keyboardShortcut(.defaultAction)
                 .accessibilityIdentifier("approve-action")
-            WideButton(title: "Refuse", danger: true) { Task { await approval.refuse() } }
-                .disabled(approval.state == .signing || approval.state == .settled)
-                .padding(.top, 8)
+                Button { Task { await approval.refuse() } } label: {
+                    Text("Refuse").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.secondary)
                 .accessibilityIdentifier("refuse-action")
+            }
+            .controlSize(.large)
+            .disabled(approval.state == .signing || approval.state == .settled)
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 20)
+        .padding(Space.p24)
         .frame(maxWidth: .infinity, alignment: .leading)
         .layer(.sheet)
         #if os(macOS)
-        .frame(idealWidth: 400)
+        .frame(idealWidth: 420)
         #else
         .presentationDetents([.medium])
         .presentationBackground(Theme.sheet)
@@ -136,13 +144,13 @@ struct ActionRequestSheet: View {
         .forcedColorScheme()
     }
 
-    /// "It expires in 1:52 unless you approve it."
+    /// "Expires in 1:52 if you do nothing."
     @ViewBuilder private var expiry: some View {
         if let expires = request.expires {
             if let now {
-                Text("It expires in \(Duration.seconds(max(0, expires.timeIntervalSince(now))).formatted(.time(pattern: .minuteSecond))) unless you approve it.")
+                Text("Expires in \(Duration.seconds(max(0, expires.timeIntervalSince(now))).formatted(.time(pattern: .minuteSecond))) if you do nothing.")
             } else {
-                Text("It expires in \(Text(timerInterval: Date.now...max(expires, .now), countsDown: true)) unless you approve it.")
+                Text("Expires in \(Text(timerInterval: Date.now...max(expires, .now), countsDown: true)) if you do nothing.")
             }
         }
     }

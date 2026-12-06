@@ -6,12 +6,11 @@ import Herder
 import SwiftUI
 import Testing
 
-/// Draws what waits on the user that no other screenshot test draws: a command's approval card,
-/// whole and as the Board lists it,
-/// a single-choice question and a `store_secret`, the transcript's question records, the usage
-/// limit and turn failure cards, a failed machine approval, and the wait for a free turn; each
-/// in the dark and light appearance, at the Mac's transcript width and an iPhone's. Attaches
-/// each; with `HERDER_SCREENSHOT_DIR` set, also writes them there as
+/// Draws everything that waits on the user, in the dark and light appearance, at the Mac's
+/// width and an iPhone's: a command's approval card, whole and as the Board lists it, a
+/// single-choice question and a `store_secret`, the transcript's question records, the sign-in,
+/// usage limit and turn failure cards, the machine and terminal approval sheets, a failed
+/// approval, a terminal's request, and the wait for a free turn. Attaches each; with `HERDER_SCREENSHOT_DIR` set, also writes them there as
 /// `needs-you-<what>-<device>-<scheme>.png`.
 @MainActor struct NeedsYouScreenshotTests {
     private static let devices: [(String, Double)] = [("mac", 520), ("iphone", 390)]
@@ -110,6 +109,47 @@ import Testing
         }
         let load = TurnLoad(running: 2, max: 2, waiting: 1)
         try await shootAll("waiting-for-turn") { WaitingForCapacityNote(load: load, settings: {}) }
+    }
+
+    @Test func drawsTheSheets() async throws {
+        let machine = Approval(ApprovalTests.machine, authenticator: FakeAuthenticator()) { _, _ in nil }
+        try await shootAll("approve-machine", layer: .sheet) {
+            ApprovalSheet(approval: machine, teammates: ["Sam", "Kim"], hubs: ["herder-hub-0"], biometry: "Face ID")
+        }
+        await machine.approve()
+        try await shootAll("approve-machine-done", layer: .sheet) {
+            ApprovalSheet(approval: machine, teammates: ["Sam", "Kim"], hubs: ["herder-hub-0"], biometry: "Face ID")
+        }
+        let login = Approval(ApprovalRequest(kind: .login, name: "trash-can-01", code: "K7Q4PD",
+                                             fingerprint: ApprovalTests.fingerprint, hosts: ["10.0.4.21:7447"]),
+                             authenticator: FakeAuthenticator()) { _, _ in nil }
+        try await shootAll("approve-login", layer: .sheet) { ApprovalSheet(approval: login, biometry: "Face ID") }
+        let request = ActionRequest(hostId: "h", machine: "trash-can-01", request: ActionRequestTests.request("r"))
+        let action = ActionApproval(request) { _ in }
+        let now = Timestamp.date("2026-10-29T12:00:08Z")
+        try await shootAll("action-request", layer: .sheet) {
+            ActionRequestSheet(approval: action, biometry: "Face ID", now: now)
+        }
+    }
+
+    @Test func drawsTheSignInCard() async throws {
+        guard case .opened(let fleet) = Profile.open(at: temporaryProfile(), client: "test") else {
+            Issue.record("no profile")
+            return
+        }
+        let failure = Failure(id: 7, turnId: "t2", error: TurnError(class: .auth, message: "Invalid API key · Please run /login"),
+                              count: 2, prompt: "go", provider: "claude", accountId: "ops")
+        let accounts = [
+            Account(accountId: "ops", provider: "claude", label: "ops@", configDir: nil, email: nil, usage: [],
+                    needsLogin: "2026-10-26T10:00:00Z"),
+            Account(accountId: "work", provider: "claude", label: "work", configDir: nil, email: nil,
+                    usage: [UsageWindow(window: "5h", usedPercent: 18, resetsAt: nil)]),
+        ]
+        let card = FailureCard(failure, FailureCard.Context(status: .needsLogin, held: 2, accounts: accounts,
+                                                            machine: "trash-can-01", canSignIn: true))
+        try await shootAll("failure-auth") {
+            FailureCardView(failure: failure, card: card, fleet: fleet, key: SessionKey(hostId: "h1", sessionId: "s1"))
+        }
     }
 
     private func shootAll(_ what: String, layer: Layer = .canvas, _ content: () -> some View) async throws {

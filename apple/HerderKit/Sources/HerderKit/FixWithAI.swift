@@ -1,5 +1,5 @@
-import Foundation
 import Herder
+import SwiftUI
 
 /// A failed job handed to an agent on its machine: what ran there, how it ended and what it
 /// printed, as the first prompt of a session that finds the cause, fixes it and runs it again.
@@ -102,6 +102,24 @@ extension Fleet {
         })
     }
 
+    /// The account a fix of the job `key` runs on: never the provider whose CLI failed to install.
+    func fixAccount(for key: JobKey) -> Account? {
+        let avoiding: Provider? = if case .install(let provider) = key.kind { provider } else { nil }
+        return fixAccount(on: key.hostId, avoiding: avoiding)
+    }
+
+    /// What Fix with AI asks before it starts: which machine the agent gets, that it gets it with
+    /// full access, and the account it runs on.
+    func fixConfirmation(_ key: JobKey) -> (title: String, message: String) {
+        let name = machines.first { $0.hostId == key.hostId }?.name ?? key.hostId
+        var message = "This starts an agent session on \(name) with full access: it can run any command there without asking you."
+        if let account = fixAccount(for: key) {
+            let label = account.label.isEmpty ? account.accountId : account.label
+            message += " It runs on the \(ModelCatalog.providerName(account.provider)) account \(label)."
+        }
+        return ("Let an agent fix this on \(name)?", message)
+    }
+
     /// The output the failed job `key` printed, its last lines, for the card's details.
     func failureOutput(_ key: JobKey) -> String {
         FixRequest.redacted(FixRequest.tail(activity[key]?.connection?.log ?? ""))
@@ -112,8 +130,7 @@ extension Fleet {
     func fix(_ key: JobKey) async {
         let machine = machines.first { $0.hostId == key.hostId }
         let name = machine?.name ?? key.hostId
-        let avoiding: Provider? = if case .install(let provider) = key.kind { provider } else { nil }
-        guard let account = fixAccount(on: key.hostId, avoiding: avoiding) else {
+        guard let account = fixAccount(for: key) else {
             toast = Toast(text: "\(name) has no signed-in account to fix this with", failed: true)
             return
         }
@@ -141,6 +158,23 @@ extension Fleet {
         case .updateHerder: return "Updating herder failed"
         case .hub: return "Setting up a herder hub failed"
         case .add, .relogin, .awsSignIn: return "A login failed"
+        }
+    }
+}
+
+extension View {
+    /// Asks before Fix with AI starts a full-access session for the failed job `key`; setting
+    /// it asks, and Start Session starts the fix.
+    func fixConfirmation(_ key: Binding<JobKey?>, fleet: Fleet) -> some View {
+        let asked = key.wrappedValue.map(fleet.fixConfirmation)
+        return confirmationDialog(
+            asked?.title ?? "", isPresented: Binding(get: { key.wrappedValue != nil }, set: { if !$0 { key.wrappedValue = nil } }),
+            titleVisibility: .visible, presenting: key.wrappedValue
+        ) { job in
+            Button("Start Session") { Task { await fleet.fix(job) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text(asked?.message ?? "")
         }
     }
 }

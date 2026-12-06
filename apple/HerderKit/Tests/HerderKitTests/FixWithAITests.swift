@@ -84,4 +84,22 @@ struct FixWithAITests {
         #expect(fleet.fixAccount(on: "box", avoiding: "codex")?.accountId == "free")
         #expect(fleet.fixAccount(on: "box", avoiding: "claude") == nil)
     }
+
+    /// Fix with AI asks first, naming the machine the agent gets, that it gets it with full
+    /// access, and the account it runs on.
+    @MainActor
+    @Test func fixWithAIAsksBeforeItStartsAFullAccessSession() throws {
+        guard case .opened(let fleet) = Profile.open(at: temporaryProfile(), client: "test") else {
+            throw CancellationError()
+        }
+        fleet.setMachinesForTesting([machine("box", name: "trash-can-01", sessions: [], accounts: [
+            Account(accountId: "work", provider: "claude", label: "work", configDir: nil, email: nil, usage: []),
+        ], providers: [ProviderStatus(provider: "claude", installed: true, version: "1.0.0", latestVersion: nil,
+                                      binary: nil, canInstall: true, canUpdate: true)])])
+        let asked = fleet.fixConfirmation(JobKey(hostId: "box", kind: .install("codex")))
+        #expect(asked.title == "Let an agent fix this on trash-can-01?")
+        #expect(asked.message == "This starts an agent session on trash-can-01 with full access: it can run any command there without asking you. It runs on the Claude account work.")
+        let none = fleet.fixConfirmation(JobKey(hostId: "box", kind: .install("claude")))
+        #expect(none.message == "This starts an agent session on trash-can-01 with full access: it can run any command there without asking you.")
+    }
 }
