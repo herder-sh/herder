@@ -988,6 +988,7 @@ impl RemotePage {
                 lost
             },
             recovery: Some("Import the config again from your WireGuard server.".to_owned()),
+            irreversible: None,
         };
         let page = self.clone();
         let id = tunnel.id.clone();
@@ -1257,7 +1258,7 @@ impl RemotePage {
                         .tunnel_hostname
                         .clone()
                         .unwrap_or_else(|| "relay".to_owned()),
-                    detail: settings.account_id.clone(),
+                    detail: String::new(),
                     scope: Scope::Hub(name.clone()),
                     preposition: "from".to_owned(),
                     consequences: vec![
@@ -1270,6 +1271,7 @@ impl RemotePage {
                     recovery: Some(
                         "Set it up again; the API token stays in the hub’s secrets.".to_owned(),
                     ),
+                    irreversible: None,
                 };
                 let (page, hub, settings) =
                     (self.clone(), hub.clone(), options.with_cloudflare(None));
@@ -1486,6 +1488,7 @@ pub fn turning_off(options: &Options, hub: &str) -> DestructiveAction {
             "Each device turns on Use on this device again once it is back on.".to_owned(),
         ],
         recovery: Some("Turn it on again with the same endpoint and port.".to_owned()),
+        irreversible: None,
     }
 }
 
@@ -1665,6 +1668,7 @@ pub fn address_headers(
                     .to_owned(),
             ],
             recovery: Some("Paste the service token’s headers again.".to_owned()),
+            irreversible: None,
         };
         let save_with = Rc::clone(&save_with);
         remove.connect_clicked(move |button| {

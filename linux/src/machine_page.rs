@@ -1271,6 +1271,7 @@ impl Sections {
                                 .to_owned(),
                         ],
                         recovery: Some("Add it again here.".to_owned()),
+                        irreversible: None,
                     };
                     let this = self.clone();
                     let host_id = machine.host_id.clone();
