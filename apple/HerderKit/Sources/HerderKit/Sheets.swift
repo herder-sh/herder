@@ -273,7 +273,8 @@ struct ProjectPicker: View {
                             Text(machine.name).tag(machine.hostId)
                         }
                     }
-                    .labelsHidden().pickerStyle(.menu).fixedSize()
+                    .labelsHidden().pickerStyle(.menu)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .disabled(submitting)
                 FormField(label: "Repository", help: input.cloning
@@ -439,6 +440,7 @@ private struct PickRow: View {
                 }
                 .frame(width: 20)
                 Text(title).font(Theme.label).foregroundStyle(Theme.text).lineLimit(1)
+                    .layoutPriority(1)
                 Spacer(minLength: Space.p12)
                 Text(detail).font(Theme.meta).foregroundStyle(Theme.tertiary).lineLimit(1).truncationMode(.middle)
             }

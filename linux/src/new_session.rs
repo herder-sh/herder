@@ -90,13 +90,16 @@ fn row(icon: &str, title: &str, detail: &str) -> gtk::ListBoxRow {
             .label(title)
             .xalign(0.0)
             .hexpand(true)
+            .ellipsize(gtk::pango::EllipsizeMode::End)
             .css_classes(["heading"])
             .build(),
     );
+    // The project's name keeps the room; the machines it is on give theirs up first.
     line.append(
         &gtk::Label::builder()
             .label(detail)
-            .ellipsize(gtk::pango::EllipsizeMode::End)
+            .max_width_chars(24)
+            .ellipsize(gtk::pango::EllipsizeMode::Middle)
             .css_classes(["dim-label", "caption"])
             .build(),
     );
