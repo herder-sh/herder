@@ -436,7 +436,8 @@ struct YouHeader: View {
         HStack(spacing: Space.p16) {
             Avatar(name: you.person.name, id: you.person.id, size: 52)
             VStack(alignment: .leading, spacing: Space.p4) {
-                Text(you.person.name).font(Theme.page).foregroundStyle(Theme.text).lineLimit(1)
+                Text(you.person.name).font(Theme.page).foregroundStyle(Theme.text).lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text(you.roles).font(Theme.body).foregroundStyle(Theme.secondary).lineLimit(1)
             }
             Spacer(minLength: 0)
