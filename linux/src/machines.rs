@@ -18,8 +18,7 @@ use herder_client_core::{
 };
 use herder_protocol::{Account, AccountId, HostId, Role, SessionStatus};
 
-use crate::destructive::{self, Removal, Scope};
-use crate::lists;
+use crate::{design, lists};
 
 /// What Hub and the machines' pages do to the profile; the app's client, a fake in tests.
 pub trait MachineOps {
@@ -117,48 +116,41 @@ impl Machines {
         self.state.borrow_mut().remove_account = Some(remove);
     }
 
-    /// The machine's page: its connection, address, what runs on it and its herder, what to
-    /// do with it, a hub's hosts and the machine's accounts.
+    /// The machine's page: its name, connection and what to do with it, what runs on it and
+    /// its herder, a hub's hosts and the machine's accounts.
     // screen: machine-page
     pub fn card(&self, machine: &Machine) -> gtk::Box {
-        let card = gtk::Box::new(gtk::Orientation::Vertical, 6);
-        card.add_css_class("machine-card");
-        let top = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-        let dot = gtk::Box::builder().valign(gtk::Align::Center).build();
-        dot.add_css_class("dot");
-        dot.add_css_class(crate::window::connection_class(&machine.connection));
-        top.append(&dot);
+        let card = gtk::Box::new(gtk::Orientation::Vertical, 12);
+        let top = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         let name = gtk::Label::builder()
             .label(&machine.name)
             .xalign(0.0)
+            .ellipsize(gtk::pango::EllipsizeMode::End)
             .build();
-        name.add_css_class("row-title");
+        name.add_css_class("ds-heading");
         top.append(&name);
+        top.append(&design::status_chip(
+            &status_words(machine),
+            connection_tone(&machine.connection),
+        ));
         if !machine.hosts.is_empty() {
-            let hub = gtk::Label::new(Some("Hub"));
-            hub.add_css_class("chip");
-            top.append(&hub);
+            top.append(&design::badge("Hub", None, design::Tone::Neutral));
         }
         if let Some(role) = machine.role {
-            let role = gtk::Label::new(Some(match role {
+            let role = match role {
                 Role::Owner => "Owner",
                 Role::Member => "Member",
-            }));
-            role.add_css_class("chip");
-            top.append(&role);
+            };
+            top.append(&design::badge(role, None, design::Tone::Neutral));
         }
-        let spacer = gtk::Box::builder().hexpand(true).build();
-        top.append(&spacer);
-        for (icon, tooltip, act) in [
-            ("view-refresh-symbolic", "Reconnect", Act::Reconnect),
-            ("document-edit-symbolic", "Rename…", Act::Rename),
-            ("user-trash-symbolic", "Forget…", Act::Forget),
+        top.append(&gtk::Box::builder().hexpand(true).build());
+        for (label, kind, act) in [
+            ("Reconnect", design::Kind::Secondary, Act::Reconnect),
+            ("Rename…", design::Kind::Secondary, Act::Rename),
+            ("Forget…", design::Kind::Danger, Act::Forget),
         ] {
-            let button = gtk::Button::builder()
-                .icon_name(icon)
-                .tooltip_text(tooltip)
-                .build();
-            button.add_css_class("flat");
+            let button = design::button(label, kind, design::Size::Small);
+            button.set_valign(gtk::Align::Center);
             let page = self.clone();
             let host_id = machine.host_id.clone();
             let name = machine.name.clone();
@@ -177,101 +169,95 @@ impl Machines {
             .xalign(0.0)
             .selectable(true)
             .build();
-        address.add_css_class("branch");
-        card.append(&address);
-
-        let mut facts = vec![connection_words(machine)];
-        let running = machine
-            .sessions
-            .iter()
-            .filter(|head| head.status == SessionStatus::Running)
-            .count();
-        facts.push(match (machine.sessions.len(), running) {
-            (1, _) => "1 session".to_owned(),
-            (total, 0) => format!("{total} sessions"),
-            (total, running) => format!("{running} running · {total} sessions"),
-        });
-        if let Some(version) = &machine.herder_version {
-            facts.push(format!("herder {version}"));
-        }
-        if let Some(resources) = &machine.resources {
-            facts.push(format!("CPU {:.0}%", resources.cpu_percent));
-        }
+        address.add_css_class("ds-mono");
+        address.add_css_class("ds-meta");
         let facts = gtk::Label::builder()
-            .label(facts.join(" · "))
+            .label(facts(machine))
             .xalign(0.0)
             .wrap(true)
             .build();
-        facts.add_css_class("meta");
-        card.append(&facts);
-        for host in &machine.hosts {
-            let line = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-            line.set_margin_start(18);
-            let dot = gtk::Box::builder().valign(gtk::Align::Center).build();
-            dot.add_css_class("dot");
-            dot.add_css_class(if host.online { "connected" } else { "offline" });
-            line.append(&dot);
-            let name = gtk::Label::builder()
-                .label(format!(
-                    "{} · {}",
-                    host.host_name,
-                    if host.online { "online" } else { "offline" }
-                ))
-                .xalign(0.0)
-                .build();
-            name.add_css_class("meta");
-            line.append(&name);
-            card.append(&line);
+        facts.add_css_class("ds-meta");
+        let about = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        about.append(&address);
+        about.append(&facts);
+        card.append(&about);
+
+        // Why it is offline, with the way to try again.
+        if let ConnectionState::Disconnected { error } = &machine.connection
+            && !error.is_empty()
+        {
+            let retry = design::button("Reconnect", design::Kind::Secondary, design::Size::Small);
+            let ops = self.ops();
+            let host_id = machine.host_id.clone();
+            retry.connect_clicked(move |_| {
+                if let Some(ops) = &ops {
+                    ops.reconnect(host_id.clone());
+                }
+            });
+            card.append(&design::callout(
+                design::Tone::Warning,
+                "Not connected",
+                error,
+                &[retry],
+            ));
+        }
+
+        if !machine.hosts.is_empty() {
+            let section = gtk::Box::new(gtk::Orientation::Vertical, 8);
+            section.append(&design::section_header(
+                "Machines on this hub",
+                Some(machine.hosts.len()),
+            ));
+            let rows: Vec<gtk::Box> = machine
+                .hosts
+                .iter()
+                .map(|host| {
+                    let (words, tone) = if host.online {
+                        ("Online", design::Tone::Success)
+                    } else {
+                        ("Offline", design::Tone::Neutral)
+                    };
+                    design::data_row(
+                        &host.host_name,
+                        "",
+                        &[design::status_chip(words, tone).upcast()],
+                    )
+                })
+                .collect();
+            section.append(&design::group(&rows));
+            card.append(&section);
         }
         if !machine.accounts.is_empty() {
-            let heading = gtk::Label::builder()
-                .label("Accounts")
-                .xalign(0.0)
-                .margin_top(6)
-                .build();
-            heading.add_css_class("meta");
-            card.append(&heading);
+            let section = gtk::Box::new(gtk::Orientation::Vertical, 8);
+            section.append(&design::section_header(
+                "Accounts",
+                Some(machine.accounts.len()),
+            ));
             let owner = machine.role == Some(Role::Owner);
-            for account in &machine.accounts {
-                card.append(&self.account_row(machine, account, owner));
-            }
+            let rows: Vec<gtk::Box> = machine
+                .accounts
+                .iter()
+                .map(|account| self.account_row(machine, account, owner))
+                .collect();
+            section.append(&design::group(&rows));
+            card.append(&section);
         }
         card
     }
 
     /// An account of `machine`: its label, provider and login, and for an owner a remove
-    /// button, which a hub's login has not: it is removed on the hub.
+    /// button, which a hub's login has not: it is removed on the hub, which its tag says.
     fn account_row(&self, machine: &Machine, account: &Account, owner: bool) -> gtk::Box {
-        let line = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        line.set_margin_start(18);
-        let label = gtk::Label::builder()
-            .label(&account.label)
-            .xalign(0.0)
-            .build();
-        line.append(&label);
         let mut about = vec![account.provider.as_str().to_owned()];
         if let Some(email) = &account.email {
             about.push(email.clone());
         }
-        let about = gtk::Label::builder()
-            .label(about.join(" · "))
-            .xalign(0.0)
-            .ellipsize(gtk::pango::EllipsizeMode::End)
-            .build();
-        about.add_css_class("meta");
-        line.append(&about);
+        let mut accessories: Vec<gtk::Widget> = Vec::new();
         if account.hub_login.is_some() {
-            let hub = gtk::Label::new(Some("Hub"));
-            hub.add_css_class("chip");
-            line.append(&hub);
+            accessories.push(design::scope_tag(&design::Scope::Hub(String::new())).upcast());
         }
-        line.append(&gtk::Box::builder().hexpand(true).build());
         if owner && account.hub_login.is_none() {
-            let remove = gtk::Button::builder()
-                .icon_name("user-trash-symbolic")
-                .tooltip_text("Remove Account…")
-                .build();
-            remove.add_css_class("flat");
+            let remove = design::icon_button("user-trash-symbolic", "Remove Account…");
             let page = self.clone();
             let host_id = machine.host_id.clone();
             let machine = machine.name.clone();
@@ -279,13 +265,13 @@ impl Machines {
             remove.connect_clicked(move |button| {
                 page.remove_account(button, &host_id, &machine, &account);
             });
-            line.append(&remove);
+            accessories.push(remove.upcast());
         }
-        line
+        design::data_row(&account.label, &about.join(" · "), &accessories)
     }
 
-    /// Asks before removing `account` from `host_id`, the machine `machine`: the daemon
-    /// refuses while its sessions are unarchived, and keeps its login.
+    /// Asks before removing `account` from the machine `host_id`, named `machine`: the
+    /// daemon refuses while its sessions are unarchived, and keeps its login.
     fn remove_account(
         &self,
         anchor: &gtk::Button,
@@ -296,21 +282,22 @@ impl Machines {
         let Some(remove) = self.state.borrow().remove_account.clone() else {
             return;
         };
-        let dialog = adw::AlertDialog::builder()
-            .heading(format!("Remove account {label} from {machine}?"))
-            .body(format!(
-                "Only {machine} loses it; your other machines keep theirs. Archive its sessions \
-                 there first. Its login stays in its config directory, so adding it again brings \
-                 it back."
-            ))
-            .default_response("cancel")
-            .close_response("cancel")
-            .build();
-        let confirm = format!("Remove from {machine}");
-        dialog.add_responses(&[("cancel", "Cancel"), ("remove", confirm.as_str())]);
-        dialog.set_response_appearance("remove", adw::ResponseAppearance::Destructive);
-        let (host_id, account_id) = (host_id.clone(), account_id.clone());
-        dialog.connect_response(Some("remove"), move |_, _| {
+        let action = design::DestructiveAction {
+            verb: "Remove".to_owned(),
+            object: "account".to_owned(),
+            identity: account.label.clone(),
+            detail: account.email.clone().unwrap_or_default(),
+            scope: design::Scope::Machine(machine.to_owned()),
+            preposition: "from".to_owned(),
+            consequences: Vec::new(),
+            recovery: Some(
+                "Its login stays in its config directory, so adding the account again brings it \
+                 back."
+                    .to_owned(),
+            ),
+        };
+        let (host_id, account_id) = (host_id.clone(), account.account_id.clone());
+        design::confirm_destructive(anchor, &action, move || {
             remove(host_id.clone(), account_id.clone());
         });
     }
@@ -347,20 +334,22 @@ impl Machines {
                 dialog.present(Some(anchor));
             }
             Act::Forget => {
-                let dialog = adw::AlertDialog::builder()
-                    .heading(format!("Forget machine {name} on this device?"))
-                    .body(format!(
-                        "Only this device stops showing {name} and drops its key. The machine, \
-                         its sessions and your other devices are not changed. Add it again to \
-                         see it here."
-                    ))
-                    .default_response("cancel")
-                    .close_response("cancel")
-                    .build();
-                dialog.add_responses(&[("cancel", "Cancel"), ("forget", "Forget on This Device")]);
-                dialog.set_response_appearance("forget", adw::ResponseAppearance::Destructive);
+                let action = design::DestructiveAction {
+                    verb: "Forget".to_owned(),
+                    object: "machine".to_owned(),
+                    identity: name.to_owned(),
+                    detail: String::new(),
+                    scope: design::Scope::Device,
+                    preposition: "on".to_owned(),
+                    consequences: Vec::new(),
+                    recovery: Some(
+                        "The machine and its sessions are not changed; add it again to see it \
+                         here."
+                            .to_owned(),
+                    ),
+                };
                 let host_id = host_id.clone();
-                destructive::confirm(anchor, &removal, move || {
+                design::confirm_destructive(anchor, &action, move || {
                     if let Err(err) = ops.forget(host_id.clone()) {
                         glib::g_warning!("herder", "forgetting: {err}");
                     }
@@ -378,15 +367,13 @@ impl Machines {
         let Some(ops) = self.state.borrow().ops.clone() else {
             return;
         };
-        let link = gtk::Entry::builder()
-            .placeholder_text("herder://fleet?…")
-            .text(opened)
-            .activates_default(true)
-            .build();
-        let address = gtk::Entry::builder().placeholder_text("host:port").build();
-        let fingerprint = gtk::Entry::builder()
-            .placeholder_text("SHA-256 fingerprint")
-            .build();
+        let link = design::input("herder://fleet?…", opened);
+        link.set_activates_default(true);
+        let address = design::input("host:port", "");
+        let fingerprint = design::input("SHA-256 fingerprint", "");
+        for entry in [&link, &address, &fingerprint] {
+            entry.add_css_class("ds-mono");
+        }
         let by_address = gtk::Box::new(gtk::Orientation::Vertical, 6);
         by_address.append(&address);
         by_address.append(&fingerprint);
@@ -407,9 +394,8 @@ impl Machines {
         let dialog = adw::AlertDialog::builder()
             .heading("Add a Machine")
             .body(
-                "Paste the link an app of yours shares (You › Share), or the address and \
-                 fingerprint `herder daemon` prints. An app of yours then approves this device \
-                 with its passkey.",
+                "Paste the link an app of yours shares (You › Share). An app of yours then \
+                 approves this device with its passkey.",
             )
             .extra_child(&fields)
             .default_response("sign-in")
@@ -568,48 +554,41 @@ pub fn targets(link: &str, address: &str, fingerprint: &str) -> Result<Vec<Fleet
 }
 
 /// A machine's connection in words, with its round trip when connected.
-fn connection_words(machine: &Machine) -> String {
+/// The connection in a word or two, with the last round trip: "Connected · 38 ms".
+fn status_words(machine: &Machine) -> String {
     match (&machine.connection, machine.quality.last_rtt_ms) {
         (ConnectionState::Connected, Some(rtt)) => format!("Connected · {rtt} ms"),
-        (ConnectionState::Disconnected { error }, _) if !error.is_empty() => {
-            format!("Offline: {error}")
-        }
         (state, _) => lists::connection(state).to_owned(),
     }
 }
 
-/// What removing `account` from the machine `machine` asks: only that machine loses it.
-pub fn account_removal(account: &Account, machine: &str) -> Removal {
-    let provider = crate::draft::provider_name(&account.provider);
-    let identity = account.email.as_deref().unwrap_or(&account.label);
-    let detail = if account.label.eq_ignore_ascii_case(identity) {
-        ""
-    } else {
-        &account.label
-    };
-    let (object, recovery) = match (&account.endpoint, &account.key_secret) {
-        (None, _) => (
-            format!("{provider} login"),
-            format!("The sign-in stays on {machine}’s disk, so adding it again is instant."),
-        ),
-        (Some(_), Some(_)) => (
-            format!("{provider} endpoint"),
-            "Its key stays on the hub, so adding it again is instant.".to_owned(),
-        ),
-        (Some(_), None) => (
-            format!("{provider} endpoint"),
-            "Add it again with its endpoint and key.".to_owned(),
-        ),
-    };
-    Removal::new(
-        "Remove",
-        &object,
-        identity,
-        Scope::Machine(machine.to_owned()),
-    )
-    .detail(detail)
-    .also("Other machines and the hub are not changed.")
-    .undo(recovery)
+fn connection_tone(state: &ConnectionState) -> design::Tone {
+    match state {
+        ConnectionState::Connected => design::Tone::Success,
+        ConnectionState::Connecting => design::Tone::Warning,
+        ConnectionState::Disconnected { .. } => design::Tone::Danger,
+    }
+}
+
+/// What runs on it and its herder: "4 running · 13 sessions · herder 0.16.0 · CPU 18%".
+fn facts(machine: &Machine) -> String {
+    let running = machine
+        .sessions
+        .iter()
+        .filter(|head| head.status == SessionStatus::Running)
+        .count();
+    let mut facts = vec![match (machine.sessions.len(), running) {
+        (1, _) => "1 session".to_owned(),
+        (total, 0) => format!("{total} sessions"),
+        (total, running) => format!("{running} running · {total} sessions"),
+    }];
+    if let Some(version) = &machine.herder_version {
+        facts.push(format!("herder {version}"));
+    }
+    if let Some(resources) = &machine.resources {
+        facts.push(format!("CPU {:.0}%", resources.cpu_percent));
+    }
+    facts.join(" · ")
 }
 
 #[cfg(test)]
