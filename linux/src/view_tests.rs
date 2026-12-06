@@ -1069,6 +1069,15 @@ fn integrations_lists_the_machines_bots_then_the_catalog() {
         .downcast::<adw::AlertDialog>()
         .expect("the add-person dialog");
     assert_eq!(ask.heading().as_deref(), Some("Add person"));
+    entry(&ask, "Member ID").set_text("u04jo0004");
+    entry(&ask, "Name").set_text("Jo");
+    sent.borrow_mut().clear();
+    ask.emit_by_name_with_details::<()>("response", glib::Quark::from_str("add"), &[&"add"]);
+    settle(Duration::from_millis(50));
+    assert!(sent.borrow().iter().any(|(_, command)| matches!(
+        command,
+        CommandBody::PutBot { bot } if bot.allow.iter().any(|u| u.external_user_id == "U04JO0004" && u.display_name == "Jo")
+    )));
 }
 
 /// A machine's settings as a daemon sends them: `mcp_servers` and `public_addresses` as given.
