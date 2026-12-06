@@ -189,7 +189,7 @@ struct MermaidBlock: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 2) {
+            HStack(spacing: Space.p2) {
                 Text("mermaid").font(Theme.monoSmall).foregroundStyle(Theme.tertiary)
                 Spacer()
                 action(showCode ? "point.3.connected.trianglepath.dotted" : "chevron.left.forwardslash.chevron.right",
@@ -202,11 +202,11 @@ struct MermaidBlock: View {
                     copied = true
                 }
             }
-            .padding(.leading, 12).padding(.trailing, 6).padding(.top, 6)
+            .controlSize(.small)
+            .padding(.leading, Space.p12).padding(.trailing, Space.p4).padding(.top, Space.p4)
             content
         }
-        .background(.card, in: .rect(cornerRadius: Radius.lg))
-        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
+        .surface(radius: Radius.md)
         .task(id: source) { outcome = await MermaidRenderer.shared.render(source) }
         .task(id: copied) {
             guard copied else { return }
@@ -225,7 +225,7 @@ struct MermaidBlock: View {
                 .aspectRatio(size.width / size.height, contentMode: .fit)
                 .frame(maxWidth: size.width)
                 .frame(maxWidth: .infinity)
-                .padding(12)
+                .padding(Space.p12)
                 .contentShape(.rect)
                 .onTapGesture { expanded = true }
                 .accessibilityLabel("Mermaid diagram")
@@ -234,12 +234,12 @@ struct MermaidBlock: View {
             VStack(alignment: .leading, spacing: 0) {
                 // Mono, so the caret under Mermaid's parse error lines up.
                 TranscriptText("Unable to render diagram: \(message)", style: .caption, monospaced: true, color: Theme.failure)
-                    .padding(.horizontal, 12).padding(.top, 8)
+                    .padding(.horizontal, Space.p12).padding(.top, Space.p8)
                 MarkdownText.codeText(source, language: "mermaid")
             }
         case nil where !showCode:
             Text("Rendering diagram")
-                .font(.caption).foregroundStyle(Theme.tertiary)
+                .font(Theme.meta).foregroundStyle(Theme.tertiary)
                 .frame(maxWidth: .infinity, minHeight: 144)
         case nil:
             MarkdownText.codeText(source, language: "mermaid")
@@ -247,16 +247,7 @@ struct MermaidBlock: View {
     }
 
     private func action(_ symbol: String, _ help: String, _ perform: @escaping () -> Void) -> some View {
-        Button(action: perform) {
-            Image(systemName: symbol)
-                .font(.caption.weight(.medium))
-                .foregroundStyle(Theme.tertiary)
-                .frame(width: 24, height: 22)
-                .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .help(help)
-        .accessibilityLabel(help)
+        IconButton(symbol: symbol, help: help, action: perform)
     }
 }
 
@@ -268,14 +259,14 @@ private struct MermaidExpanded: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Text("Mermaid diagram").font(.headline).foregroundStyle(Theme.text)
+            HStack(spacing: Space.p8) {
+                Text("Mermaid diagram").font(Theme.heading).foregroundStyle(Theme.text)
                 Spacer()
                 IconButton(symbol: "doc.on.doc", help: "Copy source") { Clipboard.string = source }
                 IconButton(symbol: "xmark", help: "Close") { dismiss() }
                     .keyboardShortcut(.cancelAction)
             }
-            .padding(16)
+            .padding(Space.p16)
             Rectangle().fill(Theme.stroke).frame(height: 1)
             MermaidWebView(svg: svg, interactive: true)
         }

@@ -83,8 +83,8 @@ struct MarkdownTableView: View {
                     }
                 }
             }
-            .clipShape(.rect(cornerRadius: Radius.lg))
-            .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
+            .clipShape(.rect(cornerRadius: Radius.md))
+            .overlay(RoundedRectangle(cornerRadius: Radius.md).strokeBorder(Theme.stroke))
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
@@ -97,8 +97,8 @@ struct MarkdownTableView: View {
             }
         }
         return TranscriptText(string: string, style: .callout, alignment: textAlignment(table.alignments[column]))
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
+            .padding(.horizontal, Space.p12)
+            .padding(.vertical, Space.p8)
             .frame(maxWidth: .infinity, maxHeight: .infinity,
                    alignment: Alignment(horizontal: horizontal(table.alignments[column]), vertical: .center))
     }

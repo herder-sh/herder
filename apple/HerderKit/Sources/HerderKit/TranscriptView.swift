@@ -36,7 +36,7 @@ struct TranscriptBlockView: View {
         case .user(let id, let text, _, _, _, .some(let followUp)):
             FollowUpEvent(id: id, followUp: followUp, text: text)
         case .user(_, let text, let attachments, let outgoing, let agentMessage, _):
-            VStack(alignment: .trailing, spacing: 6) {
+            VStack(alignment: .trailing, spacing: Space.p8) {
                 let pictures = MessagePicture.of(attachments: attachments, outgoing: outgoing, in: fleet)
                 // Images the text names by marker show as chips in it; others, above it.
                 let inline = MessageText.refers(text, to: pictures)
@@ -48,7 +48,7 @@ struct TranscriptBlockView: View {
                     MessageImages(fleet: fleet, key: key, attachments: images)
                 }
                 if !inline, let outgoing, !outgoing.images.isEmpty {
-                    HStack(spacing: 8) {
+                    HStack(spacing: Space.p8) {
                         ForEach(Array(outgoing.images.enumerated()), id: \.offset) { _, image in Picture(data: image.data, height: 140) }
                     }
                 }
@@ -66,9 +66,7 @@ struct TranscriptBlockView: View {
                     }
                 }
                     .tint(Theme.link)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .background(Theme.bubble.opacity(outgoing == nil ? 1 : 0.6), in: .rect(cornerRadius: 18))
+                    .bubble(dimmed: outgoing != nil)
                     .messageCopy(text, alignment: .trailing)
                 if let outgoing {
                     DeliveryLine(outgoing: outgoing, fleet: fleet, hostId: hostId) {
@@ -78,19 +76,19 @@ struct TranscriptBlockView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
-            .padding(.leading, 48)
+            .padding(.leading, Space.p48)
         case .working(let since, let waiting):
             WorkingLine(since: since, waiting: waiting)
         case .assistant(_, let text, let streaming):
             MarkdownText(text: text, streaming: streaming)
                 .messageCopy(text)
         case .reasoning(_, let text, let streaming):
-            HStack(alignment: .top, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: Space.p8) {
                 Image(systemName: "brain").foregroundStyle(Theme.tertiary)
                 TranscriptText(string: MarkdownText.decorated(AttributedString(text + (streaming ? " ▍" : "")), prs: prLinks, find: find),
-                               style: .footnote, italic: true, color: Theme.secondary, lineLimit: streaming ? nil : 3)
+                               style: .footnote, color: Theme.secondary, lineLimit: streaming ? nil : 3)
             }
-            .font(.footnote)
+            .font(Theme.meta)
             .frame(maxWidth: .infinity, alignment: .leading)
         case .tools(_, let calls):
             ToolGroup(calls: calls)
@@ -135,13 +133,13 @@ private struct TurnWorkView: View {
     @State private var bottom = FoldSpot()
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: Space.p16) {
             Disclosure(title: work.title, id: work.id)
                 .accessibilityIdentifier("turn-work")
             if expanded.wrappedValue.contains(work.id) {
                 ForEach(work.blocks) { block in
                     if case .tools(let id, let calls) = block, calls.count > 1 {
-                        VStack(alignment: .leading, spacing: 8) {
+                        VStack(alignment: .leading, spacing: Space.p8) {
                             Disclosure(title: Transcript.summary(calls), id: id)
                             if expanded.wrappedValue.contains(id) { ToolGroup(calls: calls) }
                         }
@@ -162,11 +160,11 @@ private struct TurnWorkView: View {
             expanded.wrappedValue.remove(work.id)
             scroll(work.id, bottom.anchor)
         } label: {
-            HStack(spacing: 4) {
+            HStack(spacing: Space.p4) {
                 Text("Hide work")
                 Image(systemName: "chevron.up").font(.caption2.weight(.semibold))
             }
-            .font(.footnote)
+            .font(Theme.meta)
             .foregroundStyle(Theme.secondary)
             .contentShape(.rect)
         }
@@ -205,13 +203,13 @@ private struct Disclosure: View {
         Button {
             if open { expanded.wrappedValue.remove(id) } else { expanded.wrappedValue.insert(id) }
         } label: {
-            HStack(spacing: 4) {
+            HStack(spacing: Space.p4) {
                 Text(title)
                 Image(systemName: "chevron.right")
                     .font(.caption2.weight(.semibold))
                     .rotationEffect(.degrees(open ? 90 : 0))
             }
-            .font(.footnote)
+            .font(Theme.meta)
             .foregroundStyle(Theme.secondary)
             .contentShape(.rect)
         }
@@ -220,37 +218,52 @@ private struct Disclosure: View {
     }
 }
 
-/// An event as a line across the transcript; one with more to it shows the rest on hover, and
-/// in full on a click.
+/// An event between messages as one quiet line, a problem with its glyph; one with more to it
+/// shows the rest on hover, and in full on a click.
 struct NoticeLine: View {
     let notice: Notice
     @State private var expanded = false
 
     var body: some View {
-        HStack(spacing: 8) {
-            Rectangle().fill(Theme.stroke).frame(height: 1)
-            // Its text selects; its chevron, not a click on the text, shows the rest.
-            HStack(spacing: 4) {
-                TranscriptText(string: AttributedString(expanded ? notice.detail ?? notice.text : notice.text),
-                               style: .caption, weight: .medium,
-                               color: notice.tone == .error ? Theme.failure : notice.tone == .attention ? Theme.attention : Theme.tertiary,
-                               alignment: .center)
-                    .help(notice.detail ?? "")
-                if notice.detail != nil {
-                    Button { expanded.toggle() } label: {
-                        Image(systemName: "chevron.right")
-                            .font(.caption2.weight(.semibold))
-                            .rotationEffect(.degrees(expanded ? 90 : 0))
-                            .foregroundStyle(Theme.tertiary)
-                            .frame(width: 16, height: 16)
-                            .contentShape(.rect)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(expanded ? "Show less" : "Show more")
-                }
+        // Its text selects; its chevron, not a click on the text, shows the rest.
+        HStack(alignment: .firstTextBaseline, spacing: Space.p6) {
+            if let symbol {
+                Image(systemName: symbol).foregroundStyle(color)
             }
-            .layoutPriority(1)
-            Rectangle().fill(Theme.stroke).frame(height: 1)
+            TranscriptText(string: AttributedString(expanded ? notice.detail ?? notice.text : notice.text),
+                           style: .footnote, color: color)
+                .help(notice.detail ?? "")
+            if notice.detail != nil {
+                Button { expanded.toggle() } label: {
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.weight(.semibold))
+                        .rotationEffect(.degrees(expanded ? 90 : 0))
+                        .foregroundStyle(Theme.tertiary)
+                        .frame(width: Space.p16, height: Space.p16)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(expanded ? "Show less" : "Show more")
+            }
+        }
+        .font(Theme.meta)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Never colour alone: a problem carries its glyph too.
+    private var symbol: String? {
+        switch notice.tone {
+        case .info: nil
+        case .attention: "exclamationmark.circle"
+        case .error: "exclamationmark.triangle"
+        }
+    }
+
+    private var color: Color {
+        switch notice.tone {
+        case .info: Theme.tertiary
+        case .attention: Theme.attention
+        case .error: Theme.failure
         }
     }
 }
@@ -279,22 +292,23 @@ struct HandoffDivider: View {
     let machineName: (HostId?) -> String
 
     var body: some View {
-        HStack(spacing: 12) {
+        // A rule across the transcript: from here on the session runs elsewhere.
+        HStack(spacing: Space.p12) {
             Rectangle().fill(Theme.stroke).frame(height: 1)
-            HStack(spacing: 8) {
+            HStack(spacing: Space.p8) {
                 Label("Handoff", systemImage: "arrow.left.arrow.right").foregroundStyle(Theme.tertiary)
                 HandoffSide(handoff: handoff, side: handoff.from, accounts: accounts, machineName: machineName)
-                    .foregroundStyle(Theme.secondary)
+                    .foregroundStyle(Theme.tertiary)
                 Image(systemName: "arrow.right").foregroundStyle(Theme.tertiary)
                 HandoffSide(handoff: handoff, side: handoff.to, accounts: accounts, machineName: machineName)
-                    .foregroundStyle(Theme.attention)
+                    .foregroundStyle(Theme.text)
             }
-            .font(.caption.weight(.medium))
+            .font(Theme.caption)
             .lineLimit(1)
             .layoutPriority(1)
             Rectangle().fill(Theme.stroke).frame(height: 1)
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, Space.p4)
     }
 }
 
@@ -307,7 +321,7 @@ struct HandoffSide: View {
     let machineName: (HostId?) -> String
 
     var body: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: Space.p4) {
             if handoff.kind == .machine {
                 Image(systemName: "desktopcomputer")
                 Text(machineName(side.hostId))
@@ -340,7 +354,7 @@ struct MarkdownText: View {
 
     var body: some View {
         let blocks = Self.blocks(parts)
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Self.blockSpace) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
                 switch block.first {
                 case .code(let code, let language):
@@ -355,7 +369,7 @@ struct MarkdownText: View {
                         .frame(maxWidth: Self.readingWidth, alignment: .leading)
                         // A section after a code block or a table keeps its space above.
                         .padding(.top, index > 0 && lines.first?.section == true
-                                 ? Self.sectionSpace - 8 : 0)
+                                 ? Self.sectionSpace - Self.blockSpace : 0)
                 }
             }
         }
@@ -370,10 +384,14 @@ struct MarkdownText: View {
     /// full width, as their lines don't wrap.
     static let readingWidth: CGFloat = 680
 
+    /// Between prose and a code block, a table or a diagram: the space between paragraphs.
+    static let blockSpace = paragraphSpace
+
     static func codeText(_ code: String, language: String) -> some View {
         SidewaysScroll {
             TranscriptText(string: CodeHighlight.attributed(code, language: language), style: .footnote, monospaced: true)
-                .padding(12)
+                .padding(.horizontal, Space.p12)
+                .padding(.vertical, Space.p8)
         }
     }
 
@@ -549,41 +567,25 @@ struct MarkdownText: View {
     }
 }
 
-/// A fenced code block, under a header with its language and a copy button, as a diagram's.
+/// A fenced code block: its language, if it names one, and a copy button over the code.
 private struct CodeBlock: View {
     let code: String
     let language: String
-    @State private var copied = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 2) {
-                Text(language.isEmpty ? "code" : language).font(Theme.monoSmall).foregroundStyle(Theme.tertiary)
-                Spacer()
-                Button {
-                    Clipboard.string = code
-                    copied = true
-                } label: {
-                    Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(Theme.tertiary)
-                        .frame(height: 22)
-                        .contentShape(.rect)
+            HStack(spacing: Space.p4) {
+                if !language.isEmpty {
+                    Text(language).font(Theme.monoSmall).foregroundStyle(Theme.tertiary)
                 }
-                .buttonStyle(.plain)
-                .help("Copy code")
+                Spacer()
+                CopyButton(text: code).controlSize(.small)
             }
-            .padding(.leading, 12).padding(.trailing, 8).padding(.top, 6)
+            .padding(.leading, Space.p12).padding(.trailing, Space.p4).padding(.top, Space.p4)
             MarkdownText.codeText(code, language: language)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.card, in: .rect(cornerRadius: Radius.lg))
-        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
-        .task(id: copied) {
-            guard copied else { return }
-            try? await Task.sleep(for: .seconds(1.5))
-            copied = false
-        }
+        .surface(radius: Radius.md)
     }
 }
 
@@ -594,12 +596,14 @@ private struct ToolGroup: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(calls.enumerated()), id: \.element.id) { index, call in
-                if index > 0 { Divider().overlay(Theme.stroke).padding(.leading, 38) }
+                // Under the rows' text, past their icons.
+                if index > 0 {
+                    Rectangle().fill(Theme.stroke).frame(height: 1).padding(.leading, Space.p12 + Space.p16 + Space.p8)
+                }
                 ToolRow(call: call)
             }
         }
-        .background(.card, in: .rect(cornerRadius: Radius.lg))
-        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
+        .surface(radius: Radius.md)
     }
 }
 
@@ -608,19 +612,19 @@ private struct ToolRow: View {
     @State private var expanded = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 10) {
+        VStack(alignment: .leading, spacing: Space.p2) {
+            HStack(spacing: Space.p8) {
                 Image(systemName: symbol)
-                    .font(.footnote.weight(.medium))
-                    .foregroundStyle(Theme.secondary)
-                    .frame(width: 16)
-                Text(call.name).font(.caption.weight(.semibold)).foregroundStyle(Theme.secondary)
+                    .font(Theme.meta.weight(.medium))
+                    .foregroundStyle(Theme.tertiary)
+                    .frame(width: Space.p16)
+                Text(call.name).font(Theme.caption).foregroundStyle(Theme.secondary)
                 Text(call.summary)
                     .font(Theme.mono)
                     .foregroundStyle(Theme.text)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                Spacer(minLength: 6)
+                Spacer(minLength: Space.p8)
                 if call.added + call.removed > 0 {
                     Text("+\(call.added)").foregroundStyle(Theme.success)
                     Text("−\(call.removed)").foregroundStyle(Theme.failure)
@@ -632,18 +636,18 @@ private struct ToolRow: View {
                 case .unknown: EmptyView()
                 }
             }
-            .font(.caption.weight(.medium).monospacedDigit())
+            .font(Theme.caption.monospacedDigit())
             if !call.output.isEmpty {
-                Text(call.output + (call.moreLines > 0 ? "  (+\(call.moreLines) lines)" : ""))
+                Text(call.output + (call.moreLines > 0 ? "  +\(call.moreLines) lines" : ""))
                     .font(Theme.monoSmall)
                     .foregroundStyle(call.outcome == .failed ? Theme.failure : Theme.tertiary)
                     .lineLimit(1)
-                    .padding(.leading, 26)
+                    .padding(.leading, Space.p16 + Space.p8)
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .frame(minHeight: 40)
+        .padding(.horizontal, Space.p12)
+        .padding(.vertical, Space.p8)
+        .frame(minHeight: Space.p40)
     }
 
     private var symbol: String {
@@ -671,9 +675,9 @@ private struct DeliveryLine: View {
     @Environment(\.pages) private var pages
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Space.p8) {
             Button { showsConnection = true } label: {
-                HStack(spacing: 6) {
+                HStack(spacing: Space.p6) {
                     switch outgoing.state {
                     case .sending:
                         // Drawn again once the quiet second is up and once the message is
@@ -698,12 +702,11 @@ private struct DeliveryLine: View {
             .connectionCard(isPresented: $showsConnection, fleet: fleet, hostId: hostId, pages: pages)
             if case .failed = outgoing.state {
                 Button("Retry", action: retry)
-                    .buttonStyle(.plain)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Theme.text)
+                    .buttonStyle(.secondary)
+                    .controlSize(.small)
             }
         }
-        .font(.caption)
+        .font(Theme.meta)
         .foregroundStyle(Theme.tertiary)
     }
 
@@ -713,7 +716,7 @@ private struct DeliveryLine: View {
         let machine = fleet.machines.first { $0.hostId == hostId }
         let now = Date.now
         let age = now.timeIntervalSince(outgoing.sentAt)
-        return HStack(spacing: 6) {
+        return HStack(spacing: Space.p6) {
             if let waiting = outgoing.waiting(at: now, for: machine) {
                 if age >= Outgoing.overdue {
                     Image(systemName: "exclamationmark.triangle").foregroundStyle(Theme.failure)
@@ -732,27 +735,25 @@ private struct DeliveryLine: View {
 }
 
 /// A message the session holds while its account needs signing in again: its bubble, dimmed,
-/// with "held" under it.
+/// with what it waits for under it.
 struct HeldMessage: View {
     let text: String
     @Environment(\.prLinks) private var prLinks
     @Environment(\.findHighlight) private var find
 
     var body: some View {
-        VStack(alignment: .trailing, spacing: 6) {
+        VStack(alignment: .trailing, spacing: Space.p8) {
             TranscriptText(string: MarkdownText.inline(text, ground: Theme.onBubbleCode, prs: prLinks, find: find),
                            color: Theme.onBubble)
                 .tint(Theme.link)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .background(Theme.bubble, in: .rect(cornerRadius: 18))
-                .opacity(0.55)
-            Label("held", systemImage: "pause.circle")
-                .font(.caption)
+                .bubble()
+                .opacity(0.6)
+            Label("Held until sign-in", systemImage: "pause.circle")
+                .font(Theme.meta)
                 .foregroundStyle(Theme.tertiary)
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
-        .padding(.leading, 48)
+        .padding(.leading, Space.p48)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("held-message")
     }
@@ -765,7 +766,7 @@ private struct WorkingLine: View {
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
-            HStack(spacing: 10) {
+            HStack(spacing: Space.p8) {
                 StatusGlyph(state: waiting ? .waiting : .running, size: 7)
                 Text(waiting ? "Waiting for the agent to take it…" : "Working…")
                     .foregroundStyle(Theme.secondary)
@@ -776,7 +777,16 @@ private struct WorkingLine: View {
                         .foregroundStyle(Theme.tertiary)
                 }
             }
-            .font(.footnote)
+            .font(Theme.meta)
         }
+    }
+}
+
+extension View {
+    /// A user's message in its bubble, the bubble fainter while the message is on its way.
+    func bubble(dimmed: Bool = false) -> some View {
+        padding(.horizontal, Space.p12)
+            .padding(.vertical, Space.p8)
+            .background(Theme.bubble.opacity(dimmed ? 0.6 : 1), in: .rect(cornerRadius: Radius.xl))
     }
 }

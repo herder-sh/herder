@@ -59,36 +59,34 @@ struct FollowUpEvent: View {
 
     var body: some View {
         let open = expanded.wrappedValue.contains(id)
-        VStack(alignment: .leading, spacing: 6) {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: Space.p8) {
+            VStack(alignment: .leading, spacing: Space.p2) {
+                // The glyph carries the outcome's colour; the words stay text.
+                HStack(spacing: Space.p8) {
                     Image(systemName: followUp.symbol)
                         .foregroundStyle(followUp.tint)
-                        .frame(width: 18)
+                        .frame(width: Space.p16)
                     Text(MarkdownText.decorated(AttributedString(followUp.headline), prs: prLinks, find: find))
-                        .fontWeight(.semibold)
-                        .foregroundStyle(followUp.tint)
+                        .foregroundStyle(Theme.text)
                         .tint(Theme.link)
-                        .layoutPriority(1)
-                    Rectangle().fill(Theme.stroke).frame(height: 1)
                 }
-                .font(.callout)
+                .font(Theme.title)
                 Button {
                     if open { expanded.wrappedValue.remove(id) } else { expanded.wrappedValue.insert(id) }
                 } label: {
-                    HStack(spacing: 4) {
+                    HStack(spacing: Space.p4) {
                         Text(followUp.request)
                         Image(systemName: "chevron.right")
                             .font(.caption2.weight(.semibold))
                             .rotationEffect(.degrees(open ? 90 : 0))
                     }
-                    .font(.caption)
-                    .foregroundStyle(Theme.tertiary)
+                    .font(Theme.meta)
+                    .foregroundStyle(Theme.secondary)
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
                 .help(open ? "Hide the prompt" : "Show the prompt")
-                .padding(.leading, 26)
+                .padding(.leading, Space.p24)
             }
             .accessibilityElement(children: .combine)
             .accessibilityLabel("\(followUp.headline). \(followUp.request)")
@@ -97,9 +95,9 @@ struct FollowUpEvent: View {
                 TranscriptText(string: MarkdownText.decorated(AttributedString(text), prs: prLinks, find: find),
                                style: .footnote, color: Theme.secondary)
                     .tint(Theme.link)
-                    .padding(.leading, 10)
+                    .padding(.leading, Space.p12)
                     .overlay(alignment: .leading) { Rectangle().fill(Theme.stroke).frame(width: 2) }
-                    .padding(.leading, 26)
+                    .padding(.leading, Space.p24)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

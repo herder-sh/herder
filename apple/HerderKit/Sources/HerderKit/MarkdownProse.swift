@@ -96,7 +96,7 @@ extension MarkdownText {
     }
 
     enum RoleValue: Hashable, Sendable {
-        case heading, label, quote
+        case heading, label
         /// A list item's bullet or number, its digits all one width.
         case marker
     }
@@ -112,10 +112,10 @@ extension MarkdownText {
         var spaceBefore: CGFloat = 0
     }
 
-    static let paragraphSpace: CGFloat = 10
-    static let itemSpace: CGFloat = 4
-    static let sectionSpace: CGFloat = 20
-    static let underSectionSpace: CGFloat = 6
+    static let paragraphSpace = Space.p12
+    static let itemSpace = Space.p4
+    static let sectionSpace = Space.p20
+    static let underSectionSpace = Space.p4
 
     /// The space above `line`, after `previous`.
     nonisolated static func space(before line: ProseLine, after previous: ProseLine?) -> CGFloat {
@@ -134,7 +134,8 @@ extension MarkdownText {
             var piece = styled(line)
             if streaming && last && index == lines.count - 1 { piece += AttributedString(" ▍") }
             if index < lines.count - 1 { piece += AttributedString("\n") }
-            let indented = line.inList ? line.level + 1 : 0
+            // A quote sits one column in, as a list item's text does.
+            let indented = line.inList ? line.level + 1 : line.kind == .quote ? 1 : 0
             piece[Paragraph.self] = Paragraph(indent: indented, marker: line.kind != .continuation && line.inList,
                                               spaceBefore: Self.space(before: line, after: index > 0 ? lines[index - 1] : nil))
             string += piece
@@ -151,20 +152,12 @@ extension MarkdownText {
             heading[Role.self] = .heading
             return heading
         case .label:
-            let source = inline(line.text)
-            // Upper case reads as a label; code and links keep their case.
-            var label = AttributedString()
-            for run in source.runs {
-                let kept = run.link != nil || run.inlinePresentationIntent?.contains(.code) == true
-                label += kept ? AttributedString(source[run.range])
-                    : AttributedString(String(source[run.range].characters).uppercased(), attributes: run.attributes)
-            }
+            // A label reads as a small heading, in sentence case as the agent wrote it.
+            var label = inline(line.text)
             label[Role.self] = .label
-            label.foregroundColor = Theme.secondary
             return label
         case .quote:
             var quote = inline(line.text)
-            quote[Role.self] = .quote
             quote.foregroundColor = Theme.secondary
             return quote
         case .item(let marker):

@@ -17,9 +17,9 @@ struct AgentMessageSource: View {
     }
 
     var body: some View {
-        VStack(alignment: .trailing, spacing: 3) {
+        VStack(alignment: .trailing, spacing: Space.p2) {
             Label("Sent by another agent", systemImage: "bubble.left.and.bubble.right")
-                .font(.caption).foregroundStyle(Theme.secondary)
+                .font(Theme.meta).foregroundStyle(Theme.secondary)
             // Replayed or forked history may name a session unavailable on this host.
             if !senderAvailable {
                 senderLabel
@@ -33,12 +33,12 @@ struct AgentMessageSource: View {
     }
 
     private var senderLabel: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: Space.p4) {
             Text(fleet.senderTitle(message, on: hostId))
                 .lineLimit(1).truncationMode(.middle)
             if senderAvailable { Image(systemName: "arrow.up.right") }
         }
-        .font(.caption).foregroundStyle(Theme.tertiary)
+        .font(Theme.meta).foregroundStyle(Theme.tertiary)
         .accessibilityLabel("\(senderAvailable ? "Open sender session" : "Sender session") \(message.senderSessionId)")
     }
 }
