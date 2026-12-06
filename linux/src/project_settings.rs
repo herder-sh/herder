@@ -830,6 +830,7 @@ impl ProjectSettings {
                 "Its clones stay on disk. Archived sessions keep their history.".to_owned(),
             ],
             recovery: Some(format!("Add the project to {} again.", clone.name)),
+            irreversible: None,
         };
         let page = self.clone();
         let host_id = clone.host_id.clone();
