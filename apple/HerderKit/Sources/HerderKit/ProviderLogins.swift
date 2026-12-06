@@ -164,6 +164,17 @@ final class HubLogins {
         }
     }
 
+    /// A state in a word or two, where a row has no room for when it comes back.
+    nonisolated static func shortStateLabel(_ state: ProviderLoginState) -> String {
+        switch state {
+        case .active: "In use"
+        case .coolingDown: "Cooling down"
+        case .needsSignIn: "Signed out"
+        case .error: "Failing"
+        case .disabled: "Turned off"
+        }
+    }
+
     /// The callout above the list while `signedOut` is not empty: its title and its line.
     nonisolated static func signedOutNotice(_ signedOut: [ProviderLogin], hub: String)
         -> (title: String, message: String) {
@@ -288,12 +299,37 @@ struct ProviderLoginsSection: View {
     }
 
     var body: some View {
+        // Where the rows' tags fit, each row says it is the hub's; where they do not, as on an
+        // iPhone, the header says it once for all of them.
+        ViewThatFits(in: .horizontal) {
+            content(compact: false)
+            content(compact: true)
+        }
+        .alert("Rename \(renaming.map(HubLogins.title) ?? "")", isPresented: Binding(
+            get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+            TextField(renaming?.email ?? "Name", text: $label)
+                .accessibilityIdentifier("provider-login-label")
+            Button("Cancel", role: .cancel) { renaming = nil }
+            Button("Rename") {
+                guard let login = renaming else { return }
+                let label = label
+                Task { await logins.rename(login, to: label) }
+            }
+        } message: {
+            Text("Every machine on \(Scope.hub(hub).place) shows the new name. Leave it empty to go by the email.")
+        }
+    }
+
+    private func content(compact: Bool) -> some View {
         VStack(alignment: .leading, spacing: Space.p12) {
             SectionHeader(title: "Logins", count: logins.logins.isEmpty ? nil : logins.logins.count) {
-                if owner && !logins.logins.isEmpty {
-                    Button("Add Login", systemImage: "plus", action: add)
-                        .buttonStyle(.primary)
-                        .accessibilityIdentifier("provider-login-add")
+                HStack(spacing: Space.p8) {
+                    if compact { ScopeTag(.hub(hub)) }
+                    if owner && !logins.logins.isEmpty {
+                        Button("Add Login", systemImage: "plus", action: add)
+                            .buttonStyle(.primary)
+                            .accessibilityIdentifier("provider-login-add")
+                    }
                 }
             }
             switch logins.list {
@@ -317,7 +353,7 @@ struct ProviderLoginsSection: View {
                 SettingsGroup {
                     ForEach(Array(list.enumerated()), id: \.element.name) { index, login in
                         if index > 0 { RowDivider() }
-                        row(login, among: list)
+                        row(login, among: list, compact: compact)
                     }
                 }
                 ForEach(list.filter { logins.errors[$0.name] != nil }, id: \.name) { login in
@@ -326,19 +362,6 @@ struct ProviderLoginsSection: View {
                         .accessibilityIdentifier("provider-login-error-\(login.name)")
                 }
             }
-        }
-        .alert("Rename \(renaming.map(HubLogins.title) ?? "")", isPresented: Binding(
-            get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
-            TextField(renaming?.email ?? "Name", text: $label)
-                .accessibilityIdentifier("provider-login-label")
-            Button("Cancel", role: .cancel) { renaming = nil }
-            Button("Rename") {
-                guard let login = renaming else { return }
-                let label = label
-                Task { await logins.rename(login, to: label) }
-            }
-        } message: {
-            Text("Every machine on \(Scope.hub(hub).place) shows the new name. Leave it empty to go by the email.")
         }
     }
 
@@ -356,14 +379,14 @@ struct ProviderLoginsSection: View {
         .accessibilityIdentifier("provider-logins-signed-out")
     }
 
-    private func row(_ login: ProviderLogin, among list: [ProviderLogin]) -> some View {
+    private func row(_ login: ProviderLogin, among list: [ProviderLogin], compact: Bool) -> some View {
         DataRow(title: HubLogins.title(login), subtitle: HubLogins.subtitle(login, among: list), titleTruncation: .middle) {
             if let tone = HubLogins.stateTone(login.state) {
-                Badge(HubLogins.stateLabel(login), tone: tone, dot: true)
+                Badge(compact ? HubLogins.shortStateLabel(login.state) : HubLogins.stateLabel(login), tone: tone, dot: true)
                     .help(login.message ?? "")
             }
             if logins.changing.contains(login.name) { ProgressView().controlSize(.small) }
-            ScopeTag(.hub(hub))
+            if !compact { ScopeTag(.hub(hub)) }
         } menu: {
             menu(login)
         }
