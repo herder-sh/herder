@@ -6,33 +6,31 @@ extension View {
     /// Select Text shows the message in a text view that selects all of it; the menu of its text
     /// copies the whole message too. On a phone a long press selects a word of the message, to
     /// select any part of it, and the edit menu over it copies the whole message too.
-    func messageCopy(_ text: String, alignment: HorizontalAlignment = .leading) -> some View {
-        modifier(MessageCopy(text: text, alignment: alignment))
+    /// `inside` a card, the buttons show over its bottom corner: under it, the room they keep
+    /// for the hover put a gap between one card and the next twice the transcript's spacing.
+    func messageCopy(_ text: String, alignment: HorizontalAlignment = .leading, inside: Bool = false) -> some View {
+        modifier(MessageCopy(text: text, alignment: alignment, inside: inside))
     }
 }
 
 private struct MessageCopy: ViewModifier {
     let text: String
     let alignment: HorizontalAlignment
+    let inside: Bool
     @State private var hovering = false
     @State private var selecting = false
 
     func body(content: Content) -> some View {
         #if os(macOS)
-        VStack(alignment: alignment, spacing: 0) {
-            content
-            HStack(spacing: 0) {
-                CopyButton(text: text)
-                Button { selecting = true } label: {
-                    Image(systemName: "text.cursor")
-                        .foregroundStyle(Theme.secondary)
-                        .frame(width: 30, height: 30)
-                        .contentShape(.rect)
+        Group {
+            if inside {
+                content.overlay(alignment: .bottomTrailing) { buttons.padding(4) }
+            } else {
+                VStack(alignment: alignment, spacing: 0) {
+                    content
+                    buttons
                 }
-                .buttonStyle(.plain)
-                .help("Select Text")
             }
-            .opacity(hovering ? 1 : 0)
         }
         .onHover { hovering = $0 }
         .contextMenu {
@@ -47,6 +45,23 @@ private struct MessageCopy: ViewModifier {
         content.environment(\.messageText, text)
         #endif
     }
+
+    #if os(macOS)
+    private var buttons: some View {
+        HStack(spacing: 0) {
+            CopyButton(text: text)
+            Button { selecting = true } label: {
+                Image(systemName: "text.cursor")
+                    .foregroundStyle(Theme.secondary)
+                    .frame(width: 30, height: 30)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .help("Select Text")
+        }
+        .opacity(hovering ? 1 : 0)
+    }
+    #endif
 }
 
 #if os(macOS)

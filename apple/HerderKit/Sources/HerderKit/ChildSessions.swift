@@ -220,7 +220,7 @@ struct ChildReportCard: View {
     private var key: SessionKey { SessionKey(hostId: hostId, sessionId: report.sessionId) }
 
     private var card: some View {
-        ReportCard(report: report, key: key, child: fleet.session(key), open: open)
+        ReportCard(report: report, id: id, key: key, child: fleet.session(key), open: open)
     }
 }
 
@@ -319,15 +319,20 @@ private struct EarlierReportLine: View {
 /// A report in full: a header that opens the child, then its message, folded with Show more.
 private struct ReportCard: View {
     let report: ChildReport
+    /// The block's id, which keeps the report shown in full when its row is drawn again.
+    let id: String
     let key: SessionKey
     let child: SessionModel?
     let open: ((SessionKey) -> Void)?
-    @State private var expanded = false
+    @Environment(\.transcriptExpanded) private var opened
     @State private var height: CGFloat = 0
     @State private var hovering = false
     private let folded: CGFloat = 132
 
+    private var moreId: String { "\(id)-more" }
+
     var body: some View {
+        let expanded = opened.wrappedValue.contains(moreId)
         let overflows = height > folded + 24
         let title = child?.title ?? "Session …\(report.sessionId.suffix(6))"
         let status = ReportStatus(progress: child?.progress, prs: child?.prs ?? [], end: child?.turnEnds[report.turnId])
@@ -365,7 +370,10 @@ private struct ReportCard: View {
             MarkdownText(text: report.summary)
                 .fixedSize(horizontal: false, vertical: true)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
-                .frame(maxHeight: overflows && !expanded ? folded : nil, alignment: .top)
+                // Before it is measured, no taller than a folded report with its Show more: drawn
+                // in full first and folded a moment later, each report a lazy stack drew moved
+                // the rows under it by hundreds of points, as the reader scrolled up to it.
+                .frame(maxHeight: expanded ? nil : overflows ? folded : height == 0 ? folded + 24 : nil, alignment: .top)
                 .clipped()
                 .mask {
                     LinearGradient(stops: [.init(color: .black, location: 0.7),
@@ -373,7 +381,11 @@ private struct ReportCard: View {
                                    startPoint: .top, endPoint: .bottom)
                 }
             if overflows {
-                Button { withAnimation(.easeInOut(duration: 0.15)) { expanded.toggle() } } label: {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.15)) {
+                        if expanded { opened.wrappedValue.remove(moreId) } else { opened.wrappedValue.insert(moreId) }
+                    }
+                } label: {
                     Label(expanded ? "Show less" : "Show more", systemImage: expanded ? "chevron.up" : "chevron.down")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(Theme.secondary)
@@ -386,7 +398,7 @@ private struct ReportCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.card, in: .rect(cornerRadius: Theme.corner))
         .overlay(RoundedRectangle(cornerRadius: Theme.corner).strokeBorder(Theme.stroke))
-        .messageCopy(report.summary)
+        .messageCopy(report.summary, inside: true)
     }
 
     private func titleText(_ title: String) -> some View {
