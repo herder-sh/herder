@@ -123,7 +123,7 @@ import AppKit
         options.answered = true
         let access = FleetReach(machines: machines, hub: "h-dr-hub", options: options, now: now)
         let page = RemoteAccessView(access: access, machines: machines.map { MachineRoutes($0, among: machines) },
-                                    title: "Remote access · draugelis-hub", tab: .hubWireGuard) { _ in }
+                                    title: "Remote access · draugelis-hub", open: .hubWireGuard) { _ in }
         try await shoot(page, size: CGSize(width: 1040, height: 1100), named: "two-hubs-remote-access-mac.png")
     }
 
