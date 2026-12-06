@@ -1401,8 +1401,10 @@ impl BotPage {
                 ))
                 .subtitle_lines(0)
                 .build();
-            attention.add_css_class("warning");
-            attention.add_prefix(&gtk::Image::from_icon_name("dialog-warning-symbolic"));
+            // Only the glyph carries the colour; the row stays neutral.
+            let glyph = gtk::Image::from_icon_name("dialog-warning-symbolic");
+            glyph.add_css_class("warning");
+            attention.add_prefix(&glyph);
             top.add(&attention);
         }
         if let Some(error) = integrations.state.borrow().error.clone() {
@@ -1440,8 +1442,10 @@ impl BotPage {
                 )
                 .subtitle_lines(0)
                 .build();
-            row.add_css_class("warning");
-            row.add_prefix(&gtk::Image::from_icon_name("dialog-warning-symbolic"));
+            // Only the glyph carries the colour; the row stays neutral.
+            let glyph = gtk::Image::from_icon_name("dialog-warning-symbolic");
+            glyph.add_css_class("warning");
+            row.add_prefix(&glyph);
             people.add(&row);
         }
         for user in &bot.allow {
