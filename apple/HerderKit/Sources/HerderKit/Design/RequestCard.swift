@@ -69,7 +69,7 @@ struct RequestCard: View {
             }
         }
         .padding(Space.p16)
-        .surface(border: Theme.attentionBorder)
+        .surface()
         // The next question of a batch starts with nothing ticked.
         .onChange(of: request.requestId) {
             answering = false
@@ -465,8 +465,9 @@ private struct ChoiceButton: View {
             .padding(.horizontal, Space.p12)
             .padding(.vertical, Space.p8)
             .frame(minHeight: Self.height)
-            .surface(radius: Radius.md, fill: ticked == true ? Theme.accentSubtle : hovering ? Theme.raised : Theme.card,
-                     border: ticked == true ? Theme.accentBorder : Theme.strokeStrong)
+            .selectionFill(in: RoundedRectangle(cornerRadius: Radius.md), selected: ticked == true,
+                           off: AnyShapeStyle(hovering ? Theme.raised : Theme.card))
+            .overlay(RoundedRectangle(cornerRadius: Radius.md).strokeBorder(ticked == true ? .clear : Theme.strokeStrong))
             .contentShape(.rect)
             .animation(Motion.quick, value: hovering)
         }

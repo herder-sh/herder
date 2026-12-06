@@ -199,8 +199,8 @@ struct FailureCardView: View {
         }
     }
 
-    /// A turn that failed is danger; a signed-out account or a used-up limit, which the user
-    /// can fix or wait out, is a warning.
+    /// The glyph's colour, the card's only one: danger for a turn that failed, warning for a
+    /// signed-out account or a used-up limit, which the user can fix or wait out.
     private var tone: Tone { card.kind == .problem ? .danger : .warning }
 
     private var content: some View {
@@ -246,9 +246,9 @@ struct FailureCardView: View {
                     .padding(.leading, Space.p32)
             }
         }
-        .padding(Space.p12)
+        .padding(Space.p16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .surface(radius: Radius.md, fill: tone.fill, border: tone.border)
+        .surface()
         .accessibilityIdentifier("failure-card")
     }
 

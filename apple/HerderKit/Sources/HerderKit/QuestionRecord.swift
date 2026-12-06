@@ -44,7 +44,7 @@ struct QuestionRecord: View {
         }
         .padding(Space.p16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .surface(border: waitsForYou ? Theme.attentionBorder : Theme.stroke)
+        .surface()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("question-\(question.id)")
     }
