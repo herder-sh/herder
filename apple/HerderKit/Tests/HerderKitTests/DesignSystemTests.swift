@@ -153,7 +153,8 @@ import Testing
     /// the spaces around it, and reads the same.
     @Test func anUnbrokenTokenKeepsItsCharactersAndSpaces() {
         let joiner: Character = "\u{2060}"
-        let path = "~/code/app on trash-can-01".unbroken
+        // Each token on its own, as the screens build a sentence.
+        let path = "~/code/app".unbroken + " on " + "trash-can-01".unbroken
         #expect(path.filter { $0 != joiner } == "~/code/app on trash-can-01")
         #expect(path.contains("code\u{2060}/\u{2060}app"))
         #expect(path.contains("trash\u{2060}-\u{2060}can"))
