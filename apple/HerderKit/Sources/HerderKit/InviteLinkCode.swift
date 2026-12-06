@@ -2,55 +2,6 @@ import CoreImage.CIFilterBuiltins
 import Herder
 import SwiftUI
 
-/// A link as a QR code to scan, with how long it still works where it expires, and as text to
-/// copy: an invite's, or Add a Device's.
-struct InviteLinkCode: View {
-    let link: String
-    let expiresAt: Date?
-    let hint: String
-    /// The clock the expiry counts down on; the live one when absent.
-    var now: Date?
-
-    var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-            let at = now ?? context.date
-            let expired = expiresAt.map { $0 <= at } ?? false
-            VStack(spacing: 12) {
-                if let code = QRCode.image(link) {
-                    Image(decorative: code, scale: 1)
-                        .interpolation(.none)
-                        .resizable()
-                        .frame(width: 220, height: 220)
-                        .padding(14)
-                        .background(.white, in: .rect(cornerRadius: Radius.lg))
-                        .opacity(expired ? 0.15 : 1)
-                        .accessibilityLabel("QR code of the link")
-                }
-                if expiresAt != nil {
-                    Text(expiry(expiresAt, now: at))
-                        .font(.subheadline.weight(.medium).monospacedDigit())
-                        .foregroundStyle(expired ? Theme.failure : Theme.secondary)
-                }
-            }
-            .frame(maxWidth: .infinity)
-        }
-        Field(label: "Link", hint: hint) {
-            HStack(alignment: .top) {
-                Text(link)
-                    .font(Theme.monoSmall)
-                    .foregroundStyle(Theme.text)
-                    .lineLimit(3)
-                    .truncationMode(.middle)
-                    .textSelection(.enabled)
-                Spacer()
-                CopyButton(text: link)
-            }
-            .padding(12)
-            .background(.card, in: .rect(cornerRadius: Radius.lg))
-        }
-    }
-}
-
 /// How long a shared link still works: "Expires in 4:59", or that it expired.
 func expiry(_ date: Date?, now: Date) -> String {
     guard let date else { return "" }

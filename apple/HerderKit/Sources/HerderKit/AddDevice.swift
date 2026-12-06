@@ -399,9 +399,7 @@ struct AddDeviceSheet: View {
         SheetScaffold(title: Self.title, subtitle: Self.subtitle, height: 760, hint: shared == nil ? "" : Self.hint) {
             switch link {
             case .success(let link)?: AddDeviceContent(link: link)
-            case .failure(let error)?:
-                Text(describe(error)).font(.footnote).foregroundStyle(Theme.failure)
-                    .fixedSize(horizontal: false, vertical: true)
+            case .failure(let error)?: Callout(.danger, title: "Couldn’t make the link", message: describe(error))
             case nil: ProgressView().frame(maxWidth: .infinity, minHeight: 120)
             }
         } footer: {
@@ -426,33 +424,23 @@ struct AddDeviceContent: View {
             Image(decorative: code, scale: 1)
                 .interpolation(.none)
                 .resizable()
-                .frame(width: 240, height: 240)
-                .padding(16)
-                .background(.white, in: .rect(cornerRadius: 16))
+                .frame(width: 220, height: 220)
+                .padding(Space.p12)
+                .background(.white, in: .rect(cornerRadius: Radius.lg))
                 .frame(maxWidth: .infinity)
                 .accessibilityLabel("QR code of the link")
         }
-        VStack(alignment: .leading, spacing: 10) {
-            SectionHeading(title: link.machines.count == 1 ? "Shares your machine" : "Shares your \(link.machines.count) machines")
-            FlowLayout(spacing: 6) {
+        VStack(alignment: .leading, spacing: Space.p8) {
+            SectionHeader("Machines it shares", count: link.machines.count)
+            FlowLayout(spacing: Space.p6) {
                 ForEach(link.machines, id: \.fingerprint) { machine in
-                    Text(FleetJoin.name(machine))
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(Theme.text)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(Theme.raised, in: .capsule)
+                    Badge(FleetJoin.name(machine), symbol: "desktopcomputer")
                 }
             }
+            Text("The code holds names and addresses, not keys. Each machine lets in only a device with your passkey.")
+                .font(Theme.meta).foregroundStyle(Theme.tertiary)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        Label {
-            Text("The code grants nothing by itself: it holds names and addresses, not keys. Each machine lets in only a device with your passkey.")
-        } icon: {
-            Image(systemName: "checkmark.shield")
-        }
-        .font(.footnote)
-        .foregroundStyle(Theme.secondary)
-        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -465,10 +453,14 @@ struct AddDeviceButtons: View {
     var body: some View {
         Spacer()
         if let link {
-            ActionButton(title: copied ? "Copied" : "Copy Link", style: .secondary) {
+            Button {
                 Clipboard.string = fleetLinkToString(link: link)
                 copied = true
+            } label: {
+                Text(copied ? "Copied" : "Copy Link").frame(maxWidth: .infinity)
             }
+            .buttonStyle(.secondary)
+            .controlSize(.large)
             .frame(maxWidth: 140)
             .task(id: copied) {
                 guard copied else { return }
@@ -476,7 +468,9 @@ struct AddDeviceButtons: View {
                 copied = false
             }
         }
-        ForwardButton(title: "Done") { dismiss() }
+        Button { dismiss() } label: { Text("Done").frame(maxWidth: .infinity) }
+            .buttonStyle(.primary)
+            .controlSize(.large)
             .frame(maxWidth: 120)
             .keyboardShortcut(.defaultAction)
     }
@@ -499,8 +493,8 @@ struct JoinFleetSheet: View {
     }
 }
 
-/// Signing in to a shared fleet: where it stands (Scan · Sign in · Done), the passkey it signs
-/// in with, each machine with how it went and its fix, and the one button that signs in.
+/// Signing in to a shared fleet: where it stands (Scan · Sign in · Done), who it signs in as,
+/// each machine with how it went and its fix, and the one button that signs in.
 struct JoinFleetView: View {
     let join: FleetJoin
     var biometry = Biometry.name
@@ -516,7 +510,7 @@ struct JoinFleetView: View {
     }
 }
 
-/// The sheet's body: progress, the passkey, the machines.
+/// The sheet's body: progress, who it signs in as, the machines.
 struct JoinFleetContent: View {
     let join: FleetJoin
     let device: String
@@ -525,10 +519,9 @@ struct JoinFleetContent: View {
     var body: some View {
         FlowProgress(steps: ["Scan", "Sign in", "Done"], current: join.step)
         if join.toJoin > 0 {
-            VStack(alignment: .leading, spacing: 8) {
-                SectionHeading(title: "As")
-                PasskeyCard(person: join.person, biometry: biometry)
-            }
+            Text("Signs in as \(join.person.name), with the passkey your other device uses.")
+                .font(Theme.body).foregroundStyle(Theme.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
         SettingsGroup {
             ForEach(Array(join.rows.enumerated()), id: \.element.id) { index, row in
@@ -551,80 +544,24 @@ struct JoinFleetButtons: View {
         Spacer()
         if join.ready > 0 || join.running || !join.started && join.pending > 0 {
             if join.started && !join.running {
-                ActionButton(title: "Done for Now", style: .secondary) { dismiss() }
-                    .frame(maxWidth: 140)
+                close("Done for Now", style: .secondary).frame(maxWidth: 140)
             }
-            ForwardButton(title: "Sign In with \(biometry)") { await join.run() }
+            ActionButton(title: "Sign In with \(biometry)", style: .primary) { await join.run() }
                 .frame(maxWidth: 240)
                 .disabled(join.running || join.ready == 0)
                 .keyboardShortcut(.defaultAction)
                 .accessibilityIdentifier("join-fleet")
         } else if join.pending > 0 {
-            ForwardButton(title: "Done for Now") { dismiss() }
-                .frame(maxWidth: 160)
-                .keyboardShortcut(.defaultAction)
+            close("Done for Now", style: .primary).frame(maxWidth: 160).keyboardShortcut(.defaultAction)
         } else {
-            ForwardButton(title: "Done") { dismiss() }
-                .frame(maxWidth: 120)
-                .keyboardShortcut(.defaultAction)
+            close("Done", style: .primary).frame(maxWidth: 120).keyboardShortcut(.defaultAction)
         }
     }
-}
 
-/// A flow's one forward step: the action colour, filled. Runs `action` once at a time.
-private struct ForwardButton: View {
-    let title: String
-    let action: () async -> Void
-    @State private var running = false
-    @Environment(\.isEnabled) private var enabled
-
-    var body: some View {
-        Button {
-            running = true
-            Task {
-                await action()
-                running = false
-            }
-        } label: {
-            Text(title)
-                .font(.body.weight(.semibold))
-                .foregroundStyle(.white)
-                .lineLimit(1)
-                .frame(maxWidth: .infinity)
-                .frame(height: 48)
-                .background(Theme.accent, in: .capsule)
-                .opacity(enabled && !running ? 1 : 0.45)
-                .contentShape(.capsule)
-        }
-        .buttonStyle(.plain)
-        .disabled(running)
-    }
-}
-
-/// Who signs in: the person sharing the link, whose passkeys alone may sign.
-private struct PasskeyCard: View {
-    let person: FleetPerson
-    let biometry: String
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "key.fill")
-                .font(.body)
-                .foregroundStyle(Theme.accent)
-                .frame(width: 40, height: 40)
-                .background(Theme.accent.opacity(0.16), in: .rect(cornerRadius: 10))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(person.name)
-                    .font(Theme.body.weight(.semibold)).foregroundStyle(Theme.text)
-                Text("Your passkey, the one your other device uses. \(biometry) offers only that one.")
-                    .font(.footnote).foregroundStyle(Theme.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(Theme.cellPadding)
-        .background(.card, in: .rect(cornerRadius: Radius.lg))
-        .accessibilityElement(children: .combine)
+    private func close(_ title: String, style: HerderButtonStyle) -> some View {
+        Button { dismiss() } label: { Text(title).frame(maxWidth: .infinity) }
+            .buttonStyle(style)
+            .controlSize(.large)
     }
 }
 
@@ -637,55 +574,69 @@ private struct JoinRow: View {
     let retry: () async -> Void
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            JoinGlyph(state: row.state).frame(width: 22, height: 22)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(row.name).font(Theme.body.weight(.medium)).foregroundStyle(Theme.text).lineLimit(1)
-                Text(row.status(device: device, biometry: biometry)).font(.footnote).foregroundStyle(Theme.secondary)
+        HStack(alignment: .top, spacing: Space.p12) {
+            JoinMark(state: mark)
+            VStack(alignment: .leading, spacing: Space.p2) {
+                Text(row.name).font(Theme.label).foregroundStyle(Theme.text).lineLimit(1)
+                Text(row.status(device: device, biometry: biometry)).font(Theme.meta)
+                    .foregroundStyle(mark == .done ? Theme.success : Theme.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 if !row.fix(biometry: biometry).isEmpty {
-                    Text(LocalizedStringKey(row.fix(biometry: biometry))).font(.footnote).foregroundStyle(Theme.tertiary)
+                    Text(LocalizedStringKey(row.fix(biometry: biometry))).font(Theme.meta).foregroundStyle(Theme.tertiary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if row.state.needsYou {
-                    ActionButton(title: "Try Again", style: .secondary, action: retry)
-                        .frame(maxWidth: 120)
-                        .padding(.top, 5)
+                    Button("Try Again") { Task { await retry() } }
+                        .buttonStyle(.secondary)
+                        .controlSize(.small)
+                        .padding(.top, Space.p4)
                         .accessibilityIdentifier("retry-\(row.id)")
                 }
             }
-            Spacer(minLength: 8)
+            Spacer(minLength: Space.p8)
             if row.name != address {
                 Text(address).font(Theme.monoSmall).foregroundStyle(Theme.tertiary).lineLimit(1)
             }
         }
         .padding(.horizontal, Theme.cellPadding)
-        .padding(.vertical, 11)
+        .padding(.vertical, Space.p12)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("join-\(row.id)")
     }
 
     private var address: String { FleetJoin.address(row.machine) }
+
+    private var mark: JoinMark.Kind {
+        switch row.state {
+        case .added, .signedIn: .done
+        case .checking, .signingIn: .working
+        case .ready: .ready
+        case .unreachable, .otherPasskey, .unknownPerson, .notVerified: .needsYou
+        case .failed: .failed
+        }
+    }
 }
 
-/// A join row's mark, the same on every device: ✓ green when on it, `!` amber when it needs
-/// you with a known fix, ✗ red for an error the machine did not explain, a spinner while it is
-/// reached or signed in to, a green dot once reached.
-private struct JoinGlyph: View {
-    let state: FleetJoin.State
+/// How joining a machine went, as one mark shared by joining from an invite and from another
+/// device's code: ✓ green once on it, a spinner while working, a hollow circle while it waits,
+/// a filled one once reached, ! amber when it needs you, ✕ red for an unexplained failure.
+struct JoinMark: View {
+    enum Kind { case done, waiting, working, ready, needsYou, failed }
+    let state: Kind
 
     var body: some View {
-        switch state {
-        case .added, .signedIn:
-            Image(systemName: "checkmark").font(.body.weight(.heavy)).foregroundStyle(Theme.success)
-        case .checking, .signingIn:
-            ProgressView().controlSize(.small)
-        case .ready:
-            Circle().fill(Theme.success).frame(width: 9, height: 9)
-        case .unreachable, .otherPasskey, .unknownPerson, .notVerified:
-            Text("!").font(.body.weight(.black)).foregroundStyle(Theme.attention)
-        case .failed:
-            Image(systemName: "xmark").font(.body.weight(.heavy)).foregroundStyle(Theme.failure)
+        Group {
+            switch state {
+            case .working: ProgressView().controlSize(.small)
+            case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.success)
+            case .waiting: Image(systemName: "circle.dashed").foregroundStyle(Theme.tertiary)
+            case .ready: Image(systemName: "circle.fill").foregroundStyle(Theme.success).imageScale(.small)
+            case .needsYou: Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Theme.attention)
+            case .failed: Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.failure)
+            }
         }
+        .font(.body)
+        .frame(width: 20, height: 20)
+        .accessibilityHidden(true)
     }
 }
