@@ -448,66 +448,60 @@ fn buttons(buttons: &[gtk::Button]) -> gtk::Box {
     line
 }
 
-/// A button that opens a removal's confirmation: a push button with only its label red; a
-/// red button would be tinted, as libadwaita fills a button with its text's colour.
-fn danger(title: &str) -> gtk::Button {
-    let button = design::button(title, Kind::Secondary);
-    if let Some(label) = button.child() {
-        label.add_css_class("error");
-    }
-    button
+/// Facts of an open way, a row each: its key, and its value in a dim label at the end; they
+/// sit straight in the way's row, which is already a boxed list. An empty value reads "—".
+fn key_values(rows: &[(&str, &str, bool)]) -> Vec<gtk::Widget> {
+    rows.iter()
+        .map(|(key, value, mono)| {
+            let row = adw::ActionRow::builder()
+                .title(*key)
+                .use_markup(false)
+                .build();
+            let shown = if value.is_empty() { "—" } else { value };
+            let value = label(
+                shown,
+                if *mono {
+                    &["dim-label", "monospace"]
+                } else {
+                    &["dim-label"]
+                },
+            );
+            value.set_wrap(false);
+            value.set_selectable(true);
+            // Selectable, but never where focus lands when a dialog opens.
+            value.set_focusable(false);
+            value.set_xalign(1.0);
+            value.set_ellipsize(if *mono {
+                gtk::pango::EllipsizeMode::Middle
+            } else {
+                gtk::pango::EllipsizeMode::End
+            });
+            row.add_suffix(&value);
+            row.upcast()
+        })
+        .collect()
 }
 
-/// Facts of an open way, a key and its value a line each; flat, as they sit in the way's
-/// row, which is already in a boxed list. An empty value reads "—".
-fn key_values(rows: &[(&str, &str, bool)]) -> gtk::Grid {
-    let grid = gtk::Grid::new();
-    grid.set_column_spacing(12);
-    grid.set_row_spacing(8);
-    for (index, (key, value, mono)) in rows.iter().enumerate() {
-        let row = i32::try_from(index).unwrap_or(i32::MAX);
-        let key = label(key, &["dim-label"]);
-        key.set_width_chars(12);
-        grid.attach(&key, 0, row, 1, 1);
-        let shown = if value.is_empty() { "—" } else { value };
-        let value = label(shown, if *mono { &["monospace"] } else { &[] });
-        value.set_selectable(true);
-        // Selectable, but never where focus lands when a dialog opens.
-        value.set_focusable(false);
-        value.set_hexpand(true);
-        value.set_ellipsize(if *mono {
-            gtk::pango::EllipsizeMode::Middle
-        } else {
-            gtk::pango::EllipsizeMode::End
-        });
-        grid.attach(&value, 1, row, 1, 1);
-    }
-    grid
+/// A form's text field, as libadwaita draws one: its label in the row until something is typed.
+fn entry_row(title: &str, text: &str) -> adw::EntryRow {
+    let row = adw::EntryRow::builder()
+        .title(title)
+        .use_markup(false)
+        .build();
+    row.set_text(text);
+    row
 }
 
-/// A one-line text input showing `placeholder` until something is typed.
-pub fn input(placeholder: &str, text: &str) -> gtk::Entry {
-    let entry = gtk::Entry::new();
-    entry.set_placeholder_text(Some(placeholder));
-    entry.set_text(text);
-    entry
-}
-
-/// A form's field around an input: its label, the input, then its error or else its help.
-pub fn form_field(title: &str, help: &str, error: &str, control: &gtk::Entry) -> gtk::Box {
-    let field = gtk::Box::new(gtk::Orientation::Vertical, 6);
-    field.append(&label(title, &["heading"]));
-    field.append(control);
-    if error.is_empty() {
-        control.remove_css_class("error");
-        if !help.is_empty() {
-            field.append(&label(help, &["dim-label", "caption"]));
-        }
-    } else {
-        control.add_css_class("error");
-        field.append(&label(error, &["error", "caption"]));
+/// A form's fields in a boxed list, `help` under its title.
+fn fields(title: &str, help: &str, rows: &[&adw::PreferencesRow]) -> adw::PreferencesGroup {
+    let group = adw::PreferencesGroup::builder()
+        .title(title)
+        .description(help)
+        .build();
+    for row in rows {
+        group.add(*row);
     }
-    field
+    group
 }
 
 /// Hub's Remote access row: the hub's reach in a few words, what carries it under them;
@@ -946,11 +940,11 @@ impl RemotePage {
                     .iter()
                     .map(|(name, said)| (name.as_str(), said.as_str(), false))
                     .collect();
-                vec![key_values(&rows).upcast()]
+                key_values(&rows)
             }
             Way::VpnApp if reach.router_state == State::Working => {
                 let subnets = reach.router_subnets.join(", ");
-                vec![key_values(&[("Home subnets", &subnets, true)]).upcast()]
+                key_values(&[("Home subnets", &subnets, true)])
             }
             Way::VpnApp => Vec::new(),
             Way::OwnVpn => self.own_vpn(reach),
@@ -976,7 +970,7 @@ impl RemotePage {
             if takes_headers(address) {
                 rows.push(("Proxy headers", &headers, false));
             }
-            facts.push(key_values(&rows).upcast());
+            facts.extend(key_values(&rows));
         }
         let open = design::button(&format!("Open {name}"), Kind::Secondary);
         let actions = self.actions();
@@ -1036,7 +1030,7 @@ impl RemotePage {
             object: "WireGuard config".to_owned(),
             identity: tunnel.name.clone(),
             detail: tunnel.endpoint.clone(),
-            scope: Scope::Machine("this device".to_owned()),
+            scope: Scope::Device,
             preposition: "from".to_owned(),
             consequences: {
                 let mut lost = Vec::new();
@@ -1112,13 +1106,18 @@ impl RemotePage {
 
     /// The form that imports a config: its name and text, from a file or pasted.
     fn import_config(&self, anchor: &gtk::Button) {
-        let name = input("Home router", "");
+        let name = entry_row("Name", "");
         let text = text_area("[Interface]\nPrivateKey = …\n\n[Peer]\nEndpoint = …", 160);
         let choose = design::button("Choose File…", Kind::Secondary);
         let message = label("", &["error", "caption"]);
         message.set_visible(false);
         let form = form(&[
-            form_field("Name", "Optional", "", &name).upcast(),
+            fields(
+                "",
+                "Optional; it names the config in this list.",
+                &[name.upcast_ref()],
+            )
+            .upcast(),
             field(
                 "Config",
                 "Its private key stays on this device. herder carries only its own connections \
@@ -1226,7 +1225,7 @@ impl RemotePage {
             }
             let mut row = vec![change];
             if on {
-                let off = danger("Turn Off…");
+                let off = design::button("Turn Off…", Kind::Danger);
                 let removal = turning_off(options, name);
                 let (page, hub, settings) =
                     (self.clone(), hub.clone(), options.with_wireguard(None));
@@ -1245,29 +1244,24 @@ impl RemotePage {
 
     /// The hub's WireGuard endpoint and port, then Turn On, or Save once on.
     fn wireguard_form(&self, anchor: &gtk::Button, hub: &HostId, options: &Options) {
-        let endpoint = input(
-            &format!("home.example.net:{DEFAULT_PORT}"),
+        let endpoint = entry_row(
+            &format!("Router’s public name and port, as home.example.net:{DEFAULT_PORT}"),
             &options.wireguard_endpoint,
         );
-        endpoint.add_css_class("monospace");
-        let port = input(
-            &DEFAULT_PORT.to_string(),
+        let port = entry_row(
+            &format!("UDP port on the hub, {DEFAULT_PORT} if empty"),
             &options
                 .wireguard_port
                 .map(|p| p.to_string())
                 .unwrap_or_default(),
         );
-        let form = form(&[
-            form_field(
-                "Router’s public name and port",
-                "A dynamic DNS name is fine. Forward that UDP port on your router to the hub; to \
-                 anyone but your paired devices it looks closed.",
-                "",
-                &endpoint,
-            )
-            .upcast(),
-            form_field("UDP port on the hub", "Optional", "", &port).upcast(),
-        ]);
+        let form = form(&[fields(
+            "",
+            "A dynamic DNS name is fine. Forward that UDP port on your router to the hub; to \
+             anyone but your paired devices it looks closed.",
+            &[endpoint.upcast_ref(), port.upcast_ref()],
+        )
+        .upcast()]);
         let on = options.hub_wireguard.is_some();
         let save = design::button(if on { "Save" } else { "Turn On" }, Kind::Primary);
         save.set_sensitive(options.wireguard_endpoint.contains(':'));
@@ -1313,7 +1307,7 @@ impl RemotePage {
                 .iter()
                 .map(|(key, value)| (*key, value.as_str(), false))
                 .collect();
-            facts.push(key_values(&rows).upcast());
+            facts.extend(key_values(&rows));
         }
         if options.owner && options.answered {
             let set_up = options.cloudflare();
@@ -1331,7 +1325,7 @@ impl RemotePage {
             }
             let mut row = vec![change];
             if let Some(settings) = set_up {
-                let remove = danger("Remove…");
+                let remove = design::button("Remove…", Kind::Danger);
                 let removal = DestructiveAction {
                     verb: "Remove".to_owned(),
                     object: "Cloudflare".to_owned(),
@@ -1371,41 +1365,38 @@ impl RemotePage {
 
     /// The Cloudflare account and API token, then the tunnel's hostname and the relay.
     fn cloudflare_form(&self, anchor: &gtk::Button, hub: &HostId, options: &Options) {
-        let account = input("", &options.cloudflare_account);
-        account.add_css_class("monospace");
+        let account = entry_row("Account ID", &options.cloudflare_account);
         let kept = options.cloudflare_token.is_some();
-        let token = input(if kept { "Kept; type to replace" } else { "" }, "");
-        token.set_visibility(false);
-        token.set_input_purpose(gtk::InputPurpose::Password);
-        let hostname = input("hub.example.com", &options.tunnel_hostname);
-        hostname.add_css_class("monospace");
-        let relay = gtk::Switch::builder()
-            .active(options.relay_on)
-            .valign(gtk::Align::Center)
+        let token = adw::PasswordEntryRow::builder()
+            .title(if kept {
+                "API token, kept; type to replace"
+            } else {
+                "API token"
+            })
             .build();
-        relay.update_property(&[gtk::accessible::Property::Label("Relay")]);
-        let relay_row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-        let relay_text = gtk::Box::new(gtk::Orientation::Vertical, 4);
-        relay_text.set_hexpand(true);
-        relay_text.append(&label("Relay", &["heading"]));
-        relay_text.append(&label(
-            "For no public IP and no domain: on workers.dev.",
-            &["dim-label", "caption"],
-        ));
-        relay_row.append(&relay_text);
-        relay_row.append(&relay);
+        let hostname = entry_row(
+            "Tunnel hostname on your zone, as hub.example.com",
+            &options.tunnel_hostname,
+        );
+        let relay = adw::SwitchRow::builder()
+            .title("Relay")
+            .subtitle("For no public IP and no domain: on workers.dev.")
+            .active(options.relay_on)
+            .build();
         let form = form(&[
-            form_field("Account ID", "", "", &account).upcast(),
-            form_field(
-                "API token",
-                "Stays on the hub, as a secret no device or machine reads back. It needs \
-                 Workers Scripts, Cloudflare Tunnel and DNS edit.",
+            fields(
                 "",
-                &token,
+                "The token stays on the hub, as a secret no device or machine reads back. It \
+                 needs Workers Scripts, Cloudflare Tunnel and DNS edit.",
+                &[account.upcast_ref(), token.upcast_ref()],
             )
             .upcast(),
-            form_field("Tunnel hostname", "Optional, on your zone", "", &hostname).upcast(),
-            relay_row.upcast(),
+            fields(
+                "",
+                "A tunnel hostname, the relay, or both.",
+                &[hostname.upcast_ref(), relay.upcast_ref()],
+            )
+            .upcast(),
         ]);
         let save = design::button("Set Up", Kind::Primary);
         let complete: Rc<dyn Fn()> = {
@@ -1425,7 +1416,7 @@ impl RemotePage {
             })
         };
         complete();
-        for entry in [&account, &token, &hostname] {
+        for entry in [&account, token.upcast_ref(), &hostname] {
             let complete = Rc::clone(&complete);
             entry.connect_changed(move |_| complete());
         }
@@ -1605,9 +1596,8 @@ pub fn removal_menu(
     action: &DestructiveAction,
     perform: impl Fn() + 'static,
 ) -> gtk::MenuButton {
-    let remove = gtk::Button::with_label(title);
+    let remove = design::button(title, Kind::Danger);
     remove.add_css_class("flat");
-    remove.add_css_class("ds-danger");
     let popover = gtk::Popover::builder().child(&remove).build();
     let menu = gtk::MenuButton::builder()
         .icon_name("view-more-symbolic")
@@ -1641,15 +1631,14 @@ fn text_area(placeholder: &str, height: i32) -> gtk::TextView {
     text
 }
 
-/// A form's field around a text area: its label, the area, then the help.
-fn field(title: &str, help: &str, area: &gtk::TextView) -> gtk::Box {
-    let field = gtk::Box::new(gtk::Orientation::Vertical, 6);
-    field.append(&label(title, &["heading"]));
-    field.append(area);
-    if !help.is_empty() {
-        field.append(&label(help, &["dim-label", "caption"]));
-    }
-    field
+/// A form's text area under its title and help, as a group's content.
+fn field(title: &str, help: &str, area: &gtk::TextView) -> adw::PreferencesGroup {
+    let group = adw::PreferencesGroup::builder()
+        .title(title)
+        .description(help)
+        .build();
+    group.add(area);
+    group
 }
 
 /// A dialog's form: its fields one under another.
@@ -1725,7 +1714,7 @@ pub fn address_headers_dialog(
     };
     let message = label("", &["error", "caption"]);
     message.set_visible(false);
-    let remove = danger("Remove…");
+    let remove = design::button("Remove…", Kind::Danger);
     let mut fields: Vec<gtk::Widget> = vec![
         field("Headers", &help, &text).upcast(),
         message.clone().upcast(),
@@ -1759,7 +1748,7 @@ pub fn address_headers_dialog(
             object: "proxy headers".to_owned(),
             identity: names.join(", "),
             detail: address.to_owned(),
-            scope: Scope::Machine("this device".to_owned()),
+            scope: Scope::Device,
             preposition: "on".to_owned(),
             consequences: vec![
                 "The login in front of this address stops letting this device through until \
