@@ -131,7 +131,7 @@ import UIKit
 
 /// The Add Account sheet, with Claude picked, two machines ticked and a member's machine
 /// disabled; on an endpoint, its URL and key typed.
-private struct AddEndpointPreview: View {
+struct AddEndpointPreview: View {
     let kind: AccountDraft.Kind
     @State private var draft = AccountDraft(provider: "claude", label: "Proxy")
     @State private var ticked: Set<HostId> = ["work-mbp", "trash-can-01"]
@@ -160,8 +160,7 @@ private struct AddEndpointPreview: View {
                failures: endpoint ? ["trash-can-01": "endpoint accounts are not supported by this daemon"] : [:])
         } footer: {
             Spacer()
-            ActionButton(title: AddAccountSheet.title(ticked.count, endpoint: kind != .login), style: .primary) {}
-                .frame(width: 220)
+            Button(AddAccountSheet.title(ticked.count, endpoint: kind != .login)) {}.buttonStyle(.primary)
         }
     }
 }
