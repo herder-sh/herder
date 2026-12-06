@@ -1060,14 +1060,12 @@ impl Sections {
             return group;
         }
         let working = self.working(&machine.host_id, "secrets");
-        let open = |title: &str, hub: &HostId, prominent: bool| {
+        // A way to the hub's secrets, not the page's one primary action.
+        let open = |title: &str, hub: &HostId| {
             let button = gtk::Button::builder()
                 .label(title)
                 .valign(gtk::Align::Center)
                 .build();
-            if prominent {
-                button.add_css_class("suggested-action");
-            }
             let this = self.clone();
             let hub = hub.clone();
             button.connect_clicked(move |_| {
@@ -1090,7 +1088,7 @@ impl Sections {
                     .title("Kept here")
                     .subtitle("Open the hub to manage its sets")
                     .build();
-                row.add_suffix(&open("Open Secrets", &machine.host_id, false));
+                row.add_suffix(&open("Open Secrets", &machine.host_id));
                 group.add(&row);
             }
             Some(Asked::Answered(BackupLink::Linked(linked))) => {
@@ -1110,7 +1108,7 @@ impl Sections {
                         }))
                         .build();
                     if let Some(hub) = owned {
-                        row.add_suffix(&open("Open Secrets", &hub.host_id, true));
+                        row.add_suffix(&open("Open Secrets", &hub.host_id));
                     }
                     group.add(&row);
                 } else {
