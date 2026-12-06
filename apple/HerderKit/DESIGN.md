@@ -258,7 +258,7 @@ take the same stock values in each style. `linux/src/design.rs` builds the compo
 | `.buttonStyle(.primary / .secondary / .ghost / .dangerSolid)` | `button(label, Kind)` (`Primary`, `Secondary`, `Ghost`, `DangerSolid`) | `.suggested-action`, plain, `.flat`, `.destructive-action` |
 | `.danger` ("Remove…"), a waiting `.dangerSolid` | `Kind::Danger` | a plain button with only its label in `.error`; never a red class on the button, which libadwaita would tint |
 | `IconButton` | `icon_button(icon, tooltip)` | `.flat` |
-| `Badge`, `ScopeTag` | `badge(text, icon, Tone)`, `scope_tag(&Scope)` (`Hub`, `Machine`, `Device`) | `ds-badge` |
+| `Badge`, `ScopeTag` | `badge(text, icon, Tone)`, `scope_tag(&Scope)` (`Hub`, `AllMachines`, `Machine`, `Device`) | `ds-badge` |
 | `Badge(dot:)` | `status(text, Tone)` | `ds-dot`, `ds-status` |
 | `UsageBar` | `usage(percent)` | `ds-track`, `ds-fill` |
 | `Callout` | `callout(Tone, title, message, actions)` | `.card` + `ds-callout` |

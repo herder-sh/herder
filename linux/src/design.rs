@@ -146,6 +146,11 @@ pub fn status(text: &str, tone: Tone) -> gtk::Box {
 pub enum Scope {
     /// On a hub, so on every machine connected to it; its name, empty when not known.
     Hub(String),
+    /// On each of the user's machines.
+    // Not built by the gallery: it is here for the screens that port Swift's `.allMachines`
+    // (DS.14's integrations), so they take it from the foundation.
+    #[allow(dead_code)]
+    AllMachines,
     /// On one machine; its name.
     Machine(String),
     /// On the device in hand only.
@@ -155,13 +160,14 @@ pub enum Scope {
 impl Scope {
     /// Whether a change here reaches more than one machine.
     pub fn is_fleet_wide(&self) -> bool {
-        matches!(self, Scope::Hub(_))
+        matches!(self, Scope::Hub(_) | Scope::AllMachines)
     }
 
     /// The tag's text: "Hub · all machines", "trash-can-01".
     pub fn tag(&self) -> String {
         match self {
             Scope::Hub(_) => "Hub · all machines".to_owned(),
+            Scope::AllMachines => "All your machines".to_owned(),
             Scope::Machine(name) => name.clone(),
             Scope::Device => "This device".to_owned(),
         }
@@ -172,6 +178,7 @@ impl Scope {
         match self {
             Scope::Hub(name) if name.is_empty() => "the hub".to_owned(),
             Scope::Hub(name) => format!("hub {name}"),
+            Scope::AllMachines => "all your machines".to_owned(),
             Scope::Machine(name) => name.clone(),
             Scope::Device => "this device".to_owned(),
         }
@@ -181,6 +188,7 @@ impl Scope {
     pub fn reach(&self) -> String {
         match self {
             Scope::Hub(_) => format!("every machine on {}", self.place()),
+            Scope::AllMachines => "every machine you own".to_owned(),
             Scope::Machine(name) => format!("only {name}"),
             Scope::Device => "only this device".to_owned(),
         }
@@ -189,6 +197,7 @@ impl Scope {
     fn icon(&self) -> &'static str {
         match self {
             Scope::Hub(_) => "network-server-symbolic",
+            Scope::AllMachines => "view-grid-symbolic",
             Scope::Machine(_) => "computer-symbolic",
             Scope::Device => "video-display-symbolic",
         }
@@ -1001,6 +1010,8 @@ mod tests {
         );
         assert_eq!(Scope::Hub("studio".to_owned()).tag(), "Hub · all machines");
         assert_eq!(Scope::Device.reach(), "only this device");
+        assert!(Scope::AllMachines.is_fleet_wide());
+        assert_eq!(Scope::AllMachines.reach(), "every machine you own");
         assert!(!Scope::Device.is_fleet_wide());
         assert_eq!(capitalized("claude login"), "Claude login");
     }
