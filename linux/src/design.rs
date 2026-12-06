@@ -1,61 +1,48 @@
-//! The design system's components for the GTK app, the same ones as the Apple apps'
-//! (`apple/HerderKit/DESIGN.md`): buttons, badges and scope tags, section headers, callouts,
-//! empty states, form fields, key/value lists, rows, and the destructive confirmation. Each
-//! builds plain GTK widgets styled by the `ds-` classes in `style.css`, in the tokens of
-//! `theme.rs`. `herder-gtk --design-gallery` opens [`gallery`], which draws them all.
+//! The design system's components for the GTK app (`apple/HerderKit/DESIGN.md`). The Mac
+//! draws System Settings' look; here it is libadwaita's own: groups of rows in boxed lists
+//! (`adw::PreferencesGroup`, `adw::ActionRow`), the system accent on the one suggested action,
+//! `.destructive-action` for a removal, the stock sidebar and header bar. What libadwaita has
+//! no widget for (a scope tag, a status dot, a usage meter) is built here and styled by the
+//! `ds-` classes in `style.css`. `herder-gtk --design-gallery` opens [`gallery_window`], which
+//! draws real screens with them: Providers, a hub login's removal, a session, Machines.
 
 use adw::prelude::*;
-use gtk::pango;
+use gtk::{glib, pango};
 
-/// A button's role: one `Primary` per view; `Danger` opens a removal and `DangerSolid`
-/// carries it out, inside [`confirm_destructive`] only.
+/// A button's role: one `Primary` per view (libadwaita's suggested action); `DangerSolid`
+/// carries a removal out, inside [`confirm_destructive`] only.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Primary,
     Secondary,
     Ghost,
-    Danger,
     DangerSolid,
 }
 
-/// A button's size: sm in rows, cards and section headers; md in headers, forms and dialogs;
-/// lg for full-width buttons.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Size {
-    Small,
-    Medium,
-    Large,
-}
-
-/// A button with a text label in the design system's style.
-pub fn button(label: &str, kind: Kind, size: Size) -> gtk::Button {
+/// A button with a text label.
+pub fn button(label: &str, kind: Kind) -> gtk::Button {
     let button = gtk::Button::with_label(label);
-    button.add_css_class("ds-button");
-    button.add_css_class(match kind {
-        Kind::Primary => "primary",
-        Kind::Secondary => "secondary",
-        Kind::Ghost => "ghost",
-        Kind::Danger => "danger",
-        Kind::DangerSolid => "danger-solid",
-    });
-    match size {
-        Size::Small => button.add_css_class("ds-sm"),
-        Size::Medium => {}
-        Size::Large => button.add_css_class("ds-lg"),
+    button.set_valign(gtk::Align::Center);
+    match kind {
+        Kind::Primary => button.add_css_class("suggested-action"),
+        Kind::Secondary => {}
+        Kind::Ghost => button.add_css_class("flat"),
+        Kind::DangerSolid => button.add_css_class("destructive-action"),
     }
     button
 }
 
-/// A button that is only an icon; `tooltip` is its tooltip and its accessible name.
+/// A flat button that is only an icon; `tooltip` is its tooltip and its accessible name.
 pub fn icon_button(icon: &str, tooltip: &str) -> gtk::Button {
     let button = gtk::Button::from_icon_name(icon);
-    button.add_css_class("ds-icon");
+    button.add_css_class("flat");
+    button.set_valign(gtk::Align::Center);
     button.set_tooltip_text(Some(tooltip));
     button.update_property(&[gtk::accessible::Property::Label(tooltip)]);
     button
 }
 
-/// The meaning a badge or a callout carries.
+/// The meaning a badge, a status or a callout carries: the colour of its dot or glyph only.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tone {
     Neutral,
@@ -110,67 +97,55 @@ fn column(spacing: i32) -> gtk::Box {
     gtk::Box::new(gtk::Orientation::Vertical, spacing)
 }
 
-/// A small label stating a fact, toned by meaning, with an optional icon.
+/// A small fact in a quiet grey outline pill; `tone` colours only its icon.
 pub fn badge(text: &str, icon: Option<&str>, tone: Tone) -> gtk::Box {
     let badge = row(4);
     badge.add_css_class("ds-badge");
-    badge.add_css_class(tone.class());
     badge.set_valign(gtk::Align::Center);
     badge.set_halign(gtk::Align::Start);
     if let Some(icon) = icon {
         let image = gtk::Image::from_icon_name(icon);
-        image.set_pixel_size(11);
+        image.add_css_class(tone.class());
         badge.append(&image);
     }
     badge.append(&gtk::Label::new(Some(text)));
     badge
 }
 
-/// A state: a dot in the tone's colour and neutral text ("● Connected").
-pub fn status_chip(text: &str, tone: Tone) -> gtk::Box {
-    let chip = row(4);
-    chip.add_css_class("ds-badge");
+/// A state: a dot in the tone's colour and a word, no pill ("● Connected").
+pub fn status(text: &str, tone: Tone) -> gtk::Box {
+    let chip = row(6);
     chip.set_valign(gtk::Align::Center);
-    chip.set_halign(gtk::Align::Start);
-    let dot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    let dot = row(0);
     dot.add_css_class("ds-dot");
     dot.add_css_class(tone.class());
     dot.set_valign(gtk::Align::Center);
     chip.append(&dot);
-    chip.append(&gtk::Label::new(Some(text)));
+    chip.append(&label(text, &["ds-status"]));
     chip
 }
 
-/// Where something lives, and so what a change to it reaches.
+/// Where something lives, and so what a change to it reaches: a hub (every machine on it) or
+/// one machine. A hub login and a machine login with one email each carry a [`scope_tag`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Scope {
-    /// On a hub, so on every machine connected to it; the hub's name, empty when not known.
+    /// On a hub, so on every machine connected to it; its name, empty when not known.
     Hub(String),
-    /// On each of the user's machines.
-    AllMachines,
-    /// On one machine.
+    /// On one machine; its name.
     Machine(String),
-    /// On this device only.
-    Device,
-    /// Held by one chat bot, such as a person it answers or a fact it remembers: the bot's
-    /// name and its machine's.
-    Bot(String, String),
 }
 
 impl Scope {
     /// Whether a change here reaches more than one machine.
     pub fn is_fleet_wide(&self) -> bool {
-        matches!(self, Scope::Hub(_) | Scope::AllMachines)
+        matches!(self, Scope::Hub(_))
     }
 
     /// The tag's text: "Hub · all machines", "trash-can-01".
     pub fn tag(&self) -> String {
         match self {
             Scope::Hub(_) => "Hub · all machines".to_owned(),
-            Scope::AllMachines => "All your machines".to_owned(),
             Scope::Machine(name) => name.clone(),
-            Scope::Device => "This device".to_owned(),
-            Scope::Bot(name, machine) => format!("{name} on {machine}"),
         }
     }
 
@@ -179,10 +154,7 @@ impl Scope {
         match self {
             Scope::Hub(name) if name.is_empty() => "the hub".to_owned(),
             Scope::Hub(name) => format!("hub {name}"),
-            Scope::AllMachines => "all your machines".to_owned(),
             Scope::Machine(name) => name.clone(),
-            Scope::Device => "this device".to_owned(),
-            Scope::Bot(name, _) => format!("bot {name}"),
         }
     }
 
@@ -190,26 +162,20 @@ impl Scope {
     pub fn reach(&self) -> String {
         match self {
             Scope::Hub(_) => format!("every machine on {}", self.place()),
-            Scope::AllMachines => "every machine you own".to_owned(),
             Scope::Machine(name) => format!("only {name}"),
-            Scope::Device => "only this device".to_owned(),
-            Scope::Bot(name, machine) => format!("only bot {name} on {machine}"),
         }
     }
 
     fn icon(&self) -> &'static str {
         match self {
-            Scope::Hub(_) => "network-workgroup-symbolic",
-            Scope::AllMachines => "network-server-symbolic",
+            Scope::Hub(_) => "network-server-symbolic",
             Scope::Machine(_) => "computer-symbolic",
-            Scope::Device => "user-home-symbolic",
-            Scope::Bot(..) => "user-available-symbolic",
         }
     }
 }
 
-/// A scope as a tag: fleet-wide scopes tinted, one machine or this device neutral, each with
-/// its own icon, so a hub login and a machine login never look alike.
+/// A [`Scope`] as a tag: its own icon, in the accent for a hub, so a hub login and a machine
+/// login never look alike. Its tooltip spells out the reach.
 pub fn scope_tag(scope: &Scope) -> gtk::Box {
     let tone = if scope.is_fleet_wide() {
         Tone::Info
@@ -225,35 +191,135 @@ pub fn scope_tag(scope: &Scope) -> gtk::Box {
     tag
 }
 
-/// A section's title in sentence case, with the count of what it holds.
-pub fn section_header(title: &str, count: Option<usize>) -> gtk::Box {
-    let header = row(6);
-    header.append(&label(title, &["ds-title"]));
-    if let Some(count) = count {
-        header.append(&label(&count.to_string(), &["ds-count"]));
+/// A thin usage meter and its percentage: neutral, amber from 70%, red from 90%.
+pub fn usage(percent: u32) -> gtk::Box {
+    let meter = row(6);
+    meter.set_valign(gtk::Align::Center);
+    let track = row(0);
+    track.add_css_class("ds-track");
+    track.set_size_request(44, 4);
+    track.set_valign(gtk::Align::Center);
+    let fill = row(0);
+    fill.add_css_class("ds-fill");
+    if percent >= 90 {
+        fill.add_css_class("full");
+    } else if percent >= 70 {
+        fill.add_css_class("high");
     }
-    header
+    let width = i32::try_from(44 * percent.min(100) / 100).unwrap_or(44);
+    fill.set_size_request(width, 4);
+    fill.set_halign(gtk::Align::Start);
+    track.append(&fill);
+    meter.append(&track);
+    let figure = label(&format!("{percent}%"), &["ds-status", "numeric"]);
+    figure.set_width_chars(4);
+    figure.set_xalign(1.0);
+    meter.append(&figure);
+    meter
 }
 
-/// A message inline in a page: the tone's icon, a title stating the fact, a line more, and
-/// the actions that fix it.
+/// A row's leading mark: a glyph or an initial on a round neutral tile.
+pub fn mark(icon: Option<&str>, initial: &str) -> gtk::Widget {
+    let tile: gtk::Widget = match icon {
+        Some(icon) => gtk::Image::from_icon_name(icon).upcast(),
+        None => {
+            let letter = label(initial, &["ds-initial"]);
+            letter.set_xalign(0.5);
+            letter.upcast()
+        }
+    };
+    tile.add_css_class("ds-mark");
+    tile.set_size_request(32, 32);
+    tile.set_valign(gtk::Align::Center);
+    tile
+}
+
+/// A row of a group: the title, a second line, a leading mark and trailing widgets, as
+/// libadwaita's action row. `opens` adds the chevron of a row with a page of its own.
+pub fn data_row(
+    title: &str,
+    subtitle: &str,
+    prefix: &impl IsA<gtk::Widget>,
+    suffixes: &[gtk::Widget],
+    opens: bool,
+) -> adw::ActionRow {
+    let row = adw::ActionRow::builder()
+        .title(title)
+        .subtitle(subtitle)
+        .use_markup(false)
+        .title_lines(1)
+        .subtitle_lines(1)
+        .build();
+    row.add_prefix(prefix);
+    for suffix in suffixes {
+        row.add_suffix(suffix);
+    }
+    if opens {
+        row.set_activatable(true);
+        row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+    }
+    row
+}
+
+/// What a row's ⋯ menu removes, and how it opens the removal.
+pub type Removal<'a> = (&'a str, Box<dyn Fn(&gtk::Button)>);
+
+/// The ⋯ menu of a row's other actions, the removal last, in red.
+pub fn row_menu(items: &[&str], remove: Option<Removal>) -> gtk::MenuButton {
+    let list = column(0);
+    for item in items {
+        let entry = button(item, Kind::Ghost);
+        entry.set_halign(gtk::Align::Fill);
+        list.append(&entry);
+    }
+    if let Some((title, open)) = remove {
+        list.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+        let entry = button(title, Kind::Ghost);
+        entry.add_css_class("ds-danger");
+        entry.set_halign(gtk::Align::Fill);
+        entry.connect_clicked(move |entry| open(entry));
+        list.append(&entry);
+    }
+    let popover = gtk::Popover::new();
+    popover.set_child(Some(&list));
+    let menu = gtk::MenuButton::builder()
+        .icon_name("view-more-symbolic")
+        .popover(&popover)
+        .valign(gtk::Align::Center)
+        .tooltip_text("More")
+        .build();
+    menu.add_css_class("flat");
+    menu
+}
+
+/// A group of rows under its title, at most one small action in its header.
+pub fn group(title: &str, action: Option<&gtk::Button>) -> adw::PreferencesGroup {
+    let group = adw::PreferencesGroup::builder().title(title).build();
+    if let Some(action) = action {
+        group.set_header_suffix(Some(action));
+    }
+    group
+}
+
+/// A message in the flow of a page, on a plain card with its tone only in its glyph; its
+/// actions carry the fix.
 pub fn callout(tone: Tone, title: &str, message: &str, actions: &[gtk::Button]) -> gtk::Box {
     let callout = row(12);
+    callout.add_css_class("card");
     callout.add_css_class("ds-callout");
-    callout.add_css_class(tone.class());
     let icon = gtk::Image::from_icon_name(tone.icon());
-    icon.add_css_class("ds-callout-icon");
+    icon.add_css_class(tone.class());
     icon.set_valign(gtk::Align::Start);
     callout.append(&icon);
     let text = column(4);
     text.set_hexpand(true);
-    text.append(&wrapped(title, &["ds-label"]));
+    text.append(&wrapped(title, &["heading"]));
     if !message.is_empty() {
-        text.append(&wrapped(message, &["ds-body", "ds-secondary"]));
+        text.append(&wrapped(message, &["dim-label"]));
     }
     if !actions.is_empty() {
         let buttons = row(8);
-        buttons.set_margin_top(4);
+        buttons.set_margin_top(6);
         for action in actions {
             buttons.append(action);
         }
@@ -263,137 +329,8 @@ pub fn callout(tone: Tone, title: &str, message: &str, actions: &[gtk::Button]) 
     callout
 }
 
-/// What a list or page shows with nothing in it: what would be here, how it gets here, and
-/// the one action that adds the first.
-pub fn empty_state(
-    icon: &str,
-    title: &str,
-    message: &str,
-    action: Option<&gtk::Button>,
-) -> gtk::Box {
-    let empty = column(12);
-    empty.set_halign(gtk::Align::Center);
-    empty.set_margin_top(40);
-    empty.set_margin_bottom(40);
-    let image = gtk::Image::from_icon_name(icon);
-    image.set_pixel_size(20);
-    image.add_css_class("ds-empty-icon");
-    image.set_halign(gtk::Align::Center);
-    empty.append(&image);
-    let heading = label(title, &["ds-heading"]);
-    heading.set_xalign(0.5);
-    empty.append(&heading);
-    if !message.is_empty() {
-        let line = wrapped(message, &["ds-body", "ds-secondary"]);
-        line.set_xalign(0.5);
-        line.set_justify(gtk::Justification::Center);
-        line.set_max_width_chars(48);
-        empty.append(&line);
-    }
-    if let Some(action) = action {
-        action.set_halign(gtk::Align::Center);
-        empty.append(action);
-    }
-    empty
-}
-
-/// A text input in the design system's style.
-pub fn input(placeholder: &str, text: &str) -> gtk::Entry {
-    let entry = gtk::Entry::new();
-    entry.add_css_class("ds-input");
-    entry.set_placeholder_text(Some(placeholder));
-    entry.set_text(text);
-    entry
-}
-
-/// A form's field: its label, the control, then the help, or the error in its place.
-pub fn form_field(title: &str, help: &str, error: &str, control: &gtk::Entry) -> gtk::Box {
-    let field = column(6);
-    field.append(&label(title, &["ds-label"]));
-    field.append(control);
-    if error.is_empty() {
-        control.remove_css_class("ds-invalid");
-        if !help.is_empty() {
-            field.append(&wrapped(help, &["ds-meta"]));
-        }
-    } else {
-        control.add_css_class("ds-invalid");
-        field.append(&wrapped(error, &["ds-field-error"]));
-    }
-    field
-}
-
-/// Read-only facts, a key per line: keys in secondary text, values selectable, ids in mono
-/// and cut in the middle.
-pub fn key_values(rows: &[(&str, &str, bool)]) -> gtk::Grid {
-    let grid = gtk::Grid::new();
-    grid.set_column_spacing(12);
-    grid.set_row_spacing(8);
-    for (index, (key, value, mono)) in rows.iter().enumerate() {
-        let row = i32::try_from(index).unwrap_or(i32::MAX);
-        let key = label(key, &["ds-body", "ds-secondary"]);
-        key.set_width_chars(12);
-        grid.attach(&key, 0, row, 1, 1);
-        let shown = if value.is_empty() { "—" } else { value };
-        let value = label(shown, &[if *mono { "ds-mono" } else { "ds-body" }]);
-        value.set_selectable(true);
-        // Selectable, but never where focus lands when a dialog opens.
-        value.set_focusable(false);
-        value.set_hexpand(true);
-        value.set_ellipsize(if *mono {
-            pango::EllipsizeMode::Middle
-        } else {
-            pango::EllipsizeMode::End
-        });
-        grid.attach(&value, 1, row, 1, 1);
-    }
-    grid
-}
-
-/// One object as a row: its title, a line of subtitle, then trailing accessories.
-pub fn data_row(title: &str, subtitle: &str, accessories: &[gtk::Widget]) -> gtk::Box {
-    let line = row(12);
-    line.add_css_class("ds-row");
-    let text = column(2);
-    text.set_hexpand(true);
-    let name = label(title, &["ds-label"]);
-    name.set_ellipsize(pango::EllipsizeMode::Middle);
-    text.append(&name);
-    if !subtitle.is_empty() {
-        let sub = label(subtitle, &["ds-meta"]);
-        sub.set_ellipsize(pango::EllipsizeMode::End);
-        text.append(&sub);
-    }
-    line.append(&text);
-    for accessory in accessories {
-        accessory.set_valign(gtk::Align::Center);
-        line.append(accessory);
-    }
-    line
-}
-
-/// Rows in a bordered group, split by hairlines.
-pub fn group(rows: &[gtk::Box]) -> gtk::Box {
-    let group = column(0);
-    group.add_css_class("ds-surface");
-    group.set_overflow(gtk::Overflow::Hidden);
-    for (index, row) in rows.iter().enumerate() {
-        if index > 0 {
-            group.append(&hairline());
-        }
-        group.append(row);
-    }
-    group
-}
-
-fn hairline() -> gtk::Box {
-    let line = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-    line.add_css_class("ds-hairline");
-    line
-}
-
-/// A removal stated in full: what goes, where from, what that reaches, what else is lost, and
-/// whether it can be undone. Every removal asks through [`confirm_destructive`].
+/// A removal stated in full: what goes, where from, what that reaches, what happens with it,
+/// and whether it can be undone. Every removal asks through [`confirm_destructive`].
 #[derive(Clone, Debug)]
 pub struct DestructiveAction {
     /// "Remove", "Delete", "Forget".
@@ -408,12 +345,12 @@ pub struct DestructiveAction {
     pub scope: Scope,
     /// "from" or "on".
     pub preposition: String,
-    /// What else goes with it, a sentence each.
+    /// What happens with it, a sentence each, under the question.
     pub consequences: Vec<String>,
     /// How to get it back; `None` when it cannot be undone.
     pub recovery: Option<String>,
-    /// What is lost for good, in the red callout when `recovery` is `None`; `None` says herder
-    /// can't bring it back.
+    /// What is lost for good, beside the red glyph when `recovery` is `None`; `None` says
+    /// herder can't bring it back.
     pub irreversible: Option<String>,
 }
 
@@ -424,7 +361,7 @@ impl DestructiveAction {
         self.recovery.is_none() || self.scope.is_fleet_wide()
     }
 
-    /// The red callout's message when it cannot be undone.
+    /// What is lost for good, when it cannot be undone.
     pub fn irreversible_message(&self) -> String {
         self.irreversible
             .clone()
@@ -454,102 +391,134 @@ impl DestructiveAction {
     }
 }
 
-/// The confirmation's content and its two buttons, the confirm one disabled until the name
-/// is typed where it must be.
+/// The confirmation's content and its two buttons, the confirm one waiting until the name is
+/// typed where it must be.
 pub struct Confirmation {
     pub root: gtk::Box,
     pub cancel: gtk::Button,
     pub confirm: gtk::Button,
     /// Where the name is typed, when it must be.
-    pub entry: Option<gtk::Entry>,
+    pub entry: Option<adw::EntryRow>,
+}
+
+/// Arms the removal's button once it can act: solid red then; until then insensitive, with a
+/// readable red label.
+fn arm(confirm: &gtk::Button, ready: bool) {
+    confirm.set_sensitive(ready);
+    if ready {
+        confirm.remove_css_class("ds-danger");
+        confirm.add_css_class("destructive-action");
+    } else {
+        confirm.remove_css_class("destructive-action");
+        confirm.add_css_class("ds-danger");
+    }
+}
+
+/// A fact of the confirmation: its key and value as a row of a boxed list.
+fn fact(key: &str, value: &impl IsA<gtk::Widget>) -> adw::ActionRow {
+    let row = adw::ActionRow::builder()
+        .title(key)
+        .use_markup(false)
+        .build();
+    row.add_suffix(value);
+    row
 }
 
 /// Builds the confirmation for `action`, as [`confirm_destructive`] shows it.
 pub fn confirmation(action: &DestructiveAction) -> Confirmation {
-    let root = column(20);
-    root.set_margin_top(24);
-    root.set_margin_bottom(16);
-    root.set_margin_start(24);
-    root.set_margin_end(24);
-    root.append(&wrapped(&action.title(), &["ds-heading"]));
+    let root = column(16);
+    root.set_margin_top(20);
+    root.set_margin_bottom(20);
+    root.set_margin_start(20);
+    root.set_margin_end(20);
+    let head = column(4);
+    let title = wrapped(&action.title(), &["title-4"]);
+    title.set_max_width_chars(46);
+    head.append(&title);
+    for line in &action.consequences {
+        head.append(&wrapped(line, &["dim-label"]));
+    }
+    root.append(&head);
 
-    let subject = column(12);
-    subject.add_css_class("ds-surface");
-    subject.set_margin_top(0);
-    let inner = column(12);
-    inner.set_margin_top(16);
-    inner.set_margin_bottom(16);
-    inner.set_margin_start(16);
-    inner.set_margin_end(16);
-    let who = column(2);
-    let identity = row(8);
-    let name = label(&action.identity, &["ds-label"]);
+    let facts = gtk::ListBox::new();
+    facts.add_css_class("boxed-list");
+    facts.set_selection_mode(gtk::SelectionMode::None);
+    let who = row(8);
+    who.set_valign(gtk::Align::Center);
+    let name = label(&action.identity, &[]);
     name.set_ellipsize(pango::EllipsizeMode::Middle);
-    identity.append(&name);
-    identity.append(&scope_tag(&action.scope));
-    who.append(&identity);
+    who.append(&name);
+    who.append(&scope_tag(&action.scope));
+    let object = fact(&capitalized(&action.object), &who);
     if !action.detail.is_empty() {
-        who.append(&label(&action.detail, &["ds-meta"]));
+        object.set_subtitle(&action.detail);
     }
-    inner.append(&who);
-    let what = capitalized(&action.object);
-    let place = action.scope.place();
-    let mut facts: Vec<(&str, &str, bool)> = vec![("What", &what, false)];
-    facts.push(("Where", &place, false));
-    let grid = key_values(&facts);
-    let reach_key = label("Reaches", &["ds-body", "ds-secondary"]);
-    let reach = label(&action.scope.reach(), &["ds-body"]);
+    facts.append(&object);
+    facts.append(&fact(
+        "Where",
+        &label(&action.scope.place(), &["dim-label"]),
+    ));
+    let reach = label(&action.scope.reach(), &[]);
     if action.scope.is_fleet_wide() {
-        reach.add_css_class("ds-reach-wide");
+        reach.add_css_class("heading");
+    } else {
+        reach.add_css_class("dim-label");
     }
-    let next = i32::try_from(facts.len()).unwrap_or(i32::MAX);
-    grid.attach(&reach_key, 0, next, 1, 1);
-    grid.attach(&reach, 1, next, 1, 1);
-    inner.append(&grid);
-    subject.append(&inner);
-    root.append(&subject);
+    facts.append(&fact("Reaches", &reach));
+    root.append(&facts);
 
-    if !action.consequences.is_empty() {
-        let lost = column(6);
-        lost.append(&label("What happens", &["ds-label"]));
-        for line in &action.consequences {
-            lost.append(&wrapped(
-                &format!("•  {line}"),
-                &["ds-body", "ds-secondary"],
-            ));
-        }
-        root.append(&lost);
-    }
-    root.append(&match &action.recovery {
-        Some(recovery) => callout(Tone::Info, "Can be undone", recovery, &[]),
-        None => callout(
-            Tone::Danger,
-            "This can’t be undone",
-            &action.irreversible_message(),
-            &[],
+    let undo = row(8);
+    let (icon, tone, lead, message) = match &action.recovery {
+        Some(recovery) => (
+            "edit-undo-symbolic",
+            Tone::Neutral,
+            "Can be undone.",
+            recovery.clone(),
         ),
-    });
+        None => (
+            "dialog-warning-symbolic",
+            Tone::Danger,
+            "This can’t be undone.",
+            action.irreversible_message(),
+        ),
+    };
+    let glyph = gtk::Image::from_icon_name(icon);
+    glyph.add_css_class(tone.class());
+    glyph.set_valign(gtk::Align::Start);
+    undo.append(&glyph);
+    let text = wrapped("", &["ds-undo"]);
+    text.set_markup(&format!(
+        "<b>{}</b> {}",
+        glib::markup_escape_text(lead),
+        glib::markup_escape_text(&message)
+    ));
+    text.set_hexpand(true);
+    undo.append(&text);
+    root.append(&undo);
 
-    let confirm = button(&action.confirm_title(), Kind::DangerSolid, Size::Medium);
+    let confirm = button(&action.confirm_title(), Kind::DangerSolid);
     let mut typed = None;
     if action.needs_typing() {
-        let entry = input(&action.identity, "");
-        entry.add_css_class("ds-mono");
-        root.append(&form_field(
-            &format!("Type {} to confirm", action.identity),
-            "",
-            "",
-            &entry,
-        ));
-        confirm.set_sensitive(false);
+        let field = gtk::ListBox::new();
+        field.add_css_class("boxed-list");
+        field.set_selection_mode(gtk::SelectionMode::None);
+        let entry = adw::EntryRow::builder()
+            .title(format!("Type {} to confirm", action.identity))
+            .use_markup(false)
+            .build();
+        entry.add_css_class("monospace");
+        field.append(&entry);
+        root.append(&field);
+        arm(&confirm, false);
         let action = action.clone();
         let target = confirm.clone();
-        entry.connect_changed(move |entry| target.set_sensitive(action.confirms(&entry.text())));
+        entry.connect_changed(move |entry| arm(&target, action.confirms(&entry.text())));
         typed = Some(entry);
     }
-    let cancel = button("Cancel", Kind::Secondary, Size::Medium);
+    let cancel = button("Cancel", Kind::Secondary);
     let footer = row(8);
     footer.set_halign(gtk::Align::End);
+    footer.set_margin_top(4);
     footer.append(&cancel);
     footer.append(&confirm);
     root.append(&footer);
@@ -579,7 +548,7 @@ pub fn confirm_destructive(
     let view = confirmation(action);
     let dialog = adw::Dialog::builder()
         .title(action.title())
-        .content_width(480)
+        .content_width(460)
         .child(&view.root)
         .build();
     let closing = dialog.clone();
@@ -599,362 +568,347 @@ pub fn confirm_destructive(
     dialog.present(Some(parent));
 }
 
-/// Every token and component on one page, as `herder-gtk --design-gallery` shows it and its
-/// screenshot test draws it.
-pub fn gallery() -> gtk::Box {
-    let page = column(32);
-    page.add_css_class("ds-canvas");
-    page.set_margin_top(0);
-    let inner = column(32);
-    inner.set_margin_top(40);
-    inner.set_margin_bottom(40);
-    inner.set_margin_start(40);
-    inner.set_margin_end(40);
+// ---- The gallery: real screens built from the components. ----
 
-    let intro = column(8);
-    let title = row(8);
-    title.append(&label("herder design system", &["ds-page"]));
-    title.append(&badge("DS.1 · Linux", None, Tone::Info));
-    intro.append(&title);
-    intro.append(&wrapped(
-        "The same tokens and components as the Mac and iPhone apps, in GTK.",
-        &["ds-body", "ds-secondary"],
-    ));
-    inner.append(&intro);
+const IRREVERSIBLE: &str =
+    "The sign-in is deleted. To use ops@example.com again, someone has to sign in to Claude again.";
 
-    inner.append(&section(
-        "Colour",
-        "Neutral surfaces a step apart, 1 px borders, three text levels; colour only for meaning.",
-        &swatches(),
-    ));
-
-    let type_scale = column(10);
-    for (name, class, text) in [
-        ("page", "ds-page", "Providers"),
-        ("heading", "ds-heading", "Remove Claude login?"),
-        ("title", "ds-title", "Accounts"),
-        ("label", "ds-label", "Endpoint"),
-        (
-            "body",
-            "ds-body",
-            "Rotates to another account when this one runs out.",
-        ),
-        ("meta", "ds-meta", "3 min. ago · 2 sessions"),
-        ("caption", "ds-caption", "SESSION LEFT"),
-        ("mono", "ds-mono", "claude-ops · 2.1.310"),
-    ] {
-        let line = row(16);
-        let tag = label(name, &["ds-mono", "ds-meta"]);
-        tag.set_width_chars(9);
-        line.append(&tag);
-        line.append(&label(text, &[class]));
-        type_scale.append(&line);
-    }
-    inner.append(&section(
-        "Type",
-        "The system font; mono for ids, versions, paths and code.",
-        &type_scale,
-    ));
-
-    let buttons = column(12);
-    for size in [Size::Small, Size::Medium] {
-        let line = row(8);
-        for (text, kind) in [
-            ("Add Account", Kind::Primary),
-            ("Edit…", Kind::Secondary),
-            ("Skip", Kind::Ghost),
-            ("Remove…", Kind::Danger),
-        ] {
-            let sample = button(text, kind, size);
-            if kind == Kind::Danger {
-                // As every removal does: it opens the confirmation.
-                sample.connect_clicked(|sample| {
-                    confirm_destructive(sample, &machine_removal(), || {});
-                });
-            }
-            line.append(&sample);
-        }
-        let wide = button("Allow", Kind::Primary, Size::Large);
-        wide.set_size_request(160, -1);
-        if size == Size::Medium {
-            line.append(&wide);
-        }
-        let disabled = button("Disabled", Kind::Secondary, size);
-        disabled.set_sensitive(false);
-        line.append(&disabled);
-        buttons.append(&line);
-    }
-    let icons = row(8);
-    icons.append(&icon_button("view-refresh-symbolic", "Refresh"));
-    icons.append(&icon_button("user-trash-symbolic", "Delete"));
-    icons.append(&button(
-        "Remove from trash-can-01",
-        Kind::DangerSolid,
-        Size::Medium,
-    ));
-    buttons.append(&icons);
-    inner.append(&section(
-        "Buttons",
-        "One primary per view; sm in rows, md in headers and dialogs.",
-        &buttons,
-    ));
-
-    let badges = column(16);
-    let line = row(6);
-    line.append(&badge("Fallback", None, Tone::Neutral));
-    line.append(&badge("Owner", None, Tone::Success));
-    line.append(&badge("Signed out", None, Tone::Warning));
-    line.append(&badge("Offline", None, Tone::Danger));
-    line.append(&status_chip("Connected · 38 ms", Tone::Success));
-    line.append(&status_chip("Needs sign-in", Tone::Warning));
-    badges.append(&line);
-    badges.append(&group(&[
-        data_row(
-            "ops@example.com",
-            "Claude · hub login",
-            &[scope_tag(&Scope::Hub("studio".to_owned())).upcast()],
-        ),
-        data_row(
-            "ops@example.com",
-            "Claude · machine login",
-            &[scope_tag(&Scope::Machine("trash-can-01".to_owned())).upcast()],
-        ),
-        data_row(
-            "Passkey on this Mac",
-            "Removing a person reaches every machine",
-            &[
-                scope_tag(&Scope::AllMachines).upcast(),
-                scope_tag(&Scope::Device).upcast(),
-            ],
-        ),
-        data_row(
-            "sam@example.com",
-            "A person a bot answers",
-            &[scope_tag(&Scope::Bot("trash-can".to_owned(), "studio".to_owned())).upcast()],
-        ),
-    ]));
-    inner.append(&section(
-        "Badges and scope",
-        "A scope tag tells apart things that look alike but live in different places.",
-        &badges,
-    ));
-
-    let lists = column(16);
-    lists.append(&section_header("Accounts", Some(3)));
-    let facts = key_values(&[
-        ("Host id", "h-3f9a2c7e-41d0-4b8e-9a7d-2f8c5e1b0a63", true),
-        ("Version", "0.21.0", true),
-        ("Owner", "", false),
-    ]);
-    let facts_box = column(0);
-    facts_box.add_css_class("ds-surface");
-    facts.set_margin_top(16);
-    facts.set_margin_bottom(16);
-    facts.set_margin_start(16);
-    facts.set_margin_end(16);
-    facts_box.append(&facts);
-    lists.append(&facts_box);
-    inner.append(&section(
-        "Headers and key/value list",
-        "Sentence case with counts; facts as keys and values.",
-        &lists,
-    ));
-
-    let callouts = column(12);
-    callouts.append(&callout(
-        Tone::Info,
-        "Sessions move to another login when this one runs out",
-        "herder never switches accounts before a limit is hit.",
-        &[],
-    ));
-    callouts.append(&callout(
-        Tone::Warning,
-        "ops@example.com is signed out on trash-can-01",
-        "2 sessions are waiting.",
-        &[button("Sign In Again", Kind::Primary, Size::Small)],
-    ));
-    callouts.append(&callout(
-        Tone::Danger,
-        "trash-can-01 can’t be reached",
-        "Last seen 12 min. ago.",
-        &[button("Retry", Kind::Secondary, Size::Small)],
-    ));
-    callouts.append(&callout(
-        Tone::Success,
-        "All 3 machines are up to date",
-        "",
-        &[],
-    ));
-    inner.append(&section(
-        "Callouts",
-        "Inline, above what they concern; warnings carry their fix.",
-        &callouts,
-    ));
-
-    let forms = row(16);
-    forms.set_homogeneous(true);
-    forms.append(&form_field(
-        "Name",
-        "Shown on every device.",
-        "",
-        &input("trash-can-01", "trash-can-01"),
-    ));
-    forms.append(&form_field(
-        "Endpoint",
-        "",
-        "Not a URL. Start with https://",
-        &input("https://", "api.example"),
-    ));
-    inner.append(&section(
-        "Form fields",
-        "Label, control, then help or the error in its place.",
-        &forms,
-    ));
-
-    let empty = column(0);
-    empty.add_css_class("ds-surface");
-    empty.append(&empty_state(
-        "avatar-default-symbolic",
-        "No accounts yet",
-        "Add a Claude, Codex or Gemini login to run sessions on your machines.",
-        Some(&button("Add Account", Kind::Primary, Size::Medium)),
-    ));
-    inner.append(&section(
-        "Empty state",
-        "What would be here, how it gets here, one action.",
-        &empty,
-    ));
-
-    let confirmations = row(16);
-    confirmations.set_homogeneous(true);
-    for action in [
-        DestructiveAction {
-            verb: "Remove".to_owned(),
-            object: "Claude login".to_owned(),
-            identity: "ops@example.com".to_owned(),
-            detail: String::new(),
-            scope: Scope::Hub("studio".to_owned()),
-            preposition: "from".to_owned(),
-            consequences: vec!["Sessions using it move to the hub’s other logins.".to_owned()],
-            recovery: None,
-            irreversible: Some(
-                "The sign-in is deleted. To use ops@example.com again, someone has to sign in \
-                 to Claude again."
-                    .to_owned(),
-            ),
-        },
-        machine_removal(),
-    ] {
-        let frame = column(0);
-        frame.add_css_class("ds-surface");
-        frame.set_valign(gtk::Align::Start);
-        frame.append(&confirmation(&action).root);
-        confirmations.append(&frame);
-    }
-    inner.append(&section(
-        "Destructive confirmation",
-        "The object, where it goes from, what that reaches, what else is lost, whether it can be undone.",
-        &confirmations,
-    ));
-
-    page.append(&inner);
-    page
-}
-
-/// The gallery's machine-login removal: one machine, and it can be undone.
-fn machine_removal() -> DestructiveAction {
+/// The removal of the gallery's hub login: every machine on the hub, and for good.
+fn hub_removal() -> DestructiveAction {
     DestructiveAction {
         verb: "Remove".to_owned(),
         object: "Claude login".to_owned(),
         identity: "ops@example.com".to_owned(),
         detail: String::new(),
-        scope: Scope::Machine("trash-can-01".to_owned()),
+        scope: Scope::Hub("studio".to_owned()),
         preposition: "from".to_owned(),
-        consequences: Vec::new(),
-        recovery: Some(
-            "Its sign-in stays on trash-can-01: add the login there again and it is signed in \
-             at once."
-                .to_owned(),
-        ),
-        irreversible: None,
+        consequences: vec!["Sessions using it move to the hub’s other logins.".to_owned()],
+        recovery: None,
+        irreversible: Some(IRREVERSIBLE.to_owned()),
     }
 }
 
-fn section(title: &str, note: &str, content: &impl IsA<gtk::Widget>) -> gtk::Box {
-    let section = column(16);
-    section.append(&hairline());
-    let heading = column(4);
-    heading.append(&label(title, &["ds-heading"]));
-    heading.append(&wrapped(note, &["ds-meta"]));
-    section.append(&heading);
-    section.append(content);
-    section
+/// A window of the gallery: the stock sidebar beside a page under its header bar.
+fn window(
+    title: &str,
+    selected: i32,
+    actions: &[gtk::Widget],
+    content: &impl IsA<gtk::Widget>,
+) -> adw::NavigationSplitView {
+    let sections = gtk::ListBox::new();
+    sections.add_css_class("navigation-sidebar");
+    for (name, icon) in [
+        ("Sessions", "utilities-terminal-symbolic"),
+        ("Machines", "computer-symbolic"),
+        ("Providers", "system-users-symbolic"),
+        ("Hub", "network-server-symbolic"),
+        ("Bots", "chat-message-new-symbolic"),
+    ] {
+        let line = row(10);
+        line.append(&gtk::Image::from_icon_name(icon));
+        line.append(&label(name, &[]));
+        sections.append(&line);
+    }
+    sections.select_row(sections.row_at_index(selected).as_ref());
+    let sidebar = adw::ToolbarView::new();
+    let sidebar_bar = adw::HeaderBar::new();
+    sidebar_bar.set_title_widget(Some(&adw::WindowTitle::new("herder", "")));
+    sidebar.add_top_bar(&sidebar_bar);
+    sidebar.set_content(Some(&sections));
+
+    let page = adw::ToolbarView::new();
+    let bar = adw::HeaderBar::new();
+    bar.set_title_widget(Some(&adw::WindowTitle::new(title, "")));
+    for action in actions.iter().rev() {
+        bar.pack_end(action);
+    }
+    page.add_top_bar(&bar);
+    page.set_content(Some(content));
+
+    let split = adw::NavigationSplitView::new();
+    // Its content is see-through to the window; drawn on its own, it takes the window's ground.
+    split.add_css_class("background");
+    split.set_min_sidebar_width(200.0);
+    split.set_max_sidebar_width(220.0);
+    split.set_sidebar(Some(&adw::NavigationPage::new(&sidebar, "herder")));
+    split.set_content(Some(&adw::NavigationPage::new(&page, title)));
+    split
 }
 
-fn swatches() -> gtk::Box {
-    let rows = column(16);
-    for (title, names) in [
+/// How an account stands: its usage, a word and its tone, or signed out.
+enum Standing {
+    Using(u32, &'static str, Tone),
+    SignedOut,
+}
+
+/// A row of the gallery's Providers; `parent` wires its menu to open the real dialog.
+fn account(
+    (email, kind, initial): (&str, &str, &str),
+    scope: Scope,
+    standing: Standing,
+    cli: &str,
+    interactive: bool,
+) -> adw::ActionRow {
+    let mut suffixes: Vec<gtk::Widget> = vec![scope_tag(&scope).upcast()];
+    match standing {
+        Standing::Using(percent, word, tone) => {
+            suffixes.push(usage(percent).upcast());
+            let state = status(word, tone);
+            state.set_size_request(76, -1);
+            suffixes.push(state.upcast());
+        }
+        Standing::SignedOut => {
+            suffixes.push(status("Signed out", Tone::Warning).upcast());
+            suffixes.push(button("Sign In Again…", Kind::Secondary).upcast());
+        }
+    }
+    let remove = if scope.is_fleet_wide() {
+        "Remove from Hub…"
+    } else {
+        "Remove from This Machine…"
+    };
+    let opener = interactive.then(|| {
+        let open: Box<dyn Fn(&gtk::Button)> = Box::new(|from: &gtk::Button| {
+            confirm_destructive(from, &hub_removal(), || {});
+        });
+        (remove, open)
+    });
+    suffixes.push(row_menu(&["Rename…", "Copy Email"], opener).upcast());
+    data_row(
+        email,
+        &format!("{kind} · CLI {cli}"),
+        &mark(None, initial),
+        &suffixes,
+        false,
+    )
+}
+
+fn providers(interactive: bool) -> gtk::Widget {
+    let page = adw::PreferencesPage::new();
+    let intro = adw::PreferencesGroup::builder()
+        .description(
+            "herder moves a session to the next account when one runs out. A hub login works \
+             on every machine; a machine login only on its own.",
+        )
+        .build();
+    page.add(&intro);
+    let claude = group("Claude", Some(&button("Add…", Kind::Secondary)));
+    claude.add(&account(
+        ("ops@example.com", "Hub login", "C"),
+        Scope::Hub("studio".to_owned()),
+        Standing::Using(42, "In use", Tone::Success),
+        "2.1.310",
+        interactive,
+    ));
+    claude.add(&account(
+        ("ops@example.com", "Machine login", "C"),
+        Scope::Machine("trash-can-01".to_owned()),
+        Standing::Using(7, "Fallback", Tone::Neutral),
+        "2.1.304",
+        interactive,
+    ));
+    claude.add(&account(
+        ("sam@example.com", "Hub login", "C"),
+        Scope::Hub("studio".to_owned()),
+        Standing::SignedOut,
+        "2.1.310",
+        interactive,
+    ));
+    page.add(&claude);
+    let codex = group("Codex", Some(&button("Add…", Kind::Secondary)));
+    codex.add(&account(
+        ("dev@example.com", "Machine login", "X"),
+        Scope::Machine("studio-mac".to_owned()),
+        Standing::Using(86, "Ready", Tone::Success),
+        "0.48.0",
+        interactive,
+    ));
+    page.add(&codex);
+    let gemini = group("Gemini", Some(&button("Add…", Kind::Secondary)));
+    let none = adw::ActionRow::builder()
+        .title("No Gemini accounts")
+        .build();
+    none.add_css_class("dim-label");
+    gemini.add(&none);
+    page.add(&gemini);
+    window(
+        "Providers",
+        2,
+        &[
+            icon_button("view-refresh-symbolic", "Refresh usage").upcast(),
+            button("Add Account", Kind::Primary).upcast(),
+        ],
+        &page,
+    )
+    .upcast()
+}
+
+/// The hub login's removal over the Providers screen, drawn in place of its dialog.
+fn removal_screen() -> gtk::Widget {
+    let overlay = gtk::Overlay::new();
+    overlay.set_child(Some(&providers(false)));
+    let scrim = column(0);
+    scrim.add_css_class("ds-scrim");
+    overlay.add_overlay(&scrim);
+    let dialog = column(0);
+    dialog.add_css_class("ds-dialog");
+    dialog.append(&confirmation(&hub_removal()).root);
+    let clamp = adw::Clamp::builder()
+        .maximum_size(460)
+        .tightening_threshold(460)
+        .child(&dialog)
+        .valign(gtk::Align::Start)
+        .margin_top(64)
+        .margin_start(220)
+        .build();
+    overlay.add_overlay(&clamp);
+    overlay.upcast()
+}
+
+fn session() -> gtk::Widget {
+    let content = column(16);
+    content.set_margin_top(16);
+    content.set_margin_bottom(16);
+    content.set_margin_start(24);
+    content.set_margin_end(24);
+    let mine = wrapped(
+        "The migration test fails about one run in five. Find out why and fix it.",
+        &["ds-bubble"],
+    );
+    mine.set_halign(gtk::Align::End);
+    mine.set_max_width_chars(48);
+    content.append(&mine);
+    content.append(&wrapped(
+        "It races the index rebuild: the test reads before rebuild_index commits. I made it \
+         wait for the rebuild’s event and ran it 200 times without a failure.",
+        &[],
+    ));
+    let tool = row(8);
+    tool.add_css_class("card");
+    tool.add_css_class("ds-tool");
+    tool.append(&gtk::Image::from_icon_name("utilities-terminal-symbolic"));
+    let command = label(
+        "cargo test -p herder-store migration",
+        &["monospace", "dim-label"],
+    );
+    command.set_hexpand(true);
+    tool.append(&command);
+    tool.append(&status("Passed", Tone::Success));
+    content.append(&tool);
+    content.append(&callout(
+        Tone::Warning,
+        "Allow git push to origin?",
+        "Pushes the branch fix-migration-race from ~/code/app on trash-can-01.",
+        &[
+            button("Allow", Kind::Primary),
+            button("Deny", Kind::Secondary),
+        ],
+    ));
+    let spacer = column(0);
+    spacer.set_vexpand(true);
+    content.append(&spacer);
+    let composer = column(12);
+    composer.add_css_class("card");
+    composer.add_css_class("ds-composer");
+    composer.append(&label("Reply to claude…", &["dim-label"]));
+    let tools = row(6);
+    tools.append(&badge("claude", None, Tone::Neutral));
+    tools.append(&badge(
+        "trash-can-01",
+        Some("computer-symbolic"),
+        Tone::Neutral,
+    ));
+    let gap = row(0);
+    gap.set_hexpand(true);
+    tools.append(&gap);
+    let send = gtk::Button::from_icon_name("go-up-symbolic");
+    send.add_css_class("circular");
+    send.add_css_class("suggested-action");
+    send.set_tooltip_text(Some("Send"));
+    tools.append(&send);
+    composer.append(&tools);
+    content.append(&composer);
+    let clamp = adw::Clamp::builder()
+        .maximum_size(680)
+        .child(&content)
+        .build();
+    window(
+        "Fix the flaky migration test",
+        0,
+        &[
+            status("Running", Tone::Info).upcast(),
+            icon_button("view-more-symbolic", "More").upcast(),
+        ],
+        &clamp,
+    )
+    .upcast()
+}
+
+fn machines() -> gtk::Widget {
+    let page = adw::PreferencesPage::new();
+    let hub = group("Hub studio", None);
+    for (name, detail, icon, word, tone) in [
         (
-            "Surfaces",
-            &["canvas", "pane", "card", "sheet", "card_in_sheet", "raised"][..],
+            "trash-can-01",
+            "Linux · herder 0.21.0 · 4 sessions",
+            "network-server-symbolic",
+            "Connected",
+            Tone::Success,
         ),
         (
-            "Borders and text",
-            &[
-                "stroke",
-                "stroke_strong",
-                "text",
-                "text_secondary",
-                "text_muted",
-            ][..],
-        ),
-        ("Accent", &["primary", "accent_subtle", "accent_border"][..]),
-        (
-            "Status",
-            &[
-                "attention",
-                "success",
-                "error",
-                "running",
-                "waiting",
-                "idle",
-                "merged",
-                "limit",
-                "child",
-            ][..],
+            "studio-mac",
+            "macOS · herder 0.21.0 · 2 sessions",
+            "computer-symbolic",
+            "Connected",
+            Tone::Success,
         ),
         (
-            "Danger",
-            &["danger", "danger_subtle", "danger_border", "danger_strong"][..],
+            "work-mbp",
+            "macOS · last seen 12 min. ago",
+            "computer-symbolic",
+            "Offline",
+            Tone::Danger,
         ),
     ] {
-        let group = column(8);
-        group.append(&label(title, &["ds-label", "ds-secondary"]));
-        let line = gtk::FlowBox::new();
-        line.set_selection_mode(gtk::SelectionMode::None);
-        line.set_column_spacing(12);
-        line.set_row_spacing(12);
-        line.set_max_children_per_line(9);
-        line.set_min_children_per_line(3);
-        for name in names {
-            let swatch = column(6);
-            let chip = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-            chip.set_size_request(96, 44);
-            chip.add_css_class(&format!("ds-swatch-{name}"));
-            swatch.append(&chip);
-            swatch.append(&label(name, &["ds-mono", "ds-secondary"]));
-            line.insert(&swatch, -1);
-        }
-        group.append(&line);
-        rows.append(&group);
+        hub.add(&data_row(
+            name,
+            detail,
+            &mark(Some(icon), ""),
+            &[status(word, tone).upcast()],
+            true,
+        ));
     }
-    rows
+    page.add(&hub);
+    window(
+        "Machines",
+        1,
+        &[button("Add Machine", Kind::Primary).upcast()],
+        &page,
+    )
+    .upcast()
 }
 
-/// A window of the gallery, scrolled, for `herder-gtk --design-gallery`.
+/// The gallery's screens, each with its name and the height it is drawn at: Providers with
+/// a hub login and a machine login of one email, the hub login's removal, a session and its
+/// composer, Machines. `interactive` wires the rows' menus to open the real dialog.
+pub fn screens(interactive: bool) -> Vec<(&'static str, gtk::Widget, i32)> {
+    vec![
+        ("providers", providers(interactive), 640),
+        ("removal", removal_screen(), 640),
+        ("session", session(), 640),
+        ("machines", machines(), 420),
+    ]
+}
+
+/// The screens one under another, as `herder-gtk --design-gallery` shows them.
 pub fn gallery_window(app: &adw::Application) -> adw::ApplicationWindow {
+    let all = column(24);
+    for (_, screen, height) in screens(true) {
+        screen.set_size_request(-1, height);
+        all.append(&screen);
+    }
     let scrolled = gtk::ScrolledWindow::new();
-    scrolled.set_child(Some(&gallery()));
+    scrolled.set_child(Some(&all));
     adw::ApplicationWindow::builder()
         .application(app)
         .title("herder design system")
@@ -970,22 +924,17 @@ mod tests {
 
     fn removal(scope: Scope, recovery: Option<&str>) -> DestructiveAction {
         DestructiveAction {
-            verb: "Remove".to_owned(),
-            object: "Claude login".to_owned(),
-            identity: "ops@example.com".to_owned(),
-            detail: String::new(),
-            scope,
-            preposition: "from".to_owned(),
-            consequences: Vec::new(),
             recovery: recovery.map(str::to_owned),
             irreversible: None,
+            consequences: Vec::new(),
+            scope,
+            ..hub_removal()
         }
     }
 
     #[test]
     fn a_fleet_wide_or_irreversible_removal_asks_for_the_name() {
         assert!(removal(Scope::Hub("studio".to_owned()), Some("Add it again.")).needs_typing());
-        assert!(removal(Scope::AllMachines, Some("Add it again.")).needs_typing());
         assert!(removal(Scope::Machine("a".to_owned()), None).needs_typing());
         assert!(!removal(Scope::Machine("a".to_owned()), Some("Add it again.")).needs_typing());
         let hub = removal(Scope::Hub("studio".to_owned()), None);
@@ -1021,5 +970,22 @@ mod tests {
         );
         assert_eq!(Scope::Hub("studio".to_owned()).tag(), "Hub · all machines");
         assert_eq!(capitalized("claude login"), "Claude login");
+    }
+
+    /// The removal's button waits with a readable red label, and turns solid red only once
+    /// the name matches.
+    #[gtk::test]
+    fn the_removal_turns_solid_once_its_name_is_typed() {
+        adw::init().expect("libadwaita initializes");
+        let view = confirmation(&hub_removal());
+        let entry = view.entry.expect("a hub removal asks for the name");
+        assert!(!view.confirm.is_sensitive());
+        assert!(view.confirm.has_css_class("ds-danger"));
+        entry.set_text("ops@exam");
+        assert!(!view.confirm.has_css_class("destructive-action"));
+        entry.set_text("OPS@example.com");
+        assert!(view.confirm.is_sensitive());
+        assert!(view.confirm.has_css_class("destructive-action"));
+        assert!(!view.confirm.has_css_class("ds-danger"));
     }
 }

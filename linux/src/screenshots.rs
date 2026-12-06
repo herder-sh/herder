@@ -1866,16 +1866,16 @@ fn design_gallery_screenshots() {
         (adw::ColorScheme::ForceLight, "light"),
     ] {
         adw::StyleManager::default().set_color_scheme(scheme);
-        let gallery = crate::design::gallery();
-        let (_, height, _, _) = gallery.measure(gtk::Orientation::Vertical, 1100);
-        let window = adw::Window::builder()
-            .default_width(1100)
-            .default_height(height)
-            .content(&gallery)
-            .build();
-        window.present();
-        settle(Duration::from_millis(1500));
-        capture(&gallery, &dir.join(format!("linux-gallery-{name}.png")));
-        window.close();
+        for (screen, widget, height) in crate::design::screens(false) {
+            let window = adw::Window::builder()
+                .default_width(1100)
+                .default_height(height)
+                .content(&widget)
+                .build();
+            window.present();
+            settle(Duration::from_millis(1500));
+            capture(&widget, &dir.join(format!("linux-{screen}-{name}.png")));
+            window.close();
+        }
     }
 }

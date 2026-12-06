@@ -1272,171 +1272,61 @@ button.agent-card {
 }
 
 /* ---- The design system (DS.1, apple/HerderKit/DESIGN.md), built by design.rs. ----
-   Type: page 20/600, heading 15/600, title 13/600, label 13/500, body 13, meta 11.5,
-   caption 11/500. Space: multiples of 4 px. Radii: xs 4, sm 6, md 8, lg 10, xl 14.
-   Elevation is a 1 px border; no shadows on the page. */
+   libadwaita's own widgets and classes do the work: boxed lists (AdwPreferencesGroup,
+   AdwActionRow, .boxed-list), .suggested-action for the one default action,
+   .destructive-action, .flat, .card, .heading, .title-4, .dim-label, .monospace, .numeric.
+   These rules cover only what libadwaita has no class for. */
 
-.ds-page { font-size: 20px; font-weight: 600; color: @herder_text; }
-.ds-heading { font-size: 15px; font-weight: 600; color: @herder_text; }
-.ds-title { font-size: 13px; font-weight: 600; color: @herder_text; }
-.ds-label { font-size: 13px; font-weight: 500; color: @herder_text; }
-.ds-body { font-size: 13px; color: @herder_text; }
-.ds-secondary { color: @herder_text_secondary; }
-.ds-meta { font-size: 11.5px; color: @herder_text_muted; }
-.ds-caption { font-size: 11px; font-weight: 500; color: @herder_text_muted; }
-.ds-mono { font-family: monospace; font-size: 12px; }
+/* A button that opens or waits to carry out a removal: a plain button with a red label. The
+   removal's own button keeps it readable while it waits for the name, then turns solid. */
+button.ds-danger, button.ds-danger label { color: @herder_danger; }
+button.ds-danger:disabled { filter: none; opacity: 1; }
+button.ds-danger:disabled label { color: @herder_danger; }
 
-.ds-canvas { background-color: @herder_canvas; }
-.ds-surface {
-  background-color: @herder_card;
-  border: 1px solid @herder_stroke;
-  border-radius: 10px;
-}
-.ds-hairline { background-color: @herder_stroke; min-height: 1px; }
-
-/* Buttons: primary, secondary, ghost, danger, danger-solid; md by default, ds-sm small. */
-button.ds-button {
-  font-size: 13px;
-  font-weight: 500;
-  min-height: 32px;
-  padding: 0 12px;
-  border-radius: 8px;
-  box-shadow: none;
-  background-image: none;
-  border: 1px solid transparent;
-  transition: background-color 120ms ease-out;
-}
-button.ds-button.ds-sm { font-size: 12px; min-height: 24px; padding: 0 8px; border-radius: 6px; }
-button.ds-button.ds-lg { min-height: 40px; padding: 0 16px; }
-button.ds-button.primary { background-color: @herder_primary; color: #ffffff; }
-button.ds-button.primary:hover { background-color: alpha(@herder_primary, 0.88); }
-button.ds-button.secondary {
-  background-color: @herder_card;
-  color: @herder_text;
-  border-color: @herder_stroke_strong;
-}
-button.ds-button.secondary:hover { background-color: @herder_raised; }
-button.ds-button.ghost { background-color: transparent; color: @herder_text_secondary; }
-button.ds-button.ghost:hover { background-color: @herder_raised; color: @herder_text; }
-button.ds-button.danger {
-  background-color: @herder_card;
-  color: @herder_danger;
-  border-color: @herder_danger_border;
-}
-button.ds-button.danger:hover { background-color: @herder_danger_subtle; }
-button.ds-button.danger-solid { background-color: @herder_danger_strong; color: #ffffff; }
-button.ds-button.danger-solid:hover { background-color: alpha(@herder_danger_strong, 0.88); }
-button.ds-button:disabled { opacity: 0.45; }
-/* The removal's button, until the name is typed: its label stays readable, outlined in red,
-   and turns solid only once the name matches. */
-button.ds-button.danger-solid:disabled {
-  opacity: 1;
-  background-color: @herder_card;
-  color: @herder_danger;
-  border-color: @herder_danger_border;
-}
-button.ds-icon {
-  min-width: 32px;
-  min-height: 32px;
-  padding: 0;
-  border-radius: 8px;
-  background: none;
-  box-shadow: none;
-  color: @herder_text_secondary;
-}
-button.ds-icon:hover { background-color: @herder_raised; color: @herder_text; }
-
-/* Badges: a fact, toned by meaning; `dot` makes a status chip. */
+/* A fact: a quiet grey outline pill; a tone colours only its icon. */
 .ds-badge {
   font-size: 11px;
-  font-weight: 500;
   min-height: 18px;
-  padding: 0 6px;
-  border-radius: 4px;
-  border: 1px solid @herder_stroke;
-  background-color: @herder_raised;
+  padding: 0 8px;
+  border-radius: 9px;
+  border: 1px solid @herder_stroke_strong;
   color: @herder_text_secondary;
 }
-.ds-badge.info { color: @herder_primary; background-color: @herder_accent_subtle; border-color: @herder_accent_border; }
-.ds-badge.success { color: @herder_success; background-color: @herder_success_subtle; border-color: @herder_success_border; }
-.ds-badge.warning { color: @herder_attention; background-color: @herder_attention_subtle; border-color: @herder_attention_border; }
-.ds-badge.danger { color: @herder_danger; background-color: @herder_danger_subtle; border-color: @herder_danger_border; }
-.ds-dot { min-width: 6px; min-height: 6px; border-radius: 3px; background-color: @herder_text_secondary; }
+.ds-badge image { -gtk-icon-size: 11px; color: @herder_text_secondary; }
+image.info { color: @herder_primary; }
+image.success { color: @herder_success; }
+image.warning { color: @herder_attention; }
+image.danger { color: @herder_danger; }
+
+/* A state: a dot and a word. */
+.ds-dot { min-width: 7px; min-height: 7px; border-radius: 4px; background-color: @herder_text_muted; }
 .ds-dot.info { background-color: @herder_primary; }
 .ds-dot.success { background-color: @herder_success; }
 .ds-dot.warning { background-color: @herder_attention; }
 .ds-dot.danger { background-color: @herder_danger; }
+.ds-status { font-size: 12px; color: @herder_text_secondary; }
 
-/* Section header: title and count. */
-.ds-count { font-size: 11.5px; color: @herder_text_muted; font-feature-settings: "tnum"; }
+/* A usage meter: neutral, amber from 70%, red from 90%. */
+.ds-track { background-color: @herder_raised; border-radius: 2px; }
+.ds-fill { background-color: @herder_text_secondary; border-radius: 2px; }
+.ds-fill.high { background-color: @herder_attention; }
+.ds-fill.full { background-color: @herder_error; }
 
-/* Callouts: info, warning, danger, success. */
-.ds-callout { padding: 12px; border-radius: 8px; border: 1px solid @herder_stroke; }
-.ds-callout.info { background-color: @herder_accent_subtle; border-color: @herder_accent_border; }
-.ds-callout.info .ds-callout-icon { color: @herder_primary; }
-.ds-callout.warning { background-color: @herder_attention_subtle; border-color: @herder_attention_border; }
-.ds-callout.warning .ds-callout-icon { color: @herder_attention; }
-.ds-callout.danger { background-color: @herder_danger_subtle; border-color: @herder_danger_border; }
-.ds-callout.danger .ds-callout-icon { color: @herder_danger; }
-.ds-callout.success { background-color: @herder_success_subtle; border-color: @herder_success_border; }
-.ds-callout.success .ds-callout-icon { color: @herder_success; }
+/* A row's leading mark: a glyph or an initial on a round neutral tile. */
+.ds-mark { border-radius: 16px; background-color: @herder_raised; color: @herder_text_secondary; }
+.ds-initial { font-weight: 700; font-size: 13px; }
 
-/* Rows in a group, split by hairlines; a table's header. */
-.ds-row { padding: 8px 12px; min-height: 28px; }
-.ds-row:hover { background-color: alpha(@herder_raised, 0.6); }
-.ds-table-header { padding: 8px 0; border-bottom: 1px solid @herder_stroke; }
-.ds-table-row { padding: 8px 0; min-height: 28px; border-bottom: 1px solid @herder_stroke; }
+/* A callout and a tool run: cards padded as a row is. */
+.ds-callout, .ds-tool { padding: 12px; }
 
-/* Form fields: the error replaces the help, and the box turns red. */
-entry.ds-input {
-  min-height: 32px;
-  border-radius: 8px;
-  background-color: @herder_card;
-  border: 1px solid @herder_stroke_strong;
-  box-shadow: none;
+/* The user's message, and the composer under a session. */
+.ds-bubble { background-color: @herder_bubble; border-radius: 14px; padding: 8px 12px; }
+.ds-composer { padding: 12px; border-radius: 14px; }
+
+/* A dialog drawn in place, as AdwDialog draws itself, over its dimmed window. */
+.ds-scrim { background-color: alpha(black, 0.35); }
+.ds-dialog {
+  background-color: @herder_sheet;
+  border-radius: 14px;
+  box-shadow: 0 8px 32px alpha(black, 0.3), 0 0 0 1px alpha(black, 0.12);
 }
-entry.ds-input:focus-within { border-color: @herder_primary; outline: 3px solid alpha(@herder_primary, 0.3); }
-entry.ds-input.ds-invalid { border-color: @herder_danger; }
-.ds-field-error { font-size: 11.5px; color: @herder_danger; }
-
-/* Empty state: icon tile, title, one sentence, one action. */
-.ds-empty-icon {
-  min-width: 44px;
-  min-height: 44px;
-  border-radius: 10px;
-  background-color: @herder_raised;
-  border: 1px solid @herder_stroke;
-  color: @herder_text_secondary;
-}
-
-/* The destructive confirmation's facts. */
-.ds-reach-wide { color: @herder_danger; font-weight: 600; }
-
-/* The gallery's colour swatches. */
-.ds-swatch-canvas { background-color: @herder_canvas; border: 1px solid @herder_stroke; border-radius: 8px; }
-.ds-swatch-pane { background-color: @herder_pane; border: 1px solid @herder_stroke; border-radius: 8px; }
-.ds-swatch-card { background-color: @herder_card; border: 1px solid @herder_stroke; border-radius: 8px; }
-.ds-swatch-sheet { background-color: @herder_sheet; border: 1px solid @herder_stroke; border-radius: 8px; }
-.ds-swatch-card_in_sheet { background-color: @herder_card_in_sheet; border: 1px solid @herder_stroke; border-radius: 8px; }
-.ds-swatch-raised { background-color: @herder_raised; border: 1px solid @herder_stroke; border-radius: 8px; }
-.ds-swatch-stroke { background-color: @herder_stroke; border: 1px solid @herder_stroke; border-radius: 8px; }
-.ds-swatch-stroke_strong { background-color: @herder_stroke_strong; border: 1px solid @herder_stroke; border-radius: 8px; }
-.ds-swatch-text { background-color: @herder_text; border: 1px solid @herder_stroke; border-radius: 8px; }
-.ds-swatch-text_secondary { background-color: @herder_text_secondary; border: 1px solid @herder_stroke; border-radius: 8px; }
-.ds-swatch-text_muted { background-color: @herder_text_muted; border: 1px solid @herder_stroke; border-radius: 8px; }
-.ds-swatch-primary { background-color: @herder_primary; border: 1px solid @herder_stroke; border-radius: 8px; }
-.ds-swatch-accent_subtle { background-color: @herder_accent_subtle; border: 1px solid @herder_stroke; border-radius: 8px; }
-.ds-swatch-accent_border { background-color: @herder_accent_border; border: 1px solid @herder_stroke; border-radius: 8px; }
-.ds-swatch-attention { background-color: @herder_attention; border: 1px solid @herder_stroke; border-radius: 8px; }
-.ds-swatch-success { background-color: @herder_success; border: 1px solid @herder_stroke; border-radius: 8px; }
-.ds-swatch-error { background-color: @herder_error; border: 1px solid @herder_stroke; border-radius: 8px; }
-.ds-swatch-running { background-color: @herder_running; border: 1px solid @herder_stroke; border-radius: 8px; }
-.ds-swatch-waiting { background-color: @herder_waiting; border: 1px solid @herder_stroke; border-radius: 8px; }
-.ds-swatch-idle { background-color: @herder_idle; border: 1px solid @herder_stroke; border-radius: 8px; }
-.ds-swatch-merged { background-color: @herder_merged; border: 1px solid @herder_stroke; border-radius: 8px; }
-.ds-swatch-limit { background-color: @herder_limit; border: 1px solid @herder_stroke; border-radius: 8px; }
-.ds-swatch-child { background-color: @herder_child; border: 1px solid @herder_stroke; border-radius: 8px; }
-.ds-swatch-danger { background-color: @herder_danger; border: 1px solid @herder_stroke; border-radius: 8px; }
-.ds-swatch-danger_subtle { background-color: @herder_danger_subtle; border: 1px solid @herder_stroke; border-radius: 8px; }
-.ds-swatch-danger_border { background-color: @herder_danger_border; border: 1px solid @herder_stroke; border-radius: 8px; }
-.ds-swatch-danger_strong { background-color: @herder_danger_strong; border: 1px solid @herder_stroke; border-radius: 8px; }
