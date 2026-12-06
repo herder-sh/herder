@@ -346,7 +346,7 @@ struct BotsTests {
     @Test func peopleWithNoOwnerAreWarned() {
         let approver = BotUser(externalUserId: "U1", displayName: "Kim", dm: true, channels: true, approve: true, notify: false)
         #expect(BotRole.hint([]) == nil)
-        #expect(BotRole.hint([approver])?.hasPrefix("No owner") == true)
+        #expect(BotRole.hint([approver])?.hasSuffix("Make someone Owner.") == true)
         #expect(BotRole.hint([approver, BotRole.owner.applied(to: approver)]) == nil)
     }
 

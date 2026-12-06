@@ -64,10 +64,15 @@ struct BotSessions: View {
         let rows = sections.flatMap(\.trees) + (showsArchived ? archived : [])
         List {
             if sections.isEmpty && archived.isEmpty {
-                Text(query.isEmpty ? "No bot conversations yet." : "No sessions match.")
-                    .foregroundStyle(Theme.tertiary)
-                    .padding(.vertical, 24)
-                    .taskListRow()
+                Group {
+                    if query.isEmpty {
+                        EmptyState(symbol: "bubble.left.and.bubble.right", title: "No bot conversations yet",
+                                   message: "When someone messages one of your bots, the conversation shows up here.")
+                    } else {
+                        EmptyState(symbol: "magnifyingglass", title: "No conversations match “\(query)”")
+                    }
+                }
+                .taskListRow()
             }
             ForEach(sections, id: \.group.id) { section in
                 TaskSectionHeading(title: fleet.botName(section.group), count: section.trees.count)
@@ -102,10 +107,11 @@ struct BotSessions: View {
     /// "Archived · N", which shows or hides the archived tasks.
     private func archivedLine(_ count: Int) -> some View {
         Button {
-            withAnimation(.snappy) { showsArchived.toggle() }
+            withAnimation(Motion.standard) { showsArchived.toggle() }
         } label: {
-            HStack(spacing: 6) {
-                Text("Archived · \(count)")
+            HStack(spacing: Space.p6) {
+                Text("Archived")
+                Text("\(count)").monospacedDigit()
                 Image(systemName: "chevron.right")
                     .font(.caption2.weight(.bold))
                     .rotationEffect(.degrees(showsArchived ? 90 : 0))
@@ -114,9 +120,9 @@ struct BotSessions: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .font(.caption)
+        .font(Theme.meta)
         .foregroundStyle(Theme.tertiary)
-        .padding(.vertical, 10)
+        .padding(.vertical, Space.p12)
         .accessibilityLabel(showsArchived ? "Hide Archived" : "Show Archived")
         .taskListRow()
     }
