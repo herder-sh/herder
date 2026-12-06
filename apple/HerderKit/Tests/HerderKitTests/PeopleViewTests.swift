@@ -21,7 +21,7 @@ import Testing
         let sheet = PersonSheet(directory: directory, person: kim, setRole: { _, _ in }, signOut: { _ in }, itsMe: {})
         let removal = sheet.removal(directory.devices(of: kim))
         #expect(removal.title == "Remove person Kim from all your machines?")
-        #expect(removal.detail == "kim-6")
+        #expect(removal.detail.isEmpty, "no one else is called Kim")
         #expect(removal.needsTyping, "a removal from every machine asks for the name")
         #expect(removal.consequences.contains("Their 2 devices are signed out there."))
     }
@@ -43,11 +43,24 @@ import Testing
         let signOut = sheet.signOutConfirmation(phone)
         #expect(signOut.title == "Sign out device Kim’s iPhone of this Mac, trash-can-01 and draugelis?")
         #expect(signOut.confirmTitle == "Sign out of this Mac, trash-can-01 and draugelis")
-        #expect(signOut.detail == "herder-ios", "two iPhones of one person differ by their id")
+        #expect(signOut.detail.isEmpty, "Kim has one iPhone")
     }
 
     @Test func theActsForBannerNamesNoUserId() {
         #expect(!ActsForBanner.message("devbox").contains("u-"))
         #expect(ActsForBanner.message("devbox").contains("devbox"))
+    }
+
+    @Test func namesakesGetASecondLineThatTellsThemApart() {
+        var directory = Directory.demo(now: now)
+        directory.teammates.append(Directory.Person(id: "sam-2", name: "Sam", roles: ["mac": .owner, "trash": .owner,
+                                                                                     "draugelis": .owner, "hub-0": .owner,
+                                                                                     "draugelis-hub": .owner]))
+        #expect(PersonSheet.namesake(directory, directory.teammates[0]) == "Member on all your machines")
+        #expect(PersonSheet.namesake(directory, directory.teammates[2]) == "Owner on all your machines")
+        let phones = [Directory.Device(id: "p1", kind: .phone, lastSeen: now, paired: ["mac": ["a"]]),
+                      Directory.Device(id: "p2", kind: .phone, lastSeen: now, paired: ["mac": ["b"], "trash": ["c"]])]
+        #expect(PersonSheet.namesake(phones[1], among: phones, now: now) == "On 2 machines, seen today")
+        #expect(PersonSheet.namesake(phones[1], among: [phones[1]], now: now).isEmpty)
     }
 }

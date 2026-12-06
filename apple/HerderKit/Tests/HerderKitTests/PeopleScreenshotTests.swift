@@ -72,6 +72,8 @@ import Testing
             .frame(width: width, height: height, alignment: .topLeading)
             .layer(layer)
             .environment(\.colorScheme, scheme)
+            .environment(\.forcedColorScheme, nil)
+            .environment(\.touchLayout, width < 500)
         let host = NSHostingView(rootView: view)
         host.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
         host.frame = NSRect(origin: .zero, size: CGSize(width: width, height: height))
