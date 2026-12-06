@@ -1681,9 +1681,12 @@ fn day(at: Timestamp) -> String {
 // screen: welcome
 fn welcome_page() -> (gtk::Widget, gtk::Button, gtk::Button) {
     // One primary action, as the Mac's and iPhone's Welcome.
-    use crate::design::{Kind, Size, button};
-    let new = button("Get Started", Kind::Primary, Size::Large);
-    let existing = button("I Already Use herder", Kind::Secondary, Size::Large);
+    use crate::design::{Kind, button};
+    let new = button("Get Started", Kind::Primary);
+    let existing = button("I Already Use herder", Kind::Secondary);
+    // GNOME's onboarding buttons: wide pills.
+    new.add_css_class("pill");
+    existing.add_css_class("pill");
     let choices = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .spacing(8)

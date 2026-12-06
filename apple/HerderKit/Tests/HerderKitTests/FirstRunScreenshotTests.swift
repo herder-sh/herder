@@ -26,7 +26,7 @@ import Testing
         flow.step = .machine
         flow.take("https://example.com/not-a-link")
         let screen = WelcomeScreen(flow: flow, existing: {}, scan: nil, paste: {}, approve: {}, finish: { _ in })
-            .environment(\.welcomeCompact, false)
+            .environment(\.touchLayout, false)
             .environment(\.welcomeDevice, "Mac")
         try await shoot(screen, width: 960, height: 680, named: "welcome-problem-mac")
     }
@@ -79,7 +79,7 @@ import Testing
 
     private func shoot(_ content: some View, width: CGFloat, height: CGFloat, scheme: ColorScheme,
                        named name: String) async throws {
-        let host = NSHostingView(rootView: content.environment(\.colorScheme, scheme).frame(width: width, height: height))
+        let host = NSHostingView(rootView: content.environment(\.colorScheme, scheme).environment(\.forcedColorScheme, nil).frame(width: width, height: height))
         host.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
         host.frame = NSRect(x: 0, y: 0, width: width, height: height)
         let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)

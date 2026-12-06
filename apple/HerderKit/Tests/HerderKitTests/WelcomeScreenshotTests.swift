@@ -63,10 +63,10 @@ import Testing
         let (width, height) = phone ? (402.0, 874.0) : (960.0, 680.0)
         let screen = WelcomeScreen(flow: flow, existing: {}, scan: phone ? {} : nil, paste: {}, approve: {},
                                    finish: { _ in }, biometry: phone ? "Face ID" : "Touch ID")
-            .environment(\.welcomeCompact, phone)
+            .environment(\.touchLayout, phone)
             .environment(\.welcomeDevice, phone ? "iPhone" : "Mac")
             .environment(\.exploreDemo, {})
-        let view = NSHostingView(rootView: screen.environment(\.colorScheme, scheme).frame(width: width, height: height))
+        let view = NSHostingView(rootView: screen.environment(\.colorScheme, scheme).environment(\.forcedColorScheme, nil).frame(width: width, height: height))
         view.frame = CGRect(x: 0, y: 0, width: width, height: height)
         let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
