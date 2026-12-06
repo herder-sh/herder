@@ -320,7 +320,7 @@ struct FleetView: View {
     }
 
     private var selection: Binding<SidebarItem> {
-        Binding(get: { item }, set: select)
+        Binding(get: { item }, set: { select($0) })
     }
 
     /// The Projects tab's stack on iPhone: entering a project's screen pushes its recent session
