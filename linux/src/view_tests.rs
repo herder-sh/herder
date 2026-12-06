@@ -316,6 +316,17 @@ fn the_composer_leads_with_attach_and_ends_with_send() {
     );
 }
 
+/// The editor keeps at least a line, so its placeholder never sits over the controls.
+#[gtk::test]
+fn the_composer_editor_is_at_least_a_line_tall() {
+    let (window, _) = open("switched");
+    window.present();
+    window.set_size(1100, 760);
+    settle(Duration::from_millis(300));
+    let height = window.session_view().editor_height();
+    assert!(height >= 32, "the editor is {height} px tall");
+}
+
 #[gtk::test]
 fn the_composer_attaches_images_and_sends_them_with_the_prompt() {
     let (window, sent) = open("chat");
@@ -419,7 +430,7 @@ fn the_controls_switch_account_provider_model_and_mode() {
     let view = window.session_view();
     assert_eq!(
         view.controls(),
-        ("claude-main".into(), "claude-opus-4".into(), "ask".into())
+        ("claude-main".into(), "claude-opus-4".into(), "Ask".into())
     );
     // Same provider: the conversation continues; another provider replays the transcript.
     view.pick_account(1);
