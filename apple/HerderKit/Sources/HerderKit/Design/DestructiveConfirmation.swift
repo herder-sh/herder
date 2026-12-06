@@ -91,7 +91,12 @@ struct DestructiveConfirmation: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.p16) {
                 header
-                subject
+                // The facts take the key-above-value layout together where any would be cut on
+                // one line, as a long email on the Mac.
+                ViewThatFits(in: .horizontal) {
+                    subject(stacked: touch)
+                    subject(stacked: true)
+                }
                 undo
                 if action.needsTyping { confirmField }
                 if let refusal { Callout(.danger, title: "Couldn’t \(action.verb.lowercased()) it", message: refusal) }
@@ -129,10 +134,10 @@ struct DestructiveConfirmation: View {
 
     /// The object and its scope, as a group of facts. Every value is drawn alike; the scope tag
     /// is what marks a fleet-wide removal.
-    private var subject: some View {
+    private func subject(stacked: Bool) -> some View {
         VStack(spacing: 0) {
-            fact(String(action.object.prefix(1)).uppercased() + String(action.object.dropFirst())) {
-                VStack(alignment: touch ? .leading : .trailing, spacing: Space.p2) {
+            fact(String(action.object.prefix(1)).uppercased() + String(action.object.dropFirst()), stacked: stacked) {
+                VStack(alignment: stacked ? .leading : .trailing, spacing: Space.p2) {
                     // The name and its tag are one unit: the name cuts in its middle, the tag
                     // never moves off its line.
                     HStack(spacing: Space.p8) {
@@ -146,24 +151,25 @@ struct DestructiveConfirmation: View {
                 }
             }
             RowDivider()
-            fact("Where") { value(action.scope.place) }
+            fact("Where", stacked: stacked) { value(action.scope.place, stacked: stacked) }
             RowDivider()
-            fact("Reaches") { value(action.scope.reach) }
+            fact("Reaches", stacked: stacked) { value(action.scope.reach, stacked: stacked) }
         }
         .surface()
     }
 
-    private func value(_ text: String) -> some View {
+    private func value(_ text: String, stacked: Bool) -> some View {
         Text(text).font(Theme.body).foregroundStyle(Theme.text)
-            .multilineTextAlignment(touch ? .leading : .trailing)
+            .multilineTextAlignment(stacked ? .leading : .trailing)
             .fixedSize(horizontal: false, vertical: true)
     }
 
     /// A fact: its key, then its value. On the Mac on one line, the value at the trailing edge;
-    /// in the touch layout the key above its value, so a long value has the whole width.
+    /// `stacked` (the touch layout, or a value too long for the line) the key above its value,
+    /// so the value has the whole width.
     @ViewBuilder
-    private func fact<Value: View>(_ key: String, @ViewBuilder value: () -> Value) -> some View {
-        if touch {
+    private func fact<Value: View>(_ key: String, stacked: Bool, @ViewBuilder value: () -> Value) -> some View {
+        if stacked {
             VStack(alignment: .leading, spacing: Space.p2) {
                 Text(key).font(Theme.meta).foregroundStyle(Theme.secondary)
                 value()

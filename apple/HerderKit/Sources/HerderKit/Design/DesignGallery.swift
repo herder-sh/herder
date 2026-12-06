@@ -116,10 +116,11 @@ struct DesignGallery: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, Space.p4)
             providerSection("Claude", count: 3) {
-                DataRow(title: email, subtitle: compact ? "Hub login · In use" : "Hub login · CLI 2.1.310",
+                DataRow(title: email, subtitle: compact ? "In use" : "Hub login · CLI 2.1.310",
                         titleTruncation: .middle, open: nil) {
                     mark("claude")
                 } accessories: {
+                    // On the iPhone the tag says hub or machine; the subtitle says only its state.
                     ScopeTag(.hub("studio"))
                     if !compact {
                         usage(42)
@@ -129,7 +130,7 @@ struct DesignGallery: View {
                     loginMenu(.hub("studio"))
                 }
                 RowDivider()
-                DataRow(title: email, subtitle: compact ? "Machine login · Fallback" : "Machine login · CLI 2.1.304",
+                DataRow(title: email, subtitle: compact ? "Fallback" : "Machine login · CLI 2.1.304",
                         titleTruncation: .middle, open: nil) {
                     mark("claude")
                 } accessories: {
@@ -142,7 +143,7 @@ struct DesignGallery: View {
                     loginMenu(.machine(machineName))
                 }
                 RowDivider()
-                DataRow(title: "sam@example.com", subtitle: compact ? "Hub login · Signed out" : "Hub login · CLI 2.1.310",
+                DataRow(title: "sam@example.com", subtitle: compact ? "Signed out" : "Hub login · CLI 2.1.310",
                         titleTruncation: .middle, open: nil) {
                     mark("claude")
                 } accessories: {
@@ -157,7 +158,7 @@ struct DesignGallery: View {
                 }
             }
             providerSection("Codex", count: 1) {
-                DataRow(title: "dev@example.com", subtitle: compact ? "Machine login · Ready" : "Machine login · CLI 0.48.0",
+                DataRow(title: "dev@example.com", subtitle: compact ? "Ready" : "Machine login · CLI 0.48.0",
                         titleTruncation: .middle, open: nil) {
                     mark("codex")
                 } accessories: {
@@ -319,7 +320,7 @@ private struct GalleryWindow<Actions: View, Content: View>: View {
             VStack(alignment: .leading, spacing: 0) {
                 if compact {
                     // An iPhone's navigation bar holds the actions; the large title under it has
-                    // the whole width and wraps to a second line rather than cut.
+                    // the whole width and wraps, up to three lines, rather than cut.
                     HStack(spacing: Space.p8) {
                         Spacer(minLength: 0)
                         actions
@@ -329,7 +330,7 @@ private struct GalleryWindow<Actions: View, Content: View>: View {
                     Text(title)
                         .font(Font.largeTitle.weight(.bold))
                         .foregroundStyle(Theme.text)
-                        .lineLimit(2)
+                        .lineLimit(3)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, Space.p16)
                         .padding(.bottom, Space.p8)

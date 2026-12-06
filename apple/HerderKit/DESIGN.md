@@ -150,6 +150,7 @@ menu); shorter inits leave out what a row doesn't use.
 - Layout: on the Mac a `DataRow` is one line of title and subtitle, then its accessories. In
   the touch layout its title has the whole width and the accessories end the subtitle's line,
   in every row whatever its state: a tag never cuts a name, and a list's rows look alike.
+  Don't repeat in the subtitle what an accessory says ("Hub login" beside a hub `ScopeTag`).
 - Hover lights only rows that act (open or menu), in `Theme.hover`. Row actions go in the
   trailing menu; the row itself opens the object.
 
@@ -189,7 +190,7 @@ replaces the help and turns the border red; focus rings in the accent.
 `PageHeader(title:status:shortStatus:state:icon:switcher:actions:)`. Title, live status, then
 the actions: `PaneButton`s (one `prominent`), `HeaderButton`s for icon controls. All controls
 are `HeaderControl.height`; below 480 pt they collapse to icons. In the touch layout a long
-title takes a second line, and the status goes under it, never beside a cut title.
+title wraps, up to three lines, and the status goes under it, never beside a cut title.
 
 ### Menus (`MoreMenu.swift`)
 `MoreMenu(help:) { items }`: the ⋯ of an object's other actions: open and edit first, copy,
