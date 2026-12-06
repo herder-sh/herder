@@ -174,23 +174,55 @@ import Testing
         try await shoot(section, size: CGSize(width: 720, height: 320), named: "remote-access-public-addresses.png")
     }
 
-    /// Each removal on these pages, as its confirmation states it.
+    /// Each removal on these pages, as its confirmation states it, at a sheet's width and, with
+    /// long names, an iPhone's.
     @Test func drawsTheRemovals() async throws {
-        let config = DestructiveAction(
-            verb: "Remove", object: "WireGuard config", identity: "Home router", detail: "home.example.net:51821",
-            scope: .device, consequences: ["Its private key is deleted from this device.",
-                                           "trash-can-01 reconnects over another route."],
-            recovery: "Import the config again from your WireGuard server.") { nil }
-        try await shoot(DestructiveConfirmation(action: config), size: CGSize(width: 480, height: 520),
+        let config = OwnVpnFacts.removal(of: homeTunnel(), carried: ["trash-can-01"]) { nil }
+        try await shoot(DestructiveConfirmation(action: config), size: CGSize(width: 480, height: 560),
                         named: "remote-access-remove-config.png")
-        let wireGuard = DestructiveAction(
-            verb: "Turn off", object: "Hub WireGuard", identity: "home.example.net:51820", scope: .hub("herder-hub-0"),
-            preposition: "on",
-            consequences: ["Every device and machine that uses it loses this route and reconnects another way.",
-                           "Each device turns on Use on this device again once it is back on."],
-            recovery: "Turn it on again with the same endpoint and port.") { nil }
+        let wireGuard = HubWireGuardFacts.turningOff("home.example.net:51820", on: "herder-hub-0") { nil }
         try await shoot(DestructiveConfirmation(action: wireGuard), size: CGSize(width: 480, height: 620),
                         named: "remote-access-turn-off-wireguard.png")
+        let long = OwnVpnFacts.removal(of: longConfig.options.tunnels[0],
+                                       carried: ["trash-can-01-in-the-garage", "work-macbook-pro-16-inch"]) { nil }
+        try await shoot(DestructiveConfirmation(action: long), size: CGSize(width: 390, height: 760),
+                        named: "remote-access-remove-config-long-iphone.png")
+        let longHub = HubWireGuardFacts.turningOff("a-very-long-dynamic-dns-name.home.example.net:51820",
+                                                   on: "herder-hub-in-the-basement-rack") { nil }
+        try await shoot(DestructiveConfirmation(action: longHub), size: CGSize(width: 390, height: 820),
+                        named: "remote-access-turn-off-wireguard-long-iphone.png")
+    }
+
+    /// Every machine, the hub and the config with a long name, at an iPhone's width: names cut
+    /// at their end on one line, nothing wraps under a value or runs off the side.
+    @Test func drawsLongNamesAtIPhoneWidth() async throws {
+        let long = ["work-macbook-pro-16-inch-2024", "trash-can-01-in-the-garage-closet",
+                    "draugelis-living-room-mini", "herder-hub-in-the-basement-rack"]
+        func renamed(_ machines: [Machine]) -> [Machine] {
+            machines.enumerated().map { index, machine in
+                var machine = machine
+                if index < long.count { machine.name = long[index] }
+                return machine
+            }
+        }
+        var machines = remoteFleet(now: now)
+        machines[3].address = "wss://hub.example.com"
+        machines[0].addresses = ["172.20.10.5:7447", "100.101.1.2:7447", "hub://h-hub"]
+        machines[0].address = "hub://h-hub"
+        machines[0].pinnedAddress = "hub://h-hub"
+        machines = renamed(machines)
+        let routes = machines.map { MachineRoutes($0, among: machines) }
+        let config = longConfig.options.tunnels[0]
+        var options = RemoteOptions(hub: "h-hub", owner: true, tunnels: [
+            RemoteOptions.Tunnel(id: config.id, name: config.name, endpoint: config.endpoint,
+                                 allowedIps: config.allowedIps, up: true),
+        ])
+        options.read(remoteOffer())
+        let reach = FleetReach(machines: machines, options: options, now: now)
+        for way in [WayIn.ownVpn, .hubWireGuard, .cloudflare, .publicAddress] {
+            try await shoot(RemoteAccessView(access: reach, machines: routes, open: way) { _ in },
+                            size: CGSize(width: 390, height: 1300), named: "remote-access-long-\(way)-iphone.png")
+        }
     }
 
     private func shoot(_ content: some View, size: CGSize, named name: String) async throws {
