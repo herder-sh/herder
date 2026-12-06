@@ -1366,8 +1366,10 @@ fn bots_screenshots() {
     dialog("Kim", "bot-person.png");
 }
 
-/// The Remote access page over the Mac's screenshot fleet: its summary open on Your VPN, each
-/// other tab, Hub's card, and the proxy headers dialog.
+/// The Remote access page over the Mac's screenshot fleet, in dark and in light (`-light`):
+/// Hub's row, the page, each way in that has controls opened, a machine's routes, the proxy
+/// headers dialog, the confirmation that turns the hub's WireGuard off, and the page of a
+/// fleet with nothing set up.
 #[gtk::test]
 #[ignore = "writes the PR's screenshots; needs a display"]
 fn remote_access_screenshots() {
@@ -1378,102 +1380,167 @@ fn remote_access_screenshots() {
         settings.set_gtk_enable_animations(false);
     }
     let dir = out_dir("linux-remote-access");
-    let window = MainWindow::new(None);
-    window.present();
-    window.set_size(1440, 900);
-    window.set_sender(std::rc::Rc::new(|_, command| {
-        Box::pin(async move {
-            Ok(match command {
-                CommandBody::GetRemoteAccess => CommandResult::RemoteAccess {
-                    remote_access: Box::new(
-                        serde_json::from_value(json!({
-                            "settings": {
-                                "wireguard": { "port": 51820, "endpoint": "home.example.net:51820" },
-                                "cloudflare": {
-                                    "account_id": "0123456789abcdef", "api_token": "cloudflare/CLOUDFLARE_API_TOKEN",
-                                    "relay": true, "tunnel_hostname": "hub.example.com",
-                                },
-                            },
-                            "wireguard": { "endpoint": "home.example.net:51820", "enrolled": true },
-                            "tunnel": { "url": "wss://hub.example.com", "state": "up" },
-                            "relay": { "url": "", "state": "failed", "error": "the token lacks Workers Scripts edit" },
-                        }))
-                        .expect("remote access"),
-                    ),
-                },
-                other => crate::view_tests::remote_answers(&other)?,
-            })
-        })
-    }));
-    window.set_ops(std::rc::Rc::new(crate::view_tests::RemoteOps(
-        std::rc::Rc::default(),
-    )));
-    let mut fleet = crate::view_tests::remote_fleet();
-    if let Some(hub) = fleet.iter_mut().find(|m| m.name == "herder-hub-0") {
-        hub.front_doors = vec![herder_client_core::FrontDoor {
-            address: "wss://hub.example.com".to_owned(),
-            expires_at: Some("2026-12-31T00:00:00Z".parse().expect("a time")),
-            sign_in: false,
-        }];
-    }
-    window.show_machines(&fleet);
-    window.pick_for_test(crate::lists::Section::Hub);
-    settle(Duration::from_millis(1500));
-    window.flush();
-    settle(Duration::from_millis(500));
-    capture(&window.root(), &dir.join("hub.png"));
-
-    window
-        .hub_rows()
-        .into_iter()
-        .find(|row| row.title().starts_with("Remote access, "))
-        .expect("the card")
-        .emit_activate();
-    settle(Duration::from_millis(800));
-    let summary = window
-        .hub_rows()
-        .into_iter()
-        .find_map(|row| row.downcast::<adw::ExpanderRow>().ok())
-        .expect("the summary");
-    summary.set_expanded(true);
-    settle(Duration::from_millis(600));
-    capture(&window.root(), &dir.join("summary.png"));
-    if window.hub_scroll_to(700.0) {
-        settle(Duration::from_millis(600));
-        capture(&window.root(), &dir.join("summary-2.png"));
-        window.hub_scroll_to(0.0);
-    }
-    summary.set_expanded(false);
-    let mut stacks: Vec<gtk::Stack> = Vec::new();
-    crate::window::find_all_for_test(window.root().upcast_ref(), &mut stacks);
-    let tabs = stacks
-        .into_iter()
-        .find(|stack| stack.child_by_name("cloudflare").is_some())
-        .expect("the tabs");
-    for tab in ["hub-wireguard", "cloudflare", "others"] {
-        tabs.set_visible_child_name(tab);
-        settle(Duration::from_millis(600));
-        capture(&window.root(), &dir.join(format!("{tab}.png")));
-        if window.hub_scroll_to(700.0) {
+    for (scheme, suffix) in [
+        (adw::ColorScheme::ForceDark, ""),
+        (adw::ColorScheme::ForceLight, "-light"),
+    ] {
+        adw::StyleManager::default().set_color_scheme(scheme);
+        let shot = |window: &MainWindow, name: &str| {
             settle(Duration::from_millis(600));
-            capture(&window.root(), &dir.join(format!("{tab}-2.png")));
-            window.hub_scroll_to(0.0);
+            capture(&window.root(), &dir.join(format!("{name}{suffix}.png")));
+        };
+        // A dialog alone: broadway fails drawing a window under one.
+        let shot_dialog = |window: &MainWindow, name: &str| {
+            settle(Duration::from_millis(600));
+            let mut dialogs: Vec<adw::Dialog> = Vec::new();
+            crate::window::find_all_for_test(window.root().upcast_ref(), &mut dialogs);
+            let dialog = dialogs.last().expect("a dialog");
+            capture(dialog, &dir.join(format!("{name}{suffix}.png")));
+        };
+        let window = MainWindow::new(None);
+        window.present();
+        window.set_size(1200, 900);
+        window.set_sender(std::rc::Rc::new(|_, command| {
+            Box::pin(async move {
+                Ok(match command {
+                    CommandBody::GetRemoteAccess => CommandResult::RemoteAccess {
+                        remote_access: Box::new(
+                            serde_json::from_value(json!({
+                                "settings": {
+                                    "wireguard": { "port": 51820, "endpoint": "home.example.net:51820" },
+                                    "cloudflare": {
+                                        "account_id": "0123456789abcdef", "api_token": "cloudflare/CLOUDFLARE_API_TOKEN",
+                                        "relay": true, "tunnel_hostname": "hub.example.com",
+                                    },
+                                },
+                                "wireguard": { "endpoint": "home.example.net:51820", "enrolled": true },
+                                "tunnel": { "url": "wss://hub.example.com", "state": "up" },
+                                "relay": { "url": "", "state": "failed", "error": "the token lacks Workers Scripts edit" },
+                            }))
+                            .expect("remote access"),
+                        ),
+                    },
+                    other => crate::view_tests::remote_answers(&other)?,
+                })
+            })
+        }));
+        window.set_ops(std::rc::Rc::new(crate::view_tests::RemoteOps(
+            std::rc::Rc::default(),
+        )));
+        let mut fleet = crate::view_tests::remote_fleet();
+        if let Some(hub) = fleet.iter_mut().find(|m| m.name == "herder-hub-0") {
+            hub.front_doors = vec![herder_client_core::FrontDoor {
+                address: "wss://hub.example.com".to_owned(),
+                expires_at: Some("2026-12-31T00:00:00Z".parse().expect("a time")),
+                sign_in: false,
+            }];
         }
-    }
+        window.show_machines(&fleet);
+        window.pick_for_test(crate::lists::Section::Hub);
+        settle(Duration::from_millis(1500));
+        window.flush();
+        shot(&window, "hub");
 
-    let dialog = crate::remote_page::address_headers(
-        &window.root(),
-        std::rc::Rc::new(crate::view_tests::RemoteOps(std::rc::Rc::default())),
-        &herder_protocol::HostId::new("herder-hub-0"),
-        "wss://hub.example.com",
-        &[
-            "cf-access-client-id".to_owned(),
-            "cf-access-client-secret".to_owned(),
-        ],
-    );
-    settle(Duration::from_millis(800));
-    capture(&dialog, &dir.join("address-headers.png"));
-    dialog.close();
+        window
+            .hub_rows()
+            .into_iter()
+            .find(|row| row.has_css_class("remote-card"))
+            .expect("the remote access row")
+            .emit_activate();
+        settle(Duration::from_millis(800));
+        shot(&window, "page");
+        let ways = || -> Vec<adw::ExpanderRow> {
+            let mut rows: Vec<adw::ExpanderRow> = Vec::new();
+            crate::window::find_all_for_test(window.root().upcast_ref(), &mut rows);
+            rows.into_iter()
+                .filter(|row| row.has_css_class("way-in"))
+                .collect()
+        };
+        for way in ["own-vpn", "hub-wireguard", "cloudflare", "public-address"] {
+            let row = ways()
+                .into_iter()
+                .find(|row| row.widget_name() == way)
+                .expect("the way in");
+            row.set_expanded(true);
+            settle(Duration::from_millis(600));
+            // The ways in, on the page's canvas, this one open.
+            let group = row
+                .ancestor(adw::PreferencesGroup::static_type())
+                .expect("the ways in");
+            group.add_css_class("ds-canvas");
+            capture(&group, &dir.join(format!("way-{way}{suffix}.png")));
+        }
+        let machine = window
+            .hub_rows()
+            .into_iter()
+            .find_map(|row| {
+                row.downcast::<adw::ExpanderRow>()
+                    .ok()
+                    .filter(|row| row.has_css_class("machine-routes"))
+            })
+            .expect("a machine's routes");
+        machine.set_expanded(true);
+        shot(&window, "machine");
+        machine.set_expanded(false);
+        window.hub_scroll_to(0.0);
+        crate::remote_page::address_headers(
+            &window.root(),
+            std::rc::Rc::new(crate::view_tests::RemoteOps(std::rc::Rc::default())),
+            &herder_protocol::HostId::new("herder-hub-0"),
+            "wss://hub.example.com",
+            &[
+                "cf-access-client-id".to_owned(),
+                "cf-access-client-secret".to_owned(),
+            ],
+        );
+        shot_dialog(&window, "address-headers");
+        close_dialogs(&window);
+
+        // The confirmation Turn Off… asks, drawn in a window of its own: broadway's server
+        // fails drawing a dialog that opens on an input.
+        let options = crate::remote::Options {
+            hub_wireguard: Some("home.example.net:51820".to_owned()),
+            ..Default::default()
+        };
+        let confirmation =
+            crate::design::confirmation(&crate::remote_page::turning_off(&options, "herder-hub-0"));
+        let frame = adw::Window::builder()
+            .default_width(480)
+            .content(&confirmation.root)
+            .build();
+        frame.present();
+        settle(Duration::from_millis(600));
+        capture(&frame, &dir.join(format!("turn-off-wireguard{suffix}.png")));
+        frame.close();
+        // A fleet with no hub and nothing set up: the one thing to do leads the page.
+        let mut home = crate::lists::tests::machine("studio", "studio", Vec::new());
+        home.address = Some("192.168.1.5:7447".to_owned());
+        home.addresses = vec!["192.168.1.5:7447".to_owned()];
+        let none = MainWindow::new(None);
+        none.present();
+        none.set_size(1200, 900);
+        none.show_machines(&[home]);
+        none.pick_for_test(crate::lists::Section::Hub);
+        settle(Duration::from_millis(800));
+        none.hub_rows()
+            .into_iter()
+            .find(|row| row.has_css_class("remote-card"))
+            .expect("the remote access row")
+            .emit_activate();
+        shot(&none, "none");
+        none.root().close();
+        window.root().close();
+    }
+}
+
+/// Closes every dialog over `window`.
+fn close_dialogs(window: &MainWindow) {
+    let mut dialogs: Vec<adw::Dialog> = Vec::new();
+    crate::window::find_all_for_test(window.root().upcast_ref(), &mut dialogs);
+    for dialog in dialogs {
+        dialog.force_close();
+    }
+    settle(Duration::from_millis(200));
 }
 
 /// An agent's `request_secret` and `store_secret` cards, as the Mac's request-secret
