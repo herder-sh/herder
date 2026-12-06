@@ -113,7 +113,7 @@ struct SkillPicker: View {
                     }
                     .padding(.horizontal, Space.p8)
                     .frame(maxWidth: .infinity, minHeight: ControlHeight.md, alignment: .leading)
-                    .background(index == 0 ? Theme.raised : .clear, in: .rect(cornerRadius: Radius.sm))
+                    .background(index == 0 ? Theme.hover : .clear, in: .rect(cornerRadius: Radius.sm))
                     .contentShape(.rect)
                     .hitTarget()
                 }

@@ -490,7 +490,7 @@ struct MenuRow<Content: View>: View {
                 .padding(.horizontal, Space.p8)
                 .padding(.vertical, Space.p4)
                 .frame(minHeight: ControlHeight.md)
-                .background(enabled && highlighted == entry ? Theme.raised : .clear, in: .rect(cornerRadius: Radius.sm))
+                .background(enabled && highlighted == entry ? Theme.hover : .clear, in: .rect(cornerRadius: Radius.sm))
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
