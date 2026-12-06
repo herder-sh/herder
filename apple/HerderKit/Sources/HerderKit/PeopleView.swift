@@ -157,13 +157,25 @@ struct PersonSheet: View {
         directory.columns.count == 1 ? .machine(directory.columns[0].name) : .allMachines
     }
 
+    /// What tells `person` apart from someone of the same name, as a removal's second line:
+    /// their summary, or nothing when no one else has their name.
+    nonisolated static func namesake(_ directory: Directory, _ person: Directory.Person) -> String {
+        directory.everyone.contains { $0.id != person.id && $0.name == person.name } ? summary(directory, person) : ""
+    }
+
+    /// What tells `device` apart from another of theirs with the same title: where it is, and
+    /// when it was last seen; nothing when it has no namesake.
+    nonisolated static func namesake(_ device: Directory.Device, among devices: [Directory.Device], now: Date = .now) -> String {
+        devices.contains { $0.id != device.id && $0.title == device.title } ? "\(device.reach), seen \(device.seen(now: now))" : ""
+    }
+
     /// Takes them off every machine the sheet covers.
     func removal(_ devices: [Directory.Device]) -> DestructiveAction {
         var consequences = ["They can no longer open sessions there."]
         if !devices.isEmpty {
             consequences.append(devices.count == 1 ? "Their device is signed out there." : "Their \(devices.count) devices are signed out there.")
         }
-        return DestructiveAction(verb: "Remove", object: "person", identity: person.name, detail: person.id,
+        return DestructiveAction(verb: "Remove", object: "person", identity: person.name, detail: Self.namesake(directory, person),
                                  scope: Self.scope(directory), consequences: consequences,
                                  recovery: "Invite them again; they join with the passkey they have.") {
             setRole(nil, nil)
@@ -178,7 +190,7 @@ struct PersonSheet: View {
         let scope: Scope = names.count > 1 && names.count == directory.columns.count
             ? .allMachines : .machine(Directory.list(names))
         return DestructiveAction(verb: "Sign out", object: "device", identity: "\(person.name)’s \(device.title)",
-                                 detail: device.id, scope: scope, preposition: "of",
+                                 detail: Self.namesake(device, among: directory.devices(of: person)), scope: scope, preposition: "of",
                                  consequences: ["Sessions open on it stop updating there."],
                                  recovery: "\(person.name) signs in on it again with their passkey.") {
             signOut(device)
