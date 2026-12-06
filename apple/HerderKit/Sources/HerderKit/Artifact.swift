@@ -257,7 +257,7 @@ struct ArtifactBlock: View {
             case .video:
                 ArtifactVideo(artifact: artifact, data: data)
                     .frame(height: 280)
-                    .clipShape(.rect(cornerRadius: Radius.md))
+                    .clipShape(.rect(cornerRadius: Radius.sm))
                     .padding(Space.p8)
             case .page:
                 // A picture of the page, not a page to use: swipes scroll the thread, a click opens it.

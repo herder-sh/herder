@@ -298,12 +298,8 @@ pub fn card(artifact: &Artifact, hooks: &Hooks) -> gtk::Box {
     frame.add_css_class("artifact-card");
     let kind = artifact.kind();
     let id = artifact.attachment.attachment_id.clone();
-    let open_button = gtk::Button::builder()
-        .label("Open")
-        .tooltip_text("Open in the viewer")
-        .valign(gtk::Align::Center)
-        .css_classes(["artifact-open"])
-        .build();
+    let open_button = crate::design::button("Open", crate::design::Kind::Secondary);
+    open_button.set_tooltip_text(Some("Open in the viewer"));
     let actions = gio::SimpleActionGroup::new();
     let download_action = gio::SimpleAction::new("download", None);
     if matches!(kind, Kind::Image | Kind::Text) {
