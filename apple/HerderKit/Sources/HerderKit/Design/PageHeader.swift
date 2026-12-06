@@ -19,7 +19,7 @@ struct PageHeader<Actions: View>: View {
     @ViewBuilder var actions: Actions
     @State private var narrow = false
     @Environment(\.pageMargin) private var margin
-    /// In the touch layout a long title wraps, up to three lines, rather than being cut.
+    /// In the touch layout a long title wraps to a second line, no more, rather than being cut.
     @Environment(\.touchLayout) private var touch
 
     /// Below this width the actions are icons, their titles in tooltips.
@@ -70,7 +70,7 @@ struct PageHeader<Actions: View>: View {
                 switcher.items
             } label: {
                 HStack(spacing: 6) {
-                    Text(title).font(Theme.page).foregroundStyle(Theme.text).lineLimit(touch ? 3 : 1).titleLine()
+                    Text(title).font(Theme.page).foregroundStyle(Theme.text).lineLimit(touch ? 2 : 1).titleLine()
                     Image(systemName: "chevron.down").font(.footnote.weight(.bold)).foregroundStyle(Theme.secondary)
                 }
                 .contentShape(.rect)
@@ -78,7 +78,7 @@ struct PageHeader<Actions: View>: View {
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
             .help("Switch section or project")
         } else {
-            Text(title).font(Theme.page).foregroundStyle(Theme.text).lineLimit(touch ? 3 : 1).titleLine()
+            Text(title).font(Theme.page).foregroundStyle(Theme.text).lineLimit(touch ? 2 : 1).titleLine()
         }
     }
 }

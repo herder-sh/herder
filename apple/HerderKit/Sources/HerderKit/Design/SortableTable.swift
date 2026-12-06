@@ -276,9 +276,9 @@ private extension View {
 /// split by `RowDivider`s.
 ///
 /// Layout: on the Mac, the title and subtitle, then the accessories on the same line. In the
-/// touch layout (`touchLayout`, an iPhone's width) the title has the row's whole width and the
-/// accessories go at the end of the subtitle's line, in every row whatever its state, so a
-/// tag never takes room from a name and a list's rows keep one anatomy.
+/// touch layout (`touchLayout`, an iPhone's width) the title has the row's whole width, wrapping
+/// to a second line rather than cut, and the accessories end the subtitle's line, or take the
+/// line under it where the two would cut each other; a tag never takes room from a name.
 ///
 /// Truncation: the title keeps priority and cuts at its end (`titleTruncation: .middle` for an
 /// email or id); the subtitle cuts first. Accessories never wrap.
@@ -334,10 +334,18 @@ struct DataRow<Leading: View, Accessories: View, Items: View>: View {
                 VStack(alignment: .leading, spacing: Space.p2) {
                     titleText
                     if twoLines {
-                        HStack(spacing: Space.p8) {
-                            subtitleText
-                            Spacer(minLength: Space.p8)
-                            HStack(spacing: Space.p6) { accessories }.fixedSize()
+                        // The subtitle and the accessories never cut each other: where both
+                        // don't fit on the line, the accessories take the line under it.
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: Space.p8) {
+                                subtitleText
+                                Spacer(minLength: Space.p8)
+                                HStack(spacing: Space.p6) { accessories }.fixedSize()
+                            }
+                            VStack(alignment: .leading, spacing: Space.p4) {
+                                subtitleText
+                                HStack(spacing: Space.p6) { accessories }.fixedSize()
+                            }
                         }
                     }
                 }
@@ -359,8 +367,11 @@ struct DataRow<Leading: View, Accessories: View, Items: View>: View {
     }
 
     private var titleText: some View {
+        // In the touch layout a long name wraps to a second line rather than cut, so two
+        // long emails that differ in their middle stay told apart.
         Text(title).font(Theme.label).foregroundStyle(Theme.text)
-            .lineLimit(1).truncationMode(titleTruncation)
+            .lineLimit(touch ? 2 : 1).truncationMode(titleTruncation)
+            .fixedSize(horizontal: false, vertical: touch)
     }
 
     private var subtitleText: some View {

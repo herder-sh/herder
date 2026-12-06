@@ -160,6 +160,14 @@ import Testing
         #expect(path.contains(" on "))
     }
 
+    /// A path too long for a line breaks after a slash, never inside a part.
+    @Test func aLongPathBreaksOnlyAfterItsSlashes() {
+        let path = "~/code/herder-sh/herder/crates/herder-store".unbroken
+        #expect(path.contains("crates\u{2060}/\u{200B}herder"))
+        #expect(path.contains("herder\u{2060}-\u{2060}store"))
+        #expect(!"~/code/app".unbroken.contains("\u{200B}"))
+    }
+
     /// A disclosure row can lead with a mark from any file.
     @Test func aDisclosureRowTakesALeadingMark() {
         let row = DisclosureRow(title: "Tailscale", value: "Working", isExpanded: .constant(false)) {

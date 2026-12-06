@@ -30,7 +30,7 @@ struct DesignGallery: View {
                 if compact { removalSheet } else { removalDialog }
             }
             screen("A session and its composer") {
-                GalleryWindow(title: sessionTitle, selected: "Sessions", height: 600, compact: compact) {
+                GalleryWindow(title: sessionTitle, selected: "Sessions", height: 600, compact: compact, inline: true) {
                     if !compact { Badge("Running", tone: .info, dot: true) }
                     MoreMenu(help: "Actions for this session") {
                         Button("Rename…", systemImage: "pencil") {}
@@ -43,7 +43,13 @@ struct DesignGallery: View {
             }
             screen("Machines") {
                 GalleryWindow(title: "Machines", selected: "Machines", height: 380, compact: compact) {
-                    Button("Add Machine", systemImage: "plus") {}.buttonStyle(.primary)
+                    // Every page adds the same way: a toolbar + on the iPhone, a labelled button
+                    // on the Mac.
+                    if compact {
+                        IconButton(symbol: "plus", help: "Add machine") {}
+                    } else {
+                        Button("Add Machine", systemImage: "plus") {}.buttonStyle(.primary)
+                    }
                 } content: {
                     machines
                 }
@@ -279,11 +285,11 @@ struct DesignGallery: View {
         VStack(alignment: .leading, spacing: Space.p8) {
             SectionHeader("Hub studio", count: 3).padding(.horizontal, Space.p4)
             SettingsGroup {
-                machine(machineName, "Linux · herder 0.21.0 · 4 sessions", symbol: "server.rack", tone: .success, state: "Connected")
+                machine(machineName, compact ? "Linux · 4 sessions" : "Linux · herder 0.21.0 · 4 sessions", symbol: "server.rack", tone: .success, state: "Connected")
                 RowDivider()
-                machine("studio-mac", "macOS · herder 0.21.0 · 2 sessions", symbol: "macmini", tone: .success, state: "Connected")
+                machine("studio-mac", compact ? "macOS · 2 sessions" : "macOS · herder 0.21.0 · 2 sessions", symbol: "macmini", tone: .success, state: "Connected")
                 RowDivider()
-                machine("work-mbp", "macOS · last seen 12 min. ago", symbol: "laptopcomputer", tone: .danger, state: "Offline")
+                machine("work-mbp", compact ? "macOS · seen 12 min. ago" : "macOS · last seen 12 min. ago", symbol: "laptopcomputer", tone: .danger, state: "Offline")
             }
         }
         .frame(maxWidth: Theme.settingsWidth)
@@ -308,8 +314,22 @@ private struct GalleryWindow<Actions: View, Content: View>: View {
     let selected: String
     let height: CGFloat
     let compact: Bool
+    /// An object's page on the iPhone: its title inline in the navigation bar, as iOS shows a
+    /// pushed page's, rather than large.
+    var inline = false
     @ViewBuilder var actions: Actions
     @ViewBuilder var content: Content
+
+    init(title: String, selected: String, height: CGFloat, compact: Bool, inline: Bool = false,
+         @ViewBuilder actions: () -> Actions, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.selected = selected
+        self.height = height
+        self.compact = compact
+        self.inline = inline
+        self.actions = actions()
+        self.content = content()
+    }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -318,9 +338,21 @@ private struct GalleryWindow<Actions: View, Content: View>: View {
                 Rectangle().fill(Theme.stroke).frame(width: 1)
             }
             VStack(alignment: .leading, spacing: 0) {
-                if compact {
-                    // An iPhone's navigation bar holds the actions; the large title under it has
-                    // the whole width and wraps, up to three lines, rather than cut.
+                if compact && inline {
+                    // A pushed page: back, its title inline (cut at its end, as iOS does), then
+                    // its actions.
+                    HStack(spacing: Space.p8) {
+                        Image(systemName: "chevron.left").font(.body.weight(.semibold)).foregroundStyle(Theme.accent)
+                        Text(title).font(Theme.heading).foregroundStyle(Theme.text)
+                            .lineLimit(1).truncationMode(.tail)
+                            .frame(maxWidth: .infinity)
+                        actions
+                    }
+                    .padding(.horizontal, Space.p16)
+                    .frame(minHeight: 44)
+                } else if compact {
+                    // A top-level page: the navigation bar holds the actions; the large title
+                    // under it has the whole width and wraps to a second line, no more.
                     HStack(spacing: Space.p8) {
                         Spacer(minLength: 0)
                         actions
@@ -330,7 +362,7 @@ private struct GalleryWindow<Actions: View, Content: View>: View {
                     Text(title)
                         .font(Font.largeTitle.weight(.bold))
                         .foregroundStyle(Theme.text)
-                        .lineLimit(3)
+                        .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, Space.p16)
                         .padding(.bottom, Space.p8)

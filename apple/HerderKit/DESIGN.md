@@ -148,8 +148,10 @@ menu); shorter inits leave out what a row doesn't use.
   commands at the end (their start says what runs); numbers trailing with
   `monospacedDigit()`. Too narrow, the table scrolls sideways.
 - Layout: on the Mac a `DataRow` is one line of title and subtitle, then its accessories. In
-  the touch layout its title has the whole width and the accessories end the subtitle's line,
-  in every row whatever its state: a tag never cuts a name, and a list's rows look alike.
+  the touch layout its title has the whole width and wraps to a second line rather than cut
+  (two long emails stay told apart); the accessories end the subtitle's line, or take the line
+  under it where the two would cut each other. Keep iPhone subtitles short so a list's rows
+  share one layout.
   Don't repeat in the subtitle what an accessory says ("Hub login" beside a hub `ScopeTag`).
 - Hover lights only rows that act (open or menu), in `Theme.hover`. Row actions go in the
   trailing menu; the row itself opens the object.
@@ -171,7 +173,8 @@ chevron points right and turns down; on iOS it points down and turns up. Hover i
 ### Text that must not break
 A path, branch, host or email in running text (a callout's message, a consequence) goes in as
 `value.unbroken`, so the line never breaks after its slashes or hyphens: "Pushes
-\(branch.unbroken) from \(path.unbroken)". Only for display, never for copied or typed text.
+\(branch.unbroken) from \(path.unbroken)". A path longer than 24 characters may break after
+a slash, never inside one of its parts. Only for display, never for copied or typed text.
 
 ### EmptyState and Callout (`Callout.swift`)
 `EmptyState(symbol:title:message:action:)`: what would be here, how it gets here, one action.
@@ -189,8 +192,10 @@ replaces the help and turns the border red; focus rings in the accent.
 ### Page header (`PageHeader.swift`, `HeaderButton.swift`)
 `PageHeader(title:status:shortStatus:state:icon:switcher:actions:)`. Title, live status, then
 the actions: `PaneButton`s (one `prominent`), `HeaderButton`s for icon controls. All controls
-are `HeaderControl.height`; below 480 pt they collapse to icons. In the touch layout a long
-title wraps, up to three lines, and the status goes under it, never beside a cut title.
+are `HeaderControl.height`; below 480 pt they collapse to icons. On the iPhone every page adds
+with a toolbar `+`; the labelled button ("Add Machine") is the Mac's. In the touch layout a long
+title wraps to a second line, no more, and the status goes under it, never beside a cut
+title. An object's page on the iPhone (a session) has its title inline in the navigation bar.
 
 ### Menus (`MoreMenu.swift`)
 `MoreMenu(help:) { items }`: the ⋯ of an object's other actions: open and edit first, copy,
