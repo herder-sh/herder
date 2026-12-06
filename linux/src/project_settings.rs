@@ -14,6 +14,7 @@ use herder_protocol::{
     PermissionMode, Project, ProjectId, Role, SessionStatus,
 };
 
+use crate::design::{self, Tone};
 use crate::destructive::{Removal, Scope};
 use crate::session_view::Sender;
 use crate::skills::ProjectSkills;
@@ -295,11 +296,7 @@ impl ProjectSettings {
             (Some(machine), Some(project)) => {
                 if let Some(notice) = owners_only(machine) {
                     let group = adw::PreferencesGroup::new();
-                    let row = adw::ActionRow::builder()
-                        .title(glib::markup_escape_text(&notice))
-                        .build();
-                    row.add_prefix(&gtk::Image::from_icon_name("dialog-information-symbolic"));
-                    group.add(&row);
+                    group.add(&design::callout(Tone::Info, &notice, "", &[]));
                     groups.push(group);
                 }
                 groups.push(self.appearance(machine, project));
@@ -319,12 +316,12 @@ impl ProjectSettings {
         groups.push(self.skills_link(&state.machines));
         if let Some(error) = &state.error {
             let group = adw::PreferencesGroup::new();
-            let row = adw::ActionRow::builder()
-                .title(glib::markup_escape_text(error))
-                .build();
-            row.add_prefix(&gtk::Image::from_icon_name("dialog-warning-symbolic"));
-            row.add_css_class("error");
-            group.add(&row);
+            group.add(&design::callout(
+                Tone::Danger,
+                "That didn’t work",
+                error,
+                &[],
+            ));
             groups.push(group);
         }
         if !reach.clones.is_empty() {
