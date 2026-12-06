@@ -12,9 +12,9 @@ struct CheatSheet: View {
 
     var body: some View {
         let keymap = Keymap.shared
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: Space.p20) {
             HStack {
-                Text("Keyboard Shortcuts").font(Theme.title).foregroundStyle(Theme.text)
+                Text("Keyboard shortcuts").font(Theme.heading).foregroundStyle(Theme.text)
                 Spacer()
                 #if os(macOS)
                 Text("Change them in Settings (⌘,)").font(Theme.meta).foregroundStyle(Theme.tertiary)
@@ -26,12 +26,11 @@ struct CheatSheet: View {
                 ScrollView { columns(keymap) }.scrollIndicators(.automatic)
             }
         }
-        .padding(24)
+        .padding(Space.p24)
         .frame(maxWidth: 720)
-        .background(Theme.sheet, in: .rect(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Theme.stroke))
-        .shadow(color: .black.opacity(0.4), radius: 24, y: 8)
-        .padding(24)
+        .surface(radius: Radius.xl, fill: Theme.sheet)
+        .floating()
+        .padding(Space.p24)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("cheat-sheet")
         .background {
@@ -41,20 +40,20 @@ struct CheatSheet: View {
     }
 
     private func columns(_ keymap: Keymap) -> some View {
-        HStack(alignment: .top, spacing: 36) {
+        HStack(alignment: .top, spacing: Space.p40) {
             ForEach(Array(keymap.columns.enumerated()), id: \.offset) { _, groups in column(groups) }
         }
     }
 
     private func column(_ groups: [KeyGroup]) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: Space.p20) {
             ForEach(groups) { group in
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(group.title.uppercased()).font(.caption2.weight(.semibold)).foregroundStyle(Theme.tertiary)
+                VStack(alignment: .leading, spacing: Space.p6) {
+                    Text(group.title).font(Theme.title).foregroundStyle(Theme.text)
                     ForEach(group.rows) { row in
-                        HStack(spacing: 12) {
+                        HStack(spacing: Space.p12) {
                             Text(row.title).font(Theme.body).foregroundStyle(Theme.secondary).lineLimit(1)
-                            Spacer(minLength: 8)
+                            Spacer(minLength: Space.p8)
                             KeyCaps(label: row.key)
                         }
                     }
@@ -71,12 +70,12 @@ struct KeyCaps: View {
 
     var body: some View {
         Text(label ?? "—")
-            .font(.system(.callout, design: .rounded).weight(.medium))
+            .font(Theme.label)
             .monospacedDigit()
             .foregroundStyle(label == nil ? Theme.tertiary : Theme.text)
-            .padding(.horizontal, 7)
-            .frame(minWidth: 28, minHeight: 22)
-            .background(Theme.raised.opacity(label == nil ? 0 : 0.7), in: .rect(cornerRadius: 5))
+            .padding(.horizontal, Space.p6)
+            .frame(minWidth: 24, minHeight: 22)
+            .background(label == nil ? Color.clear : Theme.raised, in: .rect(cornerRadius: Radius.xs))
     }
 }
 
@@ -107,26 +106,14 @@ private struct CheatSheetOverlay: ViewModifier {
 #if os(iOS)
 /// The You page's row on iPad, whose keyboard has the same keys: opens the cheat sheet.
 struct ShortcutsRow: View {
+    /// Whether this device shows it: an iPad.
+    static var shows: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+
     var body: some View {
-        if UIDevice.current.userInterfaceIdiom == .pad {
-            VStack(alignment: .leading, spacing: 8) {
-                SectionHeading(title: "Keyboard")
-                SettingsGroup {
-                    Button { AppCommands.shared.showsCheatSheet = true } label: {
-                        HStack {
-                            Text("Keyboard Shortcuts").font(.subheadline).foregroundStyle(Theme.text)
-                            Spacer(minLength: 8)
-                            KeyCaps(label: Keymap.shared.label(.cheatSheet))
-                        }
-                        .padding(.horizontal, Theme.cellPadding)
-                        .frame(minHeight: Theme.rowHeight)
-                        .contentShape(.rect)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("keyboard-shortcuts")
-                }
-            }
+        DataRow(title: "Keyboard shortcuts", open: { AppCommands.shared.showsCheatSheet = true }) {
+            KeyCaps(label: Keymap.shared.label(.cheatSheet))
         }
+        .accessibilityIdentifier("keyboard-shortcuts")
     }
 }
 #endif

@@ -109,7 +109,7 @@ struct AccountSettingsTests {
         #expect(AddAccountForm.kinds(hub: false).map(\.value) == [.login, .endpoint])
         let kinds = AddAccountForm.kinds(hub: true)
         #expect(kinds.map(\.value) == [.login, .endpoint, .hub])
-        #expect(kinds.last?.label == "Use the hub’s logins")
+        #expect(kinds.last?.label == "Hub logins")
         let machines = [machine("a", name: "work-mbp", sessions: []), machine("b", name: "studio", sessions: [])]
         let hubs: [HostId: String] = ["a": "https://cpa.lan:8317"]
         // Logging in, either machine takes it; on the hub's logins, only the one that has them.
