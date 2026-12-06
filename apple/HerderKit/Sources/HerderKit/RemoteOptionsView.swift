@@ -4,6 +4,8 @@ import UniformTypeIdentifiers
 
 /// What the Remote access page does, as closures, so it is drawn in tests without a fleet.
 struct RemoteActions {
+    /// Asks the hub again what it sets up.
+    var refresh: @MainActor () -> Void = {}
     /// Pins a machine's address, disables it or puts it back in the race.
     var setRoute: @MainActor (HostId, String, RouteChoice) throws -> Void = { _, _, _ in }
     /// Sets a machine's addresses in the order they are tried.
@@ -24,44 +26,36 @@ struct RemoteActions {
     var signInToFrontDoor: @MainActor (String, @escaping @MainActor (URL) async -> Void) async throws -> Void = { _, _ in }
 }
 
-/// Your machines, as rows in the Remote access summary: each one's route in use and round trip
-/// in a line; a tap opens its routes in the order they are tried, each to pin, disable or move.
+/// Your machines, as rows on the Remote access page: each one's route in use and round trip;
+/// a tap opens its routes in the order they are tried, each to pin, disable or move.
 struct MachineRoutesList: View {
     let machines: [MachineRoutes]
     let actions: RemoteActions
     @State private var open: HostId?
     @State private var error: String?
 
+    /// `open` starts that machine's routes open, as a screenshot shows them.
+    init(machines: [MachineRoutes], actions: RemoteActions, open: HostId? = nil) {
+        self.machines = machines
+        self.actions = actions
+        _open = State(initialValue: open)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(machines) { machine in
-                RowDivider()
-                Button {
-                    withAnimation(.easeInOut(duration: 0.2)) { open = open == machine.hostId ? nil : machine.hostId }
-                } label: {
-                    HStack(spacing: 10) {
-                        RouteMark(state: machine.route == nil ? .notSetUp : .working)
-                        Text(machine.name).font(Theme.body).foregroundStyle(Theme.text).lineLimit(1)
-                        Spacer(minLength: 8)
-                        Text(machine.line).font(.subheadline.monospacedDigit()).foregroundStyle(Theme.secondary)
-                            .lineLimit(1)
-                        Image(systemName: open == machine.hostId ? "chevron.up" : "chevron.down")
-                            .font(.caption.weight(.semibold)).foregroundStyle(Theme.tertiary)
-                    }
-                    .padding(.horizontal, Theme.cellPadding)
-                    .frame(maxWidth: .infinity, minHeight: Theme.rowHeight, alignment: .leading)
-                    .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("remote-access-machine")
-                if open == machine.hostId {
+            ForEach(Array(machines.enumerated()), id: \.element.id) { index, machine in
+                if index > 0 { RowDivider() }
+                DisclosureRow(title: machine.name, value: machine.line,
+                              isExpanded: Binding(get: { open == machine.hostId },
+                                                  set: { open = $0 ? machine.hostId : nil })) {
+                    RouteMark(state: machine.route == nil ? .notSetUp : .working)
+                } content: {
                     routes(machine)
                 }
+                .accessibilityIdentifier("remote-access-machine")
             }
             if let error {
-                RowDivider()
-                Text(error).font(.footnote).foregroundStyle(Theme.failure)
-                    .padding(Theme.cellPadding)
+                Callout(.danger, title: error).padding(Theme.cellPadding)
             }
         }
         .accessibilityIdentifier("remote-access-machines")
@@ -70,30 +64,28 @@ struct MachineRoutesList: View {
     /// The machine's routes, first tried first, each with its choice.
     private func routes(_ machine: MachineRoutes) -> some View {
         let addresses = machine.entries.map(\.address)
-        return VStack(alignment: .leading, spacing: 10) {
+        return VStack(alignment: .leading, spacing: Space.p12) {
             ForEach(Array(machine.entries.enumerated()), id: \.element.id) { index, entry in
-                HStack(spacing: 8) {
-                    Text("\(index + 1)").font(.caption.monospacedDigit()).foregroundStyle(Theme.tertiary)
+                HStack(spacing: Space.p8) {
+                    Text("\(index + 1)").font(Theme.meta.monospacedDigit()).foregroundStyle(Theme.tertiary)
                         .frame(width: 16, alignment: .trailing)
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 6) {
-                            Text(entry.name).font(.subheadline.weight(.medium)).foregroundStyle(Theme.text)
-                            if entry.inUse {
-                                Text("In use").font(.caption.weight(.medium)).foregroundStyle(Theme.success)
-                            }
+                    VStack(alignment: .leading, spacing: Space.p2) {
+                        HStack(spacing: Space.p6) {
+                            Text(entry.name).font(Theme.label).foregroundStyle(Theme.text).lineLimit(1)
+                            if entry.inUse { Badge("In use", tone: .success) }
                         }
-                        Text(entry.address).font(.caption.monospaced()).foregroundStyle(Theme.tertiary)
+                        Text(entry.address).font(Theme.monoSmall).foregroundStyle(Theme.tertiary)
                             .lineLimit(1).truncationMode(.middle)
                     }
                     .opacity(entry.choice == .disabled ? 0.5 : 1)
-                    Spacer(minLength: 8)
+                    Spacer(minLength: Space.p8)
                     Menu {
                         Picker("Use", selection: Binding(get: { entry.choice }, set: { choice in
                             perform { try actions.setRoute(machine.hostId, entry.address, choice) }
                         })) {
-                            Text("In the race").tag(RouteChoice.auto)
-                            Text("Only this route").tag(RouteChoice.pinned)
-                            Text("Never").tag(RouteChoice.disabled)
+                            Text("Automatic").tag(RouteChoice.auto)
+                            Text("Use Only This").tag(RouteChoice.pinned)
+                            Text("Don’t Use").tag(RouteChoice.disabled)
                         }
                         .pickerStyle(.inline)
                         Divider()
@@ -106,25 +98,20 @@ struct MachineRoutesList: View {
                         }
                         .disabled(index == addresses.count - 1)
                     } label: {
-                        HStack(spacing: 4) {
-                            Text(MachineRoutes.label(entry.choice) ?? "Auto")
-                            Image(systemName: "chevron.up.chevron.down").font(.caption2)
+                        HStack(spacing: Space.p4) {
+                            Text(MachineRoutes.label(entry.choice))
+                            Image(systemName: "chevron.up.chevron.down").imageScale(.small).foregroundStyle(Theme.tertiary)
                         }
-                        .font(.caption.weight(.medium)).foregroundStyle(Theme.secondary)
-                        .contentShape(.rect)
                     }
                     .menuStyle(.button)
-                    .buttonStyle(.plain)
+                    .buttonStyle(.secondary)
+                    .controlSize(.small)
                     .menuIndicator(.hidden)
                     .fixedSize()
                     .accessibilityIdentifier("remote-access-route-choice")
                 }
             }
-            Text("Routes are tried in this order when a connection starts, after a drop or a network change; never moved mid-use.")
-                .font(.caption).foregroundStyle(Theme.tertiary).fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.horizontal, Theme.cellPadding)
-        .padding(.bottom, Theme.cellPadding)
     }
 
     /// `addresses` with the one at `index` moved `by` places, kept in bounds.
@@ -145,156 +132,163 @@ struct MachineRoutesList: View {
     }
 }
 
-/// Your VPN, through herder's own WireGuard client: each imported config with its status, and
-/// the form that imports one from a QR code, a file or its text.
+/// Your WireGuard server, through herder's own WireGuard client: each imported config with its
+/// status, and the form that imports one from a QR code, a file or its text.
 struct OwnVpnFacts: View {
     let access: FleetReach
     let actions: RemoteActions
+    @Binding var importing: Bool
     private var options: RemoteOptions { access.options }
-    @State private var importing = false
     @State private var choosingFile = false
     @State private var scanning = false
     @State private var name = ""
-    @State private var config = ""
+    @State private var config: String
     @State private var error: String?
     /// The config **Try It Now** is reconnecting through.
     @State private var trying: String?
+    @State private var removal: DestructiveAction?
 
-    /// `importing` and `config` open the form with that text, as a screenshot shows it.
-    init(access: FleetReach, actions: RemoteActions, importing: Bool = false, config: String = "") {
+    /// `config` fills the form with that text, as a screenshot shows it.
+    init(access: FleetReach, actions: RemoteActions, importing: Binding<Bool>, config: String = "") {
         self.access = access
         self.actions = actions
-        _importing = State(initialValue: importing)
+        _importing = importing
         _config = State(initialValue: config)
     }
 
     var body: some View {
-        ForEach(options.imported) { tunnel in
-            RowDivider()
-            row(tunnel)
-        }
-        RowDivider()
-        if importing {
-            VStack(alignment: .leading, spacing: 10) {
-                InputBox(placeholder: "Name, e.g. Home router", text: $name)
-                InputBox(placeholder: "[Interface]\nPrivateKey = …\n\n[Peer]\nEndpoint = …", text: $config, mono: true,
-                         lines: 4...10)
-                Text("The config’s private key stays on this device. herder carries only its own connections through it, so another VPN here stays on.")
-                    .font(.caption).foregroundStyle(Theme.tertiary).fixedSize(horizontal: false, vertical: true)
-                if let error {
-                    Text(error).font(.footnote).foregroundStyle(Theme.failure).fixedSize(horizontal: false, vertical: true)
-                }
-                // One row where it fits; on a narrow phone, or with large text, the sources
-                // over the buttons, then each on its own line.
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 10) {
-                        sources
-                        Spacer(minLength: 0)
-                        finish
-                    }
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack(spacing: 10) { sources }
-                        HStack(spacing: 10) {
-                            Spacer(minLength: 0)
-                            finish
-                        }
-                    }
-                    VStack(alignment: .leading, spacing: 10) {
-                        sources
-                        finish
+        VStack(alignment: .leading, spacing: Space.p12) {
+            if !options.imported.isEmpty {
+                VStack(spacing: 0) {
+                    ForEach(Array(options.imported.enumerated()), id: \.element.id) { index, tunnel in
+                        if index > 0 { RowDivider() }
+                        row(tunnel)
                     }
                 }
+                .surface(radius: Radius.md)
             }
-            .padding(Theme.cellPadding)
-            .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.item]) { result in
-                if case .success(let url) = result { read(url) }
-            }
-            #if os(iOS)
-            .fullScreenCover(isPresented: $scanning) {
-                QRScanner(
-                    hint: "Point the camera at the QR code your router shows for this device’s WireGuard config.",
-                    rejected: "That QR code holds no WireGuard config.",
-                    otherwise: "Choose the .conf file instead.",
-                    close: { scanning = false }
-                ) { payload in
-                    guard isWireGuardConfig(payload) else { return false }
-                    config = payload
-                    error = nil
-                    return true
-                }
-            }
-            #endif
-        } else {
-            HStack {
-                SettingsButton(title: options.imported.isEmpty ? "Import a WireGuard Config…" : "Import Another…",
-                               style: options.imported.isEmpty ? .primary : .plain) { importing = true }
-                    .fixedSize()
+            if importing {
+                form
+            } else {
+                Button(options.imported.isEmpty ? "Import WireGuard Config…" : "Import Another…") { importing = true }
+                    .buttonStyle(.secondary).controlSize(.small)
                     .accessibilityIdentifier("remote-access-import-vpn")
-                Spacer(minLength: 0)
             }
-            .padding(.horizontal, Theme.cellPadding)
-            .padding(.vertical, 8)
             if let error {
-                Text(error).font(.footnote).foregroundStyle(Theme.failure).fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, Theme.cellPadding).padding(.bottom, 8)
+                Callout(.danger, title: error)
             }
+        }
+        .destructiveConfirmation($removal)
+    }
+
+    /// An imported config's row: its mark, name and status (why it is not in use, when it is
+    /// not), **Try It Now** while a machine it reaches is connected over another route, and its
+    /// removal in the menu.
+    private func row(_ tunnel: RemoteOptions.Tunnel) -> some View {
+        let working = tunnel.up || access.tunnelUses[tunnel.id]?.contains(where: \.carried) == true
+        return DataRow(title: tunnel.name, subtitle: access.status(tunnel)) {
+            RouteMark(state: working ? .working : .idle)
+        } accessories: {
+            if let use = access.tryable(tunnel) {
+                Button(trying == tunnel.id ? "Trying…" : "Try It Now") {
+                    run(tunnel.id) { try await actions.connectThrough(use.hostId, use.address) }
+                }
+                .buttonStyle(.secondary).controlSize(.small)
+                .disabled(trying != nil)
+                .accessibilityIdentifier("remote-access-try-vpn")
+            }
+        } menu: {
+            Button("Remove from This Device…", systemImage: "trash", role: .destructive) { remove(tunnel) }
+                .accessibilityIdentifier("remote-access-remove-vpn")
         }
     }
 
-    /// An imported config's row: its mark, name, status (why it is not in use, when it is not),
-    /// endpoint, **Try It Now** while a machine it reaches is connected over another route,
-    /// and **Remove**. Long names and endpoints truncate, so the row fits a narrow phone.
-    private func row(_ tunnel: RemoteOptions.Tunnel) -> some View {
-        let working = tunnel.up || access.tunnelUses[tunnel.id]?.contains(where: \.carried) == true
-        return HStack(alignment: .top, spacing: 10) {
-            RouteMark(state: working ? .working : .idle).padding(.top, 5)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(tunnel.name).font(.subheadline.weight(.medium)).foregroundStyle(Theme.text)
-                    .lineLimit(1).truncationMode(.tail)
-                Text(access.status(tunnel)).font(.caption).foregroundStyle(working ? Theme.success : Theme.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text("\(tunnel.endpoint) · \(tunnel.reaches)")
-                    .font(.caption.monospaced()).foregroundStyle(Theme.tertiary).lineLimit(1).truncationMode(.middle)
-                if let use = access.tryable(tunnel) {
-                    SettingsButton(title: trying == tunnel.id ? "Trying…" : "Try It Now") {
-                        run(tunnel.id) { try await actions.connectThrough(use.hostId, use.address) }
-                    }
-                    .fixedSize()
-                    .disabled(trying != nil)
-                    .padding(.top, 4)
-                    .accessibilityIdentifier("remote-access-try-vpn")
+    private var form: some View {
+        VStack(alignment: .leading, spacing: Space.p12) {
+            FormField(label: "Name", optional: true) {
+                TextInput(placeholder: "Home router", text: $name)
+            }
+            FormField(label: "Config", help: "Its private key stays on this device. Only herder’s connections use it, so another VPN here stays on.") {
+                TextInput(placeholder: "[Interface]\nPrivateKey = …\n\n[Peer]\nEndpoint = …", text: $config, mono: true,
+                          lines: 4...10)
+            }
+            // One row where it fits; on a narrow phone, or with large text, the sources over
+            // the buttons.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Space.p8) {
+                    sources
+                    Spacer(minLength: 0)
+                    finish
+                }
+                VStack(alignment: .leading, spacing: Space.p8) {
+                    HStack(spacing: Space.p8) { sources }
+                    HStack(spacing: Space.p8) { finish }
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            SettingsButton(title: "Remove", style: .quiet) { perform { try actions.removeTunnel(tunnel.id) } }
-                .fixedSize()
-                .accessibilityIdentifier("remote-access-remove-vpn")
+            .controlSize(.small)
         }
-        .padding(.horizontal, Theme.cellPadding)
-        .padding(.vertical, 8)
+        .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.item]) { result in
+            if case .success(let url) = result { read(url) }
+        }
+        #if os(iOS)
+        .fullScreenCover(isPresented: $scanning) {
+            QRScanner(
+                hint: "Point the camera at the QR code your router shows for this device’s WireGuard config.",
+                rejected: "That QR code holds no WireGuard config.",
+                otherwise: "Choose the .conf file instead.",
+                close: { scanning = false }
+            ) { payload in
+                guard isWireGuardConfig(payload) else { return false }
+                config = payload
+                error = nil
+                return true
+            }
+        }
+        #endif
     }
 
     /// Where a config comes from: a file, and on iPhone a QR code.
     @ViewBuilder private var sources: some View {
-        SettingsButton(title: "Choose File…") { choosingFile = true }.fixedSize()
+        Button("Choose File…") { choosingFile = true }.buttonStyle(.secondary)
         #if os(iOS)
-        SettingsButton(title: "Scan QR Code…") { scanning = true }
-            .fixedSize()
+        Button("Scan QR Code…") { scanning = true }
+            .buttonStyle(.secondary)
             .accessibilityIdentifier("remote-access-scan-vpn")
         #endif
     }
 
     @ViewBuilder private var finish: some View {
-        SettingsButton(title: "Cancel", style: .quiet) { close() }.fixedSize()
-        SettingsButton(title: "Import", style: .primary) {
+        Button("Cancel") { close() }.buttonStyle(.ghost)
+        Button("Import") {
             perform {
                 try actions.importConfig(name.isEmpty ? "WireGuard" : name, config)
                 close()
             }
         }
-        .fixedSize()
+        .buttonStyle(.primary)
         .disabled(config.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         .accessibilityIdentifier("remote-access-import-vpn-save")
+    }
+
+    /// Asks before removing `tunnel` from this device, saying which machines lose it.
+    private func remove(_ tunnel: RemoteOptions.Tunnel) {
+        let carried = access.tunnelUses[tunnel.id]?.filter(\.carried).map(\.name) ?? []
+        var consequences = ["Its private key is deleted from this device."]
+        if !carried.isEmpty {
+            consequences.append("\(FleetReach.joined(carried)) \(carried.count == 1 ? "reconnects" : "reconnect") over another route.")
+        }
+        let removeTunnel = actions.removeTunnel
+        removal = DestructiveAction(
+            verb: "Remove", object: "WireGuard config", identity: tunnel.name, detail: tunnel.endpoint,
+            scope: .device, consequences: consequences,
+            recovery: "Import the config again from your WireGuard server.") {
+            do {
+                try removeTunnel(tunnel.id)
+                return nil
+            } catch {
+                return describe(error)
+            }
+        }
     }
 
     /// Runs `action` for the config `id`, its error under the rows.
@@ -339,72 +333,66 @@ struct OwnVpnFacts: View {
     }
 }
 
-/// herder's WireGuard on the hub: to an owner, its endpoint and port and one button that turns
-/// it on; to every device, whether it uses it.
+/// herder's WireGuard on the hub: to every device, whether it uses it; to an owner, its
+/// endpoint and port, to turn it on, change it or turn it off.
 struct HubWireGuardFacts: View {
     let options: RemoteOptions
+    let hubName: String
     let actions: RemoteActions
     @State private var endpoint = ""
     @State private var port = ""
     @State private var editing = false
     @State private var error: String?
+    @State private var removal: DestructiveAction?
 
     var body: some View {
-        if options.hubWireGuard != nil {
-            RowDivider()
-            HStack {
-                Text("Use on this device").font(.subheadline).foregroundStyle(Theme.text)
-                Spacer(minLength: 8)
-                Toggle("Use on this device", isOn: Binding(get: { options.enrolled }, set: { on in
-                    run { try await actions.useHubWireGuard(on) }
-                }))
-                .labelsHidden()
-                .toggleStyle(.settings)
-                .accessibilityIdentifier("remote-access-hub-wireguard-use")
+        VStack(alignment: .leading, spacing: Space.p12) {
+            if let on = options.hubWireGuard {
+                VStack(spacing: 0) {
+                    SettingRow(label: "Use on this device", hint: on) {
+                        Toggle("Use on this device", isOn: Binding(get: { options.enrolled }, set: { use in
+                            run { try await actions.useHubWireGuard(use) }
+                        }))
+                        .labelsHidden()
+                        .toggleStyle(.settings)
+                        .accessibilityIdentifier("remote-access-hub-wireguard-use")
+                    }
+                }
+                .surface(radius: Radius.md)
             }
-            .padding(.horizontal, Theme.cellPadding)
-            .frame(minHeight: Theme.rowHeight)
-        }
-        if options.owner, options.answered {
-            RowDivider()
-            if editing || options.hubWireGuard == nil {
-                VStack(alignment: .leading, spacing: 10) {
-                    InputBox(placeholder: "Your router’s public name and port, e.g. home.example.net:\(RemoteOptions.defaultPort)",
-                             text: $endpoint, mono: true)
-                    InputBox(placeholder: "UDP port on the hub, \(RemoteOptions.defaultPort)", text: $port, mono: true)
-                    Text("Forward that UDP port on your router to the hub. Only devices you paired get an answer; to anyone else the port looks closed.")
-                        .font(.caption).foregroundStyle(Theme.tertiary).fixedSize(horizontal: false, vertical: true)
-                    buttons
+            if options.owner, options.answered {
+                if editing || options.hubWireGuard == nil {
+                    form
+                } else {
+                    HStack(spacing: Space.p8) {
+                        Button("Change…") { edit() }.buttonStyle(.secondary)
+                        Button("Turn Off…") { turnOff() }
+                            .buttonStyle(.danger)
+                            .accessibilityIdentifier("remote-access-hub-wireguard-off")
+                    }
+                    .controlSize(.small)
                 }
-                .padding(Theme.cellPadding)
-                .onAppear {
-                    endpoint = options.wireGuardEndpoint
-                    port = options.wireGuardPort.map(String.init) ?? ""
-                }
-            } else {
-                buttons.padding(.horizontal, Theme.cellPadding).padding(.vertical, 8)
+            }
+            if let error {
+                Callout(.danger, title: error)
             }
         }
-        if let error {
-            Text(error).font(.footnote).foregroundStyle(Theme.failure)
-                .padding(.horizontal, Theme.cellPadding).padding(.bottom, 8)
-        }
+        .destructiveConfirmation($removal)
     }
 
-    @ViewBuilder private var buttons: some View {
-        HStack(spacing: 10) {
-            Spacer(minLength: 0)
-            if options.hubWireGuard != nil {
-                SettingsButton(title: "Turn Off", style: .destructive) {
-                    run { try await actions.setSettings(options.settings(wireGuard: nil)) }
-                }
-                .fixedSize()
-                if !editing {
-                    SettingsButton(title: "Change…") { editing = true }.fixedSize()
-                }
+    private var form: some View {
+        VStack(alignment: .leading, spacing: Space.p12) {
+            FormField(label: "Router’s public name and port", help: "A dynamic DNS name is fine.") {
+                TextInput(placeholder: "home.example.net:\(RemoteOptions.defaultPort)", text: $endpoint, mono: true)
             }
-            if editing || options.hubWireGuard == nil {
-                SettingsButton(title: options.hubWireGuard == nil ? "Turn On" : "Save", style: .primary) {
+            FormField(label: "UDP port on the hub", help: "Forward it on your router to \(hubName).", optional: true) {
+                TextInput(placeholder: "\(RemoteOptions.defaultPort)", text: $port, mono: true)
+            }
+            HStack(spacing: Space.p8) {
+                if editing {
+                    Button("Cancel") { editing = false }.buttonStyle(.ghost)
+                }
+                Button(options.hubWireGuard == nil ? "Turn On" : "Save") {
                     let settings = WireGuardSettings(port: UInt16(port) ?? RemoteOptions.defaultPort,
                                                      endpoint: endpoint.trimmingCharacters(in: .whitespaces))
                     run {
@@ -412,9 +400,40 @@ struct HubWireGuardFacts: View {
                         editing = false
                     }
                 }
-                .fixedSize()
+                .buttonStyle(.primary)
                 .disabled(!endpoint.contains(":"))
                 .accessibilityIdentifier("remote-access-hub-wireguard-on")
+            }
+            .controlSize(.small)
+        }
+        .onAppear(perform: fill)
+    }
+
+    private func fill() {
+        endpoint = options.wireGuardEndpoint
+        port = options.wireGuardPort.map(String.init) ?? ""
+    }
+
+    private func edit() {
+        fill()
+        editing = true
+    }
+
+    /// Asks before turning it off on the hub, for every device and machine that uses it.
+    private func turnOff() {
+        let settings = options.settings(wireGuard: nil)
+        let setSettings = actions.setSettings
+        removal = DestructiveAction(
+            verb: "Turn off", object: "Hub WireGuard", identity: options.hubWireGuard ?? options.wireGuardEndpoint,
+            scope: .hub(hubName), preposition: "on",
+            consequences: ["Every device and machine that uses it loses this route and reconnects another way.",
+                           "Each device turns on Use on this device again once it is back on."],
+            recovery: "Turn it on again with the same endpoint and port.") {
+            do {
+                try await setSettings(settings)
+                return nil
+            } catch {
+                return describe(error)
             }
         }
     }
@@ -431,10 +450,11 @@ struct HubWireGuardFacts: View {
     }
 }
 
-/// Cloudflare, for owners: the account and API token once, then the managed tunnel's hostname
-/// and the relay, each on or off; to everyone, each one's state.
+/// Cloudflare: to everyone, the tunnel's and the relay's state; to owners, the account and API
+/// token once, then the tunnel's hostname and the relay, to set up, change or remove.
 struct CloudflareFacts: View {
     let options: RemoteOptions
+    let hubName: String
     let actions: RemoteActions
     @State private var account = ""
     @State private var token = ""
@@ -442,77 +462,74 @@ struct CloudflareFacts: View {
     @State private var relay = false
     @State private var editing = false
     @State private var error: String?
+    @State private var removal: DestructiveAction?
 
     var body: some View {
-        if let tunnel = options.tunnel {
-            RowDivider()
-            status("Tunnel", tunnel)
-        }
-        if let relay = options.relay {
-            RowDivider()
-            status("Relay", relay)
-        }
-        if options.owner, options.answered {
-            RowDivider()
-            if editing {
-                form
-            } else {
-                HStack(spacing: 10) {
-                    Spacer(minLength: 0)
-                    if options.cloudflare != nil {
-                        SettingsButton(title: "Remove", style: .destructive) {
-                            run { try await actions.setSettings(options.settings(cloudflare: nil)) }
-                        }
-                        .fixedSize()
-                    }
-                    SettingsButton(title: options.cloudflare == nil ? "Set Up…" : "Change…",
-                                   style: options.cloudflare == nil ? .primary : .plain) {
-                        account = options.cloudflareAccount
-                        hostname = options.tunnelHostname
-                        relay = options.relayOn
-                        token = ""
-                        editing = true
-                    }
-                    .fixedSize()
-                    .accessibilityIdentifier("remote-access-cloudflare-set-up")
+        VStack(alignment: .leading, spacing: Space.p12) {
+            if options.tunnel != nil || options.relay != nil {
+                KeyValueList(keyWidth: 110) {
+                    if let tunnel = options.tunnel { status("Tunnel", tunnel) }
+                    if let relay = options.relay { status("Relay", relay) }
                 }
-                .padding(.horizontal, Theme.cellPadding)
-                .padding(.vertical, 8)
+            }
+            if options.owner, options.answered {
+                if editing {
+                    form
+                } else {
+                    HStack(spacing: Space.p8) {
+                        Button(options.cloudflare == nil ? "Set Up…" : "Change…") { edit() }
+                            .buttonStyle(.secondary)
+                            .accessibilityIdentifier("remote-access-cloudflare-set-up")
+                        if options.cloudflare != nil {
+                            Button("Remove…") { remove() }
+                                .buttonStyle(.danger)
+                                .accessibilityIdentifier("remote-access-cloudflare-remove")
+                        }
+                    }
+                    .controlSize(.small)
+                }
+            }
+            if let error {
+                Callout(.danger, title: error)
             }
         }
-        if let error {
-            Text(error).font(.footnote).foregroundStyle(Theme.failure)
-                .padding(.horizontal, Theme.cellPadding).padding(.bottom, 8)
-        }
+        .destructiveConfirmation($removal)
     }
 
     private var form: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            InputBox(placeholder: "Cloudflare account ID", text: $account, mono: true)
-            InputBox(placeholder: options.cloudflareToken == nil ? "API token" : "API token (kept; type to replace)",
-                     text: $token, mono: true, secure: true)
-            Text("The token stays on the hub, as a secret no device or machine reads back. It needs Workers Scripts, Cloudflare Tunnel and DNS edit.")
-                .font(.caption).foregroundStyle(Theme.tertiary).fixedSize(horizontal: false, vertical: true)
-            InputBox(placeholder: "Tunnel hostname on your zone, e.g. hub.example.com (optional)", text: $hostname,
-                     mono: true)
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Relay").font(.subheadline).foregroundStyle(Theme.text)
-                    Text("For no public IP and no domain: on workers.dev").font(.caption).foregroundStyle(Theme.tertiary)
-                }
-                Spacer(minLength: 8)
+        VStack(alignment: .leading, spacing: Space.p12) {
+            FormField(label: "Account ID") {
+                TextInput(placeholder: "0123456789abcdef", text: $account, mono: true)
+            }
+            FormField(label: "API token",
+                      help: options.cloudflareToken == nil
+                          ? "With Workers Scripts, Cloudflare Tunnel and DNS edit. It stays on the hub, as a secret no device reads back."
+                          : "Kept on the hub. Type a new one to replace it.") {
+                TextInput(placeholder: options.cloudflareToken == nil ? "" : "Kept", text: $token, mono: true, secure: true)
+            }
+            FormField(label: "Tunnel hostname", help: "On your zone, for a tunnel.", optional: true) {
+                TextInput(placeholder: "hub.example.com", text: $hostname, mono: true)
+            }
+            FormField(label: "Relay", help: "For no public IP and no domain, on workers.dev.") {
                 Toggle("Relay", isOn: $relay).labelsHidden().toggleStyle(.settings)
             }
-            HStack(spacing: 10) {
-                Spacer(minLength: 0)
-                SettingsButton(title: "Cancel", style: .quiet) { editing = false }.fixedSize()
-                SettingsButton(title: "Set Up", style: .primary) { save() }
-                    .fixedSize()
+            HStack(spacing: Space.p8) {
+                Button("Cancel") { editing = false }.buttonStyle(.ghost)
+                Button("Set Up") { save() }
+                    .buttonStyle(.primary)
                     .disabled(!complete)
                     .accessibilityIdentifier("remote-access-cloudflare-save")
             }
+            .controlSize(.small)
         }
-        .padding(Theme.cellPadding)
+    }
+
+    private func edit() {
+        account = options.cloudflareAccount
+        hostname = options.tunnelHostname
+        relay = options.relayOn
+        token = ""
+        editing = true
     }
 
     /// An account, a token (typed, or kept), and a tunnel or the relay.
@@ -536,17 +553,50 @@ struct CloudflareFacts: View {
         }
     }
 
-    private func status(_ label: String, _ status: RemoteOptions.Status) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text(label).font(.subheadline).foregroundStyle(Theme.secondary)
-            Spacer(minLength: 8)
-            RouteMark(state: status.state)
-            Text(status.state == .wontWork ? status.error ?? "Failed" : URL(string: status.url)?.host ?? status.url)
-                .font(.subheadline).foregroundStyle(Theme.text).multilineTextAlignment(.trailing)
-                .fixedSize(horizontal: false, vertical: true)
+    /// Asks before the hub takes its tunnel and relay down, for every device that uses them.
+    private func remove() {
+        var consequences: [String] = []
+        if !options.tunnelHostname.isEmpty {
+            consequences.append("The hub deletes its tunnel at \(options.tunnelHostname).")
         }
-        .padding(.horizontal, Theme.cellPadding)
-        .padding(.vertical, 10)
+        if options.relayOn {
+            consequences.append("The hub deletes its relay from your Cloudflare account.")
+        }
+        consequences.append("Devices connected through them reconnect another way.")
+        let settings = options.settings(cloudflare: nil)
+        let setSettings = actions.setSettings
+        removal = DestructiveAction(
+            verb: "Remove", object: "Cloudflare",
+            identity: options.tunnelHostname.isEmpty ? "relay" : options.tunnelHostname,
+            detail: options.cloudflareAccount, scope: .hub(hubName), consequences: consequences,
+            recovery: "Set it up again; the API token stays in the hub’s secrets.") {
+            do {
+                try await setSettings(settings)
+                return nil
+            } catch {
+                return describe(error)
+            }
+        }
+    }
+
+    private func status(_ label: String, _ status: RemoteOptions.Status) -> some View {
+        KeyValueRow(key: label) {
+            HStack(spacing: Space.p6) {
+                RouteMark(state: status.state)
+                Text(Self.said(status)).font(Theme.body).foregroundStyle(Theme.text)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    /// "hub.example.com", "Setting up hub.example.com…", "Failed: the token lacks …".
+    static func said(_ status: RemoteOptions.Status) -> String {
+        let host = URL(string: status.url)?.host ?? status.url
+        return switch status.state {
+        case .working: host
+        case .wontWork: "Failed: \(status.error ?? "Cloudflare refused it")"
+        default: "Setting up \(host)…"
+        }
     }
 
     private func run(_ action: @escaping () async throws -> Void) {
