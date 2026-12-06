@@ -39,6 +39,24 @@ import Testing
     }
 
     @Test(arguments: [0, 1], [0, 1])
+    func drawsAFailedJobsDetail(device: Int, scheme: Int) throws {
+        let fleet = try FeedbackFixtures.fleet()
+        let key = JobKey(hostId: "work-mbp", kind: .updateHerder)
+        fleet.activity.enqueue(key, update: HerderUpdateJob(
+            when: .idle, answer: .refused(HerderError.Unreachable(detail: "connection refused").message)))
+        let (name, width) = Self.devices[device]
+        try shoot(ActivityDetail(fleet: fleet, key: key, back: {}).frame(width: width),
+                  "activity-failed-\(name)", Self.schemes[scheme])
+    }
+
+    @Test(arguments: [0, 1])
+    func drawsAFailuresDetails(scheme: Int) throws {
+        let toast = Toast.failure("Could not save report.md",
+                                  HerderError.Local(detail: "cannot write the file: open ~/Downloads/report.md: Permission denied"))
+        try shoot(ToastDetails(toast: toast).frame(width: 520, height: 280), "toast-details-mac", Self.schemes[scheme])
+    }
+
+    @Test(arguments: [0, 1], [0, 1])
     func drawsTheToasts(device: Int, scheme: Int) throws {
         let toasts = [
             Toast(text: "Archived “UI rethink”", undo: SessionKey(hostId: "h1", sessionId: "s1")),
@@ -125,8 +143,6 @@ import Testing
 
 /// Every mark that reports state, one row each.
 private struct FeedbackMarks: View {
-    @State private var filter: Signal.ID? = "running"
-
     var body: some View {
         let states: [SessionState] = [.needsYou, .error, .done, .running, .waiting, .idle, .archived, .moved]
         let jobs: [JobProgress] = [.queued, .starting, .running, .installing, .added, .ended, .failed("x"),
@@ -153,16 +169,10 @@ private struct FeedbackMarks: View {
                 ForEach([20.0, 75, 95], id: \.self) { UsageBar(percent: $0).frame(width: 80) }
             }
             FlowProgress(steps: ["Install", "Approve", "Done"], current: 1)
-            SignalStrip(signals: [
-                Signal(id: "needs", count: 2, label: "need you", urgency: .needsYou),
-                Signal(id: "failed", count: 1, label: "failed", urgency: .failing),
-                Signal(id: "running", count: 3, label: "running", urgency: .running),
-                Signal(id: "idle", count: 49, label: "idle", urgency: .quiet),
-            ], filter: $filter)
             WarningCard(warning: VendorWarning(
                 title: "2 Claude installs on this machine",
                 detail: "The update went to the copy at ~/.local/bin/claude. An npm copy at /opt/homebrew/bin/claude may come first on PATH for other tools.",
-                fix: "npm uninstall -g @anthropic-ai/claude-code"))
+                fix: "npm uninstall -g @anthropic-ai/claude-code"), machine: "work-mbp")
         }
         .foregroundStyle(Theme.text)
     }

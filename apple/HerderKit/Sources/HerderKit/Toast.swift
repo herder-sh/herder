@@ -9,54 +9,52 @@ struct ToastView: View {
     var body: some View {
         ZStack {
             if let toast = fleet.toast {
-                HStack(spacing: 12) {
-                    Image(systemName: toast.failed ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                HStack(spacing: Space.p12) {
+                    Image(systemName: toast.failed ? Tone.danger.symbol : Tone.success.symbol)
                         .foregroundStyle(toast.failed ? Theme.failure : Theme.success)
-                    Text(toast.text).foregroundStyle(Theme.text).lineLimit(1)
-                    if let key = toast.undo {
-                        Button("Undo") { Task { await fleet.undoArchive(key) } }
-                            .buttonStyle(.plain)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Theme.text)
-                    }
-                    #if os(macOS)
-                    if let file = toast.reveal {
-                        Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([file]) }
-                            .buttonStyle(.plain)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Theme.text)
-                    }
-                    #endif
-                    if toast.failed {
-                        Button("Details") { details = toast }
-                            .buttonStyle(.plain)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Theme.text)
-                        Button { dismiss(toast) } label: {
-                            Image(systemName: "xmark")
-                                .font(.caption.weight(.bold))
-                                .foregroundStyle(Theme.secondary)
-                                .hitTarget()
+                    VStack(alignment: .leading, spacing: Space.p2) {
+                        Text(toast.text).font(Theme.label).foregroundStyle(Theme.text)
+                        if let cause = toast.cause {
+                            Text(cause).font(Theme.meta).foregroundStyle(Theme.secondary)
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Dismiss")
+                    }
+                    .lineLimit(1)
+                    HStack(spacing: Space.p4) {
+                        if let key = toast.undo {
+                            Button("Undo") { Task { await fleet.undoArchive(key) } }
+                        }
+                        #if os(macOS)
+                        if let file = toast.reveal {
+                            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([file]) }
+                        }
+                        #endif
+                        if toast.failed {
+                            Button("Details") { details = toast }
+                        }
+                    }
+                    .buttonStyle(.secondary)
+                    .controlSize(.small)
+                    if toast.failed {
+                        IconButton(symbol: "xmark", help: "Dismiss") { dismiss(toast) }
+                            .controlSize(.small)
                     }
                 }
-                .font(.subheadline)
-                .padding(.horizontal, 16)
-                .frame(height: 40)
-                .background(Theme.raised, in: .capsule)
-                .overlay(Capsule().strokeBorder(Theme.stroke))
-                .contentShape(.capsule)
+                .padding(.leading, Space.p16)
+                .padding(.trailing, toast.failed ? Space.p8 : Space.p12)
+                .padding(.vertical, Space.p8)
+                .frame(minHeight: 48)
+                .frame(maxWidth: 520)
+                .surface(radius: Radius.lg, fill: Theme.card, border: Theme.strokeStrong)
+                .floating()
+                .contentShape(.rect(cornerRadius: Radius.lg))
                 .onTapGesture { if toast.failed { details = toast } }
                 #if os(iOS)
                 .gesture(DragGesture(minimumDistance: 12).onEnded {
                     if $0.translation.height > 20 { dismiss(toast) }
                 })
                 #endif
-                .shadow(color: .black.opacity(0.4), radius: 12, y: 4)
-                .padding(.horizontal, 16)
-                .padding(.bottom, 24)
+                .padding(.horizontal, Space.p16)
+                .padding(.bottom, Space.p24)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
                 .task(id: toast.id) {
                     guard !toast.failed else { return }
@@ -65,7 +63,7 @@ struct ToastView: View {
                 }
             }
         }
-        .animation(.snappy, value: fleet.toast)
+        .animation(Motion.emphasis, value: fleet.toast)
         .sheet(item: $details) { ToastDetails(toast: $0) }
     }
 
@@ -74,8 +72,17 @@ struct ToastView: View {
     }
 }
 
-/// A failure toast's headline and whole error, selectable and wrapped, with its causes one a line.
-private struct ToastDetails: View {
+extension Toast {
+    /// Why a failure failed, its first cause, on the toast's second line; Details has the rest.
+    var cause: String? {
+        guard failed, let detail else { return nil }
+        return chainLines(detail).split(separator: "\n").first.map(String.init)
+    }
+}
+
+/// A failure toast's whole story: what failed as the title, then why, a cause a line,
+/// selectable and wrapped, to read or copy.
+struct ToastDetails: View {
     let toast: Toast
     @Environment(\.dismiss) private var dismiss
     @State private var copied = false
@@ -86,10 +93,11 @@ private struct ToastDetails: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.failure)
-                Text("Error").font(.headline).foregroundStyle(Theme.text)
-                Spacer()
+            HStack(alignment: .firstTextBaseline, spacing: Space.p8) {
+                Image(systemName: Tone.danger.symbol).foregroundStyle(Theme.failure)
+                Text(toast.text).font(Theme.heading).foregroundStyle(Theme.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: Space.p8)
                 IconButton(symbol: copied ? "checkmark" : "doc.on.doc", help: copied ? "Copied" : "Copy") {
                     Clipboard.string = message
                     copied = true
@@ -97,22 +105,18 @@ private struct ToastDetails: View {
                 IconButton(symbol: "xmark", help: "Close") { dismiss() }
                     .keyboardShortcut(.cancelAction)
             }
-            .padding(16)
+            .padding(Space.p16)
             Rectangle().fill(Theme.stroke).frame(height: 1)
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    TranscriptText(toast.text, weight: .semibold)
-                    if let detail = toast.detail {
-                        TranscriptText(chainLines(detail), style: .callout, color: Theme.secondary)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(16)
+                TranscriptText(toast.detail.map(chainLines) ?? "No more detail.", style: .callout,
+                               color: Theme.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(Space.p16)
             }
         }
         .layer(.sheet)
         #if os(macOS)
-        .frame(minWidth: 420, idealWidth: 560, minHeight: 240, idealHeight: 360)
+        .frame(minWidth: 420, idealWidth: 560, minHeight: 200, idealHeight: 320)
         #else
         .presentationDetents([.medium, .large])
         #endif

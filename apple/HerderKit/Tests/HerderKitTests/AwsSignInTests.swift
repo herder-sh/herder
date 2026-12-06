@@ -43,7 +43,7 @@ struct AwsSignInTests {
         #expect(AwsListProblem(error: old).label == "needs herder 0.8 or newer — run herder update")
         let forbidden = HerderError.Rejected(info: ErrorInfo(code: .forbidden, message: "owners only"))
         #expect(AwsListProblem(error: forbidden) == .failed("owners only"))
-        #expect(AwsListProblem(error: HerderError.Closed) == .failed("herder stopped."))
+        #expect(AwsListProblem(error: HerderError.Closed) == .failed(HerderError.Closed.message))
         #expect(AwsSignInStatus.unlisted(.outdated).label == "Needs herder 0.8 or newer — run herder update")
         #expect(AwsSignInStatus.unlisted(.noProfiles).label == "No ~/.aws/config profiles")
     }

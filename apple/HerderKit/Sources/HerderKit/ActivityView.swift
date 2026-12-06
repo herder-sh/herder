@@ -57,7 +57,7 @@ struct ActivityChip: View {
         let summary = fleet.activitySummary
         if summary.total > 0 {
             Button { open.toggle() } label: {
-                HStack(spacing: 6) {
+                HStack(spacing: Space.p6) {
                     ActivityRing(summary: summary)
                     if !compact { Text(summary.title).lineLimit(1) }
                 }
@@ -68,7 +68,7 @@ struct ActivityChip: View {
             .help(compact ? summary.title : summary.needsYou ? "A job needs you" : "Installs, logins, sign-ins and updates")
             .accessibilityIdentifier("activity")
             .popover(isPresented: $open, arrowEdge: .bottom) {
-                ActivityPanel(fleet: fleet).frame(width: 560)
+                ActivityPanel(fleet: fleet).frame(width: 520)
             }
         }
     }
@@ -83,9 +83,9 @@ struct ActivityToolbarButton: View {
         let summary = fleet.activitySummary
         if summary.total > 0 {
             Button(action: open) {
-                HStack(spacing: 4) {
+                HStack(spacing: Space.p4) {
                     ActivityRing(summary: summary)
-                    if summary.open > 0 { Text("\(summary.open)").font(.subheadline.weight(.semibold)).monospacedDigit() }
+                    if summary.open > 0 { Text("\(summary.open)").font(Theme.title).monospacedDigit() }
                 }
             }
             .accessibilityLabel(summary.title)
@@ -101,9 +101,9 @@ struct ActivityRing: View {
 
     var body: some View {
         if summary.open == 0 {
-            Image(systemName: summary.failed ? "exclamationmark.circle.fill" : "checkmark.circle.fill")
+            Image(systemName: summary.failed ? Tone.danger.symbol : Tone.success.symbol)
                 .foregroundStyle(summary.failed ? Theme.failure : Theme.success)
-                .font(.subheadline)
+                .font(Theme.body)
         } else {
             let done = Double(summary.total - summary.open) / Double(max(summary.total, 1))
             ZStack {
@@ -147,25 +147,24 @@ struct ActivityList: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 10) {
-                Text("Activity").font(.headline).foregroundStyle(Theme.text)
+            HStack(spacing: Space.p8) {
+                Text("Activity").font(Theme.heading).foregroundStyle(Theme.text)
                 Spacer()
                 if items.contains(where: \.progress.finished) {
-                    Button("Clear finished", action: clear)
-                        .buttonStyle(.plain).font(.subheadline).foregroundStyle(Theme.secondary)
+                    Button("Clear Finished", action: clear).buttonStyle(.ghost)
                 }
                 if let close {
-                    Button("Done", action: close).buttonStyle(.plain).font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Theme.text)
+                    Button("Done", action: close).buttonStyle(.secondary)
                 }
             }
-            .padding(.horizontal, 14)
-            .frame(minHeight: 44)
-            Divider()
+            .controlSize(.small)
+            .padding(.leading, Space.p16)
+            .padding(.trailing, Space.p12)
+            .frame(minHeight: Theme.headerHeight)
+            Rectangle().fill(Theme.stroke).frame(height: 1)
             if items.isEmpty {
-                Text("Nothing running. Installs, updates, logins and AWS sign-ins you start show here.")
-                    .font(.subheadline).foregroundStyle(Theme.secondary)
-                    .padding(14)
+                EmptyState(symbol: "clock.arrow.circlepath", title: "No activity",
+                           message: "Installs, updates, logins and AWS sign-ins you start show here.")
             }
             // Scrolls only once the jobs outgrow the popover.
             ViewThatFits(in: .vertical) {
@@ -179,23 +178,19 @@ struct ActivityList: View {
     }
 
     private var groups: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: Space.p4) {
             ForEach(Self.grouped(items), id: \.group) { group, members in
-                HStack(spacing: 6) {
-                    Text(group.title.uppercased())
-                    Text("\(members.count)").foregroundStyle(Theme.tertiary)
-                }
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(group == .needsYou ? Theme.attention : Theme.secondary)
-                .padding(.horizontal, 14)
-                .padding(.top, 12)
-                .padding(.bottom, 2)
+                SectionHeader(group.title, count: members.count,
+                              tint: group == .needsYou ? Theme.attention : Theme.secondary)
+                    .padding(.horizontal, Space.p16)
+                    .padding(.top, Space.p12)
+                    .padding(.bottom, Space.p2)
                 ForEach(members) { item in
                     ActivityRow(item: item, open: { open(item.key) }, retry: { retry(item.key) }, fix: { fix(item.key) })
                 }
             }
         }
-        .padding(.bottom, 8)
+        .padding(.bottom, Space.p8)
     }
 
     /// The groups that have jobs, in order: Done newest first, the others oldest first.
@@ -208,8 +203,8 @@ struct ActivityList: View {
     }
 }
 
-/// A job's row: its glyph, title and detail line, and what it asks for: open a login, approve a
-/// code, retry a failure.
+/// A job's row: its glyph, title and detail line, and the one thing it asks for: open a login,
+/// approve a code, retry a failure. The row opens the job's detail.
 struct ActivityRow: View {
     let item: ActivityItem
     let open: () -> Void
@@ -220,12 +215,12 @@ struct ActivityRow: View {
     var body: some View {
         let progress = item.progress
         let text = item.text
-        HStack(spacing: 10) {
+        HStack(spacing: Space.p8) {
             Button(action: open) {
-                HStack(spacing: 10) {
+                HStack(spacing: Space.p12) {
                     JobGlyph(progress: progress)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(text.title).font(.subheadline.weight(.medium)).foregroundStyle(Theme.text).lineLimit(1)
+                    VStack(alignment: .leading, spacing: Space.p2) {
+                        Text(text.title).font(Theme.label).foregroundStyle(Theme.text)
                         HStack(spacing: 0) {
                             Text(text.detail)
                             if progress.finished, !progress.failed, let ended = item.ended {
@@ -233,16 +228,13 @@ struct ActivityRow: View {
                                 RelativeTime(date: ended)
                             }
                         }
-                        .font(progress.group == .done && !progress.failed ? Theme.monoSmall : .caption)
+                        .font(Theme.meta.monospacedDigit())
                         .foregroundStyle(progress.failed ? Theme.failure : Theme.secondary)
-                        .lineLimit(1)
                     }
-                    Spacer(minLength: 8)
+                    .lineLimit(1)
+                    Spacer(minLength: Space.p8)
                     if !text.warnings.isEmpty {
-                        Text(text.warnings.count == 1 ? "1 warning" : "\(text.warnings.count) warnings")
-                            .font(.caption.weight(.semibold)).foregroundStyle(Theme.attention)
-                            .padding(.horizontal, 8).padding(.vertical, 3)
-                            .overlay(Capsule().strokeBorder(Theme.attention.opacity(0.6)))
+                        Badge(text.warnings.count == 1 ? "1 warning" : "\(text.warnings.count) warnings", tone: .warning)
                     }
                 }
                 .contentShape(.rect)
@@ -251,31 +243,33 @@ struct ActivityRow: View {
             .accessibilityElement(children: .combine)
             .accessibilityLabel("\(text.title), \(progress.label)")
             .accessibilityIdentifier(item.key.accessibilityId(machine: text.machine))
-            switch progress {
-            case .running: PillButton(title: "Open login", prominent: true, action: open)
-            case .approve(let device):
-                PillButton(title: "Approve", prominent: true) {
-                    if let url = URL(string: device.verificationUrl) { openURL(url) }
+            Group {
+                switch progress {
+                case .running: Button("Open Login", action: open).buttonStyle(.primary)
+                case .approve(let device):
+                    Button("Approve") {
+                        if let url = URL(string: device.verificationUrl) { openURL(url) }
+                    }
+                    .buttonStyle(.primary)
+                case .failed:
+                    if item.fixable { Button("Fix with AI", systemImage: "sparkles", action: fix).buttonStyle(.ghost) }
+                    Button("Retry", action: retry).buttonStyle(.secondary)
+                default: EmptyView()
                 }
-            case .failed:
-                if item.fixable { PillButton(title: "Fix with AI", symbol: "sparkles", action: fix) }
-                PillButton(title: "Retry", action: retry)
-            default: EmptyView()
             }
-            Button(action: open) {
-                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Theme.tertiary)
-                    .frame(width: 16, height: 36).contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .accessibilityHidden(true)
+            .controlSize(.small)
+            .fixedSize()
+            Image(systemName: "chevron.right").font(Theme.caption).foregroundStyle(Theme.tertiary)
+                .accessibilityHidden(true)
         }
-        .padding(.horizontal, 14)
-        .frame(minHeight: 48)
+        .padding(.horizontal, Space.p16)
+        .frame(minHeight: Theme.tallRowHeight)
     }
 }
 
-/// One job: its outcome, the warnings read out of the vendor's output with the fix herder can
-/// offer, then its terminal and its log to copy.
+/// One job: what it is and where it stands, what it needs from the user or why it failed with
+/// the fix, the warnings read out of the vendor's output, then its terminal and its log to
+/// copy.
 struct ActivityDetail: View {
     let fleet: Fleet
     let key: JobKey
@@ -285,68 +279,81 @@ struct ActivityDetail: View {
     var body: some View {
         let progress = fleet.progress(key)
         let text = JobText(fleet: fleet, key: key, progress: progress)
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                Button(action: back) {
-                    Label("Activity", systemImage: "chevron.left").font(.subheadline.weight(.medium))
-                        .foregroundStyle(Theme.secondary).contentShape(.rect)
-                }
-                .buttonStyle(.plain)
+        let connection = fleet.activity[key]?.connection
+        VStack(alignment: .leading, spacing: Space.p16) {
+            HStack(spacing: Space.p8) {
+                Button("Activity", systemImage: "chevron.left", action: back).buttonStyle(.ghost)
                 Spacer()
-                if let connection = fleet.activity[key]?.connection, progress.group != .queued {
-                    PillButton(title: "Copy log", symbol: "doc.on.doc") { Clipboard.string = connection.log }
+                if let connection, progress.group != .queued {
+                    Button("Copy Log", systemImage: "doc.on.doc") { Clipboard.string = connection.log }
+                        .buttonStyle(.ghost)
                 }
             }
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text(text.title).font(.headline).foregroundStyle(Theme.text)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 8)
-                JobBadge(progress: progress)
+            .controlSize(.small)
+            .padding(.horizontal, -Space.p8)
+            VStack(alignment: .leading, spacing: Space.p4) {
+                HStack(alignment: .firstTextBaseline, spacing: Space.p8) {
+                    Text(text.title).font(Theme.heading).foregroundStyle(Theme.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: Space.p8)
+                    JobBadge(progress: progress)
+                }
+                if !progress.failed {
+                    Text(text.detail).font(Theme.body).foregroundStyle(Theme.secondary)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
-            TranscriptText(text.detail, style: .subheadline, color: progress.failed ? Theme.failure : Theme.secondary)
-            ForEach(text.warnings) { WarningCard(warning: $0) }
-            actions(progress)
-            if let connection = fleet.activity[key]?.connection, progress.group != .queued {
+            actions(progress, text: text)
+            ForEach(text.warnings) { WarningCard(warning: $0, machine: text.machine) }
+            if let connection, progress.group != .queued {
                 TerminalSurface(connection: connection, client: fleet.client, sessionId: nil)
                     .frame(minHeight: 260, maxHeight: 360)
-                    .background(.black, in: .rect(cornerRadius: Radius.lg))
-                    .clipShape(.rect(cornerRadius: Radius.lg))
+                    .background(.black, in: .rect(cornerRadius: Radius.md))
+                    .clipShape(.rect(cornerRadius: Radius.md))
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("job-terminal")
             }
         }
-        .padding(14)
+        .padding(Space.p16)
         .layer(.sheet)
     }
 
-    @ViewBuilder private func actions(_ progress: JobProgress) -> some View {
+    @ViewBuilder private func actions(_ progress: JobProgress, text: JobText) -> some View {
         switch (key.kind, progress) {
         case (_, .approve(let device)):
-            HStack(spacing: 10) {
-                TranscriptText(device.userCode, style: .footnote, monospaced: true)
-                PillButton(title: "Approve in the browser", prominent: true) {
+            Callout(tone: .warning, title: "Approve code \(device.userCode) in the browser") {
+                Button("Approve in Browser") {
                     if let url = URL(string: device.verificationUrl) { openURL(url) }
                 }
+                .buttonStyle(.primary)
+                CopyButton(text: device.userCode)
             }
         case (.add, .running), (.relogin, .running):
-            HStack(spacing: 10) {
-                Text("Finish the provider’s login in the terminal below.").font(.footnote).foregroundStyle(Theme.tertiary)
+            HStack(spacing: Space.p8) {
+                Text("Finish the provider’s login in the terminal below.").font(Theme.meta).foregroundStyle(Theme.tertiary)
                 Spacer()
                 CancelLoginButton(fleet: fleet, key: key)
             }
         case (_, .needsNewerHerder):
-            HubInstallCommand()
+            Callout(tone: .danger, title: "The herder on \(text.machine) is too old to set up a hub from here",
+                    message: "Run this on \(text.machine). It prints the link that adds the hub to your fleet.") {
+                HubInstallCommand()
+            }
         case (.updateHerder, .waitingForTurns):
-            HStack(spacing: 10) {
-                Text("Updating now ends the running turns.").font(.footnote).foregroundStyle(Theme.tertiary)
+            HStack(spacing: Space.p8) {
+                Text("Updating now ends the running turns.").font(Theme.meta).foregroundStyle(Theme.tertiary)
                 Spacer()
-                PillButton(title: "Update now") { fleet.updateHerder(on: key.hostId, when: .now) }
+                Button("Update Now") { fleet.updateHerder(on: key.hostId, when: .now) }
+                    .buttonStyle(.secondary).controlSize(.small)
             }
         case (_, .failed):
-            HStack(spacing: 8) {
-                PillButton(title: "Retry", symbol: "arrow.clockwise", prominent: true) { fleet.retry(key) }
+            Callout(tone: .danger, title: text.detail,
+                    message: fleet.activity[key]?.connection == nil ? "" : "The log below shows what it printed.") {
+                Button("Retry", systemImage: "arrow.clockwise") { fleet.retry(key) }.buttonStyle(.primary)
                 if fleet.canFix(key) {
-                    PillButton(title: "Fix with AI", symbol: "sparkles") { Task { await fleet.fix(key) } }
+                    Button("Fix with AI", systemImage: "sparkles") { Task { await fleet.fix(key) } }
+                        .buttonStyle(.secondary)
                 }
             }
         default:
@@ -355,30 +362,19 @@ struct ActivityDetail: View {
     }
 }
 
-/// A warning the vendor printed, in amber, with its fix as a command to copy and run there.
+/// A warning the vendor printed, with its fix as a command to copy and run on `machine`.
 struct WarningCard: View {
     let warning: VendorWarning
+    let machine: String
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.attention)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(warning.title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text)
-                Text(warning.detail).font(.caption).foregroundStyle(Theme.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let fix = warning.fix {
-                    HStack(spacing: 6) {
-                        TranscriptText(fix, style: .caption, monospaced: true)
-                        CopyButton(text: fix)
-                    }
-                    Text("Run it on the machine to fix this.").font(.caption2).foregroundStyle(Theme.tertiary)
-                }
+        Callout(tone: .warning, title: warning.title,
+                message: warning.fix == nil ? warning.detail : "\(warning.detail) To fix it, run this on \(machine):") {
+            if let fix = warning.fix {
+                TranscriptText(fix, style: .caption, monospaced: true)
+                CopyButton(text: fix)
             }
-            Spacer(minLength: 0)
         }
-        .padding(12)
-        .background(Theme.attention.opacity(0.08), in: .rect(cornerRadius: Radius.lg))
-        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.attention.opacity(0.5)))
     }
 }
 
@@ -412,6 +408,13 @@ extension JobText {
     }
 }
 
+extension Fleet {
+    /// `hostId`'s name, or the id while the machine is not listed.
+    func machineName(_ hostId: HostId) -> String {
+        machines.first { $0.hostId == hostId }?.name ?? hostId
+    }
+}
+
 extension JobKey {
     /// The row's id for UI tests: `job-install-claude-devbox`.
     func accessibilityId(machine: String) -> String {
@@ -426,61 +429,51 @@ extension JobKey {
     }
 }
 
-/// A job's state as a glyph: a spinner while it runs, amber when it needs the user.
+/// A job's state as the session's state mark, so a job and a session that stand alike look
+/// alike: amber when it needs the user, the running pulse, a dashed ring while queued, then a
+/// check, a cross, or an empty ring for one stopped.
 struct JobGlyph: View {
     let progress: JobProgress
 
     var body: some View {
-        Group {
-            switch progress.group {
-            case .needsYou: Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Theme.attention)
-            case .running:
-                Image(systemName: "circle.lefthalf.filled").foregroundStyle(Theme.running).symbolEffect(.pulse)
-            case .queued: Image(systemName: "clock").foregroundStyle(Theme.tertiary)
-            case .done:
-                progress.failed ? Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.failure)
-                    : progress == .ended ? Image(systemName: "minus.circle").foregroundStyle(Theme.tertiary)
-                    : Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.success)
-            }
-        }
-        .frame(width: 20)
+        StatusGlyph(state: progress.state, size: 8)
     }
 }
 
-/// A job's progress as a small coloured label.
+/// A job's progress as a status badge: a coloured dot and its short outcome.
 struct JobBadge: View {
     let progress: JobProgress
 
     var body: some View {
-        HStack(spacing: 5) {
-            if progress.group == .running {
-                ProgressView().controlSize(.mini)
-            } else {
-                Circle().fill(progress.tint).frame(width: 6, height: 6)
-            }
-            Text(progress.label)
-        }
-        .font(.caption.weight(.medium))
-        .foregroundStyle(progress.tint)
-        .lineLimit(1)
-        .fixedSize()
+        Badge(progress.label, tone: progress.tone, dot: true)
     }
 }
 
 extension JobProgress {
-    var tint: Color {
+    /// The session state that looks as this does.
+    var state: SessionState {
+        switch group {
+        case .needsYou: .needsYou
+        case .running: .running
+        case .queued: .waiting
+        case .done: failed ? .error : self == .ended ? .idle : .done
+        }
+    }
+
+    var tone: Tone {
         switch self {
-        case .queued, .ended: Theme.tertiary
-        case .starting, .installing, .settingUpHub, .claimingHub, .waitingForTurns, .downloading, .restarting: Theme.running
-        case .running, .approve: Theme.attention
-        case .added, .signedIn, .installed, .updated, .upToDate, .hubReady: Theme.success
-        case .failed, .needsNewerHerder: Theme.failure
+        case .queued, .ended: .neutral
+        case .starting, .installing, .settingUpHub, .claimingHub, .waitingForTurns, .downloading, .restarting: .info
+        case .running, .approve: .warning
+        case .added, .signedIn, .installed, .updated, .upToDate, .hubReady: .success
+        case .failed, .needsNewerHerder: .danger
         }
     }
 }
 
 /// Cancels a running login, once asked to confirm: closes its terminal on the machine, which
-/// hangs up the provider's login, so it adds no account.
+/// hangs up the provider's login, so it adds no account. The question names the login and the
+/// machine, and says what is lost.
 struct CancelLoginButton: View {
     let fleet: Fleet
     let key: JobKey
@@ -497,18 +490,23 @@ struct CancelLoginButton: View {
     }
 
     var body: some View {
-        PillButton(title: "Cancel Login") { confirming = true }
+        let machine = fleet.machineName(key.hostId)
+        Button("Cancel Login") { confirming = true }
+            .buttonStyle(.secondary)
+            .controlSize(.small)
             // The terminal has an id once the machine opened it.
             .disabled(fleet.activity[key]?.connection?.terminalId == nil)
             .accessibilityLabel("Cancel Login \(subject)")
-            .confirmationDialog("Cancel the login of \(subject)?", isPresented: $confirming, titleVisibility: .visible) {
+            .confirmationDialog("Cancel the login of \(subject) on \(machine)?", isPresented: $confirming,
+                                titleVisibility: .visible) {
                 Button("Cancel Login", role: .destructive) {
                     Task { await cancel() }
                 }
                 Button("Keep Running", role: .cancel) {}
             } message: {
-                Text(key.kind == .relogin(subject) ? "The account keeps its current login."
-                     : "The machine closes the login’s terminal and adds no account.")
+                Text(key.kind == .relogin(subject)
+                     ? "\(machine) closes the login’s terminal. \(subject) keeps the login it has now."
+                     : "\(machine) closes the login’s terminal and does not add \(subject). You can start the login again.")
             }
     }
 
@@ -516,7 +514,7 @@ struct CancelLoginButton: View {
         do {
             try await fleet.cancelLogin(key)
         } catch {
-            fleet.toast = .failure("Could not cancel the login of \(subject)", error)
+            fleet.toast = .failure("Could not cancel the login of \(subject) on \(fleet.machineName(key.hostId))", error)
         }
     }
 }
