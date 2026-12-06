@@ -96,7 +96,7 @@ extension MarkdownText {
     }
 
     enum RoleValue: Hashable, Sendable {
-        case heading, label
+        case heading, label, quote
         /// A list item's bullet or number, its digits all one width.
         case marker
     }
@@ -158,6 +158,7 @@ extension MarkdownText {
             return label
         case .quote:
             var quote = inline(line.text)
+            quote[Role.self] = .quote
             quote.foregroundColor = Theme.secondary
             return quote
         case .item(let marker):

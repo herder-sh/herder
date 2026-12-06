@@ -154,6 +154,7 @@ extension TranscriptText {
             case .heading: PlatformFont.systemFont(ofSize: (base.pointSize * headingScale).rounded(), weight: .semibold)
             case .label: PlatformFont.systemFont(ofSize: base.pointSize, weight: .semibold)
             case .marker: PlatformFont.monospacedDigitSystemFont(ofSize: base.pointSize, weight: .regular)
+            case .quote: text.adding(italic: true)
             case nil: text
             }
             let intent = run.inlinePresentationIntent ?? []
