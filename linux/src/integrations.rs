@@ -1288,7 +1288,7 @@ const LEGEND: &str = "Driver: starts sessions in DMs and channels. Approver: a d
 /// What removing a bot loses for good.
 const BOT_REMOVAL_LOSS: &str = "herder deletes its settings. To bring it back, add the bot again and set up its people and channels anew.";
 
-fn bot_removal(bot: &Bot, machine: &str) -> crate::design::DestructiveAction {
+pub(crate) fn bot_removal(bot: &Bot, machine: &str) -> crate::design::DestructiveAction {
     let channels = bot.channel_bindings.len();
     let mut settings = Vec::new();
     if !bot.allow.is_empty() {
@@ -1418,14 +1418,12 @@ impl BotPage {
         groups.push(top);
 
         // People.
-        let people = adw::PreferencesGroup::builder().title("People").build();
-        let legend = gtk::Image::builder()
-            .icon_name("help-about-symbolic")
-            .tooltip_text(LEGEND)
-            .valign(gtk::Align::Center)
-            .build();
-        legend.add_css_class("dim-label");
-        people.set_header_suffix(Some(&legend));
+        let add = crate::design::button("Add…", crate::design::Kind::Secondary);
+        add.set_tooltip_text(Some("Add person"));
+        let page = integrations.clone();
+        let (host, id) = (host_id.clone(), bot_id.clone());
+        add.connect_clicked(move |button| page.add_person(button, &host, &id));
+        let people = crate::design::group("People", Some(&add));
         if bot.allow.is_empty() {
             let row = adw::ActionRow::builder()
                 .title("No one yet. The bot answers only the people listed here.")
@@ -1476,7 +1474,7 @@ impl BotPage {
             }
             let pick = gtk::DropDown::from_strings(&labels);
             pick.set_valign(gtk::Align::Center);
-            pick.set_tooltip_text(Some(&format!("Role of {}", user.display_name)));
+            pick.set_tooltip_text(Some(&format!("Role of {}\n\n{LEGEND}", user.display_name)));
             pick.set_selected(
                 BotRole::PRESETS
                     .iter()
@@ -1507,15 +1505,6 @@ impl BotPage {
             row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
             people.add(&row);
         }
-        let add = adw::ActionRow::builder()
-            .title("Add person…")
-            .activatable(true)
-            .build();
-        add.add_prefix(&gtk::Image::from_icon_name("list-add-symbolic"));
-        let page = integrations.clone();
-        let (host, id) = (host_id.clone(), bot_id.clone());
-        add.connect_activated(move |row| page.add_person(row, &host, &id));
-        people.add(&add);
         groups.push(people);
 
         let knowledge = adw::PreferencesGroup::builder()
@@ -1785,7 +1774,7 @@ impl BotRole {
 impl IntegrationsPage {
     /// Adds a person to the bot: their member ID, which the chat does not list for the bot,
     /// and name. They start as an approver, and an owner when they are the bot's first.
-    fn add_person(&self, anchor: &adw::ActionRow, host_id: &HostId, bot_id: &BotId) {
+    fn add_person(&self, anchor: &impl IsA<gtk::Widget>, host_id: &HostId, bot_id: &BotId) {
         let member = gtk::Entry::builder()
             .placeholder_text("Member ID, such as U012AB3CD")
             .build();
