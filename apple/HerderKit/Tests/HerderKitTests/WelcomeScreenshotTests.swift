@@ -8,8 +8,8 @@ import Testing
 
 /// Draws each step of Welcome, the first launch of a device with no machines, as the Mac's
 /// window and an iPhone's screen show it: the choice, then the new path's name, machine,
-/// approve and done. With `HERDER_SCREENSHOT_DIR` set, also writes them there, as
-/// `welcome-<step>-<mac|iphone>.png`.
+/// approve and done, in light and dark. With `HERDER_SCREENSHOT_DIR` set, also writes them
+/// there, as `welcome-<step>-<mac|iphone>-<light|dark>.png`.
 @MainActor struct WelcomeScreenshotTests {
     nonisolated static let devices = ["mac", "iphone"]
 
@@ -52,6 +52,12 @@ import Testing
     }
 
     private func shoot(_ flow: WelcomeFlow, device: String, named step: String) throws {
+        for scheme in [ColorScheme.light, .dark] {
+            try shoot(flow, device: device, scheme: scheme, named: step)
+        }
+    }
+
+    private func shoot(_ flow: WelcomeFlow, device: String, scheme: ColorScheme, named step: String) throws {
         let phone = device == "iphone"
         // The Mac's window at its smallest comfortable size; an iPhone 17 Pro's screen in points.
         let (width, height) = phone ? (402.0, 874.0) : (960.0, 680.0)
@@ -60,16 +66,16 @@ import Testing
             .environment(\.welcomeCompact, phone)
             .environment(\.welcomeDevice, phone ? "iPhone" : "Mac")
             .environment(\.exploreDemo, {})
-        let view = NSHostingView(rootView: screen.environment(\.colorScheme, .dark).frame(width: width, height: height))
+        let view = NSHostingView(rootView: screen.environment(\.colorScheme, scheme).frame(width: width, height: height))
         view.frame = CGRect(x: 0, y: 0, width: width, height: height)
         let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
-        window.appearance = NSAppearance(named: .darkAqua)
+        window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
         window.contentView = view
         view.layoutSubtreeIfNeeded()
         let rep = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
         view.cacheDisplay(in: view.bounds, to: rep)
         let png = try #require(rep.representation(using: .png, properties: [:]))
-        let name = "welcome-\(step)-\(device).png"
+        let name = "welcome-\(step)-\(device)-\(scheme == .dark ? "dark" : "light").png"
         Attachment.record(png, named: name)
         if let dir = ProcessInfo.processInfo.environment["HERDER_SCREENSHOT_DIR"] {
             try png.write(to: URL(fileURLWithPath: dir).appendingPathComponent(name))
