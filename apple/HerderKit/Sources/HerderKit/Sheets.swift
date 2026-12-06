@@ -216,7 +216,7 @@ struct ProjectPicker: View {
                 Image(systemName: "magnifyingglass").foregroundStyle(Theme.tertiary)
                 TextField("Start a session in…", text: $query)
                     .textFieldStyle(.plain)
-                    .font(Theme.heading.weight(.regular))
+                    .font(Theme.page.weight(.regular))
                     .foregroundStyle(Theme.text)
                     .focused($searching)
                     .onSubmit {
@@ -444,7 +444,7 @@ private struct PickRow: View {
             }
             .padding(.horizontal, Space.p12)
             .frame(minHeight: ControlHeight.lg)
-            .background(hovering ? Theme.raised : .clear, in: .rect(cornerRadius: Radius.md))
+            .background(hovering ? Theme.hover : .clear, in: .rect(cornerRadius: Radius.sm))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -818,8 +818,8 @@ struct FolderBrowser: View {
                 }
             }
         }
-        .surface(radius: Radius.md, border: Theme.strokeStrong)
-        .clipShape(.rect(cornerRadius: Radius.md))
+        .surface(radius: Radius.sm, fill: Theme.field, border: Theme.strokeStrong)
+        .clipShape(.rect(cornerRadius: Radius.sm))
         .task { await load(picked.isEmpty ? "~" : picked) }
         // Typing browses: a path ending in "/" opens that folder; otherwise its folder is
         // shown, filtered to names starting with what follows the last "/".

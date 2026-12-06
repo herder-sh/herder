@@ -1115,15 +1115,6 @@ button.pill-small {
   padding: 8px 8px 8px 12px;
 }
 
-/* A small secondary button: a card's or a row's one action. */
-button.artifact-open {
-  padding: 0 8px;
-  min-height: 24px;
-  border: 1px solid @herder_stroke;
-  border-radius: 6px;
-  background-color: @herder_card;
-}
-
 .artifact-source {
   padding: 16px;
 }
@@ -1224,7 +1215,7 @@ button.agent-card {
 .folder-browser {
   background-color: @herder_card_in_sheet;
   border: 1px solid @herder_stroke;
-  border-radius: 8px;
+  border-radius: 6px;
 }
 
 .folder-bar {
