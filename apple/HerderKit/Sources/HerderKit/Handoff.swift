@@ -44,7 +44,7 @@ extension Fleet {
             return option
         }
         return SettingsSection(
-            kind: .machine, options: options, hint: "Another takes it over",
+            kind: .machine, options: options, hint: "Picking another machine moves the session there",
             action: .init(title: "Fork Session", symbol: "arrow.triangle.branch", enabled: forkable && !busy) {
                 handOff(key.hostId, nil)
             },
