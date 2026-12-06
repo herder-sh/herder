@@ -93,7 +93,7 @@ struct YouTests {
         let sections = YouSections(you: you, open: { _ in }, addPasskey: {}, signOut: { _ in }, recovery: {})
         #expect(sections.summary(you.passkeys[0]).hasPrefix("this device · "))
         #expect(!sections.summary(you.passkeys[1]).contains("this device"))
-        let current = try #require(you.devices.first(where: \.current))
+        let current = try #require(you.devices.first { $0.current })
         #expect(sections.summary(current) == "this device · on 5 machines")
     }
 
