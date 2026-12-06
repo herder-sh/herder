@@ -568,7 +568,7 @@ struct CloudflareFacts: View {
         removal = DestructiveAction(
             verb: "Remove", object: "Cloudflare",
             identity: options.tunnelHostname.isEmpty ? "relay" : options.tunnelHostname,
-            detail: options.cloudflareAccount, scope: .hub(hubName), consequences: consequences,
+            scope: .hub(hubName), consequences: consequences,
             recovery: "Set it up again; the API token stays in the hub’s secrets.") {
             do {
                 try await setSettings(settings)
