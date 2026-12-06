@@ -255,11 +255,11 @@ struct AccountPage: View {
         return parts.compactMap(\.self).joined(separator: " · ")
     }
 
-    /// Where a hub login lives, beside its title: "Hub · home-hub". A machine's own login has
-    /// none, as its Machines table says where it is.
+    /// Where a hub login lives, beside its title, in the words of its scope everywhere:
+    /// "Hub · all machines". A machine's own login has none, as its Machines table says where
+    /// it is.
     nonisolated static func scope(_ login: ProviderAccounts.Login) -> String? {
-        guard login.hubLogin != nil else { return nil }
-        return ["Hub", login.hub?.name].compactMap(\.self).joined(separator: " · ")
+        login.hubLogin == nil ? nil : "Hub · all machines"
     }
 
     // MARK: Hub login

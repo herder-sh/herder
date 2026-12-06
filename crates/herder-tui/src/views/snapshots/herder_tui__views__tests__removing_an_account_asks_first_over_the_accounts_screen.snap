@@ -1,6 +1,5 @@
 ---
 source: crates/herder-tui/src/views/tests.rs
-assertion_line: 1463
 expression: "render(&mut app, 100, 30).backend()"
 ---
 " herder        inbox 0 « │ accounts                                        rotates on a limit only  "
@@ -17,8 +16,8 @@ expression: "render(&mut app, 100, 30).backend()"
 " attention      priority │      │  Remove Main from box?                                   │ 0h     "
 "  ◉ api · app · box      │   als│                                                          │        "
 "  ✗ document it · app    │      │  Only from box. Other machines and the hub keep theirs.  │        "
-"  ● write the tests      │   ✗ l│  Archive its sessions there first. The sign-in stays on  │fused   "
-"                         │     C│  box's disk, so adding it again is instant.              │        "
+"  ● write the tests      │   ✗ l│  The sign-in stays on box's disk, so adding it again     │fused   "
+"                         │     C│  is instant.                                             │        "
 "                         │      │                                                          │        "
 "                         │   als│  y remove from box  n keep                               │        "
 "                         │   als│                                                          │        "

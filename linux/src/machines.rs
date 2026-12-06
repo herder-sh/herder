@@ -261,7 +261,7 @@ impl Machines {
         about.add_css_class("meta");
         line.append(&about);
         if account.hub_login.is_some() {
-            let hub = gtk::Label::new(Some("hub"));
+            let hub = gtk::Label::new(Some("Hub · all machines"));
             hub.add_css_class("chip");
             line.append(&hub);
         }
@@ -588,7 +588,7 @@ pub fn account_removal(account: &Account, machine: &str) -> Removal {
         Scope::Machine(machine.to_owned()),
     )
     .detail(detail)
-    .also("Archive its sessions there first. Other machines and the hub are not changed.")
+    .also("Other machines and the hub are not changed.")
     .undo(recovery)
 }
 

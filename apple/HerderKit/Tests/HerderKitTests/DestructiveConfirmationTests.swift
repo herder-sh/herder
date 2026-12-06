@@ -70,7 +70,7 @@ import Testing
         let logins = ProviderAccounts(machines: ProvidersFixture.tidyMachines(now: now), now: now).groups.flatMap(\.logins)
         let hub = try #require(logins.first { $0.title == "sam.security@example.com" && $0.hubLogin != nil })
         let own = try #require(logins.first { $0.title == "sam.security@example.com" && !$0.throughHub })
-        #expect(AccountPage.scope(hub) == "Hub · home-hub")
+        #expect(AccountPage.scope(hub) == "Hub · all machines")
         #expect(AccountPage.scope(own) == nil)
     }
 }

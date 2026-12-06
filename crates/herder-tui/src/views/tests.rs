@@ -1634,7 +1634,11 @@ fn the_accounts_screen_marks_hub_logins_and_shows_their_usage() {
     assert!(screen.contains("Session"), "{screen}");
     assert!(screen.contains("42%"), "{screen}");
     assert!(!screen.contains("endpoint"), "{screen}");
-    assert_eq!(screen.matches(" · hub ").count(), 2, "{screen}");
+    assert_eq!(
+        screen.matches(" · Hub · all machines").count(),
+        2,
+        "{screen}"
+    );
     assert!(screen.contains("fallback"), "{screen}");
     assert_eq!(
         screen

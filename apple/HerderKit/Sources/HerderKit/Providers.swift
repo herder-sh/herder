@@ -863,7 +863,7 @@ struct ProviderAccountRow: View {
                 Text(label).foregroundStyle(Theme.tertiary).lineLimit(1).truncationMode(.tail)
             }
             // Where it lives, at a glance: a hub login is the hub's, for every machine on it.
-            if login.hubLogin != nil { Badge(text: "Hub") }
+            if login.hubLogin != nil { Badge(text: "Hub · all machines") }
             if login.endpoint != nil && !login.isHubProxy { Badge(text: "Endpoint") }
             if !login.fallbackOn.isEmpty { Badge(text: "Fallback") }
         }

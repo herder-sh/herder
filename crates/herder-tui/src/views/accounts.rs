@@ -13,7 +13,7 @@
 //! ```
 //!
 //! An endpoint account shows its endpoint instead: it has no login, so no usage of its own.
-//! An account on one of the hub's logins is marked `hub` and shows the login's usage; its
+//! An account on one of the hub's logins is marked `Hub · all machines` and shows the login's usage; its
 //! name and fallback mark are the hub's, changed in the app's hub Logins tab.
 //!
 //! Removing an account asks first, in a dialog over the view.
@@ -307,7 +307,7 @@ fn account_row(
         facts.push(Span::styled(account.account_id.to_string(), ui.muted()));
     }
     if account.hub_login.is_some() {
-        facts.push(Span::styled("hub", ui.accent()));
+        facts.push(Span::styled("Hub · all machines", ui.accent()));
     }
     if account.fallback {
         facts.push(Span::styled("fallback", ui.muted()));

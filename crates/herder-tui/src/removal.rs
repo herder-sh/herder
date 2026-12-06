@@ -25,15 +25,15 @@ impl Removal {
     pub fn account(account: &Account, machine: &str) -> Self {
         let consequence = match (&account.endpoint, &account.key_secret) {
             (None, _) => format!(
-                "Archive its sessions there first. The sign-in stays on {machine}'s disk, so \
+                "The sign-in stays on {machine}'s disk, so \
                  adding it again is instant."
             ),
             (Some(_), Some(_)) => format!(
-                "Archive its sessions there first. {machine} forgets its endpoint; the key \
+                "{machine} forgets its endpoint; the key \
                  stays on the hub."
             ),
             (Some(_), None) => format!(
-                "Archive its sessions there first. {machine} forgets its endpoint and key; \
+                "{machine} forgets its endpoint and key; \
                  adding it again needs the key typed again."
             ),
         };

@@ -599,7 +599,13 @@ fn an_owner_removes_an_account_after_confirming_and_sees_a_refusal() {
     // What the page's sections asked the machine for.
     sent.borrow_mut().clear();
     let texts = window.hub_texts();
-    for wanted in ["Accounts", "Claude (work)", "codex", "Claude (hub)", "hub"] {
+    for wanted in [
+        "Accounts",
+        "Claude (work)",
+        "codex",
+        "Claude (hub)",
+        "Hub · all machines",
+    ] {
         assert!(
             texts.iter().any(|text| text == wanted),
             "{wanted} in {texts:?}"
