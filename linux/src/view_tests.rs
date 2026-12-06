@@ -2300,6 +2300,9 @@ fn remote_access_reads_the_fleets_reach_and_changes_its_routes() {
     for wanted in [
         "Turn off Hub WireGuard home.example.net:51900 on hub herder-hub-0?",
         "every machine on hub herder-hub-0",
+        "This can’t be undone",
+        "The hub’s WireGuard keys and every device’s pairing are deleted. Turned on again, it has \
+         new keys, and each device turns on Use on this device again.",
         "Type home.example.net:51900 to confirm",
     ] {
         assert!(has(&texts, wanted), "{wanted} in {texts:?}");
