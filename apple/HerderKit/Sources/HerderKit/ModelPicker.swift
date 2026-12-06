@@ -511,7 +511,7 @@ private struct Checkmark: View {
     var body: some View {
         Image(systemName: "checkmark")
             .font(.caption.weight(.bold))
-            .foregroundStyle(Theme.accent)
+            .foregroundStyle(Theme.text)
             .opacity(shown ? 1 : 0)
             .frame(width: 14)
     }
