@@ -372,7 +372,7 @@ struct YouPage: View {
                 }
                 ThisAppSection(diagnostics: .shared)
             }
-            .pageColumn()
+            .pageColumn(width: Theme.settingsWidth)
         }
         .background(.ground)
         .navigationTitle("You")
@@ -454,7 +454,7 @@ struct YouSections: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.p24) {
             VStack(alignment: .leading, spacing: Space.p8) {
-                SectionHeader("Passkeys", count: you.passkeys.count)
+                SectionHeader("Passkeys", count: you.passkeys.count).padding(.horizontal, Space.p4)
                 SettingsGroup {
                     ForEach(you.passkeys) { passkey in
                         passkeyRow(passkey)
@@ -465,7 +465,7 @@ struct YouSections: View {
                 }
             }
             VStack(alignment: .leading, spacing: Space.p8) {
-                SectionHeader("Devices", count: you.devices.count)
+                SectionHeader("Devices", count: you.devices.count).padding(.horizontal, Space.p4)
                 SettingsGroup {
                     ForEach(Array(you.devices.enumerated()), id: \.element.id) { index, device in
                         if index > 0 { RowDivider() }
@@ -479,7 +479,7 @@ struct YouSections: View {
                 }
             }
             VStack(alignment: .leading, spacing: Space.p8) {
-                SectionHeader("Recovery")
+                SectionHeader("Recovery").padding(.horizontal, Space.p4)
                 SettingsGroup {
                     DataRow(title: "If you lose your devices", subtitle: Self.cover(you), open: recovery) {
                         EmptyView()
@@ -508,6 +508,13 @@ struct YouSections: View {
         }
     }
 
+    /// A row's mark: its symbol in a grey circle, as the design gallery's machine rows draw it.
+    static func mark(_ symbol: String) -> some View {
+        Image(systemName: symbol).font(Theme.body).foregroundStyle(Theme.secondary)
+            .frame(width: 28, height: 28)
+            .background(Theme.raised, in: .circle)
+    }
+
     /// The Recovery row's line: covered and how, or what to add.
     static func cover(_ you: You) -> String {
         you.covered ? "Covered: \(you.coverage.dropLast())" : "Add a second passkey so losing one never locks you out"
@@ -534,6 +541,8 @@ struct YouSections: View {
 
     private func passkeyRow(_ passkey: You.Passkey) -> some View {
         DataRow(title: Self.title(passkey), subtitle: summary(passkey), open: { open(passkey) }) {
+            Self.mark("key")
+        } accessories: {
             if passkey.thisDevice { Badge("This device") }
         }
         .accessibilityIdentifier("you-passkey-\(passkey.id)")
@@ -542,11 +551,15 @@ struct YouSections: View {
     @ViewBuilder private func deviceRow(_ device: Directory.Device) -> some View {
         if device.current {
             DataRow(title: Self.name(device), subtitle: summary(device)) {
+                Self.mark(device.symbol)
+            } accessories: {
                 Badge("This device")
             }
             .accessibilityIdentifier("you-device-\(device.id)")
         } else {
-            DataRow(title: Self.name(device), subtitle: summary(device)) {
+            DataRow(title: Self.name(device), subtitle: summary(device), open: nil) {
+                Self.mark(device.symbol)
+            } accessories: {
                 EmptyView()
             } menu: {
                 Button("Sign Out…", role: .destructive) { signOut(device) }
@@ -855,7 +868,7 @@ struct RecoveryPage: View {
         let you = people.directory(machines).map { You($0, people: people.people, thisDevice: ThisDevicePasskey.credentialId) }
         ScrollView {
             RecoveryView(you: you) { adding = true }
-                .pageColumn()
+                .pageColumn(width: Theme.settingsWidth)
         }
         .background(.ground)
         .navigationTitle("If you lose your devices")
