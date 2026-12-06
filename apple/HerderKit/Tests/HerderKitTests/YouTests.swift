@@ -86,10 +86,21 @@ struct YouTests {
         #expect(summary(1).hasPrefix("Zt4m…yH3n · "))
     }
 
+    /// "this device" leads the subtitle of the passkey this device signs with and of this device,
+    /// the same in every row, never a tag whose place changes with the row's width.
+    @MainActor @Test func thisDeviceLeadsItsRowsSubtitle() throws {
+        let you = You.demo(now: .now)
+        let sections = YouSections(you: you, open: { _ in }, addPasskey: {}, signOut: { _ in }, recovery: {})
+        #expect(sections.summary(you.passkeys[0]).hasPrefix("this device · "))
+        #expect(!sections.summary(you.passkeys[1]).contains("this device"))
+        let current = try #require(you.devices.first(where: \.current))
+        #expect(sections.summary(current) == "this device · on 5 machines")
+    }
+
     @Test func devicesSayHowManyMachinesTheyAreOn() {
         let you = You.demo(now: .now)
         #expect(you.devices.map(YouSections.name) == ["iPhone", "Mac", "Terminal on trash-can-01"])
-        #expect(you.reach(you.devices[0]) == "On 5 machines")
+        #expect(you.reach(you.devices[0]) == "on 5 machines")
         #expect(you.roles == "Owner of 5 machines")
         #expect(You.short("7Q2FbN8sHc1JdK9F9") == "7Q2F…K9F9")
     }
