@@ -24,31 +24,34 @@ enum AppCommand: Hashable, Sendable {
 
     /// The sections ⌘1… go to, in the sidebar's order.
     enum Section: CaseIterable, Hashable, Sendable {
-        case board, chats, bots, providers, skills, hub
+        case board, machines, providers, hub, bots, chats, skills
 
         var title: String {
             switch self {
-            case .board: "Board"
-            case .chats: "Chats"
-            case .bots: "Bots"
+            case .board: "Sessions"
+            case .machines: "Machines"
             case .providers: "Providers"
-            case .skills: "Skills"
             case .hub: "Hub"
+            case .bots: "Bots"
+            case .chats: "Chats"
+            case .skills: "Skills"
             }
         }
 
         var item: SidebarItem {
             switch self {
             case .board: .board
-            case .chats: .chats
-            case .bots: .bots(nil)
+            case .machines: .machines
             case .providers: .providers
-            case .skills: .skills
             case .hub: .hub
+            case .bots: .bots(nil)
+            case .chats: .chats
+            case .skills: .skills
             }
         }
 
-        /// ⌘1 for the Board, then on down the sidebar, until rebound (`Shortcut.go`).
+        /// ⌘1 for Sessions, then on down the sidebar, Chats and Skills last, until rebound
+        /// (`Shortcut.go`).
         var key: Character {
             Character(String((Self.allCases.firstIndex(of: self) ?? 0) + 1))
         }

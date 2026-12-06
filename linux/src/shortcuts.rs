@@ -76,7 +76,7 @@ impl Shortcut {
             Shortcut::Reconnect => "Reconnect",
             Shortcut::CheatSheet => "Keyboard Shortcuts",
             Shortcut::Sidebar => "Collapse or Expand the Sidebar",
-            Shortcut::Board => "Board",
+            Shortcut::Board => "Sessions",
             Shortcut::Chats => "Chats",
             Shortcut::Hub => "Hub",
             Shortcut::Integrations => "Integrations",

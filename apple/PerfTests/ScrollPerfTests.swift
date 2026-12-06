@@ -23,7 +23,7 @@ final class ScrollPerfTests: PerfTestCase {
     }
 
     func testBoard() {
-        section("Board")
+        section("Sessions")
         measureScrolling()
     }
 

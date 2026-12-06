@@ -9,12 +9,13 @@ import KeyboardShortcuts
 
 @MainActor
 struct ShortcutsTests {
-    /// Today's keys stay the defaults: nobody's fingers have to learn the app again.
+    /// The defaults: the Go keys follow the sidebar, the rest are the keys the app always had.
     @Test func theDefaultsAreTheKeysTheAppHad() {
         let expected: [Shortcut: String] = [
             .newSession: "⌘N", .newChat: "⌥⌘N", .speakToChat: "⌃⌥⌘D", .reconnect: "⌘R", .cheatSheet: "⌘/",
             .sidebar: "⇧⌘\\", .sessionList: "⌘\\", .inspector: "⌥⌘I",
-            .board: "⌘1", .chats: "⌘2", .bots: "⌘3", .providers: "⌘4", .skills: "⌘5", .hub: "⌘6", .back: "⌘[",
+            .board: "⌘1", .machines: "⌘2", .providers: "⌘3", .hub: "⌘4", .bots: "⌘5", .chats: "⌘6", .skills: "⌘7",
+            .back: "⌘[",
             .dictate: "⇧⌘D", .send: "⌘↩", .find: "⌘F", .previousMatch: "⇧⌘G", .nextMatch: "⌘G", .terminal: "⌘`",
             .previousArtifact: "⌘[", .nextArtifact: "⌘]", .fitWidth: "⌘9", .zoomOut: "⌘-", .actualSize: "⌘0",
             .zoomIn: "⌘=", .saveArtifact: "⌘S",
