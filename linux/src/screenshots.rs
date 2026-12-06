@@ -1049,13 +1049,13 @@ fn machine_page_screenshots() {
     window.set_ops(std::rc::Rc::new(crate::view_tests::RemoteOps(
         std::rc::Rc::default(),
     )));
-    press("Forget…");
-    shoot_dialog("machine-forget.png");
     if let Some(remove) = window.machines_buttons("Remove Account…").first() {
         remove.emit_clicked();
         settle(Duration::from_millis(600));
         shoot_dialog("machine-remove-account.png");
     }
+    press("Forget…");
+    shoot_dialog("machine-forget.png");
     for row in window.hub_rows() {
         if let Ok(addresses) = row.downcast::<adw::ExpanderRow>() {
             addresses.set_expanded(true);
@@ -1069,6 +1069,28 @@ fn machine_page_screenshots() {
         capture(&window.root(), &dir.join(format!("machine-{part}.png")));
         part += 1;
     }
+    // Long names at a narrow width, offline: nothing may clip or wrap under its neighbour.
+    let mut stressed = machines.clone();
+    if let Some(devbox) = stressed.iter_mut().find(|m| m.name == "devbox") {
+        devbox.name = "build-server-in-the-basement-rack-02".to_owned();
+        devbox.connection = herder_client_core::ConnectionState::Disconnected {
+            error: "connection refused by build-server-in-the-basement-rack-02.tailnet.ts.net"
+                .to_owned(),
+        };
+        if let Some(account) = devbox.accounts.first_mut() {
+            account.label = "Personal subscription with a long label".to_owned();
+            account.email = Some("firstname.lastname.longer@example-company.com".to_owned());
+        }
+        if let Some(account) = devbox.accounts.get_mut(1) {
+            account.email = Some("team-shared-login@example-company.com".to_owned());
+            account.hub_login = Some("team".to_owned());
+        }
+    }
+    window.show_machines(&stressed);
+    window.set_size(760, 900);
+    window.hub_scroll_to(0.0);
+    settle(Duration::from_millis(800));
+    capture(&window.root(), &dir.join("machine-long.png"));
 }
 
 /// The composer at the foot of the api session, wide and narrow: empty, with a prompt typed,
