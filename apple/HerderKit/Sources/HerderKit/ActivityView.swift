@@ -144,6 +144,7 @@ struct ActivityList: View {
     let open: (JobKey) -> Void
     let retry: (JobKey) -> Void
     var fix: (JobKey) -> Void = { _ in }
+    @Environment(\.touchLayout) private var touch
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -166,12 +167,12 @@ struct ActivityList: View {
                 EmptyState(symbol: "clock.arrow.circlepath", title: "No activity",
                            message: "Installs, updates, logins and AWS sign-ins you start show here.")
             }
-            // Scrolls only once the jobs outgrow the popover.
+            // Scrolls only once the jobs outgrow the Mac's popover, or the iPhone's sheet.
             ViewThatFits(in: .vertical) {
                 groups
                 ScrollView { groups }
             }
-            .frame(maxHeight: 560)
+            .frame(maxHeight: touch ? .infinity : 560)
         }
         .fixedSize(horizontal: false, vertical: true)
         .layer(.sheet)
