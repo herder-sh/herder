@@ -1462,7 +1462,10 @@ fn skills_lists_the_library_and_its_switches_and_writes_through_the_sheets() {
     let (window, sent) = skills_window();
     window.pick_for_test(crate::lists::Section::Skills);
     let skills = window.skills();
-    assert_eq!(skills.tab_titles(), ["Library 2", "Account 1", "Project 1"]);
+    assert_eq!(
+        skills.tab_titles(),
+        ["Library 2", "Accounts 1", "Projects 1"]
+    );
     let texts = skills.texts();
     for wanted in [
         "review-pr",

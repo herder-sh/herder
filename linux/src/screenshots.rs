@@ -1205,6 +1205,39 @@ fn skills_screenshots() {
     dialog("skill-editor.png");
     import.emit_clicked();
     dialog("skill-import.png");
+    // Deleting a skill of the library; replacing one, then its confirmation.
+    let action = |tooltip: &str| {
+        let mut buttons: Vec<gtk::Button> = Vec::new();
+        for row in window.skills().rows(crate::skills::Tab::Library) {
+            crate::window::find_all_for_test(row.upcast_ref(), &mut buttons);
+        }
+        buttons
+            .into_iter()
+            .find(|b| b.tooltip_text().as_deref() == Some(tooltip))
+            .expect(tooltip)
+            .emit_clicked();
+    };
+    action("Delete deploy");
+    dialog("skill-delete.png");
+    action("Replace deploy…");
+    settle(Duration::from_millis(800));
+    {
+        let mut dialogs: Vec<adw::Dialog> = Vec::new();
+        crate::window::find_all_for_test(window.root().upcast_ref(), &mut dialogs);
+        let editor = dialogs.pop().expect("the editor");
+        capture(&editor, &dir.join("skill-replace.png"));
+        let mut buttons: Vec<gtk::Button> = Vec::new();
+        crate::window::find_all_for_test(editor.upcast_ref(), &mut buttons);
+        buttons
+            .into_iter()
+            .find(|b| b.label().as_deref() == Some("Replace…"))
+            .expect("Replace…")
+            .emit_clicked();
+        dialog("skill-replace-confirm.png");
+        editor.close();
+        // The closing editor leaves the tree only once its animation ends.
+        settle(Duration::from_millis(1500));
+    }
     window.pick_for_test(crate::lists::Section::Project(
         herder_protocol::ProjectId::new("github.com/acme/web"),
     ));

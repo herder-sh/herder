@@ -48,8 +48,8 @@ impl Tab {
     fn title(self) -> &'static str {
         match self {
             Tab::Library => "Library",
-            Tab::Account => "Account",
-            Tab::Project => "Project",
+            Tab::Account => "Accounts",
+            Tab::Project => "Projects",
         }
     }
 
@@ -57,20 +57,16 @@ impl Tab {
     pub fn about(self) -> &'static str {
         match self {
             Tab::Library => {
-                "One folder per skill, each with a SKILL.md. Every machine keeps the library and \
-                 hands the skills it has enabled to its provider CLIs; a switch turns a skill on \
-                 or off on one machine. Synced through a git repository, each machine pulls what \
-                 another pushed, and a dot marks a skill a machine that is behind does not have \
-                 yet."
+                "Every machine keeps the library and gives the skills it has on to the agents it \
+                 runs. A switch turns a skill on or off on one machine."
             }
             Tab::Account => {
-                "The skills in each account's own folder, such as ~/.claude/skills, with the \
-                 skills Claude syncs from claude.ai. The account's CLI loads them; change them \
-                 there."
+                "The skills in each account's own folder, such as ~/.claude/skills. Change them \
+                 with that account's CLI."
             }
             Tab::Project => {
-                "The skills a project checks in, in .claude/skills or .agents/skills. They show \
-                 once one of its sessions runs; change them in the repository."
+                "The skills a project checks in to .claude/skills or .agents/skills. They show \
+                 once one of its sessions runs."
             }
         }
     }
@@ -1003,7 +999,7 @@ impl SkillsPage {
         if library.writer().is_some() {
             let edit = gtk::Button::builder()
                 .icon_name("document-edit-symbolic")
-                .tooltip_text(format!("Edit {}", skill.name))
+                .tooltip_text(format!("Replace {}…", skill.name))
                 .valign(gtk::Align::Center)
                 .build();
             edit.add_css_class("flat");
@@ -1379,7 +1375,7 @@ fn instructions_box() -> (gtk::Widget, gtk::TextView) {
         .min_content_height(180)
         .child(&text)
         .build();
-    scroll.add_css_class("card");
+    scroll.add_css_class("ds-surface");
     (scroll.upcast(), text)
 }
 
