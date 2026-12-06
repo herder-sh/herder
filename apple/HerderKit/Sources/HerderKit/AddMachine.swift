@@ -455,7 +455,7 @@ struct AddMachineView: View {
 
     private var command: some View {
         VStack(alignment: .leading, spacing: Space.p8) {
-            CommandBox(command: source.command)
+            CommandBlock(command: source.command)
             Text(LocalizedStringKey(source.note)).font(Theme.meta).foregroundStyle(Theme.tertiary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -688,27 +688,6 @@ private struct SourcePicker: View {
         #if os(macOS)
         .frame(maxWidth: 420)
         #endif
-    }
-}
-
-/// A command to run, on as many lines as it has, with its copy button.
-private struct CommandBox: View {
-    let command: String
-
-    var body: some View {
-        HStack(alignment: .top) {
-            Text(command)
-                .font(Theme.mono)
-                .foregroundStyle(Theme.text)
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, Space.p12)
-            CopyButton(text: command).padding(.top, Space.p4)
-        }
-        .padding(.leading, Space.p12)
-        .padding(.trailing, Space.p4)
-        .surface(radius: Radius.md, fill: Theme.raised)
     }
 }
 
