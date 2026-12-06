@@ -917,7 +917,12 @@ impl RemotePage {
                 .iter()
                 .map(|tunnel| self.tunnel_row(reach, tunnel))
                 .collect();
-            facts.push(design::group(&rows).upcast());
+            // Flat in the open row: a box here would be a card inside the group's card.
+            let list = gtk::Box::new(gtk::Orientation::Vertical, 0);
+            for row in &rows {
+                list.append(row);
+            }
+            facts.push(list.upcast());
         }
         let import = design::button(
             if imported.is_empty() {
@@ -1134,7 +1139,7 @@ impl RemotePage {
                 (actions.use_wireguard)(&hub, switch.is_active());
             });
             let line = design::data_row("Use on this device", endpoint, &[switch.upcast()]);
-            facts.push(design::group(&[line]).upcast());
+            facts.push(line.upcast());
         }
         if options.owner && options.answered {
             let on = options.hub_wireguard.is_some();
@@ -1615,11 +1620,23 @@ fn sheet(
         .build()
 }
 
-/// Sets the headers one of a machine's tunnel addresses sends on its upgrade. The values set
-/// are not shown: typing replaces them all, and Remove drops them.
+/// Sets the headers one of a machine's tunnel addresses sends on its upgrade, presented over
+/// `anchor`. The values set are not shown: typing replaces them all, and Remove drops them.
 // screen: address-headers
 pub fn address_headers(
     anchor: &impl IsA<gtk::Widget>,
+    ops: Rc<dyn MachineOps>,
+    host_id: &HostId,
+    address: &str,
+    names: &[String],
+) -> adw::Dialog {
+    let dialog = address_headers_dialog(ops, host_id, address, names);
+    dialog.present(Some(anchor));
+    dialog
+}
+
+/// The proxy headers dialog, not yet presented.
+pub fn address_headers_dialog(
     ops: Rc<dyn MachineOps>,
     host_id: &HostId,
     address: &str,
@@ -1696,7 +1713,6 @@ pub fn address_headers(
             Err(err) => crate::mcp::show(&message, &err, true),
         }
     });
-    dialog.present(Some(anchor));
     dialog
 }
 
