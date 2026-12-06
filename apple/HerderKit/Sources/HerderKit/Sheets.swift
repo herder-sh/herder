@@ -800,7 +800,7 @@ struct FolderBrowser: View {
                                     if entry.isRepo { Text("repository").font(Theme.meta).foregroundStyle(Theme.tertiary) }
                                     Spacer(minLength: 0)
                                     if picked == full {
-                                        SwiftUI.Image(systemName: "checkmark").font(Theme.label).foregroundStyle(Theme.accent)
+                                        SwiftUI.Image(systemName: "checkmark").font(Theme.label).foregroundStyle(Theme.text)
                                     }
                                     if entry.isRepo {
                                         IconButton(symbol: "chevron.right", help: "Open the folder") { open(full) }
@@ -809,7 +809,7 @@ struct FolderBrowser: View {
                                 }
                                 .padding(.horizontal, Space.p12)
                                 .frame(height: ControlHeight.md)
-                                .background(picked == full ? Theme.accentSubtle : .clear)
+                                .background(picked == full ? Theme.raised : .clear)
                                 .contentShape(.rect)
                             }
                             .buttonStyle(.plain)

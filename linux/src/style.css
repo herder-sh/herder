@@ -1271,7 +1271,7 @@ button.agent-card {
 }
 
 .folder-list row.picked {
-  background-color: alpha(@herder_primary, 0.14);
+  background-color: @herder_raised;
 }
 
 /* ---- The design system (DS.1, apple/HerderKit/DESIGN.md), built by design.rs. ----
