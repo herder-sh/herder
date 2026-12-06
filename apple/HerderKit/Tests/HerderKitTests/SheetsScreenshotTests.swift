@@ -12,7 +12,7 @@ import Testing
 /// unknown file, and a machine's address rows and link quality. Attaches each; with
 /// `HERDER_SCREENSHOT_DIR` set, also writes them there as `sheets-<screen>-<scheme>.png`.
 @MainActor @Suite(.serialized) struct SheetsScreenshotTests {
-    static let schemes: [ColorScheme] = [.dark, .light]
+    nonisolated static let schemes: [ColorScheme] = [.dark, .light]
 
     @Test(arguments: schemes) func drawsTheNewSessionPalette(scheme: ColorScheme) async throws {
         let fleet = try sampleFleet()
@@ -115,8 +115,8 @@ import Testing
         let pdf = Self.pdf()
         let zip = Data(repeating: 7, count: 48_200)
         var script = Script("01SHEETS", host: "studio")
-        func attachment(_ id: String, _ name: String, _ size: Int) -> Attachment {
-            Attachment(attachmentId: id, mediaType: "application/octet-stream", size: UInt64(size), name: name)
+        func attachment(_ id: String, _ name: String, _ size: Int) -> Herder.Attachment {
+            Herder.Attachment(attachmentId: id, mediaType: "application/octet-stream", size: UInt64(size), name: name)
         }
         let events = [
             script.event(created()),
