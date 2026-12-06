@@ -145,9 +145,9 @@ pub fn card(
     texts.append(
         &gtk::Label::builder()
             .label(if children.len() == 1 {
-                "Spawned 1 agent".to_owned()
+                "Started 1 agent".to_owned()
             } else {
-                format!("Spawned {} agents", children.len())
+                format!("Started {} agents", children.len())
             })
             .xalign(0.0)
             .css_classes(["heading"])
