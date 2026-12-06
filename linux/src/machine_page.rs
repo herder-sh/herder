@@ -1696,17 +1696,29 @@ impl Sections {
                 } else {
                     format!("{running} turns are running on {name}")
                 })
-                .body(
-                    "The restart ends running turns. When idle, it waits for them to end and \
-                     starts no new one meanwhile.",
-                )
+                .body(format!(
+                    "Updating restarts herder on {name}. Now ends {}; when idle waits for them \
+                     to finish and starts no new turn meanwhile.",
+                    if running == 1 {
+                        "the running turn".to_owned()
+                    } else {
+                        format!("the {running} running turns")
+                    }
+                ))
                 .default_response("idle")
                 .close_response("cancel")
                 .build();
             dialog.add_responses(&[
                 ("cancel", "Cancel"),
-                ("now", "Update now"),
-                ("idle", "Update when idle"),
+                (
+                    "now",
+                    if running == 1 {
+                        "Update Now and End It"
+                    } else {
+                        "Update Now and End Them"
+                    },
+                ),
+                ("idle", "Update When Idle"),
             ]);
             dialog.set_response_appearance("now", adw::ResponseAppearance::Destructive);
             dialog.set_response_appearance("idle", adw::ResponseAppearance::Suggested);

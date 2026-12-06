@@ -135,14 +135,14 @@ impl Machines {
         name.add_css_class("row-title");
         top.append(&name);
         if !machine.hosts.is_empty() {
-            let hub = gtk::Label::new(Some("hub"));
+            let hub = gtk::Label::new(Some("Hub"));
             hub.add_css_class("chip");
             top.append(&hub);
         }
         if let Some(role) = machine.role {
             let role = gtk::Label::new(Some(match role {
-                Role::Owner => "owner",
-                Role::Member => "member",
+                Role::Owner => "Owner",
+                Role::Member => "Member",
             }));
             role.add_css_class("chip");
             top.append(&role);
@@ -261,7 +261,7 @@ impl Machines {
         about.add_css_class("meta");
         line.append(&about);
         if account.hub_login.is_some() {
-            let hub = gtk::Label::new(Some("Hub · all machines"));
+            let hub = gtk::Label::new(Some("Hub"));
             hub.add_css_class("chip");
             line.append(&hub);
         }
@@ -296,9 +296,21 @@ impl Machines {
         let Some(remove) = self.state.borrow().remove_account.clone() else {
             return;
         };
-        let removal = account_removal(account, machine);
-        let (host_id, account_id) = (host_id.clone(), account.account_id.clone());
-        destructive::confirm(anchor, &removal, move || {
+        let dialog = adw::AlertDialog::builder()
+            .heading(format!("Remove account {label} from {machine}?"))
+            .body(format!(
+                "Only {machine} loses it; your other machines keep theirs. Archive its sessions \
+                 there first. Its login stays in its config directory, so adding it again brings \
+                 it back."
+            ))
+            .default_response("cancel")
+            .close_response("cancel")
+            .build();
+        let confirm = format!("Remove from {machine}");
+        dialog.add_responses(&[("cancel", "Cancel"), ("remove", confirm.as_str())]);
+        dialog.set_response_appearance("remove", adw::ResponseAppearance::Destructive);
+        let (host_id, account_id) = (host_id.clone(), account_id.clone());
+        dialog.connect_response(Some("remove"), move |_, _| {
             remove(host_id.clone(), account_id.clone());
         });
     }
@@ -335,10 +347,18 @@ impl Machines {
                 dialog.present(Some(anchor));
             }
             Act::Forget => {
-                let removal = Removal::new("Forget", "machine", name, Scope::Device)
-                    .on()
-                    .also("The machine and its sessions keep running; your other devices still show it.")
-                    .undo("Add it again to see it here.");
+                let dialog = adw::AlertDialog::builder()
+                    .heading(format!("Forget machine {name} on this device?"))
+                    .body(format!(
+                        "Only this device stops showing {name} and drops its key. The machine, \
+                         its sessions and your other devices are not changed. Add it again to \
+                         see it here."
+                    ))
+                    .default_response("cancel")
+                    .close_response("cancel")
+                    .build();
+                dialog.add_responses(&[("cancel", "Cancel"), ("forget", "Forget on This Device")]);
+                dialog.set_response_appearance("forget", adw::ResponseAppearance::Destructive);
                 let host_id = host_id.clone();
                 destructive::confirm(anchor, &removal, move || {
                     if let Err(err) = ops.forget(host_id.clone()) {
