@@ -28,7 +28,7 @@ struct DemoBanner: View {
 
     var body: some View {
         HStack(spacing: Space.p8) {
-            Badge("Demo", tone: .info)
+            Badge("Demo")
             Text("Sample machines and sessions, to look around.")
                 .font(Theme.meta)
                 .foregroundStyle(Theme.secondary)
