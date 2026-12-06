@@ -177,6 +177,9 @@ final class BotKnowledge {
         }
     }
 
+    /// What clearing a bot's memory loses for good.
+    static let clearingLoss = "herder keeps no copy. The bot knows these facts again only if someone tells it."
+
     /// Where and when a fact was learned: "Learned from Ada in #general, 3 days ago".
     static func learned(_ fact: BotFact, now: Date = .now) -> String {
         let when = Timestamp.date(fact.learnedAt).map { RelativeTime.text($0, now: now) } ?? ""

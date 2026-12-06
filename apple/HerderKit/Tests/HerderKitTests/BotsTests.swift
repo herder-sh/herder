@@ -174,6 +174,13 @@ struct BotsTests {
         #expect(setup.problem == "Runs an older herder; bots need 0.12.0.")
     }
 
+    @Test func removingABotSaysItsSettingsAreLostForGood() {
+        let removal = BotPage.removal(of: Self.bot("trash-can"), machine: "studio") { nil }
+        #expect(removal.title == "Remove Slack bot trash-can from studio?")
+        #expect(removal.needsTyping)
+        #expect(removal.irreversibleMessage == BotPage.removalLoss)
+    }
+
     @Test func thePrimaryButtonNamesTheBot() {
         let setup = Sent().setup()
         #expect(setup.actionTitle == "Add Bot")
