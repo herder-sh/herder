@@ -267,6 +267,15 @@ impl Library {
                     format!("Restore the old version from {repo}'s history.")
                 }
             }),
+            irreversible: Some(
+                if delete {
+                    "Its instructions and files are gone. To use it again, you have to write it again."
+                } else {
+                    "Its current instructions and files are gone. To use them again, you have to \
+                     write them again."
+                }
+                .to_owned(),
+            ),
         }
     }
 
@@ -1723,6 +1732,26 @@ impl SkillsPage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_change_without_a_repository_says_what_is_lost_for_good() {
+        let library = Library {
+            checkouts: Vec::new(),
+            skills: Vec::new(),
+        };
+        let replace = library.destructive("Replace", "deploy", Vec::new());
+        assert!(replace.recovery.is_none());
+        assert_eq!(
+            replace.irreversible_message(),
+            "Its current instructions and files are gone. To use them again, you have to write \
+             them again."
+        );
+        let delete = library.destructive("Delete", "deploy", Vec::new());
+        assert_eq!(
+            delete.irreversible_message(),
+            "Its instructions and files are gone. To use it again, you have to write it again."
+        );
+    }
 
     #[test]
     fn names_are_checked_as_the_daemon_does_and_made_from_folders() {

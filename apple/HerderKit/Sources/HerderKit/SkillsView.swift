@@ -135,7 +135,8 @@ struct SkillsPage: View {
         }
         return DestructiveAction(
             verb: "Delete", object: "skill", identity: skill.name, scope: library.scope(of: skill.name),
-            consequences: consequences, recovery: library.repo.map { "Restore it from \($0)'s history." }
+            consequences: consequences, recovery: library.repo.map { "Restore it from \($0)'s history." },
+            irreversible: "Its instructions and files are gone. To use it again, you have to write it again."
         ) {
             do {
                 try await fleet.deleteSkill(skill.name)
@@ -442,7 +443,8 @@ struct SkillEditorSheet: View {
         return DestructiveAction(
             verb: "Replace", object: "skill", identity: name, scope: library.scope(of: name), preposition: "on",
             consequences: ["Its instructions become the ones written here.", "Its other files are deleted."],
-            recovery: library.repo.map { "Restore the old version from \($0)'s history." }
+            recovery: library.repo.map { "Restore the old version from \($0)'s history." },
+            irreversible: "Its current instructions and files are gone. To use them again, you have to write them again."
         ) {
             do {
                 try await fleet.putSkill(name, files: document.files)
@@ -550,7 +552,8 @@ struct SkillImportSheet: View {
         return DestructiveAction(
             verb: "Replace", object: "skill", identity: name, scope: library.scope(of: name), preposition: "on",
             consequences: ["Its files become the \(files.count) in \(folder?.lastPathComponent ?? "the folder"); the others are deleted."],
-            recovery: library.repo.map { "Restore the old version from \($0)'s history." }
+            recovery: library.repo.map { "Restore the old version from \($0)'s history." },
+            irreversible: "Its current instructions and files are gone. To use them again, you have to write them again."
         ) {
             do {
                 try await fleet.putSkill(name, files: files)

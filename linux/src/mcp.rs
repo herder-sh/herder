@@ -908,10 +908,12 @@ impl McpServers {
                 scope: Scope::Machine(machine_name.clone()),
                 preposition: "from".to_owned(),
                 consequences: vec![
-                    lost.to_owned(),
                     "Sessions there stop getting it the next time their agent starts.".to_owned(),
                 ],
                 recovery: None,
+                irreversible: Some(format!(
+                    "{lost} To use it there again, you have to add it again."
+                )),
             };
             let (this, host_id, name) = (this.clone(), host_id.clone(), removed.name.clone());
             confirm_destructive(&anchor, &destructive, move || {
@@ -956,6 +958,10 @@ impl McpServers {
                 "Its settings there are overwritten with {source}'s."
             )],
             recovery: None,
+            irreversible: Some(
+                "Its old settings there are gone. To use them again, you have to enter them again."
+                    .to_owned(),
+            ),
         };
         let (this, anchor, server, machines) = (
             self.clone(),

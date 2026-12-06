@@ -72,6 +72,20 @@ import Testing
                         "mcp-remove", width: 520, height: 560, scheme: scheme)
     }
 
+    /// What can't be undone says what is lost, in the user's words.
+    @Test func irreversibleChangesSayWhatIsLost() async throws {
+        let fleet = try sampleFleet(repo: nil)
+        let library = SkillLibrary(fleet.machines)
+        let skill = try #require(library.skills.first { $0.name == "review-pr" })
+        let deletion = SkillsPage(fleet: fleet, sheet: .constant(nil)).deletion(skill, library)
+        #expect(deletion.recovery == nil)
+        #expect(deletion.irreversibleMessage == "Its instructions and files are gone. To use it again, you have to write it again.")
+        let lists = try await mcpLists()
+        let github = try #require(lists.servers(on: "studio")?.first)
+        let removal = McpChanges(fleet: fleet, lists: lists).removal(github, from: fleet.mcpEditable)
+        #expect(removal.irreversibleMessage.hasSuffix("To use it there again, you have to add it again."))
+    }
+
     @Test(arguments: schemes) func drawsTheMcpSheets(scheme: ColorScheme) async throws {
         let fleet = try sampleFleet(repo: nil)
         let lists = try await mcpLists()

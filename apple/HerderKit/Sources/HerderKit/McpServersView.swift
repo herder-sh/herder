@@ -37,7 +37,8 @@ extension Fleet {
         }
         return DestructiveAction(
             verb: "Remove", object: "MCP server", identity: server.name, scope: scope(machines),
-            consequences: [lost, "Sessions there stop getting it the next time their agent starts."], recovery: nil
+            consequences: ["Sessions there stop getting it the next time their agent starts."], recovery: nil,
+            irreversible: "\(lost) To use it there again, you have to add it again."
         ) {
             var failures: [String] = []
             for machine in machines {
@@ -62,7 +63,8 @@ extension Fleet {
         }
         return DestructiveAction(
             verb: "Replace", object: "MCP server", identity: server.name, scope: scope(taken), preposition: "on",
-            consequences: ["Its settings there are overwritten with \(source)'s."], recovery: nil
+            consequences: ["Its settings there are overwritten with \(source)'s."], recovery: nil,
+            irreversible: "Its old settings there are gone. To use them again, you have to enter them again."
         ) {
             await copyNow(server, to: machines)
             return nil
