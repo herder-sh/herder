@@ -599,13 +599,7 @@ fn an_owner_removes_an_account_after_confirming_and_sees_a_refusal() {
     // What the page's sections asked the machine for.
     sent.borrow_mut().clear();
     let texts = window.hub_texts();
-    for wanted in [
-        "Accounts",
-        "Claude (work)",
-        "codex",
-        "Claude (hub)",
-        "Hub · all machines",
-    ] {
+    for wanted in ["Accounts", "Claude (work)", "codex", "Claude (hub)", "Hub"] {
         assert!(
             texts.iter().any(|text| text == wanted),
             "{wanted} in {texts:?}"
@@ -619,16 +613,14 @@ fn an_owner_removes_an_account_after_confirming_and_sees_a_refusal() {
     removes[2].emit_clicked();
     settle(Duration::from_millis(50));
     let texts = window.window_texts();
+    // It names the account, the one machine it is removed from, and how to get it back.
+    assert!(has(&texts, "Remove account Codex from box?"), "{texts:?}");
     assert!(
-        has(&texts, "Remove Codex login Codex from box?"),
-        "{texts:?}"
-    );
-    assert!(
-        texts
-            .iter()
-            .any(|text| text.starts_with("Reaches only box.")
-                && text
-                    .contains("The sign-in stays on box’s disk, so adding it again is instant.")),
+        has(
+            &texts,
+            "Only box loses it; your other machines keep theirs. Archive its sessions there \
+             first. Its login stays in its config directory, so adding it again brings it back."
+        ),
         "{texts:?}"
     );
     window.respond("cancel");
