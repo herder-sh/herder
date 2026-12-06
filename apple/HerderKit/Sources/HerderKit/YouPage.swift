@@ -543,12 +543,13 @@ struct YouSections: View {
         passkey.store ?? "Passkey"
     }
 
-    /// "7Q2F…K9F9 · added Nov 11", and "on 3 of 5 machines" when some do not know it: the id
-    /// first, as it alone tells two passkeys kept in one place apart.
+    /// "added Nov 11", and "on 3 of 5 machines" when some do not know it. When another passkey is
+    /// kept in the same place, its id goes first, as it alone tells the two apart.
     func summary(_ passkey: You.Passkey) -> String {
+        let shared = you.passkeys.filter { $0.store == passkey.store }.count > 1
         let added = passkey.addedAt.map { "added \($0.formatted(.dateTime.month(.abbreviated).day()))" }
         let reach = passkey.machines.count < you.columns.count ? you.reach(passkey) : nil
-        return [You.short(passkey.id), added, reach].compactMap(\.self).joined(separator: " · ")
+        return [shared ? You.short(passkey.id) : nil, added, reach].compactMap(\.self).joined(separator: " · ")
     }
 
     /// "On 5 machines · seen 2 hours ago", or for a terminal "herder login · 1 machine".
