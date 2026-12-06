@@ -178,18 +178,22 @@ struct ActivityList: View {
     }
 
     private var groups: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: Space.p16) {
             ForEach(Self.grouped(items), id: \.group) { group, members in
-                SectionHeader(group.title, count: members.count, tint: Theme.secondary)
-                    .padding(.horizontal, Space.p16)
-                    .padding(.top, Space.p12)
-                    .padding(.bottom, Space.p2)
-                ForEach(members) { item in
-                    ActivityRow(item: item, open: { open(item.key) }, retry: { retry(item.key) }, fix: { fix(item.key) })
+                VStack(alignment: .leading, spacing: Space.p8) {
+                    SectionHeader(group.title, count: members.count)
+                        .padding(.horizontal, Space.p4)
+                    SettingsGroup {
+                        ForEach(Array(members.enumerated()), id: \.element.id) { index, item in
+                            if index > 0 { RowDivider() }
+                            ActivityRow(item: item, open: { open(item.key) }, retry: { retry(item.key) },
+                                        fix: { fix(item.key) })
+                        }
+                    }
                 }
             }
         }
-        .padding(.bottom, Space.p8)
+        .padding(Space.p16)
     }
 
     /// The groups that have jobs, in order: Done newest first, the others oldest first.
@@ -202,8 +206,8 @@ struct ActivityList: View {
     }
 }
 
-/// A job's row: its glyph, title and detail line, and the one thing it asks for: open a login,
-/// approve a code, retry a failure. The row opens the job's detail.
+/// A job's row: its state mark, title and step or outcome, and the one thing it asks for: open
+/// a login, approve a code, retry a failure. The row opens the job's detail.
 struct ActivityRow: View {
     let item: ActivityItem
     let open: () -> Void
@@ -211,42 +215,27 @@ struct ActivityRow: View {
     var fix: () -> Void = {}
     @Environment(\.openURL) private var openURL
 
+    /// The step or outcome, and when it ended once it has.
+    private var subtitle: String {
+        guard item.progress.finished, !item.progress.failed, let ended = item.ended else { return item.text.detail }
+        return "\(item.text.detail) · \(RelativeTime.text(ended))"
+    }
+
     var body: some View {
         let progress = item.progress
         let text = item.text
-        HStack(spacing: Space.p8) {
-            Button(action: open) {
-                HStack(spacing: Space.p12) {
-                    JobGlyph(progress: progress)
-                    VStack(alignment: .leading, spacing: Space.p2) {
-                        Text(text.title).font(Theme.label).foregroundStyle(Theme.text)
-                        HStack(spacing: 0) {
-                            Text(text.detail)
-                            if progress.finished, !progress.failed, let ended = item.ended {
-                                Text(" · ")
-                                RelativeTime(date: ended)
-                            }
-                        }
-                        .font(Theme.meta.monospacedDigit())
-                        .foregroundStyle(Theme.secondary)
-                    }
-                    .lineLimit(1)
-                    Spacer(minLength: Space.p8)
-                    if !text.warnings.isEmpty {
-                        Badge(text.warnings.count == 1 ? "1 warning" : "\(text.warnings.count) warnings", tone: .warning)
-                    }
-                }
-                .contentShape(.rect)
+        DataRow(title: text.title, subtitle: subtitle, open: open) {
+            JobGlyph(progress: progress)
+        } accessories: {
+            if !text.warnings.isEmpty {
+                Badge(text.warnings.count == 1 ? "1 warning" : "\(text.warnings.count) warnings",
+                      symbol: Tone.warning.symbol, tone: .warning)
             }
-            .buttonStyle(.plain)
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("\(text.title), \(progress.label)")
-            .accessibilityIdentifier(item.key.accessibilityId(machine: text.machine))
             Group {
                 switch progress {
                 case .running: Button("Open Login", action: open).buttonStyle(.primary)
                 case .approve(let device):
-                    Button("Approve") {
+                    Button("Approve…") {
                         if let url = URL(string: device.verificationUrl) { openURL(url) }
                     }
                     .buttonStyle(.primary)
@@ -257,12 +246,12 @@ struct ActivityRow: View {
                 }
             }
             .controlSize(.small)
-            .fixedSize()
-            Image(systemName: "chevron.right").font(Theme.caption).foregroundStyle(Theme.tertiary)
-                .accessibilityHidden(true)
+        } menu: {
+            EmptyView()
         }
-        .padding(.horizontal, Space.p16)
-        .frame(minHeight: Theme.rowHeight)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(text.title), \(progress.label)")
+        .accessibilityIdentifier(item.key.accessibilityId(machine: text.machine))
     }
 }
 

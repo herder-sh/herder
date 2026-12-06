@@ -84,14 +84,24 @@ import Testing
         try shoot(FeedbackMarks().frame(width: 560), "marks-mac", Self.schemes[scheme])
     }
 
+    /// Draws `view` in a borderless window, as `DesignGalleryScreenshotTests` does: text,
+    /// tooltips and the running pulse are AppKit's, which `ImageRenderer` leaves out.
     private func shoot(_ view: some View, _ surface: String, _ scheme: ColorScheme) throws {
-        let content = view.padding(16).background(Theme.canvas).environment(\.colorScheme, scheme)
-        let renderer = ImageRenderer(content: content)
-        renderer.scale = 2
-        let image = try #require(renderer.nsImage)
-        let tiff = try #require(image.tiffRepresentation)
-        let png = try #require(NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]))
-        let name = "feedback-\(surface)-\(scheme == .dark ? "dark" : "light").png"
+        let dark = scheme == .dark
+        let root = view.padding(Space.p16).background(Theme.canvas)
+            .environment(\.colorScheme, scheme)
+            .environment(\.forcedColorScheme, nil)
+            .environment(\.touchLayout, surface.hasSuffix("iphone"))
+        let host = NSHostingView(rootView: root)
+        host.frame = CGRect(origin: .zero, size: host.fittingSize)
+        let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        let rep = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: rep)
+        let png = try #require(rep.representation(using: .png, properties: [:]))
+        let name = "feedback-\(surface)-\(dark ? "dark" : "light").png"
         Attachment.record(png, named: name)
         if let dir = ProcessInfo.processInfo.environment["HERDER_SCREENSHOT_DIR"] {
             try png.write(to: URL(fileURLWithPath: dir).appendingPathComponent(name))
@@ -107,18 +117,15 @@ import Testing
         return fleet
     }
 
-    /// A job in every group: a login waiting on the user, an AWS code to approve, an update
-    /// running and the next install on its machine queued, then what finished, a warning, a
-    /// cancelled login and two failures among them.
+    /// A job in every group, as many as the popover shows without scrolling: a login waiting on
+    /// the user, an update running and the next install on its machine queued, then what
+    /// finished, a warning, a cancelled login and two failures among them.
     static func items() -> [ActivityItem] {
         let now = Date.now
         return [
             item(.add("claude-ops"), on: "trash-can-01", .running, "claude"),
-            item(.awsSignIn(profile: "prod"), on: "work-mbp",
-                 .approve(AwsDeviceCode(verificationUrl: "https://device.sso.aws.amazon.com/", userCode: "WDJB-MJHT")), ""),
             item(.install("codex"), on: "work-mbp", .installing, "codex", before: "0.48.0"),
             item(.install("codex"), on: "trash-can-01", .queued, "codex", before: "0.48.0"),
-            item(.updateHerder, on: "devbox", .waitingForTurns(2), ""),
             item(.install("claude"), on: "work-mbp", .updated(from: "2.1.303", to: "2.1.310"), "claude",
                  ended: now.addingTimeInterval(-120), warnings: [
                     VendorWarning(title: "2 Claude installs on this machine", detail: "",
