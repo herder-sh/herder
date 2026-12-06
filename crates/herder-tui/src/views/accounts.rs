@@ -304,15 +304,17 @@ fn account_row(
     if account.label != account.account_id.as_str() && !columns.compact {
         facts.push(Span::styled(account.account_id.to_string(), ui.muted()));
     }
-    if account.fallback {
-        facts.push(Span::styled("fallback", ui.muted()));
-    }
     let mut left = vec![
         Span::raw("  "),
         Span::styled(account.label.clone(), ui.text()),
         Span::raw(" ".repeat(GAP)),
     ];
     left.extend(ui.joined(facts));
+    // Quiet badges, as the apps': used last, and where the account lives.
+    if account.fallback {
+        left.push(Span::raw(" ".repeat(GAP)));
+        left.push(badge::subtle(ui, "fallback", ui.theme.text_secondary));
+    }
     if let Some(tag) = scope(app, machine, account) {
         left.push(Span::raw(" ".repeat(GAP)));
         left.push(badge::subtle(ui, &tag, ui.theme.text_secondary));
@@ -324,17 +326,8 @@ fn account_row(
     };
     let mut body = Vec::new();
     let hub_login = account.hub_login.is_some();
-    if hub_login {
-        // The hub's login: it reports the login's usage, and the hub holds its name and
-        // fallback mark.
-        body.push(Line::styled(
-            "  named and marked fallback on the hub",
-            ui.muted(),
-        ));
-        if account.usage.is_empty() {
-            body.push(Line::styled("  no usage reported yet", ui.muted()));
-        }
-    } else if let Some(endpoint) = &account.endpoint {
+    // A login that has reported no usage yet shows none: no line says so.
+    if !hub_login && let Some(endpoint) = &account.endpoint {
         // An endpoint account has no login, so no usage windows: the server behind it
         // holds the provider's limits.
         body.push(Line::from(vec![
@@ -344,8 +337,6 @@ fn account_row(
         if account.key_secret.is_some() {
             body.push(Line::styled("  key from the hub", ui.muted()));
         }
-    } else if account.usage.is_empty() {
-        body.push(Line::styled("  no usage reported yet", ui.muted()));
     }
     if hub_login || account.endpoint.is_none() {
         for window in &account.usage {

@@ -1637,13 +1637,9 @@ fn the_accounts_screen_marks_hub_logins_and_shows_their_usage() {
     // Each hub login says where it lives, as the apps' scope tag does.
     assert_eq!(screen.matches("Hub · all machines").count(), 2, "{screen}");
     assert!(screen.contains("fallback"), "{screen}");
-    assert_eq!(
-        screen
-            .matches("named and marked fallback on the hub")
-            .count(),
-        2,
-        "{screen}"
-    );
+    // A quiet badge marks the fallback, and nothing says a login has reported no usage.
+    assert_eq!(screen.matches(" fallback ").count(), 1, "{screen}");
+    assert!(!screen.contains("no usage reported"), "{screen}");
     insta::assert_snapshot!(render(&mut app, 100, 20).backend());
 }
 
