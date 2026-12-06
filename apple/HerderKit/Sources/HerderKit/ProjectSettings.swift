@@ -165,8 +165,9 @@ struct ProjectSettingsPage: View {
 
     /// What removing the project from `clone`'s machine asks first.
     private func removal(from clone: ProjectReach.Clone) -> DestructiveAction {
-        DestructiveAction(
-            verb: "Remove", object: "project", identity: group?.name ?? "the project", scope: .machine(clone.name),
+        let name = fleet.lists.projects.first { $0.id == projectId }?.name ?? "the project"
+        return DestructiveAction(
+            verb: "Remove", object: "project", identity: name, scope: .machine(clone.name),
             consequences: ["Its clones stay on disk. Archived sessions keep their history."],
             recovery: "Add the project to \(clone.name) again.") {
             await remove(from: clone.hostId)
