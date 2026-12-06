@@ -335,7 +335,7 @@ struct YouPage: View {
     @Binding var sheet: AppSheet?
     @State private var people: FleetPeople
     @State private var shown: YouSheet?
-    @State private var signingOut: Directory.Device?
+    @State private var signingOut: DestructiveAction?
     @State private var error: String?
     @Environment(\.signPasskey) private var sign
     @Environment(\.pages) private var pages
@@ -359,7 +359,21 @@ struct YouPage: View {
                     YouSections(you: you,
                                 open: { shown = .passkey($0.id) },
                                 addPasskey: { shown = .add },
-                                signOut: { signingOut = $0 },
+                                signOut: { device in
+                                    signingOut = DestructiveAction(
+                                        verb: "Sign out", object: "device", identity: YouSections.name(device),
+                                        scope: .allMachines, consequences: ["Every machine you are on forgets it."],
+                                        recovery: "It can sign in again with your passkey.") {
+                                        error = nil
+                                        do {
+                                            try await people.signOut(device, machines: machines, sign: sign)
+                                        } catch where isCancelled(error) {
+                                        } catch {
+                                            return describe(error)
+                                        }
+                                        return nil
+                                    }
+                                },
                                 addDevice: fleet.canShare ? { sheet = .addDevice } : nil,
                                 recovery: { pages.open(.recovery) })
                 } else if people.failures.isEmpty {
@@ -391,23 +405,7 @@ struct YouPage: View {
                 }
             }
         }
-        .destructiveConfirmation(item: $signingOut, { device in
-            DestructiveConfirmation(
-                title: "Sign out your \(YouSections.name(device))?",
-                scope: "From every machine you are on.",
-                consequence: "Every machine forgets it. It can sign in again only with your passkey.",
-                action: "Sign out device")
-        }, perform: { device in
-            error = nil
-            Task {
-                do {
-                    try await people.signOut(device, machines: machines, sign: sign)
-                } catch where isCancelled(error) {
-                } catch {
-                    self.error = describe(error)
-                }
-            }
-        })
+        .destructiveConfirmation($signingOut)
     }
 }
 
@@ -620,21 +618,21 @@ struct PasskeySheet: View {
     let you: You
     let passkey: You.Passkey
     let sign: PasskeySigner
-    @State private var confirming = false
+    @State private var confirming: DestructiveAction?
     @State private var removing = false
     @State private var error: String?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        PasskeyDetails(you: you, passkey: passkey, removing: removing, error: error) { confirming = true }
-            .destructiveConfirmation(isPresented: $confirming, DestructiveConfirmation(
-                title: "Remove your \(passkey.store.map { "\($0) " } ?? "")passkey?",
-                scope: passkey.only.isEmpty ? "From every machine that knows it."
-                    : "From every machine that knows it, except those that know you by it alone.",
-                consequence: you.afterRemoving(passkey),
-                action: "Remove passkey")) {
+        PasskeyDetails(you: you, passkey: passkey, removing: removing, error: error) {
+            confirming = DestructiveAction(
+                verb: "Remove", object: "passkey", identity: passkey.store ?? "passkey", scope: .allMachines,
+                consequences: [you.afterRemoving(passkey)]) {
                 remove()
+                return nil
             }
+        }
+            .destructiveConfirmation($confirming)
     }
 
     private func remove() {

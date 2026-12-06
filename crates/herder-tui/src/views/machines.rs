@@ -42,6 +42,7 @@ use crate::backup::{self, Known};
 use crate::machines::{self, MachinePanel, PanelEdit};
 use crate::mouse::{Click, Hits, List as Rows, Wheel};
 use crate::palette::search_line;
+use crate::removal::Removal;
 use crate::ui::dialog::{Dialog, Size};
 use crate::ui::hints::Hint;
 use crate::ui::input::{Choice, Field as TextField};
@@ -135,9 +136,17 @@ fn list(frame: &mut Frame, area: Rect, app: &App, panel: &MachinePanel, hits: &m
         Some(PanelEdit::Forget) => {
             if let Some(heading) = details.first_mut() {
                 let name = selected.map_or("", |at| app.machines[at].name.as_str());
+                let removal = Removal::forget_machine(name);
                 *heading = Line::styled(
-                    format!("Forget {name} on this device? y forgets, n keeps it."),
+                    format!("{} y forgets, n keeps it.", removal.question),
                     Style::new().fg(ui.theme.warning),
+                );
+                details.insert(
+                    1,
+                    Line::styled(
+                        format!("{} {}", removal.scope, removal.consequence),
+                        ui.muted(),
+                    ),
                 );
             }
         }

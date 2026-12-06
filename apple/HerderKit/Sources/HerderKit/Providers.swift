@@ -355,18 +355,16 @@ struct ProvidersView: View {
     /// The login being renamed from the list, and the label typed for it.
     @State private var renaming: Change?
     @State private var label = ""
-    /// The login asked about removing from the list, and what is asked.
-    @State private var removing: (change: Change, confirmation: DestructiveConfirmation)?
-    /// Why the last rename or removal from the list was refused.
+    /// The removal of a login asked about from the list.
+    @State private var removing: DestructiveAction?
+    /// Why the last rename from the list was refused.
     @State private var changeError: String?
     private let period = UsagePeriod.week
 
-    /// A login renamed or removed from the list, and what that changes; the machine a removal
-    /// is from, when the login is on several.
+    /// A login renamed from the list, and what that changes.
     struct Change: Identifiable {
         let login: ProviderAccounts.Login
         let target: LoginTarget
-        var row: AccountMachine?
 
         var id: String { login.id }
     }
@@ -431,7 +429,7 @@ struct ProvidersView: View {
             Text(change.target.onHub ? "On every host of the hub. Leave it empty to go back to its email."
                  : "On every machine you own.")
         }
-        .destructiveConfirmation(item: $removing, { $0.confirmation }, perform: { remove($0.change) })
+        .destructiveConfirmation($removing)
     }
 
     /// The page's sections, a List on iPhone so each account row swipes, stacked in a scroll
@@ -484,16 +482,11 @@ struct ProvidersView: View {
                 renaming = Change(login: login, target: target)
             },
             remove: { login, target, row in
-                guard let confirmation = target.removal(of: login, row: row) else { return }
-                removing = (Change(login: login, target: target, row: row), confirmation)
+                removing = target.removal(of: login, row: row, through: LoginChanges(fleet: fleet))
             }))
         HerderVersionsSection(fleet: fleet).padding(.top, 28)
         if !fleet.mcpMachines.isEmpty { McpServersSection(fleet: fleet).padding(.top, 28) }
         if let report, !report.models.isEmpty { models(report.models).padding(.top, 28) }
-    }
-
-    private func remove(_ change: Change) {
-        Task { changeError = await LoginChanges(fleet: fleet).remove(change.target, row: change.row) }
     }
 
     /// The week's tokens and dollars per model, folded away until asked for.

@@ -402,34 +402,43 @@ fn dialog(
             }
             Dialog::Delete {
                 pick,
+                typed,
                 sending,
                 error: why,
             } => {
-                let (title, question, note) = match pick {
-                    Pick::Set(set) => (
-                        "delete set",
-                        format!("Delete the set {set}?"),
-                        "Its grants go with it. The hub keeps a set that holds secrets: delete \
-                         them first.",
-                    ),
-                    Pick::Secret { set, name } => (
-                        "delete secret",
-                        format!("Delete {set}/{name}?"),
-                        "Hosts lose it once what they fetched expires; commands that need it \
-                         fail from then on.",
-                    ),
+                let removal = crate::secrets::removal(pick, &secrets.hub, hub);
+                let title = match pick {
+                    Pick::Set(_) => "delete set",
+                    Pick::Secret { .. } => "delete secret",
                 };
                 let mut parts = vec![Part::Line(Line::styled(
-                    question,
+                    removal.question.clone(),
                     Style::new().fg(theme.warning),
                 ))];
                 parts.push(Part::Line(Line::default()));
-                parts.extend(text(note, ui.muted()));
+                parts.extend(text(&removal.scope, ui.text()));
+                parts.extend(text(&removal.consequence, ui.muted()));
+                let hints = if let Some(name) = &removal.typed {
+                    parts.push(Part::Line(Line::default()));
+                    parts.extend(text(&format!("Type {name} to delete it."), ui.text()));
+                    parts.push(Part::Field(
+                        "name",
+                        typed.clone(),
+                        "the secret's name",
+                        !*sending,
+                    ));
+                    vec![
+                        Hint::new("enter", removal.action.clone()),
+                        Hint::new("esc", "keep"),
+                    ]
+                } else {
+                    vec![
+                        Hint::new("y", removal.action.clone()),
+                        Hint::new("n", "keep"),
+                    ]
+                };
                 parts.extend(error(why));
-                let hints = waiting(
-                    *sending,
-                    vec![Hint::new("y", "delete"), Hint::new("n", "keep")],
-                );
+                let hints = waiting(*sending, hints);
                 (title.to_owned(), parts, hints, Vec::new(), 0)
             }
         };

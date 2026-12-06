@@ -19,9 +19,8 @@ import Testing
         let machines = ProvidersFixture.tidyMachines(now: now)
         let logins = ProviderAccounts(machines: machines, now: now).groups.flatMap(\.logins)
         let login = try #require(logins.first { $0.title == "sam.security@example.com" && ($0.hubLogin != nil) == hub })
-        let confirmation = try #require(LoginTarget(login, machines: machines)?.removal(of: login))
-        let view = DestructiveConfirmationView(confirmation, typed: typed, cancel: {}, confirm: {})
-            .environment(\.colorScheme, .dark)
+        let action = try #require(LoginTarget(login, machines: machines)?.removal(of: login, through: LoginChanges { _, _ in .applied }))
+        let view = DestructiveConfirmation(action: action, typed: typed).environment(\.colorScheme, .dark)
         let renderer = ImageRenderer(content: view)
         renderer.scale = 2
         let image = try #require(renderer.nsImage)

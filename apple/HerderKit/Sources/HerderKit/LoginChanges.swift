@@ -31,31 +31,36 @@ enum LoginTarget: Equatable {
     /// is, so has none shown.
     static func renamable(_ login: ProviderAccounts.Login) -> Bool { !login.isHubProxy }
 
-    /// What removing `login` asks first; `row` is the machine chosen when it is on several,
-    /// nil until one is.
-    func removal(of login: ProviderAccounts.Login, row: AccountMachine? = nil) -> DestructiveConfirmation? {
-        let identity = DestructiveConfirmation.identity(login.title, label: login.subtitle)
+    /// What removing `login` asks first, carried out through `changes`; `row` is the machine
+    /// chosen when it is on several, nil until one is.
+    @MainActor func removal(of login: ProviderAccounts.Login, row: AccountMachine? = nil,
+                 through changes: LoginChanges) -> DestructiveAction? {
+        let provider = ModelCatalog.providerName(login.provider)
         switch self {
         case .hubLogin(_, let name):
-            return .hubLogin(identity, typed: login.email ?? name, provider: ModelCatalog.providerName(login.provider),
-                             hub: login.hub?.name)
+            return .hubLogin(login.email ?? name, label: login.subtitle ?? "", provider: provider,
+                             hub: login.hub?.name ?? "") { await changes.remove(self) }
         case .accounts(let rows):
-            return (row ?? (rows.count == 1 ? rows.first : nil))?.removal(identity)
+            guard let row = row ?? (rows.count == 1 ? rows.first : nil) else { return nil }
+            return row.removal(login.title, label: login.subtitle ?? "", provider: provider) {
+                await changes.remove(self, row: row)
+            }
         }
     }
 }
 
-extension DestructiveConfirmation {
-    /// Deleting one of a hub's logins, `identity`: it goes from the hub, so from every machine
-    /// that uses it, and its sign-in is gone for good; `typed` is what to type first.
-    static func hubLogin(_ identity: String, typed: String, provider: String, hub: String?) -> DestructiveConfirmation {
-        DestructiveConfirmation(
-            title: "Delete the hub login \(identity)?",
-            scope: "From the hub\(hub.map { " \($0)" } ?? ""), so from every machine that uses it.",
-            consequence: "The sign-in is deleted for good. To use it again, someone has to sign in to \(provider) again. "
-                + "Sessions on it move to the hub’s other \(provider) logins.",
-            action: "Delete hub login",
-            typed: typed)
+extension DestructiveAction {
+    /// Deleting one of a hub's logins, by its email: it goes from the hub, so from every
+    /// machine that uses it, and its sign-in is gone for good.
+    static func hubLogin(_ email: String, label: String, provider: String, hub: String,
+                         perform: @escaping @MainActor () async -> String?) -> DestructiveAction {
+        DestructiveAction(
+            verb: "Delete", object: "hub login", identity: email,
+            detail: label.caseInsensitiveCompare(email) == .orderedSame ? "" : label,
+            scope: .hub(hub),
+            consequences: ["The sign-in is deleted. To use it again, someone has to sign in to \(provider) again.",
+                           "Sessions on it move to the hub’s other \(provider) logins."],
+            perform: perform)
     }
 }
 

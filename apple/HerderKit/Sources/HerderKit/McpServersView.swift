@@ -32,7 +32,7 @@ struct McpServersSection: View {
     let fleet: Fleet
     @State private var lists: McpServerLists?
     @State private var sheet: McpSheet?
-    @State private var removing: McpServerTable.Row?
+    @State private var removing: DestructiveAction?
     @State private var error: String?
 
     var body: some View {
@@ -73,15 +73,7 @@ struct McpServersSection: View {
         .sheet(item: $sheet) { sheet in
             if let lists { McpSheetView(fleet: fleet, lists: lists, sheet: sheet) }
         }
-        .destructiveConfirmation(item: $removing, { row in
-            DestructiveConfirmation(
-                title: "Remove the MCP server \(row.name)?",
-                scope: "From \(Directory.list(row.places.map(\.machine))), every machine of yours it is on.",
-                consequence: "Sessions there lose it from their agent’s next start. Adding it again needs its settings again.",
-                action: "Remove server")
-        }, perform: { row in
-            change(row) { servers, _ in servers.filter { $0.name != row.name } }
-        })
+        .destructiveConfirmation($removing)
     }
 
     private func servers(_ table: McpServerTable, _ editable: Set<HostId>, compact: Bool) -> some View {
@@ -192,7 +184,17 @@ struct McpServersSection: View {
                 }
             }
             Divider()
-            Button("Remove…", systemImage: "trash", role: .destructive) { removing = row }
+            Button("Remove…", systemImage: "trash", role: .destructive) {
+                let machines = row.places.map(\.machine)
+                removing = DestructiveAction(
+                    verb: "Remove", object: "MCP server", identity: row.name,
+                    scope: machines.count == 1 ? .machine(machines[0]) : .allMachines,
+                    consequences: ["Sessions on \(Directory.list(machines)) lose it from their agent’s next start."],
+                    recovery: "Add it again with its settings.") {
+                    change(row) { servers, _ in servers.filter { $0.name != row.name } }
+                    return nil
+                }
+            }
         } label: {
             Image(systemName: "ellipsis").font(.callout.weight(.semibold)).foregroundStyle(Theme.secondary)
                 .frame(width: 28, height: 28).contentShape(.rect)
@@ -311,7 +313,7 @@ struct McpMachineServers: View {
     let lists: McpServerLists
     let machine: Machine
     @Binding var sheet: McpSheet?
-    @State private var removing: McpServerSettings?
+    @State private var removing: DestructiveAction?
     @State private var error: String?
 
     private var owner: Bool { machine.role == .owner }
@@ -328,15 +330,7 @@ struct McpMachineServers: View {
         .task(id: owner && connected) {
             if owner && connected { await lists.reload(machine.hostId) }
         }
-        .destructiveConfirmation(item: $removing, { server in
-            DestructiveConfirmation(
-                title: "Remove the MCP server \(server.name) from \(machine.name)?",
-                scope: "Only from \(machine.name). Other machines keep theirs.",
-                consequence: "Sessions there lose it from their agent’s next start. Adding it again needs its settings again.",
-                action: "Remove from \(machine.name)")
-        }, perform: { server in
-            change { $0.filter { $0.name != server.name } }
-        })
+        .destructiveConfirmation($removing)
     }
 
     @ViewBuilder private var content: some View {
@@ -422,7 +416,15 @@ struct McpMachineServers: View {
                 }
             }
             Divider()
-            Button("Remove…", systemImage: "trash", role: .destructive) { removing = server }
+            Button("Remove…", systemImage: "trash", role: .destructive) {
+                removing = DestructiveAction(
+                    verb: "Remove", object: "MCP server", identity: server.name, scope: .machine(machine.name),
+                    consequences: ["Sessions on \(machine.name) lose it from their agent’s next start. Other machines keep theirs."],
+                    recovery: "Add it again with its settings.") {
+                    change { $0.filter { $0.name != server.name } }
+                    return nil
+                }
+            }
         } label: {
             Image(systemName: "ellipsis").font(.callout.weight(.semibold)).foregroundStyle(Theme.secondary)
                 .frame(width: 28, height: 28).contentShape(.rect)

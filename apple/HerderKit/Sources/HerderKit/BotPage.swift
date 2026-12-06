@@ -16,7 +16,7 @@ struct BotPage: View {
     @State private var users: People
     @State private var saves = Autosave()
     @State private var sheet: BotSheet?
-    @State private var confirmingRemove = false
+    @State private var confirming: DestructiveAction?
     @State private var error: String?
     @Environment(\.pages) private var pages
 
@@ -75,7 +75,20 @@ struct BotPage: View {
                     }
                     DangerZone {
                         SettingRow(label: "Remove this bot", hint: "Its tokens stay in the hub; linked sessions keep their threads") {
-                            DangerButton(title: "Remove…") { confirmingRemove = true }
+                            DangerButton(title: "Remove…") {
+                                confirming = DestructiveAction(
+                                    verb: "Remove", object: "bot", identity: bot.name, scope: .machine(machine?.name ?? hostId),
+                                    consequences: ["It disconnects from its chat now, and its settings are deleted."],
+                                    recovery: "Its tokens stay in the hub, so it can be added again.") {
+                                    do {
+                                        try await bots.remove(botId)
+                                        pages.close()
+                                        return nil
+                                    } catch {
+                                        return describe(error)
+                                    }
+                                }
+                            }
                         }
                     }
                 } else {
@@ -97,7 +110,7 @@ struct BotPage: View {
                 switch sheet {
                 case .person(let id): personSheet(bot, id: id)
                 case .addPerson: AddPersonSheet(bot: bot) { user in change(user.externalUserId) { $0.allow.append(user) } }
-                case .knowledge: BotKnowledgeSheet(knowledge: knowledge, name: bot.name)
+                case .knowledge: BotKnowledgeSheet(knowledge: knowledge, name: bot.name, machine: machine?.name ?? "")
                 case .newThreads: newThreadsSheet(bot, machine: machine)
                 case .channel(let id): channelSheet(bot, id: id, machine: machine)
                 case .addChannel: AddChannelSheet(bot: bot, projects: machine?.projects ?? [], projectName: fleet.projectName) { binding in
@@ -106,20 +119,7 @@ struct BotPage: View {
                 }
             }
         }
-        .destructiveConfirmation(isPresented: $confirmingRemove, DestructiveConfirmation(
-            title: "Remove the bot \(bot?.name ?? botId)?",
-            scope: "From \(fleet.machines.first { $0.hostId == hostId }?.name ?? hostId), the machine it runs on.",
-            consequence: "It disconnects from its chat now, and its settings are deleted. To have it again, add it again.",
-            action: "Remove bot")) {
-            Task {
-                do {
-                    try await bots.remove(botId)
-                    pages.close()
-                } catch {
-                    self.error = describe(error)
-                }
-            }
-        }
+        .destructiveConfirmation($confirming)
     }
 
     static func people(_ count: Int) -> String {

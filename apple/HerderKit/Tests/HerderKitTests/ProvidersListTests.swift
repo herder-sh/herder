@@ -117,33 +117,47 @@ struct ProvidersListTests {
         #expect(proxies.count == 2)
     }
 
-    @Test func deletingAHubLoginSaysItIsTheHubsForEveryMachineAndAsksForTheEmail() throws {
+    private let quiet = LoginChanges { _, _ in .applied }
+
+    @Test func deletingAHubLoginSaysItIsTheHubsForEveryMachineAndAsksForTheEmail() async throws {
         let machines = ProvidersFixture.tidyMachines(now: now)
         let hub = try login(machines) { $0.title == "sam.security@example.com" && $0.hubLogin != nil }
-        let asked = try #require(LoginTarget(hub, machines: machines)?.removal(of: hub))
-        #expect(asked.title == "Delete the hub login sam.security@example.com (Sam Secutity)?")
-        #expect(asked.scope == "From the hub home-hub, so from every machine that uses it.")
-        #expect(asked.consequence.hasPrefix("The sign-in is deleted for good. To use it again, someone has to sign in to Claude again."))
-        #expect(asked.action == "Delete hub login")
-        #expect(asked.typed == "sam.security@example.com")
+        let sent = Sent()
+        let changes = LoginChanges { hostId, command in
+            sent.append(hostId, command)
+            return .providerLogins(logins: [])
+        }
+        let asked = try #require(LoginTarget(hub, machines: machines)?.removal(of: hub, through: changes))
+        #expect(asked.title == "Delete hub login sam.security@example.com from hub home-hub?")
+        #expect(asked.detail == "Sam Secutity")
+        #expect(asked.scope == .hub("home-hub"))
+        #expect(asked.scope.reach == "every machine on hub home-hub")
+        #expect(asked.consequences.first == "The sign-in is deleted. To use it again, someone has to sign in to Claude again.")
+        #expect(asked.recovery == nil)
+        #expect(asked.confirmTitle == "Delete from hub home-hub")
         for jargon in ["CLIProxyAPI", "token"] {
-            #expect(!asked.title.contains(jargon) && !asked.scope.contains(jargon) && !asked.consequence.contains(jargon))
+            #expect(!([asked.title] + asked.consequences).contains { $0.contains(jargon) })
         }
         // The button stays off until the email is typed.
+        #expect(asked.needsTyping)
         #expect(!asked.confirms(""))
         #expect(!asked.confirms("sam@example.com"))
         #expect(asked.confirms(" Sam.Security@example.com "))
+        #expect(await asked.perform() == nil)
+        #expect(sent.commands.first == .removeProviderLogin(name: "claude-sam.security@example.com.json"))
     }
 
     @Test func removingAMachinesLoginWithTheSameEmailSaysOnlyThatMachine() throws {
         let machines = ProvidersFixture.tidyMachines(now: now)
         let own = try login(machines) { $0.title == "sam.security@example.com" && !$0.throughHub }
-        let asked = try #require(LoginTarget(own, machines: machines)?.removal(of: own))
-        #expect(asked.title == "Remove sam.security@example.com from trash-can-01?")
-        #expect(asked.scope == "Only from trash-can-01. Other machines and the hub are not changed.")
-        #expect(asked.consequence.contains("The sign-in stays on trash-can-01’s disk, so adding it again is instant."))
-        #expect(asked.action == "Remove from trash-can-01")
-        #expect(asked.typed == nil)
+        let asked = try #require(LoginTarget(own, machines: machines)?.removal(of: own, through: quiet))
+        #expect(asked.title == "Remove Claude login sam.security@example.com from trash-can-01?")
+        #expect(asked.scope == .machine("trash-can-01"))
+        #expect(asked.scope.reach == "only trash-can-01")
+        #expect(asked.consequences == ["Other machines and the hub are not changed."])
+        #expect(asked.recovery == "The sign-in stays on trash-can-01’s disk, so adding it again is instant.")
+        #expect(asked.confirmTitle == "Remove from trash-can-01")
+        #expect(!asked.needsTyping)
         #expect(asked.confirms(""))
     }
 
@@ -152,25 +166,17 @@ struct ProvidersListTests {
         let sam = try login(machines) { $0.title == "sam@example.com" && !$0.throughHub }
         let target = try #require(LoginTarget(sam, machines: machines))
         // Nothing is asked until a machine is chosen.
-        #expect(target.removal(of: sam) == nil)
+        #expect(target.removal(of: sam, through: quiet) == nil)
         var asked: [String] = []
         let removals = ProviderAccountRow.removals(target) { row in
-            asked.append(row.flatMap { target.removal(of: sam, row: $0)?.title } ?? "")
+            asked.append(row.flatMap { target.removal(of: sam, row: $0, through: quiet)?.title } ?? "")
         }
         #expect(removals.map(\.title) == ["Remove from studio-mac…", "Remove from trash-can-01…", "Remove from draugelis…"])
         removals[1].action()
-        #expect(asked == ["Remove sam@example.com (Work) from trash-can-01?"])
+        #expect(asked == ["Remove Claude login sam@example.com from trash-can-01?"])
         let hub = try login(machines) { $0.hubLogin == "claude-sam@example.com.json" }
         let hubTarget = try #require(LoginTarget(hub, machines: machines))
         #expect(ProviderAccountRow.removals(hubTarget) { _ in }.map(\.title) == ["Delete Hub Login…"])
-    }
-
-    @Test func aMachineOffNowSaysSoAndCannotBeRemovedFrom() throws {
-        var machines = ProvidersFixture.tidyMachines(now: now)
-        machines[1].connection = .disconnected(error: "offline")
-        let own = try login(machines) { $0.title == "sam.security@example.com" && !$0.throughHub }
-        let asked = try #require(LoginTarget(own, machines: machines)?.removal(of: own))
-        #expect(asked.unavailable == "trash-can-01 is not connected.")
     }
 
     @Test func removingAHubLoginFromTheListDoesWhatTheLoginsTabDoes() async {

@@ -91,12 +91,21 @@ struct PersonSheet: View {
     /// Folds them into you, when they are really you.
     let itsMe: () -> Void
     @State private var perMachine = false
-    @State private var removing = false
+    @State private var removing: DestructiveAction?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         let devices = directory.devices(of: person)
-        DetailSheet(title: person.name, destructive: "Remove \(person.name)…", onDestructive: { removing = true }) {
+        DetailSheet(title: person.name, destructive: "Remove \(person.name)…", onDestructive: {
+            removing = DestructiveAction(
+                verb: "Remove", object: "person", identity: person.name, scope: .allMachines,
+                consequences: ["They can no longer use any machine you own, and their devices are signed out."],
+                recovery: "Invite them again.") {
+                setRole(nil, nil)
+                dismiss()
+                return nil
+            }
+        }) {
             Text(Self.summary(directory, person))
                 .font(.subheadline).foregroundStyle(Theme.secondary)
             if let error {
@@ -137,14 +146,7 @@ struct PersonSheet: View {
                     .contentShape(.rect)
             }
         }
-        .destructiveConfirmation(isPresented: $removing, DestructiveConfirmation(
-            title: "Remove \(person.name)?",
-            scope: "From every machine you own.",
-            consequence: "They can no longer use any of them, and their devices are signed out.",
-            action: "Remove \(person.name)")) {
-            setRole(nil, nil)
-            dismiss()
-        }
+        .destructiveConfirmation($removing)
     }
 
     /// "Different per machine · 2 devices".

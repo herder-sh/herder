@@ -53,7 +53,7 @@ struct SkillsPage: View {
     @Binding var sheet: AppSheet?
     var session: SessionKey?
     @State private var tab = SkillsTab.library
-    @State private var deleting: SkillLibrary.Skill?
+    @State private var deleting: DestructiveAction?
     @State private var repoURL = ""
     @State private var projectId: ProjectId?
 
@@ -75,15 +75,7 @@ struct SkillsPage: View {
             case .project: projectTab(projects)
             }
         }
-        .destructiveConfirmation(item: $deleting, { skill in
-            DestructiveConfirmation(
-                title: "Delete the skill \(skill.name)?",
-                scope: "From the library on every machine.",
-                consequence: "It is deleted for good. Sessions no longer get it; to have it again, write it again.",
-                action: "Delete skill")
-        }, perform: { skill in
-            run("Could not delete \(skill.name)") { try await fleet.deleteSkill(skill.name) }
-        })
+        .destructiveConfirmation($deleting)
     }
 
     private func tabButton(_ value: SkillsTab, _ title: String, count: Int) -> some View {
@@ -159,7 +151,14 @@ struct SkillsPage: View {
             columns.append(SortableColumn("", width: 30, alignment: .trailing) { skill in
                 Menu {
                     Button("Edit", systemImage: "pencil") { sheet = .skill(.existing(skill.name, description: skill.description)) }
-                    Button("Delete", systemImage: "trash", role: .destructive) { deleting = skill }
+                    Button("Delete", systemImage: "trash", role: .destructive) {
+                        deleting = DestructiveAction(
+                            verb: "Delete", object: "skill", identity: skill.name, scope: .allMachines,
+                            consequences: ["It goes from the library on every machine. Sessions no longer get it."]) {
+                            run("Could not delete \(skill.name)") { try await fleet.deleteSkill(skill.name) }
+                            return nil
+                        }
+                    }
                 } label: {
                     Image(systemName: "ellipsis").foregroundStyle(Theme.secondary).frame(width: 30, height: 24).hitTarget()
                 }

@@ -5,44 +5,50 @@ import Testing
 
 /// What a removal asks first: the object by its identity, where it goes from, what is lost, and
 /// a name to type where nothing brings it back across the fleet.
-struct DestructiveConfirmationTests {
+@MainActor struct DestructiveConfirmationTests {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
 
-    @Test func anObjectIsNamedWithItsLabelWhenTheLabelSaysMore() {
-        #expect(DestructiveConfirmation.identity("sam@example.com", label: "Work") == "sam@example.com (Work)")
-        #expect(DestructiveConfirmation.identity("sam@example.com", label: "SAM@example.com") == "sam@example.com")
-        #expect(DestructiveConfirmation.identity("sam@example.com", label: nil) == "sam@example.com")
-        #expect(DestructiveConfirmation.identity("sam@example.com", label: "") == "sam@example.com")
+    private func action(_ scope: Scope, recovery: String?) -> DestructiveAction {
+        DestructiveAction(verb: "Remove", object: "MCP server", identity: "linear", scope: scope, recovery: recovery) { nil }
     }
 
-    @Test func onlyWhatIsAskedForConfirms() {
-        let asked = DestructiveConfirmation(title: "", scope: "", consequence: "", action: "", typed: "prod-key")
-        #expect(!asked.confirms("prod"))
-        #expect(asked.confirms("prod-key\n"))
-        #expect(DestructiveConfirmation(title: "", scope: "", consequence: "", action: "").confirms(""))
+    @Test func aRemovalNamesItsObjectAndScopeInTheQuestionAndTheButton() {
+        let one = action(.machine("trash-can-01"), recovery: "Add it again.")
+        #expect(one.title == "Remove MCP server linear from trash-can-01?")
+        #expect(one.confirmTitle == "Remove from trash-can-01")
+        #expect(action(.hub(""), recovery: nil).title == "Remove MCP server linear from the hub?")
+    }
+
+    @Test func whatCannotBeUndoneOrReachesSeveralMachinesIsTypedFirst() {
+        #expect(!action(.machine("trash-can-01"), recovery: "Add it again.").needsTyping)
+        #expect(!action(.device, recovery: "Pair again.").needsTyping)
+        #expect(action(.machine("trash-can-01"), recovery: nil).needsTyping)
+        #expect(action(.allMachines, recovery: "Add it again.").needsTyping)
+        let hub = action(.hub("home-hub"), recovery: "Add it again.")
+        #expect(hub.needsTyping)
+        #expect(!hub.confirms("line"))
+        #expect(hub.confirms(" LINEAR\n"))
     }
 
     @Test func theHubPageAsksTheSameAsTheProvidersList() {
         let login = ProviderLogin(name: "claude-sam.security@example.com.json", provider: "claude", label: "Sam Secutity",
                                   email: "sam.security@example.com", pin: "security", state: .active, until: nil,
                                   message: nil)
-        let asked = HubPage.removal(of: login, hub: "home-hub")
-        #expect(asked == .hubLogin("sam.security@example.com (Sam Secutity)", typed: "sam.security@example.com",
-                                   provider: "Claude", hub: "home-hub"))
-        #expect(asked.title == "Delete the hub login sam.security@example.com (Sam Secutity)?")
-        #expect(asked.scope == "From the hub home-hub, so from every machine that uses it.")
+        let asked = HubPage.removal(of: login, hub: "home-hub") { nil }
+        #expect(asked.title == "Delete hub login sam.security@example.com from hub home-hub?")
+        #expect(asked.detail == "Sam Secutity")
+        #expect(asked.needsTyping)
+        #expect(asked.consequences.first == "The sign-in is deleted. To use it again, someone has to sign in to Claude again.")
     }
 
     @Test func aSecretsValueIsGoneForGoodSoItsNameIsTyped() {
         let secret = SecretInfo(set: "prod", name: "STRIPE_KEY", description: "", updatedAt: "2026-12-01T00:00:00Z")
-        let asked = HubPage.Deleting.secret(secret).confirmation(hub: "home-hub")
-        #expect(asked.title == "Delete the secret prod/STRIPE_KEY?")
-        #expect(asked.scope == "From the hub home-hub, so from every host the set prod is granted to.")
-        #expect(asked.consequence.hasPrefix("Its value is deleted for good."))
-        #expect(asked.action == "Delete secret")
-        #expect(asked.typed == "STRIPE_KEY")
-        // An empty set loses no secret, so nothing is typed.
-        #expect(HubPage.Deleting.set("prod").confirmation(hub: "home-hub").typed == nil)
+        let asked = HubPage.Deleting.secret(secret).action(hub: "home-hub") { nil }
+        #expect(asked.title == "Delete secret STRIPE_KEY from hub home-hub?")
+        #expect(asked.detail == "In the set prod")
+        #expect(asked.recovery == nil)
+        #expect(asked.needsTyping)
+        #expect(asked.consequences.first == "Its value is deleted. Sessions that use it no longer get it.")
     }
 
     @Test func aHubLoginsPageSaysWhichHubItIs() throws {

@@ -98,7 +98,7 @@ struct BackupSection: View {
     let machine: Machine
     @Binding var sheet: AppSheet?
     @State private var working = false
-    @State private var confirmingStop = false
+    @State private var confirming: DestructiveAction?
     @State private var error: String?
     @State private var saves = Autosave()
 
@@ -125,14 +125,7 @@ struct BackupSection: View {
             }
         }
         .task(id: machine.hostId) { await refresh() }
-        .destructiveConfirmation(isPresented: $confirmingStop, DestructiveConfirmation(
-            title: "Stop backing \(machine.name) up?",
-            scope: "Only the link between \(machine.name) and its hub.",
-            consequence: "It no longer backs up there nor fetches secrets from it. What the hub already holds stays there.",
-            action: "Stop backing up")) {
-            guard case .linked(let hub) = fleet.backupLinks[machine.hostId] else { return }
-            run { try await fleet.stopBackingUp(machine.hostId, from: hub) }
-        }
+        .destructiveConfirmation($confirming)
     }
 
     /// The hub, how far it got with this machine, the Back up switch, and Stop. The paired
@@ -145,12 +138,23 @@ struct BackupSection: View {
         let name = paired?.name ?? "a hub not paired with this device"
         SettingRow(label: hub.backup ? "Backs up to \(name)" : "Not backed up",
                    hint: hub.backup ? Fleet.freshness(replication, now: .now) : "Linked to \(name) for secrets only") {
-            PillButton(title: "Unlink…") { confirmingStop = true }.disabled(working)
+            PillButton(title: "Unlink…") { confirming = unlinking(hub, from: name) }.disabled(working)
         }
         RowDivider()
         HubLinkSwitch(fleet: fleet, hostId: machine.hostId, hub: hub, key: \.backup, label: "Back up sessions",
                         hint: "Every session is replicated to the hub")
             .disabled(working)
+    }
+
+    /// What unlinking the machine from `hub`, shown as `name`, asks first.
+    private func unlinking(_ hub: LinkedHub, from name: String) -> DestructiveAction {
+        DestructiveAction(verb: "Unlink", object: "hub", identity: name, scope: .machine(machine.name),
+                          consequences: ["\(machine.name) no longer backs up there nor fetches secrets from it.",
+                                         "What the hub already holds stays there."],
+                          recovery: "Link it again from here.") {
+            run { try await fleet.stopBackingUp(machine.hostId, from: hub) }
+            return nil
+        }
     }
 
     /// Asks the machine again; a failure shows only while there is nothing known to show.

@@ -189,9 +189,10 @@ fn hints(app: &App) -> Vec<(Hint, Option<Click>)> {
                     tap("enter", "save on this device", KeyCode::Enter),
                     tap("esc", "cancel", KeyCode::Esc),
                 ],
-                Some(PanelEdit::Forget) => {
-                    vec![tap("y", "forget", char('y')), tap("n", "keep", char('n'))]
-                }
+                Some(PanelEdit::Forget) => vec![
+                    tap("y", "forget on this device", char('y')),
+                    tap("n", "keep", char('n')),
+                ],
                 Some(PanelEdit::Public(_)) => vec![
                     tap("enter", "save for every device", KeyCode::Enter),
                     tap("esc", "cancel", KeyCode::Esc),
@@ -229,12 +230,27 @@ fn hints(app: &App) -> Vec<(Hint, Option<Click>)> {
                 }
             }
         }
-        None if app
+        None if let Some(removing) = app
             .account_screen
             .as_ref()
-            .is_some_and(|screen| screen.removing.is_some()) =>
+            .and_then(|screen| screen.removing.as_ref()) =>
         {
-            vec![tap("y", "remove", char('y')), tap("n", "keep", char('n'))]
+            // The key names where the account goes from: that machine only.
+            let machine = app
+                .machines
+                .iter()
+                .find(|machine| machine.host_id == removing.host_id)
+                .map_or_else(
+                    || removing.host_id.to_string(),
+                    |machine| machine.name.clone(),
+                );
+            vec![
+                (
+                    Hint::new("y", format!("remove from {machine}")),
+                    Some(mouse::key(char('y'))),
+                ),
+                tap("n", "keep", char('n')),
+            ]
         }
         None if app
             .account_screen

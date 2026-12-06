@@ -17,10 +17,10 @@ struct HubPage: View {
     @State private var logins: HubLogins
     @State private var usage: HubUsage
     @State private var adding: LoginAdder?
-    @State private var removing: ProviderLogin?
+    /// The removal or deletion being asked about.
+    @State private var confirming: DestructiveAction?
     @State private var newSet = ""
     @State private var editor: SecretEditor?
-    @State private var deleting: Deleting?
     @State private var error: String?
 
     enum Tab: Hashable {
@@ -33,24 +33,19 @@ struct HubPage: View {
         case secret(SecretInfo)
 
         /// What deleting it from the hub named `hub` asks first. A secret's value is gone for
-        /// good, from every host the set is granted to, so its name is typed first.
-        func confirmation(hub: String?) -> DestructiveConfirmation {
-            let from = "From the hub\(hub.map { " \($0)" } ?? "")"
+        /// good, from every host the set is granted to.
+        func action(hub: String, perform: @escaping @MainActor () async -> String?) -> DestructiveAction {
             switch self {
             case .set(let set):
-                return DestructiveConfirmation(
-                    title: "Delete the set \(set)?",
-                    scope: "\(from), so from every host it is granted to.",
-                    consequence: "Its grants are deleted with it. The hub deletes only an empty set, so no secret is lost.",
-                    action: "Delete set")
+                DestructiveAction(verb: "Delete", object: "set", identity: set, scope: .hub(hub),
+                                  consequences: ["Its grants go with it. The hub deletes only an empty set, so no secret is lost."],
+                                  recovery: "Create it again and grant it to its hosts.", perform: perform)
             case .secret(let secret):
-                return DestructiveConfirmation(
-                    title: "Delete the secret \(secret.set)/\(secret.name)?",
-                    scope: "\(from), so from every host the set \(secret.set) is granted to.",
-                    consequence: "Its value is deleted for good. Sessions that use it no longer get it; "
-                        + "to use it again, someone has to enter the value again.",
-                    action: "Delete secret",
-                    typed: secret.name)
+                DestructiveAction(verb: "Delete", object: "secret", identity: secret.name, detail: "In the set \(secret.set)",
+                                  scope: .hub(hub),
+                                  consequences: ["Its value is deleted. Sessions that use it no longer get it.",
+                                                 "To use it again, someone has to enter the value again."],
+                                  perform: perform)
             }
         }
     }
@@ -110,7 +105,11 @@ struct HubPage: View {
             if owned && tab == .logins {
                 ProviderLoginsSection(logins: logins, owner: owned, add: { adding = LoginAdder(logins: logins) },
                                       signInAgain: { adding = LoginAdder(logins: logins, again: $0) },
-                                      remove: { removing = $0 })
+                                      remove: { login in
+                                          confirming = Self.removal(of: login, hub: machine?.name ?? "") {
+                                              await attempt { try await logins.remove(login) }
+                                          }
+                                      })
                 if let error {
                     Text(error).font(.footnote).foregroundStyle(Theme.failure)
                         .accessibilityIdentifier("provider-logins-change-error")
@@ -148,29 +147,17 @@ struct HubPage: View {
         .sheet(item: Binding(get: { adding.map(AdderItem.init) }, set: { if $0 == nil { adding = nil } })) { item in
             AddProviderLoginSheet(adder: item.adder)
         }
-        .destructiveConfirmation(item: $removing, { Self.removal(of: $0, hub: machine?.name) }, perform: { login in
-            Task { await run { try await logins.remove(login) } }
-        })
         .sheet(item: Binding(get: { editor.map(EditorItem.init) }, set: { if $0 == nil { editor = nil } })) { item in
             SecretEditorSheet(editor: item.editor)
         }
-        .destructiveConfirmation(item: $deleting, { $0.confirmation(hub: machine?.name) }, perform: { deleting in
-            Task {
-                await run {
-                    switch deleting {
-                    case .set(let set): try await secrets.deleteSet(set)
-                    case .secret(let secret): try await secrets.deleteSecret(secret)
-                    }
-                }
-            }
-        })
+        .destructiveConfirmation($confirming)
     }
 
     /// What deleting one of the hub's logins asks first, the same as from the Providers list.
-    nonisolated static func removal(of login: ProviderLogin, hub: String?) -> DestructiveConfirmation {
-        let name = login.email ?? login.label ?? login.name
-        return .hubLogin(DestructiveConfirmation.identity(name, label: login.label), typed: name,
-                         provider: ModelCatalog.providerName(login.provider), hub: hub)
+    static func removal(of login: ProviderLogin, hub: String,
+                        perform: @escaping @MainActor () async -> String?) -> DestructiveAction {
+        .hubLogin(login.email ?? login.label ?? login.name, label: login.label ?? "",
+                  provider: ModelCatalog.providerName(login.provider), hub: hub, perform: perform)
     }
 
     /// The sets, each with its secrets, and a field that creates one.
@@ -193,8 +180,8 @@ struct HubPage: View {
                 SetCard(set: set, secrets: secrets, hosts: HubSecrets.hosts(of: set, hubHosts: machine?.hosts ?? []),
                         add: { editor = SecretEditor(secrets: secrets, set: set.name) },
                         replace: { editor = SecretEditor(secrets: secrets, replacing: $0) },
-                        delete: { deleting = .secret($0) },
-                        deleteSet: { deleting = .set(set.name) },
+                        delete: { delete(.secret($0), on: machine) },
+                        deleteSet: { delete(.set(set.name), on: machine) },
                         failed: { error = $0 })
             }
             Field(label: "New set", hint: "Lowercase letters, digits and hyphens, such as `prod` or `coingate-prod`.") {
@@ -259,6 +246,28 @@ struct HubPage: View {
     private func run(_ action: () async throws -> Void) async {
         error = nil
         do { try await action() } catch { self.error = describe(error) }
+    }
+
+    /// Runs `action` for a confirmation: nil once done, else why it was refused.
+    private func attempt(_ action: () async throws -> Void) async -> String? {
+        do {
+            try await action()
+            return nil
+        } catch {
+            return describe(error)
+        }
+    }
+
+    /// Asks before deleting a set or a secret from the hub `machine`.
+    private func delete(_ deleting: Deleting, on machine: Machine?) {
+        confirming = deleting.action(hub: machine?.name ?? "") {
+            await attempt {
+                switch deleting {
+                case .set(let set): try await secrets.deleteSet(set)
+                case .secret(let secret): try await secrets.deleteSecret(secret)
+                }
+            }
+        }
     }
 }
 

@@ -189,12 +189,13 @@ struct AccountPageTests {
 
     @Test func itAsksFirstAndSaysOnlyThatMachineAndTheSignInStays() throws {
         let row = try #require(try rows(machines()).first)
-        let asked = row.removal("work")
-        #expect(asked.title == "Remove work from work-mbp?")
-        #expect(asked.scope == "Only from work-mbp. Other machines and the hub are not changed.")
-        #expect(asked.consequence == "Archive its sessions there first. The sign-in stays on work-mbp’s disk, so adding it again is instant.")
-        #expect(asked.action == "Remove from work-mbp")
-        #expect(asked.typed == nil)
+        let asked = row.removal("work", label: "Work", provider: "Claude") { nil }
+        #expect(asked.title == "Remove Claude login work from work-mbp?")
+        #expect(asked.detail == "")
+        #expect(asked.scope == .machine("work-mbp"))
+        #expect(asked.recovery == "The sign-in stays on work-mbp’s disk, so adding it again is instant.")
+        #expect(asked.confirmTitle == "Remove from work-mbp")
+        #expect(!asked.needsTyping)
     }
 
     @Test func onlyAnOwnerMayRemoveAnAccount() throws {

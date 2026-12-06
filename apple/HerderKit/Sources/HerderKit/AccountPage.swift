@@ -33,23 +33,24 @@ struct AccountMachine: Equatable, Identifiable {
         return account.hubLogin == nil && place.owner
     }
 
-    /// What removing the row's account, `identity`, asks first: it goes from this machine
-    /// alone, and what stays behind.
-    func removal(_ identity: String) -> DestructiveConfirmation {
+    /// What removing the row's account, the `provider` login `identity`, asks first: it goes
+    /// from this machine alone, and what stays behind.
+    @MainActor func removal(_ identity: String, label: String, provider: String,
+                 perform: @escaping @MainActor () async -> String?) -> DestructiveAction {
         let machine = place.name
-        let consequence = if account?.endpoint == nil {
+        let recovery = if account?.endpoint == nil {
             "The sign-in stays on \(machine)’s disk, so adding it again is instant."
         } else if account?.keySecret != nil {
-            "\(machine) forgets the endpoint. Its key stays on the hub, so adding it again is instant."
+            "Its key stays on the hub, so adding it again is instant."
         } else {
-            "\(machine) forgets the endpoint and its key. Adding it again needs the key typed again."
+            "Add it again with its endpoint and key."
         }
-        return DestructiveConfirmation(
-            title: "Remove \(identity) from \(machine)?",
-            scope: "Only from \(machine). Other machines and the hub are not changed.",
-            consequence: "Archive its sessions there first. " + consequence,
-            action: "Remove from \(machine)",
-            unavailable: place.connected ? nil : "\(machine) is not connected.")
+        var consequences = ["Other machines and the hub are not changed."]
+        if account?.endpoint != nil { consequences.insert("\(machine) forgets the endpoint and its key.", at: 0) }
+        return DestructiveAction(
+            verb: "Remove", object: account?.endpoint == nil ? "\(provider) login" : "\(provider) endpoint",
+            identity: identity, detail: label.caseInsensitiveCompare(identity) == .orderedSame ? "" : label,
+            scope: .machine(machine), consequences: consequences, recovery: recovery, perform: perform)
     }
 
     /// Removes the row's account from its machine. Nil once removed; else the daemon's refusal,
@@ -141,8 +142,7 @@ struct AccountPage: View {
     @State private var editingDirectory: AccountMachine?
     @State private var directory = ""
     @State private var error: String?
-    @State private var removing: AccountMachine?
-    @State private var removeError: String?
+    @State private var removing: DestructiveAction?
     @State private var saves = Autosave()
     @FocusState private var editingLabel: Bool
     private let period = UsagePeriod.week
@@ -169,7 +169,7 @@ struct AccountPage: View {
                 usage(login).detailSection(period.title)
                 machines(login, rows: rows).detailSection("Machines")
                 settings(login, rows: rows).detailSection("Settings")
-                dangerZone(rows)
+                dangerZone(login, rows: rows)
                 AboutSection {
                     DetailRow(label: "Provider", value: ModelCatalog.providerName(login.provider))
                     DetailRow(label: "Endpoint", value: url, mono: true)
@@ -195,7 +195,7 @@ struct AccountPage: View {
                 usage(login).detailSection(period.title)
                 machines(login, rows: rows).detailSection("Machines")
                 settings(login, rows: rows).detailSection("Settings")
-                dangerZone(rows)
+                dangerZone(login, rows: rows)
                 AboutSection {
                     DetailRow(label: "Provider", value: ModelCatalog.providerName(login.provider))
                     if let email = login.email { DetailRow(label: "Email", value: email) }
@@ -229,9 +229,7 @@ struct AccountPage: View {
         } message: {
             Text("Leave it empty for the provider’s default login. Archive every session on the machine first.")
         }
-        .destructiveConfirmation(item: $removing, {
-            $0.removal(login.map { DestructiveConfirmation.identity($0.title, label: $0.subtitle) } ?? "the account")
-        }, perform: { row in Task { await remove(row, of: rows) } })
+        .destructiveConfirmation($removing)
     }
 
     /// The fields as the login has them.
@@ -628,7 +626,7 @@ struct AccountPage: View {
 
     /// Removing the login's account from a machine the user owns, once its sessions there are
     /// archived. A hub login has none: it leaves on the hub's Logins page.
-    @ViewBuilder private func dangerZone(_ rows: [AccountMachine]) -> some View {
+    @ViewBuilder private func dangerZone(_ login: ProviderAccounts.Login, rows: [AccountMachine]) -> some View {
         let removable = rows.filter(\.removable)
         if !removable.isEmpty {
             DangerZone {
@@ -636,13 +634,13 @@ struct AccountPage: View {
                            hint: removable.count == 1 ? "From \(removable[0].place.name); its config directory stays"
                                : "From one machine; its config directory stays") {
                     if removable.count == 1 {
-                        DangerButton(title: "Remove Account…") { removing = removable[0] }
+                        DangerButton(title: "Remove Account…") { ask(removable[0], login, rows: rows) }
                             .disabled(!removable[0].place.connected)
                             .accessibilityIdentifier("account-remove")
                     } else {
                         Menu {
                             ForEach(removable) { row in
-                                Button(row.place.name) { removing = row }.disabled(!row.place.connected)
+                                Button(row.place.name) { ask(row, login, rows: rows) }.disabled(!row.place.connected)
                             }
                         } label: {
                             Text("Remove Account…")
@@ -657,27 +655,22 @@ struct AccountPage: View {
                         .accessibilityIdentifier("account-remove")
                     }
                 }
-                if let removeError {
-                    RowDivider()
-                    Label(removeError, systemImage: "exclamationmark.triangle")
-                        .font(.footnote).foregroundStyle(Theme.failure)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .accessibilityIdentifier("account-remove-error")
-                }
             }
         }
     }
 
     // MARK: Actions
 
-    /// Removes the row's account; once it was the login's last, leaves for Providers.
-    private func remove(_ row: AccountMachine, of rows: [AccountMachine]) async {
+    /// Asks before removing the row's account; once it was the login's last, leaves for
+    /// Providers.
+    private func ask(_ row: AccountMachine, _ login: ProviderAccounts.Login, rows: [AccountMachine]) {
         let client = fleet.client
-        removeError = await row.remove { try await client.send(hostId: $0, command: $1) }
-        if removeError == nil && rows.filter({ $0.account != nil }).count == 1 { pages.close() }
+        let pages = pages
+        removing = row.removal(login.title, label: login.subtitle ?? "", provider: ModelCatalog.providerName(login.provider)) {
+            let refused = await row.remove { try await client.send(hostId: $0, command: $1) }
+            if refused == nil && rows.filter({ $0.account != nil }).count == 1 { pages.close() }
+            return refused
+        }
     }
 
     private func setUp(_ login: ProviderAccounts.Login, on place: ProviderAccounts.Place) {

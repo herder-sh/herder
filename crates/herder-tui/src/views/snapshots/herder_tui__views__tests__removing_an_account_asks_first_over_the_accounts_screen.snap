@@ -1,5 +1,6 @@
 ---
 source: crates/herder-tui/src/views/tests.rs
+assertion_line: 1463
 expression: "render(&mut app, 100, 30).backend()"
 ---
 " herder        inbox 0 « │ accounts                                        rotates on a limit only  "
@@ -15,11 +16,11 @@ expression: "render(&mut app, 100, 30).backend()"
 " ─────────────────────── │      │                                                          │m       "
 " attention      priority │      │  Remove Main from box?                                   │ 0h     "
 "  ◉ api · app · box      │   als│                                                          │        "
-"  ✗ document it · app    │      │  Archive the sessions that run on it first: box refuses  │        "
-"  ● write the tests      │   ✗ l│  while any does. Its config dir stays on box, with its   │fused   "
-"                         │     C│  login in it.                                            │        "
+"  ✗ document it · app    │      │  Only from box. Other machines and the hub keep theirs.  │        "
+"  ● write the tests      │   ✗ l│  Archive its sessions there first. The sign-in stays on  │fused   "
+"                         │     C│  box's disk, so adding it again is instant.              │        "
 "                         │      │                                                          │        "
-"                         │   als│  y remove  n keep                                        │        "
+"                         │   als│  y remove from box  n keep                               │        "
 "                         │   als│                                                          │        "
 "                         │      └──────────────────────────────────────────────────────────┘        "
 "                         │  A session whose account hits a limit rotates to the account of the      "
@@ -31,4 +32,4 @@ expression: "render(&mut app, 100, 30).backend()"
 " ─────────────────────── │                                                                          "
 " + new            ≡ menu │                                                                          "
 "─────────────────────────┴───────────────────────────────────────────────────────────────────────── "
-" y remove  n keep                                                                  ● box  ✗ laptop  "
+" y remove from box  n keep                                                         ● box  ✗ laptop  "

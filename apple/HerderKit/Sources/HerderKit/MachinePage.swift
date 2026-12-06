@@ -74,7 +74,7 @@ struct MachinePage: View {
     @State private var newAddress = ""
     @State private var addingAccount = false
     @State private var setup: ProvidersView.Setup?
-    @State private var confirmingForget = false
+    @State private var confirming: DestructiveAction?
     @State private var showingAddresses = false
     @State private var error: String?
     @State private var saves = Autosave()
@@ -132,7 +132,16 @@ struct MachinePage: View {
                 }
                 DangerZone {
                     SettingRow(label: "Forget this machine", hint: "Pair again to get it back") {
-                        DangerButton(title: "Forget…") { confirmingForget = true }
+                        DangerButton(title: "Forget…") {
+                            confirming = DestructiveAction(
+                                verb: "Forget", object: "machine", identity: machine.name, preposition: "on", scope: .device,
+                                consequences: ["The machine, its sessions and your other devices are not changed."],
+                                recovery: "Pair this device with it again.") {
+                                perform { try fleet.forget(hostId) }
+                                pages.close()
+                                return nil
+                            }
+                        }
                     }
                 }
             } else {
@@ -146,14 +155,7 @@ struct MachinePage: View {
         }
         .onAppear { name = machine?.name ?? "" }
         .onChange(of: editingName) { if !editingName { rename() } }
-        .destructiveConfirmation(isPresented: $confirmingForget, DestructiveConfirmation(
-            title: "Forget \(machine?.name ?? "the machine") on this device?",
-            scope: "Only on this device. The machine, its sessions and your other devices are not changed.",
-            consequence: "To use it here again, pair this device with it again.",
-            action: "Forget machine")) {
-            perform { try fleet.forget(hostId) }
-            pages.close()
-        }
+        .destructiveConfirmation($confirming)
     }
 
     /// The connection in the title's chip, coloured by how it is, with the last round trip

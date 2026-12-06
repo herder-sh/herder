@@ -12,7 +12,7 @@ struct ProjectSettingsPage: View {
     @State private var hostId: HostId?
     /// The machines a clone is running on.
     @State private var cloning: Set<HostId> = []
-    @State private var removing: ProjectReach.Clone?
+    @State private var removing: DestructiveAction?
     @State private var error: String?
     @Environment(\.pages) private var pages
 
@@ -49,13 +49,7 @@ struct ProjectSettingsPage: View {
                 addingMachine = false
             }, existingProjectId: projectId)
         }
-        .destructiveConfirmation(item: $removing, { clone in
-            DestructiveConfirmation(
-                title: "Remove \(group?.name ?? "the project") from \(clone.name)?",
-                scope: "Only from \(clone.name). Other machines keep it.",
-                consequence: "Its clones stay on disk. Archived sessions keep their history.",
-                action: "Remove from \(clone.name)")
-        }, perform: { clone in Task { await remove(from: clone.hostId) } })
+        .destructiveConfirmation($removing)
         // Removed from its last machine: nothing is left to set.
         .onChange(of: machines.isEmpty) { if machines.isEmpty { pages.close() } }
     }
@@ -150,7 +144,14 @@ struct ProjectSettingsPage: View {
                     ForEach(clones) { clone in
                         Button(clone.live == 0 ? clone.name
                                : "\(clone.name) · archive its \(clone.live) live session\(clone.live == 1 ? "" : "s") first") {
-                            removing = clone
+                            removing = DestructiveAction(
+                                verb: "Remove", object: "project", identity: group?.name ?? "the project",
+                                scope: .machine(clone.name),
+                                consequences: ["Its clones stay on disk. Archived sessions keep their history."],
+                                recovery: "Add the project to \(clone.name) again.") {
+                                await remove(from: clone.hostId)
+                                return nil
+                            }
                         }
                         .disabled(!clone.owner || clone.live > 0)
                     }

@@ -8,7 +8,9 @@ import SwiftUI
 struct BotKnowledgeSheet: View {
     let knowledge: BotKnowledge
     let name: String
-    @State private var confirmingClear = false
+    /// The machine the bot runs on, by name.
+    var machine = ""
+    @State private var confirming: DestructiveAction?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -18,7 +20,16 @@ struct BotKnowledgeSheet: View {
         } footer: {
             Spacer()
             if knowledge.editable {
-                DangerButton(title: "Clear memory…") { confirmingClear = true }
+                DangerButton(title: "Clear memory…") {
+                    confirming = DestructiveAction(
+                        verb: "Clear", object: "the memory of", identity: name, preposition: "on",
+                        scope: .machine(machine.isEmpty ? "its machine" : machine),
+                        consequences: ["What it learned is deleted. Its instructions stay.",
+                                       "New conversations start knowing nothing else."]) {
+                        await knowledge.clear()
+                        return nil
+                    }
+                }
                     .disabled(knowledge.list.isEmpty)
                     .accessibilityIdentifier("bot-clear-memory")
             }
@@ -27,13 +38,7 @@ struct BotKnowledgeSheet: View {
                 .keyboardShortcut(.defaultAction)
         }
         .task { await knowledge.reload() }
-        .destructiveConfirmation(isPresented: $confirmingClear, DestructiveConfirmation(
-            title: "Clear what \(name) remembers?",
-            scope: "Only \(name)’s memory. Its instructions stay.",
-            consequence: "What it learned is deleted for good. New conversations start knowing nothing else.",
-            action: "Clear memory")) {
-            Task { await knowledge.clear() }
-        }
+        .destructiveConfirmation($confirming)
     }
 }
 
