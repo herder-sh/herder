@@ -201,7 +201,7 @@ struct ProjectSettingsForm: View {
                         .onSubmit { saveAppearance("Name") }
                         .padding(.horizontal, Space.p8)
                         .frame(maxWidth: 240, minHeight: ControlHeight.md)
-                        .surface(radius: Radius.md, border: Theme.strokeStrong)
+                        .surface(radius: Radius.sm, fill: Theme.field, border: Theme.strokeStrong)
                 }
                 RowDivider()
                 SettingRow(label: "Background", hint: "Fills the tile behind the icon", saved: saves["Background"]) {
@@ -265,7 +265,7 @@ struct ProjectSettingsForm: View {
                             .onSubmit { save("Setup command") }
                             .padding(.horizontal, Space.p8)
                             .frame(maxWidth: 240, minHeight: ControlHeight.md)
-                            .surface(radius: Radius.md, border: Theme.strokeStrong)
+                            .surface(radius: Radius.sm, fill: Theme.field, border: Theme.strokeStrong)
                     }
                     RowDivider()
                     SettingRow(label: "Keep artifacts private", hint: "Shown in the thread, never uploaded for a public link",
