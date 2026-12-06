@@ -31,6 +31,21 @@ import Testing
         try await shoot(youPage(you), width: 390, scheme: "dark", named: "settings-you-same-store-iphone-dark.png")
     }
 
+    /// Long names everywhere, at the iPhone's width: a long person, a passkey kept in Google
+    /// Password Manager that this device uses and only 3 of 5 machines know, and a terminal on a
+    /// long host. Nothing may wrap under its neighbour or push a badge off the row.
+    @Test(arguments: schemes)
+    func drawsTheYouPageWithLongNames(scheme: String) async throws {
+        var you = You.demo(now: now)
+        you.person = Directory.Person(id: you.person.id, name: "Maximilian Featherstonehaugh-Worthington",
+                                      roles: you.person.roles)
+        let google = PasskeyKey(credentialId: "Gm7vQ2xR9tL4wK8pZ3", publicKey: "{}",
+                                aaguid: "ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4", addedAt: "2026-11-30T09:00:00Z")
+        you.passkeys[0] = You.Passkey(key: google, machines: Array(you.columns.prefix(3)), thisDevice: true)
+        you.devices[2].host = "build-runner-eu-west-1-very-long-hostname"
+        try await shoot(youPage(you), width: 390, scheme: scheme, named: "settings-you-long-iphone-\(scheme).png")
+    }
+
     @Test(arguments: schemes)
     func drawsAPasskeysSheet(scheme: String) async throws {
         let you = You.demo(now: now)
