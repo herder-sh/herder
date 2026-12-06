@@ -389,7 +389,7 @@ struct MachinesView: View {
     }
 }
 
-/// A hub's row: its name, a Hub badge, and this device's connection and how far the hub
+/// A hub's row: its name, then that it is a hub, this device's connection and how far the hub
 /// reaches. It opens the hub's page; one this device has not signed in to says who syncs to it
 /// and offers Sign In.
 private struct HubLine: View {
@@ -404,7 +404,6 @@ private struct HubLine: View {
                 .font(Theme.body).foregroundStyle(hub.warns ? Theme.attention : Theme.secondary)
                 .frame(width: Self.leadingWidth)
         } accessories: {
-            Badge("Hub")
             if hub.hostId == nil {
                 Button("Sign In", action: signIn)
                     .buttonStyle(.primary)
@@ -416,34 +415,39 @@ private struct HubLine: View {
         .accessibilityIdentifier("machines.\(hub.id)")
     }
 
-    /// "Connected · Reachable on its network only"; for a hub not on this device, who syncs to it.
+    /// "Hub · Connected · Reachable on its network only"; for a hub not on this device, who
+    /// syncs to it.
     private var subtitle: String {
-        if let invitation = hub.invitation { return invitation }
-        guard let connection = hub.connection else { return hub.reachability }
-        return "\(MachinesView.status(connection)) · \(hub.reachability)"
+        if let invitation = hub.invitation { return "Hub · \(invitation)" }
+        guard let connection = hub.connection else { return "Hub · \(hub.reachability)" }
+        return "Hub · \(MachinesView.status(connection)) · \(hub.reachability)"
     }
 
     /// The leading column's width, which a machine's mark shares so names line up.
     static let leadingWidth: CGFloat = 20
 }
 
-/// A machine's row: its name, "This Mac" and "Member" where they apply, how this device
-/// reaches it, and how many sessions run there, when any do. It opens the machine's page.
+/// A machine's row: its name, how this device reaches it with "This Mac" and "Member" where
+/// they apply, and how many sessions run there, when any do. It opens the machine's page.
 private struct MachineLine: View {
     let row: MachineRow
     let open: () -> Void
 
     var body: some View {
-        DataRow(title: row.name, subtitle: row.reach.label, open: open) {
+        DataRow(title: row.name, subtitle: subtitle, open: open) {
             ReachMark(reach: row.reach).frame(width: HubLine.leadingWidth)
         } accessories: {
-            if row.local { Badge("This Mac") }
-            if row.member { Badge("Member") }
             if row.running > 0 {
                 Badge("\(row.running) running", tone: .custom(Theme.running), dot: true)
             }
         }
         .accessibilityIdentifier("machines.\(row.hostId)")
+    }
+
+    /// "Local network · This Mac", "On another network · Member".
+    private var subtitle: String {
+        [row.reach.label, row.local ? "This Mac" : nil, row.member ? "Member" : nil]
+            .compactMap(\.self).joined(separator: " · ")
     }
 }
 
