@@ -27,6 +27,7 @@ use crate::app::App;
 use crate::mouse::{Hits, Wheel};
 use crate::palette::search_line;
 use crate::secrets::{Dialog, Field, Form, Load, Pick, PutSecret, Secrets};
+use crate::ui::Tone;
 use crate::ui::dialog::{Dialog as Frame_, PAD_X, Size};
 use crate::ui::hints::Hint;
 use crate::ui::input::Field as TextField;
@@ -49,15 +50,7 @@ pub(super) fn draw(frame: &mut Frame, area: Rect, app: &App, secrets: &Secrets, 
     let hub = app.machines.iter().find(|m| m.host_id == secrets.hub);
     let name = hub.map_or_else(|| secrets.hub.to_string(), |m| m.name.clone());
     super::clear(frame, area, ui);
-    let area = super::heading(
-        frame,
-        area,
-        ui,
-        "secrets",
-        &name,
-        "values are never shown",
-        compact,
-    );
+    let area = super::heading(frame, area, ui, "secrets", &name, "", compact);
     let width = usize::from(area.width.saturating_sub(2)).max(8);
     let (sets, list) = match &secrets.list {
         Load::Asking => {
@@ -286,7 +279,6 @@ fn dialog(
         return;
     };
     let ui = app.ui();
-    let theme = ui.theme;
     let width = usize::from(
         Size::Medium
             .width()
@@ -303,7 +295,7 @@ fn dialog(
     let error = |error: &Option<String>| -> Vec<Part> {
         match error {
             Some(why) => std::iter::once(Part::Line(Line::default()))
-                .chain(text(why, Style::new().fg(theme.error)))
+                .chain(text(why, ui.failure()))
                 .collect(),
             None => Vec::new(),
         }
@@ -364,7 +356,7 @@ fn dialog(
                     .map(|(host_id, name)| {
                         let on = granted.contains(host_id);
                         let (mark, style) = if on {
-                            (ui.glyphs.check_pass, Style::new().fg(theme.success))
+                            (ui.glyphs.check_pass, ui.tone(Tone::Success))
                         } else {
                             (" ", ui.muted())
                         };
@@ -413,7 +405,7 @@ fn dialog(
                 };
                 let mut parts = vec![Part::Line(Line::styled(
                     removal.question.clone(),
-                    Style::new().fg(theme.warning),
+                    ui.tone(Tone::Warning),
                 ))];
                 parts.push(Part::Line(Line::default()));
                 parts.extend(text(&removal.scope, ui.text()));

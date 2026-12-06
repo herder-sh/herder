@@ -7,27 +7,27 @@ expression: dump(&buffer)
 |  image 1 · 340 KB   image 2 · 1.2 MB   |
 |  image 3 · loading…                    |
 
- 0   0..1   fg=#1c1c1c bg=#ffffff
- 0   1..9   fg=#ffffff bg=#2f5bb7 BOLD
- 0   9..10  fg=#1c1c1c bg=#ffffff
- 0  10..20  fg=#ffffff bg=#4a6fa5 BOLD
- 0  20..21  fg=#1c1c1c bg=#ffffff
- 0  21..31  fg=#ffffff bg=#b0307f BOLD
- 0  31..40  fg=#1c1c1c bg=#ffffff
- 1   0..1   fg=#1c1c1c bg=#ffffff
- 1   1..9   fg=#a86b00 bg=#eceef2
- 1   9..10  fg=#1c1c1c bg=#ffffff
- 1  10..16  fg=#3f7d1f bg=#eceef2
- 1  16..17  fg=#1c1c1c bg=#ffffff
- 1  17..25  fg=#7847bd bg=#eceef2
- 1  25..26  fg=#1c1c1c bg=#ffffff
- 1  26..33  fg=#6b6f7a bg=#eceef2
- 1  33..40  fg=#1c1c1c bg=#ffffff
- 2   0..1   fg=#1c1c1c bg=#ffffff
- 2   1..19  fg=#1c1c1c bg=#eceef2
- 2  19..20  fg=#1c1c1c bg=#ffffff
- 2  20..38  fg=#1c1c1c bg=#eceef2
- 2  38..40  fg=#1c1c1c bg=#ffffff
- 3   0..1   fg=#1c1c1c bg=#ffffff
- 3   1..21  fg=#6b6f7a bg=#eceef2
- 3  21..40  fg=#1c1c1c bg=#ffffff
+ 0   0..1   fg=#171717 bg=#fafafa
+ 0   1..9   fg=#ffffff bg=#0068d6 BOLD
+ 0   9..10  fg=#171717 bg=#fafafa
+ 0  10..20  fg=#171717 bg=#efefef BOLD
+ 0  20..21  fg=#171717 bg=#fafafa
+ 0  21..31  fg=#ffffff bg=#a35200 BOLD
+ 0  31..40  fg=#171717 bg=#fafafa
+ 1   0..1   fg=#171717 bg=#fafafa
+ 1   1..9   fg=#a35200 bg=#efefef
+ 1   9..10  fg=#171717 bg=#fafafa
+ 1  10..16  fg=#1a7f37 bg=#efefef
+ 1  16..17  fg=#171717 bg=#fafafa
+ 1  17..25  fg=#8445bc bg=#efefef
+ 1  25..26  fg=#171717 bg=#fafafa
+ 1  26..33  fg=#737373 bg=#efefef
+ 1  33..40  fg=#171717 bg=#fafafa
+ 2   0..1   fg=#171717 bg=#fafafa
+ 2   1..19  fg=#171717 bg=#efefef
+ 2  19..20  fg=#171717 bg=#fafafa
+ 2  20..38  fg=#171717 bg=#efefef
+ 2  38..40  fg=#171717 bg=#fafafa
+ 3   0..1   fg=#171717 bg=#fafafa
+ 3   1..21  fg=#737373 bg=#efefef
+ 3  21..40  fg=#171717 bg=#fafafa

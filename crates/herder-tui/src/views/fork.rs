@@ -22,6 +22,7 @@ use ratatui::widgets::Widget;
 use crate::app::App;
 use crate::fork;
 use crate::mouse::{Click, Hits, List as Rows};
+use crate::ui::Tone;
 use crate::ui::dialog::{Dialog, PAD_X, Size};
 use crate::ui::fit;
 use crate::ui::hints::Hint;
@@ -35,7 +36,6 @@ pub(super) fn draw(frame: &mut Frame, area: Rect, app: &App, hits: &mut Hits) {
         return;
     };
     let ui = app.ui();
-    let theme = ui.theme;
     let targets = app.fork_targets();
     let cursor = dialog.selected.min(targets.len().saturating_sub(1));
     let chosen = targets.get(cursor);
@@ -65,10 +65,7 @@ pub(super) fn draw(frame: &mut Frame, area: Rect, app: &App, hits: &mut Hits) {
     if let Some(dead) = app.fleet_host(&dialog.session).filter(|host| !host.online) {
         source.insert(
             0,
-            Span::styled(
-                format!("{} ", ui.glyphs.disconnected),
-                Style::new().fg(theme.error),
-            ),
+            Span::styled(format!("{} ", ui.glyphs.disconnected), ui.failure()),
         );
         source.push(Span::styled(
             format!(
@@ -92,7 +89,7 @@ pub(super) fn draw(frame: &mut Frame, area: Rect, app: &App, hits: &mut Hits) {
         .iter()
         .map(|target| {
             Row::item(Line::from(vec![
-                Span::styled(ui.glyphs.connected, Style::new().fg(theme.success)),
+                Span::styled(ui.glyphs.connected, ui.tone(Tone::Success)),
                 Span::raw(" "),
                 Span::styled(target.name.clone(), ui.text()),
             ]))
@@ -115,7 +112,7 @@ pub(super) fn draw(frame: &mut Frame, area: Rect, app: &App, hits: &mut Hits) {
         ])),
     }
     if let Some(error) = &dialog.error {
-        bottom.extend(wrapped(error, Style::new().fg(theme.error)));
+        bottom.extend(wrapped(error, ui.failure()));
     }
     bottom.push(Line::default());
     bottom.extend(wrapped(

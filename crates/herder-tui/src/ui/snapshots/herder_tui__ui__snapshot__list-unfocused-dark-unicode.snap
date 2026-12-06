@@ -7,23 +7,23 @@ expression: dump(&buffer)
 |  ✗ deploy-preview · infra               box |
 |▶ ✓ fix-login · app                      box |
 
- 0   0..4   fg=#e6e6e6 bg=#111216
- 0   4..44  fg=#7f8492 bg=#111216
- 0  44..45  fg=#e6e6e6 bg=#111216
- 1   0..45  fg=#e6e6e6 bg=#111216
- 2   0..1   fg=#7f8492 bg=#111216
- 2   1..2   fg=#e6e6e6 bg=#111216
- 2   2..3   fg=#f7768e bg=#111216
- 2   3..18  fg=#e6e6e6 bg=#111216
- 2  18..26  fg=#7f8492 bg=#111216
- 2  26..41  fg=#e6e6e6 bg=#111216
- 2  41..44  fg=#7f8492 bg=#111216
- 2  44..45  fg=#e6e6e6 bg=#111216
- 3   0..1   fg=#7f8492 bg=#111216
- 3   1..2   fg=#e6e6e6 bg=#111216
- 3   2..3   fg=#7dcfff bg=#111216 BOLD
- 3   3..13  fg=#e6e6e6 bg=#111216 BOLD
- 3  13..19  fg=#7f8492 bg=#111216 BOLD
- 3  19..41  fg=#e6e6e6 bg=#111216
- 3  41..44  fg=#7f8492 bg=#111216
- 3  44..45  fg=#e6e6e6 bg=#111216
+ 0   0..4   fg=#ededed bg=#111111
+ 0   4..44  fg=#7e7e7e bg=#111111
+ 0  44..45  fg=#ededed bg=#111111
+ 1   0..45  fg=#ededed bg=#111111
+ 2   0..1   fg=#7e7e7e bg=#111111
+ 2   1..2   fg=#ededed bg=#111111
+ 2   2..3   fg=#ff6166 bg=#111111
+ 2   3..18  fg=#ededed bg=#111111
+ 2  18..26  fg=#7e7e7e bg=#111111
+ 2  26..41  fg=#ededed bg=#111111
+ 2  41..44  fg=#7e7e7e bg=#111111
+ 2  44..45  fg=#ededed bg=#111111
+ 3   0..1   fg=#7e7e7e bg=#111111
+ 3   1..2   fg=#ededed bg=#111111
+ 3   2..3   fg=#3fb950 bg=#111111 BOLD
+ 3   3..13  fg=#ededed bg=#111111 BOLD
+ 3  13..19  fg=#7e7e7e bg=#111111 BOLD
+ 3  19..41  fg=#ededed bg=#111111
+ 3  41..44  fg=#7e7e7e bg=#111111
+ 3  44..45  fg=#ededed bg=#111111

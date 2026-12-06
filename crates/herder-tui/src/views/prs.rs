@@ -25,6 +25,7 @@ use crate::mouse::{Click, Hits, List as Rows, Wheel};
 use crate::palette::search_line;
 use crate::projects::Grouping;
 use crate::session::Session;
+use crate::ui::Tone;
 use crate::ui::Ui;
 use crate::ui::dialog::{Dialog, Size};
 use crate::ui::hints::Hint;
@@ -201,7 +202,7 @@ pub(super) fn badge(ui: Ui, session: &Session, compact: bool) -> Vec<Span<'stati
                 spans.push(Span::styled(mark, style));
             }
             if blocked(pr) {
-                spans.push(Span::styled("!", Style::new().fg(ui.theme.error)));
+                spans.push(Span::styled("!", ui.failure()));
             }
         }
     }
@@ -327,11 +328,10 @@ fn state_style(ui: Ui, state: PrState) -> Style {
 /// A check's mark: passed, failed, pending, or none.
 fn check(ui: Ui, passed: Option<bool>, pending: bool) -> (&'static str, Style) {
     let glyphs = ui.glyphs;
-    let theme = ui.theme;
     match (passed, pending) {
-        (Some(true), _) => (glyphs.check_pass, Style::new().fg(theme.success)),
-        (Some(false), _) => (glyphs.check_fail, Style::new().fg(theme.error)),
-        (None, true) => (glyphs.check_pending, Style::new().fg(theme.warning)),
+        (Some(true), _) => (glyphs.check_pass, ui.tone(Tone::Success)),
+        (Some(false), _) => (glyphs.check_fail, ui.failure()),
+        (None, true) => (glyphs.check_pending, ui.tone(Tone::Warning)),
         (None, false) => (glyphs.check_none, ui.muted()),
     }
 }

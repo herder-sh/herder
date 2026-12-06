@@ -1,0 +1,35 @@
+---
+source: crates/herder-tui/src/ui/snapshot.rs
+expression: dump(&buffer)
+---
+|behind the dialog: what it covers dims       |
+|behind the dialog: what it covers dims       |
+|┌ go to ─────────────────────────────── esc ┐|
+|│                                           │|
+|│  the body                                 │|
+|│  goes here                                │|
+|│                                           │|
+|│  enter open  esc close                    │|
+|│                                           │|
+|└───────────────────────────────────────────┘|
+|behind the dialog: what it covers dims       |
+|behind the dialog: what it covers dims       |
+
+ 0   0..45  fg=Reset bg=Reset
+ 1   0..45  fg=Reset bg=Reset
+ 2   0..2   fg=Reset bg=Reset
+ 2   2..7   fg=Reset bg=Reset BOLD
+ 2   7..45  fg=Reset bg=Reset
+ 3   0..45  fg=Reset bg=Reset
+ 4   0..45  fg=Reset bg=Reset
+ 5   0..45  fg=Reset bg=Reset
+ 6   0..45  fg=Reset bg=Reset
+ 7   0..3   fg=Reset bg=Reset
+ 7   3..8   fg=Reset bg=Reset BOLD
+ 7   8..15  fg=Reset bg=Reset
+ 7  15..18  fg=Reset bg=Reset BOLD
+ 7  18..45  fg=Reset bg=Reset
+ 8   0..45  fg=Reset bg=Reset
+ 9   0..45  fg=Reset bg=Reset
+10   0..45  fg=Reset bg=Reset
+11   0..45  fg=Reset bg=Reset

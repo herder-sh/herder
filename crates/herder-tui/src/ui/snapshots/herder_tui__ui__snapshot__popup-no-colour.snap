@@ -1,0 +1,17 @@
+---
+source: crates/herder-tui/src/ui/snapshot.rs
+expression: dump(&buffer)
+---
+|┌───────────────────────────────────────────┐|
+|│ /model <name>            switch the model │|
+|│ /mode <mode>      set the permission mode │|
+|│ /stop                  interrupt the turn │|
+|│ /switch        account, provider or model │|
+|└───────────────────────────────────────────┘|
+
+ 0   0..45  fg=Reset bg=Reset
+ 1   0..45  fg=Reset bg=Reset
+ 2   0..45  fg=Reset bg=Reset
+ 3   0..45  fg=Reset bg=Reset
+ 4   0..45  fg=Reset bg=Reset
+ 5   0..45  fg=Reset bg=Reset

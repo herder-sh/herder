@@ -161,7 +161,7 @@ fn lines(app: &App, width: u16) -> Vec<Line<'static>> {
                 Span::styled(child.title(), ui.text()),
             ];
             if state == State::NeedsYou
-                && let Some((mark, _)) = super::composer::waiting_glyph(child)
+                && let Some(mark) = super::composer::waiting_glyph(child)
             {
                 spans.push(Span::styled(format!(" {mark}"), state::style(ui, state)));
             }

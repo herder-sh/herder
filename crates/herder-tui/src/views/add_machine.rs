@@ -181,7 +181,7 @@ fn edit<'a>(ui: Ui, form: &'a Form, failed: Option<&String>) -> Vec<Part<'a>> {
     ];
     if let Some(failed) = failed {
         parts.push(Part::Blank);
-        parts.push(Part::Text(failed.clone(), Style::new().fg(ui.theme.error)));
+        parts.push(Part::Text(failed.clone(), ui.failure()));
     }
     parts
 }
@@ -243,7 +243,7 @@ fn grouped(fingerprint: &str) -> String {
 fn confirm<'a>(app: &App, ui: Ui, machine: &FleetMachine) -> Vec<Part<'a>> {
     let fingerprint = machine.fingerprint.to_ascii_lowercase();
     let mut parts = vec![
-        Part::Text("Sign in to this daemon?".into(), ui.strong()),
+        Part::Text("Sign in to this machine?".into(), ui.strong()),
         Part::Blank,
         Part::Fact("address", machine.hosts.join(", "), ui.text()),
         Part::Fact(

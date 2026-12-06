@@ -4,7 +4,7 @@ expression: "render(&mut app, 90, 16).backend()"
 ---
 " herder        inbox 0 « │ ┌ add machine ──────────────────────────────────────── esc ┐   "
 "                         │ │                                                          │   "
-" machines     by machine │ │  Sign in to this daemon?                                 │   "
+" machines     by machine │ │  Sign in to this machine?                                │   "
 "  ◉ box                1 │ │                                                          │   "
 "▶   ├ ◉ app · api        │ │  address      192.168.1.5:7447, 10.0.0.2:7447            │   "
 "    │ ├ ● write the tes… │ │  fingerprint  9f86 d081 884c 7d65 9a2f eaa0 c55a d015    │   "

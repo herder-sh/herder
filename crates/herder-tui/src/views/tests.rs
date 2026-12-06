@@ -387,7 +387,7 @@ fn sessions_show_status_and_the_task_tree() {
     let row = |y: u16| (0..80).map(|x| buffer[(x, y)].symbol()).collect::<String>();
     let y = (0..12).find(|&y| row(y).contains("◉ app · api")).unwrap();
     let x = (0..80).find(|&x| buffer[(x, y)].symbol() == "◉").unwrap();
-    assert_eq!(buffer[(x, y)].fg, Color::Magenta);
+    assert_eq!(buffer[(x, y)].fg, Color::Yellow);
 }
 
 #[test]
@@ -1634,11 +1634,8 @@ fn the_accounts_screen_marks_hub_logins_and_shows_their_usage() {
     assert!(screen.contains("Session"), "{screen}");
     assert!(screen.contains("42%"), "{screen}");
     assert!(!screen.contains("endpoint"), "{screen}");
-    assert_eq!(
-        screen.matches(" · Hub · all machines").count(),
-        2,
-        "{screen}"
-    );
+    // Each hub login says where it lives, as the apps' scope tag does.
+    assert_eq!(screen.matches("Hub · all machines").count(), 2, "{screen}");
     assert!(screen.contains("fallback"), "{screen}");
     assert_eq!(
         screen
@@ -1648,6 +1645,42 @@ fn the_accounts_screen_marks_hub_logins_and_shows_their_usage() {
         "{screen}"
     );
     insta::assert_snapshot!(render(&mut app, 100, 20).backend());
+}
+
+#[test]
+fn accounts_with_one_email_on_two_machines_name_their_machine() {
+    let mut app = fake::tree();
+    let mut machines = app.machines.clone();
+    let login = |id: &str, email: &str| herder_protocol::Account {
+        email: Some(email.to_owned()),
+        ..fake::account(id, "Ada")
+    };
+    machines[0].accounts = vec![
+        login("ada-box", "ada@example.com"),
+        login("ops-box", "ops@example.com"),
+    ];
+    let mut laptop = fake::machine("h2", "laptop", &[]);
+    laptop.accounts = vec![login("ada-laptop", "ada@example.com")];
+    machines.push(laptop);
+    app.update(Msg::Machines(machines));
+    press(&mut app, KeyCode::Char('A'));
+    let screen = render(&mut app, 100, 20).backend().to_string();
+    let rows: Vec<&str> = screen
+        .lines()
+        .filter(|row| row.contains("Ada  claude"))
+        .collect();
+    assert_eq!(rows.len(), 3, "{screen}");
+    // The two alike say which machine they are on; the one of its own needs no tag.
+    assert!(
+        rows[0].contains("ada-box") && rows[0].contains(" box "),
+        "{screen}"
+    );
+    assert!(
+        rows[1].contains("ops-box") && !rows[1].contains(" box "),
+        "{screen}"
+    );
+    assert!(rows[2].contains(" laptop "), "{screen}");
+    assert!(screen.contains("3 accounts"), "{screen}");
 }
 
 #[test]

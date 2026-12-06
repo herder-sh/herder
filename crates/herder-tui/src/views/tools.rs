@@ -33,6 +33,7 @@ use similar::{ChangeTag, TextDiff};
 use super::markdown::wrap;
 use super::transcript::{Builder, Row};
 use crate::session::{Entry, Session, ToolApproval, first_line};
+use crate::ui::Tone;
 use crate::ui::{Ui, fit, spread, width};
 
 /// Output lines a block shows.
@@ -405,11 +406,8 @@ pub(super) fn tool(
     let mut denied = false;
     let glyph_style = match (approval, result) {
         (Some(ToolApproval::Pending), _) => {
-            status.push(Span::styled(
-                "needs approval",
-                Style::new().fg(theme.warning),
-            ));
-            Style::new().fg(theme.warning)
+            status.push(Span::styled("needs approval", ui.tone(Tone::Warning)));
+            ui.tone(Tone::Warning)
         }
         (Some(ToolApproval::Denied), _) => {
             denied = true;
@@ -423,10 +421,10 @@ pub(super) fn tool(
         (_, Some((_, true))) => {
             status.push(Span::styled(
                 format!("{} ", ui.glyphs.check_fail),
-                Style::new().fg(theme.error),
+                ui.failure(),
             ));
             status.push(Span::styled("failed", ui.muted()));
-            Style::new().fg(theme.error)
+            ui.failure()
         }
         (_, Some(_)) => ui.muted(),
     };
@@ -585,15 +583,10 @@ pub(super) fn tool(
 /// A todo call's list, under its line.
 fn todo_lines(b: &mut Builder, input: &Value) {
     let ui = b.ui;
-    let theme = ui.theme;
     for (text, status) in todos(input) {
         let (mark, mark_style, text_style) = match status.as_str() {
-            "completed" => (
-                ui.glyphs.check_pass,
-                Style::new().fg(theme.success),
-                ui.muted(),
-            ),
-            "in_progress" => (ui.glyphs.bullet, Style::new().fg(theme.warning), ui.text()),
+            "completed" => (ui.glyphs.check_pass, ui.tone(Tone::Success), ui.muted()),
+            "in_progress" => (ui.glyphs.bullet, ui.tone(Tone::Warning), ui.text()),
             _ => (" ", ui.muted(), ui.text()),
         };
         let line = Line::from(vec![
@@ -619,20 +612,13 @@ fn took(b: &Builder, id: &herder_protocol::ItemId) -> Option<i64> {
 /// A result whose call is not in the transcript: one line, its output's first.
 pub(super) fn orphan(b: &mut Builder, item: &Item, output: &str, is_error: bool) {
     let ui = b.ui;
-    let glyph_style = if is_error {
-        Style::new().fg(ui.theme.error)
-    } else {
-        ui.muted()
-    };
+    let glyph_style = if is_error { ui.failure() } else { ui.muted() };
     b.start(false);
     b.select(&item.id);
     let glyph = ui.glyphs.tools[7];
     let status = if is_error {
         Line::from(vec![
-            Span::styled(
-                format!("{} ", ui.glyphs.check_fail),
-                Style::new().fg(ui.theme.error),
-            ),
+            Span::styled(format!("{} ", ui.glyphs.check_fail), ui.failure()),
             Span::styled("failed", ui.muted()),
         ])
     } else {

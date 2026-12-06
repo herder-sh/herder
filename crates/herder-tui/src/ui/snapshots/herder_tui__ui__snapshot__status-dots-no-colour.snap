@@ -1,0 +1,29 @@
+---
+source: crates/herder-tui/src/ui/snapshot.rs
+expression: dump(&buffer)
+---
+| ◉ needs you        |
+| ✗ error            |
+| ✓ done             |
+| ● running          |
+| ◌ waiting          |
+| ○ idle             |
+| ▪ archived         |
+| → moved            |
+| · unknown          |
+| ◉ ✗ ✓ ● ◌ ○ ▪ → ·  |
+
+ 0   0..1   fg=Reset bg=Reset
+ 0   1..12  fg=Reset bg=Reset BOLD
+ 0  12..20  fg=Reset bg=Reset
+ 1   0..20  fg=Reset bg=Reset
+ 2   0..20  fg=Reset bg=Reset
+ 3   0..20  fg=Reset bg=Reset
+ 4   0..20  fg=Reset bg=Reset
+ 5   0..20  fg=Reset bg=Reset
+ 6   0..20  fg=Reset bg=Reset
+ 7   0..20  fg=Reset bg=Reset
+ 8   0..20  fg=Reset bg=Reset
+ 9   0..1   fg=Reset bg=Reset
+ 9   1..2   fg=Reset bg=Reset BOLD
+ 9   2..20  fg=Reset bg=Reset

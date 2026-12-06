@@ -14,6 +14,7 @@ use ratatui::widgets::Paragraph;
 
 use crate::app::App;
 use crate::session::Session;
+use crate::ui::Tone;
 use crate::ui::Ui;
 use crate::ui::state::State;
 
@@ -62,14 +63,14 @@ pub(super) fn pairs(ui: Ui, machine: &Machine) -> Vec<(&'static str, Span<'stati
             .max(pressure.memory_some)
             .max(pressure.io_some);
         let style = if worst > PRESSURE_WARN {
-            Style::new().fg(ui.theme.warning)
+            ui.tone(Tone::Warning)
         } else {
             ui.text()
         };
         pairs.push(("psi", Span::styled(format!("{worst:.0}%"), style)));
     }
     let style = if host.constraint.is_some() {
-        Style::new().fg(ui.theme.warning)
+        ui.tone(Tone::Warning)
     } else {
         ui.text()
     };
@@ -127,7 +128,7 @@ pub(super) fn facts(ui: Ui, machine: &Machine) -> Vec<(&'static str, String, Sty
                 facts.push((
                     "memory stall",
                     format!("{:.0}% of the last 10 s", p.memory_full),
-                    Style::new().fg(ui.theme.error),
+                    ui.failure(),
                 ));
             }
         }
@@ -139,10 +140,7 @@ pub(super) fn facts(ui: Ui, machine: &Machine) -> Vec<(&'static str, String, Sty
     }
     facts.push(("turns", turns, plain));
     let (binds, style) = match host.constraint {
-        Some(constraint) => (
-            constraint_name(constraint),
-            Style::new().fg(ui.theme.warning),
-        ),
+        Some(constraint) => (constraint_name(constraint), ui.tone(Tone::Warning)),
         None => ("nothing: room for another turn", ui.muted()),
     };
     facts.push(("binds", binds.to_owned(), style));
@@ -279,10 +277,7 @@ fn usage_lines(
             Span::styled(processes, ui.text()),
         ]);
         if session.status == SessionStatus::Archived {
-            spans.push(Span::styled(
-                "  left running",
-                Style::new().fg(theme.warning),
-            ));
+            spans.push(Span::styled("  left running", ui.tone(Tone::Warning)));
         }
         lines.push(Line::from(spans));
     }
@@ -381,7 +376,7 @@ pub(super) fn gib(bytes: u64) -> String {
 
 fn warn_above(ui: Ui, value: f64, limit: f64) -> Style {
     if value > limit {
-        Style::new().fg(ui.theme.warning)
+        ui.tone(Tone::Warning)
     } else {
         ui.muted()
     }

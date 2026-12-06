@@ -1,0 +1,29 @@
+---
+source: crates/herder-tui/src/ui/snapshot.rs
+expression: dump(&buffer)
+---
+|  PROMPT   enter send  shift+enter newline  / commands  @ mention  esc navigate  ● box  ● m2  ◌ hub |
+|  NAVIGATE   / commands  @ mention  esc navigate                                                    |
+
+ 0   0..1   fg=Reset bg=Reset
+ 0   1..9   fg=Reset bg=Reset BOLD
+ 0   9..11  fg=Reset bg=Reset
+ 0  11..16  fg=Reset bg=Reset BOLD
+ 0  16..23  fg=Reset bg=Reset
+ 0  23..34  fg=Reset bg=Reset BOLD
+ 0  34..44  fg=Reset bg=Reset
+ 0  44..45  fg=Reset bg=Reset BOLD
+ 0  45..56  fg=Reset bg=Reset
+ 0  56..57  fg=Reset bg=Reset BOLD
+ 0  57..67  fg=Reset bg=Reset
+ 0  67..70  fg=Reset bg=Reset BOLD
+ 0  70..100 fg=Reset bg=Reset
+ 1   0..1   fg=Reset bg=Reset
+ 1   1..11  fg=Reset bg=Reset BOLD | REVERSED
+ 1  11..13  fg=Reset bg=Reset
+ 1  13..14  fg=Reset bg=Reset BOLD
+ 1  14..25  fg=Reset bg=Reset
+ 1  25..26  fg=Reset bg=Reset BOLD
+ 1  26..36  fg=Reset bg=Reset
+ 1  36..39  fg=Reset bg=Reset BOLD
+ 1  39..100 fg=Reset bg=Reset

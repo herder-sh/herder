@@ -42,7 +42,7 @@ pub(super) fn draw(frame: &mut Frame, area: Rect, app: &mut App, compact: bool, 
         ui,
         "inbox",
         &format!("{} waiting on you", waiting.len()),
-        "every machine · newest first",
+        "",
         compact,
     );
     if waiting.is_empty() {

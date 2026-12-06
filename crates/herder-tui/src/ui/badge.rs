@@ -2,6 +2,8 @@
 //!
 //! - [`solid`]: background-coloured text on a colour, bold. The mode badge (` PROMPT `), and
 //!   anything that must be seen at a glance.
+//! - [`neutral`]: bold text on the element background. The mode badge when keys are not
+//!   typing (` NAVIGATE `, ` LEADER `).
 //! - [`subtle`]: coloured text on the element background. ` queued `, a PR's state, counts.
 //! - [`chip`]: an attachment, ` image 1 · 340 KB `, on the element background; in brackets
 //!   where the theme has none. [`chip_rows`] lays chips out in rows.
@@ -22,6 +24,18 @@ pub fn solid(ui: Ui, text: &str, color: Color) -> Span<'static> {
             .bg(color)
             .add_modifier(Modifier::BOLD),
     )
+}
+
+/// ` text ` in bold body text on the element background, reversed on a theme without one:
+/// the mode badge of a mode that is not typing, as ` NAVIGATE `.
+pub fn neutral(ui: Ui, text: &str) -> Span<'static> {
+    let style = Style::new().add_modifier(Modifier::BOLD);
+    let style = if ui.theme.background_element == Color::Reset {
+        style.add_modifier(Modifier::REVERSED)
+    } else {
+        style.fg(ui.theme.text).bg(ui.theme.background_element)
+    };
+    Span::styled(format!(" {text} "), style)
 }
 
 /// ` text ` in `color`, on the element background.
@@ -75,7 +89,7 @@ mod tests {
                     Span::raw(" "),
                     solid(ui, "PROMPT", theme.primary),
                     Span::raw(" "),
-                    solid(ui, "NAVIGATE", theme.secondary),
+                    neutral(ui, "NAVIGATE"),
                     Span::raw(" "),
                     solid(ui, "APPROVAL", theme.attention),
                 ]),

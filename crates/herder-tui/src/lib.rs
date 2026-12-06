@@ -66,24 +66,28 @@ use tokio::task::JoinHandle;
 use app::{App, Effect, Msg};
 use session::SessionKey;
 use settings::Settings;
-use ui::theme::{Mode, Theme};
+use ui::theme::{Depth, Mode, Theme};
 
 /// The theme `tui.json` chose, else the one the terminal suits; with why a chosen theme did
 /// not load.
 fn theme(config_dir: &std::path::Path) -> (Theme, Option<String>) {
     let look = settings::look(config_dir);
     let env = |key| std::env::var(key).ok();
-    let colorterm = env("COLORTERM");
+    let depth = Depth::detect(
+        env("NO_COLOR").as_deref(),
+        env("COLORTERM").as_deref(),
+        env("TERM").as_deref(),
+    );
     let mode = look
         .mode
         .unwrap_or_else(|| Mode::detect(env("COLORFGBG").as_deref()));
-    let name = Theme::choose(look.theme.as_deref(), colorterm.as_deref());
+    let name = Theme::choose(look.theme.as_deref(), depth);
     match Theme::load(name, mode, config_dir) {
-        Ok(theme) => (theme, None),
+        Ok(theme) => (theme.at(depth), None),
         Err(err) => {
-            let fallback = Theme::choose(None, colorterm.as_deref());
+            let fallback = Theme::choose(None, depth);
             let theme = Theme::load(fallback, mode, config_dir).unwrap_or_else(|_| Theme::ansi());
-            (theme, Some(format!("{err:#}")))
+            (theme.at(depth), Some(format!("{err:#}")))
         }
     }
 }

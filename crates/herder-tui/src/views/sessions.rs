@@ -41,6 +41,7 @@ use crate::mouse::{self, Click, Hits, List as Rows, Wheel};
 use crate::projects::Grouping;
 use crate::prs::PrAction;
 use crate::session::SessionKey;
+use crate::ui::Tone;
 use crate::ui::list::{ListView, Row as Item};
 use crate::ui::state::{self, State};
 use crate::ui::{INSET, Ui, line_width};
@@ -474,13 +475,10 @@ fn row_text(
             let right = match machine.map(|m| &m.connection) {
                 Some(ConnectionState::Connected) | None => needing(row),
                 Some(ConnectionState::Connecting) => {
-                    vec![Span::styled(
-                        "connecting",
-                        Style::new().fg(ui.theme.warning),
-                    )]
+                    vec![Span::styled("connecting", ui.tone(Tone::Warning))]
                 }
                 Some(ConnectionState::Disconnected { .. }) => {
-                    vec![Span::styled("offline", Style::new().fg(ui.theme.error))]
+                    vec![Span::styled("offline", ui.failure())]
                 }
             };
             (Span::styled(name, ui.text()), Line::from(right))
@@ -497,7 +495,7 @@ fn row_text(
             let right = if host.online {
                 needing(row)
             } else {
-                let mut spans = vec![Span::styled("offline", Style::new().fg(ui.theme.error))];
+                let mut spans = vec![Span::styled("offline", ui.failure())];
                 if roomy {
                     spans.push(Span::styled(
                         format!("{}{} ago", ui.glyphs.separator, ago(host)),
@@ -587,7 +585,7 @@ fn session_text(
             )],
         );
     }
-    if let Some((mark, _)) = super::composer::waiting_glyph(session) {
+    if let Some(mark) = super::composer::waiting_glyph(session) {
         push_spaced(
             &mut right,
             vec![Span::styled(mark, state::style(ui, State::NeedsYou))],
