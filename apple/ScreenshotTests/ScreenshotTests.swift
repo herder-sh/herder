@@ -300,7 +300,7 @@ final class ScreenshotTests: XCTestCase {
     /// list on the Mac, pushed on the iPhone.
     private func agents() {
         let title = "Roll out 30-day log retention"
-        guard section("Board") else { return }
+        guard section("Sessions") else { return }
         let task = row(title)
         guard listed(task, "\(title) on the Board") else { return }
         reveal(task)
@@ -321,7 +321,7 @@ final class ScreenshotTests: XCTestCase {
     /// opening the next task, and ⌘Z; on the iPhone with a swipe and the toast's Undo.
     private func archiving() {
         let title = "Tidy the README badges"
-        guard section("Board") else { return }
+        guard section("Sessions") else { return }
         let task = row(title)
         guard listed(task, "\(title) on the Board") else { return }
         reveal(task)
@@ -339,11 +339,11 @@ final class ScreenshotTests: XCTestCase {
         reveal(first)
         // Opening the task puts its cursor on it, and its composer takes the keyboard; a click on
         // the Board's first row, a day's heading, which opens nothing, gives the keyboard back to
-        // the Board. The Board is the list with the key legend under its tasks.
+        // the Board, the list that holds the task.
         press(first)
         settle()
-        let board = app.outlines.containing(NSPredicate(format: "value == 'archive ·'")).firstMatch
-        guard wait(board, "the Board's key legend") else { return }
+        let board = app.outlines.containing(NSPredicate(format: "label == %@", first.label)).firstMatch
+        guard wait(board, "the Board's list") else { return }
         board.outlineRows.firstMatch.click()
         var archived = first
         for step in 1...3 {
@@ -511,16 +511,13 @@ final class ScreenshotTests: XCTestCase {
 
     /// The Skills page: the library, a switch per machine, one skill off on `studio`.
     private func skills() {
-        #if os(macOS)
-        guard section("Skills") else { return }
-        #else
-        // On the iPhone, Skills is a link at the foot of Hub, not a tab.
+        // Skills is Hub's: a button in its header on the Mac and iPad, a link at its foot on
+        // the iPhone.
         guard section("Hub") else { return }
         let link = app.descendants(matching: .any)["skills-link"].firstMatch
         guard wait(link, "Skills link") else { return }
         reveal(link)
         press(link)
-        #endif
         guard wait(app.staticTexts["review-pr"].firstMatch, "the skill library") else { return }
         settle()
         shoot(platform("skills"))
@@ -880,7 +877,7 @@ final class ScreenshotTests: XCTestCase {
 
     /// Opens the session titled `title` from the Board, scrolling its row into view.
     private func open(_ title: String) -> Bool {
-        _ = section("Board")
+        _ = section("Sessions")
         let row = row(title)
         guard listed(row, title) else { return false }
         reveal(row)

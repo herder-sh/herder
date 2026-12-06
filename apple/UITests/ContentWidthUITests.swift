@@ -19,7 +19,7 @@ final class ContentWidthUITests: XCTestCase {
         explore.tap()
         XCTAssertTrue(app.buttons["leave-demo"].waitForExistence(timeout: 10), "the demo did not open")
 
-        for tab in ["Board", "Projects", "Chats", "Hub"] {
+        for tab in ["Sessions", "Projects", "Chats", "Hub"] {
             app.tabBars.buttons[tab].tap()
             screens.check(tab.lowercased())
         }
@@ -48,7 +48,7 @@ final class ContentWidthUITests: XCTestCase {
 
         // Last, a session, the task waiting on you: it is pushed full screen, with no tab bar
         // and no navigation bar to come back by.
-        app.tabBars.buttons["Board"].tap()
+        app.tabBars.buttons["Sessions"].tap()
         let task = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Waiting for you, '")).firstMatch
         XCTAssertTrue(task.waitForExistence(timeout: 10), "the demo Board has no task waiting on you")
         task.tap()

@@ -1,9 +1,10 @@
 import Herder
 import SwiftUI
 
-/// The sidebar's entries.
+/// The sidebar's entries: `board` is Sessions. Skills has no row of its own; Hub and the Go
+/// menu lead to it.
 enum SidebarItem: Hashable {
-    case board, chats, skills, providers, hub
+    case board, machines, chats, skills, providers, hub
     /// The fleet's bots and the catalog, for owners (`Fleet.showsIntegrations`).
     case integrations
     case project(String)
@@ -12,7 +13,7 @@ enum SidebarItem: Hashable {
 }
 
 /// The tab bar's tabs on compact width: the sidebar's sections, with the projects as one tab,
-/// and Skills and Providers inside Hub.
+/// and Machines, Skills and Providers inside Hub.
 enum CompactTab: Hashable, CaseIterable {
     case board, chats, projects, hub
 
@@ -22,13 +23,13 @@ enum CompactTab: Hashable, CaseIterable {
         case .project: self = .projects
         case .chats, .bots: self = .chats
         case .board: self = .board
-        case .skills, .providers, .hub, .integrations: self = .hub
+        case .machines, .skills, .providers, .hub, .integrations: self = .hub
         }
     }
 
     var title: String {
         switch self {
-        case .board: "Board"
+        case .board: "Sessions"
         case .chats: "Chats"
         case .projects: "Projects"
         case .hub: "Hub"
@@ -37,7 +38,7 @@ enum CompactTab: Hashable, CaseIterable {
 
     var symbol: String {
         switch self {
-        case .board: "checklist"
+        case .board: Switcher.sessionsSymbol
         case .chats: Switcher.chatSymbol
         case .projects: "shippingbox"
         case .hub: Switcher.hubSymbol
@@ -832,7 +833,7 @@ private struct NewChatButton: View {
     }
 }
 
-/// A tab's badge: on the Board, how many requests wait for you; on Hub, how many things
+/// A tab's badge: on Sessions, how many requests wait for you; on Hub, how many things
 /// there need you.
 private struct TabBadge: ViewModifier {
     let fleet: Fleet

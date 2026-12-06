@@ -124,6 +124,7 @@ struct HubPane: View {
     let people: FleetPeople
     @Binding var sheet: AppSheet?
     let switcher: Switcher
+    @Environment(\.pages) private var pages
 
     var body: some View {
         let machines = fleet.machines
@@ -135,6 +136,11 @@ struct HubPane: View {
             if !AwsSignIn.machines(machines).isEmpty {
                 PaneButton(title: "AWS Sign-in", symbol: "key") { sheet = .awsSignIn }
             }
+            // Skills has no row in the sidebar: the library is the workspace's, set up here.
+            HeaderButton(symbol: "book.closed") { pages.open(.skills) }
+                .help("Skills")
+                .accessibilityLabel("Skills")
+                .accessibilityIdentifier("skills-link")
             PaneButton(title: "Add a Device", symbol: "qrcode") { sheet = .addDevice }
                 .disabled(!fleet.canShare)
                 .accessibilityIdentifier("add-device")
