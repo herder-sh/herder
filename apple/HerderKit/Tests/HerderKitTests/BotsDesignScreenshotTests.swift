@@ -27,6 +27,33 @@ import Testing
         }
     }
 
+    /// Long names, at both widths: nothing may wrap under its neighbour or lose its end.
+    @Test func drawsABotWithLongNames() async throws {
+        let people = [
+            BotUser(externalUserId: "U04ALEXANDRIA0001", displayName: "Alexandria Montgomery-Fitzgerald", dm: true, channels: true,
+                    approve: true, notify: false, owner: true),
+            BotUser(externalUserId: "U04BARTHOLOMEW002", displayName: "Bartholomew Okonkwo-Vasquez", dm: true, channels: false,
+                    approve: false, notify: true),
+        ]
+        for device in Self.devices {
+            for scheme in Self.schemes {
+                let (fleet, bots) = try sample(allow: people, name: "customer-support-escalations-bot",
+                                               machineName: "build-server-eu-west-2")
+                try await shoot(BotPage(fleet: fleet, bots: bots, botId: "trash-can"), width: device.width,
+                                height: 1400, scheme: scheme, named: "botsds-page-long-\(device.name)")
+                await bots.reload()
+                let bot = try #require(bots.bot("trash-can"))
+                try await shoot(DestructiveConfirmation(action: BotPage.removal(of: bot, machine: "build-server-eu-west-2") { nil }),
+                                width: min(device.width, 480), height: 680, scheme: scheme,
+                                named: "botsds-remove-long-\(device.name)")
+                try await shoot(BotPersonSheet(bot: bot.name, machine: "build-server-eu-west-2", user: people[1], set: { _ in },
+                                               remove: {}),
+                                width: min(device.width, 480), height: 560, scheme: scheme,
+                                named: "botsds-person-long-\(device.name)")
+            }
+        }
+    }
+
     @Test func drawsAFailingBotWithNoOne() async throws {
         for device in Self.devices {
             for scheme in Self.schemes {
@@ -163,11 +190,12 @@ import Testing
 
     /// `studio` with the projects `api` and `web` and a Claude account, running `trash-can`:
     /// by default Sam approves, Kim drives, Alex only DMs it, and `#web` works on `web`.
-    private func sample(allow: [BotUser]? = nil, state: BotState = .connected) throws -> (Fleet, MachineBots) {
+    private func sample(allow: [BotUser]? = nil, state: BotState = .connected, name: String = "trash-can",
+                        machineName: String = "studio") throws -> (Fleet, MachineBots) {
         guard case .opened(let fleet) = Profile.open(at: temporaryProfile(), client: "test") else {
             throw CancellationError()
         }
-        let studio = machine("studio", name: "studio", sessions: [], projects: [
+        let studio = machine("studio", name: machineName, sessions: [], projects: [
             Project(projectId: Self.api, name: "api", paths: [], defaultPermissionMode: nil, defaultAccount: nil, setupCommand: nil),
             Project(projectId: Self.web, name: "web", paths: [], defaultPermissionMode: nil, defaultAccount: nil, setupCommand: nil),
         ], accounts: [
@@ -176,7 +204,7 @@ import Testing
         ])
         fleet.setMachinesForTesting([studio])
         let bot = Bot(
-            botId: "trash-can", kind: .slack, name: "trash-can",
+            botId: "trash-can", kind: .slack, name: name,
             token: "bot-trash-can/BOT_TOKEN", appToken: "bot-trash-can/APP_TOKEN",
             allow: allow ?? [
                 BotUser(externalUserId: "U04SAM0001", displayName: "Sam", dm: true, channels: true, approve: true, notify: false,
