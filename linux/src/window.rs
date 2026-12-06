@@ -1384,15 +1384,20 @@ impl MainWindow {
     fn request_card(&self, request: &Request, now: Timestamp) -> gtk::Box {
         let card = gtk::Box::new(gtk::Orientation::Vertical, 8);
         card.add_css_class("request-card");
-        let (icon, what) = match &request.kind {
-            RequestKind::Approval { .. } => ("✋", "Approval needed"),
-            RequestKind::Question { .. } => ("?", "Question"),
+        let (what, shown) = lists::request_ask(&request.kind);
+        let icon = match &request.kind {
+            RequestKind::Approval { .. } => "emblem-important-symbolic",
+            RequestKind::Question { .. } => "dialog-question-symbolic",
         };
         let top = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        let mark = gtk::Image::from_icon_name(icon);
+        mark.add_css_class("request-mark");
+        top.append(&mark);
         let kind = gtk::Label::builder()
-            .label(format!("{icon}  {what}"))
+            .label(&what)
             .xalign(0.0)
             .hexpand(true)
+            .ellipsize(gtk::pango::EllipsizeMode::End)
             .build();
         kind.add_css_class("request-kind");
         let age = gtk::Label::new(Some(&lists::age(request.since, now)));
@@ -1428,13 +1433,9 @@ impl MainWindow {
         card.append(&opener);
 
         match &request.kind {
-            RequestKind::Approval {
-                id,
-                summary,
-                secret,
-            } => {
+            RequestKind::Approval { id, secret, .. } => {
                 let code = gtk::Label::builder()
-                    .label(summary)
+                    .label(shown.as_deref().unwrap_or_default())
                     .xalign(0.0)
                     .wrap(true)
                     .wrap_mode(gtk::pango::WrapMode::WordChar)
@@ -1459,6 +1460,9 @@ impl MainWindow {
                 for &(label, decision, class) in decisions {
                     let button = gtk::Button::with_label(label);
                     button.add_css_class(class);
+                    if decision == ApprovalDecision::Allow {
+                        button.add_css_class("suggested-action");
+                    }
                     let window = self.clone();
                     let key = request.key.clone();
                     let id = id.clone();
@@ -1478,6 +1482,7 @@ impl MainWindow {
                 if *secret {
                     let open = gtk::Button::with_label("Open");
                     open.add_css_class("allow");
+                    open.add_css_class("suggested-action");
                     let window = self.clone();
                     let key = request.key.clone();
                     open.connect_clicked(move |_| window.open(&key));
@@ -1503,6 +1508,7 @@ impl MainWindow {
                 if choices.is_empty() || *multi_select {
                     let answer = gtk::Button::with_label("Answer…");
                     answer.add_css_class("allow");
+                    answer.add_css_class("suggested-action");
                     let window = self.clone();
                     let key = request.key.clone();
                     answer.connect_clicked(move |_| window.open(&key));

@@ -687,18 +687,23 @@ searchbar entry,
   padding: 0 16px 24px 16px;
 }
 
-/* Request cards: amber, as everything that waits on the user. */
+/* Request cards: an amber edge and mark, as everything that waits on the user; the one
+   answer that lets the agent go on is the suggested (blue) button. */
 .request-card {
   background-color: @herder_card;
-  border: 1.5px solid @herder_attention;
-  border-radius: 12px;
-  padding: 14px;
-  margin-bottom: 10px;
+  border: 1px solid alpha(@herder_attention, 0.45);
+  border-radius: 10px;
+  padding: 16px;
+  margin-bottom: 12px;
+}
+
+.request-mark {
+  color: @herder_attention;
 }
 
 .request-kind {
-  color: @herder_attention;
-  font-weight: 700;
+  color: @herder_text;
+  font-weight: 600;
 }
 
 button.request-session {
@@ -711,7 +716,7 @@ button.request-session {
   font-size: 12px;
   background-color: @herder_raised;
   border-radius: 8px;
-  padding: 10px 12px;
+  padding: 8px;
 }
 
 .request-text {
@@ -722,18 +727,14 @@ button.request-session {
 .request-card button.allow,
 .request-card button.choice {
   min-height: 40px;
-  border-radius: 10px;
-  font-weight: 700;
+  border-radius: 8px;
+  font-weight: 600;
 }
 
 .request-card button.deny,
 .request-card button.choice {
-  background-color: @herder_raised;
-}
-
-.request-card button.allow {
-  background-color: #f7f7f7;
-  color: #161618;
+  background-color: @herder_card;
+  box-shadow: inset 0 0 0 1px alpha(currentColor, 0.18);
 }
 
 /* Task rows, a card a day. */
@@ -1076,17 +1077,19 @@ button.pill-small {
   font-size: 0.8em;
 }
 
-/* A standing failure, with its fixes. */
+/* A standing failure, with its fixes: a callout, amber for what the user can fix or wait
+   out, red for a turn that failed. */
 .failure-card {
-  background-color: @card_bg_color;
-  border: 1.5px solid alpha(@herder_attention, 0.7);
-  border-radius: 10px;
-  padding: 14px;
+  background-color: alpha(@herder_attention, 0.08);
+  border: 1px solid alpha(@herder_attention, 0.35);
+  border-radius: 8px;
+  padding: 12px;
   margin: 6px 0;
 }
 
 .failure-card.problem {
-  border-color: alpha(@herder_error, 0.7);
+  background-color: alpha(@herder_error, 0.08);
+  border-color: alpha(@herder_error, 0.35);
 }
 
 .failure-card .failure-icon {
