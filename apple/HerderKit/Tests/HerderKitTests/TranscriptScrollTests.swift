@@ -99,12 +99,12 @@ func coordinatorSession(_ script: inout Script, turns: Int = 12, children: Int =
 }
 
 /// Child `child`'s report of its `pass`, and the lead's turn answering it.
-func childReport(_ script: inout Script, child: Int, pass: Int) -> [Event] {
+func childReport(_ script: inout Script, child: Int, pass: Int, lines: Int = 8) -> [Event] {
     let turn = "r\(child)-\(pass)"
     let message = AgentMessage(senderSessionId: "01C\(child)", messageId: "m\(child)-\(pass)", hopCount: 1, permissionCeiling: .ask)
     return [
         script.event(.childReported(childSessionId: "01C\(child)", turnId: "c\(pass)", summary: "## Policy \(child), pass \(pass)\n\n"
-            + String(repeating: "- Checked a compliance rule and wrapped it.\n", count: 8))),
+            + String(repeating: "- Checked a compliance rule and wrapped it.\n", count: lines))),
         script.event(.turnStarted(turnId: turn)),
         script.event(.itemAdded(item: Item(agentMessage: message, parentCallId: nil, id: "u", turnId: turn,
                                            body: .userMessage(text: "Pass \(pass) of policy \(child) is done.", attachments: [])))),
@@ -112,6 +112,17 @@ func childReport(_ script: inout Script, child: Int, pass: Int) -> [Event] {
                                            body: .assistantMessage(text: "Noted child \(child)'s report of pass \(pass); sending it the next part.")))),
         script.event(.turnCompleted(turnId: turn, usage: nil)),
     ]
+}
+
+/// The owner's coordinator that went blank on their iPhone: some 300 events of prose and
+/// commands, 20 agents spawned, then `reports` tall reports, each folded behind Show more and
+/// answered in a turn of its own.
+func tallCoordinator(_ script: inout Script, reports: Int = 25) -> [Event] {
+    var events = coordinatorSession(&script, turns: 25, children: 20)
+    for report in 0..<reports {
+        events += childReport(&script, child: report % 20, pass: 2 + report / 20, lines: 40)
+    }
+    return events
 }
 
 /// The session view on a long session, in a window, scrolled as a mouse wheel scrolls it. Each
@@ -280,6 +291,45 @@ final class TranscriptScrollTests {
         await Self.settle(scroll)
         #expect(scroll.top > 5000, "back at the start: \(scroll.position)")
         #expect(textSpot(scroll, read) == spot, "\(scroll.position)\n\(transcriptLog())")
+    }
+
+    /// The owner's iPhone showed a long coordinator of tall reports blank from its header to its
+    /// composer, with only the arrow to the end: read up a wheel at a time at a phone's width as
+    /// its agents work and report, and back down, it shows rows at every step.
+    @Test func aCoordinatorOfTallReportsStaysDrawnAsItIsReadAndUpdates() async throws {
+        fleet.applyForTesting(SessionUpdate(events: tallCoordinator(&script), streaming: []), to: script.key)
+        for child in 0..<20 {
+            fleet.applyForTesting(SessionUpdate(events: [
+                children[child].event(created(task: "Audit policy \(child)", parent: script.key.sessionId)),
+                children[child].event(.turnStarted(turnId: "c1")),
+            ], streaming: []), to: children[child].key)
+        }
+        window.setContentSize(NSSize(width: 420, height: 800))
+        let scroll = try await open()
+        #expect(drawn(scroll), "blank when opened at \(scroll.top) of \(scroll.height)")
+        var step = 0
+        while scroll.top > 0 && step < 200 {
+            await Self.wheel(scroll, 700)
+            step += 1
+            if step % 3 == 0 {
+                let child = step % 20
+                fleet.applyForTesting(SessionUpdate(events: [
+                    children[child].event(.itemAdded(item: Item(agentMessage: nil, parentCallId: nil, id: "w\(step)", turnId: "c1",
+                                                                body: .assistantMessage(text: "Step \(step) of policy \(child).")))),
+                ], streaming: []), to: children[child].key)
+                fleet.applyForTesting(SessionUpdate(events: childReport(&script, child: child, pass: 10 + step, lines: 40),
+                                                    streaming: []), to: script.key)
+                await Self.settle(scroll)
+            }
+            await expectDrawn(scroll, "reading up, step \(step)")
+        }
+        #expect(scroll.top < 1, "never reached the top: \(scroll.position)")
+        while scroll.fromEnd > 1 {
+            let before = scroll.top
+            await Self.flick(scroll, up: false) { await expectDrawn(scroll, "flicking down, \($0)") }
+            await expectDrawn(scroll, "after a flick down")
+            if scroll.top <= before { break }
+        }
     }
 
     /// Opened from the coordinator's card and back, on iPhone a push and a pop: the coordinator
