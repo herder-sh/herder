@@ -174,19 +174,10 @@ impl MainWindow {
             .build();
         footer.add_css_class("flat");
         footer.add_css_class("machines-footer");
-        let new_session = gtk::Button::builder()
-            .icon_name("document-new-symbolic")
-            .tooltip_text("New Session")
-            .action_name("win.new-session")
-            .build();
-        new_session.add_css_class("flat");
-        let reconnect = gtk::Button::builder()
-            .icon_name("view-refresh-symbolic")
-            .tooltip_text("Reconnect")
-            .action_name("app.reconnect")
-            .build();
-        reconnect.add_css_class("flat");
+        // The sidebar's header holds the main menu alone: New Session is the list's own button
+        // and Ctrl+N, Reconnect this menu's item and Ctrl+R.
         let menu = gtk::gio::Menu::new();
+        menu.append(Some("Reconnect"), Some("app.reconnect"));
         menu.append(Some("Settings"), Some("win.settings"));
         menu.append(Some("Keyboard Shortcuts"), Some("win.cheat-sheet"));
         let main_menu = gtk::MenuButton::builder()
@@ -203,8 +194,6 @@ impl MainWindow {
         brand.add_css_class("brand");
         sidebar_header.pack_start(&brand);
         sidebar_header.pack_end(&main_menu);
-        sidebar_header.pack_end(&new_session);
-        sidebar_header.pack_end(&reconnect);
         let sidebar_content = gtk::Box::new(gtk::Orientation::Vertical, 0);
         sidebar_content.append(&sections);
         sidebar_content.append(&bots);
@@ -291,7 +280,7 @@ impl MainWindow {
         sort_button.add_css_class("flat");
         list_header.pack_end(&sort_button);
         let search = gtk::SearchEntry::builder()
-            .placeholder_text("Search sessions, branches, projects")
+            .placeholder_text("Search tasks")
             .build();
         search.add_css_class("list-search");
         let list = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -333,9 +322,17 @@ impl MainWindow {
         let session_view = SessionView::new();
         let draft = DraftPage::new();
         let empty_header = adw::HeaderBar::builder().show_title(false).build();
+        let start = gtk::Button::builder()
+            .label("New Session")
+            .action_name("win.new-session")
+            .halign(gtk::Align::Center)
+            .build();
+        start.add_css_class("pill");
         let empty_status = adw::StatusPage::builder()
             .icon_name("chat-message-new-symbolic")
-            .title("Select a session")
+            .title("No session open")
+            .description("Pick one from the list.")
+            .child(&start)
             .build();
         empty_status.add_css_class("compact");
         let empty_view = adw::ToolbarView::new();
@@ -1112,6 +1109,11 @@ impl MainWindow {
                 .map_or_else(|| id.to_string(), |p| p.name),
         };
         self.list_title.set_label(&title);
+        self.search.set_placeholder_text(Some(match section {
+            Section::Board => "Search tasks",
+            Section::Bots(_) => "Search conversations",
+            _ => "Search sessions",
+        }));
         self.list_page.set_title(&title);
         let (waiting, running) = lists.counts(&section);
         let status = match (waiting, running) {
@@ -1166,19 +1168,31 @@ impl MainWindow {
                     child.set_visible(true);
                 }
             } else if bots {
-                self.empty.set_title(if self.search.text().is_empty() {
-                    "No bot conversations yet."
+                self.empty.set_title(&if self.search.text().is_empty() {
+                    "No bot conversations yet".to_owned()
                 } else {
-                    "No sessions match."
+                    format!("No sessions match “{}”", self.search.text())
                 });
                 self.empty.set_description(None);
                 if let Some(child) = self.empty.child() {
                     child.set_visible(false);
                 }
-            } else {
-                self.empty.set_title("Nothing here yet");
+            } else if !self.search.text().is_empty() {
                 self.empty
-                    .set_description(Some("New sessions show here as they start."));
+                    .set_title(&format!("No tasks match “{}”", self.search.text()));
+                self.empty.set_description(None);
+                if let Some(child) = self.empty.child() {
+                    child.set_visible(false);
+                }
+            } else {
+                self.empty.set_title(if section == Section::Board {
+                    "Nothing open"
+                } else {
+                    "No sessions yet"
+                });
+                self.empty.set_description(Some(
+                    "Sessions you start, and those waiting on you, show here.",
+                ));
                 if let Some(child) = self.empty.child() {
                     child.set_visible(false);
                 }
@@ -1203,13 +1217,15 @@ impl MainWindow {
                 .append(&self.task_card(tasks, now, open.as_ref(), &unfolded, false));
         }
         if !view.archived.is_empty() {
-            let toggle = gtk::Button::builder()
-                .child(&heading(&format!(
-                    "{} Archived · {}",
-                    if archived_open { "▾" } else { "▸" },
-                    view.archived.len()
-                )))
-                .build();
+            // "Archived · 3 ›", as every list folds its archived tasks.
+            let content = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+            content.append(&heading(&format!("Archived · {}", view.archived.len())));
+            content.append(&gtk::Image::from_icon_name(if archived_open {
+                "pan-down-symbolic"
+            } else {
+                "pan-end-symbolic"
+            }));
+            let toggle = gtk::Button::builder().child(&content).build();
             toggle.add_css_class("flat");
             toggle.add_css_class("section-toggle");
             let window = self.clone();
@@ -1857,12 +1873,9 @@ pub fn tile(name: &str) -> gtk::Label {
     label
 }
 
-/// A section heading, in capitals.
+/// A section heading, in sentence case.
 fn heading(text: &str) -> gtk::Label {
-    let label = gtk::Label::builder()
-        .label(text.to_uppercase())
-        .xalign(0.0)
-        .build();
+    let label = gtk::Label::builder().label(text).xalign(0.0).build();
     label.add_css_class("section-heading");
     label
 }
@@ -2578,11 +2591,11 @@ mod tests {
         show_fleet(&window);
         let texts = window.list_texts();
         let at = |text: &str| texts.iter().position(|t| t == text);
-        assert!(at("REQUESTS  1") < at("Title of s1"), "{texts:?}");
+        assert!(at("Requests  1") < at("Title of s1"), "{texts:?}");
         assert!(texts.contains(&"Run cargo test".to_owned()));
         assert!(texts.contains(&"herder/api".to_owned()));
         assert!(texts.contains(&"1 agent".to_owned()));
-        assert!(texts.contains(&"▸ ARCHIVED · 1".to_owned()));
+        assert!(texts.contains(&"Archived · 1".to_owned()));
         // Folded: neither the child nor the archived task shows.
         assert!(!texts.contains(&"write the tests".to_owned()));
         assert!(!texts.contains(&"Title of s4".to_owned()));
@@ -2638,7 +2651,7 @@ mod tests {
         window.flush();
         let texts = window.list_texts();
         assert!(
-            !texts.iter().any(|t| t.starts_with("REQUESTS")),
+            !texts.iter().any(|t| t.starts_with("Requests")),
             "{texts:?}"
         );
         assert_eq!(window.list_title().1, "1 working");
@@ -2759,7 +2772,7 @@ mod tests {
         );
         // A section a project, titled with its name.
         assert!(
-            window.list_texts().iter().any(|t| t == "API"),
+            window.list_texts().iter().any(|t| t == "api"),
             "{:?}",
             window.list_texts()
         );
