@@ -228,6 +228,13 @@ struct TranscriptScrollState: Equatable {
         Self.logger.notice("blocks \(old, privacy: .public)->\(new, privacy: .public) \(Self.name(key), privacy: .public) \(self.summary, privacy: .public)")
     }
 
+    /// The rows the reader read moved from under them, and the view went after them: by `drift`
+    /// points down, or to where they were laid out again, `nil`.
+    func kept(drift: CGFloat?, key: SessionKey) {
+        let by = drift.map { Self.points($0) } ?? "relaid"
+        Self.logger.notice("kept-place by=\(by, privacy: .public) \(Self.name(key), privacy: .public) \(self.summary, privacy: .public)")
+    }
+
     /// The scroll view's phase: the reader's hand, or a scroll of the app's own.
     func phase(_ phase: String, key: SessionKey) {
         Self.logger.notice("phase=\(phase, privacy: .public) \(Self.name(key), privacy: .public) \(self.summary, privacy: .public)")

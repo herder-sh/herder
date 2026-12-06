@@ -248,6 +248,9 @@ struct SandboxedWebView {
         web.backgroundColor = .clear
         web.scrollView.backgroundColor = .clear
         web.scrollView.isScrollEnabled = !thumbnail
+        // A card in the transcript: the status bar's tap scrolls the transcript to its top, which
+        // it does only while no other scroll view on screen would take it.
+        web.scrollView.scrollsToTop = !thumbnail
         #else
         web.appearance = NSAppearance(named: .darkAqua)
         // No public API for a transparent WKWebView on the Mac; this key is the standard one.

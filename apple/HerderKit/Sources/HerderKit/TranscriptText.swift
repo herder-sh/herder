@@ -294,6 +294,9 @@ private struct SelectableTextView: UIViewRepresentable {
         let view = ChipTextView(usingTextLayoutManager: true)
         view.isEditable = false
         view.isScrollEnabled = false
+        // Not a scroll view the status bar's tap scrolls to the top: with more than one on screen,
+        // none is, and every message is one of these, so the transcript never was.
+        view.scrollsToTop = false
         view.backgroundColor = .clear
         view.textContainerInset = .zero
         view.textContainer.lineFragmentPadding = 0

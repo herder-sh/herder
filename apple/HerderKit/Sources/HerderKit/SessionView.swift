@@ -48,6 +48,8 @@ private struct SessionPane: View {
     @State private var top = TranscriptTop()
     /// The reader follows the transcript's end; see `FollowsEnd`. A jump to a block stops it.
     @State private var followsEnd = true
+    /// Where the reader is up the transcript, by the rows they read; see `TranscriptPlace`.
+    @State private var place = TranscriptPlace()
     @State private var find = TranscriptFind()
     /// The folded blocks shown open, by id; outside the rows, so a row drawn again keeps them.
     @State private var expanded: Set<String> = []
@@ -105,6 +107,12 @@ private struct SessionPane: View {
                     ForEach(blocks) { block in
                         TranscriptBlockView(block: block, fleet: fleet, key: key, open: open)
                             .environment(\.findHighlight, find.highlight(block.id))
+                            // In the content's space, which scrolling does not change: only
+                            // layout does.
+                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TranscriptPlace.space)) } action: {
+                                place.laid(block.id, $0)
+                            }
+                            .onDisappear { place.laid(block.id, nil) }
                     }
                     // A turn waiting for its usage limit to reset says so in its failure's card.
                     if model?.loaded == true && model?.status == .waitingForCapacity && model?.retryAt == nil {
@@ -118,10 +126,11 @@ private struct SessionPane: View {
                 .frame(maxWidth: SessionColumn.transcript)
                 .frame(maxWidth: .infinity)
                 .padding([.horizontal, .top], SessionColumn.transcriptMargin)
+                .coordinateSpace(.named(TranscriptPlace.space))
             }
             .scrollDismissesKeyboard(.interactively)
             .accessibilityIdentifier("transcript")
-            .modifier(FollowsEnd(key: opened, blocks: blocks, top: top, proxy: proxy, follows: $followsEnd))
+            .modifier(FollowsEnd(key: opened, blocks: blocks, top: top, place: place, proxy: proxy, follows: $followsEnd))
             .id(opened)
             .environment(\.transcriptScroll) { id, anchor in jump(to: id, anchor: anchor, proxy) }
             .onChange(of: find.current) {
@@ -164,6 +173,7 @@ private struct SessionPane: View {
         }
         .onChange(of: opened) { old, _ in
             followsEnd = true
+            place.reset()
             showsTerminal = false
             find = TranscriptFind()
             expanded = []
@@ -207,6 +217,7 @@ private struct SessionPane: View {
     /// take them back there.
     private func jump(to id: String, anchor: UnitPoint, _ proxy: ScrollViewProxy) {
         followsEnd = false
+        place.letGo()
         proxy.scrollTo(id, anchor: anchor)
     }
 
@@ -510,6 +521,9 @@ private struct SessionPane: View {
 /// a message they send, which it scrolls to; a round arrow takes them back to the end.
 /// Tells `top` the block at the top of the view.
 ///
+/// Scrolled up, the reader's place is the rows they read (`place`): whatever moves those rows
+/// while the view stays, the view moves with them.
+///
 /// Whether the reader follows the end is theirs: only their own scrolling (or a jump to a
 /// block) changes it, never content that grows or shrinks; scrolled up, by any amount, they
 /// no longer follow it, until they scroll back to it, send or press the arrow. Going to the end scrolls to
@@ -520,10 +534,14 @@ private struct FollowsEnd: ViewModifier {
     let key: SessionKey
     let blocks: [TranscriptBlock]
     let top: TranscriptTop
+    let place: TranscriptPlace
     let proxy: ScrollViewProxy
     @Binding var follows: Bool
     /// The reader is scrolling: nothing moves the view under their hand.
     @State private var scrolling = false
+    /// The view moves, by the reader's hand or a scroll of its own (to the top, from the
+    /// status bar): its place is where it goes. Not observed.
+    @State private var moving = Moving()
     /// When the reader's hand last moved the transcript: see `handJustMoved`.
     @State private var handAt: ContinuousClock.Instant?
     /// When the transcript last moved itself, to the end or back from past it.
@@ -578,6 +596,47 @@ private struct FollowsEnd: ViewModifier {
         }
     }
 
+    /// A mouse's wheel moved a view a moment ago: one with no scroll phase, on the Mac, is the
+    /// reader's hand all the same, and the view's place is where it takes it.
+    private var wheeled: Bool {
+        #if os(macOS)
+        Fleet.scrolling
+        #else
+        false
+        #endif
+    }
+
+    /// Checks the reader's place once the layout under way is done: the rows and the view
+    /// report their moves one at a time, the view's before or after its rows'.
+    private func checkPlaceSoon() {
+        guard !place.checking else { return }
+        place.checking = true
+        onMainRunLoop(after: 0) {
+            place.checking = false
+            checkPlace()
+        }
+    }
+
+    /// Up the transcript, takes the view to what the reader read where the rows moved from
+    /// under it; else takes where they are as their place.
+    private func checkPlace() {
+        guard let state = latest.state else { return }
+        guard !follows, !scrolling, !moving.now, !handJustMoved, !wheeled else {
+            place.hold(state.visible)
+            return
+        }
+        switch place.place(in: state.visible) {
+        case .kept:
+            place.hold(state.visible)
+        case .moved(let drift):
+            log.kept(drift: drift, key: key)
+            position.scrollTo(y: state.offsetY + drift)
+        case .outOfLayout(let id):
+            log.kept(drift: nil, key: key)
+            proxy.scrollTo(id, anchor: .top)
+        }
+    }
+
     func body(content: Content) -> some View {
         content
             .scrollPosition($position)
@@ -609,6 +668,7 @@ private struct FollowsEnd: ViewModifier {
                 // select text is not the reader leaving the end, and the arrow it showed came up
                 // under the edit menu.
                 let byReader = [ScrollPhase.interacting, .decelerating].contains(phase)
+                moving.now = phase != .idle
                 if byReader || scrolling { handAt = .now }
                 log.phase(String(describing: phase), key: key)
                 if byReader && !scrolling { follows = false }
@@ -622,6 +682,7 @@ private struct FollowsEnd: ViewModifier {
                 latest.state = state
                 // A clamp has moved the view: let go of its offset.
                 if position.y != nil { position = ScrollPosition() }
+                checkPlaceSoon()
                 guard !scrolling else { return }
                 var next = state.follow(from: old, follows: follows)
                 // A move up and away from the end, a moment after the transcript moved itself, is
@@ -647,7 +708,10 @@ private struct FollowsEnd: ViewModifier {
             .onChange(of: follows) { _, follows in
                 log.atEnd(follows, blocks: blocks.count, key: key)
             }
-            .onAppear { log.appeared(key, blocks: blocks.count) }
+            .onAppear {
+                log.appeared(key, blocks: blocks.count)
+                place.rowsMoved = { checkPlaceSoon() }
+            }
             .onChange(of: blocks.count) { old, new in
                 log.blocks(from: old, to: new, key: key)
             }
@@ -690,6 +754,11 @@ private struct FollowsEnd: ViewModifier {
 @MainActor private func onMainRunLoop(after delay: TimeInterval, _ body: @escaping @MainActor () -> Void) {
     let timer = Timer(timeInterval: delay, repeats: false) { _ in MainActor.assumeIsolated { body() } }
     RunLoop.main.add(timer, forMode: .common)
+}
+
+/// Whether the transcript's view moves now, kept where setting it redraws nothing.
+@MainActor private final class Moving {
+    var now = false
 }
 
 /// The transcript's last geometry, kept where reading it redraws nothing.

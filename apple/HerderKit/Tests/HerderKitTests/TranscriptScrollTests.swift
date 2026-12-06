@@ -93,13 +93,13 @@ func coordinatorSession(_ script: inout Script, turns: Int = 12, children: Int =
     }
     events.append(script.event(.turnCompleted(turnId: "spawn", usage: nil)))
     for child in 0..<children {
-        events += report(&script, child: child, pass: 1)
+        events += childReport(&script, child: child, pass: 1)
     }
     return events
 }
 
 /// Child `child`'s report of its `pass`, and the lead's turn answering it.
-func report(_ script: inout Script, child: Int, pass: Int) -> [Event] {
+func childReport(_ script: inout Script, child: Int, pass: Int) -> [Event] {
     let turn = "r\(child)-\(pass)"
     let message = AgentMessage(senderSessionId: "01C\(child)", messageId: "m\(child)-\(pass)", hopCount: 1, permissionCeiling: .ask)
     return [
@@ -258,7 +258,7 @@ final class TranscriptScrollTests {
         for child in 0..<12 {
             fleet.applyForTesting(SessionUpdate(events: [children[child].event(.turnCompleted(turnId: "c1", usage: nil))],
                                                 streaming: []), to: children[child].key)
-            fleet.applyForTesting(SessionUpdate(events: report(&script, child: child, pass: 2), streaming: []), to: script.key)
+            fleet.applyForTesting(SessionUpdate(events: childReport(&script, child: child, pass: 2), streaming: []), to: script.key)
             await Self.settle(scroll)
             #expect(textSpot(scroll, read) == spot, "child \(child) reported again: \(scroll.position)\n\(transcriptLog())")
         }
@@ -296,7 +296,7 @@ final class TranscriptScrollTests {
         await Self.spin(1)
         fleet.applyForTesting(SessionUpdate(events: [children[3].event(.turnCompleted(turnId: "c1", usage: nil))],
                                             streaming: []), to: children[3].key)
-        fleet.applyForTesting(SessionUpdate(events: report(&script, child: 3, pass: 2), streaming: []), to: script.key)
+        fleet.applyForTesting(SessionUpdate(events: childReport(&script, child: 3, pass: 2), streaming: []), to: script.key)
         await Self.spin(1)
         nav.path.removeLast()
         let back = try await open()

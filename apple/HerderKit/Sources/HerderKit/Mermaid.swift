@@ -347,7 +347,12 @@ struct MermaidWebView {
 
 #if os(iOS)
 extension MermaidWebView: UIViewRepresentable {
-    func makeUIView(context: Context) -> WKWebView { makeWebView(context.coordinator) }
+    func makeUIView(context: Context) -> WKWebView {
+        let web = makeWebView(context.coordinator)
+        // The status bar's tap scrolls the transcript the diagram is in to its top.
+        web.scrollView.scrollsToTop = false
+        return web
+    }
     func updateUIView(_ web: WKWebView, context: Context) { update(web, context.coordinator) }
 }
 

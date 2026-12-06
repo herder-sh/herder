@@ -456,6 +456,9 @@ struct PromptEditor: UIViewRepresentable {
         view.textContainerInset = .zero
         view.textContainer.lineFragmentPadding = 0
         view.accessibilityIdentifier = "composer"
+        // The status bar's tap scrolls the transcript to its top, not the composer: with two
+        // such scroll views on screen, neither would.
+        view.scrollsToTop = false
         view.text = text
         return view
     }
