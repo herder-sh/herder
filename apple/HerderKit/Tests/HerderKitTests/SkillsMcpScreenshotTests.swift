@@ -70,7 +70,8 @@ import Testing
 
     private func shell(_ fleet: Fleet, _ item: SidebarItem) -> some View {
         DesktopShell(fleet: fleet, sheet: .constant(nil), item: .constant(item), pages: .constant(PageStack()),
-                     session: .constant(nil), draft: .constant(nil), people: FleetPeople(fleet: fleet), opened: { _ in })
+                     session: .constant(nil), draft: .constant(nil), people: FleetPeople(fleet: fleet), opened: { _ in },
+                     perform: { _ in })
     }
 
     private func shoot(_ content: some View, _ screen: String, width: CGFloat, height: CGFloat = 720,
