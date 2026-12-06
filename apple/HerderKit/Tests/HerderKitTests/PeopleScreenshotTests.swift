@@ -25,9 +25,12 @@ import Testing
         directory.teammates.append(Directory.Person(id: "sam-2", name: "Sam", roles: ["mac": .member, "trash": .member,
                                                                                      "draugelis": .member]))
         directory.theirDevices["sam-2"] = [Directory.Device(id: "sam-mac", kind: .mac, lastSeen: now, paired: ["mac": ["s1"]])]
+        // A long name, which the iPhone's row keeps whole by moving the role under it.
+        directory.teammates.append(Directory.Person(id: "alex-9", name: "Alexandria Konstantinopoulou-Whitfield",
+                                                    roles: ["mac": .owner, "trash": .member]))
         let list = PeopleView(directory: directory, setRole: { _, _, _ in }, show: { _ in }, invite: {})
             .padding(.horizontal, 20).padding(.vertical, 24)
-        try await shoot(list, width: width, height: 620, scheme: scheme, layer: .canvas,
+        try await shoot(list, width: width, height: 720, scheme: scheme, layer: .canvas,
                         named: "people-list-\(platform)-\(Self.name(scheme)).png")
     }
 

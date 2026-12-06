@@ -233,9 +233,13 @@ struct InviteLinkPanel: View {
                         .opacity(expired ? 0.15 : 1)
                         .accessibilityLabel("QR code of the invite link")
                 }
-                Text(Self.terms(expiresAt, now: at))
-                    .font(Theme.meta.monospacedDigit())
-                    .foregroundStyle(expired ? Theme.failure : Theme.secondary)
+                HStack(spacing: Space.p6) {
+                    if expired {
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.failure)
+                    }
+                    Text(Self.terms(expiresAt, now: at)).foregroundStyle(Theme.secondary)
+                }
+                .font(Theme.meta.monospacedDigit())
             }
             .frame(maxWidth: .infinity)
             .padding(.top, Space.p8)

@@ -15,7 +15,7 @@ import Testing
     private let now = Timestamp.date("2026-10-26T09:00:00Z")!
     private let sign: PasskeySigner = { _ in throw HerderError.Local(detail: "unused") }
 
-    nonisolated static let names = ["devbox", "nas", "build-01", "studio", "mac-mini"]
+    nonisolated static let names = ["devbox", "nas", "build-01", "studio", "mac-mini-in-the-upstairs-office"]
 
     /// Each machine's invite, as it would mint it.
     nonisolated static func machine(_ index: Int) -> InviteLink.Machine {
