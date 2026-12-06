@@ -21,23 +21,27 @@ struct ProjectSettingsPage: View {
         let machines = fleet.machines.filter { $0.projects.contains { $0.projectId == projectId } }
         let machine = machines.first { $0.hostId == hostId } ?? machines.first
         let reach = ProjectReach(projectId: projectId, machines: fleet.liveMachines)
-        DetailPage(title: group?.name ?? "Project", status: status(machines, shown: machine)) {
+        DetailPage(title: group?.name ?? "Project", status: status(machines)) {
             ProjectIcon(projectId: group?.projectId, name: group?.name, image: fleet.projectIcon(group?.projectId),
                         size: 34)
         } actions: {
             PaneButton(title: "Add to Machine", symbol: "plus") { addingMachine = true }
         } content: {
             if let machine, let project = machine.projects.first(where: { $0.projectId == projectId }) {
+                if machine.role != .owner {
+                    Callout(.info, title: "Only \(machine.name)’s owners can change these settings")
+                }
                 ProjectSettingsForm(fleet: fleet, machine: machine, project: project, machines: machines,
                                     shown: Binding(get: { machine.hostId }, set: { hostId = $0 }))
                     .id(machine.hostId)
             } else {
-                Text("No connected machine has this project.").foregroundStyle(Theme.secondary)
+                EmptyState(symbol: "folder", title: "No connected machine has this project",
+                           message: "Connect to one of its machines to change its settings.")
             }
             machinesList(reach)
             skillsLink
             if let error {
-                Label(error, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(Theme.failure)
+                Callout(.danger, title: "That didn’t work", message: error)
             }
             if !reach.clones.isEmpty {
                 dangerZone(reach.clones)
@@ -60,11 +64,9 @@ struct ProjectSettingsPage: View {
         .onChange(of: machines.isEmpty) { if machines.isEmpty { pages.close() } }
     }
 
-    /// "On 2 machines · github.com/acme/web", and who may change the shown machine's settings.
-    private func status(_ machines: [Machine], shown: Machine?) -> String {
-        var parts = [machines.count == 1 ? "On 1 machine" : "On \(machines.count) machines", projectId]
-        if let shown, shown.role != .owner { parts.append("only \(shown.name)’s owners can change these") }
-        return parts.joined(separator: " · ")
+    /// "On 2 machines · github.com/acme/web".
+    private func status(_ machines: [Machine]) -> String {
+        [machines.count == 1 ? "On 1 machine" : "On \(machines.count) machines", projectId].joined(separator: " · ")
     }
 
     /// Each machine with its clones and sessions, then each it could be cloned onto.
@@ -72,31 +74,22 @@ struct ProjectSettingsPage: View {
         SettingsList(title: "Machines") {
             ForEach(Array(reach.clones.enumerated()), id: \.element.id) { index, clone in
                 if index > 0 { RowDivider() }
-                HStack(spacing: 8) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(clone.name).font(.subheadline.weight(.medium)).foregroundStyle(Theme.text)
-                        ForEach(clone.paths, id: \.self) { path in
-                            Text(path).font(.caption.monospaced()).foregroundStyle(Theme.tertiary)
-                                .lineLimit(1).truncationMode(.head).textSelection(.enabled)
-                        }
-                    }
-                    Spacer(minLength: 8)
+                DataRow(title: clone.name, subtitle: clone.paths.joined(separator: " · ")) {
                     Text(clone.sessions == 1 ? "1 session" : "\(clone.sessions) sessions")
-                        .font(.caption).foregroundStyle(Theme.secondary)
+                        .font(Theme.meta).foregroundStyle(Theme.secondary).monospacedDigit()
                     if let path = clone.paths.first { CopyButton(text: path) }
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .frame(minHeight: 52)
             }
             if let remote = reach.remote {
                 ForEach(Array(reach.missing.enumerated()), id: \.element.id) { index, machine in
                     if index > 0 || !reach.clones.isEmpty { RowDivider() }
-                    SettingRow(label: machine.name, hint: detail(machine, remote: remote)) {
+                    DataRow(title: machine.name, subtitle: detail(machine, remote: remote)) {
                         if cloning.contains(machine.hostId) {
                             ProgressView().controlSize(.small)
                         } else {
-                            PillButton(title: "Clone") { Task { await clone(remote, on: machine.hostId) } }
+                            Button("Clone") { Task { await clone(remote, on: machine.hostId) } }
+                                .buttonStyle(.secondary)
+                                .controlSize(.small)
                                 .disabled(!machine.owner || !machine.connected)
                         }
                     }
@@ -129,14 +122,10 @@ struct ProjectSettingsPage: View {
     private var skillsLink: some View {
         let count = ProjectSkills.all(fleet.liveMachines).first { $0.projectId == projectId }?.skills.count ?? 0
         return SettingsList(title: "MCP servers & skills") {
-            Button { pages.open(.skills) } label: {
-                SettingRow(label: count == 1 ? "1 checked-in skill" : "\(count) checked-in skills",
-                           hint: "The library and MCP servers are set per machine") {
-                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Theme.tertiary)
-                }
-                .contentShape(.rect)
+            DataRow(title: count == 1 ? "1 checked-in skill" : "\(count) checked-in skills",
+                    subtitle: "The library and MCP servers are set per machine", open: { pages.open(.skills) }) {
+                EmptyView()
             }
-            .buttonStyle(.plain)
             .accessibilityIdentifier("project-skills-link")
         }
         .detailSection("MCP servers & skills")
@@ -156,13 +145,8 @@ struct ProjectSettingsPage: View {
                     }
                 } label: {
                     Text("Remove…")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Theme.danger)
-                        .padding(.horizontal, 12)
-                        .frame(height: 32)
-                        .background(Theme.raised, in: .rect(cornerRadius: 7))
                 }
-                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+                .menuStyle(.button).buttonStyle(.danger).menuIndicator(.hidden)
                 .fixedSize()
                 .disabled(!clones.contains { $0.owner })
             }
@@ -201,7 +185,7 @@ struct ProjectSettingsForm: View {
 
     var body: some View {
         let owner = machine.role == .owner
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: Space.p24) {
             SettingsList(title: "Appearance") {
                 ProjectIconRow(fleet: fleet, project: project, background: iconBackground,
                                error: $error)
@@ -209,40 +193,33 @@ struct ProjectSettingsForm: View {
                 SettingRow(label: "Name", hint: "Blank goes back to the repository's", saved: saves["Name"]) {
                     TextField(defaultName, text: $name)
                         .textFieldStyle(.plain)
+                        .font(Theme.body)
                         .foregroundStyle(Theme.text)
                         .multilineTextAlignment(.trailing)
                         .autocorrectionDisabled()
                         .focused($editingName)
                         .onSubmit { saveAppearance("Name") }
-                        .padding(.horizontal, 10)
-                        .frame(maxWidth: 240, minHeight: 32)
-                        .background(.card, in: .rect(cornerRadius: 7))
+                        .padding(.horizontal, Space.p8)
+                        .frame(maxWidth: 240, minHeight: ControlHeight.md)
+                        .surface(radius: Radius.md, border: Theme.strokeStrong)
                 }
                 RowDivider()
                 SettingRow(label: "Background", hint: "Fills the tile behind the icon", saved: saves["Background"]) {
-                    FooterItem(symbol: "paintpalette", text: Self.backgroundLabel(iconBackground)) {
-                        Picker("Background", selection: $iconBackground) {
-                            ForEach(Self.backgrounds, id: \.colour) { Text($0.label).tag($0.colour) }
-                            if let iconBackground, !Self.backgrounds.contains(where: { $0.colour == iconBackground }) {
-                                Text(iconBackground).tag(Optional(iconBackground))
-                            }
+                    ValueMenu(title: "Background", selection: $iconBackground, label: Self.backgroundLabel(iconBackground)) {
+                        ForEach(Self.backgrounds, id: \.colour) { Text($0.label).tag($0.colour) }
+                        if let iconBackground, !Self.backgrounds.contains(where: { $0.colour == iconBackground }) {
+                            Text(iconBackground).tag(Optional(iconBackground))
                         }
-                        .pickerStyle(.inline)
                     }
                 }
-                .font(.subheadline)
-                .foregroundStyle(Theme.secondary)
             }
             .disabled(!owner)
             .detailSection("Appearance")
             SettingsList(title: "New sessions") {
                 if machines.count > 1 {
                     SettingRow(label: "On", hint: "Each machine keeps its own") {
-                        FooterItem(symbol: "desktopcomputer", text: machine.name) {
-                            Picker("Machine", selection: $shown) {
-                                ForEach(machines, id: \.hostId) { Text($0.name).tag($0.hostId) }
-                            }
-                            .pickerStyle(.inline)
+                        ValueMenu(title: "Machine", selection: $shown, label: machine.name) {
+                            ForEach(machines, id: \.hostId) { Text($0.name).tag($0.hostId) }
                         }
                     }
                     .accessibilityIdentifier("project-settings-machine")
@@ -261,24 +238,19 @@ struct ProjectSettingsForm: View {
                             .pickerStyle(.segmented)
                             .labelsHidden()
                             .fixedSize()
-                            FooterItem(symbol: "lock.shield", text: (mode ?? .ask).label) {
-                                Picker("Permissions", selection: selection) {
-                                    ForEach(modes, id: \.self) { Text($0.label).tag($0) }
-                                }
-                                .pickerStyle(.inline)
+                            ValueMenu(title: "Permissions", selection: selection, label: (mode ?? .ask).label) {
+                                ForEach(modes, id: \.self) { Text($0.label).tag($0) }
                             }
                         }
                     }
                     RowDivider()
                     SettingRow(label: "Account", hint: "Rotates to another when it runs out", saved: saves["Account"]) {
-                        FooterItem(symbol: "person.crop.circle", text: accountLabel) {
-                            Picker("Account", selection: $account) {
-                                Text("Most room left").tag(AccountId?.none)
-                                ForEach(machine.accounts, id: \.accountId) { account in
-                                    Text("\(account.label) · \(account.provider)").tag(Optional(account.accountId))
-                                }
+                        ValueMenu(title: "Account", selection: $account, label: accountLabel) {
+                            Text("Most room left").tag(AccountId?.none)
+                            ForEach(machine.accounts, id: \.accountId) { account in
+                                Text("\(account.label) · \(ModelCatalog.providerName(account.provider))")
+                                    .tag(Optional(account.accountId))
                             }
-                            .pickerStyle(.inline)
                         }
                     }
                     RowDivider()
@@ -291,9 +263,9 @@ struct ProjectSettingsForm: View {
                             .autocorrectionDisabled()
                             .focused($editingSetup)
                             .onSubmit { save("Setup command") }
-                            .padding(.horizontal, 10)
-                            .frame(maxWidth: 240, minHeight: 32)
-                            .background(.card, in: .rect(cornerRadius: 7))
+                            .padding(.horizontal, Space.p8)
+                            .frame(maxWidth: 240, minHeight: ControlHeight.md)
+                            .surface(radius: Radius.md, border: Theme.strokeStrong)
                     }
                     RowDivider()
                     SettingRow(label: "Keep artifacts private", hint: "Shown in the thread, never uploaded for a public link",
@@ -306,11 +278,9 @@ struct ProjectSettingsForm: View {
                 }
                 .disabled(!owner)
             }
-            .font(.subheadline)
-            .foregroundStyle(Theme.secondary)
             .detailSection("New sessions")
             if let error {
-                Label(error, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(Theme.failure)
+                Callout(.danger, title: "That didn’t save", message: error)
             }
         }
         .onAppear {

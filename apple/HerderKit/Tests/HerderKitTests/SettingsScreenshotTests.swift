@@ -68,13 +68,21 @@ import Testing
                         named: "settings-project-\(width.name)-\(scheme).png")
     }
 
+    @Test(arguments: ["login", "endpoint"], schemes)
+    func drawsAddingAnAccount(kind: String, scheme: String) async throws {
+        let endpoint = kind == "endpoint"
+        try await shoot(AddEndpointPreview(kind: endpoint ? .endpoint : .login).frame(height: endpoint ? 860 : 640),
+                        width: 560, scheme: scheme, layer: .sheet, fits: false,
+                        named: "settings-add-account-\(kind)-\(scheme).png")
+    }
+
     /// The You page as `YouPage` lays it out, on a fleet-free You.
     private func youPage(_ you: You) -> some View {
         let defaults = UserDefaults(suiteName: "settings-screenshots-\(UUID().uuidString)") ?? .standard
         return VStack(alignment: .leading, spacing: 22) {
             YouHeader(you: you)
-            YouSections(you: you, open: { _ in }, addPasskey: {}, signOut: { _ in }, addDevice: {}, recovery: {})
-            DiagnosticsRow(diagnostics: DiagnosticsSwitch(defaults: defaults, keys: (nil, nil), share: { _ in }))
+            YouSections(you: you, open: { _ in }, addPasskey: {}, signOut: { _ in }, addDevice: {}, recovery: {}, now: now)
+            ThisAppSection(diagnostics: DiagnosticsSwitch(defaults: defaults, keys: (nil, nil), share: { _ in }))
         }
         .padding(.horizontal, Theme.margin)
         .padding(.bottom, 24)

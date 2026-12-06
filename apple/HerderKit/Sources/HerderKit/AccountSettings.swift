@@ -280,11 +280,10 @@ struct AddAccountSheet: View {
                            install: { fleet.install(draft.provider, on: $0) }, failures: failures)
         } footer: {
             Spacer()
-            ActionButton(title: sending ? "Adding…" : Self.title(chosen.count, endpoint: draft.sendsEndpoint),
-                         style: .primary) { add() }
-            .frame(width: 220)
-            .disabled(chosen.isEmpty || !draft.complete || sending)
-            .keyboardShortcut(.defaultAction)
+            Button(sending ? "Adding…" : Self.title(chosen.count, endpoint: draft.sendsEndpoint)) { add() }
+                .buttonStyle(.primary)
+                .disabled(chosen.isEmpty || !draft.complete || sending)
+                .keyboardShortcut(.defaultAction)
         }
         .onChange(of: draft.provider) { failures = [:] }
         // Machines that have the hub's logins stay ticked as it is chosen; those without go.
@@ -345,8 +344,8 @@ struct AddAccountForm: View {
     static let providers: [Provider] = ["claude", "codex", "cursor", "opencode"]
 
     var body: some View {
-        Field(label: "Provider") {
-            FlowLayout(spacing: 8) {
+        FormField(label: "Provider") {
+            FlowLayout(spacing: Space.p8) {
                 ForEach(Self.providers, id: \.self) { provider in
                     ProviderTile(provider: provider, selected: provider == draft.provider) { draft.provider = provider }
                 }
@@ -354,86 +353,88 @@ struct AddAccountForm: View {
         }
         // An endpoint's key is the owner's to enter: a member sees no key field.
         if AccountDraft.supportsEndpoint(draft.provider) && targets.contains(where: \.owner) {
-            Field(label: "Sign-in") {
+            FormField(label: "Sign in with", help: Self.signIn(draft)) {
                 ChoiceChips(options: Self.kinds(hub: targets.contains { $0.owner && $0.hub != nil }),
                             selection: $draft.kind)
                 .accessibilityIdentifier("account-kind")
             }
         }
-        Field(label: draft.sendsEndpoint ? "Add on" : "Log in on") {
-            VStack(spacing: 0) {
+        FormField(label: draft.sendsEndpoint ? "Add on" : "Log in on") {
+            SettingsGroup {
                 if targets.isEmpty {
-                    Text("Pair a machine first.").font(.subheadline).foregroundStyle(Theme.secondary)
-                        .padding(.horizontal, 14).frame(minHeight: 44)
+                    EmptyRow(text: "Pair a machine first.")
                 }
                 ForEach(Array(targets.enumerated()), id: \.element.id) { index, target in
                     if index > 0 { RowDivider() }
                     machineRow(target)
                 }
             }
-            .background(.card, in: .rect(cornerRadius: Radius.lg))
-            .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke.opacity(0.6)))
         }
-        Field(label: "Label") {
-            InputBox(placeholder: ModelCatalog.providerName(draft.provider), text: $draft.label)
+        FormField(label: "Label", help: "How this account is named in herder. Make it one you can tell apart.",
+                  optional: true) {
+            TextInput(placeholder: ModelCatalog.providerName(draft.provider), text: $draft.label)
                 .accessibilityIdentifier("account-label")
         }
-        if draft.usesHub {
-            Text("Runs on the provider logins in the CLIProxyAPI next to each machine’s hub. The hub keeps a key for each machine; nothing to type.")
-                .font(.footnote).foregroundStyle(Theme.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        } else if draft.usesEndpoint && targets.contains(where: \.owner) {
-            Field(label: "Endpoint URL") {
-                InputBox(placeholder: "http://127.0.0.1:8317", text: $draft.url, mono: true)
+        if draft.usesEndpoint && targets.contains(where: \.owner) {
+            FormField(label: "Server URL", help: "A proxy such as CLIProxyAPI, or a local model server.",
+                      error: draft.problem ?? "") {
+                TextInput(placeholder: "http://127.0.0.1:8317", text: $draft.url, mono: true)
                     .accessibilityIdentifier("account-endpoint")
             }
-            Field(label: "Key") {
-                InputBox(placeholder: "The server’s client key", text: $draft.key, mono: true, secure: true)
+            FormField(label: "Key", help: "The server keeps the provider’s credentials; herder keeps only this key.") {
+                TextInput(placeholder: "The server’s client key", text: $draft.key, mono: true, secure: true)
                     .accessibilityIdentifier("account-key")
             }
-            Text("A CLIProxyAPI on this machine or the hub, or a local model server. The server holds the provider’s credentials; herder keeps only its key.")
-                .font(.footnote).foregroundStyle(Theme.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        } else {
+        } else if !draft.usesHub {
             DisclosureGroup(isExpanded: $showsConfigDir) {
-                InputBox(placeholder: "Chosen by herder, such as ~/.\(draft.provider)-work", text: $draft.configDir, mono: true)
-                    .padding(.top, 8)
+                FormField(label: "Config directory", help: "Where the provider’s CLI keeps this login.",
+                          error: draft.problem ?? "", optional: true) {
+                    TextInput(placeholder: "Chosen by herder, such as ~/.\(draft.provider)-work",
+                              text: $draft.configDir, mono: true)
+                }
+                .padding(.top, Space.p8)
             } label: {
-                SectionHeading(title: "Config directory")
+                Text("More options").font(Theme.label).foregroundStyle(Theme.secondary)
             }
         }
-        if let problem = draft.problem {
-            Label(problem, systemImage: "exclamationmark.circle").font(.footnote).foregroundStyle(Theme.failure)
+    }
+
+    /// The line under the sign-in choice: what the chosen way needs.
+    static func signIn(_ draft: AccountDraft) -> String {
+        switch draft.kind {
+        case .login: "Opens the provider’s own login in a terminal on each machine."
+        case .endpoint: "Runs on an API server you point it at."
+        case .hub: "Each machine uses the logins on its hub. Nothing to type."
         }
     }
 
     /// The ways to sign in: the hub's logins only when a machine reaches them.
     static func kinds(hub: Bool) -> [(value: AccountDraft.Kind, label: String, detail: String)] {
         var kinds: [(value: AccountDraft.Kind, label: String, detail: String)] = [
-            (value: .login, label: "Log in", detail: "The provider’s own login"),
-            (value: .endpoint, label: "Use an endpoint", detail: "An API server and its key"),
+            (value: .login, label: "Provider login", detail: "The provider’s own login"),
+            (value: .endpoint, label: "API server", detail: "A server URL and its key"),
         ]
-        if hub { kinds.append((value: .hub, label: "Use the hub’s logins", detail: "Its CLIProxyAPI, no key to type")) }
+        if hub { kinds.append((value: .hub, label: "Hub logins", detail: "The logins on your hub")) }
         return kinds
     }
 
     private func machineRow(_ target: AccountTarget) -> some View {
         let on = target.problem == nil && ticked.contains(target.hostId)
-        return HStack(spacing: 10) {
+        return HStack(spacing: Space.p8) {
             Button {
                 if ticked.contains(target.hostId) { ticked.remove(target.hostId) } else { ticked.insert(target.hostId) }
             } label: {
-                HStack(spacing: 10) {
+                HStack(spacing: Space.p8) {
                     Image(systemName: on ? "checkmark.square.fill" : "square")
-                        .foregroundStyle(on ? Theme.text : Theme.tertiary)
-                    Text(target.name).foregroundStyle(target.problem == nil ? Theme.text : Theme.tertiary)
+                        .foregroundStyle(on ? Theme.accent : Theme.tertiary)
+                    Text(target.name).font(Theme.label).foregroundStyle(target.problem == nil ? Theme.text : Theme.tertiary)
                     if let problem = target.problem {
-                        Text(problem).font(.caption).foregroundStyle(Theme.tertiary)
+                        Text(problem).font(Theme.meta).foregroundStyle(Theme.tertiary)
                     } else if let failure = failures[target.hostId] {
-                        Text(failure).font(.caption).foregroundStyle(Theme.failure)
+                        Text(failure).font(Theme.meta).foregroundStyle(Theme.failure)
                             .lineLimit(2).truncationMode(.tail)
                     }
-                    Spacer(minLength: 8)
+                    Spacer(minLength: Space.p8)
                 }
                 .contentShape(.rect)
             }
@@ -442,15 +443,14 @@ struct AddAccountForm: View {
             .accessibilityIdentifier("account-machine-\(target.name)")
             if target.installable {
                 if installing(target.hostId) {
-                    Text("Installing…").font(.caption).foregroundStyle(Theme.secondary)
+                    Text("Installing…").font(Theme.meta).foregroundStyle(Theme.secondary)
                 } else {
-                    PillButton(title: "Install") { install(target.hostId) }
+                    Button("Install") { install(target.hostId) }.buttonStyle(.secondary).controlSize(.small)
                 }
             }
         }
-        .font(.subheadline)
-        .padding(.horizontal, 14)
-        .frame(minHeight: 44)
+        .padding(.horizontal, Theme.cellPadding)
+        .frame(minHeight: Theme.rowHeight)
     }
 }
 
@@ -462,13 +462,13 @@ private struct ProviderTile: View {
 
     var body: some View {
         Button(action: pick) {
-            HStack(spacing: 7) {
+            HStack(spacing: Space.p6) {
                 ProviderMark(provider: provider, size: 15)
-                Text(ModelCatalog.providerName(provider)).font(.subheadline.weight(.semibold))
+                Text(ModelCatalog.providerName(provider)).font(Theme.label)
             }
             .foregroundStyle(Theme.text)
-            .padding(.horizontal, 12)
-            .frame(minHeight: 40)
+            .padding(.horizontal, Space.p12)
+            .frame(minHeight: ControlHeight.lg)
             .selectionFill(in: .rect(cornerRadius: Radius.lg), selected: selected)
             .contentShape(.rect)
         }
