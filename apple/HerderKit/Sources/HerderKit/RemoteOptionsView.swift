@@ -273,7 +273,7 @@ struct OwnVpnFacts: View {
     /// Asks before removing `tunnel` from this device, saying which machines lose it.
     private func remove(_ tunnel: RemoteOptions.Tunnel) {
         let carried = access.tunnelUses[tunnel.id]?.filter(\.carried).map(\.name) ?? []
-        var consequences = ["Its private key is deleted from this device."]
+        var consequences: [String] = []
         if !carried.isEmpty {
             consequences.append("\(FleetReach.joined(carried)) \(carried.count == 1 ? "reconnects" : "reconnect") over another route.")
         }
@@ -281,7 +281,8 @@ struct OwnVpnFacts: View {
         removal = DestructiveAction(
             verb: "Remove", object: "WireGuard config", identity: tunnel.name, detail: tunnel.endpoint,
             scope: .device, consequences: consequences,
-            recovery: "Import the config again from your WireGuard server.") {
+            irreversible: "Its private key is deleted from this device. To use it again, add a new client "
+                + "for this device on your WireGuard server and import that config.") {
             do {
                 try removeTunnel(tunnel.id)
                 return nil
@@ -426,9 +427,9 @@ struct HubWireGuardFacts: View {
         removal = DestructiveAction(
             verb: "Turn off", object: "Hub WireGuard", identity: options.hubWireGuard ?? options.wireGuardEndpoint,
             scope: .hub(hubName), preposition: "on",
-            consequences: ["Every device and machine that uses it loses this route and reconnects another way.",
-                           "Each device turns on Use on this device again once it is back on."],
-            recovery: "Turn it on again with the same endpoint and port.") {
+            consequences: ["Every device and machine that uses it loses this route and reconnects another way."],
+            irreversible: "The hub’s WireGuard keys and every device’s pairing are deleted. Turned on again, it "
+                + "has new keys, and each device turns on Use on this device again.") {
             do {
                 try await setSettings(settings)
                 return nil

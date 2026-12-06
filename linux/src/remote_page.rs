@@ -968,7 +968,7 @@ impl RemotePage {
             scope: Scope::Device,
             preposition: "from".to_owned(),
             consequences: {
-                let mut lost = vec!["Its private key is deleted from this device.".to_owned()];
+                let mut lost = Vec::new();
                 let carried: Vec<String> = reach
                     .tunnel_uses
                     .get(&tunnel.id)
@@ -981,14 +981,23 @@ impl RemotePage {
                     .unwrap_or_default();
                 if !carried.is_empty() {
                     lost.push(format!(
-                        "{} reconnects over another route.",
-                        joined(&carried)
+                        "{} {} over another route.",
+                        joined(&carried),
+                        if carried.len() == 1 {
+                            "reconnects"
+                        } else {
+                            "reconnect"
+                        }
                     ));
                 }
                 lost
             },
-            recovery: Some("Import the config again from your WireGuard server.".to_owned()),
-            irreversible: None,
+            recovery: None,
+            irreversible: Some(
+                "Its private key is deleted from this device. To use it again, add a new client \
+                 for this device on your WireGuard server and import that config."
+                    .to_owned(),
+            ),
         };
         let page = self.clone();
         let id = tunnel.id.clone();
@@ -1485,10 +1494,13 @@ pub fn turning_off(options: &Options, hub: &str) -> DestructiveAction {
         consequences: vec![
             "Every device and machine that uses it loses this route and reconnects another way."
                 .to_owned(),
-            "Each device turns on Use on this device again once it is back on.".to_owned(),
         ],
-        recovery: Some("Turn it on again with the same endpoint and port.".to_owned()),
-        irreversible: None,
+        recovery: None,
+        irreversible: Some(
+            "The hub’s WireGuard keys and every device’s pairing are deleted. Turned on again, it \
+             has new keys, and each device turns on Use on this device again."
+                .to_owned(),
+        ),
     }
 }
 
