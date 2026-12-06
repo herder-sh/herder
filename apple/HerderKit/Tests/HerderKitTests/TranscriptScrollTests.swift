@@ -77,6 +77,43 @@ func leadSession(_ script: inout Script, turns: Int = 40, page: Data, pages: ino
     return events
 }
 
+/// A lead as the owner's coordinator was: `turns` turns of prose and commands, then one that
+/// spawned `children` agents into one card, then a report from each, answered in a turn of
+/// its own, as an agent's message. Each answer says "Noted child N's report".
+func coordinatorSession(_ script: inout Script, turns: Int = 12, children: Int = 20) -> [Event] {
+    func item(_ id: String, _ turn: String, _ body: ItemBody) -> Event {
+        script.event(.itemAdded(item: Item(agentMessage: nil, parentCallId: nil, id: id, turnId: turn, body: body)))
+    }
+    var events = Array(longSession(&script, turns: turns, rounds: 3))
+    events.append(script.event(.turnStarted(turnId: "spawn")))
+    events.append(item("u", "spawn", .userMessage(text: "Split the audit across agents.", attachments: [])))
+    events.append(item("m", "spawn", .assistantMessage(text: "Spawning an agent per policy.")))
+    for child in 0..<children {
+        events.append(script.event(.childSpawned(childSessionId: "01C\(child)", hostId: nil, task: "Audit policy \(child)")))
+    }
+    events.append(script.event(.turnCompleted(turnId: "spawn", usage: nil)))
+    for child in 0..<children {
+        events += report(&script, child: child, pass: 1)
+    }
+    return events
+}
+
+/// Child `child`'s report of its `pass`, and the lead's turn answering it.
+func report(_ script: inout Script, child: Int, pass: Int) -> [Event] {
+    let turn = "r\(child)-\(pass)"
+    let message = AgentMessage(senderSessionId: "01C\(child)", messageId: "m\(child)-\(pass)", hopCount: 1, permissionCeiling: .ask)
+    return [
+        script.event(.childReported(childSessionId: "01C\(child)", turnId: "c\(pass)", summary: "## Policy \(child), pass \(pass)\n\n"
+            + String(repeating: "- Checked a compliance rule and wrapped it.\n", count: 8))),
+        script.event(.turnStarted(turnId: turn)),
+        script.event(.itemAdded(item: Item(agentMessage: message, parentCallId: nil, id: "u", turnId: turn,
+                                           body: .userMessage(text: "Pass \(pass) of policy \(child) is done.", attachments: [])))),
+        script.event(.itemAdded(item: Item(agentMessage: nil, parentCallId: nil, id: "m", turnId: turn,
+                                           body: .assistantMessage(text: "Noted child \(child)'s report of pass \(pass); sending it the next part.")))),
+        script.event(.turnCompleted(turnId: turn, usage: nil)),
+    ]
+}
+
 /// The session view on a long session, in a window, scrolled as a mouse wheel scrolls it. Each
 /// step waits for what it expects rather than for a set time, so a busy Mac only slows it; one
 /// at a time, as their windows share the main loop.
@@ -84,6 +121,8 @@ func leadSession(_ script: inout Script, turns: Int = 40, page: Data, pages: ino
 final class TranscriptScrollTests {
     let fleet: Fleet
     var script = Script("01A", host: "h")
+    /// The coordinator's children, for `coordinatorSession`.
+    var children = (0..<20).map { Script("01C\($0)", host: "h") }
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 700), styleMask: [.titled],
                           backing: .buffered, defer: false)
     let started = Date()
@@ -198,6 +237,70 @@ final class TranscriptScrollTests {
             #expect(drawn(scroll), "blank flicking down at \(scroll.top) of \(scroll.height)")
             if scroll.top <= before { break }
         }
+    }
+
+    /// The owner, scrolled up a coordinator on their iPhone, was taken away from what they read
+    /// as its 20 agents worked: each child's state changing in the card, each new report folding
+    /// the child's last one, each answer to one coming at the end.
+    @Test func scrolledUpACoordinatorKeepsTheReadersPlaceAsItsChildrenWork() async throws {
+        loadCoordinator()
+        let scroll = try await open()
+        let read = try await scrollUp(scroll, to: "Noted child 12's report")
+        let spot = try #require(textSpot(scroll, read))
+        for child in 0..<20 {
+            fleet.applyForTesting(SessionUpdate(events: [
+                children[child].event(.itemAdded(item: Item(agentMessage: nil, parentCallId: nil, id: "w", turnId: "c1",
+                                                            body: .assistantMessage(text: "Working on part two of policy \(child).")))),
+            ], streaming: []), to: children[child].key)
+        }
+        await Self.settle(scroll)
+        #expect(textSpot(scroll, read) == spot, "children working: \(scroll.position)")
+        for child in 0..<12 {
+            fleet.applyForTesting(SessionUpdate(events: [children[child].event(.turnCompleted(turnId: "c1", usage: nil))],
+                                                streaming: []), to: children[child].key)
+            fleet.applyForTesting(SessionUpdate(events: report(&script, child: child, pass: 2), streaming: []), to: script.key)
+            await Self.settle(scroll)
+            #expect(textSpot(scroll, read) == spot, "child \(child) reported again: \(scroll.position)\n\(transcriptLog())")
+        }
+    }
+
+    /// The latest of a long session shows while its history loads; the reader scrolled up to the
+    /// top of it stays at what they read as the history comes in above, not at the start of it.
+    @Test func aHistoryThatLoadsAboveTheReaderKeepsTheirPlace() async throws {
+        let events = coordinatorSession(&script)
+        fleet.applyForTesting(SessionUpdate(events: Array(events.prefix(1)), streaming: []), to: script.key)
+        fleet.showLatest(Array(events.suffix(40)), of: script.key)
+        let scroll = try await open()
+        #expect(fleet.loadingEarlier(script.key))
+        while scroll.top > 0 { await Self.wheel(scroll, 1000) }
+        let (read, spot) = try #require(Self.texts(in: scroll).first { $0.1 > 0 }, "\(scroll.position)")
+        fleet.applyForTesting(SessionUpdate(events: Array(events.dropFirst()), streaming: []), to: script.key)
+        fleet.observe(script.key, before: .idle, wasLoaded: true)
+        #expect(!fleet.loadingEarlier(script.key))
+        await Self.settle(scroll)
+        #expect(scroll.top > 5000, "back at the start: \(scroll.position)")
+        #expect(textSpot(scroll, read) == spot, "\(scroll.position)\n\(transcriptLog())")
+    }
+
+    /// Opened from the coordinator's card and back, on iPhone a push and a pop: the coordinator
+    /// is where the reader left it, though its children worked meanwhile.
+    @Test func backFromAChildTheParentIsWhereTheReaderLeftIt() async throws {
+        loadCoordinator()
+        let nav = NavPath()
+        window.contentView = NSHostingView(rootView: PushingStack(fleet: fleet, root: script.key, nav: nav))
+        window.orderFront(nil)
+        let scroll = try await open()
+        let read = try await scrollUp(scroll, to: "Noted child 12's report")
+        let spot = try #require(textSpot(scroll, read))
+        nav.path.append(.session(children[3].key))
+        await Self.spin(1)
+        fleet.applyForTesting(SessionUpdate(events: [children[3].event(.turnCompleted(turnId: "c1", usage: nil))],
+                                            streaming: []), to: children[3].key)
+        fleet.applyForTesting(SessionUpdate(events: report(&script, child: 3, pass: 2), streaming: []), to: script.key)
+        await Self.spin(1)
+        nav.path.removeLast()
+        let back = try await open()
+        #expect(textSpot(back, read) == spot, "\(back.position)\n\(transcriptLog())")
     }
 
     /// A page's card scrolled out of the lazy stack and back is drawn again at the height its
@@ -333,6 +436,49 @@ final class TranscriptScrollTests {
         return try Data(contentsOf: page)
     }
 
+    /// The coordinator, its 20 children each running a turn.
+    private func loadCoordinator() {
+        fleet.applyForTesting(SessionUpdate(events: coordinatorSession(&script), streaming: []), to: script.key)
+        for child in 0..<20 {
+            fleet.applyForTesting(SessionUpdate(events: [
+                children[child].event(created(task: "Audit policy \(child)", parent: script.key.sessionId)),
+                children[child].event(.turnStarted(turnId: "c1")),
+            ], streaming: []), to: children[child].key)
+        }
+    }
+
+    /// Wheels up the transcript until a text that starts with `prefix` is in view, in its top
+    /// half; returns the text.
+    private func scrollUp(_ scroll: NSScrollView, to prefix: String) async throws -> String {
+        while scroll.top > 0 {
+            if case let (text, y)? = Self.texts(in: scroll).first(where: { $0.0.hasPrefix(prefix) }),
+               y > 0, y < scroll.contentView.bounds.height / 2 {
+                return text
+            }
+            await Self.wheel(scroll, 100)
+        }
+        throw CocoaError(.fileNoSuchFile)
+    }
+
+    /// Where the text `text` is drawn, from the top of the transcript's view; `nil` out of view.
+    private func textSpot(_ scroll: NSScrollView, _ text: String) -> CGFloat? {
+        Self.texts(in: scroll).first { $0.0 == text }.map { $0.1 }
+    }
+
+    /// The texts the transcript draws in view, each with how far from the view's top it is.
+    private static func texts(in scroll: NSScrollView) -> [(String, CGFloat)] {
+        guard let document = scroll.documentView else { return [] }
+        let visible = scroll.documentVisibleRect
+        func walk(_ view: NSView) -> [NSTextView] {
+            view.subviews.flatMap { ($0 as? NSTextView).map { [$0] } ?? walk($0) }
+        }
+        return walk(document).compactMap { text in
+            let frame = text.convert(text.bounds, to: document)
+            guard frame.intersects(visible), !text.string.isEmpty else { return nil }
+            return (text.string, (frame.minY - visible.minY).rounded())
+        }
+    }
+
     private func load() {
         fleet.applyForTesting(SessionUpdate(events: longSession(&script), streaming: []), to: script.key)
     }
@@ -465,6 +611,28 @@ final class TranscriptScrollTests {
     /// actor's other work through between slices.
     private static func runLoop(_ seconds: Double) {
         RunLoop.main.run(until: Date().addingTimeInterval(seconds))
+    }
+}
+
+/// The path of `PushingStack`, as the iPhone's tabs keep theirs.
+@MainActor @Observable final class NavPath {
+    var path: [NavRoute] = []
+}
+
+/// A session at the root of a navigation stack that pushes the sessions it opens, as on iPhone.
+private struct PushingStack: View {
+    let fleet: Fleet
+    let root: SessionKey
+    @Bindable var nav: NavPath
+
+    var body: some View {
+        NavigationStack(path: $nav.path) {
+            SessionView(fleet: fleet, key: root)
+                .navigationDestination(for: NavRoute.self) { route in
+                    if case .session(let key) = route { SessionView(fleet: fleet, key: key) }
+                }
+        }
+        .environment(\.sessionPath, $nav.path)
     }
 }
 
