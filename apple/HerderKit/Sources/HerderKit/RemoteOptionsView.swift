@@ -159,13 +159,13 @@ struct OwnVpnFacts: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.p12) {
             if !options.imported.isEmpty {
+                // Flat in the open row: a box here would be a card inside the group's card.
                 VStack(spacing: 0) {
                     ForEach(Array(options.imported.enumerated()), id: \.element.id) { index, tunnel in
                         if index > 0 { RowDivider() }
                         row(tunnel)
                     }
                 }
-                .surface(radius: Radius.md)
             }
             if importing {
                 form
@@ -359,7 +359,6 @@ struct HubWireGuardFacts: View {
                         .accessibilityIdentifier("remote-access-hub-wireguard-use")
                     }
                 }
-                .surface(radius: Radius.md)
             }
             if options.owner, options.answered {
                 if editing || options.hubWireGuard == nil {
