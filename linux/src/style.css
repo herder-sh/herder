@@ -393,11 +393,11 @@ spinner.tool-status {
 .pr-closed { color: @herder_pr_closed; }
 
 .pr-row {
-  padding: 9px 6px 9px 14px;
+  padding: 8px 4px 8px 12px;
 }
 
 .pr-row.line {
-  padding: 3px 6px 3px 14px;
+  padding: 4px 4px 4px 12px;
 }
 
 .pr-number {
@@ -406,19 +406,22 @@ spinner.tool-status {
 }
 
 .pr-title {
+  font-size: 13px;
   font-weight: 600;
 }
 
 .pr-meta {
-  font-size: 0.9em;
+  font-size: 11.5px;
 }
 
+/* A PR's state: a badge in the state's colour (`ds-badge`'s shape). */
 .pr-state {
-  font-size: 0.85em;
-  font-weight: bold;
-  padding: 0 7px;
-  border-radius: 99px;
-  background-color: alpha(currentColor, 0.14);
+  font-size: 11px;
+  font-weight: 500;
+  padding: 0 6px;
+  border-radius: 4px;
+  background-color: alpha(currentColor, 0.12);
+  border: 1px solid alpha(currentColor, 0.3);
 }
 
 .pr-check.ok { color: @herder_success; }
@@ -428,16 +431,17 @@ spinner.tool-status {
 
 .pr-branch {
   font-family: monospace;
+  font-size: 12px;
   color: @herder_text_muted;
 }
 
 /* The session view's PRs, over the transcript, in line with its cards. */
 .pr-strip {
-  padding: 6px 24px 6px 24px;
+  padding: 8px 24px 8px 24px;
 }
 
 .pr-heading {
-  margin-top: 6px;
+  margin-top: 8px;
 }
 
 /* Images: thumbnails of a prompt's, cropped to fill, and what the composer will send. */
@@ -1022,54 +1026,54 @@ button.pill-small {
 
 /* Find in the transcript, and the blocks it matches. */
 .find-bar {
-  background-color: @popover_bg_color;
-  border: 1px solid alpha(currentColor, 0.12);
-  border-radius: 10px;
-  padding: 4px 6px 4px 12px;
-  box-shadow: 0 2px 8px alpha(black, 0.25);
+  background-color: @herder_card;
+  border: 1px solid @herder_stroke;
+  border-radius: 8px;
+  padding: 4px 4px 4px 12px;
+  box-shadow: 0 6px 16px alpha(black, 0.16);
 }
 
 .find-match {
-  background-color: alpha(@accent_bg_color, 0.12);
+  background-color: alpha(@herder_attention, 0.18);
   border-radius: 6px;
 }
 
 .find-current {
-  background-color: alpha(@accent_bg_color, 0.3);
+  background-color: alpha(@herder_attention, 0.4);
   border-radius: 6px;
 }
 
-/* The checkpoint rail's card. */
+/* The checkpoint rail's card: a popover surface. */
 .checkpoint-card {
-  padding: 6px;
+  padding: 12px;
 }
 
-/* The children an agent spawned. */
+/* The children an agent spawned: one surface, its heading over a hairline. */
 .children-card {
-  background-color: @card_bg_color;
-  border: 1px solid alpha(currentColor, 0.1);
+  background-color: @herder_card;
+  border: 1px solid @herder_stroke;
   border-radius: 10px;
   margin: 4px 0;
 }
 
 .children-heading {
-  padding: 9px 12px;
+  padding: 8px 12px;
+  border-bottom: 1px solid @herder_stroke;
 }
 
 .children-list {
   background: none;
-  margin: 0 6px 6px 6px;
-  border: 1px solid alpha(currentColor, 0.08);
-  border-radius: 8px;
+  margin: 0;
+  border: none;
   padding: 4px;
 }
 
 .children-list > row {
-  border-radius: 7px;
+  border-radius: 6px;
 }
 
 .child-row {
-  padding: 6px 8px;
+  padding: 8px;
 }
 
 .child-dot {
@@ -1109,24 +1113,25 @@ button.pill-small {
 
 /* The inspector beside the transcript. */
 .inspector {
-  border-left: 1px solid alpha(currentColor, 0.1);
+  background-color: @herder_pane;
+  border-left: 1px solid @herder_stroke;
 }
 
 .inspector-content {
-  padding: 8px 12px 12px 12px;
+  padding: 12px 16px 16px 16px;
 }
 
+/* A turn's moments: a heading over its rail, no card. */
 .moment-group.turn {
-  background-color: @card_bg_color;
-  border: 1px solid alpha(currentColor, 0.08);
-  border-radius: 8px;
-  padding: 10px;
+  padding: 0;
 }
 
+/* The inspector's numbers: quiet cells on one surface. */
 .stat-tile {
-  background-color: @card_bg_color;
+  background-color: @herder_card;
+  border: 1px solid @herder_stroke;
   border-radius: 8px;
-  padding: 10px 12px;
+  padding: 8px 4px;
 }
 
 /* An artifact's card in the thread. */

@@ -2631,7 +2631,7 @@ fn spawned_children_are_one_card_with_their_states() {
     let (window, _) = open("chat");
     let texts = window.session_view().transcript_texts();
     for wanted in [
-        "Spawned 1 agent",
+        "Started 1 agent",
         "1 running",
         "Title of s-tests",
         "Running",
@@ -2680,10 +2680,10 @@ fn the_inspector_lists_each_turns_moments_and_the_sessions_numbers() {
     let events = inspector.event_texts();
     for wanted in [
         "2 turns",
-        "TURN 2",
+        "Turn 2",
         "Good. Now document the endpoint in the README.",
         "Failed · usage limit reached · resets 5:20pm (Europe/Vilnius)",
-        "TURN 1",
+        "Turn 1",
         "Add a health endpoint and test it.",
     ] {
         assert!(has(&events, wanted), "{wanted} in {events:?}");
