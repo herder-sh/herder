@@ -39,7 +39,7 @@ struct BotKnowledgeSheet: View {
         return DestructiveAction(
             verb: "Delete", object: "the memory of bot", identity: name, scope: .machine(machine),
             consequences: [count == 1 ? "The 1 fact it remembers. Its instructions stay." : "All \(count) facts it remembers. Its instructions stay."],
-            recovery: nil) {
+            recovery: nil, irreversible: BotKnowledge.clearingLoss) {
             await knowledge.clear()
             return knowledge.error
         }

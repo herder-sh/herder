@@ -1904,6 +1904,25 @@ fn a_bots_instructions_and_memory_open_in_one_sheet() {
         command,
         CommandBody::SetBotFact { fact_id: None, text, .. } if text == "Releases go out on Tuesdays"
     )));
+
+    // Clearing the memory asks first and says nothing brings the facts back.
+    sent.borrow_mut().clear();
+    let mut buttons: Vec<gtk::Button> = Vec::new();
+    crate::window::find_all_for_test(sheet.upcast_ref(), &mut buttons);
+    buttons
+        .iter()
+        .find(|button| button.label().as_deref() == Some("Clear Memory…"))
+        .expect("Clear Memory…")
+        .emit_clicked();
+    settle(Duration::from_millis(50));
+    let texts = dialog_texts(&top_dialog(&window));
+    for wanted in [
+        "This can’t be undone",
+        "herder keeps no copy. The bot knows these facts again only if someone tells it.",
+    ] {
+        assert!(has(&texts, wanted), "{wanted} in {texts:?}");
+    }
+    assert!(sent.borrow().is_empty());
 }
 
 #[gtk::test]
