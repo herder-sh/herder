@@ -162,9 +162,9 @@ when the object could live in more than one place ("Remove from Hub…").
 removal = DestructiveAction(
     verb: "Remove", object: "Claude login", identity: login.title,
     scope: .hub(hubName),                  // or .machine(name), .allMachines, .device
-    consequences: ["The sign-in is deleted. To use this account again, someone has to sign in to Claude again.",
-                   "Sessions using it move to the hub’s other logins."],
-    recovery: nil) {                       // nil: cannot be undone
+    consequences: ["Sessions using it move to the hub’s other logins."],
+    recovery: nil,                         // nil: cannot be undone
+    irreversible: "The sign-in is deleted. To use \(login.title) again, someone has to sign in to Claude again.") {
     await remove()                         // nil when done, else the refusal to show
 }
 …
@@ -174,7 +174,9 @@ Write consequences in the user's words: what they lose and what they would have 
 never how herder does it (no proxies, tokens, files or ids). `detail` is a quiet second name
 under the identity, only when it is needed to tell two namesakes apart (a label when two logins
 share an email); never a file name. The sheet states the object and its `ScopeTag`, "Where" and "Reaches" (neutral, so any verb reads right), what is
-lost, and an info ("Can be undone") or danger ("This can't be undone") callout. When
+lost, and an info ("Can be undone") or danger ("This can't be undone") callout. The danger
+callout says what is lost for good: `irreversible` when the screen can say it in the user's
+words (what they would have to do again), else "herder can't bring X back once it's gone". When
 `needsTyping` (fleet-wide or irreversible) the user types the identity. Escape cancels; Return
 never removes. The red button names the scope again ("Remove from trash-can-01"). A refusal is
 shown in the sheet. Removals that must first pick a machine pick it in a plain chooser, then

@@ -68,12 +68,12 @@ install -Dm644 linux/data/icons/hicolor/scalable/apps/sh.herder.Herder.svg \
 The window tests need a display: CI runs them under `xvfb-run`. Locally, use broadway:
 
 ```sh
-gtk4-broadwayd :7 &          # GTK 4's daemon; `broadwayd` is GTK 3's and never draws
-GDK_BACKEND=broadway BROADWAY_DISPLAY=:7 cargo test -p herder-gtk
-pkill -x gtk4-broadwayd      # not `pkill -f …`: that matches your own shell and kills it
+gtk4-broadwayd :23 & B=$!    # GTK 4's daemon; `broadwayd` is GTK 3's and never draws
+GDK_BACKEND=broadway BROADWAY_DISPLAY=:23 cargo test -p herder-gtk
+kill $B                      # only yours: `pkill` would stop other sessions' daemons too
 ```
 
-Set `GDK_BACKEND` explicitly, as a desktop session presets it to Wayland. No browser needs to
+Pick a display number no other session uses. Set `GDK_BACKEND` explicitly, as a desktop session presets it to Wayland. No browser needs to
 be attached and `GSK_RENDERER` stays unset: a screenshot test presents its widget in a window,
 lets it settle for about a second, then `screenshots::capture` asks for frames until one comes
 (`design_gallery_screenshots` is the pattern, light and dark through

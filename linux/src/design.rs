@@ -412,6 +412,9 @@ pub struct DestructiveAction {
     pub consequences: Vec<String>,
     /// How to get it back; `None` when it cannot be undone.
     pub recovery: Option<String>,
+    /// What is lost for good, in the red callout when `recovery` is `None`; `None` says herder
+    /// can't bring it back.
+    pub irreversible: Option<String>,
 }
 
 impl DestructiveAction {
@@ -419,6 +422,13 @@ impl DestructiveAction {
     /// one machine.
     pub fn needs_typing(&self) -> bool {
         self.recovery.is_none() || self.scope.is_fleet_wide()
+    }
+
+    /// The red callout's message when it cannot be undone.
+    pub fn irreversible_message(&self) -> String {
+        self.irreversible
+            .clone()
+            .unwrap_or_else(|| format!("herder can’t bring {} back once it’s gone.", self.identity))
     }
 
     /// "Remove Claude login ops@example.com from hub studio?"
@@ -515,10 +525,7 @@ pub fn confirmation(action: &DestructiveAction) -> Confirmation {
         None => callout(
             Tone::Danger,
             "This can’t be undone",
-            &format!(
-                "herder can’t bring {} back once it’s gone.",
-                action.identity
-            ),
+            &action.irreversible_message(),
             &[],
         ),
     });
@@ -828,11 +835,13 @@ pub fn gallery() -> gtk::Box {
             detail: String::new(),
             scope: Scope::Hub("studio".to_owned()),
             preposition: "from".to_owned(),
-            consequences: vec![
-                "The sign-in is deleted. To use this account again, someone has to sign in to Claude again.".to_owned(),
-                "Sessions using it move to the hub’s other logins.".to_owned(),
-            ],
+            consequences: vec!["Sessions using it move to the hub’s other logins.".to_owned()],
             recovery: None,
+            irreversible: Some(
+                "The sign-in is deleted. To use ops@example.com again, someone has to sign in \
+                 to Claude again."
+                    .to_owned(),
+            ),
         },
         machine_removal(),
     ] {
@@ -867,6 +876,7 @@ fn machine_removal() -> DestructiveAction {
              at once."
                 .to_owned(),
         ),
+        irreversible: None,
     }
 }
 
@@ -968,6 +978,7 @@ mod tests {
             preposition: "from".to_owned(),
             consequences: Vec::new(),
             recovery: recovery.map(str::to_owned),
+            irreversible: None,
         }
     }
 
@@ -979,6 +990,17 @@ mod tests {
         assert!(!removal(Scope::Machine("a".to_owned()), Some("Add it again.")).needs_typing());
         let hub = removal(Scope::Hub("studio".to_owned()), None);
         assert!(!hub.confirms("") && !hub.confirms("ops") && hub.confirms(" OPS@example.com "));
+    }
+
+    #[test]
+    fn an_irreversible_removal_says_what_is_lost() {
+        let mut login = removal(Scope::Hub("studio".to_owned()), None);
+        assert_eq!(
+            login.irreversible_message(),
+            "herder can’t bring ops@example.com back once it’s gone."
+        );
+        login.irreversible = Some("The sign-in is deleted.".to_owned());
+        assert_eq!(login.irreversible_message(), "The sign-in is deleted.");
     }
 
     #[test]

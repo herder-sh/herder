@@ -312,9 +312,9 @@ struct DesignGallery: View {
         let hub = DestructiveAction(
             verb: "Remove", object: "Claude login", identity: "ops@example.com",
             scope: .hub("studio"),
-            consequences: ["The sign-in is deleted. To use this account again, someone has to sign in to Claude again.",
-                           "Sessions using it move to the hub’s other logins."],
-            recovery: nil) { nil }
+            consequences: ["Sessions using it move to the hub’s other logins."],
+            recovery: nil,
+            irreversible: "The sign-in is deleted. To use ops@example.com again, someone has to sign in to Claude again.") { nil }
         let machine = DestructiveAction(
             verb: "Remove", object: "Claude login", identity: "ops@example.com",
             scope: .machine("trash-can-01"),

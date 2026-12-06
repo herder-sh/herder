@@ -28,12 +28,21 @@ struct DestructiveAction: Identifiable {
     /// How to get it back, if it can be: "Add it again; its login stays in its config
     /// directory." Nil when it cannot be undone.
     var recovery: String?
+    /// What is lost for good, in the red "This can’t be undone" callout when `recovery` is nil:
+    /// "The sign-in is deleted. To use ops@acme.com again, someone has to sign in to Claude
+    /// again." Nil says herder can't bring it back.
+    var irreversible: String?
     /// Carries the removal out: nil once done, else the refusal to show.
     let perform: @MainActor () async -> String?
 
     /// Whether the user must type `identity` to confirm: when it cannot be undone, or when it
     /// reaches more than one machine.
     var needsTyping: Bool { recovery == nil || scope.isFleetWide }
+
+    /// The red callout's message when it cannot be undone.
+    var irreversibleMessage: String {
+        irreversible ?? "herder can’t bring \(identity) back once it’s gone."
+    }
 
     /// The question: "Remove Claude login ops@acme.com from hub studio?"
     var title: String { "\(verb) \(object) \(identity) \(preposition) \(scope.place)?" }
@@ -163,8 +172,7 @@ struct DestructiveConfirmation: View {
         if let recovery = action.recovery {
             Callout(.info, title: "Can be undone", message: recovery)
         } else {
-            Callout(.danger, title: "This can’t be undone",
-                    message: "herder can’t bring \(action.identity) back once it’s gone.")
+            Callout(.danger, title: "This can’t be undone", message: action.irreversibleMessage)
         }
     }
 

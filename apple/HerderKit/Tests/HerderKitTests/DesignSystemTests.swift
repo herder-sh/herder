@@ -120,6 +120,17 @@ import Testing
         #expect(device.confirmTitle == "Forget on this device")
     }
 
+    /// The red callout says what is lost for good, in the screen's own words when it has them.
+    @Test func anIrreversibleRemovalSaysWhatIsLost() {
+        let plain = DestructiveAction(verb: "Remove", object: "machine", identity: "trash-can-01",
+                                      scope: .hub("studio")) { nil }
+        #expect(plain.irreversibleMessage == "herder can’t bring trash-can-01 back once it’s gone.")
+        let login = DestructiveAction(verb: "Remove", object: "Claude login", identity: "ops@example.com",
+                                      scope: .hub("studio"),
+                                      irreversible: "The sign-in is deleted.") { nil }
+        #expect(login.irreversibleMessage == "The sign-in is deleted.")
+    }
+
     @Test func aScopeSaysWhatItReaches() {
         #expect(Scope.hub("studio").reach == "every machine on hub studio")
         #expect(Scope.hub("").reach == "every machine on the hub")
