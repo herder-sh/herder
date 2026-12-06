@@ -229,7 +229,7 @@ impl Inspector {
                 format!("{} turns", stats.turns)
             })
             .xalign(0.0)
-            .css_classes(["ds-meta"])
+            .css_classes(["dim-label", "caption"])
             .build();
         self.events.append(&count);
         let running = session.running();
@@ -240,10 +240,10 @@ impl Inspector {
         }
 
         clear(&self.stats);
+        // The four numbers on one card, as one group.
         let tiles = gtk::Grid::builder()
-            .column_spacing(8)
-            .row_spacing(8)
             .column_homogeneous(true)
+            .css_classes(["card"])
             .build();
         let tools: usize = stats.tools.iter().map(|(_, count)| count).sum();
         for (at, (label, value)) in [
@@ -260,13 +260,13 @@ impl Inspector {
             tile.append(
                 &gtk::Label::builder()
                     .label(&value)
-                    .css_classes(["ds-title", "numeric"])
+                    .css_classes(["heading", "numeric"])
                     .build(),
             );
             tile.append(
                 &gtk::Label::builder()
                     .label(label)
-                    .css_classes(["ds-meta"])
+                    .css_classes(["dim-label", "caption"])
                     .build(),
             );
             tiles.attach(&tile, at as i32, 0, 1, 1);
@@ -297,7 +297,7 @@ impl Inspector {
                         .width_chars(10)
                         .max_width_chars(14)
                         .ellipsize(gtk::pango::EllipsizeMode::Middle)
-                        .css_classes(["ds-meta", "ds-secondary"])
+                        .css_classes(["caption", "dim-label"])
                         .build(),
                 );
                 let bar = gtk::LevelBar::builder()
@@ -311,15 +311,17 @@ impl Inspector {
                 row.append(
                     &gtk::Label::builder()
                         .label(count.to_string())
-                        .css_classes(["ds-meta", "numeric"])
+                        .css_classes(["dim-label", "caption", "numeric"])
                         .build(),
                 );
                 self.stats.append(&row);
             }
         }
-        let grid = gtk::Grid::builder()
-            .column_spacing(12)
-            .row_spacing(6)
+        // The session's facts as libadwaita draws them: a boxed list of rows, each value dim
+        // at the trailing end.
+        let facts = gtk::ListBox::builder()
+            .selection_mode(gtk::SelectionMode::None)
+            .css_classes(["boxed-list"])
             .build();
         let or_dash = |text: &str| {
             if text.is_empty() {
@@ -342,36 +344,22 @@ impl Inspector {
             ("Branch", or_dash(&session.branch)),
             ("Worktree", or_dash(&session.worktree)),
         ];
-        for (row, (label, value)) in pairs.into_iter().enumerate() {
-            let row = row as i32;
-            grid.attach(
-                &gtk::Label::builder()
-                    .label(label)
-                    .xalign(0.0)
-                    .css_classes(["ds-body", "ds-secondary"])
-                    .build(),
-                0,
-                row,
-                1,
-                1,
-            );
-            grid.attach(
+        for (label, value) in pairs {
+            let row = adw::ActionRow::builder().title(label).build();
+            row.add_suffix(
                 &gtk::Label::builder()
                     .label(&value)
-                    .xalign(0.0)
-                    .hexpand(true)
                     .selectable(true)
                     .ellipsize(gtk::pango::EllipsizeMode::Middle)
-                    .css_classes(["ds-body"])
+                    .max_width_chars(24)
+                    .tooltip_text(&value)
+                    .css_classes(["dim-label"])
                     .build(),
-                1,
-                row,
-                1,
-                1,
             );
+            facts.append(&row);
         }
         // What the session runs on leads, as on the Mac; the numbers follow.
-        self.stats.prepend(&grid);
+        self.stats.prepend(&facts);
     }
 
     /// The events pane's texts, newest turn first.
@@ -409,14 +397,14 @@ fn section(title: &str, trailing: Option<&str>) -> gtk::Box {
             .label(title)
             .xalign(0.0)
             .hexpand(true)
-            .css_classes(["ds-title"])
+            .css_classes(["heading"])
             .build(),
     );
     if let Some(trailing) = trailing {
         row.append(
             &gtk::Label::builder()
                 .label(trailing)
-                .css_classes(["ds-meta"])
+                .css_classes(["dim-label", "caption"])
                 .build(),
         );
     }
@@ -433,7 +421,7 @@ fn group_card(group: &Group, running: bool, session: &Session) -> gtk::Box {
             &gtk::Label::builder()
                 .label(format!("Turn {turn}"))
                 .xalign(0.0)
-                .css_classes(["ds-caption"])
+                .css_classes(["caption", "dim-label"])
                 .build(),
         );
     }

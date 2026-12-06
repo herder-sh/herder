@@ -345,7 +345,7 @@ struct PRLine: View {
             }
             .padding(.horizontal, Space.p8)
             .frame(minHeight: ControlHeight.md)
-            .background(hovering ? Theme.raised : .clear, in: .rect(cornerRadius: Radius.sm))
+            .background(hovering ? Theme.hover : .clear, in: .rect(cornerRadius: Radius.sm))
             .hitTarget()
         }
         .buttonStyle(.plain)

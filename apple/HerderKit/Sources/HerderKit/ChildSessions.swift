@@ -114,7 +114,7 @@ private struct ChildRow: View {
         }
         .padding(.horizontal, Space.p8)
         .padding(.vertical, Space.p8)
-        .background(hovering ? Theme.raised : .clear, in: .rect(cornerRadius: Radius.sm))
+        .background(hovering ? Theme.hover : .clear, in: .rect(cornerRadius: Radius.sm))
         .contentShape(.rect)
         .onHover { hovering = $0 }
         .help(child.task)
@@ -349,7 +349,7 @@ private struct ReportCard: View {
                 }
                 .padding(.horizontal, Space.p6)
                 .padding(.vertical, Space.p4)
-                .background(hovering ? Theme.raised : .clear, in: .rect(cornerRadius: Radius.sm))
+                .background(hovering ? Theme.hover : .clear, in: .rect(cornerRadius: Radius.sm))
                 .padding(.horizontal, -Space.p6)
                 .padding(.vertical, -Space.p4)
                 .contentShape(.rect)
