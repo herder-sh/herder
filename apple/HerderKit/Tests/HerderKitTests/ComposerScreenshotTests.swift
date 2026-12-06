@@ -35,6 +35,12 @@ import Testing
                                 width: device.width, scheme: scheme, named: "composer-drafted-\(suffix)")
                 try await shoot(composer(text: "Review this with $"), width: device.width, scheme: scheme,
                                 named: "composer-skills-\(suffix)")
+                // Long names: the footer truncates, the model's name gives way last, nothing wraps.
+                try await shoot(composer(text: "Check the release notes", machine: "studio-macbook-pro-in-the-office",
+                                         account: "a-very-long-account-label@example-company.com",
+                                         branch: "herder/fix-the-flaky-reconnect-test-on-slow-links",
+                                         current: Self.longModel),
+                                width: device.width, scheme: scheme, named: "composer-long-\(suffix)")
                 try await shoot(VStack(spacing: 6) {
                     QueueTray(fleet: fleet, key: key, queue: queue, running: true)
                     composer(running: true)
@@ -48,23 +54,28 @@ import Testing
     }
 
     private func composer(
-        text: String = "", images: [Herder.Image] = [], files: [PromptFile] = [], running: Bool = false
+        text: String = "", images: [Herder.Image] = [], files: [PromptFile] = [], running: Bool = false,
+        machine: String = "trash-can-01", account: String = "work", branch: String = "herder/fix-reconnect",
+        current: ModelCatalog.Choice = Self.current
     ) -> some View {
         ComposerBox(
             text: .constant(text), images: .constant(images), files: .constant(files),
-            placeholder: "Ask for changes, or describe what to build", models: Self.groups, current: Self.current,
+            placeholder: "Ask for changes, or describe what to build", models: Self.groups, current: current,
             mode: .autoEdit, running: running, choose: { _ in }, settings: Self.sections, skills: Self.skills,
             setMode: { _ in }, send: {}, stop: {}
         ) {
-            FooterMenu(section: Self.sections[1], text: "trash-can-01")
-            FooterMenu(section: Self.sections[0], text: "work")
+            FooterMenu(section: Self.sections[1], text: machine)
+            FooterMenu(section: Self.sections[0], text: account)
             Spacer()
-            Label("herder/fix-reconnect", systemImage: "arrow.triangle.branch").lineLimit(1).layoutPriority(-1)
+            Label(branch, systemImage: "arrow.triangle.branch").lineLimit(1).layoutPriority(-1)
         }
         .environment(\.focusesPrompt, false)
     }
 
     private static let current = ModelCatalog.Choice(provider: "claude", model: "claude-opus-5-5")
+
+    /// A model the catalog does not know, shown by its id.
+    private static let longModel = ModelCatalog.Choice(provider: "claude", model: "claude-sonnet-4-5-20250929-preview")
 
     private static let groups = ModelCatalog.groups(providers: ["claude", "codex"], current: current, used: [:],
                                                     offersDefault: false)
@@ -76,6 +87,9 @@ import Testing
             Account(accountId: "ops", provider: "claude", label: "ops", configDir: nil, email: "ops@example.com",
                     usage: [UsageWindow(window: "5h", usedPercent: 92, resetsAt: nil)], fallback: true),
             Account(accountId: "codex", provider: "codex", label: "codex", configDir: nil, email: nil, usage: []),
+            Account(accountId: "long", provider: "claude", label: "a-very-long-account-label",
+                    configDir: nil, email: "someone.with.a.long.name@example-company.com",
+                    usage: [UsageWindow(window: "week", usedPercent: 12, resetsAt: nil)]),
         ]
         return [
             SettingsSection(kind: .account, options: SettingsOption.accounts(accounts, current: "work"),
