@@ -287,6 +287,18 @@ struct DataRow<Leading: View, Accessories: View, Items: View>: View {
     @ViewBuilder var menu: Items
     @State private var hovered = false
 
+    init(title: String, subtitle: String = "", titleTruncation: Text.TruncationMode = .tail,
+         open: (() -> Void)? = nil, @ViewBuilder leading: () -> Leading,
+         @ViewBuilder accessories: () -> Accessories, @ViewBuilder menu: () -> Items) {
+        self.title = title
+        self.subtitle = subtitle
+        self.titleTruncation = titleTruncation
+        self.open = open
+        self.leading = leading()
+        self.accessories = accessories()
+        self.menu = menu()
+    }
+
     var body: some View {
         HStack(spacing: Space.p12) {
             if let open {
