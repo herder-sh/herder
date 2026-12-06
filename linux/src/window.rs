@@ -385,8 +385,8 @@ impl MainWindow {
         let splashed = gtk::Overlay::builder().child(&outer).vexpand(true).build();
         splashed.add_overlay(splash.widget());
         let demo_banner = adw::Banner::builder()
-            .title("Demo")
-            .button_label("Leave demo")
+            .title("Demo · sample machines and sessions, to look around")
+            .button_label("Leave Demo")
             .revealed(false)
             .build();
         let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -582,9 +582,9 @@ impl MainWindow {
         add_first.connect_clicked(move |_| adder.hub.add_machine(&adder.window, ""));
         this.empty.set_child(Some(&add_first));
         let adder = this.clone();
-        welcome_existing.connect_activated(move |_| adder.hub.add_machine(&adder.window, ""));
+        welcome_existing.connect_clicked(move |_| adder.hub.add_machine(&adder.window, ""));
         let window = this.window.clone();
-        welcome_new.connect_activated(move |_| new_to_herder(&window));
+        welcome_new.connect_clicked(move |_| new_to_herder(&window));
         let toaster = this.clone();
         this.integrations
             .set_toast(Rc::new(move |message| toaster.toast(message)));
@@ -1662,34 +1662,29 @@ fn day(at: Timestamp) -> String {
 /// for someone who already uses it, signing in with a code an app of theirs approves, and
 /// for someone new. Its two rows, to wire.
 // screen: welcome
-fn welcome_page() -> (gtk::Widget, adw::ActionRow, adw::ActionRow) {
-    let new = adw::ActionRow::builder()
-        .title("I’m new to herder")
-        .subtitle("Set up your first machine.")
-        .activatable(true)
+fn welcome_page() -> (gtk::Widget, gtk::Button, gtk::Button) {
+    // One primary action, as the Mac's and iPhone's Welcome.
+    let new = gtk::Button::builder()
+        .label("Get Started")
+        .css_classes(["pill", "suggested-action"])
         .build();
-    new.add_prefix(&gtk::Image::from_icon_name("list-add-symbolic"));
-    new.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
-    let existing = adw::ActionRow::builder()
-        .title("I already use herder")
-        .subtitle("Add this computer from your iPhone, Mac or another computer.")
-        .activatable(true)
+    let existing = gtk::Button::builder()
+        .label("I Already Use herder")
+        .css_classes(["pill"])
         .build();
-    existing.add_prefix(&gtk::Image::from_icon_name("avatar-default-symbolic"));
-    existing.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
-    let choices = adw::PreferencesGroup::new();
-    choices.add(&new);
-    choices.add(&existing);
+    let choices = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(8)
+        .halign(gtk::Align::Center)
+        .width_request(280)
+        .build();
+    choices.append(&new);
+    choices.append(&existing);
     let page = adw::StatusPage::builder()
         .icon_name("sh.herder.Herder")
         .title("Welcome to herder")
-        .description("Run your coding agents on your own machines, and drive them from here.")
-        .child(
-            &adw::Clamp::builder()
-                .maximum_size(520)
-                .child(&choices)
-                .build(),
-        )
+        .description("Run your coding agents on your own machines, and drive them from anywhere.")
+        .child(&choices)
         .vexpand(true)
         .build();
     let view = adw::ToolbarView::new();
