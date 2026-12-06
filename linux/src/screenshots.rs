@@ -1398,22 +1398,25 @@ fn bots_screenshots() {
     sheet.close();
     settle(Duration::from_millis(400));
 
-    // Removing the bot can't be undone, so it says what is lost and asks for its name.
-    let mut buttons: Vec<gtk::Button> = Vec::new();
-    crate::window::find_all_for_test(window.root().upcast_ref(), &mut buttons);
-    buttons
-        .iter()
-        .rfind(|button| button.label().as_deref() == Some("Remove…") && button.is_mapped())
-        .expect("Remove…")
-        .emit_clicked();
-    settle(Duration::from_millis(1000));
-    let mut dialogs: Vec<adw::Dialog> = Vec::new();
-    crate::window::find_all_for_test(window.root().upcast_ref(), &mut dialogs);
-    let ask = dialogs
+    // Removing the bot can't be undone, so it says what is lost and asks for its name. Its
+    // dialog opens on an entry, which broadway can't present, so it draws in its own window.
+    let bot = screenshot_bots()
         .into_iter()
-        .rfind(|dialog| dialog.is_mapped())
-        .expect("the confirmation");
-    capture(&ask, &dir.join("bot-remove.png"));
+        .find(|bot| bot.bot_id.as_str() == "trash-can")
+        .expect("trash-can");
+    let dialog = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    dialog.add_css_class("ds-dialog");
+    dialog.append(
+        &crate::design::confirmation(&crate::integrations::bot_removal(&bot, "studio")).root,
+    );
+    let window = adw::Window::builder()
+        .default_width(460)
+        .content(&dialog)
+        .build();
+    window.present();
+    settle(Duration::from_millis(1500));
+    capture(&dialog, &dir.join("bot-remove.png"));
+    window.close();
 }
 
 /// The Remote access page over the Mac's screenshot fleet: its summary open on Your VPN, each

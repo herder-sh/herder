@@ -156,7 +156,10 @@ struct BotPage: View {
     private func people(_ bot: Bot) -> some View {
         VStack(alignment: .leading, spacing: Space.p8) {
             SectionHeader(title: "People", count: bot.allow.count) {
-                InfoButton(text: BotRole.legend)
+                Button("Add…") { sheet = .addPerson }
+                    .buttonStyle(.secondary)
+                    .accessibilityLabel("Add person")
+                    .accessibilityIdentifier("bot-add-person")
             }
             if let hint = BotRole.hint(bot.allow) {
                 Callout(.warning, title: "No owner", message: hint).accessibilityIdentifier("bot-no-owner")
@@ -164,14 +167,11 @@ struct BotPage: View {
             SettingsGroup {
                 if bot.allow.isEmpty {
                     EmptyRow(text: "No one yet. The bot answers only the people listed here.")
-                    RowDivider()
                 }
-                ForEach(bot.allow, id: \.externalUserId) { user in
+                ForEach(Array(bot.allow.enumerated()), id: \.element.externalUserId) { index, user in
+                    if index > 0 { RowDivider() }
                     personRow(user)
-                    RowDivider()
                 }
-                AddRow(title: "Add person…") { sheet = .addPerson }
-                    .accessibilityIdentifier("bot-add-person")
             }
         }
     }
@@ -198,6 +198,7 @@ struct BotPage: View {
                 Text("Custom…").tag(BotRole.custom)
             }
             .controlSize(.small)
+            .help(BotRole.legend)
         }
         .accessibilityIdentifier("bot-person-\(id)")
     }
@@ -333,20 +334,20 @@ struct BotPage: View {
     private func channels(_ bot: Bot) -> some View {
         VStack(alignment: .leading, spacing: Space.p8) {
             SectionHeader(title: "Channels", count: bot.channelBindings.count) {
-                InfoButton(text: "New threads in these channels work on their own project. In \(bot.kind.label), “@\(bot.name) use ‹project›” in a channel adds it here.")
+                Button("Add…") { sheet = .addChannel }
+                    .buttonStyle(.secondary)
+                    .accessibilityLabel("Add channel")
+                    .accessibilityIdentifier("bot-add-channel")
             }
             SettingsGroup {
                 if bot.channelBindings.isEmpty {
                     EmptyRow(text: "Every channel uses the default project")
-                    RowDivider()
                 }
-                ForEach(bot.channelBindings, id: \.channelId) { binding in
+                ForEach(Array(bot.channelBindings.enumerated()), id: \.element.channelId) { index, binding in
+                    if index > 0 { RowDivider() }
                     SummaryRow(title: binding.channelId, value: fleet.projectName(binding.projectId), saved: saves[binding.channelId],
                                open: { sheet = .channel(binding.channelId) })
-                    RowDivider()
                 }
-                AddRow(title: "Add channel…") { sheet = .addChannel }
-                    .accessibilityIdentifier("bot-add-channel")
             }
         }
     }
@@ -562,7 +563,7 @@ private struct AddChannelSheet: View {
                 TextInput(placeholder: "C012AB3CD", text: $channel, mono: true)
                     .accessibilityIdentifier("bot-channel-id")
             }
-            FormField(label: "Project", help: "New threads in the channel work on it.") {
+            FormField(label: "Project", help: "New threads in the channel work on it. “@\(bot.name) use ‹project›” in the channel does the same.") {
                 ValueMenu(title: "Project", selection: $project, label: project.map(projectName) ?? "Pick a project") {
                     ForEach(projects, id: \.projectId) { Text($0.name).tag(Optional($0.projectId)) }
                 }
