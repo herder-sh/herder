@@ -59,7 +59,7 @@ import Testing
                         named: "settings-diagnostics-ask-\(scheme).png")
     }
 
-    /// At the Mac's width only: hosted on the Mac, the page keeps the index the iPhone drops.
+    /// At the Mac's width: one column, centred, no section index.
     @Test(arguments: schemes)
     func drawsAProjectsSettings(scheme: String) async throws {
         guard case .opened(let fleet) = Profile.open(at: temporaryProfile(), client: "test") else {
