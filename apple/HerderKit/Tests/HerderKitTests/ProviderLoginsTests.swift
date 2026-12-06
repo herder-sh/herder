@@ -209,8 +209,8 @@ func sampleProviderLogins(now: Date = .now) -> [ProviderLogin] {
         #expect(await logins.rename(logins.logins[0], to: ""))
         #expect(logins.logins[0].label == "ada@example.com")
         #expect(HubLogins.ownName(logins.logins[0]) == "")
-        // It now reads as the Codex login does, so it shows which file it is.
-        #expect(HubLogins.subtitle(logins.logins[0], among: logins.logins) == "Claude · claude-ada@example.com.json")
+        // It reads as the Codex login does, but its provider already tells them apart.
+        #expect(HubLogins.subtitle(logins.logins[0], among: logins.logins) == "Claude")
         #expect(hub.sent.dropFirst() == [
             .setProviderLogin(name: work.name, label: "Personal", fallback: nil),
             .setProviderLogin(name: work.name, label: "", fallback: nil),

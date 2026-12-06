@@ -140,13 +140,16 @@ final class HubLogins {
     }
 
     /// A login's second line: its provider, its email when the title is not, "fallback" when it
-    /// is one, and, when another login of `among` reads the same, the proxy's file name, so two
-    /// logins never look alike.
+    /// is one, and, only when another login of `among` of the same provider reads the same, the
+    /// proxy's file name, the one thing that tells such namesakes apart.
     nonisolated static func subtitle(_ login: ProviderLogin, among: [ProviderLogin]) -> String {
         var parts = [ModelCatalog.providerName(login.provider)]
         if let email = login.email, email != title(login) { parts.append(email) }
         if login.fallback { parts.append("fallback") }
-        let namesakes = among.filter { $0.name != login.name && title($0) == title(login) }
+        let namesakes = among.filter {
+            $0.name != login.name && $0.provider == login.provider && title($0) == title(login)
+                && $0.email == login.email
+        }
         if !namesakes.isEmpty { parts.append(login.name) }
         return parts.joined(separator: " · ")
     }
