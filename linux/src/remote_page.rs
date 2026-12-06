@@ -716,6 +716,7 @@ impl RemotePage {
     fn machine_routes(&self, machine: &MachineRoutes) -> adw::ExpanderRow {
         let row = adw::ExpanderRow::builder()
             .title(glib::markup_escape_text(&machine.name))
+            .title_lines(1)
             .expanded(self.state.borrow().machine_open.as_ref() == Some(&machine.host_id))
             .build();
         row.add_css_class("machine-routes");
@@ -849,6 +850,7 @@ impl RemotePage {
         for way in Way::sorted(reach) {
             let row = adw::ExpanderRow::builder()
                 .title(way.name())
+                .title_lines(1)
                 .expanded(open == Some(way))
                 .build();
             row.add_css_class("way-in");
