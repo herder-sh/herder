@@ -621,13 +621,15 @@ private struct FollowsEnd: ViewModifier {
     /// under it; else takes where they are as their place.
     private func checkPlace() {
         guard let state = latest.state else { return }
-        guard !follows, !scrolling, !moving.now, !handJustMoved, !wheeled else {
-            place.hold(state.visible)
+        let height = state.contentHeight
+        let readerMoves = scrolling || moving.now || handJustMoved || wheeled
+        guard !follows, !readerMoves || place.contentChanged(height) else {
+            place.hold(state.visible, height: height)
             return
         }
-        switch place.place(in: state.visible) {
+        switch place.place(in: state.visible, height: height) {
         case .kept:
-            place.hold(state.visible)
+            place.hold(state.visible, height: height)
         case .moved(let drift):
             log.kept(drift: drift, key: key)
             position.scrollTo(y: state.offsetY + drift)
