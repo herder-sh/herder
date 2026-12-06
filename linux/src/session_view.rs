@@ -567,7 +567,7 @@ impl SessionView {
                 match state.status {
                     SessionStatus::Archived => Some("This session is archived and read-only."),
                     SessionStatus::Moved => {
-                        Some("This session moved to another host and is read-only here.")
+                        Some("This session moved to another machine and is read-only here.")
                     }
                     _ => None,
                 }
@@ -767,11 +767,7 @@ impl SessionView {
             return;
         }
         let state = self.state.borrow();
-        self.inspector.show(
-            &state.session,
-            &state.machine_name,
-            state_mark(state.status, &state.session).1,
-        );
+        self.inspector.show(&state.session, &state.machine_name);
     }
 
     /// Sends `prompt` again, as the composer sends one.
