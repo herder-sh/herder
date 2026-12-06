@@ -1032,7 +1032,10 @@ fn integrations_lists_the_machines_bots_then_the_catalog() {
     // Alex is a driver; make them an approver.
     let alex = picks
         .iter()
-        .find(|pick| pick.tooltip_text().as_deref() == Some("Role of Alex"))
+        .find(|pick| {
+            pick.tooltip_text()
+                .is_some_and(|tip| tip.starts_with("Role of Alex\n"))
+        })
         .expect("Alex's role");
     assert_eq!(alex.selected(), 0);
     sent.borrow_mut().clear();
@@ -1048,6 +1051,24 @@ fn integrations_lists_the_machines_bots_then_the_catalog() {
         .expect("the bot put");
     let alex = &put.allow[1];
     assert!(alex.dm && alex.channels && alex.approve && !alex.owner);
+
+    // People's one action, Add…, sits on its header and asks for the person.
+    let mut buttons: Vec<gtk::Button> = Vec::new();
+    for row in window.integrations_rows() {
+        if let Some(group) = row.ancestor(adw::PreferencesGroup::static_type()) {
+            crate::window::find_all_for_test(&group, &mut buttons);
+        }
+    }
+    buttons
+        .iter()
+        .find(|button| button.tooltip_text().as_deref() == Some("Add person"))
+        .expect("People's Add…")
+        .emit_clicked();
+    settle(Duration::from_millis(50));
+    let ask = top_dialog(&window)
+        .downcast::<adw::AlertDialog>()
+        .expect("the add-person dialog");
+    assert_eq!(ask.heading().as_deref(), Some("Add person"));
 }
 
 /// A machine's settings as a daemon sends them: `mcp_servers` and `public_addresses` as given.
