@@ -1389,14 +1389,6 @@ fn remote_access_screenshots() {
             settle(Duration::from_millis(600));
             capture(&window.root(), &dir.join(format!("{name}{suffix}.png")));
         };
-        // A dialog alone: broadway fails drawing a window under one.
-        let shot_dialog = |window: &MainWindow, name: &str| {
-            settle(Duration::from_millis(600));
-            let mut dialogs: Vec<adw::Dialog> = Vec::new();
-            crate::window::find_all_for_test(window.root().upcast_ref(), &mut dialogs);
-            let dialog = dialogs.last().expect("a dialog");
-            capture(dialog, &dir.join(format!("{name}{suffix}.png")));
-        };
         let window = MainWindow::new(None);
         window.present();
         window.set_size(1200, 900);
@@ -1483,8 +1475,9 @@ fn remote_access_screenshots() {
         shot(&window, "machine");
         machine.set_expanded(false);
         window.hub_scroll_to(0.0);
-        crate::remote_page::address_headers(
-            &window.root(),
+        // The proxy headers dialog's content in a window of its own: broadway's server
+        // fails presenting a dialog over the full page.
+        let dialog = crate::remote_page::address_headers_dialog(
             std::rc::Rc::new(crate::view_tests::RemoteOps(std::rc::Rc::default())),
             &herder_protocol::HostId::new("herder-hub-0"),
             "wss://hub.example.com",
@@ -1493,8 +1486,16 @@ fn remote_access_screenshots() {
                 "cf-access-client-secret".to_owned(),
             ],
         );
-        shot_dialog(&window, "address-headers");
-        close_dialogs(&window);
+        let content = dialog.child().expect("the dialog's content");
+        dialog.set_child(None::<&gtk::Widget>);
+        let frame = adw::Window::builder()
+            .default_width(480)
+            .content(&content)
+            .build();
+        frame.present();
+        settle(Duration::from_millis(600));
+        capture(&frame, &dir.join(format!("address-headers{suffix}.png")));
+        frame.close();
 
         // The confirmation Turn Off… asks, drawn in a window of its own: broadway's server
         // fails drawing a dialog that opens on an input.
@@ -1531,16 +1532,6 @@ fn remote_access_screenshots() {
         none.root().close();
         window.root().close();
     }
-}
-
-/// Closes every dialog over `window`.
-fn close_dialogs(window: &MainWindow) {
-    let mut dialogs: Vec<adw::Dialog> = Vec::new();
-    crate::window::find_all_for_test(window.root().upcast_ref(), &mut dialogs);
-    for dialog in dialogs {
-        dialog.force_close();
-    }
-    settle(Duration::from_millis(200));
 }
 
 /// An agent's `request_secret` and `store_secret` cards, as the Mac's request-secret

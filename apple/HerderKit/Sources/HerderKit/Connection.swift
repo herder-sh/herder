@@ -130,7 +130,7 @@ struct SignalLabel: View {
                 default:
                     ReachMark(reach: .offline)
                 }
-                Text(word).foregroundStyle(signal == .slow ? Theme.attention : Theme.secondary)
+                Text(word).foregroundStyle(Theme.secondary)
             }
             .fixedSize()
             .accessibilityElement(children: .combine)
