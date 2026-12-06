@@ -1386,7 +1386,7 @@ impl MainWindow {
         card.add_css_class("request-card");
         let (what, shown) = lists::request_ask(&request.kind);
         let icon = match &request.kind {
-            RequestKind::Approval { .. } => "emblem-important-symbolic",
+            RequestKind::Approval { .. } => "security-high-symbolic",
             RequestKind::Question { .. } => "dialog-question-symbolic",
         };
         let top = gtk::Box::new(gtk::Orientation::Horizontal, 8);

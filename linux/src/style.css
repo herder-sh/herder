@@ -682,7 +682,7 @@ searchbar entry,
    answer that lets the agent go on is the suggested (blue) button. */
 .request-card {
   background-color: @herder_card;
-  border: 1px solid alpha(@herder_attention, 0.45);
+  border: 1px solid mix(@herder_card, @herder_attention, 0.5);
   border-radius: 10px;
   padding: 16px;
   margin-bottom: 12px;
@@ -1073,16 +1073,16 @@ button.pill-small {
 /* A standing failure, with its fixes: a callout, amber for what the user can fix or wait
    out, red for a turn that failed. */
 .failure-card {
-  background-color: alpha(@herder_attention, 0.08);
-  border: 1px solid alpha(@herder_attention, 0.35);
+  background-color: mix(@herder_card, @herder_attention, 0.08);
+  border: 1px solid mix(@herder_card, @herder_attention, 0.4);
   border-radius: 8px;
   padding: 12px;
   margin: 6px 0;
 }
 
 .failure-card.problem {
-  background-color: alpha(@herder_error, 0.08);
-  border-color: alpha(@herder_error, 0.35);
+  background-color: mix(@herder_card, @herder_error, 0.08);
+  border-color: mix(@herder_card, @herder_error, 0.4);
 }
 
 .failure-card .failure-icon {
