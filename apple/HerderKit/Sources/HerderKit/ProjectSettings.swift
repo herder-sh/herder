@@ -74,10 +74,13 @@ struct ProjectSettingsPage: View {
         SettingsList(title: "Machines") {
             ForEach(Array(reach.clones.enumerated()), id: \.element.id) { index, clone in
                 if index > 0 { RowDivider() }
-                DataRow(title: clone.name, subtitle: clone.paths.joined(separator: " · ")) {
+                DataRow(title: clone.name, subtitle: clone.paths.joined(separator: " · "), open: nil) {
                     Text(clone.sessions == 1 ? "1 session" : "\(clone.sessions) sessions")
                         .font(Theme.meta).foregroundStyle(Theme.secondary).monospacedDigit()
-                    if let path = clone.paths.first { CopyButton(text: path) }
+                } menu: {
+                    ForEach(clone.paths, id: \.self) { path in
+                        Button(clone.paths.count == 1 ? "Copy Path" : "Copy \(path)") { Clipboard.string = path }
+                    }
                 }
             }
             if let remote = reach.remote {
@@ -96,7 +99,6 @@ struct ProjectSettingsPage: View {
                 }
             }
         }
-        .detailSection("Machines")
     }
 
     private func detail(_ machine: ProjectReach.Missing, remote: String) -> String {
@@ -128,7 +130,6 @@ struct ProjectSettingsPage: View {
             }
             .accessibilityIdentifier("project-skills-link")
         }
-        .detailSection("MCP servers & skills")
     }
 
     /// Removing the project from one of its machines, once its sessions there are archived.
@@ -214,7 +215,6 @@ struct ProjectSettingsForm: View {
                 }
             }
             .disabled(!owner)
-            .detailSection("Appearance")
             SettingsList(title: "New sessions") {
                 if machines.count > 1 {
                     SettingRow(label: "On", hint: "Each machine keeps its own") {
@@ -278,7 +278,6 @@ struct ProjectSettingsForm: View {
                 }
                 .disabled(!owner)
             }
-            .detailSection("New sessions")
             if let error {
                 Callout(.danger, title: "That didn’t save", message: error)
             }
