@@ -172,7 +172,7 @@ removal = DestructiveAction(
 Write consequences in the user's words: what they lose and what they would have to do again,
 never how herder does it (no proxies, tokens, files or ids). `detail` is a quiet second name
 under the identity, only when it is needed to tell two namesakes apart (a label when two logins
-share an email); never a file name. The sheet states the object and its `ScopeTag`, "Removed from" and "Reaches", what else is
+share an email); never a file name. The sheet states the object and its `ScopeTag`, "Where" and "Reaches" (neutral, so any verb reads right), what is
 lost, and an info ("Can be undone") or danger ("This can't be undone") callout. When
 `needsTyping` (fleet-wide or irreversible) the user types the identity. Escape cancels; Return
 never removes. The red button names the scope again ("Remove from trash-can-01"). A refusal is

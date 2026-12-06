@@ -485,7 +485,7 @@ pub fn confirmation(action: &DestructiveAction) -> Confirmation {
     let what = capitalized(&action.object);
     let place = action.scope.place();
     let mut facts: Vec<(&str, &str, bool)> = vec![("What", &what, false)];
-    facts.push(("Removed from", &place, false));
+    facts.push(("Where", &place, false));
     let grid = key_values(&facts);
     let reach_key = label("Reaches", &["ds-body", "ds-secondary"]);
     let reach = label(&action.scope.reach(), &["ds-body"]);

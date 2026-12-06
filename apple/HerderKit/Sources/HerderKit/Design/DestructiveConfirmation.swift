@@ -134,7 +134,7 @@ struct DestructiveConfirmation: View {
             }
             KeyValueList(keyWidth: 96) {
                 KeyValueRow("What", String(action.object.prefix(1)).uppercased() + String(action.object.dropFirst()))
-                KeyValueRow("Removed from", action.scope.place)
+                KeyValueRow("Where", action.scope.place)
                 KeyValueRow(key: "Reaches") {
                     Text(action.scope.reach)
                         .font(Theme.body.weight(action.scope.isFleetWide ? .semibold : .regular))
