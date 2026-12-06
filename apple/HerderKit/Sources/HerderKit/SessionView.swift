@@ -588,12 +588,25 @@ private struct FollowsEnd: ViewModifier {
     /// it blank and do nothing, and then nothing moved it until the next resize: a queued
     /// prompt's send on CI stayed blank 11 s. A jump that lands mid-update again is followed by
     /// the next.
+    ///
+    /// Up the transcript it goes back to the last block the reader saw: a long coordinator of
+    /// tall reports, each laid out in full and folded once measured, left an iPhone blank from
+    /// the header to the composer, with only the arrow to the end, and nothing moved it. The
+    /// reader's own scroll keeps that block the one nearest where they are.
     private func mendBlank(tries: Int = 20) {
         onMainRunLoop(after: 0.15) {
-            guard tries > 0, follows, !scrolling, latest.blank else { return }
-            toEnd()
+            guard tries > 0, !scrolling, latest.blank else { return }
+            if follows { toEnd() } else { backToSeen() }
             mendBlank(tries: tries - 1)
         }
+    }
+
+    /// To the last block the reader saw, at the top of the view.
+    private func backToSeen() {
+        guard let seen = latest.seen else { return }
+        log.kept(drift: nil, key: key)
+        place.letGo()
+        proxy.scrollTo(seen, anchor: .top)
     }
 
     /// A mouse's wheel moved a view a moment ago: one with no scroll phase, on the Mac, is the
@@ -650,14 +663,15 @@ private struct FollowsEnd: ViewModifier {
             .onScrollTargetVisibilityChange(idType: String.self, threshold: 0.01) { ids in
                 let ids = ids.filter { $0 != TranscriptEnd.id }
                 top.id = ids.first
+                if let first = ids.first { latest.seen = first }
                 log.visible(ids, blocks: blocks.count, key: key)
                 latest.blank = TranscriptScrollState.blank(visible: ids.count, blocks: blocks.count)
                 // Blank at the end: the lazy stack guessed its content taller (as the composer
                 // grew a line, or a turn folded) and the bottom anchor took the view to where no
                 // row was laid out, for seconds, until the reader scrolled. The end row is laid
                 // out where a jump to it lands; after this update, not in the middle of it.
-                if follows && latest.blank {
-                    Task { @MainActor in toEnd() }
+                if latest.blank && (follows || !scrolling) {
+                    Task { @MainActor in if follows { toEnd() } else { backToSeen() } }
                     mendBlank()
                 }
             }
@@ -676,6 +690,8 @@ private struct FollowsEnd: ViewModifier {
                 if byReader && !scrolling { follows = false }
                 if !byReader && scrolling {
                     follows = TranscriptScrollState(context.geometry).atEnd(within: TranscriptScrollState.endSlack)
+                    // Let go over rows never drawn: nothing else would tell of it again.
+                    if latest.blank { mendBlank() }
                 }
                 scrolling = byReader
             }
@@ -768,6 +784,8 @@ private struct FollowsEnd: ViewModifier {
     var state: TranscriptScrollState?
     /// Whether the last blocks in view were none, though the transcript has some.
     var blank = false
+    /// The block last at the top of the view: where the reader was, should it go blank.
+    var seen: String?
 }
 
 /// The transcript's last row: its bottom margin, under the last block by the stack's spacing.
