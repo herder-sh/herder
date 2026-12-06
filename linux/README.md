@@ -65,8 +65,20 @@ install -Dm644 linux/data/icons/hicolor/scalable/apps/sh.herder.Herder.svg \
 
 ## Test
 
-The window tests need a display: CI runs them under `xvfb-run`. Locally, run
-`gtk4-broadwayd :7` and `GDK_BACKEND=broadway BROADWAY_DISPLAY=:7 cargo test -p herder-gtk`.
-One drives a full turn against a real daemon with the fake adapter.
+The window tests need a display: CI runs them under `xvfb-run`. Locally, use broadway:
+
+```sh
+gtk4-broadwayd :7 &          # GTK 4's daemon; `broadwayd` is GTK 3's and never draws
+GDK_BACKEND=broadway BROADWAY_DISPLAY=:7 cargo test -p herder-gtk
+pkill -x gtk4-broadwayd      # not `pkill -f …`: that matches your own shell and kills it
+```
+
+Set `GDK_BACKEND` explicitly, as a desktop session presets it to Wayland. No browser needs to
+be attached and `GSK_RENDERER` stays unset: a screenshot test presents its widget in a window,
+lets it settle for about a second, then `screenshots::capture` asks for frames until one comes
+(`design_gallery_screenshots` is the pattern, light and dark through
+`adw::StyleManager::set_color_scheme`). One test drives a full turn against a real daemon with
+the fake adapter.
 `cargo test -p herder-gtk screenshots -- --ignored` renders the demo fleet into
-`docs/screenshots/p8-8/`.
+`docs/screenshots/p8-8/`; `design_gallery_screenshots` renders the design system's gallery
+(`herder-gtk --design-gallery`) into `docs/screenshots/ds-1/`.
