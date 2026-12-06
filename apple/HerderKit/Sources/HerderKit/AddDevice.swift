@@ -578,8 +578,9 @@ private struct JoinRow: View {
             JoinMark(state: mark)
             VStack(alignment: .leading, spacing: Space.p2) {
                 Text(row.name).font(Theme.label).foregroundStyle(Theme.text).lineLimit(1)
-                Text(row.status(device: device, biometry: biometry)).font(Theme.meta)
-                    .foregroundStyle(mark == .done ? Theme.success : Theme.secondary)
+                Text(joinRowLine(row.status(device: device, biometry: biometry), address: row.name == address ? "" : address))
+                    .font(Theme.meta)
+                    .foregroundStyle(Theme.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 if !row.fix(biometry: biometry).isEmpty {
                     Text(LocalizedStringKey(row.fix(biometry: biometry))).font(Theme.meta).foregroundStyle(Theme.tertiary)
@@ -593,10 +594,7 @@ private struct JoinRow: View {
                         .accessibilityIdentifier("retry-\(row.id)")
                 }
             }
-            Spacer(minLength: Space.p8)
-            if row.name != address {
-                Text(address).font(Theme.monoSmall).foregroundStyle(Theme.tertiary).lineLimit(1)
-            }
+            Spacer(minLength: 0)
         }
         .padding(.horizontal, Theme.cellPadding)
         .padding(.vertical, Space.p12)
@@ -615,6 +613,12 @@ private struct JoinRow: View {
         case .failed: .failed
         }
     }
+}
+
+/// A join row's second line: how it went, then the machine's address when its name is not
+/// already the address: "Signed in · 192.168.1.20".
+func joinRowLine(_ status: String, address: String) -> String {
+    address.isEmpty ? status : "\(status) · \(address)"
 }
 
 /// How joining a machine went, as one mark shared by joining from an invite and from another

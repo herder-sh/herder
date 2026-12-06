@@ -15,7 +15,7 @@ import Testing
 
     /// The machines the sharing device names in its link: mini-k8s only on Tailscale.
     nonisolated static let machines = [
-        ("devbox", "192.168.1.20"), ("nas", "192.168.1.31"), ("build-01", "192.168.1.147"),
+        ("devbox-in-the-upstairs-office", "192.168.1.20"), ("nas", "192.168.1.31"), ("build-01", "192.168.1.147"),
         ("mini-k8s", "100.71.3.22"), ("studio", "192.168.1.60"),
     ]
 

@@ -147,14 +147,9 @@ struct ClaimContent: View {
 
     private func machineRow(_ machine: ClaimPlan.Machine) -> some View {
         let row = claim.rows[machine.id] ?? .ready
-        return HStack(spacing: Space.p12) {
-            VStack(alignment: .leading, spacing: Space.p2) {
-                Text(machine.name).font(Theme.label).foregroundStyle(Theme.text)
-                Text(ClaimSheet.line(machine, row)).font(Theme.meta)
-                    .foregroundStyle(row.failed ? Theme.danger : row == .outdated(updating: false) ? Theme.attention : Theme.secondary)
-                    .lineLimit(1)
-            }
-            Spacer(minLength: Space.p8)
+        return DataRow(title: machine.name, subtitle: ClaimSheet.line(machine, row), open: nil) {
+            EmptyView()
+        } accessories: {
             switch row {
             case .outdated(let updating):
                 if machine.version == nil {
@@ -174,30 +169,24 @@ struct ClaimContent: View {
             case .claimed: Badge("Yours", symbol: "checkmark", tone: .success)
             case .failed: Badge("Failed", symbol: "xmark", tone: .danger)
             }
+        } menu: {
+            EmptyView()
         }
-        .padding(.horizontal, Theme.cellPadding)
-        .padding(.vertical, Space.p12)
     }
 
     private func questionRow(_ question: ClaimPlan.Question) -> some View {
-        HStack(spacing: Space.p12) {
-            VStack(alignment: .leading, spacing: Space.p2) {
-                Text("“\(question.user)” on \(question.machine)").font(Theme.label).foregroundStyle(Theme.text)
-                if let refusal = claim.refusals[question.id] {
-                    Text(refusal).font(Theme.meta).foregroundStyle(Theme.danger).lineLimit(1)
-                } else {
-                    Text(question.reason).font(Theme.meta).foregroundStyle(Theme.secondary)
-                }
-            }
-            Spacer(minLength: Space.p8)
+        DataRow(title: "“\(question.user)” on \(question.machine)",
+                subtitle: claim.refusals[question.id] ?? question.reason, open: nil) {
+            EmptyView()
+        } accessories: {
             ValueMenu(title: "Who is \(question.user) on \(question.machine)",
                       selection: Binding(get: { claim.answers[question.id] ?? .me }, set: { claim.answers[question.id] = $0 }),
                       label: (claim.answers[question.id] ?? .me).title) {
                 ForEach(ClaimPlan.Answer.allCases, id: \.self) { Text($0.title).tag($0) }
             }
             .controlSize(.small)
+        } menu: {
+            EmptyView()
         }
-        .padding(.horizontal, Theme.cellPadding)
-        .padding(.vertical, Space.p12)
     }
 }
