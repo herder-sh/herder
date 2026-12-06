@@ -51,6 +51,21 @@ import Testing
         #expect(asked.consequences.first == "Its value is deleted. Sessions that use it no longer get it.")
     }
 
+    @Test func twoPasskeysOrDevicesOfOneKindReadApart() {
+        let first = You.Passkey(key: PasskeyKey(credentialId: "7Q2FAAAAAAAAK9F9", publicKey: "pk",
+                                                aaguid: "bada5566-a7aa-401f-bd96-45619a55120d", addedAt: "2026-10-03T09:00:00Z"))
+        let second = You.Passkey(key: PasskeyKey(credentialId: "ZZ01BBBBBBBBQ7Q7", publicKey: "pk",
+                                                 aaguid: "bada5566-a7aa-401f-bd96-45619a55120d"))
+        #expect(first.store == second.store)
+        #expect(You.detail(first).hasPrefix("Id 7Q2F…K9F9 · added "))
+        #expect(You.detail(second) == "Id ZZ01…Q7Q7")
+        let phone = Directory.Device(id: "herder-ios", kind: .phone)
+        let other = Directory.Device(id: "herder-ios-2", kind: .phone, lastSeen: now)
+        #expect(YouSections.name(phone) == YouSections.name(other))
+        #expect(YouSections.detail(phone) == "Id herder-ios")
+        #expect(YouSections.detail(other).hasPrefix("Id herder-ios-2 · last seen "))
+    }
+
     @Test func aHubLoginsPageSaysWhichHubItIs() throws {
         let logins = ProviderAccounts(machines: ProvidersFixture.tidyMachines(now: now), now: now).groups.flatMap(\.logins)
         let hub = try #require(logins.first { $0.title == "sam.security@example.com" && $0.hubLogin != nil })

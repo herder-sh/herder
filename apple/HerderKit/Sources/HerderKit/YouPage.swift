@@ -122,6 +122,12 @@ struct You: Equatable {
         count == 1 ? "1 machine" : "\(count) machines"
     }
 
+    /// What tells `passkey` from another in the same manager: "Id 7Q2F…K9F9 · added Oct 3".
+    nonisolated static func detail(_ passkey: Passkey) -> String {
+        (["Id \(short(passkey.id))"] + [passkey.addedAt.map { "added \($0.formatted(.dateTime.month(.abbreviated).day()))" }]
+            .compactMap(\.self)).joined(separator: " · ")
+    }
+
     /// "7Q2F…K9F9": a credential id, short.
     nonisolated static func short(_ credentialId: String) -> String {
         credentialId.count <= 10 ? credentialId : "\(credentialId.prefix(4))…\(credentialId.suffix(4))"
@@ -362,7 +368,7 @@ struct YouPage: View {
                                 signOut: { device in
                                     signingOut = DestructiveAction(
                                         verb: "Sign out", object: "device", identity: YouSections.name(device),
-                                        scope: .allMachines, consequences: ["Every machine you are on forgets it."],
+                                        detail: YouSections.detail(device), scope: .allMachines, consequences: ["Every machine you are on forgets it."],
                                         recovery: "It can sign in again with your passkey.") {
                                         error = nil
                                         do {
@@ -511,6 +517,12 @@ struct YouSections: View {
     }
 
     /// "Mac", "iPhone", "Terminal on trash-can-01".
+    /// What tells `device` from another of its kind: "Id herder-ios · last seen 2 hours ago".
+    nonisolated static func detail(_ device: Directory.Device) -> String {
+        (["Id \(device.id)"] + [device.lastSeen.map { "last seen \($0.formatted(.relative(presentation: .named, unitsStyle: .wide)))" }]
+            .compactMap(\.self)).joined(separator: " · ")
+    }
+
     static func name(_ device: Directory.Device) -> String {
         switch device.kind {
         case .mac: "Mac"
@@ -626,7 +638,8 @@ struct PasskeySheet: View {
     var body: some View {
         PasskeyDetails(you: you, passkey: passkey, removing: removing, error: error) {
             confirming = DestructiveAction(
-                verb: "Remove", object: "passkey", identity: passkey.store ?? "passkey", scope: .allMachines,
+                verb: "Remove", object: "passkey", identity: passkey.store ?? "passkey",
+                detail: You.detail(passkey), scope: .allMachines,
                 consequences: [you.afterRemoving(passkey)]) {
                 remove()
                 return nil
