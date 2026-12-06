@@ -265,7 +265,10 @@ impl HubPage {
                 content
             })
             .build();
-        add.add_css_class("header-action");
+        // Hub's one primary action, as on the Mac and iPhone: `design::button`'s primary, with
+        // its icon.
+        add.add_css_class("ds-button");
+        add.add_css_class("primary");
         let header = adw::HeaderBar::builder().show_title(false).build();
         header.pack_start(&titles);
         header.pack_end(&add);
