@@ -35,14 +35,15 @@ import Testing
 
     private func shoot(_ fleet: Fleet, key: SessionKey, inspector tab: Int?, scheme: ColorScheme,
                        named name: String) async throws {
-        let defaults = UserDefaults.standard
+        // Its own store, not the standard defaults: the suites run side by side, and another's
+        // session would open with this one's inspector beside it.
+        let suite = "SessionScreenshotTests-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
         defaults.set(tab != nil, forKey: "inspectorShown")
         defaults.set(tab ?? 0, forKey: "inspectorTab")
-        defer {
-            defaults.removeObject(forKey: "inspectorShown")
-            defaults.removeObject(forKey: "inspectorTab")
-        }
         let view = NavigationStack { SessionView(fleet: fleet, key: key) }
+            .defaultAppStorage(defaults)
             .environment(\.colorScheme, scheme)
             .environment(\.forcedColorScheme, nil)
         let host = NSHostingView(rootView: view)
