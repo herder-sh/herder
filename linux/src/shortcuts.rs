@@ -287,12 +287,8 @@ pub fn cheat_sheet(keymap: &Keymap) -> adw::Dialog {
         column.set_hexpand(true);
         for (title, rows) in groups {
             let group = gtk::Box::new(gtk::Orientation::Vertical, 6);
-            let heading = gtk::Label::builder()
-                .label(title.to_uppercase())
-                .xalign(0.0)
-                .build();
-            heading.add_css_class("caption-heading");
-            heading.add_css_class("dim-label");
+            let heading = gtk::Label::builder().label(title).xalign(0.0).build();
+            heading.add_css_class("heading");
             group.append(&heading);
             for (title, key) in rows {
                 let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
@@ -346,7 +342,7 @@ pub fn cheat_sheet(keymap: &Keymap) -> adw::Dialog {
         .build();
     let header = adw::HeaderBar::builder()
         .title_widget(&adw::WindowTitle::new(
-            "Keyboard Shortcuts",
+            "Keyboard shortcuts",
             &format!("Change them in Settings ({})", label(SETTINGS_KEY)),
         ))
         .build();
@@ -354,7 +350,7 @@ pub fn cheat_sheet(keymap: &Keymap) -> adw::Dialog {
     view.add_top_bar(&header);
     view.set_content(Some(&scroll));
     adw::Dialog::builder()
-        .title("Keyboard Shortcuts")
+        .title("Keyboard shortcuts")
         .content_width(720)
         .child(&view)
         .build()
