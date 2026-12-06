@@ -451,13 +451,13 @@ struct DictationButton: View {
 
     var body: some View {
         Button(action: action) {
-            // `IconButton`'s look, with listening held in the accent's quiet fill.
+            // `IconButton`'s look; listening holds its hover fill and pulses.
             SwiftUI.Image(systemName: listening ? "mic.fill" : "mic")
                 .font(.callout.weight(.medium))
-                .foregroundStyle(listening ? Theme.accent : hovering ? Theme.text : Theme.secondary)
+                .foregroundStyle(listening || hovering ? Theme.text : Theme.secondary)
                 .symbolEffect(.pulse, isActive: listening)
                 .frame(width: ControlHeight.md, height: ControlHeight.md)
-                .background(listening ? Theme.accentSubtle : hovering ? Theme.raised : .clear,
+                .background(listening || hovering ? Theme.raised : .clear,
                             in: .rect(cornerRadius: Radius.md))
                 .animation(Motion.quick, value: hovering)
                 .hitTarget()
