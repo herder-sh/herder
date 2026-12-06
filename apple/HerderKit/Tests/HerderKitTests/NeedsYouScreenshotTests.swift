@@ -7,6 +7,7 @@ import SwiftUI
 import Testing
 
 /// Draws what waits on the user that no other screenshot test draws: a command's approval card,
+/// whole and as the Board lists it,
 /// a single-choice question and a `store_secret`, the transcript's question records, the usage
 /// limit and turn failure cards, a failed machine approval, and the wait for a free turn; each
 /// in the dark and light appearance, at the Mac's transcript width and an iPhone's. Attaches
@@ -50,6 +51,7 @@ import Testing
         for (name, request) in [("command", command), ("question", question), ("store-secret", store)] {
             try await shootAll(name) { RequestCard(request: request, fleet: fleet) }
         }
+        try await shootAll("command-compact") { RequestCard(request: command, fleet: fleet, compact: true) }
     }
 
     @Test func drawsTheQuestionRecords() async throws {
