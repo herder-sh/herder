@@ -43,7 +43,7 @@ struct HubStatsTests {
         ])
         let stats = try #require(HubStats(machine: machine, sessions: [:], now: now))
         let builder = try #require(stats.hosts.first { $0.id == "h1" })
-        #expect(builder.freshness.label(now: now) == "✓ caught up")
+        #expect(builder.freshness.label(now: now) == "Caught up")
         #expect(builder.freshness.why(host: builder.name, now: now) == nil)
         #expect(builder.lastBatch.map { abs($0.timeIntervalSince(now.addingTimeInterval(-180))) < 1 } == true)
         // laptop went offline two hours ago.
@@ -54,7 +54,7 @@ struct HubStatsTests {
         #expect(stats.lastBatch == builder.lastBatch)
         // Never a raw timestamp.
         let status = await MainActor.run { stats.status }
-        #expect(status.hasPrefix("Connected · backing up 2 hosts · last batch "))
+        #expect(status.hasPrefix("Connected · backing up 2 machines · last batch "))
         #expect(!status.contains("2026-"))
     }
 

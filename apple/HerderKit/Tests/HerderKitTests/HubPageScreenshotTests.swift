@@ -52,7 +52,10 @@ import Testing
     func drawsEachTab(_ tab: HubPage.Tab) async throws {
         for device in Self.devices {
             for scheme in Self.schemes {
-                let logins = FakeLoginsHub().model()
+                let fake = FakeLoginsHub()
+                // The incident: a second login under Work's name and email.
+                if tab == .logins { fake.logins.append(Self.namesake) }
+                let logins = fake.model()
                 await logins.reload()
                 let usage = FakeUsageHub().model()
                 await usage.reload()
@@ -89,11 +92,29 @@ import Testing
         }
     }
 
+    /// A second login named and addressed as Work is, as two left under one email were.
+    static var namesake: ProviderLogin {
+        ProviderLogin(name: "claude-ada@example.com-2.json", provider: "claude", label: "Work", email: "ada@example.com",
+                      pin: "work-2", state: .active, until: nil, message: nil)
+    }
+
+    @Test func drawsTheLoginRemoval() async throws {
+        for device in Self.devices {
+            for scheme in Self.schemes {
+                let logins = FakeLoginsHub().model()
+                await logins.reload()
+                let removal = logins.removal(logins.logins[0], hub: "home-hub", hosts: ["work-mbp", "trash-can-01"])
+                try await shoot(DestructiveConfirmation(action: removal), width: min(device.width, 480), height: 760,
+                                scheme: scheme, named: "hubds-remove-login-\(device.name)")
+            }
+        }
+    }
+
     @Test func drawsTheAddLoginSheet() async throws {
         for scheme in Self.schemes {
             let adder = LoginAdder(logins: FakeLoginsHub().model())
             await adder.start()
-            try await shoot(AddProviderLoginSheet(adder: adder), width: 560, height: 480, scheme: scheme,
+            try await shoot(AddProviderLoginSheet(adder: adder, hub: "home-hub"), width: 560, height: 480, scheme: scheme,
                             named: "hubds-add-login-mac")
         }
     }

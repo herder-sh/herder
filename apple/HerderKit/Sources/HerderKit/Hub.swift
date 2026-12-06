@@ -35,9 +35,9 @@ enum Freshness: Hashable {
         }
     }
 
-    /// "✓ caught up" or "6 h behind".
+    /// "Caught up" or "6 h behind".
     func label(now: Date) -> String {
-        if case .caughtUp = self { return "✓ caught up" }
+        if case .caughtUp = self { return "Caught up" }
         return "\(Self.span(behind(now: now))) behind"
     }
 
@@ -109,9 +109,9 @@ struct HubStats: Hashable, Identifiable {
         hosts.filter { $0.freshness.behind(now: now) > 0 }.max { $0.freshness.behind(now: now) < $1.freshness.behind(now: now) }
     }
 
-    /// "Connected · backing up 2 hosts · last batch 3 min. ago".
+    /// "Connected · backing up 2 machines · last batch 3 min. ago".
     @MainActor var status: String {
-        let backing = hosts.count == 1 ? "backing up 1 host" : "backing up \(hosts.count) hosts"
+        let backing = hosts.count == 1 ? "backing up 1 machine" : "backing up \(hosts.count) machines"
         let batch = lastBatch.map { "last batch \(RelativeTime.text($0, now: now))" }
         return [connection.label, backing, batch].compactMap(\.self).joined(separator: " · ")
     }
