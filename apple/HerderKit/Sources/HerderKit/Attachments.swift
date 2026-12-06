@@ -292,10 +292,10 @@ struct FileChip: View {
     var remove: (() -> Void)?
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Space.p6) {
             SwiftUI.Image(systemName: FileAttachment.symbol(name)).foregroundStyle(Theme.secondary)
             Text(name).lineLimit(1).truncationMode(.middle).foregroundStyle(Theme.text)
-            Text(FileAttachment.size(size)).foregroundStyle(Theme.tertiary).fixedSize()
+            Text(FileAttachment.size(size)).foregroundStyle(Theme.tertiary).monospacedDigit().fixedSize()
             if let remove {
                 Button(action: remove) {
                     SwiftUI.Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.tertiary)
@@ -304,10 +304,10 @@ struct FileChip: View {
                 .accessibilityLabel("Remove \(name)")
             }
         }
-        .font(.footnote)
-        .padding(.horizontal, 10)
-        .frame(maxWidth: 260, minHeight: 30)
-        .background(Theme.raised, in: .capsule)
+        .font(Theme.meta)
+        .padding(.horizontal, Space.p8)
+        .frame(maxWidth: 260, minHeight: ControlHeight.sm)
+        .surface(radius: Radius.sm, fill: Theme.raised)
         .accessibilityElement(children: .combine)
     }
 }
@@ -319,13 +319,13 @@ struct FileStrip: View {
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
+            HStack(spacing: Space.p8) {
                 ForEach(Array(files.enumerated()), id: \.offset) { index, file in
                     FileChip(name: file.name, size: Int64(file.data.count)) { remove(index) }
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 12)
+            .padding(.horizontal, Space.p16)
+            .padding(.top, Space.p12)
         }
         .accessibilityIdentifier("file-strip")
     }
@@ -378,12 +378,12 @@ struct Picture: View {
         #if os(macOS)
         if let image = NSImage(data: data) {
             SwiftUI.Image(nsImage: image).resizable().scaledToFit().frame(height: height)
-                .clipShape(.rect(cornerRadius: 10))
+                .clipShape(.rect(cornerRadius: Radius.md))
         }
         #else
         if let image = UIImage(data: data) {
             SwiftUI.Image(uiImage: image).resizable().scaledToFit().frame(height: height)
-                .clipShape(.rect(cornerRadius: 10))
+                .clipShape(.rect(cornerRadius: Radius.md))
         }
         #endif
     }
@@ -396,7 +396,7 @@ struct AttachmentStrip: View {
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
+            HStack(spacing: Space.p8) {
                 ForEach(Array(images.enumerated()), id: \.offset) { index, image in
                     Picture(data: image.data, height: 64)
                         .overlay(alignment: .topTrailing) {
@@ -405,12 +405,13 @@ struct AttachmentStrip: View {
                                     .foregroundStyle(Theme.text, .ground)
                             }
                             .buttonStyle(.plain)
-                            .padding(3)
+                            .accessibilityLabel("Remove image \(index + 1)")
+                            .padding(Space.p4)
                         }
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 12)
+            .padding(.horizontal, Space.p16)
+            .padding(.top, Space.p12)
         }
         .accessibilityIdentifier("attachment-strip")
     }
@@ -425,13 +426,13 @@ struct MessageImages: View {
     let attachments: [Attachment]
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Space.p8) {
             ForEach(attachments, id: \.attachmentId) { attachment in
                 Group {
                     if let data = fleet.attachments[attachment.attachmentId] {
                         Picture(data: data, height: 140)
                     } else {
-                        RoundedRectangle(cornerRadius: 10).fill(Theme.raised)
+                        RoundedRectangle(cornerRadius: Radius.md).fill(Theme.raised)
                             .frame(width: 140, height: 100)
                             .overlay { ProgressView().controlSize(.small).tint(Theme.tertiary) }
                     }

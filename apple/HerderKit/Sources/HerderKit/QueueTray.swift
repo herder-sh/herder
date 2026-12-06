@@ -25,27 +25,16 @@ struct QueueTray: View {
         let shown = Self.ordered(queue, by: moved)
         let mergeable = Self.mergeable(shown)
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 6) {
-                Image(systemName: "clock")
-                Text(running ? "Queued · runs when this turn ends" : "Queued · runs in this order")
-                Spacer(minLength: 0)
+            SectionHeader(title: running ? "Runs after this turn" : "Queued", count: shown.count) {
                 if !mergeable.isEmpty {
-                    Button { merge(mergeable) } label: {
-                        Label("Merge into one", systemImage: "arrow.triangle.merge")
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(Theme.secondary)
-                            .padding(.horizontal, 8)
-                            .frame(height: 20)
-                            .background(Theme.raised, in: .capsule)
-                    }
-                    .buttonStyle(.plain)
-                    .help("Merge your queued messages into one, so they run as one turn")
+                    Button("Merge into One", systemImage: "arrow.triangle.merge") { merge(mergeable) }
+                        .buttonStyle(.ghost)
+                        .help("Merge your queued messages into one, so they run as one turn")
                 }
             }
-            .font(.caption)
-            .foregroundStyle(Theme.tertiary)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
+            .padding(.leading, Theme.cellPadding)
+            .padding(.trailing, Space.p8)
+            .frame(minHeight: Theme.sectionHeight)
             List {
                 ForEach(Array(shown.enumerated()), id: \.element.promptId) { index, prompt in
                     QueuedRow(fleet: fleet, key: key, prompt: prompt)
@@ -53,7 +42,7 @@ struct QueueTray: View {
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
                         .frame(height: Self.rowHeight)
-                        .overlay(alignment: .top) { Rectangle().fill(Theme.stroke.opacity(0.5)).frame(height: 1) }
+                        .overlay(alignment: .top) { Rectangle().fill(Theme.stroke).frame(height: 1) }
                         .contextMenu { menu(prompt, at: index, in: shown, merging: mergeable) }
                         #if os(iOS)
                         .swipeActions(edge: .trailing) {
@@ -74,10 +63,9 @@ struct QueueTray: View {
             .frame(height: Self.rowHeight * CGFloat(min(shown.count, 4)))
             .scrollDisabled(shown.count <= 4)
         }
-        .background(.card, in: .rect(cornerRadius: 14))
-        .clipShape(.rect(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Theme.stroke.opacity(0.6)))
-        .padding(.horizontal, 12)
+        .clipShape(.rect(cornerRadius: Radius.lg))
+        .surface(radius: Radius.lg)
+        .padding(.horizontal, Space.p12)
         .onChange(of: queue.map(\.promptId)) { moved = nil }
     }
 
@@ -98,7 +86,7 @@ struct QueueTray: View {
             }
         }
         Divider()
-        Button(role: .destructive) { remove(prompt) } label: { Label("Remove", systemImage: "trash") }
+        Button(role: .destructive) { remove(prompt) } label: { Label("Remove from Queue", systemImage: "trash") }
     }
 
     private func remove(_ prompt: QueuedPrompt) {
@@ -158,70 +146,54 @@ private struct QueuedRow: View {
     @State private var hovering = false
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Space.p8) {
             #if os(macOS)
             Image(systemName: "line.3.horizontal")
-                .font(.caption).foregroundStyle(Theme.tertiary.opacity(hovering ? 1 : 0.5))
+                .font(.caption).foregroundStyle(hovering ? Theme.secondary : Theme.tertiary)
                 .help("Drag to change when it runs")
             #endif
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: Space.p2) {
                 if let message = prompt.agentMessage {
                     Label(fleet.senderTitle(message, on: key.hostId), systemImage: "bubble.left.and.bubble.right")
-                        .font(.caption2).foregroundStyle(Theme.tertiary).lineLimit(1)
+                        .font(Theme.caption).foregroundStyle(Theme.tertiary).lineLimit(1)
                         .help("Sent by another agent: \(message.senderSessionId)")
                 }
                 Text(prompt.text).foregroundStyle(Theme.text).lineLimit(1)
             }
             if prompt.images > 0 {
                 Label("\(prompt.images)", systemImage: "photo")
-                    .font(.caption).foregroundStyle(Theme.tertiary)
+                    .font(Theme.meta).foregroundStyle(Theme.tertiary).monospacedDigit()
             }
             if prompt.files > 0 {
                 Label("\(prompt.files)", systemImage: "paperclip")
-                    .font(.caption).foregroundStyle(Theme.tertiary)
+                    .font(Theme.meta).foregroundStyle(Theme.tertiary).monospacedDigit()
             }
             Spacer(minLength: 0)
             if showsActions {
-                Button { Task { await fleet.sendQueuedNow(prompt.promptId, in: key) } } label: {
-                    #if os(iOS)
-                    // A phone leaves the text the room; the label stays for VoiceOver.
-                    Image(systemName: "arrow.up")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Theme.text)
-                        .frame(width: 28, height: 28)
-                        .background(Theme.raised, in: .circle)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                    #else
-                    Label("Send Now", systemImage: "arrow.up")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Theme.text)
-                        .padding(.horizontal, 10)
-                        .frame(height: 24)
-                        .background(Theme.raised, in: .capsule)
-                    #endif
+                #if os(iOS)
+                // A phone leaves the text the room; the label stays for VoiceOver.
+                IconButton(symbol: "arrow.up", help: "Send Now", bordered: true) { sendNow() }
+                    .controlSize(.small)
+                #else
+                Button("Send Now", systemImage: "arrow.up") { sendNow() }
+                    .buttonStyle(.secondary).controlSize(.small)
+                    .help("Stop the running turn and run this message next")
+                IconButton(symbol: "xmark", help: "Remove from Queue") {
+                    Task { await fleet.removeQueued(prompt.promptId, from: key) }
                 }
-                .buttonStyle(.plain)
-                .help("Stop the running turn and run this message next")
-                .accessibilityLabel("Send Now")
-                #if os(macOS)
-                Button { Task { await fleet.removeQueued(prompt.promptId, from: key) } } label: {
-                    Image(systemName: "xmark")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Theme.secondary)
-                        .frame(width: 22, height: 22)
-                        .background(Theme.raised, in: .circle)
-                }
-                .buttonStyle(.plain)
-                .help("Remove from the queue")
-                .accessibilityLabel("Remove")
+                .controlSize(.small)
                 #endif
             }
         }
-        .font(.subheadline)
-        .padding(.horizontal, 14)
+        .font(Theme.body)
+        .padding(.leading, Theme.cellPadding)
+        .padding(.trailing, Space.p8)
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
+    }
+
+    private func sendNow() {
+        Task { await fleet.sendQueuedNow(prompt.promptId, in: key) }
     }
 
     private var showsActions: Bool {
