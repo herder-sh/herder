@@ -163,11 +163,11 @@ struct HubView: View {
         let directory = people.directory(machines)
         let problems = HubProblem.found(fleet: fleet, directory: directory)
         ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
+            VStack(alignment: .leading, spacing: Space.p32) {
                 // Needs you says its own count; only "Everything is set up" is worth a line.
                 if showsSections, problems.needingYou.isEmpty {
                     Text(HubProblem.status(problems))
-                        .font(.subheadline).foregroundStyle(Theme.secondary)
+                        .font(Theme.body).foregroundStyle(Theme.secondary)
                 }
                 // A device with no machines shows Welcome instead.
                 if !problems.needingYou.isEmpty {
@@ -193,12 +193,12 @@ struct HubView: View {
                     }
                     PeopleSection(fleet: fleet, people: people, directory: directory, sheet: $sheet)
                 } else if !people.failures.isEmpty {
-                    Text(people.failures.values.sorted().joined(separator: "\n"))
-                        .font(Theme.body).foregroundStyle(Theme.secondary)
+                    Callout(.warning, title: "Couldn’t list your devices and people",
+                            message: people.failures.values.sorted().joined(separator: "\n"))
                 }
                 if showsSections {
-                    VStack(alignment: .leading, spacing: 8) {
-                        SectionHeading(title: "Workspace")
+                    VStack(alignment: .leading, spacing: Space.p8) {
+                        SectionHeader("Workspace")
                         WorkspaceLinks(fleet: fleet, sheet: $sheet)
                     }
                 }
@@ -237,17 +237,18 @@ struct HubView: View {
     }
 }
 
-/// The top of Hub: each thing that needs you as a card, with the button that fixes it.
+/// The top of Hub: each thing that needs you, a row with the button that fixes it.
 // screen: needs-you
 struct NeedsYouSection: View {
     let problems: [HubProblem]
     let fix: (HubProblem.Fix) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            SectionHeading(title: "Needs you", count: problems.count)
-            VStack(spacing: 10) {
-                ForEach(problems) { problem in
+        VStack(alignment: .leading, spacing: Space.p8) {
+            SectionHeader("Needs you", count: problems.count, tint: Theme.attention)
+            SettingsGroup {
+                ForEach(Array(problems.enumerated()), id: \.element.id) { index, problem in
+                    if index > 0 { RowDivider() }
                     NeedsYouCard(problem: problem) { fix(problem.fix) }
                 }
             }
@@ -256,32 +257,31 @@ struct NeedsYouSection: View {
     }
 }
 
-/// One thing that needs you: its mark in amber, what happened and what to do, and its fix,
-/// beside it where there is room and under it where there is not.
+/// One thing that needs you: its mark in the attention colour, what happened and what to do,
+/// and its fix, beside it where there is room and under it where there is not.
 struct NeedsYouCard: View {
     let problem: HubProblem
     let action: () -> Void
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(alignment: .center, spacing: 14) {
+            HStack(alignment: .center, spacing: Space.p12) {
                 mark
                 text
-                Spacer(minLength: 12)
+                Spacer(minLength: Space.p12)
                 button
             }
-            HStack(alignment: .top, spacing: 14) {
+            HStack(alignment: .top, spacing: Space.p12) {
                 mark
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: Space.p8) {
                     text
                     button
                 }
                 Spacer(minLength: 0)
             }
         }
-        .padding(14)
-        .background(.card, in: .rect(cornerRadius: Radius.lg))
-        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke.opacity(0.6)))
+        .padding(.horizontal, Theme.cellPadding)
+        .padding(.vertical, Space.p12)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("needs-you-\(problem.id)")
     }
@@ -289,22 +289,25 @@ struct NeedsYouCard: View {
     private var mark: some View {
         Image(systemName: problem.symbol)
             .font(.callout.weight(.semibold))
-            .foregroundStyle(Urgency.needsYou.color)
-            .frame(width: 32, height: 32)
-            .background(Urgency.needsYou.color.opacity(0.16), in: .circle)
+            .foregroundStyle(Theme.attention)
+            .frame(width: 28, height: 28)
+            .surface(radius: Radius.md, fill: Theme.attentionSubtle, border: Theme.attentionBorder)
     }
 
     private var text: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(problem.title).font(Theme.body.weight(.semibold)).foregroundStyle(Theme.text)
+        VStack(alignment: .leading, spacing: Space.p2) {
+            Text(problem.title).font(Theme.label).foregroundStyle(Theme.text)
                 .fixedSize(horizontal: false, vertical: true)
-            Text(problem.detail).font(.footnote).foregroundStyle(Theme.secondary)
+            Text(problem.detail).font(Theme.meta).foregroundStyle(Theme.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private var button: some View {
-        SettingsButton(title: problem.action, style: .primary, action: action).fixedSize()
+        Button(problem.action, action: action)
+            .buttonStyle(.secondary)
+            .controlSize(.small)
+            .fixedSize()
     }
 }
 
@@ -316,23 +319,16 @@ struct UpdatesSection: View {
     let fix: (HubProblem.Fix) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            SectionHeading(title: "Updates")
+        VStack(alignment: .leading, spacing: Space.p8) {
+            SectionHeader("Updates", count: updates.count)
             SettingsGroup {
                 ForEach(Array(updates.enumerated()), id: \.element.id) { index, update in
                     if index > 0 { RowDivider() }
-                    HStack(spacing: 12) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(update.title).font(Theme.body.weight(.medium)).foregroundStyle(Theme.text)
-                            Text(update.detail).font(.caption).foregroundStyle(Theme.secondary)
-                        }
-                        .fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 8)
-                        SettingsButton(title: update.action) { fix(update.fix) }.fixedSize()
+                    DataRow(title: update.title, subtitle: update.detail) {
+                        Button(update.action) { fix(update.fix) }
+                            .buttonStyle(.secondary)
+                            .controlSize(.small)
                     }
-                    .padding(.horizontal, Theme.cellPadding)
-                    .padding(.vertical, 9)
-                    .frame(minHeight: Theme.tallRowHeight)
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("update-\(update.id)")
                 }
@@ -350,19 +346,16 @@ struct DevicesSection: View {
     let open: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            SectionHeading(title: "Your devices", count: devices.count)
+        VStack(alignment: .leading, spacing: Space.p8) {
+            SectionHeader("Your devices", count: devices.count)
             SettingsGroup {
                 ForEach(Array(devices.enumerated()), id: \.element.id) { index, device in
                     if index > 0 { RowDivider() }
-                    Button(action: open) {
-                        YouRow(symbol: device.symbol, title: YouSections.name(device),
-                               tag: device.current ? "This device" : nil, summary: Text(Self.summary(device))) {
-                            Image(systemName: "chevron.right").font(.caption.weight(.semibold))
-                                .foregroundStyle(Theme.tertiary)
-                        }
+                    DataRow(title: YouSections.name(device), subtitle: Self.summary(device), open: open) {
+                        Image(systemName: device.symbol).foregroundStyle(Theme.secondary).frame(width: 20)
+                    } accessories: {
+                        if device.current { ScopeTag(.device) }
                     }
-                    .buttonStyle(.plain)
                     .accessibilityIdentifier("setup-device-\(device.id)")
                 }
             }
@@ -410,17 +403,19 @@ private struct WorkspaceLinks: View {
         count == 1 ? "1 skill in the library" : "\(count) skills in the library"
     }
 
+    /// A link's row, as `DataRow` draws one that opens.
     private func link(_ title: String, symbol: String, summary: String) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: symbol).foregroundStyle(Theme.secondary).frame(width: 24)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.subheadline.weight(.medium)).foregroundStyle(Theme.text)
-                Text(summary).font(.caption).foregroundStyle(Theme.secondary).lineLimit(1)
+        HStack(spacing: Space.p12) {
+            Image(systemName: symbol).foregroundStyle(Theme.secondary).frame(width: 20)
+            VStack(alignment: .leading, spacing: Space.p2) {
+                Text(title).font(Theme.label).foregroundStyle(Theme.text)
+                Text(summary).font(Theme.meta).foregroundStyle(Theme.secondary).lineLimit(1)
             }
-            Spacer(minLength: 8)
+            Spacer(minLength: Space.p8)
             Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Theme.tertiary)
         }
         .padding(.horizontal, Theme.cellPadding)
+        .padding(.vertical, Space.p8)
         .frame(minHeight: Theme.tallRowHeight)
         .contentShape(.rect)
     }

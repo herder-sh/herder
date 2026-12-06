@@ -137,8 +137,41 @@ func sampleProviderLogins(now: Date = .now) -> [ProviderLogin] {
 
     @Test func aSignedOutLoginIsCalledOutAboveTheList() {
         let logins = sampleProviderLogins()
-        #expect(HubLogins.signedOutNotice([logins[2]]).hasPrefix("claude-old.json needs signing in again"))
-        #expect(HubLogins.signedOutNotice([logins[0], logins[2]]).hasPrefix("2 logins need signing in again"))
+        let one = HubLogins.signedOutNotice([logins[2]], hub: "hub home-hub")
+        #expect(one.title == "claude-old.json is signed out")
+        #expect(one.message == "Sessions on it fail on every machine on hub home-hub until you sign in again.")
+        let two = HubLogins.signedOutNotice([logins[0], logins[2]], hub: "hub home-hub")
+        #expect(two.title == "2 logins are signed out")
+    }
+
+    /// Two logins that read the same, as two left under one email were, each show the proxy's
+    /// file under it, so they never look alike.
+    @Test func loginsThatReadTheSameShowWhichFileEachIs() {
+        var logins = sampleProviderLogins()
+        logins.append(ProviderLogin(name: "claude-ada@example.com-2.json", provider: "claude", label: "Work",
+                                    email: "ada@example.com", pin: "work-2", state: .active, until: nil, message: nil))
+        #expect(HubLogins.subtitle(logins[0], among: logins) == "Claude · ada@example.com · claude-ada@example.com.json")
+        #expect(HubLogins.subtitle(logins[3], among: logins) == "Claude · ada@example.com · claude-ada@example.com-2.json")
+        // Alone, it needs no file.
+        #expect(HubLogins.subtitle(logins[0], among: Array(logins.prefix(3))) == "Claude · ada@example.com")
+    }
+
+    /// Removing a hub login says it is removed from the hub, so from every machine on it, names
+    /// them, and makes the owner type its email.
+    @Test func removingALoginNamesTheHubAndEveryMachineOnIt() async {
+        let hub = FakeLoginsHub()
+        let logins = hub.model()
+        await logins.reload()
+        let removal = logins.removal(logins.logins[0], hub: "home-hub", hosts: ["work-mbp", "trash-can-01"])
+        #expect(removal.title == "Remove Claude login ada@example.com from hub home-hub?")
+        #expect(removal.confirmTitle == "Remove from hub home-hub")
+        #expect(removal.detail == "claude-ada@example.com.json")
+        #expect(removal.scope.reach == "every machine on hub home-hub")
+        #expect(removal.consequences[0].hasPrefix("work-mbp and trash-can-01 stop using it now"))
+        #expect(removal.needsTyping && !removal.confirms("Work") && removal.confirms("ada@example.com"))
+        #expect(await removal.perform() == nil)
+        #expect(hub.sent.contains(.removeProviderLogin(name: "claude-ada@example.com.json")))
+        #expect(logins.logins.count == 2)
     }
 
     @Test func removingALoginListsAgain() async throws {
@@ -176,7 +209,7 @@ func sampleProviderLogins(now: Date = .now) -> [ProviderLogin] {
         #expect(await logins.rename(logins.logins[0], to: ""))
         #expect(logins.logins[0].label == "ada@example.com")
         #expect(HubLogins.ownName(logins.logins[0]) == "")
-        #expect(HubLogins.email(logins.logins[0]) == nil)
+        #expect(HubLogins.subtitle(logins.logins[0], among: logins.logins) == "Claude")
         #expect(hub.sent.dropFirst() == [
             .setProviderLogin(name: work.name, label: "Personal", fallback: nil),
             .setProviderLogin(name: work.name, label: "", fallback: nil),
@@ -237,8 +270,9 @@ func sampleProviderLogins(now: Date = .now) -> [ProviderLogin] {
         #expect(codex.session?.percentLeft == 0 && codex.weekly == nil)
         let old = HubLogins.windows(logins[2], now: now)
         #expect(old.session == nil && old.weekly == nil)
-        // The email shows under an owner's own name only.
-        #expect(logins.map(HubLogins.email) == ["ada@example.com", nil, nil])
+        // The email shows under an owner's own name only, and a fallback says so.
+        #expect(logins.map { HubLogins.subtitle($0, among: logins) }
+            == ["Claude · ada@example.com", "Codex · fallback", "Claude"])
     }
 
     @Test func eachStateReadsAsWhatItMeans() {
@@ -247,7 +281,7 @@ func sampleProviderLogins(now: Date = .now) -> [ProviderLogin] {
         #expect(HubLogins.stateLabel(logins[0], now: now) == "In use")
         #expect(HubLogins.stateLabel(logins[1], now: now).hasPrefix("Cooling down, back in 1"))
         #expect(HubLogins.stateLabel(logins[1], now: now.addingTimeInterval(7200)) == "Cooling down")
-        #expect(HubLogins.stateLabel(logins[2], now: now) == "Needs signing in")
+        #expect(HubLogins.stateLabel(logins[2], now: now) == "Signed out")
     }
 }
 

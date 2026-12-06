@@ -125,12 +125,6 @@ final class HubLogins {
         login.label == login.email ? "" : login.label ?? ""
     }
 
-    /// The email under a login's label, when the label is the owner's own name for it.
-    nonisolated static func email(_ login: ProviderLogin) -> String? {
-        guard let email = login.email, email != login.label else { return nil }
-        return email
-    }
-
     /// The logins whose tokens the provider no longer takes: sessions on them fail until their
     /// owner logs them in again.
     var signedOut: [ProviderLogin] {
@@ -140,37 +134,81 @@ final class HubLogins {
     /// The providers the proxy signs in to from an app.
     nonisolated static let providers: [Provider] = ["claude", "codex"]
 
-    /// "In use", "Cooling down until 14:05", ...: whether the proxy can use `login` now.
+    /// A login's name in a list: the owner's name for it, else its email, else the proxy's file.
+    nonisolated static func title(_ login: ProviderLogin) -> String {
+        login.label ?? login.email ?? login.name
+    }
+
+    /// A login's second line: its provider, its email when the title is not, "fallback" when it
+    /// is one, and, when another login of `among` reads the same, the proxy's file name, so two
+    /// logins never look alike.
+    nonisolated static func subtitle(_ login: ProviderLogin, among: [ProviderLogin]) -> String {
+        var parts = [ModelCatalog.providerName(login.provider)]
+        if let email = login.email, email != title(login) { parts.append(email) }
+        if login.fallback { parts.append("fallback") }
+        let namesakes = among.filter { $0.name != login.name && title($0) == title(login) }
+        if !namesakes.isEmpty { parts.append(login.name) }
+        return parts.joined(separator: " · ")
+    }
+
+    /// "Cooling down, back in 59m", "Signed out", ...: whether the proxy can use `login` now.
     nonisolated static func stateLabel(_ login: ProviderLogin, now: Date = .now) -> String {
         switch login.state {
         case .active: return "In use"
         case .coolingDown:
             guard let until = login.until.flatMap(Timestamp.date), until > now else { return "Cooling down" }
             return "Cooling down, back in \(Timestamp.age(now, now: until))"
-        case .needsSignIn: return "Needs signing in"
+        case .needsSignIn: return "Signed out"
         case .error: return "Failing"
         case .disabled: return "Turned off"
         }
     }
 
-    /// What the Logins tab says above its list while `signedOut` is not empty.
-    nonisolated static func signedOutNotice(_ signedOut: [ProviderLogin]) -> String {
-        let names = signedOut.map { $0.label ?? $0.name }
-        guard names.count != 1 else {
-            return "\(names[0]) needs signing in again: the provider no longer takes its tokens, so every session on it fails. Log in again below; it stays the same account on every host."
+    /// The callout above the list while `signedOut` is not empty: its title and its line.
+    nonisolated static func signedOutNotice(_ signedOut: [ProviderLogin], hub: String)
+        -> (title: String, message: String) {
+        guard signedOut.count == 1, let login = signedOut.first else {
+            return ("\(signedOut.count) logins are signed out",
+                    "Sessions on them fail on every machine on \(hub) until you sign each in again from its ⋯ menu.")
         }
-        return "\(names.count) logins need signing in again: the provider no longer takes their tokens, so every session on them fails. Log each in again below; each stays the same account on every host."
+        let account = login.email.map { " as \($0)" } ?? ""
+        return ("\(title(login)) is signed out",
+                "Sessions on it fail on every machine on \(hub) until you sign in again\(account).")
     }
 
-    nonisolated static func stateTint(_ state: ProviderLoginState) -> Color {
+    /// The tone of a login's state; nil for one in use, which needs no mark.
+    nonisolated static func stateTone(_ state: ProviderLoginState) -> Tone? {
         switch state {
-        case .active: Theme.success
-        case .coolingDown: Theme.attention
-        case .needsSignIn, .error: Theme.failure
-        case .disabled: Theme.tertiary
+        case .active: nil
+        case .coolingDown: .warning
+        case .needsSignIn, .error: .danger
+        case .disabled: .neutral
+        }
+    }
+
+    /// The removal of `login` from the hub named `hub`, which `hosts` use: what is lost, and on
+    /// which machines.
+    func removal(_ login: ProviderLogin, hub: String, hosts: [String]) -> DestructiveAction {
+        let provider = ModelCatalog.providerName(login.provider)
+        let machines = hosts.isEmpty ? "Every machine on \(hub)" : Directory.list(hosts)
+        return DestructiveAction(
+            verb: "Remove", object: "\(provider) login", identity: login.email ?? Self.title(login), detail: login.name,
+            scope: .hub(hub),
+            consequences: [
+                "\(machines) \(hosts.count == 1 ? "stops" : "stop") using it now; sessions on it move to the hub’s other \(provider) logins.",
+                "Its sign-in is deleted from the hub.",
+            ],
+            recovery: "Add it again with Add Login and sign in\(login.email.map { " as \($0)" } ?? ""). Its name and fallback setting are not kept.") {
+            do {
+                try await self.remove(login)
+                return nil
+            } catch {
+                return describe(error)
+            }
         }
     }
 }
+
 
 /// Adding a login: pick a provider, sign in at the URL the proxy gives, then paste the address
 /// the browser ended on. Or logging one in `again`, as its own provider and account, in place.
@@ -222,324 +260,213 @@ final class LoginAdder {
     }
 }
 
-/// The hub's provider logins, each with its state, what is left of its limits, an Add button,
-/// and on each for owners Rename, a Fallback switch and Remove.
+/// The hub's provider logins: each one a row with its provider, email and state, tagged as the
+/// hub's, so shared by every machine on it; Add Login; and for owners a ⋯ menu per login with
+/// Rename, Use Only as Fallback, Sign In Again and Remove from the hub.
 // screen: hub-logins
 struct ProviderLoginsSection: View {
     let logins: HubLogins
-    /// Whether this device's user owns the hub: only they rename a login or mark it fallback.
+    /// The hub's name, which the rows and actions name as their scope.
+    var hub = ""
+    /// Whether this device's user owns the hub: only they change a login.
     var owner = true
     let add: () -> Void
     /// Logs a login in again, in place.
     var signInAgain: (ProviderLogin) -> Void = { _ in }
     let remove: (ProviderLogin) -> Void
+    @State private var renaming: ProviderLogin?
+    @State private var label = ""
+
+    init(logins: HubLogins, hub: String = "", owner: Bool = true, add: @escaping () -> Void,
+         signInAgain: @escaping (ProviderLogin) -> Void = { _ in }, remove: @escaping (ProviderLogin) -> Void) {
+        self.logins = logins
+        self.hub = hub
+        self.owner = owner
+        self.add = add
+        self.signInAgain = signInAgain
+        self.remove = remove
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 4) {
-                SectionHeading(title: "Provider logins", count: logins.logins.count)
-                InfoButton(text: "The logins in the CLIProxyAPI next to this hub. Each is an account on every host the hub serves, under the name you give it here; a fallback one is used only once the others are out. Their tokens stay on the hub; herder never sees them.")
-                Spacer()
-                PillButton(title: "Add login", symbol: "plus", prominent: true, action: add)
-                    .accessibilityIdentifier("provider-login-add")
+        VStack(alignment: .leading, spacing: Space.p12) {
+            SectionHeader(title: "Logins", count: logins.logins.isEmpty ? nil : logins.logins.count) {
+                if owner && !logins.logins.isEmpty {
+                    Button("Add Login", systemImage: "plus", action: add)
+                        .buttonStyle(.primary)
+                        .accessibilityIdentifier("provider-login-add")
+                }
             }
             switch logins.list {
             case .asking:
-                ProgressView().frame(maxWidth: .infinity)
+                ProgressView().frame(maxWidth: .infinity).padding(.vertical, Space.p24)
             case .failed(let why):
-                Text(why).font(.subheadline).foregroundStyle(Theme.failure)
-                    .fixedSize(horizontal: false, vertical: true)
+                Callout(.danger, title: "Couldn’t list the hub’s logins", message: why)
                     .accessibilityIdentifier("provider-logins-error")
             case .loaded(let list) where list.isEmpty:
-                Text("No logins yet. Add one, and hosts' endpoint accounts on this hub run on it.")
-                    .font(.subheadline).foregroundStyle(Theme.tertiary)
+                EmptyState(symbol: "person.badge.key", title: "No logins yet",
+                           message: "Add a Claude or Codex login, and every machine on \(Scope.hub(hub).place) can run sessions on it.") {
+                    if owner {
+                        Button("Add Login", systemImage: "plus", action: add)
+                            .buttonStyle(.primary)
+                            .accessibilityIdentifier("provider-login-add")
+                    }
+                }
+                .surface()
             case .loaded(let list):
                 if !logins.signedOut.isEmpty { signedOutNotice }
-                VStack(spacing: 0) {
+                SettingsGroup {
                     ForEach(Array(list.enumerated()), id: \.element.name) { index, login in
-                        if index > 0 { Divider().overlay(Theme.stroke) }
-                        ProviderLoginRow(login: login, logins: logins, owner: owner,
-                                         signInAgain: { signInAgain(login) }, remove: { remove(login) })
+                        if index > 0 { RowDivider() }
+                        row(login, among: list)
                     }
                 }
-                .background(.card, in: .rect(cornerRadius: Radius.lg))
+                ForEach(list.filter { logins.errors[$0.name] != nil }, id: \.name) { login in
+                    Callout(.danger, title: "Couldn’t change \(HubLogins.title(login))",
+                            message: logins.errors[login.name] ?? "")
+                        .accessibilityIdentifier("provider-login-error-\(login.name)")
+                }
             }
         }
-    }
-}
-
-extension ProviderLoginsSection {
-    /// Above the list while any login is signed out: sessions on it fail until it is logged in
-    /// again.
-    private var signedOutNotice: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.failure)
-            Text(HubLogins.signedOutNotice(logins.signedOut))
-                .font(.subheadline).foregroundStyle(Theme.text)
-                .fixedSize(horizontal: false, vertical: true)
+        .alert("Rename \(renaming.map(HubLogins.title) ?? "")", isPresented: Binding(
+            get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+            TextField(renaming?.email ?? "Name", text: $label)
+                .accessibilityIdentifier("provider-login-label")
+            Button("Cancel", role: .cancel) { renaming = nil }
+            Button("Rename") {
+                guard let login = renaming else { return }
+                let label = label
+                Task { await logins.rename(login, to: label) }
+            }
+        } message: {
+            Text("Every machine on \(Scope.hub(hub).place) shows the new name. Leave it empty to go by the email.")
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.failure.opacity(0.12), in: .rect(cornerRadius: Radius.lg))
-        .accessibilityElement(children: .combine)
+    }
+
+    /// One callout for every login the provider signed out, with its fix when there is one.
+    private var signedOutNotice: some View {
+        let signedOut = logins.signedOut
+        let notice = HubLogins.signedOutNotice(signedOut, hub: Scope.hub(hub).place)
+        return Callout(tone: .danger, title: notice.title, message: notice.message) {
+            if owner, signedOut.count == 1, let login = signedOut.first {
+                Button("Sign In Again…") { signInAgain(login) }
+                    .buttonStyle(.secondary)
+                    .accessibilityIdentifier("provider-login-again-\(login.name)")
+            }
+        }
         .accessibilityIdentifier("provider-logins-signed-out")
     }
-}
 
-/// A login: its label and email, provider and state, what is left of its session and weekly
-/// windows, and for owners an inline rename, its Fallback switch and Remove. A login the
-/// provider no longer takes says so under it, with Log in again. A change the hub refuses shows
-/// under it.
-private struct ProviderLoginRow: View {
-    let login: ProviderLogin
-    let logins: HubLogins
-    let owner: Bool
-    let signInAgain: () -> Void
-    let remove: () -> Void
-    @State private var renaming = false
-    @State private var label = ""
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        let windows = HubLogins.windows(login)
-        VStack(alignment: .leading, spacing: 8) {
-            // On a phone the switch and buttons go on their own line, under the state.
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .center, spacing: 12) {
-                    about
-                    Spacer(minLength: 8)
-                    state
-                    if owner { controls }
-                }
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        about
-                        Spacer(minLength: 8)
-                        state
-                    }
-                    if owner { controls }
-                }
+    private func row(_ login: ProviderLogin, among list: [ProviderLogin]) -> some View {
+        DataRow(title: HubLogins.title(login), subtitle: HubLogins.subtitle(login, among: list), titleTruncation: .middle) {
+            if let tone = HubLogins.stateTone(login.state) {
+                Badge(HubLogins.stateLabel(login), tone: tone, dot: true)
+                    .help(login.message ?? "")
             }
-            if windows.session != nil || windows.weekly != nil {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 16) {
-                        limits(windows)
-                        Spacer(minLength: 0)
-                    }
-                    VStack(alignment: .leading, spacing: 6) { limits(windows) }
-                }
-                .font(.caption)
-            }
-            if login.state == .needsSignIn { signedOut }
-            if let error = logins.errors[login.name] {
-                Text(error).font(.caption).foregroundStyle(Theme.failure)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("provider-login-error-\(login.name)")
-            }
+            if logins.changing.contains(login.name) { ProgressView().controlSize(.small) }
+            ScopeTag(.hub(hub))
+        } menu: {
+            menu(login)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .frame(minHeight: 52)
-        .contentShape(.rect)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("provider-login-\(login.name)")
-        .onChange(of: focused) { if !focused && renaming { save() } }
     }
 
-    /// Its label, or the field renaming it, and its provider, email and why it is not in use.
-    private var about: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            if renaming { field } else { title }
-            HStack(spacing: 6) {
-                Text(ModelCatalog.providerName(login.provider)).foregroundStyle(Theme.secondary)
-                if let email = HubLogins.email(login) {
-                    Text("· \(email)").foregroundStyle(Theme.tertiary).lineLimit(1).truncationMode(.middle)
-                }
-                if let message = login.message, login.state != .active {
-                    Text("· \(message)").foregroundStyle(Theme.tertiary).lineLimit(1)
-                }
-            }
-            .font(.caption)
+    @ViewBuilder private func menu(_ login: ProviderLogin) -> some View {
+        Button("Rename…", systemImage: "pencil") {
+            label = HubLogins.ownName(login)
+            renaming = login
         }
-    }
-
-    private var state: some View {
-        Chip(text: HubLogins.stateLabel(login), tint: HubLogins.stateTint(login.state)).fixedSize()
-    }
-
-    /// Why sessions on it fail, and for owners Log in again.
-    private var signedOut: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .center, spacing: 12) {
-                signedOutText
-                Spacer(minLength: 8)
-                if owner { signInAgainButton }
-            }
-            VStack(alignment: .leading, spacing: 8) {
-                signedOutText
-                if owner { signInAgainButton }
-            }
-        }
-        .padding(10)
-        .background(Theme.failure.opacity(0.12), in: .rect(cornerRadius: 8))
-    }
-
-    private var signedOutText: some View {
-        Text("Its tokens no longer work: sessions on it fail until you log in again, as \(login.email ?? "its own account").")
-            .font(.caption).foregroundStyle(Theme.text)
-            .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private var signInAgainButton: some View {
-        PillButton(title: "Log in again", symbol: "arrow.clockwise", prominent: true, action: signInAgain)
-            .fixedSize()
-            .accessibilityIdentifier("provider-login-again-\(login.name)")
-    }
-
-    @ViewBuilder private func limits(_ windows: (session: WindowLeft?, weekly: WindowLeft?)) -> some View {
-        if let session = windows.session { limit("5-hour", session) }
-        if let weekly = windows.weekly { limit("Weekly", weekly) }
-    }
-
-    private var title: some View {
-        HStack(spacing: 6) {
-            Text(login.label ?? login.name).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text)
-                .lineLimit(1).truncationMode(.middle)
-            if login.fallback { Badge(text: "Fallback") }
-        }
-    }
-
-    private var field: some View {
-        TextField(login.email ?? login.name, text: $label)
-            .textFieldStyle(.plain)
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(Theme.text)
-            .autocorrectionDisabled()
-            .focused($focused)
-            .onSubmit { save() }
-            .padding(.horizontal, 8)
-            .frame(maxWidth: 280, minHeight: 28)
-            .background(Theme.raised, in: .rect(cornerRadius: 6))
-            .accessibilityIdentifier("provider-login-label-\(login.name)")
-    }
-
-    /// Rename, the Fallback switch and Remove.
-    private var controls: some View {
-        HStack(spacing: 8) {
-            Toggle("Fallback", isOn: Binding(get: { login.fallback },
-                                             set: { on in Task { await logins.setFallback(login, on) } }))
-                .toggleStyle(.switch)
-                .controlSize(.mini)
-                .font(.caption)
-                .foregroundStyle(Theme.secondary)
-                .fixedSize()
-                .disabled(logins.changing.contains(login.name))
-                .help("A fallback login is used only once every other login of its provider is at its limit or signed out.")
-                .accessibilityIdentifier("provider-login-fallback-\(login.name)")
-            IconButton(symbol: renaming ? "checkmark" : "pencil", help: renaming ? "Save Name" : "Rename Login") {
-                if renaming { save() } else { startRenaming() }
-            }
-            .accessibilityIdentifier("provider-login-rename-\(login.name)")
-            IconButton(symbol: "trash", help: "Remove Login", action: remove)
-                .accessibilityIdentifier("provider-login-remove-\(login.name)")
-        }
-    }
-
-    private func limit(_ name: String, _ window: WindowLeft) -> some View {
-        HStack(spacing: 6) {
-            Text(name).foregroundStyle(Theme.secondary)
-            UsageBar(percent: window.percentUsed).frame(width: ProvidersColumns.bar)
-            Text("\(Int(window.percentLeft.rounded()))% left").monospacedDigit().foregroundStyle(Theme.text)
-            if !window.resets.isEmpty {
-                Text("· \(window.resets)").foregroundStyle(Theme.tertiary)
-            }
-        }
-        .lineLimit(1)
-        .fixedSize()
-        .accessibilityElement(children: .combine)
-    }
-
-    private func startRenaming() {
-        label = HubLogins.ownName(login)
-        renaming = true
-        focused = true
-    }
-
-    private func save() {
-        guard renaming else { return }
-        renaming = false
-        let label = label
-        Task { await logins.rename(login, to: label) }
+        .accessibilityIdentifier("provider-login-rename-\(login.name)")
+        Toggle("Use Only as Fallback", isOn: Binding(get: { login.fallback },
+                                                      set: { on in Task { await logins.setFallback(login, on) } }))
+            .disabled(logins.changing.contains(login.name))
+            .accessibilityIdentifier("provider-login-fallback-\(login.name)")
+        Button("Sign In Again…", systemImage: "arrow.clockwise") { signInAgain(login) }
+        Divider()
+        Button("Remove from \(Scope.hub(hub).place)…", systemImage: "trash", role: .destructive) { remove(login) }
+            .accessibilityIdentifier("provider-login-remove-\(login.name)")
     }
 }
 
-/// The sheet that adds a login, in two steps: pick a provider and start, then sign in and paste
-/// the address the browser ended on.
+/// The sheet that adds a login to the hub, in two steps: pick a provider and continue, then
+/// sign in in the browser and paste the address it ended on. Or signs a login in again.
 // screen: add-provider-login
 struct AddProviderLoginSheet: View {
     @Bindable var adder: LoginAdder
+    /// The hub's name, which every machine on it can then use the login from.
+    var hub = ""
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        SheetScaffold(title: adder.again == nil ? "Add Login" : "Log In Again",
-                      subtitle: adder.again.map { "\($0.label ?? $0.name), in place: it stays the same account on every host" }
-                          ?? "To the CLIProxyAPI next to this hub",
-                      height: 480,
-                      hint: adder.started == nil ? "Its tokens stay on the hub." : "The login waits five minutes.") {
-            if adder.again == nil { providerPicker }
-            if let started = adder.started {
-                Field(label: "1. Sign in", hint: adder.again.map { "In your browser, as \($0.email ?? "the login's own account"); another account is refused." }
-                          ?? "In your browser, as the account to add.") {
-                    HStack(spacing: 10) {
-                        Text(started.url).font(.caption.monospaced()).foregroundStyle(Theme.secondary)
-                            .lineLimit(1).truncationMode(.middle)
-                        Spacer(minLength: 0)
-                        PillButton(title: "Copy", symbol: "doc.on.doc") { Clipboard.string = started.url }
-                        PillButton(title: "Open sign-in page", symbol: "safari", prominent: true) {
-                            if let url = URL(string: started.url) { openURL(url) }
-                        }
-                        .accessibilityIdentifier("provider-login-open")
+        SheetScaffold(title: adder.again == nil ? "Add a Login" : "Sign In Again",
+                      subtitle: subtitle, height: 480,
+                      hint: adder.started == nil ? "" : "The sign-in link works for 5 minutes.") {
+            if adder.started == nil, adder.again == nil {
+                FormField(label: "Provider") {
+                    Picker("Provider", selection: $adder.provider) {
+                        ForEach(HubLogins.providers, id: \.self) { Text(ModelCatalog.providerName($0)).tag($0) }
                     }
-                }
-                Field(label: "2. Paste the address", hint: "The browser then goes to a localhost page that does not load. Copy its whole address from the address bar.") {
-                    InputBox(placeholder: "http://localhost:…/callback?code=…", text: $adder.address, mono: true)
-                        .accessibilityIdentifier("provider-login-address")
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
+                    .accessibilityIdentifier("provider-login-provider")
                 }
             }
-            if let error = adder.error {
-                Text(error).font(.footnote).foregroundStyle(Theme.failure)
-                    .fixedSize(horizontal: false, vertical: true)
+            if let started = adder.started {
+                FormField(label: "1. Sign in to \(ModelCatalog.providerName(adder.provider))",
+                          help: adder.again.map { "In your browser, as \($0.email ?? "the login’s own account"); another account is refused." }
+                              ?? "In your browser, as the account to add.") {
+                    HStack(spacing: Space.p8) {
+                        Button("Open Sign-in Page", systemImage: "safari") {
+                            if let url = URL(string: started.url) { openURL(url) }
+                        }
+                        .buttonStyle(.secondary)
+                        .accessibilityIdentifier("provider-login-open")
+                        Button("Copy Link", systemImage: "doc.on.doc") { Clipboard.string = started.url }
+                            .buttonStyle(.ghost)
+                    }
+                }
+                FormField(label: "2. Paste the address",
+                          help: "The browser then opens a localhost page that doesn’t load. Copy its whole address from the address bar.",
+                          error: adder.error ?? "") {
+                    TextInput(placeholder: "http://localhost:…/callback?code=…", text: $adder.address, mono: true)
+                        .accessibilityIdentifier("provider-login-address")
+                }
+            } else if let error = adder.error {
+                Callout(.danger, title: "Couldn’t start the sign-in", message: error)
                     .accessibilityIdentifier("provider-login-error")
             }
         } footer: {
             Spacer()
             if adder.started == nil {
-                ActionButton(title: "Start", style: .primary) { await adder.start() }
-                    .frame(maxWidth: 200)
+                Button { Task { await adder.start() } } label: { label("Continue") }
+                    .buttonStyle(.primary)
                     .disabled(adder.sending)
+                    .keyboardShortcut(.defaultAction)
                     .accessibilityIdentifier("provider-login-start")
             } else {
-                ActionButton(title: adder.again == nil ? "Add Login" : "Log In Again", style: .primary) {
-                    if await adder.complete() { dismiss() }
+                Button { Task { if await adder.complete() { dismiss() } } } label: {
+                    label(adder.again == nil ? "Add Login" : "Sign In Again")
                 }
-                .frame(maxWidth: 200)
+                .buttonStyle(.primary)
                 .disabled(adder.sending || adder.address.trimmingCharacters(in: .whitespaces).isEmpty)
+                .keyboardShortcut(.defaultAction)
                 .accessibilityIdentifier("provider-login-complete")
             }
         }
         .onDisappear { Task { await adder.leave() } }
     }
 
-    private var providerPicker: some View {
-        Field(label: "Provider") {
-            Picker("Provider", selection: $adder.provider) {
-                ForEach(HubLogins.providers, id: \.self) { Text(ModelCatalog.providerName($0)).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .disabled(adder.started != nil)
-            .accessibilityIdentifier("provider-login-provider")
-        }
+    /// "Every machine on hub home-hub can use it", or the login signed in again and where.
+    private var subtitle: String {
+        let place = Scope.hub(hub).place
+        guard let again = adder.again else { return "Every machine on \(place) can use it" }
+        return "\(HubLogins.title(again)) on \(place), keeping its name and settings"
+    }
+
+    /// A footer button's title, or a spinner while the hub answers.
+    @ViewBuilder private func label(_ title: String) -> some View {
+        if adder.sending { ProgressView().controlSize(.small).tint(Theme.onAccent) } else { Text(title) }
     }
 }
