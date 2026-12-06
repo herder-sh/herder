@@ -371,7 +371,7 @@ struct BoardView: View {
         })
         .background(.ground)
         .refreshable { fleet.wake() }
-        .navigationTitle("Board")
+        .navigationTitle("Sessions")
     }
 
     private func row(_ tree: TaskTree) -> some View {

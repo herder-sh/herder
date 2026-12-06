@@ -13,7 +13,7 @@ final class DemoUITests: XCTestCase {
         XCTAssertTrue(explore.waitForExistence(timeout: 15), "the empty state offers no demo")
         explore.tap()
         // The demo opens a moment after the tap; on a busy simulator, longer than a tap waits.
-        let board = app.tabBars.buttons["Board"]
+        let board = app.tabBars.buttons["Sessions"]
         XCTAssertTrue(board.waitForExistence(timeout: 15), "exploring the demo opened no tabs")
         board.tap()
 
