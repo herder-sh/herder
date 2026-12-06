@@ -95,9 +95,11 @@ struct You: Equatable {
             : "on \(passkey.machines.count) of \(Self.machines(columns.count))"
     }
 
-    /// "On 5 of 5 machines", for a device.
+    /// "On 5 machines", or "On 3 of 5 machines" when some do not know the device.
     func reach(_ device: Directory.Device) -> String {
-        "On \(device.paired.count) of \(Self.machines(columns.count))"
+        device.paired.count == columns.count
+            ? "On \(Self.machines(device.paired.count))"
+            : "On \(device.paired.count) of \(Self.machines(columns.count))"
     }
 
     /// The passkeys that stay once `passkey` is gone, as a sentence: "You’ll still sign in with
@@ -534,7 +536,7 @@ struct YouSections: View {
         return [You.short(passkey.id), added, reach].compactMap(\.self).joined(separator: " · ")
     }
 
-    /// "On 5 of 5 machines · seen 2 hours ago", or for a terminal "herder login · 1 machine".
+    /// "On 5 machines · seen 2 hours ago", or for a terminal "herder login · 1 machine".
     func summary(_ device: Directory.Device) -> String {
         let reach = device.kind == .terminal ? "herder login · \(You.machines(device.paired.count))" : you.reach(device)
         return device.current ? reach : "\(reach) · seen \(device.seen(now: now))"
