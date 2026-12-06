@@ -672,13 +672,16 @@ button.header-action {
   font-weight: 600;
 }
 
-entry.list-search,
-searchbar entry,
-.list-search {
+searchbar entry {
   margin: 4px 16px 6px 16px;
   min-height: 34px;
   border-radius: 9px;
   background-color: @herder_card;
+}
+
+/* The sidebar's search, under its header, on the rows' inset. */
+.sidebar-search {
+  margin: 0 12px 6px 12px;
 }
 
 .task-list {

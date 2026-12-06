@@ -9,7 +9,7 @@ final class FakeFleetUITests: XCTestCase {
         try app.launchOnFakeFleet()
 
         // The Board, which no longer leads to Pull Requests.
-        XCTAssertTrue(app.navigationBars["Board"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.navigationBars["Sessions"].waitForExistence(timeout: 15))
         // The Board says "1 of 2 machines connected" only while one is not; once both are joined
         // the line goes.
         let notAll = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH 'machines connected'")).firstMatch

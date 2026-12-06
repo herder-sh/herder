@@ -134,8 +134,9 @@ struct CommandsTests {
     @Test func eachSectionHasItsOwnKey() throws {
         let fleet = try Fleet.demo()
         let sections = AppCommand.Section.allCases
-        #expect(sections.map(\.key) == ["1", "2", "3", "4", "5", "6"])
-        #expect(sections.map(\.title) == ["Board", "Chats", "Bots", "Providers", "Skills", "Hub"])
+        #expect(sections.map(\.key) == ["1", "2", "3", "4", "5", "6", "7"])
+        #expect(sections.map(\.title) == ["Sessions", "Machines", "Providers", "Hub", "Bots", "Chats", "Skills"])
+        #expect(CommandRoute(.go(.machines), fleet: fleet, item: .board) == .section(.machines))
         #expect(CommandRoute(.go(.bots), fleet: fleet, item: .board) == .section(.bots(nil)))
         #expect(CommandRoute(.go(.hub), fleet: fleet, item: .chats) == .section(.hub))
         #expect(CommandRoute(.reconnect, fleet: fleet, item: .board) == .reconnect)
