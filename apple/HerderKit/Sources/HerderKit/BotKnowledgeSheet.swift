@@ -38,8 +38,7 @@ struct BotKnowledgeSheet: View {
         let count = knowledge.list.count
         return DestructiveAction(
             verb: "Delete", object: "the memory of bot", identity: name, scope: .machine(machine),
-            consequences: [count == 1 ? "The 1 fact it remembers is deleted." : "All \(count) facts it remembers are deleted.",
-                           "Its instructions stay; new conversations start knowing only those."],
+            consequences: [count == 1 ? "The 1 fact it remembers. Its instructions stay." : "All \(count) facts it remembers. Its instructions stay."],
             recovery: nil) {
             await knowledge.clear()
             return knowledge.error
@@ -177,7 +176,7 @@ struct BotKnowledgeForm: View {
         let text = fact.text.count > 60 ? fact.text.prefix(60).trimmingCharacters(in: .whitespaces) + "…" : fact.text
         return DestructiveAction(
             verb: "Delete", object: "fact", identity: "“\(text)”", scope: .bot(name, machine: machine),
-            consequences: ["New conversations with \(name) no longer know it."],
+            consequences: ["What new conversations with \(name) know of it."],
             recovery: "Add it again under Memory, or tell the bot in chat.") {
             await knowledge.delete(fact.id)
             return knowledge.error
