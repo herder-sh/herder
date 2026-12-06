@@ -10,7 +10,7 @@ import Testing
 /// and dark, at the Mac window's width and a phone's. Attaches each; with `HERDER_SCREENSHOT_DIR`
 /// set, also writes them there as `ds14-<screen>-<width>-<scheme>.png`.
 @MainActor @Suite(.serialized) struct SkillsMcpScreenshotTests {
-    static let schemes: [ColorScheme] = [.light, .dark]
+    nonisolated static let schemes: [ColorScheme] = [.light, .dark]
 
     @Test(arguments: schemes) func drawsSkillsSynced(scheme: ColorScheme) async throws {
         let fleet = try sampleFleet(repo: "git@github.com:acme/skills.git")

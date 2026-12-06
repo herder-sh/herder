@@ -9,7 +9,6 @@ name: apple
 # Release macOS app, uploaded as an artifact) run on main alone.
 
 on:
-  workflow_dispatch:
   pull_request:
     # labeled: adding `full-ci` runs mac-ui and perf on a PR.
     types: [opened, synchronize, reopened, labeled]
