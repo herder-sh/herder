@@ -148,7 +148,6 @@ main { overflow-x: clip; }
 .apps-h { font: 500 13px "JetBrains Mono", monospace; letter-spacing: .08em; color: var(--accent); margin: 0; }
 .apps .ctas { margin-top: 12px; }
 .apps .btn svg { width: 17px; height: 17px; margin-top: -2px; }
-.btn small { font: 500 11px "JetBrains Mono", monospace; color: var(--dim); margin-left: 2px; }
 .fine { font-size: 12.5px; color: var(--dim); margin: 16px 0 0; }
 
 .shot { margin: 0; }
@@ -273,8 +272,6 @@ section { max-width: 1160px; margin: 0 auto; padding: 120px 24px 0; }
 .cmd.multi code { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13.5px; line-height: 1.6; }
 /* each command on its own line; a long one wraps indented under its start */
 .cmd.multi .line { display: block; padding-left: 2ch; text-indent: -2ch; }
-.btn.soon { color: var(--muted); border-style: dashed; cursor: default; }
-.btn.soon:active { transform: none; }
 .then-h { font: 500 13px "JetBrains Mono", monospace; text-transform: lowercase; letter-spacing: .08em; color: var(--accent); margin: 48px 0 0; }
 .steps.then { margin-top: 18px; }
 
