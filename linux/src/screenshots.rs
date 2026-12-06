@@ -1022,6 +1022,40 @@ fn machine_page_screenshots() {
     window.open_machine(&devbox.host_id);
     settle(Duration::from_millis(1500));
     capture(&window.root(), &dir.join("machine.png"));
+    // Forgetting the machine, and removing one of its accounts: each says what goes, from
+    // where, and how to get it back.
+    let press = |label: &str| {
+        let mut buttons: Vec<gtk::Button> = Vec::new();
+        crate::window::find_all_for_test(window.root().upcast_ref(), &mut buttons);
+        if let Some(button) = buttons
+            .iter()
+            .rev()
+            .find(|button| button.label().as_deref() == Some(label))
+        {
+            button.emit_clicked();
+        }
+        settle(Duration::from_millis(600));
+    };
+    let shoot_dialog = |shot: &str| {
+        let mut dialogs: Vec<adw::Dialog> = Vec::new();
+        crate::window::find_all_for_test(window.root().upcast_ref(), &mut dialogs);
+        if let Some(dialog) = dialogs.into_iter().rfind(|dialog| dialog.is_mapped()) {
+            capture(&dialog, &dir.join(shot));
+            dialog.close();
+            settle(Duration::from_millis(300));
+        }
+    };
+    // A stand-in for the profile, which the demo window has none of: Forget only asks here.
+    window.set_ops(std::rc::Rc::new(crate::view_tests::RemoteOps(
+        std::rc::Rc::default(),
+    )));
+    press("Forget…");
+    shoot_dialog("machine-forget.png");
+    if let Some(remove) = window.machines_buttons("Remove Account…").first() {
+        remove.emit_clicked();
+        settle(Duration::from_millis(600));
+        shoot_dialog("machine-remove-account.png");
+    }
     for row in window.hub_rows() {
         if let Ok(addresses) = row.downcast::<adw::ExpanderRow>() {
             addresses.set_expanded(true);
