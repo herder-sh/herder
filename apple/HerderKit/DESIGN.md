@@ -235,14 +235,16 @@ take the same stock values in each style. `linux/src/design.rs` builds the compo
 | `SettingsGroup`, `SectionHeader` with an action | `group(title, action)` | `AdwPreferencesGroup` with a header suffix |
 | `DataRow` (`leading`, accessories, `open`) | `data_row(title, subtitle, prefix, suffixes, opens)`, `mark(icon, initial)` | `AdwActionRow`, `.boxed-list` |
 | `MoreMenu` | `row_menu(items, removal)` | a flat `GtkMenuButton` |
-| `.buttonStyle(.primary / .secondary / .ghost / .dangerSolid)` | `button(label, Kind)` | `.suggested-action`, plain, `.flat`, `.destructive-action` |
-| `.danger`, a waiting `.dangerSolid` | `ds-danger` | a plain button with a red label |
+| `.buttonStyle(.primary / .secondary / .ghost / .dangerSolid)` | `button(label, Kind)` (`Primary`, `Secondary`, `Ghost`, `DangerSolid`) | `.suggested-action`, plain, `.flat`, `.destructive-action` |
+| `.danger` ("Remove…"), a waiting `.dangerSolid` | `Kind::Danger` | a plain button with only its label in `.error`; never a red class on the button, which libadwaita would tint |
 | `IconButton` | `icon_button(icon, tooltip)` | `.flat` |
-| `Badge`, `ScopeTag` | `badge(text, icon, Tone)`, `scope_tag(&Scope)` (`Hub`, `Machine`) | `ds-badge` |
+| `Badge`, `ScopeTag` | `badge(text, icon, Tone)`, `scope_tag(&Scope)` (`Hub`, `Machine`, `Device`) | `ds-badge` |
 | `Badge(dot:)` | `status(text, Tone)` | `ds-dot`, `ds-status` |
 | `UsageBar` | `usage(percent)` | `ds-track`, `ds-fill` |
 | `Callout` | `callout(Tone, title, message, actions)` | `.card` + `ds-callout` |
 | `Theme.heading`, `secondary`, `mono` | — | `.title-4`, `.heading`, `.dim-label`, `.monospace`, `.numeric` |
+| `TextInput`, `FormField` | — | `AdwEntryRow` (`AdwPasswordEntryRow` for a secret) in a `.boxed-list` or group |
+| Facts as key and value | — | `AdwActionRow` with a `.dim-label` suffix label, in a `.boxed-list` |
 | `DestructiveAction`, `.destructiveConfirmation` | `DestructiveAction`, `confirm_destructive(parent, &action, perform)` | an `AdwDialog`: facts in a boxed list, the name in an `AdwEntryRow` |
 
 `herder-gtk --design-gallery` opens the Linux gallery, the same four screens in an

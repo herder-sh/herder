@@ -1277,11 +1277,9 @@ button.agent-card {
    .destructive-action, .flat, .card, .heading, .title-4, .dim-label, .monospace, .numeric.
    These rules cover only what libadwaita has no class for. */
 
-/* A button that opens or waits to carry out a removal: a plain button with a red label. The
-   removal's own button keeps it readable while it waits for the name, then turns solid. */
-button.ds-danger, button.ds-danger label { color: @herder_danger; }
-button.ds-danger:disabled { filter: none; opacity: 1; }
-button.ds-danger:disabled label { color: @herder_danger; }
+/* The removal's button while it waits for the name: insensitive, its red (`.error`) label
+   still readable. Once the name matches it is libadwaita's `.destructive-action`. */
+button.ds-waiting:disabled { filter: none; opacity: 1; }
 
 /* A fact: a quiet grey outline pill; a tone colours only its icon. */
 .ds-badge {

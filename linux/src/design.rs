@@ -9,13 +9,15 @@
 use adw::prelude::*;
 use gtk::{glib, pango};
 
-/// A button's role: one `Primary` per view (libadwaita's suggested action); `DangerSolid`
-/// carries a removal out, inside [`confirm_destructive`] only.
+/// A button's role: one `Primary` per view (libadwaita's suggested action); `Danger` opens a
+/// removal ("Remove…"), a plain button with its label in libadwaita's `error` colour;
+/// `DangerSolid` carries it out (`.destructive-action`), inside [`confirm_destructive`] only.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Primary,
     Secondary,
     Ghost,
+    Danger,
     DangerSolid,
 }
 
@@ -27,9 +29,22 @@ pub fn button(label: &str, kind: Kind) -> gtk::Button {
         Kind::Primary => button.add_css_class("suggested-action"),
         Kind::Secondary => {}
         Kind::Ghost => button.add_css_class("flat"),
+        Kind::Danger => red_label(&button, true),
         Kind::DangerSolid => button.add_css_class("destructive-action"),
     }
     button
+}
+
+/// Puts a button's label, not the button, in the `error` colour: libadwaita fills a button
+/// from its own colour, so a red button would be tinted.
+fn red_label(button: &gtk::Button, red: bool) {
+    if let Some(label) = button.child() {
+        if red {
+            label.add_css_class("error");
+        } else {
+            label.remove_css_class("error");
+        }
+    }
 }
 
 /// A flat button that is only an icon; `tooltip` is its tooltip and its accessible name.
@@ -125,14 +140,16 @@ pub fn status(text: &str, tone: Tone) -> gtk::Box {
     chip
 }
 
-/// Where something lives, and so what a change to it reaches: a hub (every machine on it) or
-/// one machine. A hub login and a machine login with one email each carry a [`scope_tag`].
+/// Where something lives, and so what a change to it reaches: a hub (every machine on it), one
+/// machine, or this device. A hub login and a machine login with one email each carry a [`scope_tag`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Scope {
     /// On a hub, so on every machine connected to it; its name, empty when not known.
     Hub(String),
     /// On one machine; its name.
     Machine(String),
+    /// On the device in hand only.
+    Device,
 }
 
 impl Scope {
@@ -146,6 +163,7 @@ impl Scope {
         match self {
             Scope::Hub(_) => "Hub · all machines".to_owned(),
             Scope::Machine(name) => name.clone(),
+            Scope::Device => "This device".to_owned(),
         }
     }
 
@@ -155,6 +173,7 @@ impl Scope {
             Scope::Hub(name) if name.is_empty() => "the hub".to_owned(),
             Scope::Hub(name) => format!("hub {name}"),
             Scope::Machine(name) => name.clone(),
+            Scope::Device => "this device".to_owned(),
         }
     }
 
@@ -163,6 +182,7 @@ impl Scope {
         match self {
             Scope::Hub(_) => format!("every machine on {}", self.place()),
             Scope::Machine(name) => format!("only {name}"),
+            Scope::Device => "only this device".to_owned(),
         }
     }
 
@@ -170,6 +190,7 @@ impl Scope {
         match self {
             Scope::Hub(_) => "network-server-symbolic",
             Scope::Machine(_) => "computer-symbolic",
+            Scope::Device => "video-display-symbolic",
         }
     }
 }
@@ -274,8 +295,8 @@ pub fn row_menu(items: &[&str], remove: Option<Removal>) -> gtk::MenuButton {
     }
     if let Some((title, open)) = remove {
         list.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-        let entry = button(title, Kind::Ghost);
-        entry.add_css_class("ds-danger");
+        let entry = button(title, Kind::Danger);
+        entry.add_css_class("flat");
         entry.set_halign(gtk::Align::Fill);
         entry.connect_clicked(move |entry| open(entry));
         list.append(&entry);
@@ -401,16 +422,17 @@ pub struct Confirmation {
     pub entry: Option<adw::EntryRow>,
 }
 
-/// Arms the removal's button once it can act: solid red then; until then insensitive, with a
-/// readable red label.
+/// Arms the removal's button once it can act: solid red (`.destructive-action`) then; until
+/// then an insensitive plain button whose red label stays readable.
 fn arm(confirm: &gtk::Button, ready: bool) {
     confirm.set_sensitive(ready);
+    red_label(confirm, !ready);
     if ready {
-        confirm.remove_css_class("ds-danger");
+        confirm.remove_css_class("ds-waiting");
         confirm.add_css_class("destructive-action");
     } else {
         confirm.remove_css_class("destructive-action");
-        confirm.add_css_class("ds-danger");
+        confirm.add_css_class("ds-waiting");
     }
 }
 
@@ -879,6 +901,15 @@ fn machines() -> gtk::Widget {
         ));
     }
     page.add(&hub);
+    let here = group("This device", None);
+    here.add(&data_row(
+        "framework",
+        "Linux · paired with hub studio",
+        &mark(Some("video-display-symbolic"), ""),
+        &[scope_tag(&Scope::Device).upcast()],
+        false,
+    ));
+    page.add(&here);
     window(
         "Machines",
         1,
@@ -969,6 +1000,8 @@ mod tests {
             "only trash-can-01"
         );
         assert_eq!(Scope::Hub("studio".to_owned()).tag(), "Hub · all machines");
+        assert_eq!(Scope::Device.reach(), "only this device");
+        assert!(!Scope::Device.is_fleet_wide());
         assert_eq!(capitalized("claude login"), "Claude login");
     }
 
@@ -980,12 +1013,13 @@ mod tests {
         let view = confirmation(&hub_removal());
         let entry = view.entry.expect("a hub removal asks for the name");
         assert!(!view.confirm.is_sensitive());
-        assert!(view.confirm.has_css_class("ds-danger"));
+        let label = view.confirm.child().expect("the button's label");
+        assert!(label.has_css_class("error") && !view.confirm.has_css_class("error"));
         entry.set_text("ops@exam");
         assert!(!view.confirm.has_css_class("destructive-action"));
         entry.set_text("OPS@example.com");
         assert!(view.confirm.is_sensitive());
         assert!(view.confirm.has_css_class("destructive-action"));
-        assert!(!view.confirm.has_css_class("ds-danger"));
+        assert!(!label.has_css_class("error"));
     }
 }
