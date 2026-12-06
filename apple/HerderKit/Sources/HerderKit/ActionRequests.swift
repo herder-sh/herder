@@ -136,14 +136,26 @@ struct ActionRequestSheet: View {
         .forcedColorScheme()
     }
 
-    private func fact<Value: View>(_ key: String, @ViewBuilder value: () -> Value) -> some View {
-        HStack(spacing: Space.p12) {
-            Text(key).font(Theme.body).foregroundStyle(Theme.text)
-            Spacer(minLength: Space.p8)
-            value()
+    /// One fact: key and value on a line on the Mac; on a touch screen the key goes above its
+    /// value, which then has the whole width.
+    @ViewBuilder private func fact<Value: View>(_ key: String, @ViewBuilder value: () -> Value) -> some View {
+        if touch {
+            VStack(alignment: .leading, spacing: Space.p2) {
+                Text(key).font(Theme.meta).foregroundStyle(Theme.secondary).lineLimit(1)
+                value()
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, Theme.cellPadding)
+            .padding(.vertical, Space.p8)
+        } else {
+            HStack(spacing: Space.p12) {
+                Text(key).font(Theme.body).foregroundStyle(Theme.text)
+                Spacer(minLength: Space.p8)
+                value()
+            }
+            .padding(.horizontal, Theme.cellPadding)
+            .frame(minHeight: Theme.rowHeight)
         }
-        .padding(.horizontal, Theme.cellPadding)
-        .frame(minHeight: Theme.rowHeight)
     }
 
     /// Refuse and Approve: right-aligned push buttons on the Mac, Approve last; stacked and full
