@@ -369,10 +369,10 @@ struct ChipLabel: View {
     let chip: PromptChip
 
     var body: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: Space.p4) {
             if let image = chip.image, let picture = NSImage(data: image.data) {
                 SwiftUI.Image(nsImage: picture).resizable().scaledToFill()
-                    .frame(width: 14, height: 14).clipShape(.rect(cornerRadius: 3))
+                    .frame(width: 14, height: 14).clipShape(.rect(cornerRadius: Radius.xs))
             } else {
                 SwiftUI.Image(systemName: chip.skill == nil ? "doc.text" : "book.closed").foregroundStyle(Theme.secondary)
             }
@@ -381,10 +381,9 @@ struct ChipLabel: View {
         }
         .font(.callout)
         .lineLimit(1)
-        .padding(.horizontal, 7)
-        .padding(.vertical, 2)
-        .background(Theme.raised, in: .rect(cornerRadius: 6))
-        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.stroke))
+        .padding(.horizontal, Space.p6)
+        .padding(.vertical, Space.p2)
+        .surface(radius: Radius.sm, fill: Theme.raised)
     }
 }
 
@@ -394,18 +393,19 @@ struct ChipDetail: View {
     let remove: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(chip.name).font(.headline).foregroundStyle(Theme.text)
-                Text(chip.detail).foregroundStyle(Theme.tertiary)
+        VStack(alignment: .leading, spacing: Space.p12) {
+            HStack(spacing: Space.p8) {
+                Text(chip.name).font(Theme.heading).foregroundStyle(Theme.text)
+                Text(chip.detail).font(Theme.meta).foregroundStyle(Theme.tertiary)
                 Spacer()
-                Button("Remove", role: .destructive, action: remove)
+                Button("Remove from Prompt", role: .destructive, action: remove)
+                    .buttonStyle(.danger).controlSize(.small)
             }
             if let skill = chip.skill {
                 Text(skill.description).foregroundStyle(Theme.text).frame(maxWidth: 420, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
                 Text("\(skill.sourceLabel) skill\(skill.path.map { " · \($0)" } ?? "")")
-                    .font(.caption).foregroundStyle(Theme.tertiary)
+                    .font(Theme.meta).foregroundStyle(Theme.tertiary)
             } else if let image = chip.image {
                 Picture(data: image.data, height: 360)
             } else if let paste = chip.paste {
@@ -416,7 +416,7 @@ struct ChipDetail: View {
                 .frame(width: 560, height: 360)
             }
         }
-        .padding(14)
+        .padding(Space.p16)
         .frame(minWidth: 320)
         .layer(.sheet)
     }

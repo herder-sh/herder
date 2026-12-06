@@ -14,17 +14,12 @@ struct ModelPicker: View {
 
     var body: some View {
         Button { open.toggle() } label: {
-            HStack(spacing: 7) {
+            HStack(spacing: Space.p6) {
                 ProviderMark(provider: current.provider, size: 14)
                 Text(ModelCatalog.name(current.model, provider: current.provider)).lineLimit(1)
-                Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
+                Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(Theme.tertiary)
             }
-            .font(.subheadline.weight(.medium))
-            .foregroundStyle(open || hovering ? Theme.text : Theme.secondary)
-            .padding(.horizontal, 8)
-            .frame(height: 32)
-            .background(open ? Theme.raised : .clear, in: .rect(cornerRadius: 8))
-            .hitTarget()
+            .composerMenuLabel(active: open || hovering)
         }
         .buttonStyle(.plain)
         // The model's name truncates last, once the permission menu has dropped its label,
@@ -218,10 +213,10 @@ struct ModelMenu: View {
             }
             if custom {
                 Text("Return uses it with \(ModelCatalog.providerName(current.provider)). Escape goes back.")
-                    .font(.caption)
+                    .font(Theme.meta)
                     .foregroundStyle(Theme.tertiary)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
+                    .padding(.horizontal, Space.p12)
+                    .padding(.vertical, Space.p12)
             } else {
                 list
             }
@@ -252,9 +247,9 @@ struct ModelMenu: View {
                 .onKeyPress(keys: [.upArrow, .downArrow, .return, .escape], action: key)
                 .accessibilityIdentifier("model-search")
         }
-        .font(.subheadline)
-        .padding(.horizontal, 14)
-        .frame(height: 40)
+        .font(Theme.body)
+        .padding(.horizontal, Space.p12)
+        .frame(height: ControlHeight.lg)
     }
 
     private var list: some View {
@@ -331,22 +326,22 @@ struct ModelMenuRows: View {
         VStack(alignment: .leading, spacing: 1) {
             if !sections.isEmpty { MenuHeading(title: "Model") }
             ForEach(groups) { group in
-                HStack(spacing: 7) {
+                HStack(spacing: Space.p6) {
                     ProviderMark(provider: group.provider, size: 13)
                     Text(ModelCatalog.providerName(group.provider))
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Theme.secondary)
+                        .font(Theme.caption)
+                        .foregroundStyle(Theme.tertiary)
                 }
-                .padding(.horizontal, 10)
-                .padding(.top, group.id == groups.first?.id ? 4 : 10)
-                .padding(.bottom, 4)
+                .padding(.horizontal, Space.p8)
+                .padding(.top, group.id == groups.first?.id ? Space.p4 : Space.p12)
+                .padding(.bottom, Space.p4)
                 ForEach(group.models, id: \.id) { model in
                     let choice = ModelCatalog.Choice(provider: group.provider, model: model.id)
                     MenuRow(entry: .model(choice), highlighted: $highlighted, pick: pick) {
                         Text(model.name).foregroundStyle(Theme.text).lineLimit(1)
                         Spacer(minLength: 8)
                         if let detail = model.detail {
-                            Text(detail).font(.caption).foregroundStyle(Theme.tertiary).lineLimit(1)
+                            Text(detail).font(Theme.meta).foregroundStyle(Theme.tertiary).lineLimit(1)
                         }
                         Checkmark(shown: choice == current)
                     }
@@ -357,7 +352,7 @@ struct ModelMenuRows: View {
                 Image(systemName: "pencil")
                     .foregroundStyle(Theme.secondary)
                     .frame(width: 16)
-                Text(query.isEmpty ? "Other…" : "Use \u{201C}\(query)\u{201D}")
+                Text(query.isEmpty ? "Other model…" : "Use \u{201C}\(query)\u{201D}")
                     .foregroundStyle(Theme.text)
                     .lineLimit(1)
                 Spacer()
@@ -367,7 +362,7 @@ struct ModelMenuRows: View {
                 SettingsSectionRows(section: section, highlighted: $highlighted, expanded: $expanded, pick: pick)
             }
         }
-        .padding(6)
+        .padding(Space.p4)
     }
 }
 
@@ -397,7 +392,7 @@ struct SettingsSectionRows: View {
                     UsageMeter(percent: usage)
                 }
                 if let detail = option.detail {
-                    Text(detail).font(.caption).foregroundStyle(Theme.tertiary).lineLimit(1)
+                    Text(detail).font(Theme.meta).foregroundStyle(Theme.tertiary).lineLimit(1)
                 }
                 if option.children.isEmpty {
                     Checkmark(shown: option.current)
@@ -405,6 +400,7 @@ struct SettingsSectionRows: View {
                     Image(systemName: "chevron.right")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(Theme.tertiary)
+                        .animation(Motion.standard, value: expanded)
                         .rotationEffect(.degrees(expanded == option.id ? 90 : 0))
                         .frame(width: 14)
                 }
@@ -423,10 +419,10 @@ struct SettingsSectionRows: View {
                             UsageMeter(percent: usage)
                         }
                         if let detail = child.detail {
-                            Text(detail).font(.caption).foregroundStyle(Theme.tertiary).lineLimit(1)
+                            Text(detail).font(Theme.meta).foregroundStyle(Theme.tertiary).lineLimit(1)
                         }
                     }
-                    .padding(.leading, 24)
+                    .padding(.leading, Space.p24)
                 }
             }
         }
@@ -453,7 +449,7 @@ private struct OptionTitle: View {
                 ForEach(option.badges, id: \.self) { Badge(text: $0) }
             }
             if let subtitle = option.subtitle {
-                Text(subtitle).font(.caption).foregroundStyle(Theme.tertiary)
+                Text(subtitle).font(Theme.meta).foregroundStyle(Theme.tertiary)
             }
         }
         .lineLimit(1)
@@ -467,16 +463,15 @@ struct MenuHeading: View {
     var hint: String?
 
     var body: some View {
-        HStack {
-            Text(title.uppercased()).tracking(0.6)
-            Spacer()
-            if let hint { Text(hint).fontWeight(.regular) }
+        HStack(alignment: .firstTextBaseline, spacing: Space.p8) {
+            Text(title).font(Theme.caption)
+            Spacer(minLength: 0)
+            if let hint { Text(hint).font(Theme.meta).lineLimit(1) }
         }
-        .font(.caption2.weight(.semibold))
         .foregroundStyle(Theme.tertiary)
-        .padding(.horizontal, 10)
-        .padding(.top, 6)
-        .padding(.bottom, 2)
+        .padding(.horizontal, Space.p8)
+        .padding(.top, Space.p8)
+        .padding(.bottom, Space.p4)
     }
 }
 
@@ -490,12 +485,12 @@ struct MenuRow<Content: View>: View {
 
     var body: some View {
         Button { pick(entry) } label: {
-            HStack(spacing: 8) { content }
-                .font(.subheadline)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-                .frame(minHeight: 30)
-                .background(enabled && highlighted == entry ? Theme.raised : .clear, in: .rect(cornerRadius: 7))
+            HStack(spacing: Space.p8) { content }
+                .font(Theme.body)
+                .padding(.horizontal, Space.p8)
+                .padding(.vertical, Space.p4)
+                .frame(minHeight: ControlHeight.md)
+                .background(enabled && highlighted == entry ? Theme.raised : .clear, in: .rect(cornerRadius: Radius.sm))
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -506,7 +501,7 @@ struct MenuRow<Content: View>: View {
 
 private struct MenuDivider: View {
     var body: some View {
-        Rectangle().fill(Theme.stroke).frame(height: 1).padding(.vertical, 5)
+        Rectangle().fill(Theme.stroke).frame(height: 1).padding(.vertical, Space.p4)
     }
 }
 
@@ -516,7 +511,7 @@ private struct Checkmark: View {
     var body: some View {
         Image(systemName: "checkmark")
             .font(.caption.weight(.bold))
-            .foregroundStyle(Theme.text)
+            .foregroundStyle(Theme.accent)
             .opacity(shown ? 1 : 0)
             .frame(width: 14)
     }
@@ -544,12 +539,13 @@ struct FooterMenu: View {
     var help: String?
     var busy = false
     @State private var open = false
+    @State private var hovering = false
     @State private var highlighted: ModelMenu.Entry?
     @State private var expanded: SettingsOption.ID?
 
     var body: some View {
         Button { open.toggle() } label: {
-            HStack(spacing: 5) {
+            HStack(spacing: Space.p4) {
                 if busy {
                     ProgressView().controlSize(.mini).tint(Theme.secondary)
                 } else {
@@ -558,12 +554,14 @@ struct FooterMenu: View {
                 Text(text).lineLimit(1)
                 Image(systemName: "chevron.down").font(.caption2)
             }
-            .foregroundStyle(open ? Theme.secondary : Theme.tertiary)
+            .foregroundStyle(open || hovering ? Theme.secondary : Theme.tertiary)
+            .contentShape(.rect)
             .hitTarget()
         }
         .buttonStyle(.plain)
         // Truncates rather than widening the footer past a phone's width.
         .fixedSize(horizontal: false, vertical: true)
+        .onHover { hovering = $0 }
         .help(help ?? section.kind.rawValue)
         .popover(isPresented: $open, arrowEdge: .bottom) {
             VStack(alignment: .leading, spacing: 1) {
@@ -576,7 +574,7 @@ struct FooterMenu: View {
                     section.perform(entry)
                 }
             }
-            .padding(6)
+            .padding(Space.p4)
             .frame(width: 300)
             .layer(.sheet)
             .presentationCompactAdaptation(.popover)
