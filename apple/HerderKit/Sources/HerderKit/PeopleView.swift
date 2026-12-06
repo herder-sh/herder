@@ -1,9 +1,9 @@
 import Herder
 import SwiftUI
 
-/// The People section of Setup: one row per person, you first, each with the line that says
-/// where they can do what and a menu of their role across your machines. A row opens the
-/// person's sheet (`PersonSheet`), or You for you. Machines never show as people.
+/// The People section of Hub and a machine's page: one row per person, you first, each with
+/// their role across your machines as a menu. A row opens the person's sheet (`PersonSheet`),
+/// or You for you. Machines never show as people.
 // screen: people
 struct PeopleView: View {
     let directory: Directory
@@ -17,8 +17,10 @@ struct PeopleView: View {
     static let legend = "Owners can do everything, terminals included. Members drive sessions and never get a terminal."
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            SectionHeading(title: "People", count: directory.everyone.count)
+        VStack(alignment: .leading, spacing: Space.p8) {
+            SectionHeader(title: "People", count: directory.everyone.count) {
+                InfoButton(text: Self.legend)
+            }
             SettingsGroup {
                 ForEach(directory.everyone) { person in
                     row(person, mine: person.id == directory.me.id)
@@ -27,58 +29,47 @@ struct PeopleView: View {
                 AddRow(title: "Invite a teammate…", action: invite)
                     .accessibilityIdentifier("people-invite")
             }
-            Text(Self.legend).font(.footnote).foregroundStyle(Theme.tertiary)
-                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private func row(_ person: Directory.Person, mine: Bool) -> some View {
-        HStack(spacing: 12) {
-            Button { show(person) } label: {
-                HStack(spacing: 12) {
-                    Avatar(name: person.name, id: person.id, size: 30)
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 8) {
-                            Text(person.name).font(Theme.body.weight(.medium)).foregroundStyle(Theme.text).lineLimit(1)
-                            if mine { Pill(text: "You").fixedSize() }
-                        }
-                        Text(directory.scope(person)).font(.caption).foregroundStyle(Theme.secondary).lineLimit(2)
-                    }
-                    Spacer(minLength: 8)
-                }
-                .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("\(person.name), \(directory.scope(person))")
-            let role = directory.fleetRole(person)
+        DataRow(title: person.name, subtitle: Self.subtitle(directory, person), open: { show(person) }) {
+            Avatar(name: person.name, id: person.id, size: 28)
+        } accessories: {
             if mine {
-                RoleBox(title: role.title)
+                Badge("You")
+                Text(directory.fleetRole(person).title).font(Theme.body).foregroundStyle(Theme.secondary)
             } else {
-                Menu {
-                    Button("Owner on all my machines") { setRole(person, .owner, nil) }
-                    Button("Member on all my machines") { setRole(person, .member, nil) }
-                    Button("Different per machine…") { show(person) }
-                } label: {
-                    RoleBox(title: role.title, menu: true)
+                ValueMenu(title: "Role of \(person.name)", selection: Binding(
+                    get: { directory.fleetRole(person) },
+                    set: { role in
+                        switch role {
+                        case .owner: setRole(person, .owner, nil)
+                        case .member: setRole(person, .member, nil)
+                        case .custom: show(person)
+                        }
+                    }), label: directory.fleetRole(person).title) {
+                    Text("Owner on all").tag(Directory.FleetRole.owner)
+                    Text("Member on all").tag(Directory.FleetRole.member)
+                    Text("Per machine…").tag(Directory.FleetRole.custom)
                 }
-                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-                .accessibilityLabel("Role of \(person.name)")
+                .controlSize(.small)
             }
-            Button { show(person) } label: {
-                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Theme.tertiary)
-                    .frame(width: 16, height: 28).contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .accessibilityHidden(true)
         }
-        .padding(.horizontal, Theme.cellPadding)
-        .padding(.vertical, 11)
         .accessibilityIdentifier("person-\(person.id)")
+    }
+
+    /// The line under a person's name: where they can do what when it differs per machine,
+    /// else how many devices they use, which tells two people of one name apart.
+    nonisolated static func subtitle(_ directory: Directory, _ person: Directory.Person) -> String {
+        if directory.fleetRole(person) == .custom { return directory.scope(person) }
+        let devices = directory.devices(of: person).count
+        return devices == 0 ? "No devices yet" : devices == 1 ? "1 device" : "\(devices) devices"
     }
 }
 
 /// A teammate's sheet: their role on all your machines or on each one, their devices, each
-/// signed out on its own, and Remove, which takes them off every machine you own.
+/// signed out on its own, and Remove, which takes them off every machine the sheet covers.
 // screen: person
 struct PersonSheet: View {
     let directory: Directory
@@ -91,26 +82,30 @@ struct PersonSheet: View {
     /// Folds them into you, when they are really you.
     let itsMe: () -> Void
     @State private var perMachine = false
-    @State private var removing: DestructiveAction?
+    @State private var confirming: DestructiveAction?
+    @State private var removed = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         let devices = directory.devices(of: person)
-        DetailSheet(title: person.name, destructive: "Remove \(person.name)…", onDestructive: { removing = removal() }) {
+        DetailSheet(title: person.name, destructive: "Remove \(person.name)…", onDestructive: { confirming = removal(devices) }) {
             Text(Self.summary(directory, person))
-                .font(.subheadline).foregroundStyle(Theme.secondary)
+                .font(Theme.body).foregroundStyle(Theme.secondary)
             if let error {
-                Text(error).font(.footnote).foregroundStyle(Theme.failure).accessibilityIdentifier("people-error")
+                Callout(.danger, title: "That change didn’t go through", message: error)
+                    .accessibilityIdentifier("people-error")
             }
-            Picker("Role", selection: role) {
-                Text("Owner on all").tag(Directory.FleetRole.owner)
-                Text("Member on all").tag(Directory.FleetRole.member)
-                Text("Per machine").tag(Directory.FleetRole.custom)
+            FormField(label: "Role", help: role.wrappedValue == .custom ? "" : InviteForm.meaning(role.wrappedValue == .owner ? .owner : .member)) {
+                Picker("Role", selection: role) {
+                    Text("Owner on all").tag(Directory.FleetRole.owner)
+                    Text("Member on all").tag(Directory.FleetRole.member)
+                    Text("Per machine").tag(Directory.FleetRole.custom)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
             if role.wrappedValue == .custom {
-                SettingsList(title: "Per machine") {
+                SettingsList(title: "Machines") {
                     ForEach(Array(directory.columns.enumerated()), id: \.element.id) { index, machine in
                         if index > 0 { RowDivider() }
                         machineRow(machine)
@@ -118,37 +113,30 @@ struct PersonSheet: View {
                 }
             }
             if !devices.isEmpty {
-                SettingsList(title: "Devices") {
-                    ForEach(Array(devices.enumerated()), id: \.element.id) { index, device in
-                        if index > 0 { RowDivider() }
-                        deviceRow(device)
+                VStack(alignment: .leading, spacing: Space.p8) {
+                    SectionHeader("Devices", count: devices.count)
+                    SettingsGroup {
+                        ForEach(Array(devices.enumerated()), id: \.element.id) { index, device in
+                            if index > 0 { RowDivider() }
+                            deviceRow(device)
+                        }
                     }
                 }
             }
-            SettingsList(title: "Same person?",
-                         caption: "If \(person.name) is you from an earlier setup, fold them into you. "
-                             + "Approve with the passkey \(person.name) was made with.") {
-                Button("This is me…", action: itsMe)
-                    .buttonStyle(.plain)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(Theme.accent)
-                    .padding(.horizontal, Theme.cellPadding)
-                    .frame(maxWidth: .infinity, minHeight: Theme.rowHeight, alignment: .leading)
-                    .contentShape(.rect)
+            VStack(alignment: .leading, spacing: Space.p8) {
+                SectionHeader("Same person?")
+                Text("If \(person.name) is you from an earlier setup, fold them into you. "
+                    + "Approve with the passkey \(person.name) was made with.")
+                    .font(Theme.meta).foregroundStyle(Theme.tertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("This Is Me…", action: itsMe)
+                    .buttonStyle(.secondary)
+                    .controlSize(.small)
             }
         }
-        .destructiveConfirmation($removing)
-    }
-
-    /// What removing the person from every machine you own asks first.
-    private func removal() -> DestructiveAction {
-        DestructiveAction(
-            verb: "Remove", object: "person", identity: person.name, scope: .allMachines,
-            consequences: ["They can no longer use any machine you own, and their devices are signed out."],
-            recovery: "Invite them again.") {
-            setRole(nil, nil)
-            dismiss()
-            return nil
+        .destructiveConfirmation($confirming)
+        .onChange(of: confirming == nil) {
+            if confirming == nil && removed { dismiss() }
         }
     }
 
@@ -161,6 +149,41 @@ struct PersonSheet: View {
         }
         let devices = directory.devices(of: person).count
         return devices == 0 ? role : "\(role) · \(devices == 1 ? "1 device" : "\(devices) devices")"
+    }
+
+    /// The machines this sheet covers, as a removal's scope: the one machine of a machine's
+    /// page, else all of yours.
+    nonisolated static func scope(_ directory: Directory) -> Scope {
+        directory.columns.count == 1 ? .machine(directory.columns[0].name) : .allMachines
+    }
+
+    /// Takes them off every machine the sheet covers.
+    func removal(_ devices: [Directory.Device]) -> DestructiveAction {
+        var consequences = ["They can no longer open sessions there."]
+        if !devices.isEmpty {
+            consequences.append(devices.count == 1 ? "Their device is signed out there." : "Their \(devices.count) devices are signed out there.")
+        }
+        return DestructiveAction(verb: "Remove", object: "person", identity: person.name, detail: person.id,
+                                 scope: Self.scope(directory), consequences: consequences,
+                                 recovery: "Invite them again; they join with the passkey they have.") {
+            setRole(nil, nil)
+            removed = true
+            return nil
+        }
+    }
+
+    /// Signs one device of theirs out of every machine it is on.
+    func signOutConfirmation(_ device: Directory.Device) -> DestructiveAction {
+        let names = directory.columns.filter { device.paired[$0.id] != nil }.map(\.name)
+        let scope: Scope = names.count > 1 && names.count == directory.columns.count
+            ? .allMachines : .machine(Directory.list(names))
+        return DestructiveAction(verb: "Sign out", object: "device", identity: "\(person.name)’s \(device.title)",
+                                 scope: scope, preposition: "of",
+                                 consequences: ["Sessions open on it stop updating there."],
+                                 recovery: "\(person.name) signs in on it again with their passkey.") {
+            signOut(device)
+            return nil
+        }
     }
 
     /// Owner or Member on every machine sets it at once; Per machine shows each machine's.
@@ -179,73 +202,33 @@ struct PersonSheet: View {
         HStack {
             Text(machine.name).font(Theme.body).foregroundStyle(Theme.text).lineLimit(1)
             Spacer()
-            Menu {
-                Button("Owner") { setRole(.owner, machine.id) }
-                Button("Member") { setRole(.member, machine.id) }
-                Button("No access") { setRole(nil, machine.id) }
-            } label: {
-                HStack(spacing: 4) {
-                    AccessLabel(role: person.roles[machine.id])
-                    Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(Theme.tertiary)
-                }
-                .contentShape(.rect)
+            ValueMenu(title: "\(person.name) on \(machine.name)",
+                      selection: Binding(get: { person.roles[machine.id] }, set: { setRole($0, machine.id) }),
+                      label: Self.access(person.roles[machine.id])) {
+                Text("Owner").tag(Role?.some(.owner))
+                Text("Member").tag(Role?.some(.member))
+                Text("No access").tag(Role?.none)
             }
-            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-            .accessibilityLabel("\(person.name) on \(machine.name)")
+            .controlSize(.small)
         }
         .padding(.horizontal, Theme.cellPadding)
         .frame(minHeight: Theme.rowHeight)
     }
 
+    /// "Owner", "Member", "No access".
+    nonisolated static func access(_ role: Role?) -> String {
+        role == .owner ? "Owner" : role == .member ? "Member" : "No access"
+    }
+
     private func deviceRow(_ device: Directory.Device) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: device.symbol).font(.body).foregroundStyle(Theme.secondary).frame(width: 30)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(device.title).font(Theme.body.weight(.medium)).foregroundStyle(Theme.text)
-                Group {
-                    if device.kind == .terminal {
-                        Text("Signed in with \(Text("herder login").font(Theme.monoSmall))")
-                    } else {
-                        Text(device.reach)
-                    }
-                }
-                .font(.caption).foregroundStyle(Theme.secondary).lineLimit(1)
+        DataRow(title: device.title, subtitle: device.kind == .terminal ? "Signed in with herder login" : device.reach, open: nil) {
+            Image(systemName: device.symbol).font(.body).foregroundStyle(Theme.secondary).frame(width: 28)
+        } accessories: {
+            EmptyView()
+        } menu: {
+            Button("Sign Out…", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
+                confirming = signOutConfirmation(device)
             }
-            Spacer(minLength: 8)
-            SettingsButton(title: "Sign Out…", style: .quiet) { signOut(device) }
         }
-        .padding(.horizontal, Theme.cellPadding)
-        .padding(.vertical, 9)
-    }
-}
-
-/// A role in its box: the person row's, and on a teammate a menu ("Member ⌄").
-struct RoleBox: View {
-    let title: String
-    var menu = false
-
-    var body: some View {
-        HStack(spacing: 4) {
-            Text(title)
-            if menu { Image(systemName: "chevron.down").font(.caption2.weight(.semibold)) }
-        }
-        .font(.caption)
-        .foregroundStyle(Theme.text)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 4)
-        .background(Theme.cardInSheet, in: .rect(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.stroke))
-        .contentShape(.rect)
-    }
-}
-
-/// A role on one machine: Owner green, Member blue, no access a dash.
-struct AccessLabel: View {
-    let role: Role?
-
-    var body: some View {
-        Text(role == .owner ? "Owner" : role == .member ? "Member" : "—")
-            .font(Theme.body)
-            .foregroundStyle(role == .owner ? Theme.success : role == .member ? Theme.accent : Theme.tertiary)
     }
 }

@@ -1,0 +1,52 @@
+import Foundation
+import Herder
+@testable import HerderKit
+import Testing
+
+/// What the People list and a teammate's sheet say: lines that tell namesakes apart, and
+/// removals that name who goes and from where.
+@MainActor struct PeopleViewTests {
+    private let now = Timestamp.date("2026-10-29T12:00:00Z")!
+
+    @Test func rowsSayDevicesUnlessTheRoleDiffersPerMachine() {
+        let directory = Directory.demo(now: now)
+        #expect(PeopleView.subtitle(directory, directory.teammates[0]) == "No devices yet")
+        #expect(PeopleView.subtitle(directory, directory.me) == "3 devices")
+        #expect(PeopleView.subtitle(directory, directory.teammates[1]) == directory.scope(directory.teammates[1]))
+    }
+
+    @Test func removingATeammateNamesThemAndEveryMachineTheSheetCovers() {
+        let directory = Directory.demo(now: now)
+        let kim = directory.teammates[1]
+        let sheet = PersonSheet(directory: directory, person: kim, setRole: { _, _ in }, signOut: { _ in }, itsMe: {})
+        let removal = sheet.removal(directory.devices(of: kim))
+        #expect(removal.title == "Remove person Kim from all your machines?")
+        #expect(removal.detail == "kim-6")
+        #expect(removal.needsTyping, "a removal from every machine asks for the name")
+        #expect(removal.consequences.contains("Their 2 devices are signed out there."))
+    }
+
+    @Test func removingFromAMachinesPageReachesOnlyThatMachine() {
+        let directory = Directory.demo(now: now).only("trash")
+        let sam = directory.teammates[0]
+        let sheet = PersonSheet(directory: directory, person: sam, setRole: { _, _ in }, signOut: { _ in }, itsMe: {})
+        let removal = sheet.removal([])
+        #expect(removal.scope == .machine("trash-can-01"))
+        #expect(!removal.needsTyping)
+    }
+
+    @Test func signingOutADeviceNamesWhoseItIsAndItsMachines() throws {
+        let directory = Directory.demo(now: now)
+        let kim = directory.teammates[1]
+        let sheet = PersonSheet(directory: directory, person: kim, setRole: { _, _ in }, signOut: { _ in }, itsMe: {})
+        let phone = try #require(directory.devices(of: kim).first)
+        let signOut = sheet.signOutConfirmation(phone)
+        #expect(signOut.title == "Sign out device Kim’s iPhone of this Mac, trash-can-01 and draugelis?")
+        #expect(signOut.confirmTitle == "Sign out of this Mac, trash-can-01 and draugelis")
+    }
+
+    @Test func theActsForBannerNamesNoUserId() {
+        #expect(!ActsForBanner.message("devbox").contains("u-"))
+        #expect(ActsForBanner.message("devbox").contains("devbox"))
+    }
+}
