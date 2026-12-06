@@ -241,7 +241,8 @@ struct DesktopShell: View {
     private func boardStatus(_ lists: ShownLists) -> String {
         let tasks = lists.board()
         let working = tasks.filter { $0.state == .working }.count
-        let line = "\(tasks.count) open · \(working) working"
+        // "0 working" says nothing; the count shows only while something works.
+        let line = working > 0 ? "\(tasks.count) open · \(working) working" : "\(tasks.count) open"
         let hosts = lists.machines.filter { !$0.hub }
         let connected = hosts.filter(\.connected).count
         return connected < hosts.count || hosts.isEmpty ? "\(line) · \(MachinesView.connections(lists.machines))" : line
