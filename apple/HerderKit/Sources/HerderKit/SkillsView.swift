@@ -349,9 +349,10 @@ private struct MachineCell: View {
             Toggle(isOn: Binding(get: { presence.enabled }, set: setEnabled)) {
                 Text("\(skill.name) on \(checkout.name)")
             }
-            .toggleStyle(.switch)
+            // The settings switch, accent when on, so on and off read apart in dark too.
+            .toggleStyle(.settings)
             .labelsHidden()
-            .controlSize(.mini)
+            .controlSize(.small)
             .disabled(!presence.changeable)
             .accessibilityIdentifier("skill-\(skill.name)-\(checkout.hostId)")
         } else if behind {
