@@ -302,6 +302,24 @@ pub fn stalled_line(machines: &[Machine]) -> Option<String> {
     })
 }
 
+/// What a request's card says it asks, and what it shows under that: "Wants to use Bash" over
+/// the command, as the agent's `Tool: detail` summary gives them; a secret, a question, or an
+/// approval with no tool to name says so plainly, over the whole summary.
+pub fn request_ask(kind: &RequestKind) -> (String, Option<String>) {
+    match kind {
+        RequestKind::Question { .. } => ("Question".to_owned(), None),
+        RequestKind::Approval { summary, secret: true, .. } => {
+            ("Wants to store a secret".to_owned(), Some(summary.clone()))
+        }
+        RequestKind::Approval { summary, .. } => match summary.split_once(": ") {
+            Some((tool, detail)) if !detail.trim().is_empty() => {
+                (format!("Wants to use {tool}"), Some(detail.trim().to_owned()))
+            }
+            _ => ("Needs your approval".to_owned(), Some(summary.clone())),
+        },
+    }
+}
+
 /// How long ago `at` was, as a row says it: `now`, `4m`, `3h`, `2d`, `5w`.
 pub fn age(at: Timestamp, now: Timestamp) -> String {
     let seconds = now.as_second().saturating_sub(at.as_second()).max(0);
@@ -1190,6 +1208,34 @@ pub mod tests {
         });
         assert!(titles(&none).is_empty());
         assert!(none.requests.is_empty());
+    }
+
+    #[test]
+    fn a_request_card_says_what_it_asks() {
+        let approval = |summary: &str, secret: bool| RequestKind::Approval {
+            id: ApprovalId::new("a"),
+            summary: summary.to_owned(),
+            secret,
+        };
+        assert_eq!(
+            request_ask(&approval("Bash: cargo test -p herder", false)),
+            ("Wants to use Bash".to_owned(), Some("cargo test -p herder".to_owned()))
+        );
+        assert_eq!(
+            request_ask(&approval("cargo test --workspace", false)),
+            ("Needs your approval".to_owned(), Some("cargo test --workspace".to_owned()))
+        );
+        assert_eq!(
+            request_ask(&approval("Store ~/key.p8 as KEY", true)).0,
+            "Wants to store a secret"
+        );
+        let question = RequestKind::Question {
+            id: QuestionId::new("q"),
+            text: "Which?".to_owned(),
+            choices: Vec::new(),
+            multi_select: false,
+        };
+        assert_eq!(request_ask(&question), ("Question".to_owned(), None));
     }
 
     #[test]
