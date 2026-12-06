@@ -105,7 +105,7 @@ struct ChoiceChips<Value: Hashable>: View {
                     .padding(.horizontal, Space.p12)
                     .padding(.vertical, Space.p8)
                     .frame(minHeight: ControlHeight.lg)
-                    .selectionFill(in: .rect(cornerRadius: Radius.md), selected: selected)
+                    .selectionFill(in: .rect(cornerRadius: Radius.sm), selected: selected)
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
