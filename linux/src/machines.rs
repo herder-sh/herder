@@ -133,16 +133,6 @@ impl Machines {
             &status_words(machine),
             connection_tone(&machine.connection),
         ));
-        if !machine.hosts.is_empty() {
-            top.append(&design::badge("Hub", None, design::Tone::Neutral));
-        }
-        if let Some(role) = machine.role {
-            let role = match role {
-                Role::Owner => "Owner",
-                Role::Member => "Member",
-            };
-            top.append(&design::badge(role, None, design::Tone::Neutral));
-        }
         top.append(&gtk::Box::builder().hexpand(true).build());
         for (label, kind, act) in [
             ("Reconnect", design::Kind::Secondary, Act::Reconnect),
@@ -572,18 +562,32 @@ fn connection_tone(state: &ConnectionState) -> design::Tone {
     }
 }
 
-/// What runs on it and its herder: "4 running · 13 sessions · herder 0.16.0 · CPU 18%".
+/// What it is to you, what runs on it and its herder: "Owner · 4 running · 13 sessions ·
+/// herder 0.16.0 · CPU 18%".
 fn facts(machine: &Machine) -> String {
     let running = machine
         .sessions
         .iter()
         .filter(|head| head.status == SessionStatus::Running)
         .count();
-    let mut facts = vec![match (machine.sessions.len(), running) {
+    let mut facts = Vec::new();
+    if !machine.hosts.is_empty() {
+        facts.push("Hub".to_owned());
+    }
+    if let Some(role) = machine.role {
+        facts.push(
+            match role {
+                Role::Owner => "Owner",
+                Role::Member => "Member",
+            }
+            .to_owned(),
+        );
+    }
+    facts.push(match (machine.sessions.len(), running) {
         (1, _) => "1 session".to_owned(),
         (total, 0) => format!("{total} sessions"),
         (total, running) => format!("{running} running · {total} sessions"),
-    }];
+    });
     if let Some(version) = &machine.herder_version {
         facts.push(format!("herder {version}"));
     }
