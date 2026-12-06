@@ -180,8 +180,7 @@ struct ActivityList: View {
     private var groups: some View {
         VStack(alignment: .leading, spacing: Space.p4) {
             ForEach(Self.grouped(items), id: \.group) { group, members in
-                SectionHeader(group.title, count: members.count,
-                              tint: group == .needsYou ? Theme.attention : Theme.secondary)
+                SectionHeader(group.title, count: members.count, tint: Theme.secondary)
                     .padding(.horizontal, Space.p16)
                     .padding(.top, Space.p12)
                     .padding(.bottom, Space.p2)
@@ -229,7 +228,7 @@ struct ActivityRow: View {
                             }
                         }
                         .font(Theme.meta.monospacedDigit())
-                        .foregroundStyle(progress.failed ? Theme.failure : Theme.secondary)
+                        .foregroundStyle(Theme.secondary)
                     }
                     .lineLimit(1)
                     Spacer(minLength: Space.p8)
