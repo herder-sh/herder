@@ -95,6 +95,8 @@ import Testing
             .fixedSize(horizontal: false, vertical: fits)
             .layer(layer)
             .environment(\.colorScheme, light ? .light : .dark)
+            .environment(\.forcedColorScheme, nil)
+            .environment(\.touchLayout, width < 500)
         let host = NSHostingView(rootView: view)
         host.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
         host.frame = NSRect(origin: .zero, size: host.fittingSize)
