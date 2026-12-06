@@ -85,7 +85,7 @@ import Testing
     @Test(arguments: ["login", "endpoint"], schemes)
     func drawsAddingAnAccount(kind: String, scheme: String) async throws {
         let endpoint = kind == "endpoint"
-        try await shoot(AddEndpointPreview(kind: endpoint ? .endpoint : .login).frame(height: endpoint ? 860 : 640),
+        try await shoot(AddEndpointPreview(kind: endpoint ? .endpoint : .login).frame(height: endpoint ? 1000 : 640),
                         width: 560, scheme: scheme, layer: .sheet, fits: false,
                         named: "settings-add-account-\(kind)-\(scheme).png")
     }

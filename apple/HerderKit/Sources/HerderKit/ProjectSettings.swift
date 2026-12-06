@@ -122,7 +122,7 @@ struct ProjectSettingsPage: View {
     private var skillsLink: some View {
         let count = ProjectSkills.all(fleet.liveMachines).first { $0.projectId == projectId }?.skills.count ?? 0
         return SettingsList(title: "MCP servers & skills") {
-            DataRow(title: count == 1 ? "1 checked-in skill" : "\(count) checked-in skills",
+            DataRow(title: count == 0 ? "No checked-in skills" : count == 1 ? "1 checked-in skill" : "\(count) checked-in skills",
                     subtitle: "The library and MCP servers are set per machine", open: { pages.open(.skills) }) {
                 EmptyView()
             }
@@ -195,7 +195,7 @@ struct ProjectSettingsForm: View {
                         .textFieldStyle(.plain)
                         .font(Theme.body)
                         .foregroundStyle(Theme.text)
-                        .multilineTextAlignment(.trailing)
+                        .multilineTextAlignment(.leading)
                         .autocorrectionDisabled()
                         .focused($editingName)
                         .onSubmit { saveAppearance("Name") }
@@ -259,7 +259,7 @@ struct ProjectSettingsForm: View {
                             .textFieldStyle(.plain)
                             .font(Theme.mono)
                             .foregroundStyle(Theme.text)
-                            .multilineTextAlignment(.trailing)
+                            .multilineTextAlignment(.leading)
                             .autocorrectionDisabled()
                             .focused($editingSetup)
                             .onSubmit { save("Setup command") }
