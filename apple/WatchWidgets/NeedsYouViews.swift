@@ -2,35 +2,24 @@ import SwiftUI
 import WatchLink
 import WidgetKit
 
-/// herder's dark palette, HerderKit's `Theme` in dark mode, as much of it as the watch and its
-/// widget show: amber only for what waits for you, blue for what works, the rest greyscale.
-/// Here, as both the watch app and the widget extension build this file.
+/// The watch's colours: watchOS's own, as its system apps use them: orange only for what waits
+/// for you, blue for what works, the rest the system's text levels on black. Here, as both the
+/// watch app and the widget extension build this file, whose faces the watch app's demo
+/// (`-screen widget`) shows for the screenshots.
 enum Palette {
-    /// `Theme.attention`.
-    static let needsYou = Color(hex: 0xF5A524)
-    /// `Theme.running`, the accent.
-    static let running = Color(hex: 0x0A84FF)
-    /// Text that says a session works: `Theme.link`, the running blue lightened to read on black.
-    static let runningText = Color(hex: 0x52A8FF)
-    static let text = Color(hex: 0xEDEDED)
-    static let secondary = Color(hex: 0xA1A1A1)
-    static let tertiary = Color(hex: 0x7E7E7E)
+    static let needsYou = Color.orange
+    static let running = Color.blue
+    /// Text that says a session works.
+    static let runningText = Color.blue
+    static let text = Color.primary
+    static let secondary = Color.secondary
+    static let tertiary = Color.gray
     /// A row's line under its title.
-    static let line = secondary
-    /// What you sent: `Theme.bubble`.
-    static let bubble = Color(hex: 0x262626)
+    static let line = Color.secondary
+    /// What you sent: the system's fill for a control on black.
+    static let bubble = Color.gray.opacity(0.25)
 }
 
-extension Color {
-    init(hex: UInt32) {
-        self.init(
-            red: Double((hex >> 16) & 0xFF) / 255, green: Double((hex >> 8) & 0xFF) / 255,
-            blue: Double(hex & 0xFF) / 255)
-    }
-}
-
-/// The widget's faces, in the extension and in the watch app's demo (`-screen widget`), which
-/// the screenshots show them through.
 /// The Smart Stack's rectangle: "2 need you", then the first two sessions with their ages.
 struct NeedsYouRectangle: View {
     let snapshot: WatchSnapshot
