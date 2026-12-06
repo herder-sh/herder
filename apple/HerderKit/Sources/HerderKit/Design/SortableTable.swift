@@ -318,24 +318,40 @@ struct DataRow<Leading: View, Accessories: View, Items: View>: View {
         .animation(Motion.quick, value: hovered)
     }
 
+    /// The mark, the text and the accessories on one line; where the whole title and the
+    /// accessories don't fit (an iPhone), the accessories go under the text, so the name is
+    /// never cut for a tag.
     private var main: some View {
         HStack(spacing: Space.p12) {
             leading
-            VStack(alignment: .leading, spacing: Space.p2) {
-                Text(title).font(Theme.label).foregroundStyle(Theme.text)
-                    .lineLimit(1).truncationMode(titleTruncation)
-                if !subtitle.isEmpty {
-                    Text(subtitle).font(Theme.meta).foregroundStyle(Theme.secondary).lineLimit(1)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Space.p12) {
+                    text
+                    Spacer(minLength: Space.p8)
+                    HStack(spacing: Space.p6) { accessories }.fixedSize()
                 }
+                VStack(alignment: .leading, spacing: Space.p4) {
+                    text
+                    HStack(spacing: Space.p6) { accessories }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .layoutPriority(1)
-            Spacer(minLength: Space.p8)
-            HStack(spacing: Space.p6) { accessories }.fixedSize()
             if open != nil && Items.self == EmptyView.self {
                 Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Theme.tertiary)
             }
         }
         .contentShape(.rect)
+    }
+
+    private var text: some View {
+        VStack(alignment: .leading, spacing: Space.p2) {
+            Text(title).font(Theme.label).foregroundStyle(Theme.text)
+                .lineLimit(1).truncationMode(titleTruncation)
+            if !subtitle.isEmpty {
+                Text(subtitle).font(Theme.meta).foregroundStyle(Theme.secondary).lineLimit(1)
+            }
+        }
+        .layoutPriority(1)
     }
 }
 

@@ -66,9 +66,10 @@ struct TextInput: View {
     var body: some View {
         Group {
             if secure {
-                SecureField(placeholder, text: $text)
+                SecureField(placeholder, text: $text, prompt: prompt)
             } else {
-                TextField(placeholder, text: $text, axis: lines.upperBound > 1 ? .vertical : .horizontal)
+                TextField(placeholder, text: $text, prompt: prompt,
+                          axis: lines.upperBound > 1 ? .vertical : .horizontal)
             }
         }
         .textFieldStyle(.plain)
@@ -93,6 +94,12 @@ struct TextInput: View {
             }
         }
         .animation(Motion.quick, value: focused)
+    }
+
+    /// The placeholder in tertiary: the field's `Theme.text` style would otherwise draw it as
+    /// dark as typed text.
+    private var prompt: Text {
+        Text(placeholder).foregroundStyle(Theme.tertiary)
     }
 }
 

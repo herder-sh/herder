@@ -130,10 +130,10 @@ struct DestructiveConfirmation: View {
         VStack(spacing: 0) {
             fact(String(action.object.prefix(1)).uppercased() + String(action.object.dropFirst())) {
                 VStack(alignment: .trailing, spacing: Space.p2) {
-                    HStack(spacing: Space.p8) {
-                        Text(action.identity).font(Theme.body).foregroundStyle(Theme.text)
-                            .lineLimit(1).truncationMode(.middle)
-                        ScopeTag(action.scope)
+                    // The tag goes under the name where both don't fit on one line.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: Space.p8) { identity; ScopeTag(action.scope) }
+                        VStack(alignment: .trailing, spacing: Space.p4) { identity; ScopeTag(action.scope) }
                     }
                     if !action.detail.isEmpty {
                         Text(action.detail).font(Theme.meta).foregroundStyle(Theme.tertiary).lineLimit(1)
@@ -152,6 +152,11 @@ struct DestructiveConfirmation: View {
             }
         }
         .surface()
+    }
+
+    private var identity: some View {
+        Text(action.identity).font(Theme.body).foregroundStyle(Theme.text)
+            .lineLimit(1).truncationMode(.middle)
     }
 
     private func fact<Value: View>(_ key: String, @ViewBuilder value: () -> Value) -> some View {
