@@ -1,0 +1,31 @@
+---
+source: crates/herder-tui/src/ui/snapshot.rs
+expression: dump(&buffer)
+---
+|┌───────────────────────────────────────────┐|
+|│ /model <name>            switch the model │|
+|│ /mode <mode>      set the permission mode │|
+|│ /stop                  interrupt the turn │|
+|│ /switch        account, provider or model │|
+|└───────────────────────────────────────────┘|
+
+ 0   0..45  fg=Indexed(237) bg=Indexed(235)
+ 1   0..1   fg=Indexed(237) bg=Indexed(235)
+ 1   1..27  fg=Indexed(255) bg=Indexed(235)
+ 1  27..43  fg=Indexed(244) bg=Indexed(235)
+ 1  43..44  fg=Indexed(255) bg=Indexed(235)
+ 1  44..45  fg=Indexed(237) bg=Indexed(235)
+ 2   0..1   fg=Indexed(237) bg=Indexed(235)
+ 2   1..44  fg=Indexed(233) bg=Indexed(33)
+ 2  44..45  fg=Indexed(237) bg=Indexed(235)
+ 3   0..1   fg=Indexed(237) bg=Indexed(235)
+ 3   1..25  fg=Indexed(255) bg=Indexed(235)
+ 3  25..43  fg=Indexed(244) bg=Indexed(235)
+ 3  43..44  fg=Indexed(255) bg=Indexed(235)
+ 3  44..45  fg=Indexed(237) bg=Indexed(235)
+ 4   0..1   fg=Indexed(237) bg=Indexed(235)
+ 4   1..17  fg=Indexed(255) bg=Indexed(235)
+ 4  17..43  fg=Indexed(244) bg=Indexed(235)
+ 4  43..44  fg=Indexed(255) bg=Indexed(235)
+ 4  44..45  fg=Indexed(237) bg=Indexed(235)
+ 5   0..45  fg=Indexed(237) bg=Indexed(235)

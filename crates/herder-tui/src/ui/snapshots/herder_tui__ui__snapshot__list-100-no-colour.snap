@@ -1,0 +1,35 @@
+---
+source: crates/herder-tui/src/ui/snapshot.rs
+expression: dump(&buffer)
+---
+| attention                                                                                 priority |
+|▶ ◉ docs · app                                                                                  box |
+|    escalated: exceeds authority                                                                    |
+|    Which heading level should the API page use?                                                    |
+|  ✗ deploy-preview · infra                                                                      box |
+|  ✓ fix-login · app                                                                             box |
+|  ● a rather long session title that has to give way · herder                                    m2 |
+|                                                                                                    |
+| idle                                                                                               |
+|  ◌ queued · app                                                                                 m2 |
+|  ○ write tests · app                                                                           box |
+|                                                                                                    |
+
+ 0   0..1   fg=Reset bg=Reset
+ 0   1..10  fg=Reset bg=Reset BOLD
+ 0  10..100 fg=Reset bg=Reset
+ 1   0..2   fg=Reset bg=Reset
+ 1   2..14  fg=Reset bg=Reset BOLD
+ 1  14..100 fg=Reset bg=Reset
+ 2   0..100 fg=Reset bg=Reset
+ 3   0..100 fg=Reset bg=Reset
+ 4   0..100 fg=Reset bg=Reset
+ 5   0..100 fg=Reset bg=Reset
+ 6   0..100 fg=Reset bg=Reset
+ 7   0..100 fg=Reset bg=Reset
+ 8   0..1   fg=Reset bg=Reset
+ 8   1..5   fg=Reset bg=Reset BOLD
+ 8   5..100 fg=Reset bg=Reset
+ 9   0..100 fg=Reset bg=Reset
+10   0..100 fg=Reset bg=Reset
+11   0..100 fg=Reset bg=Reset

@@ -1,23 +1,33 @@
 {
   "theme": {
-    "primary": 6,
-    "secondary": 4,
+    "primary": 12,
+    "secondary": "none",
     "accent": 5,
     "error": 1,
     "warning": 3,
     "success": 2,
-    "info": 6,
+    "info": 12,
     "text": "none",
+    "textSecondary": "none",
     "textMuted": 8,
     "selectedListItemText": 0,
     "background": "none",
     "backgroundPanel": "none",
     "backgroundElement": "none",
     "border": 8,
-    "borderActive": 6,
+    "borderActive": 12,
     "borderSubtle": 8,
     "diffHighlightAdded": 10,
     "diffHighlightRemoved": 9,
-    "attention": 5
+    "markdownHeading": "text",
+    "markdownListItem": 8,
+    "markdownListEnumeration": 8,
+    "attention": 3,
+    "stateRunning": 12,
+    "stateDone": 2,
+    "stateWaiting": 8,
+    "stateIdle": 8,
+    "usageLow": "none",
+    "usageHigh": 5
   }
 }

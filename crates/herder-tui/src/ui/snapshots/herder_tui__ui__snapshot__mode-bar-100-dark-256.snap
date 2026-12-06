@@ -1,0 +1,43 @@
+---
+source: crates/herder-tui/src/ui/snapshot.rs
+expression: dump(&buffer)
+---
+|  PROMPT   enter send  shift+enter newline  / commands  @ mention  esc navigate  ● box  ● m2  ◌ hub |
+|  NAVIGATE   / commands  @ mention  esc navigate                                                    |
+
+ 0   0..1   fg=Indexed(255) bg=Indexed(233)
+ 0   1..9   fg=Indexed(233) bg=Indexed(33) BOLD
+ 0   9..11  fg=Indexed(255) bg=Indexed(233)
+ 0  11..16  fg=Indexed(255) bg=Indexed(233) BOLD
+ 0  16..21  fg=Indexed(244) bg=Indexed(233)
+ 0  21..23  fg=Indexed(255) bg=Indexed(233)
+ 0  23..34  fg=Indexed(255) bg=Indexed(233) BOLD
+ 0  34..42  fg=Indexed(244) bg=Indexed(233)
+ 0  42..44  fg=Indexed(255) bg=Indexed(233)
+ 0  44..45  fg=Indexed(255) bg=Indexed(233) BOLD
+ 0  45..54  fg=Indexed(244) bg=Indexed(233)
+ 0  54..56  fg=Indexed(255) bg=Indexed(233)
+ 0  56..57  fg=Indexed(255) bg=Indexed(233) BOLD
+ 0  57..65  fg=Indexed(244) bg=Indexed(233)
+ 0  65..67  fg=Indexed(255) bg=Indexed(233)
+ 0  67..70  fg=Indexed(255) bg=Indexed(233) BOLD
+ 0  70..79  fg=Indexed(244) bg=Indexed(233)
+ 0  79..81  fg=Indexed(255) bg=Indexed(233)
+ 0  81..82  fg=Indexed(71) bg=Indexed(233)
+ 0  82..88  fg=Indexed(255) bg=Indexed(233)
+ 0  88..89  fg=Indexed(71) bg=Indexed(233)
+ 0  89..94  fg=Indexed(255) bg=Indexed(233)
+ 0  94..95  fg=Indexed(214) bg=Indexed(233)
+ 0  95..100 fg=Indexed(255) bg=Indexed(233)
+ 1   0..1   fg=Indexed(255) bg=Indexed(233)
+ 1   1..11  fg=Indexed(255) bg=Indexed(235) BOLD
+ 1  11..13  fg=Indexed(255) bg=Indexed(233)
+ 1  13..14  fg=Indexed(255) bg=Indexed(233) BOLD
+ 1  14..23  fg=Indexed(244) bg=Indexed(233)
+ 1  23..25  fg=Indexed(255) bg=Indexed(233)
+ 1  25..26  fg=Indexed(255) bg=Indexed(233) BOLD
+ 1  26..34  fg=Indexed(244) bg=Indexed(233)
+ 1  34..36  fg=Indexed(255) bg=Indexed(233)
+ 1  36..39  fg=Indexed(255) bg=Indexed(233) BOLD
+ 1  39..48  fg=Indexed(244) bg=Indexed(233)
+ 1  48..100 fg=Indexed(255) bg=Indexed(233)

@@ -2,7 +2,7 @@
 source: crates/herder-tui/src/views/tests.rs
 expression: "render(&mut app, 110, 20).backend()"
 ---
-" herder        inbox 2 « │ inbox · 2 waiting on you                             every machine · newest first  "
+" herder        inbox 2 « │ inbox · 2 waiting on you                                                           "
 "                         │                                                                                    "
 " machines     by machine │ ▶ ? question · write the tests  app · api › write the tests             box · 2m   "
 "  ◉ box                3 │     escalated: the primary session left it to you                                  "

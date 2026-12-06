@@ -6,11 +6,11 @@ expression: dump(&buffer)
 |                                             |
 |mode      ask  ‹ ›                           |
 
- 0   0..7   fg=Cyan bg=Reset BOLD
+ 0   0..7   fg=LightBlue bg=Reset BOLD
  0   7..23  fg=Reset bg=Reset
- 0  23..24  fg=Cyan bg=Reset
+ 0  23..24  fg=LightBlue bg=Reset
  0  24..25  fg=Reset bg=Reset
- 0  25..26  fg=Cyan bg=Reset
+ 0  25..26  fg=LightBlue bg=Reset
  0  26..45  fg=Reset bg=Reset
  1   0..45  fg=Reset bg=Reset
  2   0..4   fg=DarkGray bg=Reset

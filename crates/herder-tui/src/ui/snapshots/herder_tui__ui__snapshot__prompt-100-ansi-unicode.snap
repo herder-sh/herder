@@ -1,6 +1,5 @@
 ---
 source: crates/herder-tui/src/ui/snapshot.rs
-assertion_line: 53
 expression: dump(&buffer)
 ---
 |╭──────────────────────────────────────────────────────────────────────────────────────────────────╮|
@@ -17,19 +16,19 @@ expression: dump(&buffer)
 |│ h2 under Reference                                                                               │|
 |╰──────────────────────────────────────────────────────────────────────────────────────────────────╯|
 
- 0   0..100 fg=Cyan bg=Reset
- 1   0..1   fg=Cyan bg=Reset
+ 0   0..100 fg=LightBlue bg=Reset
+ 1   0..1   fg=LightBlue bg=Reset
  1   1..2   fg=Reset bg=Reset
  1   2..3   fg=Reset bg=Reset REVERSED
  1   3..99  fg=Reset bg=Reset
- 1  99..100 fg=Cyan bg=Reset
- 2   0..1   fg=Cyan bg=Reset
+ 1  99..100 fg=LightBlue bg=Reset
+ 2   0..1   fg=LightBlue bg=Reset
  2   1..99  fg=Reset bg=Reset
- 2  99..100 fg=Cyan bg=Reset
- 3   0..73  fg=Cyan bg=Reset
+ 2  99..100 fg=LightBlue bg=Reset
+ 3   0..73  fg=LightBlue bg=Reset
  3  73..84  fg=Reset bg=Reset
  3  84..97  fg=DarkGray bg=Reset
- 3  97..100 fg=Cyan bg=Reset
+ 3  97..100 fg=LightBlue bg=Reset
  4   0..100 fg=Reset bg=Reset
  5   0..100 fg=DarkGray bg=Reset
  6   0..1   fg=DarkGray bg=Reset
@@ -44,10 +43,10 @@ expression: dump(&buffer)
  8  73..84  fg=Reset bg=Reset
  8  84..100 fg=DarkGray bg=Reset
  9   0..100 fg=Reset bg=Reset
-10   0..100 fg=Magenta bg=Reset
-11   0..1   fg=Magenta bg=Reset
+10   0..100 fg=Yellow bg=Reset
+11   0..1   fg=Yellow bg=Reset
 11   1..2   fg=Reset bg=Reset
 11   2..3   fg=Reset bg=Reset REVERSED
 11   3..99  fg=Reset bg=Reset
-11  99..100 fg=Magenta bg=Reset
-12   0..100 fg=Magenta bg=Reset
+11  99..100 fg=Yellow bg=Reset
+12   0..100 fg=Yellow bg=Reset

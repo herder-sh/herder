@@ -2,7 +2,7 @@
 source: crates/herder-tui/src/views/tests.rs
 expression: terminal.backend()
 ---
-" herder        inbox 0 « │ board · 9 sessions · 6 to act on                                                                                    attention first  "
+" herder        inbox 0 « │ board · 9 sessions · 6 to act on                                                                                                     "
 "                         │                                                                                                                                      "
 " machines     by machine │   ◉ needs you               app · ask-port                                                                                     box   "
 "  ◉ box                1 │ ▶ ✗ CI failed          #21  app · health                                                                                       box   "

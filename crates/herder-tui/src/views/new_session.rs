@@ -175,7 +175,7 @@ fn form(frame: &mut Frame, area: Rect, app: &mut App, ui: Ui, title: Line, hits:
         None => Line::styled("no accounts", ui.muted()),
     };
     let (note, note_style) = match (&dialog.error, dialog.sending) {
-        (Some(error), _) => (error.clone(), Style::new().fg(ui.theme.error)),
+        (Some(error), _) => (error.clone(), ui.failure()),
         (None, true) => (format!("creating{}", ui.glyphs.ellipsis), ui.muted()),
         (None, false) => (
             "its own worktree and branch, on that clone".to_owned(),

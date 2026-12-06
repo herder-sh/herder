@@ -5,24 +5,24 @@ expression: dump(&buffer)
 |  PROMPT   esc navigate   ● box  ● m2  ◌ hub |
 |  NAVIGATE   / commands  esc navigate        |
 
- 0   0..1   fg=#e6e6e6 bg=#111216
- 0   1..9   fg=#111216 bg=#7aa2f7 BOLD
- 0   9..11  fg=#e6e6e6 bg=#111216
- 0  11..14  fg=#e6e6e6 bg=#111216 BOLD
- 0  14..23  fg=#7f8492 bg=#111216
- 0  23..26  fg=#e6e6e6 bg=#111216
- 0  26..27  fg=#9ece6a bg=#111216
- 0  27..33  fg=#e6e6e6 bg=#111216
- 0  33..34  fg=#9ece6a bg=#111216
- 0  34..39  fg=#e6e6e6 bg=#111216
- 0  39..40  fg=#e0af68 bg=#111216
- 0  40..45  fg=#e6e6e6 bg=#111216
- 1   0..1   fg=#e6e6e6 bg=#111216
- 1   1..11  fg=#111216 bg=#6c8ebf BOLD
- 1  11..13  fg=#e6e6e6 bg=#111216
- 1  13..14  fg=#e6e6e6 bg=#111216 BOLD
- 1  14..23  fg=#7f8492 bg=#111216
- 1  23..25  fg=#e6e6e6 bg=#111216
- 1  25..28  fg=#e6e6e6 bg=#111216 BOLD
- 1  28..37  fg=#7f8492 bg=#111216
- 1  37..45  fg=#e6e6e6 bg=#111216
+ 0   0..1   fg=#ededed bg=#111111
+ 0   1..9   fg=#111111 bg=#0a84ff BOLD
+ 0   9..11  fg=#ededed bg=#111111
+ 0  11..14  fg=#ededed bg=#111111 BOLD
+ 0  14..23  fg=#7e7e7e bg=#111111
+ 0  23..26  fg=#ededed bg=#111111
+ 0  26..27  fg=#3fb950 bg=#111111
+ 0  27..33  fg=#ededed bg=#111111
+ 0  33..34  fg=#3fb950 bg=#111111
+ 0  34..39  fg=#ededed bg=#111111
+ 0  39..40  fg=#f5a524 bg=#111111
+ 0  40..45  fg=#ededed bg=#111111
+ 1   0..1   fg=#ededed bg=#111111
+ 1   1..11  fg=#ededed bg=#272727 BOLD
+ 1  11..13  fg=#ededed bg=#111111
+ 1  13..14  fg=#ededed bg=#111111 BOLD
+ 1  14..23  fg=#7e7e7e bg=#111111
+ 1  23..25  fg=#ededed bg=#111111
+ 1  25..28  fg=#ededed bg=#111111 BOLD
+ 1  28..37  fg=#7e7e7e bg=#111111
+ 1  37..45  fg=#ededed bg=#111111

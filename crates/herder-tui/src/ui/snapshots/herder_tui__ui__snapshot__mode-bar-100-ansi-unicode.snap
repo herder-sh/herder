@@ -6,7 +6,7 @@ expression: dump(&buffer)
 |  NAVIGATE   / commands  @ mention  esc navigate                                                    |
 
  0   0..1   fg=Reset bg=Reset
- 0   1..9   fg=Black bg=Cyan BOLD
+ 0   1..9   fg=Black bg=LightBlue BOLD
  0   9..11  fg=Reset bg=Reset
  0  11..16  fg=Reset bg=Reset BOLD
  0  16..21  fg=DarkGray bg=Reset
@@ -30,7 +30,7 @@ expression: dump(&buffer)
  0  94..95  fg=Yellow bg=Reset
  0  95..100 fg=Reset bg=Reset
  1   0..1   fg=Reset bg=Reset
- 1   1..11  fg=Black bg=Blue BOLD
+ 1   1..11  fg=Reset bg=Reset BOLD | REVERSED
  1  11..13  fg=Reset bg=Reset
  1  13..14  fg=Reset bg=Reset BOLD
  1  14..23  fg=DarkGray bg=Reset

@@ -29,23 +29,17 @@ use ratatui::widgets::Paragraph;
 use crate::account_screen::{self, AccountScreen, Pick, Removing};
 use crate::app::App;
 use crate::mouse::{Click, Hits, List as Rows, Wheel};
+use crate::ui::Tone;
 use crate::ui::dialog::{Dialog, Size};
 use crate::ui::hints::Hint;
 use crate::ui::list::{ListView, Row};
-use crate::ui::{GAP, Ui, usage};
+use crate::ui::{GAP, Ui, badge, usage};
 
 /// The widest a usage bar gets.
 const BAR: u16 = 24;
 
 /// The narrowest a usage bar gets beside its reset time; narrower, the reset goes under it.
 const MIN_BAR: u16 = 8;
-
-/// How failover works, and where pinning is set.
-const FAILOVER: &str = "A session whose account hits a limit rotates to the account of the same \
-                        provider with the most room left, on the same model, unless sessions \
-                        are pinned. A fallback account is used only once every other one of \
-                        its provider is at its limit or logged out. Pinning is set in the \
-                        machine's daemon config ([failover] pin).";
 
 pub(super) fn draw(
     frame: &mut Frame,
@@ -57,15 +51,7 @@ pub(super) fn draw(
     let ui = app.ui();
     let compact = app.width < super::NARROW;
     super::clear(frame, area, ui);
-    let area = super::heading(
-        frame,
-        area,
-        ui,
-        "accounts",
-        "",
-        "rotates on a limit only",
-        compact,
-    );
+    let area = super::heading(frame, area, ui, "accounts", &count(app), "", compact);
 
     let picks = account_screen::rows(&app.machines);
     let selected = screen.selected(&picks);
@@ -138,18 +124,9 @@ pub(super) fn draw(
         push_hints(ui, previous, &app.machines, &mut rows, &mut of_row);
     }
 
-    // The note on failover follows the list, or sits at the bottom once the list fills the
-    // pane.
-    let note: Vec<Line> =
-        textwrap::wrap(FAILOVER, usize::from(area.width.saturating_sub(2)).max(8))
-            .into_iter()
-            .map(|part| Line::styled(part.into_owned(), ui.muted()))
-            .collect();
-    let note_height = u16::try_from(note.len()).unwrap_or(u16::MAX);
     let total = u16::try_from(rows.iter().map(Row::height).sum::<usize>()).unwrap_or(u16::MAX);
-    let room = area.height.saturating_sub(note_height + 1);
     let list = Rect {
-        height: total.min(room),
+        height: total.min(area.height),
         ..area
     };
     let mut offset = 0;
@@ -165,16 +142,6 @@ pub(super) fn draw(
             }
         }
     }
-    if area.height > list.height + 1 {
-        let note_area = Rect {
-            x: area.x + crate::ui::INSET,
-            y: list.bottom() + 1,
-            width: area.width.saturating_sub(2 * crate::ui::INSET),
-            height: area.bottom() - list.bottom() - 1,
-        };
-        frame.render_widget(Paragraph::new(note), note_area);
-    }
-
     if let Some(adding) = &screen.adding {
         super::machines::account_dialog(frame, area, app, adding);
     }
@@ -214,7 +181,7 @@ fn remove_dialog(frame: &mut Frame, area: Rect, app: &App, removing: &Removing, 
     };
     let mut lines = wrapped(
         &format!("Remove {label} from {machine}?"),
-        Style::new().fg(ui.theme.warning),
+        ui.tone(Tone::Warning),
     );
     lines.push(Line::default());
     lines.extend(wrapped(
@@ -268,6 +235,37 @@ fn machine_row(ui: Ui, machine: &Machine) -> Row<'static> {
     row
 }
 
+/// Where `account` lives, as the apps' scope tag says it, when that tells it apart: a hub's
+/// login reaches every machine on the hub, so it always says so; a machine's own login names
+/// the machine when another account has its provider and email.
+fn scope(app: &App, machine: &Machine, account: &Account) -> Option<String> {
+    if account.hub_login.is_some() {
+        return Some("Hub · all machines".to_owned());
+    }
+    let email = account.email.as_ref()?;
+    let alike = app
+        .machines
+        .iter()
+        .flat_map(|machine| &machine.accounts)
+        .filter(|other| other.provider == account.provider && other.email.as_ref() == Some(email))
+        .count();
+    (alike > 1).then(|| machine.name.clone())
+}
+
+/// The heading's status: how many accounts there are, and how many need signing in again.
+fn count(app: &App) -> String {
+    let accounts = app.machines.iter().flat_map(|machine| &machine.accounts);
+    let total = accounts.clone().count();
+    let signed_out = accounts
+        .filter(|account| account.needs_login.is_some())
+        .count();
+    let mut text = format!("{total} account{}", if total == 1 { "" } else { "s" });
+    if signed_out > 0 {
+        text.push_str(&format!(" · {signed_out} to sign in again"));
+    }
+    text
+}
+
 /// The widths the usage windows share, and whether they are drawn on a phone.
 #[derive(Clone, Copy)]
 struct Columns {
@@ -301,9 +299,6 @@ fn account_row(
     if account.label != account.account_id.as_str() && !columns.compact {
         facts.push(Span::styled(account.account_id.to_string(), ui.muted()));
     }
-    if account.hub_login.is_some() {
-        facts.push(Span::styled("hub", ui.accent()));
-    }
     if account.fallback {
         facts.push(Span::styled("fallback", ui.muted()));
     }
@@ -313,6 +308,10 @@ fn account_row(
         Span::raw(" ".repeat(GAP)),
     ];
     left.extend(ui.joined(facts));
+    if let Some(tag) = scope(app, machine, account) {
+        left.push(Span::raw(" ".repeat(GAP)));
+        left.push(badge::subtle(ui, &tag, ui.theme.text_secondary));
+    }
     let right = match sessions {
         0 => String::new(),
         1 => "1 session".to_owned(),

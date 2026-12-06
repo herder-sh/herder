@@ -259,18 +259,17 @@ mod tests {
     }
 
     fn connections(ui: Ui) -> Vec<(Span<'static>, String)> {
-        let theme = ui.theme;
         vec![
             (
-                Span::styled(ui.glyphs.connected, Style::new().fg(theme.success)),
+                Span::styled(ui.glyphs.connected, ui.tone(super::super::Tone::Success)),
                 "box".to_owned(),
             ),
             (
-                Span::styled(ui.glyphs.connected, Style::new().fg(theme.success)),
+                Span::styled(ui.glyphs.connected, ui.tone(super::super::Tone::Success)),
                 "m2".to_owned(),
             ),
             (
-                Span::styled(ui.glyphs.connecting, Style::new().fg(theme.warning)),
+                Span::styled(ui.glyphs.connecting, ui.tone(super::super::Tone::Warning)),
                 "hub".to_owned(),
             ),
         ]
@@ -289,7 +288,7 @@ mod tests {
                         .render(area, buf);
                     // Hints never overlap and never pass the right side.
                     assert!(placed.windows(2).all(|w| w[0].1.right() < w[1].1.x));
-                    let navigate = badge::solid(ui, "NAVIGATE", ui.theme.secondary);
+                    let navigate = badge::neutral(ui, "NAVIGATE");
                     ModeBar::new(ui, &hints[2..])
                         .lead(navigate)
                         .render(Rect { y: 1, ..area }, buf);

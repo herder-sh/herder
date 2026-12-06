@@ -1,0 +1,53 @@
+---
+source: crates/herder-tui/src/ui/snapshot.rs
+expression: dump(&buffer)
+---
+|╭───────────────────────────────────────────╮|
+|│ write the docs page too, and link it from │|
+|│ @README.md                                │|
+|╰──────────────── claude-main · opus · ask ─╯|
+|                                             |
+|╭───────────────────────────────────────────╮|
+|│ Write a prompt…                           │|
+|│                                           │|
+|╰──────────────── claude-main · opus · ask ─╯|
+|                                             |
+|╭───────────────────────────────────────────╮|
+|│ h2 under Reference                        │|
+|╰───────────────────────────────────────────╯|
+
+ 0   0..45  fg=Indexed(33) bg=Indexed(233)
+ 1   0..1   fg=Indexed(33) bg=Indexed(233)
+ 1   1..2   fg=Indexed(255) bg=Indexed(233)
+ 1   2..3   fg=Indexed(255) bg=Indexed(233) REVERSED
+ 1   3..44  fg=Indexed(255) bg=Indexed(233)
+ 1  44..45  fg=Indexed(33) bg=Indexed(233)
+ 2   0..1   fg=Indexed(33) bg=Indexed(233)
+ 2   1..44  fg=Indexed(255) bg=Indexed(233)
+ 2  44..45  fg=Indexed(33) bg=Indexed(233)
+ 3   0..18  fg=Indexed(33) bg=Indexed(233)
+ 3  18..29  fg=Indexed(255) bg=Indexed(233)
+ 3  29..42  fg=Indexed(244) bg=Indexed(233)
+ 3  42..45  fg=Indexed(33) bg=Indexed(233)
+ 4   0..45  fg=Indexed(255) bg=Indexed(233)
+ 5   0..45  fg=Indexed(237) bg=Indexed(233)
+ 6   0..1   fg=Indexed(237) bg=Indexed(233)
+ 6   1..2   fg=Indexed(255) bg=Indexed(233)
+ 6   2..43  fg=Indexed(244) bg=Indexed(233)
+ 6  43..44  fg=Indexed(255) bg=Indexed(233)
+ 6  44..45  fg=Indexed(237) bg=Indexed(233)
+ 7   0..1   fg=Indexed(237) bg=Indexed(233)
+ 7   1..44  fg=Indexed(255) bg=Indexed(233)
+ 7  44..45  fg=Indexed(237) bg=Indexed(233)
+ 8   0..18  fg=Indexed(237) bg=Indexed(233)
+ 8  18..29  fg=Indexed(255) bg=Indexed(233)
+ 8  29..42  fg=Indexed(244) bg=Indexed(233)
+ 8  42..45  fg=Indexed(237) bg=Indexed(233)
+ 9   0..45  fg=Indexed(255) bg=Indexed(233)
+10   0..45  fg=Indexed(214) bg=Indexed(233)
+11   0..1   fg=Indexed(214) bg=Indexed(233)
+11   1..2   fg=Indexed(255) bg=Indexed(233)
+11   2..3   fg=Indexed(255) bg=Indexed(233) REVERSED
+11   3..44  fg=Indexed(255) bg=Indexed(233)
+11  44..45  fg=Indexed(214) bg=Indexed(233)
+12   0..45  fg=Indexed(214) bg=Indexed(233)

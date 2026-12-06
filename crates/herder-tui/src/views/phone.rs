@@ -223,7 +223,7 @@ fn summary(app: &App, ui: Ui, room: u16) -> Line<'static> {
         .map(|m| {
             Span::styled(
                 format!("{} {} offline", ui.glyphs.disconnected, m.name),
-                Style::new().fg(ui.theme.error),
+                ui.failure(),
             )
         })
         .collect();

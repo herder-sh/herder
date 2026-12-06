@@ -30,6 +30,7 @@ use crate::app::{App, Focus, Latest};
 use crate::chat::{Chat, ChatAct};
 use crate::mouse::{Click, Hits, Wheel};
 use crate::session::{Delivery, Entry, Session, SessionKey, Tone, first_line};
+use crate::ui::Tone as Meaning;
 use crate::ui::glyphs::Glyphs;
 use crate::ui::theme::Theme;
 use crate::ui::{Ui, badge, fill, fit, spread};
@@ -218,7 +219,7 @@ impl<'a> Builder<'a> {
                     parts.push(Span::styled(duration(*took), ui.muted()));
                 }
                 if *interrupted {
-                    parts.push(Span::styled("interrupted", Style::new().fg(theme.warning)));
+                    parts.push(Span::styled("interrupted", ui.tone(Meaning::Warning)));
                 }
                 let mut spans = vec![
                     Self::indent(),
@@ -241,7 +242,7 @@ impl<'a> Builder<'a> {
                 let title = vec![
                     Span::styled(
                         ui.glyphs.state(crate::ui::state::State::Error),
-                        Style::new().fg(theme.error),
+                        ui.failure(),
                     ),
                     Span::raw(" "),
                     Span::styled("turn failed", ui.strong()),
@@ -408,7 +409,7 @@ impl<'a> Builder<'a> {
                 self.select(&item.id);
                 let took = self.took(&item.id);
                 let label = if streaming { "Thinking:" } else { "Thought:" };
-                let thought = Style::new().fg(ui.theme.warning);
+                let thought = ui.secondary();
                 let mut spans = vec![
                     Self::indent(),
                     Span::styled(format!("+ {label} "), thought),

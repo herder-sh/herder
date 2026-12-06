@@ -33,7 +33,7 @@ expression: dump(&buffer)
  3  79..100 fg=DarkGray bg=Reset
  4   0..21  fg=DarkGray bg=Reset
  4  21..23  fg=Reset bg=Reset
- 4  23..29  fg=Cyan bg=Reset BOLD
+ 4  23..29  fg=LightBlue bg=Reset BOLD
  4  29..32  fg=Reset bg=Reset
  4  32..33  fg=Reset bg=Reset REVERSED
  4  33..79  fg=Reset bg=Reset
@@ -48,16 +48,16 @@ expression: dump(&buffer)
  6  79..100 fg=DarkGray bg=Reset
  7   0..21  fg=DarkGray bg=Reset
  7  21..22  fg=Reset bg=Reset
- 7  22..23  fg=Cyan bg=Reset
+ 7  22..23  fg=LightBlue bg=Reset
  7  23..24  fg=Reset bg=Reset
- 7  24..25  fg=Yellow bg=Reset
+ 7  24..25  fg=LightBlue bg=Reset
  7  25..71  fg=Reset bg=Reset
  7  71..77  fg=DarkGray bg=Reset
  7  77..79  fg=Reset bg=Reset
  7  79..100 fg=DarkGray bg=Reset
  8   0..21  fg=DarkGray bg=Reset
  8  21..22  fg=Reset bg=Reset
- 8  22..23  fg=Cyan bg=Reset
+ 8  22..23  fg=LightBlue bg=Reset
  8  23..24  fg=Reset bg=Reset
  8  24..25  fg=DarkGray bg=Reset BOLD
  8  25..36  fg=Reset bg=Reset BOLD
@@ -75,7 +75,7 @@ expression: dump(&buffer)
 10  79..100 fg=DarkGray bg=Reset
 11   0..21  fg=DarkGray bg=Reset
 11  21..22  fg=Reset bg=Reset
-11  22..23  fg=Cyan bg=Reset
+11  22..23  fg=LightBlue bg=Reset
 11  23..24  fg=Reset bg=Reset
 11  24..25  fg=DarkGray bg=Reset
 11  25..70  fg=Reset bg=Reset

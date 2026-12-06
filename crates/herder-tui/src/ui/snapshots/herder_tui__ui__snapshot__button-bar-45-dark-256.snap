@@ -1,0 +1,49 @@
+---
+source: crates/herder-tui/src/ui/snapshot.rs
+expression: dump(&buffer)
+---
+| y allow   n deny   < back   ^c stop   : cmd |
+| y allow   n deny   < back   ^c stop   : cmd |
+| n deny   < back   ^c stop   : cmd   ? help  |
+
+ 0   0..2   fg=Indexed(33) bg=Indexed(235) BOLD
+ 0   2..9   fg=Indexed(255) bg=Indexed(235)
+ 0   9..10  fg=Indexed(255) bg=Indexed(233)
+ 0  10..12  fg=Indexed(33) bg=Indexed(235) BOLD
+ 0  12..18  fg=Indexed(255) bg=Indexed(235)
+ 0  18..19  fg=Indexed(255) bg=Indexed(233)
+ 0  19..21  fg=Indexed(33) bg=Indexed(235) BOLD
+ 0  21..27  fg=Indexed(255) bg=Indexed(235)
+ 0  27..28  fg=Indexed(255) bg=Indexed(233)
+ 0  28..31  fg=Indexed(33) bg=Indexed(235) BOLD
+ 0  31..37  fg=Indexed(255) bg=Indexed(235)
+ 0  37..38  fg=Indexed(255) bg=Indexed(233)
+ 0  38..40  fg=Indexed(33) bg=Indexed(235) BOLD
+ 0  40..45  fg=Indexed(255) bg=Indexed(235)
+ 1   0..9   fg=Indexed(233) bg=Indexed(33) BOLD
+ 1   9..10  fg=Indexed(255) bg=Indexed(233)
+ 1  10..12  fg=Indexed(33) bg=Indexed(235) BOLD
+ 1  12..18  fg=Indexed(255) bg=Indexed(235)
+ 1  18..19  fg=Indexed(255) bg=Indexed(233)
+ 1  19..21  fg=Indexed(33) bg=Indexed(235) BOLD
+ 1  21..27  fg=Indexed(255) bg=Indexed(235)
+ 1  27..28  fg=Indexed(255) bg=Indexed(233)
+ 1  28..31  fg=Indexed(33) bg=Indexed(235) BOLD
+ 1  31..37  fg=Indexed(255) bg=Indexed(235)
+ 1  37..38  fg=Indexed(255) bg=Indexed(233)
+ 1  38..40  fg=Indexed(33) bg=Indexed(235) BOLD
+ 1  40..45  fg=Indexed(255) bg=Indexed(235)
+ 2   0..2   fg=Indexed(33) bg=Indexed(235) BOLD
+ 2   2..8   fg=Indexed(255) bg=Indexed(235)
+ 2   8..9   fg=Indexed(255) bg=Indexed(233)
+ 2   9..11  fg=Indexed(33) bg=Indexed(235) BOLD
+ 2  11..17  fg=Indexed(255) bg=Indexed(235)
+ 2  17..18  fg=Indexed(255) bg=Indexed(233)
+ 2  18..21  fg=Indexed(33) bg=Indexed(235) BOLD
+ 2  21..27  fg=Indexed(255) bg=Indexed(235)
+ 2  27..28  fg=Indexed(255) bg=Indexed(233)
+ 2  28..30  fg=Indexed(33) bg=Indexed(235) BOLD
+ 2  30..35  fg=Indexed(255) bg=Indexed(235)
+ 2  35..36  fg=Indexed(255) bg=Indexed(233)
+ 2  36..44  fg=Indexed(233) bg=Indexed(33) BOLD
+ 2  44..45  fg=Indexed(255) bg=Indexed(233)

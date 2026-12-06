@@ -30,7 +30,7 @@ const SIZES: [(u16, u16); 3] = [(45, 40), (100, 30), (160, 40)];
 type Scene = (&'static str, fn(&Theme, Mode, u16, u16) -> Buffer);
 
 /// Every scene.
-const SCENES: [Scene; 48] = [
+const SCENES: [Scene; 49] = [
     ("components", |theme, mode, width, height| {
         gallery(theme, mode, width, height, false)
     }),
@@ -249,6 +249,9 @@ const SCENES: [Scene; 48] = [
         press(&mut app, KeyCode::Char('A'));
         app_buffer(app, theme, width, height)
     }),
+    ("accounts-scope", |theme, _, width, height| {
+        app_buffer(accounts_alike(), theme, width, height)
+    }),
     ("fleet", |theme, _, width, height| {
         let mut app = fake::tree();
         super::tests::add_accounts(&mut app);
@@ -350,6 +353,28 @@ fn attached(app: &mut App, bytes: Result<usize, &str>) {
         .map_err(str::to_owned);
     app.compose.loading += 1;
     app.update(Msg::Attached { word: None, result });
+}
+
+/// The accounts screen with one email signed in twice: as the hub's login, which every
+/// machine on the hub shows, and as box's own login.
+fn accounts_alike() -> App {
+    let mut app = fake::tree();
+    let mut machines = app.machines.clone();
+    let hub_login = herder_protocol::Account {
+        email: Some("ada@example.com".into()),
+        ..fake::hub_login_account("work", "claude-ada@example.com.json", "Work")
+    };
+    let own = herder_protocol::Account {
+        email: Some("ada@example.com".into()),
+        ..fake::account("claude-ada", "Ada")
+    };
+    machines[0].accounts = vec![hub_login.clone(), own];
+    let mut laptop = fake::machine("h2", "laptop", &[]);
+    laptop.accounts = vec![hub_login];
+    machines.push(laptop);
+    app.update(Msg::Machines(machines));
+    press(&mut app, KeyCode::Char('A'));
+    app
 }
 
 /// Presses `code`.

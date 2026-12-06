@@ -1,0 +1,61 @@
+---
+source: crates/herder-tui/src/ui/snapshot.rs
+expression: dump(&buffer)
+---
+|behind                                       |
+|behind                                       |
+|┌ switch · api ──────────────────────── esc ┐|
+|│                                           │|
+|│  search   cl                              │|
+|│                                           │|
+|│  same provider · conversation continues   │|
+|│   ● claude-main                   5h 38%  │|
+|│ ▶ ○ claude-alt                     5h 4%  │|
+|│                                           │|
+|│  other provider · replays the transcript  │|
+|│   ○ codex-work                   day 91%  │|
+|│                                           │|
+|│  model: opus                              │|
+|│                                           │|
+|│  enter switch  esc close                  │|
+|│                                           │|
+|└───────────────────────────────────────────┘|
+|behind                                       |
+|behind                                       |
+
+ 0   0..45  fg=Reset bg=Reset
+ 1   0..45  fg=Reset bg=Reset
+ 2   0..2   fg=Reset bg=Reset
+ 2   2..14  fg=Reset bg=Reset BOLD
+ 2  14..45  fg=Reset bg=Reset
+ 3   0..45  fg=Reset bg=Reset
+ 4   0..3   fg=Reset bg=Reset
+ 4   3..9   fg=Reset bg=Reset BOLD
+ 4   9..12  fg=Reset bg=Reset
+ 4  12..13  fg=Reset bg=Reset REVERSED
+ 4  13..45  fg=Reset bg=Reset
+ 5   0..45  fg=Reset bg=Reset
+ 6   0..3   fg=Reset bg=Reset
+ 6   3..41  fg=Reset bg=Reset BOLD
+ 6  41..45  fg=Reset bg=Reset
+ 7   0..45  fg=Reset bg=Reset
+ 8   0..4   fg=Reset bg=Reset
+ 8   4..16  fg=Reset bg=Reset BOLD
+ 8  16..45  fg=Reset bg=Reset
+ 9   0..45  fg=Reset bg=Reset
+10   0..3   fg=Reset bg=Reset
+10   3..42  fg=Reset bg=Reset BOLD
+10  42..45  fg=Reset bg=Reset
+11   0..45  fg=Reset bg=Reset
+12   0..45  fg=Reset bg=Reset
+13   0..45  fg=Reset bg=Reset
+14   0..45  fg=Reset bg=Reset
+15   0..3   fg=Reset bg=Reset
+15   3..8   fg=Reset bg=Reset BOLD
+15   8..17  fg=Reset bg=Reset
+15  17..20  fg=Reset bg=Reset BOLD
+15  20..45  fg=Reset bg=Reset
+16   0..45  fg=Reset bg=Reset
+17   0..45  fg=Reset bg=Reset
+18   0..45  fg=Reset bg=Reset
+19   0..45  fg=Reset bg=Reset

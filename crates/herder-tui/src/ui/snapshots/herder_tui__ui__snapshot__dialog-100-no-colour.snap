@@ -1,0 +1,35 @@
+---
+source: crates/herder-tui/src/ui/snapshot.rs
+expression: dump(&buffer)
+---
+|behind the dialog: what it covers dims                                                              |
+|behind the dialog: what it covers dims                                                              |
+|behind the dialog: w┌ go to ────────────────────────────────────────────── esc ┐                    |
+|behind the dialog: w│                                                          │                    |
+|behind the dialog: w│  the body                                                │                    |
+|behind the dialog: w│  goes here                                               │                    |
+|behind the dialog: w│                                                          │                    |
+|behind the dialog: w│  enter open  esc close                                   │                    |
+|behind the dialog: w│                                                          │                    |
+|behind the dialog: w└──────────────────────────────────────────────────────────┘                    |
+|behind the dialog: what it covers dims                                                              |
+|behind the dialog: what it covers dims                                                              |
+
+ 0   0..100 fg=Reset bg=Reset
+ 1   0..100 fg=Reset bg=Reset
+ 2   0..22  fg=Reset bg=Reset
+ 2  22..27  fg=Reset bg=Reset BOLD
+ 2  27..100 fg=Reset bg=Reset
+ 3   0..100 fg=Reset bg=Reset
+ 4   0..100 fg=Reset bg=Reset
+ 5   0..100 fg=Reset bg=Reset
+ 6   0..100 fg=Reset bg=Reset
+ 7   0..23  fg=Reset bg=Reset
+ 7  23..28  fg=Reset bg=Reset BOLD
+ 7  28..35  fg=Reset bg=Reset
+ 7  35..38  fg=Reset bg=Reset BOLD
+ 7  38..100 fg=Reset bg=Reset
+ 8   0..100 fg=Reset bg=Reset
+ 9   0..100 fg=Reset bg=Reset
+10   0..100 fg=Reset bg=Reset
+11   0..100 fg=Reset bg=Reset

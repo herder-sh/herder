@@ -17,6 +17,7 @@ use ratatui::text::{Line, Span};
 use crate::app::{App, Focus};
 use crate::board::{Card, Work};
 use crate::mouse::{Click, Hits, List as Rows, Wheel};
+use crate::ui::Tone;
 use crate::ui::Ui;
 use crate::ui::list::{ListView, Row};
 use crate::ui::state::{self, State};
@@ -38,7 +39,7 @@ pub(super) fn draw(frame: &mut Frame, area: Rect, app: &App, compact: bool, hits
         ui,
         "board",
         &format!("{} sessions · {to_act} to act on", cards.len()),
-        "attention first",
+        "",
         compact,
     );
     if cards.is_empty() {
@@ -119,10 +120,10 @@ fn style(ui: Ui, work: Work) -> Style {
     let theme = ui.theme;
     match work {
         Work::NeedsYou => state::style(ui, State::NeedsYou),
-        Work::CiFailed | Work::ChangesRequested | Work::Conflicting => Style::new().fg(theme.error),
+        Work::CiFailed | Work::ChangesRequested | Work::Conflicting => ui.failure(),
         Work::ReadyToMerge => Style::new().fg(theme.success).add_modifier(Modifier::BOLD),
         Work::Working => state::style(ui, State::Running),
-        Work::WaitingOnCi => Style::new().fg(theme.warning),
+        Work::WaitingOnCi => ui.tone(Tone::Warning),
         Work::PrOpen => Style::new().fg(theme.pr_open),
         Work::Merged => Style::new().fg(theme.pr_merged),
         Work::Idle => ui.muted(),

@@ -7,7 +7,7 @@
 //! | widget | module | draws |
 //! |---|---|---|
 //! | status dot | [`state`] | a [`state::State`] as glyph + colour, and [`state::rollup`] |
-//! | badge | [`badge`] | ` PROMPT ` solid, ` QUEUED ` subtle |
+//! | badge | [`badge`] | ` PROMPT ` solid, ` NAVIGATE ` neutral, ` queued ` subtle |
 //! | key-hint bar | [`hints`] | [`hints::ModeBar`] on a desktop, [`hints::ButtonBar`] on a phone, from one hint list |
 //! | dialog | [`dialog`] | a centred box: title, `esc`, body, footer hints, dimmed backdrop |
 //! | list | [`list`] | headers, items with a status dot, right-aligned meta, cursor, scrolling |
@@ -17,6 +17,9 @@
 //! | usage bar | [`usage`] | `█████░░░ 38%` coloured by how full |
 //! | autocomplete | [`popup`] | the `/` command and `@` mention popup over the prompt |
 //! | request panel | [`request`] | an approval or question, inline where the prompt was |
+//!
+//! Colour comes as roles ([`Ui::text`], [`Ui::secondary`], [`Ui::muted`], [`Ui::accent`],
+//! [`Ui::failure`]) and meanings ([`Ui::tone`] with a [`Tone`]), as the apps name them.
 //!
 //! Spacing is fixed here too: rows start one column in ([`INSET`]), groups sit [`GAP`]
 //! columns apart, and dialogs pad [`dialog::PAD_X`] columns inside their border.
@@ -48,6 +51,22 @@ use ratatui::text::{Line, Span};
 
 use glyphs::{GlyphSet, Glyphs};
 use theme::Theme;
+
+/// What a notice, badge or status means, as the apps' `Tone` names it: each has one colour
+/// in every theme, and a glyph or a word always goes with it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tone {
+    /// Nothing to act on.
+    Neutral,
+    /// Worth knowing; in the accent.
+    Info,
+    /// Done, passing, connected.
+    Success,
+    /// Needs a look: the colour of needs you.
+    Warning,
+    /// Removes, forgets, or cannot be undone.
+    Danger,
+}
 
 /// Columns between a row's edge and its text.
 pub const INSET: u16 = 1;
@@ -92,9 +111,31 @@ impl<'a> Ui<'a> {
         self.text().add_modifier(Modifier::BOLD)
     }
 
-    /// Secondary text: meta, labels, hints.
+    /// Labels and descriptions: a step below body text.
+    pub fn secondary(self) -> Style {
+        Style::new().fg(self.theme.text_secondary)
+    }
+
+    /// Meta: times, counts, hints, column headers.
     pub fn muted(self) -> Style {
         Style::new().fg(self.theme.text_muted)
+    }
+
+    /// What `tone` means, as text: a notice, a check, a badge's word.
+    pub fn tone(self, tone: Tone) -> Style {
+        Style::new().fg(match tone {
+            Tone::Neutral => self.theme.text_secondary,
+            Tone::Info => self.theme.info,
+            Tone::Success => self.theme.success,
+            Tone::Warning => self.theme.warning,
+            Tone::Danger => self.theme.danger,
+        })
+    }
+
+    /// A failed state: an error, a failed check, an offline machine. A state, where
+    /// [`Tone::Danger`] is an action.
+    pub fn failure(self) -> Style {
+        Style::new().fg(self.theme.error)
     }
 
     /// The one accent: focus, the cursor, what can be tapped.

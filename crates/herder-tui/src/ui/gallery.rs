@@ -162,7 +162,7 @@ impl Gallery {
         Line::from(vec![
             badge::solid(ui, "PROMPT", theme.primary),
             gap(),
-            badge::solid(ui, "NAVIGATE", theme.secondary),
+            badge::neutral(ui, "NAVIGATE"),
             gap(),
             badge::solid(ui, "APPROVAL", theme.attention),
         ])
@@ -230,10 +230,10 @@ impl Gallery {
                 .focus(self.button)
                 .render(bar, buf);
         } else {
-            let (mode, color) = match (self.dialog, self.focus) {
-                (true, _) => ("DIALOG", theme.accent),
-                (false, Focus::Prompt) => ("PROMPT", theme.primary),
-                (false, Focus::List) => ("NAVIGATE", theme.secondary),
+            let badge = match (self.dialog, self.focus) {
+                (true, _) => badge::neutral(ui, "DIALOG"),
+                (false, Focus::Prompt) => badge::solid(ui, "PROMPT", theme.primary),
+                (false, Focus::List) => badge::neutral(ui, "NAVIGATE"),
             };
             let connection = |mark, color, name: &str| {
                 (Span::styled(mark, Style::new().fg(color)), name.to_owned())
@@ -244,7 +244,7 @@ impl Gallery {
                 connection(ui.glyphs.connecting, theme.warning, "hub"),
             ];
             ModeBar::new(ui, &hints)
-                .lead(badge::solid(ui, mode, color))
+                .lead(badge)
                 .machines(machines)
                 .render(bar, buf);
         }

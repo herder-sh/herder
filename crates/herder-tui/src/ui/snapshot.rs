@@ -11,7 +11,7 @@ use ratatui::widgets::Widget;
 
 use super::Ui;
 use super::glyphs::Glyphs;
-use super::theme::{Mode, Theme};
+use super::theme::{Depth, Mode, Theme};
 
 /// A theme and glyph set to snapshot a widget in.
 pub struct Variant {
@@ -26,7 +26,8 @@ impl Variant {
     }
 }
 
-/// `herder` dark and light in both glyph sets, and `ansi`.
+/// `herder` dark and light in both glyph sets, on a 256-colour terminal, `ansi`, and no colour
+/// at all (`NO_COLOR`).
 pub fn variants() -> Vec<Variant> {
     let herder = |name, mode, glyphs| Variant {
         name,
@@ -39,8 +40,18 @@ pub fn variants() -> Vec<Variant> {
         herder("light-unicode", Mode::Light, Glyphs::Unicode),
         herder("light-ascii", Mode::Light, Glyphs::Ascii),
         Variant {
+            name: "dark-256",
+            theme: Theme::herder(Mode::Dark).at(Depth::Indexed),
+            glyphs: Glyphs::Unicode,
+        },
+        Variant {
             name: "ansi-unicode",
             theme: Theme::ansi(),
+            glyphs: Glyphs::Unicode,
+        },
+        Variant {
+            name: "no-colour",
+            theme: Theme::ansi().at(Depth::None),
             glyphs: Glyphs::Unicode,
         },
     ]

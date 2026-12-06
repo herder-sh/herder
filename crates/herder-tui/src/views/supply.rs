@@ -25,6 +25,7 @@ use ratatui::widgets::Widget;
 use crate::app::App;
 use crate::mouse::Hits;
 use crate::supply::Sent;
+use crate::ui::Tone;
 use crate::ui::dialog::{Dialog, PAD_X, Size};
 use crate::ui::fit;
 use crate::ui::hints::Hint;
@@ -34,7 +35,6 @@ pub(super) fn draw(frame: &mut Frame, area: Rect, app: &App, hits: &mut Hits) {
         return;
     };
     let ui = app.ui();
-    let theme = ui.theme;
     let request = &dialog.request;
     let width = usize::from(
         Size::Medium
@@ -65,7 +65,7 @@ pub(super) fn draw(frame: &mut Frame, area: Rect, app: &App, hits: &mut Hits) {
                 "{} holds it already: storing replaces its value",
                 request.set
             ),
-            Style::new().fg(theme.warning),
+            ui.tone(Tone::Warning),
         ));
     }
     lines.push(Line::default());
@@ -76,7 +76,7 @@ pub(super) fn draw(frame: &mut Frame, area: Rect, app: &App, hits: &mut Hits) {
     };
     lines.push(Line::from(vec![Span::styled("value  ", ui.muted()), value]));
     if let Some(error) = &dialog.error {
-        lines.extend(wrapped(error, Style::new().fg(theme.error)));
+        lines.extend(wrapped(error, ui.failure()));
     }
     lines.push(Line::default());
     let status = match &dialog.step {

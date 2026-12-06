@@ -13,9 +13,16 @@
 //! `none` (the terminal's own colour), or an object with a value per [`Mode`]. A token a file
 //! leaves out takes the token [`FALLBACKS`] names; only the core tokens are required.
 //!
-//! Two themes are built in: `herder` (dark and light) and `ansi`, the 16 named colours. With
-//! no theme chosen, `ansi` is picked when `COLORTERM` does not promise 24-bit colour, as under
-//! mosh. User themes are `<config_dir>/themes/<name>.json`.
+//! Two themes are built in: `herder` (dark and light) and `ansi`, the 16 named colours.
+//! `herder` takes the colour roles of the apps' design system (`apple/HerderKit/DESIGN.md`):
+//! neutral greys, one interactive blue (`primary`), attention amber for needs you and warnings
+//! (`warning`, `attention`), green for done (`success`), red for a failed state (`error`) and
+//! for what removes (`danger`). [`super::Ui`] names them as roles and [`super::Tone`] as
+//! meanings; views use those, not tokens.
+//!
+//! The terminal's [`Depth`] picks how they are drawn: `herder` as it is on a 24-bit terminal,
+//! each colour the nearest of the 256 on a 256-colour one, `ansi` on a 16-colour one, and no
+//! colour where `NO_COLOR` is set. User themes are `<config_dir>/themes/<name>.json`.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -33,6 +40,34 @@ const ANSI: &str = include_str!("../../themes/ansi.json");
 
 /// The names of the built-in themes.
 pub const BUILT_IN: [&str; 2] = ["herder", "ansi"];
+
+/// How many colours the terminal draws.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Depth {
+    /// 24-bit: `COLORTERM` is `truecolor` or `24bit`.
+    True,
+    /// The 256 indexed colours: `TERM` ends in `256color`, as under tmux and mosh.
+    Indexed,
+    /// The 16 named colours.
+    Ansi,
+    /// None: `NO_COLOR` is set (no-color.org). Glyphs, bold and reverse carry every state.
+    None,
+}
+
+impl Depth {
+    /// The depth of a terminal with these environment variables.
+    pub fn detect(no_color: Option<&str>, colorterm: Option<&str>, term: Option<&str>) -> Self {
+        if no_color.is_some_and(|value| !value.is_empty()) {
+            Self::None
+        } else if matches!(colorterm, Some("truecolor" | "24bit")) {
+            Self::True
+        } else if term.is_some_and(|term| term.ends_with("256color")) {
+            Self::Indexed
+        } else {
+            Self::Ansi
+        }
+    }
+}
 
 /// Dark or light: which value of a token with one per mode a theme uses.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -114,6 +149,7 @@ tokens! {
     success = "success",
     info = "info",
     text = "text",
+    text_secondary = "textSecondary" => "text",
     text_muted = "textMuted",
     selected_list_item_text = "selectedListItemText" => "background",
     background = "background",
@@ -160,6 +196,7 @@ tokens! {
     syntax_operator = "syntaxOperator" => "secondary",
     syntax_punctuation = "syntaxPunctuation" => "text",
 
+    danger = "danger" => "error",
     attention = "attention" => "accent",
     state_running = "stateRunning" => "warning",
     state_done = "stateDone" => "info",
@@ -228,13 +265,30 @@ impl Theme {
         }
     }
 
-    /// The theme to draw with: `chosen`, else `herder` on a terminal whose `COLORTERM`
-    /// promises 24-bit colour and `ansi` on any other.
-    pub fn choose<'a>(chosen: Option<&'a str>, colorterm: Option<&str>) -> &'a str {
-        chosen.unwrap_or(match colorterm {
-            Some("truecolor" | "24bit") => "herder",
-            _ => "ansi",
+    /// The theme to draw with: `chosen`, else `herder` where the terminal draws 256 colours or
+    /// more and `ansi` where it draws 16.
+    pub fn choose(chosen: Option<&str>, depth: Depth) -> &str {
+        chosen.unwrap_or(match depth {
+            Depth::True | Depth::Indexed => "herder",
+            Depth::Ansi | Depth::None => "ansi",
         })
+    }
+
+    /// The theme as a terminal of `depth` can draw it: every `#rrggbb` colour the nearest of
+    /// the 256 on a 256-colour terminal, and none at all where `NO_COLOR` asks for none.
+    pub fn at(mut self, depth: Depth) -> Self {
+        match depth {
+            Depth::True | Depth::Ansi => self,
+            Depth::Indexed => {
+                for name in NAMES {
+                    if let Some(slot) = self.slot(name) {
+                        *slot = indexed(*slot);
+                    }
+                }
+                self
+            }
+            Depth::None => Self::default(),
+        }
     }
 
     /// The colour of `state`.
@@ -325,6 +379,37 @@ fn hex(text: &str) -> Result<Color> {
     }
 }
 
+/// `color` as the nearest of the 240 fixed colours of a 256-colour terminal (the 6×6×6 cube
+/// and the grey ramp), which, unlike the first 16, every terminal draws the same.
+fn indexed(color: Color) -> Color {
+    let Color::Rgb(r, g, b) = color else {
+        return color;
+    };
+    const LEVELS: [u8; 6] = [0, 95, 135, 175, 215, 255];
+    let level = |c: u8| {
+        (0..6)
+            .min_by_key(|&i| LEVELS[i].abs_diff(c))
+            .unwrap_or_default()
+    };
+    let distance = |(x, y, z): (u8, u8, u8)| {
+        let d = |a: u8, b: u8| u32::from(a.abs_diff(b)).pow(2);
+        d(x, r) + d(y, g) + d(z, b)
+    };
+    let (ri, gi, bi) = (level(r), level(g), level(b));
+    let cube = (LEVELS[ri], LEVELS[gi], LEVELS[bi]);
+    // Greys 232-255 run 8, 18, … 238.
+    let mean = (u16::from(r) + u16::from(g) + u16::from(b)) / 3;
+    let step = u8::try_from((mean.saturating_sub(3) / 10).min(23)).unwrap_or(23);
+    let grey = 8 + 10 * step;
+    if distance((grey, grey, grey)) < distance(cube) {
+        Color::Indexed(232 + step)
+    } else {
+        // At most 16 + 36·5 + 6·5 + 5 = 231.
+        let index = 16 + 36 * ri + 6 * gi + bi;
+        Color::Indexed(u8::try_from(index).unwrap_or(231))
+    }
+}
+
 /// ANSI colour `index`, by name for the 16 named ones.
 fn ansi(index: u8) -> Color {
     match index {
@@ -363,33 +448,80 @@ mod tests {
     }
 
     #[test]
-    fn herder_anchors_match_the_spec() {
+    fn herder_takes_the_apps_roles() {
+        // The values of apple/HerderKit's Theme.swift, so the TUI and the apps read alike.
         let dark = Theme::herder(Mode::Dark);
-        assert_eq!(dark.primary, Color::Rgb(0x7a, 0xa2, 0xf7));
-        assert_eq!(dark.attention, Color::Rgb(0xe8, 0x79, 0xc6));
-        assert_eq!(dark.background, Color::Rgb(0x11, 0x12, 0x16));
+        assert_eq!(dark.background, Color::Rgb(0x11, 0x11, 0x11));
+        assert_eq!(dark.text, Color::Rgb(0xed, 0xed, 0xed));
+        assert_eq!(dark.primary, Color::Rgb(0x0a, 0x84, 0xff));
+        assert_eq!(dark.attention, Color::Rgb(0xf5, 0xa5, 0x24));
+        assert_eq!(dark.danger, Color::Rgb(0xff, 0x61, 0x66));
         let light = Theme::herder(Mode::Light);
-        assert_eq!(light.primary, Color::Rgb(0x2f, 0x5b, 0xb7));
-        assert_eq!(light.background, Color::Rgb(0xff, 0xff, 0xff));
-        // Filled in by fallbacks: states take the spec's defaults.
-        assert_eq!(dark.state_running, dark.warning);
-        assert_eq!(dark.state_done, dark.info);
-        assert_eq!(dark.state_waiting, dark.secondary);
-        assert_eq!(light.state_idle, light.text_muted);
-        assert_eq!(dark.markdown_text, dark.text);
+        assert_eq!(light.background, Color::Rgb(0xfa, 0xfa, 0xfa));
+        assert_eq!(light.primary, Color::Rgb(0x00, 0x68, 0xd6));
+        for theme in [&dark, &light] {
+            // Running is the accent, needs you and warnings one colour, done is success, a
+            // failed state and a destructive action alike red.
+            assert_eq!(theme.state(State::Running), theme.primary);
+            assert_eq!(theme.state(State::NeedsYou), theme.warning);
+            assert_eq!(theme.state(State::Done), theme.success);
+            assert_eq!(theme.state(State::Error), theme.error);
+            assert_eq!(theme.danger, theme.error);
+            assert_eq!(theme.info, theme.primary);
+            assert_eq!(theme.markdown_text, theme.text);
+        }
     }
 
     #[test]
-    fn ansi_matches_todays_colours() {
+    fn ansi_maps_the_roles_to_the_16_colours() {
         let ansi = Theme::ansi();
-        assert_eq!(ansi.primary, Color::Cyan);
-        assert_eq!(ansi.attention, Color::Magenta);
-        assert_eq!(ansi.state(State::Running), Color::Yellow);
-        assert_eq!(ansi.state(State::Waiting), Color::Blue);
+        assert_eq!(ansi.primary, Color::LightBlue);
+        assert_eq!(ansi.attention, Color::Yellow);
+        assert_eq!(ansi.state(State::Running), Color::LightBlue);
+        assert_eq!(ansi.state(State::Done), Color::Green);
+        assert_eq!(ansi.state(State::Waiting), Color::DarkGray);
         assert_eq!(ansi.state(State::Error), Color::Red);
+        assert_eq!(ansi.danger, Color::Red);
         assert_eq!(ansi.text_muted, Color::DarkGray);
         assert_eq!(ansi.background, Color::Reset);
         assert_eq!(ansi.background_element, Color::Reset);
+    }
+
+    #[test]
+    fn depth_follows_the_environment() {
+        let detect = Depth::detect;
+        assert_eq!(detect(None, Some("truecolor"), None), Depth::True);
+        assert_eq!(detect(None, Some("24bit"), Some("xterm")), Depth::True);
+        assert_eq!(detect(None, None, Some("xterm-256color")), Depth::Indexed);
+        assert_eq!(detect(None, None, Some("tmux-256color")), Depth::Indexed);
+        assert_eq!(detect(None, None, Some("xterm")), Depth::Ansi);
+        assert_eq!(detect(None, None, None), Depth::Ansi);
+        // NO_COLOR wins when set to anything but empty.
+        assert_eq!(detect(Some("1"), Some("truecolor"), None), Depth::None);
+        assert_eq!(detect(Some(""), Some("truecolor"), None), Depth::True);
+        assert_eq!(Theme::choose(None, Depth::True), "herder");
+        assert_eq!(Theme::choose(None, Depth::Indexed), "herder");
+        assert_eq!(Theme::choose(None, Depth::Ansi), "ansi");
+        assert_eq!(Theme::choose(Some("herder"), Depth::Ansi), "herder");
+    }
+
+    #[test]
+    fn indexed_takes_the_nearest_of_the_256() {
+        assert_eq!(indexed(Color::Rgb(0, 0, 0)), Color::Indexed(16));
+        assert_eq!(indexed(Color::Rgb(255, 255, 255)), Color::Indexed(231));
+        assert_eq!(indexed(Color::Rgb(0x11, 0x11, 0x11)), Color::Indexed(233));
+        assert_eq!(indexed(Color::Rgb(0xed, 0xed, 0xed)), Color::Indexed(255));
+        assert_eq!(indexed(Color::Rgb(255, 0, 0)), Color::Indexed(196));
+        assert_eq!(indexed(Color::Reset), Color::Reset);
+        assert_eq!(indexed(Color::Red), Color::Red);
+        let theme = Theme::herder(Mode::Dark).at(Depth::Indexed);
+        assert_eq!(theme.background, Color::Indexed(233));
+        // Roles that differ stay apart.
+        assert_ne!(theme.primary, theme.success);
+        assert_ne!(theme.attention, theme.error);
+        assert_ne!(theme.text, theme.text_muted);
+        assert_eq!(Theme::herder(Mode::Dark).at(Depth::None), Theme::default());
+        assert_eq!(Theme::ansi().at(Depth::Indexed), Theme::ansi());
     }
 
     /// WCAG relative luminance of an sRGB colour.
@@ -431,16 +563,18 @@ mod tests {
                     ("warning", theme.warning),
                     ("success", theme.success),
                     ("info", theme.info),
-                    ("secondary", theme.secondary),
+                    ("textSecondary", theme.text_secondary),
                     ("textMuted", theme.text_muted),
                 ] {
                     let ratio = contrast(fg, bg);
                     assert!(ratio >= 3.0, "{mode:?} {name} on {bg:?}: {ratio:.2}");
                 }
             }
-            // A solid badge: background-coloured text on the accent.
-            let badge = contrast(theme.selected_list_item_text, theme.primary);
-            assert!(badge >= 4.5, "{mode:?} badge: {badge:.2}");
+            // A solid badge: its text on the accent and on attention.
+            for fill in [theme.primary, theme.attention] {
+                let badge = contrast(theme.selected_list_item_text, fill);
+                assert!(badge >= 4.5, "{mode:?} badge on {fill:?}: {badge:.2}");
+            }
         }
     }
 
@@ -500,12 +634,7 @@ mod tests {
     }
 
     #[test]
-    fn ansi_is_chosen_without_truecolor() {
-        assert_eq!(Theme::choose(None, Some("truecolor")), "herder");
-        assert_eq!(Theme::choose(None, Some("24bit")), "herder");
-        assert_eq!(Theme::choose(None, None), "ansi");
-        assert_eq!(Theme::choose(None, Some("256")), "ansi");
-        assert_eq!(Theme::choose(Some("herder"), None), "herder");
+    fn modes_parse_and_detect() {
         assert_eq!(Mode::detect(Some("0;15")), Mode::Light);
         assert_eq!(Mode::detect(Some("15;0")), Mode::Dark);
         assert_eq!(Mode::detect(None), Mode::Dark);

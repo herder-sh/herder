@@ -7,23 +7,23 @@ expression: dump(&buffer)
 |  ✗ deploy-preview · infra               box |
 |▶ ✓ fix-login · app                      box |
 
- 0   0..4   fg=#1c1c1c bg=#ffffff
- 0   4..44  fg=#6b6f7a bg=#ffffff
- 0  44..45  fg=#1c1c1c bg=#ffffff
- 1   0..45  fg=#1c1c1c bg=#ffffff
- 2   0..1   fg=#6b6f7a bg=#ffffff
- 2   1..2   fg=#1c1c1c bg=#ffffff
- 2   2..3   fg=#c4334b bg=#ffffff
- 2   3..18  fg=#1c1c1c bg=#ffffff
- 2  18..26  fg=#6b6f7a bg=#ffffff
- 2  26..41  fg=#1c1c1c bg=#ffffff
- 2  41..44  fg=#6b6f7a bg=#ffffff
- 2  44..45  fg=#1c1c1c bg=#ffffff
- 3   0..1   fg=#6b6f7a bg=#ffffff
- 3   1..2   fg=#1c1c1c bg=#ffffff
- 3   2..3   fg=#00739e bg=#ffffff BOLD
- 3   3..13  fg=#1c1c1c bg=#ffffff BOLD
- 3  13..19  fg=#6b6f7a bg=#ffffff BOLD
- 3  19..41  fg=#1c1c1c bg=#ffffff
- 3  41..44  fg=#6b6f7a bg=#ffffff
- 3  44..45  fg=#1c1c1c bg=#ffffff
+ 0   0..4   fg=#171717 bg=#fafafa
+ 0   4..44  fg=#737373 bg=#fafafa
+ 0  44..45  fg=#171717 bg=#fafafa
+ 1   0..45  fg=#171717 bg=#fafafa
+ 2   0..1   fg=#737373 bg=#fafafa
+ 2   1..2   fg=#171717 bg=#fafafa
+ 2   2..3   fg=#cb2a2f bg=#fafafa
+ 2   3..18  fg=#171717 bg=#fafafa
+ 2  18..26  fg=#737373 bg=#fafafa
+ 2  26..41  fg=#171717 bg=#fafafa
+ 2  41..44  fg=#737373 bg=#fafafa
+ 2  44..45  fg=#171717 bg=#fafafa
+ 3   0..1   fg=#737373 bg=#fafafa
+ 3   1..2   fg=#171717 bg=#fafafa
+ 3   2..3   fg=#1a7f37 bg=#fafafa BOLD
+ 3   3..13  fg=#171717 bg=#fafafa BOLD
+ 3  13..19  fg=#737373 bg=#fafafa BOLD
+ 3  19..41  fg=#171717 bg=#fafafa
+ 3  41..44  fg=#737373 bg=#fafafa
+ 3  44..45  fg=#171717 bg=#fafafa

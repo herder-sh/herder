@@ -1,0 +1,16 @@
+---
+source: crates/herder-tui/src/ui/snapshot.rs
+expression: dump(&buffer)
+---
+|search    docs                               |
+|                                             |
+|model     opus                               |
+
+ 0   0..6   fg=Indexed(33) bg=Indexed(233) BOLD
+ 0   6..9   fg=Indexed(255) bg=Indexed(233)
+ 0   9..10  fg=Indexed(255) bg=Indexed(235)
+ 0  10..11  fg=Indexed(255) bg=Indexed(235) REVERSED
+ 0  11..45  fg=Indexed(255) bg=Indexed(235)
+ 1   0..45  fg=Indexed(255) bg=Indexed(233)
+ 2   0..5   fg=Indexed(244) bg=Indexed(233)
+ 2   5..45  fg=Indexed(255) bg=Indexed(233)
