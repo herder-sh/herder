@@ -570,10 +570,9 @@ headerbar {
 }
 
 .section-heading {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  color: @herder_text_muted;
+  font-size: 13px;
+  font-weight: 600;
+  color: @herder_text_secondary;
   margin: 18px 18px 6px 18px;
 }
 
