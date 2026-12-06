@@ -78,13 +78,17 @@ struct SecretsSection: View {
             SettingRow(label: "Secrets from") { ProgressView().controlSize(.small) }
         case .hub:
             SettingRow(label: "Kept here", hint: "Open the hub to manage its sets") {
-                PillButton(title: "Open Secrets") { pages.open(.hub(machine.hostId, tab: .secrets)) }
+                Button("Open Secrets") { pages.open(.hub(machine.hostId, tab: .secrets)) }
+                    .buttonStyle(.secondary)
+                    .controlSize(.small)
             }
         case .on(let hub, let sets):
             SettingRow(label: "Secrets from \(hub)",
                        hint: pairedOwnedHub == nil ? "A hub not paired with this device as its owner" : MachineSecrets.granted(sets)) {
                 if let paired = pairedOwnedHub {
-                    PillButton(title: "Open Secrets", prominent: true) { pages.open(.hub(paired.hostId, tab: .secrets)) }
+                    Button("Open Secrets") { pages.open(.hub(paired.hostId, tab: .secrets)) }
+                        .buttonStyle(.secondary)
+                        .controlSize(.small)
                 }
             }
             secretsSwitch(link, hub: hub)
@@ -99,8 +103,10 @@ struct SecretsSection: View {
         }
         if let error {
             RowDivider()
-            Text(error).font(.footnote).foregroundStyle(Theme.failure)
-                .padding(.horizontal, 14).frame(minHeight: 36)
+            Text(error).font(Theme.meta).foregroundStyle(Theme.failure)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, Theme.cellPadding).padding(.vertical, Space.p8)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 

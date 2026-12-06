@@ -398,7 +398,7 @@ struct AddMachineView: View {
             case .done: done
             }
             if let error {
-                Text(LocalizedStringKey(error)).font(.footnote).foregroundStyle(Theme.failure)
+                Text(LocalizedStringKey(error)).font(Theme.meta).foregroundStyle(Theme.failure)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("add-machine-error")
             }
@@ -442,8 +442,8 @@ struct AddMachineView: View {
         NumberedStep(number: 1, title: source.runOn) { command }
         NumberedStep(number: 2, title: "Copy the link it prints") { watchField }
         #else
-        VStack(alignment: .leading, spacing: 10) {
-            Text(source.runOn).font(.subheadline).foregroundStyle(Theme.secondary)
+        VStack(alignment: .leading, spacing: Space.p8) {
+            Text(source.runOn).font(Theme.body).foregroundStyle(Theme.secondary)
             command
             note("It prints a QR code. Scan it here.", symbol: "qrcode")
             note("Only reachable over Tailscale? Turn Tailscale on here first.", symbol: "network")
@@ -454,37 +454,36 @@ struct AddMachineView: View {
     }
 
     private var command: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Space.p8) {
             CommandBox(command: source.command)
-            Text(LocalizedStringKey(source.note)).font(.footnote).foregroundStyle(Theme.tertiary)
+            Text(LocalizedStringKey(source.note)).font(Theme.meta).foregroundStyle(Theme.tertiary)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
 
     /// The Mac's: the clipboard is watched for the link, which can be pasted here too.
     private var watchField: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 10) {
+        VStack(alignment: .leading, spacing: Space.p6) {
+            HStack(spacing: Space.p8) {
                 if text.isEmpty { ProgressView().controlSize(.small) }
                 TextField("Watching the clipboard for a herder link…", text: $text)
                     .textFieldStyle(.plain)
-                    .font(text.isEmpty ? .subheadline : Theme.mono)
+                    .font(text.isEmpty ? Theme.body : Theme.mono)
                     .foregroundStyle(Theme.text)
                     .autocorrectionDisabled()
                     .onSubmit(actions.go)
                     .accessibilityIdentifier("pairing-link")
             }
-            .padding(.horizontal, 12)
-            .frame(minHeight: 44)
-            .background(.card, in: .rect(cornerRadius: Radius.lg))
-            .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
+            .padding(.horizontal, Space.p12)
+            .frame(minHeight: ControlHeight.lg)
+            .surface(radius: Radius.md, border: Theme.strokeStrong)
             if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && link == nil { notALink }
         }
     }
 
     private var notALink: some View {
         Text("That is not a herder link. Copy the whole `herder://own…` line the command printed.")
-            .font(.footnote).foregroundStyle(Theme.failure)
+            .font(Theme.meta).foregroundStyle(Theme.failure)
             .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -494,7 +493,7 @@ struct AddMachineView: View {
         } icon: {
             Image(systemName: symbol).foregroundStyle(Theme.tertiary)
         }
-        .font(.subheadline)
+        .font(Theme.body)
         .foregroundStyle(Theme.secondary)
     }
 
@@ -505,7 +504,9 @@ struct AddMachineView: View {
             ForEach(Array(hubs.enumerated()), id: \.element.id) { index, hub in
                 if index > 0 { RowDivider() }
                 SettingRow(label: hub.name, hint: hub.backsUp) {
-                    PillButton(title: "Sign In", action: { actions.signIn(hub) })
+                    Button("Sign In", action: { actions.signIn(hub) })
+                        .buttonStyle(.secondary)
+                        .controlSize(.small)
                         .accessibilityIdentifier("sign-in-hub")
                 }
             }
@@ -515,24 +516,24 @@ struct AddMachineView: View {
     // MARK: Approve
 
     @ViewBuilder private func approving(_ target: AddMachineTarget) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(heading(target)).font(.title3.weight(.bold)).foregroundStyle(Theme.text)
+        VStack(alignment: .leading, spacing: Space.p8) {
+            Text(heading(target)).font(Theme.heading).foregroundStyle(Theme.text)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("add-machine-heading")
             TargetCard(target: target)
             if case .machine(let request) = target, let name = paired(request.fingerprint) {
-                Text("Already in your fleet as \(name).").font(.footnote).foregroundStyle(Theme.secondary)
+                Text("Already in your fleet as \(name).").font(Theme.meta).foregroundStyle(Theme.secondary)
             }
         }
-        VStack(alignment: .leading, spacing: 10) {
-            Text("As").font(.subheadline).foregroundStyle(Theme.secondary)
+        VStack(alignment: .leading, spacing: Space.p8) {
+            Text("As").font(Theme.label).foregroundStyle(Theme.secondary)
             if let name = newName {
                 newPasskey(name)
             } else {
                 ApproverCard(approver: approver)
                 if offersNewPasskey, case .machine = target {
                     Button("New to herder? Create a passkey") { newName = Fleet.deviceUserName }
-                        .font(.footnote)
+                        .font(Theme.meta)
                         .buttonStyle(.plain)
                         .foregroundStyle(Theme.accent)
                 }
@@ -552,10 +553,10 @@ struct AddMachineView: View {
         InputBox(placeholder: "Your name", text: Binding(get: { name }, set: { newName = $0 }))
             .accessibilityIdentifier("new-passkey-name")
         Text("A new passkey, saved in iCloud Keychain or your password manager. Anyone who uses herder already approves with theirs.")
-            .font(.footnote).foregroundStyle(Theme.tertiary)
+            .font(Theme.meta).foregroundStyle(Theme.tertiary)
             .fixedSize(horizontal: false, vertical: true)
         Button("I have a herder passkey") { newName = nil }
-            .font(.footnote)
+            .font(Theme.meta)
             .buttonStyle(.plain)
             .foregroundStyle(Theme.accent)
     }
@@ -582,29 +583,29 @@ struct AddMachineView: View {
     }
 
     private func deviceRow(_ device: Directory.Device) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Space.p12) {
             Group {
                 if device.current {
-                    Image(systemName: "checkmark").font(.subheadline.weight(.heavy)).foregroundStyle(Theme.success)
+                    Image(systemName: "checkmark").font(Theme.title).foregroundStyle(Theme.success)
                 } else if device.kind == .terminal {
-                    Text("–").font(.subheadline).foregroundStyle(Theme.tertiary)
+                    Text("–").font(Theme.body).foregroundStyle(Theme.tertiary)
                 } else {
                     Circle().strokeBorder(Theme.waiting, style: StrokeStyle(lineWidth: 1.5, dash: [2.5, 2.5]))
                         .frame(width: 16, height: 16)
                 }
             }
             .frame(width: 22)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(device.title).font(.subheadline.weight(.medium)).foregroundStyle(Theme.text)
-                Text(Self.coverage(device)).font(.caption).foregroundStyle(Theme.secondary)
+            VStack(alignment: .leading, spacing: Space.p2) {
+                Text(device.title).font(Theme.label).foregroundStyle(Theme.text)
+                Text(Self.coverage(device)).font(Theme.meta).foregroundStyle(Theme.secondary)
             }
-            Spacer(minLength: 8)
+            Spacer(minLength: Space.p8)
             if !device.current, device.kind != .terminal, let addDevice = actions.addDevice {
-                PillButton(title: "Add a Device", action: addDevice)
+                Button("Add a Device", action: addDevice).buttonStyle(.secondary).controlSize(.small)
             }
         }
         .padding(.horizontal, Theme.cellPadding)
-        .padding(.vertical, 8)
+        .padding(.vertical, Space.p8)
         .frame(minHeight: Theme.tallRowHeight)
     }
 
@@ -621,7 +622,7 @@ struct AddMachineView: View {
         switch step {
         case .install:
             #if os(iOS)
-            VStack(spacing: 6) {
+            VStack(spacing: Space.p6) {
                 if let scan = actions.scan {
                     FlowButton(title: "Scan the Code", symbol: "camera", forward: true, action: scan)
                         .accessibilityIdentifier("scan-pairing-code")
@@ -672,30 +673,18 @@ struct AddMachineView: View {
     }
 }
 
-/// Install's tabs, as one segmented capsule.
+/// Install's tabs, as a segmented control.
 private struct SourcePicker: View {
     @Binding var source: MachineSource
 
     var body: some View {
-        HStack(spacing: 2) {
+        Picker("Where it runs", selection: $source) {
             ForEach(MachineSource.allCases, id: \.self) { option in
-                let selected = option == source
-                Button { source = option } label: {
-                    Text(option.title)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(selected ? Theme.text : Theme.secondary)
-                        .lineLimit(1)
-                        .frame(maxWidth: .infinity, minHeight: 32)
-                        .background(selected ? Theme.raised : .clear, in: .capsule)
-                        .contentShape(.capsule)
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(selected ? .isSelected : [])
+                Text(option.title).tag(option)
             }
         }
-        .padding(3)
-        .background(.card, in: .capsule)
-        .overlay(Capsule().strokeBorder(Theme.stroke.opacity(0.6)))
+        .pickerStyle(.segmented)
+        .labelsHidden()
         #if os(macOS)
         .frame(maxWidth: 420)
         #endif
@@ -714,13 +703,12 @@ private struct CommandBox: View {
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 12)
-            CopyButton(text: command).padding(.top, 5)
+                .padding(.vertical, Space.p12)
+            CopyButton(text: command).padding(.top, Space.p4)
         }
-        .padding(.leading, 14)
-        .padding(.trailing, 6)
-        .background(.ground, in: .rect(cornerRadius: Radius.lg))
-        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
+        .padding(.leading, Space.p12)
+        .padding(.trailing, Space.p4)
+        .surface(radius: Radius.md, fill: Theme.raised)
     }
 }
 
@@ -730,23 +718,19 @@ private struct TargetCard: View {
     let target: AddMachineTarget
 
     var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: symbol)
-                .font(.body)
-                .foregroundStyle(Theme.secondary)
-                .frame(width: 36, height: 36)
-                .background(Theme.raised, in: .rect(cornerRadius: 8))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(target.name).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text)
+        HStack(spacing: Space.p12) {
+            FlowMark(symbol: symbol)
+            VStack(alignment: .leading, spacing: Space.p2) {
+                Text(target.name).font(Theme.title).foregroundStyle(Theme.text)
                     .accessibilityIdentifier("pair-grant")
                 Text(detail).font(Theme.monoSmall).foregroundStyle(Theme.tertiary).lineLimit(2)
             }
-            Spacer(minLength: 8)
+            Spacer(minLength: Space.p8)
             if case .machine(let request) = target {
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text("Terminal shows").font(.caption).foregroundStyle(Theme.tertiary)
+                VStack(alignment: .trailing, spacing: Space.p2) {
+                    Text("Terminal shows").font(Theme.meta).foregroundStyle(Theme.tertiary)
                     Text(request.spokenCode)
-                        .font(.system(.subheadline, design: .monospaced).weight(.bold))
+                        .font(Theme.mono.weight(.bold))
                         .tracking(1)
                         .foregroundStyle(Theme.text)
                         .accessibilityIdentifier("approval-code")
@@ -754,9 +738,8 @@ private struct TargetCard: View {
                 .fixedSize()
             }
         }
-        .padding(12)
-        .background(.card, in: .rect(cornerRadius: Radius.lg))
-        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
+        .padding(Space.p12)
+        .surface()
     }
 
     private var symbol: String {
@@ -779,28 +762,36 @@ private struct ApproverCard: View {
     let approver: Approver
 
     var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "key.fill")
-                .font(.body)
-                .foregroundStyle(Theme.accent)
-                .frame(width: 36, height: 36)
-                .background(Theme.accent.opacity(0.15), in: .circle)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(approver.name).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text)
+        HStack(spacing: Space.p12) {
+            FlowMark(symbol: "key.fill")
+            VStack(alignment: .leading, spacing: Space.p2) {
+                Text(approver.name).font(Theme.title).foregroundStyle(Theme.text)
                     .accessibilityIdentifier("approver-name")
-                Text(approver.detail).font(.caption).foregroundStyle(Theme.secondary)
+                Text(approver.detail).font(Theme.meta).foregroundStyle(Theme.secondary)
             }
             Spacer(minLength: 0)
         }
-        .padding(12)
-        .background(.card, in: .rect(cornerRadius: Radius.lg))
-        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
+        .padding(Space.p12)
+        .surface()
     }
 }
 
-/// A footer button of a guided flow: the one forward step filled blue, the others raised or,
-/// `plain`, text alone. Full width on the iPhone, its title's width on the Mac. With `run`,
-/// a spinner while it runs.
+/// The mark leading a card of the flow: its symbol on a raised tile.
+private struct FlowMark: View {
+    let symbol: String
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(Theme.body)
+            .foregroundStyle(Theme.secondary)
+            .frame(width: 32, height: 32)
+            .background(Theme.raised, in: .rect(cornerRadius: Radius.md))
+    }
+}
+
+/// A footer button of a guided flow, in herder's button styles: the one forward step
+/// `.primary`, the others `.secondary` or, `plain`, `.ghost`. Full width on the iPhone, its
+/// title's width on the Mac. With `run`, a spinner while it runs.
 private struct FlowButton: View {
     let title: String
     var symbol: String?
@@ -809,7 +800,6 @@ private struct FlowButton: View {
     var action: () -> Void = {}
     var run: (() async -> Void)?
     @State private var running = false
-    @Environment(\.isEnabled) private var enabled
 
     var body: some View {
         Button {
@@ -820,28 +810,22 @@ private struct FlowButton: View {
                 running = false
             }
         } label: {
-            HStack(spacing: 6) {
+            HStack(spacing: Space.p6) {
                 if running {
-                    ProgressView().controlSize(.small).tint(forward ? .white : Theme.text)
+                    ProgressView().controlSize(.small).tint(forward ? Theme.onAccent : Theme.text)
                 } else if let symbol {
                     Image(systemName: symbol)
                 }
                 Text(title)
             }
-            .font(.body.weight(.semibold))
-            .foregroundStyle(forward ? .white : plain ? Theme.accent : Theme.text)
-            .padding(.horizontal, 16)
             #if os(iOS)
-            .frame(maxWidth: .infinity, minHeight: plain ? 40 : 52)
-            .background(forward ? Theme.accent : plain ? .clear : Theme.raised, in: .capsule)
-            #else
-            .frame(minHeight: 34)
-            .background(forward ? Theme.accent : plain ? .clear : Theme.raised, in: .rect(cornerRadius: 8))
+            .frame(maxWidth: .infinity)
             #endif
-            .opacity(enabled ? 1 : 0.45)
-            .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(HerderButtonStyle(forward ? .primary : plain ? .ghost : .secondary))
+        #if os(iOS)
+        .controlSize(.large)
+        #endif
         .disabled(running)
     }
 }
