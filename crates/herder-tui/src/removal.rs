@@ -179,10 +179,8 @@ mod tests {
                 "{} {} {}",
                 removal.question, removal.scope, removal.consequence
             );
-            assert!(
-                !all.contains("CLIProxyAPI") && !all.contains("token"),
-                "{all}"
-            );
+            // No message: the prompt names secrets, which a test log should not print.
+            assert!(!all.contains("CLIProxyAPI") && !all.contains("token"));
         }
     }
 }
