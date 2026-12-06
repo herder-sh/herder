@@ -245,7 +245,7 @@ struct NeedsYouSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.p8) {
-            SectionHeader("Needs you", count: problems.count, tint: Theme.attention)
+            SectionHeader("Needs you", count: problems.count)
             SettingsGroup {
                 ForEach(Array(problems.enumerated()), id: \.element.id) { index, problem in
                     if index > 0 { RowDivider() }
@@ -257,7 +257,7 @@ struct NeedsYouSection: View {
     }
 }
 
-/// One thing that needs you: its mark in the attention colour, what happened and what to do,
+/// One thing that needs you: its glyph in the attention colour, what happened and what to do,
 /// and its fix, beside it where there is room and under it where there is not.
 struct NeedsYouCard: View {
     let problem: HubProblem
@@ -286,12 +286,12 @@ struct NeedsYouCard: View {
         .accessibilityIdentifier("needs-you-\(problem.id)")
     }
 
+    /// Its glyph, in the attention colour: the one mark of colour on the row.
     private var mark: some View {
         Image(systemName: problem.symbol)
             .font(.callout.weight(.semibold))
             .foregroundStyle(Theme.attention)
-            .frame(width: 28, height: 28)
-            .surface(radius: Radius.md, fill: Theme.attentionSubtle, border: Theme.attentionBorder)
+            .frame(width: 20)
     }
 
     private var text: some View {
