@@ -185,16 +185,10 @@ struct HubUsageSection: View {
                                message: "Add one on the Logins tab, and what sessions on every machine use on it adds up here.")
                         .surface()
                 } else {
-                    SettingsGroup {
-                        columnTitles
-                        ForEach(report.logins) { login in
-                            RowDivider()
-                            HubUsageRow(login: login, open: open.contains(login.pin)) {
-                                withAnimation(Motion.standard) {
-                                    if open.contains(login.pin) { open.remove(login.pin) } else { open.insert(login.pin) }
-                                }
-                            }
-                        }
+                    // Where the rows do not fit, as on an iPhone, they show the cost alone.
+                    ViewThatFits(in: .horizontal) {
+                        rows(report, compact: false)
+                        rows(report, compact: true)
                     }
                     Text("Cost is what the tokens would cost at the provider’s API prices; ≈ marks an estimate.")
                         .font(Theme.meta).foregroundStyle(Theme.tertiary)
@@ -206,12 +200,26 @@ struct HubUsageSection: View {
         .task(id: usage.period) { await usage.reload() }
     }
 
+    private func rows(_ report: HubUsageReport, compact: Bool) -> some View {
+        SettingsGroup {
+            columnTitles(compact: compact)
+            ForEach(report.logins) { login in
+                RowDivider()
+                HubUsageRow(login: login, open: open.contains(login.pin), compact: compact) {
+                    withAnimation(Motion.standard) {
+                        if open.contains(login.pin) { open.remove(login.pin) } else { open.insert(login.pin) }
+                    }
+                }
+            }
+        }
+    }
+
     /// The amounts' column titles, over the rows.
-    private var columnTitles: some View {
+    private func columnTitles(compact: Bool) -> some View {
         HStack(spacing: Space.p12) {
             Text("Login")
             Spacer(minLength: Space.p8)
-            Text("Tokens").frame(width: HubUsageRow.tokensWidth, alignment: .trailing)
+            if !compact { Text("Tokens").frame(width: HubUsageRow.tokensWidth, alignment: .trailing) }
             Text("Cost").frame(width: HubUsageRow.costWidth, alignment: .trailing)
             Color.clear.frame(width: HubUsageRow.chevronWidth)
         }
@@ -237,6 +245,8 @@ struct HubUsageSection: View {
 private struct HubUsageRow: View {
     let login: HubUsageReport.Login
     let open: Bool
+    /// Shows the cost alone, without the tokens.
+    let compact: Bool
     let toggle: () -> Void
     static let tokensWidth: CGFloat = 60
     static let costWidth: CGFloat = 68
@@ -293,8 +303,10 @@ private struct HubUsageRow: View {
 
     private func amount(_ amount: UsageAmount) -> some View {
         HStack(spacing: Space.p12) {
-            Text(amount.turns == 0 ? "—" : UsageReport.tokens(amount.tokens)).foregroundStyle(Theme.secondary)
-                .frame(width: Self.tokensWidth, alignment: .trailing)
+            if !compact {
+                Text(amount.turns == 0 ? "—" : UsageReport.tokens(amount.tokens)).foregroundStyle(Theme.secondary)
+                    .frame(width: Self.tokensWidth, alignment: .trailing)
+            }
             Text(amount.turns == 0 ? "—" : UsageReport.dollars(amount)).foregroundStyle(Theme.text)
                 .frame(width: Self.costWidth, alignment: .trailing)
         }
