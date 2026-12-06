@@ -11,6 +11,7 @@ use gtk::{gdk, gio, glib};
 use herder_client_core::Machine;
 use herder_protocol::{CommandBody, PromptId, QueuedPrompt};
 
+use crate::design::{self, Kind, Size};
 use crate::lists::SessionKey;
 use crate::session_view::Sender;
 use crate::transcript::{hbox, vbox};
@@ -89,12 +90,11 @@ impl QueueTray {
             .hexpand(true)
             .css_classes(["ds-count"])
             .build();
-        let merge = gtk::Button::builder()
-            .label("Merge into One")
-            .tooltip_text("Merge your queued messages into one, so they run as one turn")
-            .css_classes(["ds-button", "ghost", "ds-sm"])
-            .valign(gtk::Align::Center)
-            .build();
+        let merge = design::button("Merge into One", Kind::Ghost, Size::Small);
+        merge.set_tooltip_text(Some(
+            "Merge your queued messages into one, so they run as one turn",
+        ));
+        merge.set_valign(gtk::Align::Center);
         let top = hbox(6);
         top.add_css_class("queue-heading");
         top.append(&heading);
@@ -412,22 +412,15 @@ impl QueueTray {
                 row.append(&label);
             }
         }
-        let send = gtk::Button::builder()
-            .child(&icon_label("go-up-symbolic", "Send Now"))
-            .tooltip_text("Stop the running turn and run this message next")
-            .css_classes(["ds-button", "secondary", "ds-sm"])
-            .valign(gtk::Align::Center)
-            .action_name("queue.send-now")
-            .action_target(&(at as u32).to_variant())
-            .build();
-        let remove = gtk::Button::builder()
-            .icon_name("window-close-symbolic")
-            .tooltip_text("Remove from Queue")
-            .css_classes(["ds-icon"])
-            .valign(gtk::Align::Center)
-            .action_name("queue.remove")
-            .action_target(&(at as u32).to_variant())
-            .build();
+        let send = design::button("Send Now", Kind::Secondary, Size::Small);
+        send.set_tooltip_text(Some("Stop the running turn and run this message next"));
+        send.set_valign(gtk::Align::Center);
+        send.set_action_name(Some("queue.send-now"));
+        send.set_action_target_value(Some(&(at as u32).to_variant()));
+        let remove = design::icon_button("window-close-symbolic", "Remove from Queue");
+        remove.set_valign(gtk::Align::Center);
+        remove.set_action_name(Some("queue.remove"));
+        remove.set_action_target_value(Some(&(at as u32).to_variant()));
         let buttons = hbox(6);
         buttons.append(&send);
         buttons.append(&remove);
