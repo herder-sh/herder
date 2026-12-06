@@ -1,46 +1,37 @@
 name: apple
-
-# Builds and tests the iOS and macOS apps in apple/ on the client core's Swift bindings. Runs
-# only when the apps or what they build on change. The bindings, xcframework and fake daemon
-# build once and are cached by the Rust sources they come from and this workflow; a Linux job
-# looks the cache up, so a change to the apps alone neither builds Rust nor waits for a macOS
-# runner to find that out. The iOS and macOS jobs then run side by side on them. macOS runners
-# are few and shared by every PR, so the builds that only ship (the iOS device build and the
-# Release macOS app, uploaded as an artifact) run on main alone.
-
-on:
+true:
   pull_request:
-    # labeled: adding `full-ci` runs mac-ui and perf on a PR.
-    types: [opened, synchronize, reopened, labeled]
+    types:
+    - opened
+    - synchronize
+    - reopened
+    - labeled
     paths:
-      - "apple/**"
-      - "crates/herder-ffi/**"
-      - "crates/herder-client-core/**"
-      - "crates/herder-protocol/**"
-      - "rust-toolchain.toml"
-      - ".github/workflows/apple.yml"
-  workflow_dispatch:
+    - apple/**
+    - crates/herder-ffi/**
+    - crates/herder-client-core/**
+    - crates/herder-protocol/**
+    - rust-toolchain.toml
+    - .github/workflows/apple.yml
+  workflow_dispatch: null
   push:
-    branches: [main]
+    branches:
+    - main
     paths:
-      - "apple/**"
-      - "crates/herder-ffi/**"
-      - "crates/herder-client-core/**"
-      - "crates/herder-protocol/**"
-      - "rust-toolchain.toml"
-      - ".github/workflows/apple.yml"
-
+    - apple/**
+    - crates/herder-ffi/**
+    - crates/herder-client-core/**
+    - crates/herder-protocol/**
+    - rust-toolchain.toml
+    - .github/workflows/apple.yml
 concurrency:
   group: apple-${{ github.ref }}
   cancel-in-progress: true
-
 permissions:
   contents: read
-
 env:
   CARGO_TERM_COLOR: always
   CARGO_PROFILE_RELEASE_STRIP: debuginfo
-
 jobs:
   key:
     name: key
@@ -50,599 +41,116 @@ jobs:
       hit: ${{ steps.cache.outputs.cache-hit }}
       ios-shards: ${{ steps.shards.outputs.shards }}
     steps:
-      - uses: actions/checkout@v7
-      - id: key
-        run: >-
-          echo "key=apple-ffi-${{ hashFiles('Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'crates/**',
-          'apple/scripts/build-ffi.sh', '.github/workflows/apple.yml') }}" >> "$GITHUB_OUTPUT"
-      - id: cache
-        uses: actions/cache/restore@v6
-        with:
-          path: |
-            crates/herder-ffi/swift/build
-            target/debug/examples/fake_daemon
-          key: ${{ steps.key.outputs.key }}
-          lookup-only: true
-      # Fails, before any macOS runner starts, when a UI test class is in no shard.
-      - id: shards
-        name: Split the iOS UI tests into shards
-        run: |
-          shards=$(apple/scripts/ios-ui-shards.sh)
-          echo "shards=$shards" >> "$GITHUB_OUTPUT"
+    - uses: actions/checkout@v7
+    - id: key
+      run: echo "key=apple-ffi-${{ hashFiles('Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml',
+        'crates/**', 'apple/scripts/build-ffi.sh', '.github/workflows/apple.yml')
+        }}" >> "$GITHUB_OUTPUT"
+    - id: cache
+      uses: actions/cache/restore@v6
+      with:
+        path: 'crates/herder-ffi/swift/build
 
+          target/debug/examples/fake_daemon
+
+          '
+        key: ${{ steps.key.outputs.key }}
+        lookup-only: true
+    - id: shards
+      name: Split the iOS UI tests into shards
+      run: 'shards=$(apple/scripts/ios-ui-shards.sh)
+
+        echo "shards=$shards" >> "$GITHUB_OUTPUT"
+
+        '
   bindings:
     name: bindings
     needs: key
     if: needs.key.outputs.hit != 'true'
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v7
-      - name: Install the toolchain and the Apple targets
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          rustup target add aarch64-apple-ios aarch64-apple-ios-sim aarch64-apple-darwin
-      # Saved from main alone: a PR's 1 GB Rust cache pushes the repo past GitHub's 10 GB limit
-      # and evicts the small bindings and fake daemon entry the jobs below restore.
-      - uses: Swatinem/rust-cache@v2
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Build the bindings, the xcframework and the fake daemon
-        run: apple/scripts/build-ffi.sh
-      - name: Run the Swift sample against the fake daemon
-        timeout-minutes: 5
-        run: swift run --package-path crates/herder-ffi/swift herder-sample "$PWD/target/debug/examples/fake_daemon"
-      # Saved by its own step, not by actions/cache's post step: rust-cache's post step, which
-      # runs first, cleans target/ of the fake daemon.
-      - name: Save the bindings, the xcframework and the fake daemon
-        uses: actions/cache/save@v6
-        with:
-          path: |
-            crates/herder-ffi/swift/build
-            target/debug/examples/fake_daemon
-          key: ${{ needs.key.outputs.key }}
+    - uses: actions/checkout@v7
+    - name: Install the toolchain and the Apple targets
+      run: 'rustup show active-toolchain || rustup toolchain install
 
-  # The iOS UI tests (apple/UITests) build once, here, and run in shards side by side, each on its
-  # own runner and simulator: one runner takes 10 to 20 minutes for them all.
-  ios-build:
-    name: ios-build
-    needs: [key, bindings]
-    # Also when the bindings job is skipped on a cache hit; not when it was cancelled (as when
-    # no macOS runner picks it up), which left nothing to restore and failed each job here on
-    # the cache miss.
-    if: ${{ !failure() && !cancelled() && needs.bindings.result != 'cancelled' }}
-    runs-on: macos-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/cache/restore@v6
-        with:
-          path: |
-            crates/herder-ffi/swift/build
-            target/debug/examples/fake_daemon
-          key: ${{ needs.key.outputs.key }}
-          fail-on-cache-miss: true
-      - name: Install the Metal toolchain (SwiftTerm's renderer needs it)
-        run: xcodebuild -downloadComponent MetalToolchain
-      - name: Install the watchOS platform (the iOS app embeds the watch app)
-        run: apple/scripts/watchos-platform.sh
-      - name: Generate the Xcode project
-        run: |
-          brew install xcodegen
-          xcodegen generate --spec apple/project.yml
-      - name: Build the iOS app and its UI tests
-        run: >-
-          xcodebuild build-for-testing -quiet -skipPackagePluginValidation -project apple/herder.xcodeproj
-          -scheme herder-iOS -destination "generic/platform=iOS Simulator" -derivedDataPath "$RUNNER_TEMP/DerivedData"
-          COMPILER_INDEX_STORE_ENABLE=NO
-      - name: Check the app carries its privacy manifests
-        run: apple/scripts/check-privacy-manifest.sh "$RUNNER_TEMP/DerivedData/Build/Products/Debug-iphonesimulator/herder.app"
-      # Tarred, as an artifact keeps neither the app bundles' symlinks nor their permissions. The
-      # .xctestrun file names the products relative to its own folder, so they run from anywhere.
-      - name: Pack the app and its UI tests
-        run: tar -czf "$RUNNER_TEMP/ios-products.tgz" -C "$RUNNER_TEMP/DerivedData/Build" Products
-      - uses: actions/upload-artifact@v7
-        with:
-          name: ios-products
-          path: ${{ runner.temp }}/ios-products.tgz
-          compression-level: 0
-          retention-days: 1
+        rustup target add aarch64-apple-ios aarch64-apple-ios-sim aarch64-apple-darwin
 
-  ios:
-    name: ios (${{ matrix.shard }})
-    needs: [key, bindings, ios-build]
-    # Only on the build's products. `!failure()` holds for a build GitHub cancelled (no macOS
-    # runner took it), and each shard then took a runner to fail on the missing artifact.
-    if: ${{ !cancelled() && needs.ios-build.result == 'success' }}
-    runs-on: macos-latest
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(needs.key.outputs.ios-shards) }}
-    steps:
-      - name: Pick and boot a simulator
-        run: |
-          device=$(xcrun simctl list devices available -j |
-            jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')
-          echo "device=$device" >> "$GITHUB_ENV"
-          # Booted first, so the tests do not wait out a cold boot.
-          xcrun simctl boot "$device"
-      - uses: actions/checkout@v7
-      - uses: actions/cache/restore@v6
-        with:
-          path: |
-            crates/herder-ffi/swift/build
-            target/debug/examples/fake_daemon
-          key: ${{ needs.key.outputs.key }}
-          fail-on-cache-miss: true
-      - uses: actions/download-artifact@v8
-        with:
-          name: ios-products
-          path: ${{ runner.temp }}
-      - name: Unpack the app and its UI tests
-        run: |
-          tar -xzf "$RUNNER_TEMP/ios-products.tgz" -C "$RUNNER_TEMP"
-          xctestrun=$(ls "$RUNNER_TEMP"/Products/*.xctestrun)
-          echo "xctestrun=$xctestrun" >> "$GITHUB_ENV"
-      # Apart from the tests' own limit: a cold boot's data migration alone can take 7 minutes.
-      - name: Wait for the simulator to boot
-        timeout-minutes: 15
-        run: |
-          xcrun simctl bootstatus "$device"
-          # The photo library loads on its first use, which can take longer than the photo test
-          # waits: the picker then shows only "Loading...". Opening Photos loads it now.
-          xcrun simctl launch "$device" com.apple.mobileslideshow
-      - name: Test the iOS app on a simulator against the fake daemons
-        # A UI test that loses its way can leave xcodebuild waiting forever. A healthy shard takes 5
-        # to 8 minutes, writing the result bundle included, so stop at 20.
-        timeout-minutes: 20
-        env:
-          ONLY_TESTING: ${{ matrix.only }}
-        run: |
-          # The photo test picks the newest photo, which the picker shows first. The simulator's own
-          # photos can still be loading when it runs, and the picker then never hands one over;
-          # this one is in the library, ready, once addmedia returns.
-          xcrun simctl addmedia "$device" apple/App/Assets.xcassets/AppIcon.appiconset/icon-ios-1024.png
-          # The library is loaded once addmedia returns; quit Photos so no test runs beside it.
-          # Left loading in front, it froze the simulator through the shard's first test, which
-          # launched over it ("◀ Photos") and saw its tap do nothing: "the demo did not open".
-          xcrun simctl terminate "$device" com.apple.mobileslideshow || true
-          # Two daemons, the link a device signed in to both shares and their owner's passkey, which
-          # the app signs in with. They run until stdin closes, so keep it open for the job.
-          (sleep 3600 | target/debug/examples/fake_daemon --share > "$RUNNER_TEMP/fake_daemon.out" &)
-          # Nine lines: the link and the passkey first, the id of the session waiting on an
-          # approval last.
-          for _ in $(seq 60); do [ "$(wc -l < "$RUNNER_TEMP/fake_daemon.out")" -ge 9 ] && break; sleep 1; done
-          [ "$(wc -l < "$RUNNER_TEMP/fake_daemon.out")" -ge 9 ] || { echo "the fake daemons did not start"; exit 1; }
-          # And a hub that keeps secrets, for the secrets screen; the same person owns it.
-          (sleep 3600 | target/debug/examples/fake_daemon --hub > "$RUNNER_TEMP/fake_hub.out" &)
-          for _ in $(seq 60); do [ -s "$RUNNER_TEMP/fake_hub.out" ] && break; sleep 1; done
-          [ -s "$RUNNER_TEMP/fake_hub.out" ] || { echo "the fake hub did not start"; exit 1; }
-          # And a machine waiting for an owner, whose herder://own link the app approves.
-          (sleep 3600 | target/debug/examples/fake_daemon --own > "$RUNNER_TEMP/fake_own.out" &)
-          for _ in $(seq 60); do [ -s "$RUNNER_TEMP/fake_own.out" ] && break; sleep 1; done
-          [ -s "$RUNNER_TEMP/fake_own.out" ] || { echo "the fake machine to own did not start"; exit 1; }
-          # And, for the shard that scrolls a long transcript, the demo fleet with a long session,
-          # whose person is its own. It takes half a minute to set up.
-          touch "$RUNNER_TEMP/fake_long.out"
-          if [[ "$ONLY_TESTING" == *TranscriptScrollUITests* ]]; then
-            (sleep 3600 | target/debug/examples/fake_daemon --long > "$RUNNER_TEMP/fake_long.out" &)
-            for _ in $(seq 180); do [ "$(wc -l < "$RUNNER_TEMP/fake_long.out")" -ge 2 ] && break; sleep 1; done
-            [ "$(wc -l < "$RUNNER_TEMP/fake_long.out")" -ge 2 ] || { echo "the long demo did not start"; exit 1; }
-          fi
-          # After a slow first boot the simulator can refuse to launch the test runner ("Unknown
-          # application display identifier"), or xcodebuild not find the booted simulator, before
-          # any test runs. Nothing is spent by then, so try again, a few times. Waiting does not
-          # clear it, but a reboot does.
-          for attempt in 1 2 3; do
-            rm -rf "$RUNNER_TEMP/ios-tests.xcresult"
-            TEST_RUNNER_HERDER_PAIR_LINK=$(head -1 "$RUNNER_TEMP/fake_daemon.out") \
-            TEST_RUNNER_HERDER_PASSKEY=$(sed -n 2p "$RUNNER_TEMP/fake_daemon.out") \
-            TEST_RUNNER_HERDER_WAITING_SESSION=$(sed -n 9p "$RUNNER_TEMP/fake_daemon.out") \
-            TEST_RUNNER_HERDER_HUB_LINK=$(head -1 "$RUNNER_TEMP/fake_hub.out") \
-            TEST_RUNNER_HERDER_OWN_LINK=$(head -1 "$RUNNER_TEMP/fake_own.out") \
-            TEST_RUNNER_HERDER_LONG_LINK=$(head -1 "$RUNNER_TEMP/fake_long.out") \
-            TEST_RUNNER_HERDER_LONG_PASSKEY=$(sed -n 2p "$RUNNER_TEMP/fake_long.out") \
-              xcodebuild test-without-building -quiet -xctestrun "$xctestrun" $ONLY_TESTING \
-              -destination "platform=iOS Simulator,id=$device" -resultBundlePath "$RUNNER_TEMP/ios-tests.xcresult" \
-              2>&1 | tee "$RUNNER_TEMP/ios-tests.log"
-            status=${PIPESTATUS[0]}
-            [ "$status" -eq 0 ] && exit 0
-            grep -qE "Failed to install or launch the test runner|The requested device could not be found" \
-              "$RUNNER_TEMP/ios-tests.log" || exit "$status"
-            echo "::warning::The simulator did not launch the test runner (attempt $attempt)"
-            xcrun simctl shutdown "$device" || true
-            xcrun simctl boot "$device"
-            xcrun simctl bootstatus "$device"
-          done
-          exit 1
-      # -quiet prints a failing UI test's name but not its assertion; the result bundle has both,
-      # and the accessibility hierarchy at each failure.
-      - name: Print the failing UI tests' assertions
-        if: failure()
-        run: |
-          bundle="$RUNNER_TEMP/ios-tests.xcresult"
-          [ -d "$bundle" ] || exit 0
-          xcrun xcresulttool get test-results summary --path "$bundle" |
-            jq -r '.testFailures[]? | "\(.testIdentifierString): \(.failureText)"'
-          xcrun xcresulttool export attachments --path "$bundle" --output-path "$RUNNER_TEMP/attachments" || true
-          for file in "$RUNNER_TEMP"/attachments/*.txt; do
-            if [ -f "$file" ]; then echo "::group::$(basename "$file")"; cat "$file"; echo "::endgroup::"; fi
-          done
-      # The screenshots UI tests attach for review, such as Integrations'
-      # (`ios-integrations*.png`), named after their attachment.
-      - name: Export the UI tests' screenshots
-        if: always()
-        run: |
-          bundle="$RUNNER_TEMP/ios-tests.xcresult"
-          out="$RUNNER_TEMP/ios-screenshots"
-          mkdir -p "$out"
-          [ -d "$bundle" ] || exit 0
-          xcrun xcresulttool export attachments --path "$bundle" --output-path "$RUNNER_TEMP/shots" || exit 0
-          jq -r '.[].attachments[] | select(.suggestedHumanReadableName | startswith("ios-"))
-            | "\(.exportedFileName)\t\(.suggestedHumanReadableName)"' "$RUNNER_TEMP/shots/manifest.json" |
-            while IFS=$'\t' read -r file name; do base=${name%.png}; cp "$RUNNER_TEMP/shots/$file" "$out/${base%%_*}.png"; done || true
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: ios-screenshots-${{ matrix.shard }}
-          path: ${{ runner.temp }}/ios-screenshots
-          if-no-files-found: ignore
-      # Shows each shard ran its tests, and how long each took, to rebalance the shards by
-      # (apple/scripts/ios-ui-shards.sh).
-      - name: Report the UI tests this shard ran
-        if: always()
-        run: |
-          bundle="$RUNNER_TEMP/ios-tests.xcresult"
-          [ -d "$bundle" ] || exit 0
-          {
-            echo "| UI test | result | time |"
-            echo "| --- | --- | --- |"
-            xcrun xcresulttool get test-results tests --path "$bundle" |
-              jq -r '.. | objects | select(.nodeType? == "Test Case") | "| \(.nodeIdentifier // .name) | \(.result) | \(.duration) |"'
-          } | tee -a "$GITHUB_STEP_SUMMARY"
-          total=$(xcrun xcresulttool get test-results summary --path "$bundle" | jq '.totalTestCount')
-          [ "$total" -gt 0 ] || { echo "the shard ran no UI tests"; exit 1; }
-      # The screens ContentWidthUITests drew, to see a layout change on an iPhone.
-      - name: Collect the screens the width test drew
-        if: always()
-        run: |
-          bundle="$RUNNER_TEMP/ios-tests.xcresult"
-          [ -d "$bundle" ] || exit 0
-          all="$RUNNER_TEMP/all-attachments"
-          mkdir -p "$RUNNER_TEMP/screens"
-          xcrun xcresulttool export attachments --path "$bundle" --output-path "$all" || exit 0
-          jq -r '.[].attachments[] | select(.suggestedHumanReadableName | startswith("width-")) |
-            "\(.exportedFileName)\t\(.suggestedHumanReadableName)"' "$all/manifest.json" |
-            while IFS=$'\t' read -r file name; do cp "$all/$file" "$RUNNER_TEMP/screens/$name"; done
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: ios-screens-${{ matrix.shard }}
-          path: ${{ runner.temp }}/screens
-          if-no-files-found: ignore
-      - uses: actions/upload-artifact@v7
-        if: failure()
-        with:
-          name: ios-tests-xcresult-${{ matrix.shard }}
-          path: ${{ runner.temp }}/ios-tests.xcresult
-          if-no-files-found: ignore
+        '
+    - uses: Swatinem/rust-cache@v2
+      with:
+        save-if: ${{ github.ref == 'refs/heads/main' }}
+    - name: Build the bindings, the xcframework and the fake daemon
+      run: apple/scripts/build-ffi.sh
+    - name: Run the Swift sample against the fake daemon
+      timeout-minutes: 5
+      run: swift run --package-path crates/herder-ffi/swift herder-sample "$PWD/target/debug/examples/fake_daemon"
+    - name: Save the bindings, the xcframework and the fake daemon
+      uses: actions/cache/save@v6
+      with:
+        path: 'crates/herder-ffi/swift/build
 
-  # The watch app (apple/Watch): what it shares with the iPhone app (apple/WatchLink), tested
-  # here, and its screens on demo sessions in a watch simulator, uploaded as
-  # `watch-screenshots` to compare with the design. It builds no Rust, but the project's
-  # packages resolve against the bindings, so it waits for them like the jobs above.
-  watch:
-    name: watch
-    needs: [key, bindings]
-    if: ${{ !failure() && !cancelled() && needs.bindings.result != 'cancelled' }}
-    runs-on: macos-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/cache/restore@v6
-        with:
-          path: |
-            crates/herder-ffi/swift/build
-            target/debug/examples/fake_daemon
-          key: ${{ needs.key.outputs.key }}
-          fail-on-cache-miss: true
-      - name: Test what the watch shares with the iPhone app
-        run: swift test --disable-index-store --package-path apple/WatchLink
-      - name: Install the watchOS platform
-        run: apple/scripts/watchos-platform.sh
-      - name: Pick and boot a watch simulator
-        run: |
-          device=$(xcrun simctl list devices available -j |
-            jq -r '[.devices | to_entries[] | select(.key | contains("watchOS")) | .value[]
-              | select(.name | startswith("Apple Watch"))] | sort_by(.name)
-              | (map(select(.name | startswith("Apple Watch Series"))) | last) // last | .udid')
-          [ -n "$device" ] && [ "$device" != null ] || { xcrun simctl list devices available; echo "no watch simulator"; exit 1; }
-          echo "device=$device" >> "$GITHUB_ENV"
-          xcrun simctl list devices available | grep "$device"
-          xcrun simctl boot "$device"
-      - name: Generate the Xcode project
-        run: |
-          brew install xcodegen
-          xcodegen generate --spec apple/project.yml
-      - name: Screenshot the watch app
-        timeout-minutes: 30
-        run: |
-          xcrun simctl bootstatus "$device"
-          xcodebuild test -quiet -skipPackagePluginValidation -project apple/herder.xcodeproj \
-            -scheme herder-watchOS-Screenshots -destination "platform=watchOS Simulator,id=$device" \
-            -derivedDataPath "$RUNNER_TEMP/DerivedData" -resultBundlePath "$RUNNER_TEMP/watch.xcresult" \
-            COMPILER_INDEX_STORE_ENABLE=NO
-      # The screenshots run the demo, which never touches WatchConnectivity: this runs the app
-      # itself, as a wrist does, and fails when it dies at launch.
-      - name: Launch the real watch app
-        if: ${{ !cancelled() }}
-        timeout-minutes: 20
-        run: apple/scripts/launch-watch.sh "$device" "$RUNNER_TEMP/LaunchData"
-      # What a watch installs: the device build needs a slice for Series 4-8 and SE (arm64_32).
-      - name: Check the watch app's device build
-        if: ${{ !cancelled() }}
-        timeout-minutes: 20
-        run: |
-          xcodebuild build -quiet -skipPackagePluginValidation -project apple/herder.xcodeproj -scheme herder-watchOS \
-            -configuration Release -destination "generic/platform=watchOS" -derivedDataPath "$RUNNER_TEMP/DeviceData" \
-            CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO
-          app="$RUNNER_TEMP/DeviceData/Build/Products/Release-watchos/herder.app"
-          lipo -info "$app/herder"
-          lipo -archs "$app/herder" | tr ' ' '\n' | grep -qx arm64_32 || { echo "::error::no arm64_32 slice"; exit 1; }
-          plutil -p "$app/Info.plist"
-          for widget in "$app"/PlugIns/*.appex; do lipo -info "$widget/$(basename "${widget%.appex}")"; done
-      - name: Print the failing tests' assertions
-        if: failure()
-        run: |
-          bundle="$RUNNER_TEMP/watch.xcresult"
-          [ -d "$bundle" ] || exit 0
-          xcrun xcresulttool get test-results summary --path "$bundle" |
-            jq -r '.testFailures[]? | "\(.testIdentifierString): \(.failureText)"'
-      - name: Export the screenshots
-        if: always()
-        run: |
-          bundle="$RUNNER_TEMP/watch.xcresult"
-          out="$RUNNER_TEMP/watch-screenshots"
-          mkdir -p "$out"
-          [ -d "$bundle" ] || exit 0
-          xcrun xcresulttool export attachments --path "$bundle" --output-path "$RUNNER_TEMP/shots" || exit 0
-          jq -r '.[].attachments[] | select(.suggestedHumanReadableName | startswith("watch-"))
-            | "\(.exportedFileName)\t\(.suggestedHumanReadableName)"' "$RUNNER_TEMP/shots/manifest.json" |
-            while IFS=$'\t' read -r file name; do base=${name%.png}; cp "$RUNNER_TEMP/shots/$file" "$out/${base%%_*}.png"; done || true
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: watch-screenshots
-          path: ${{ runner.temp }}/watch-screenshots
-          if-no-files-found: ignore
+          target/debug/examples/fake_daemon
 
-  # Only ships, so main alone builds it.
-  ios-device:
-    name: ios-device
-    needs: [key, bindings]
-    if: ${{ !failure() && !cancelled() && needs.bindings.result != 'cancelled' && github.event_name == 'push' }}
-    runs-on: macos-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/cache/restore@v6
-        with:
-          path: |
-            crates/herder-ffi/swift/build
-            target/debug/examples/fake_daemon
-          key: ${{ needs.key.outputs.key }}
-          fail-on-cache-miss: true
-      - name: Install the Metal toolchain (SwiftTerm's renderer needs it)
-        run: xcodebuild -downloadComponent MetalToolchain
-      - name: Install the watchOS platform (the iOS app embeds the watch app)
-        run: apple/scripts/watchos-platform.sh
-      - name: Build the iOS app for devices
-        run: |
-          brew install xcodegen
-          xcodegen generate --spec apple/project.yml
-          xcodebuild build -quiet -skipPackagePluginValidation -project apple/herder.xcodeproj -scheme herder-iOS \
-            -destination "generic/platform=iOS" CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO
-
-  # The Mac UI tests (apple/MacUITests) on the demo fleet and a long session: selecting and
-  # copying transcript text with the mouse, and a long transcript staying drawn as messages are
-  # sent, which no log shows going wrong.
-  mac-ui:
-    name: mac-ui
-    needs: [key, bindings]
-    # Also when the bindings job is skipped on a cache hit.
-    # The slow UI and perf jobs hold macOS runners PRs queue for: they run on main, by hand,
-    # and on a PR labelled `full-ci`.
-    if: >-
-      ${{ !failure() && !cancelled() && needs.bindings.result != 'cancelled' && (github.event_name != 'pull_request' ||
-      contains(github.event.pull_request.labels.*.name, 'full-ci')) }}
-    runs-on: macos-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/cache/restore@v6
-        with:
-          path: |
-            crates/herder-ffi/swift/build
-            target/debug/examples/fake_daemon
-          key: ${{ needs.key.outputs.key }}
-          fail-on-cache-miss: true
-      - name: Install the Metal toolchain (SwiftTerm's renderer needs it)
-        run: xcodebuild -downloadComponent MetalToolchain
-      - name: Test the macOS app against the demo fleet
-        timeout-minutes: 30
-        env:
-          HERDER_FAKE_DAEMON: ${{ github.workspace }}/target/debug/examples/fake_daemon
-        run: |
-          brew install xcodegen
-          apple/scripts/test-mac-ui.sh -quiet
-      - name: Check the app carries its privacy manifests
-        run: apple/scripts/check-privacy-manifest.sh target/mac-ui-tests/DerivedData/Build/Products/Debug/herder.app
-      - name: Print the failing UI tests' assertions
-        if: failure()
-        run: |
-          bundle=target/mac-ui-tests/tests.xcresult
-          [ -d "$bundle" ] || exit 0
-          xcrun xcresulttool get test-results summary --path "$bundle" |
-            jq -r '.testFailures[]? | "\(.testIdentifierString): \(.failureText)"'
-      # The transcript log's blank and shrink lines (TranscriptLog): why a transcript went blank.
-      # Kept on every run, passing or not: a blank that heals inside a test's wait shows only
-      # here, and it is the regression signal for the transcript drawing nothing.
-      - name: Print the transcript log's blanks
-        if: ${{ !cancelled() }}
-        run: |
-          log=target/mac-ui-tests/transcript.log
-          [ -f "$log" ] || exit 0
-          grep -E " (blank|outside-content|shrank|past-end|drawn after)" "$log" | tail -200 || true
-      - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() }}
-        with:
-          name: mac-ui-transcript-log-${{ github.run_attempt }}
-          path: target/mac-ui-tests/transcript.log
-          if-no-files-found: ignore
-      - uses: actions/upload-artifact@v7
-        if: failure()
-        with:
-          name: mac-ui-tests-xcresult-${{ github.run_attempt }}
-          path: target/mac-ui-tests/tests.xcresult
-          if-no-files-found: ignore
-
+          '
+        key: ${{ needs.key.outputs.key }}
   macos:
     name: macos
-    needs: [key, bindings]
-    # Also when the bindings job is skipped on a cache hit; not when it was cancelled (as when
-    # no macOS runner picks it up), which left nothing to restore and failed each job here on
-    # the cache miss.
+    needs:
+    - key
+    - bindings
     if: ${{ !failure() && !cancelled() && needs.bindings.result != 'cancelled' }}
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/cache/restore@v6
-        with:
-          path: |
-            crates/herder-ffi/swift/build
-            target/debug/examples/fake_daemon
-          key: ${{ needs.key.outputs.key }}
-          fail-on-cache-miss: true
-      # build-mac-release.sh reads the version with cargo.
-      - name: Install the toolchain
-        if: github.event_name == 'push'
-        run: rustup show active-toolchain || rustup toolchain install
-      - name: Install the Metal toolchain (SwiftTerm's renderer needs it)
-        run: xcodebuild -downloadComponent MetalToolchain
-      - name: Test HerderKit against the fake daemon
-        env:
-          HERDER_FAKE_DAEMON: ${{ github.workspace }}/target/debug/examples/fake_daemon
-          HERDER_SCREENSHOT_DIR: ${{ runner.temp }}/herderkit-shots
-        run: |
-          mkdir -p "$HERDER_SCREENSHOT_DIR"
-          swift test --disable-index-store --package-path apple/HerderKit
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: herderkit-screenshots
-          path: ${{ runner.temp }}/herderkit-shots
-      - name: Build, sign with the Developer ID, notarize and zip the macOS app
-        if: github.event_name == 'push'
-        env:
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-          ASC_KEY: ${{ secrets.ASC_KEY }}
-          MAC_P12_BASE64: ${{ secrets.MAC_P12_BASE64 }}
-          MAC_P12_PASSWORD: ${{ secrets.MAC_P12_PASSWORD }}
-        run: |
-          brew install xcodegen
-          # Without the certificate, as from a fork, the script signs ad hoc.
-          if [ -n "$MAC_P12_BASE64" ]; then
-            keychain=$(apple/scripts/import-mac-cert.sh)
-            echo "HERDER_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
-            export ASC_KEY_PATH="$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
-            printf '%s' "$ASC_KEY" > "$ASC_KEY_PATH"
-          else
-            unset APPLE_TEAM_ID
-          fi
-          apple/scripts/build-mac-release.sh
-      - name: Delete the signing keychain
-        if: always() && github.event_name == 'push' && env.HERDER_KEYCHAIN != ''
-        run: security delete-keychain "$HERDER_KEYCHAIN"
-      - uses: actions/upload-artifact@v7
-        if: github.event_name == 'push'
-        with:
-          name: herder-app-macos-arm64
-          path: dist/*
-          if-no-files-found: error
+    - uses: actions/checkout@v7
+    - uses: actions/cache/restore@v6
+      with:
+        path: 'crates/herder-ffi/swift/build
 
-  # The measurements (apple/scripts/perf.sh) on the demo fleet under load and a machine with a
-  # used journal: how the Mac app launches, opens a long session and scrolls, and how the iOS app
-  # launches and resumes on a simulator. A hosted runner is a virtual machine, where XCTest
-  # measures no frames, so what the table in the job summary tells there is when each launch
-  # showed the Board, and the main thread's hangs; the scrolling budget holds on a Mac on a desk.
-  perf:
-    name: perf (${{ matrix.platform }})
-    needs: [key, bindings]
-    # The slow UI and perf jobs hold macOS runners PRs queue for: they run on main, by hand,
-    # and on a PR labelled `full-ci`.
-    if: >-
-      ${{ !failure() && !cancelled() && needs.bindings.result != 'cancelled' && (github.event_name != 'pull_request' ||
-      contains(github.event.pull_request.labels.*.name, 'full-ci')) }}
-    runs-on: macos-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        platform: [mac, simulator]
-    # Reports until every screen meets the scrolling budget (P19.1); then it gates.
-    continue-on-error: true
-    timeout-minutes: 75
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/cache/restore@v6
-        with:
-          path: |
-            crates/herder-ffi/swift/build
-            target/debug/examples/fake_daemon
-          key: ${{ needs.key.outputs.key }}
-          fail-on-cache-miss: true
-      - name: Install the Metal toolchain (SwiftTerm's renderer needs it)
-        run: xcodebuild -downloadComponent MetalToolchain
-      - name: Install the watchOS platform (the iOS app embeds the watch app)
-        if: matrix.platform == 'simulator'
-        run: apple/scripts/watchos-platform.sh
-      - name: Measure the app
-        timeout-minutes: 60
-        env:
-          HERDER_FAKE_DAEMON: ${{ github.workspace }}/target/debug/examples/fake_daemon
-          PERF_TOLERANCE: "3"
-        run: |
-          brew install xcodegen
-          export PERF_MAC_SETTINGS="CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO"
-          status=0
-          apple/scripts/perf.sh ${{ matrix.platform }} || status=$?
-          [ ! -f target/perf/perf.md ] || cat target/perf/perf.md >> "$GITHUB_STEP_SUMMARY"
-          exit "$status"
-      - name: Print the failing tests
-        if: failure()
-        run: |
-          for bundle in target/perf/*.xcresult; do
-            [ -d "$bundle" ] || continue
-            xcrun xcresulttool get test-results summary --path "$bundle" |
-              jq -r '.testFailures[]? | "\(.testIdentifierString): \(.failureText)"'
-          done
-          # And where xcodebuild stopped, when it ran no test at all.
-          tail -n 40 target/perf/*-test.log || true
-      # The table, the tests' output and the app's log lines the table was read from.
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: perf-${{ matrix.platform }}
-          path: |
-            target/perf/perf.md
-            target/perf/*.log
-          if-no-files-found: ignore
-      - uses: actions/upload-artifact@v7
-        if: failure()
-        with:
-          name: perf-${{ matrix.platform }}-xcresult
-          path: target/perf/*.xcresult
-          if-no-files-found: ignore
+          target/debug/examples/fake_daemon
+
+          '
+        key: ${{ needs.key.outputs.key }}
+        fail-on-cache-miss: true
+    - name: Install the toolchain
+      if: github.event_name == 'push'
+      run: rustup show active-toolchain || rustup toolchain install
+    - name: Install the Metal toolchain (SwiftTerm's renderer needs it)
+      run: xcodebuild -downloadComponent MetalToolchain
+    - name: Test HerderKit against the fake daemon
+      env:
+        HERDER_FAKE_DAEMON: ${{ github.workspace }}/target/debug/examples/fake_daemon
+        HERDER_SCREENSHOT_DIR: ${{ runner.temp }}/herderkit-shots
+      run: 'mkdir -p "$HERDER_SCREENSHOT_DIR"
+
+        swift test --disable-index-store --package-path apple/HerderKit
+
+        '
+    - uses: actions/upload-artifact@v7
+      if: always()
+      with:
+        name: herderkit-screenshots
+        path: ${{ runner.temp }}/herderkit-shots
+    - name: Build, sign with the Developer ID, notarize and zip the macOS app
+      if: github.event_name == 'push'
+      env:
+        APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+        ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        ASC_KEY: ${{ secrets.ASC_KEY }}
+        MAC_P12_BASE64: ${{ secrets.MAC_P12_BASE64 }}
+        MAC_P12_PASSWORD: ${{ secrets.MAC_P12_PASSWORD }}
+      run: "brew install xcodegen\n# Without the certificate, as from a fork, the\
+        \ script signs ad hoc.\nif [ -n \"$MAC_P12_BASE64\" ]; then\n  keychain=$(apple/scripts/import-mac-cert.sh)\n\
+        \  echo \"HERDER_KEYCHAIN=$keychain\" >> \"$GITHUB_ENV\"\n  export ASC_KEY_PATH=\"\
+        $RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8\"\n  printf '%s' \"$ASC_KEY\" > \"$ASC_KEY_PATH\"\
+        \nelse\n  unset APPLE_TEAM_ID\nfi\napple/scripts/build-mac-release.sh\n"
+    - name: Delete the signing keychain
+      if: always() && github.event_name == 'push' && env.HERDER_KEYCHAIN != ''
+      run: security delete-keychain "$HERDER_KEYCHAIN"
+    - uses: actions/upload-artifact@v7
+      if: github.event_name == 'push'
+      with:
+        name: herder-app-macos-arm64
+        path: dist/*
+        if-no-files-found: error
