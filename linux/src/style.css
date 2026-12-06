@@ -241,6 +241,11 @@ button.tool-header label.tool-label {
   font-weight: bold;
 }
 
+/* A secret's card is plain, as the other requests: its key glyph carries the colour. */
+.request.secret-request {
+  box-shadow: none;
+}
+
 .request .command {
   background-color: alpha(currentColor, 0.06);
   border-radius: 6px;
@@ -687,13 +692,10 @@ searchbar entry,
   padding: 0 16px 24px 16px;
 }
 
-/* Request cards: a plain card with an amber mark, as everything that waits on the user;
+/* Request cards: libadwaita's card with an amber mark, as everything that waits on the user;
    their answers are the design system's buttons, the one that lets the agent go on primary. */
 .request-card {
-  background-color: @herder_card;
-  border: 1px solid @herder_stroke;
-  border-radius: 10px;
-  padding: 16px;
+  padding: 12px;
   margin-bottom: 12px;
 }
 
@@ -724,11 +726,7 @@ button.request-session {
 }
 
 .request-card button.choice {
-  min-height: 40px;
-  border-radius: 8px;
-  font-weight: 500;
-  background-color: @herder_card;
-  border: 1px solid @herder_stroke_strong;
+  min-height: 32px;
 }
 
 /* Task rows, a card a day. */
@@ -1071,7 +1069,8 @@ button.pill-small {
   font-size: 0.8em;
 }
 
-/* A standing failure, with its fixes: a `ds-callout`, warning or danger. */
+/* A standing failure, with its fixes: a `ds-callout`, its glyph warning or danger. Its text
+   follows the card, not the window, which a shot of the card alone draws in another scheme. */
 .failure-card {
   margin: 6px 0;
   color: @herder_text;

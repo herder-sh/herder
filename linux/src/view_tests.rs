@@ -2459,7 +2459,7 @@ fn warns_of_replacing(view: &crate::session_view::SessionView) -> bool {
     crate::window::find_all_for_test(&view.request_card().expect("the card"), &mut boxes);
     boxes
         .iter()
-        .any(|b| b.has_css_class("warning") && b.get_visible())
+        .any(|b| b.has_css_class("replaces") && b.get_visible())
 }
 
 fn to_hub(sent: &[(HostId, CommandBody)]) -> Vec<CommandBody> {
