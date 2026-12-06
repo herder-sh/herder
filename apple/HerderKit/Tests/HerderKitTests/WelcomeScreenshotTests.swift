@@ -8,7 +8,7 @@ import Testing
 
 /// Draws each step of Welcome, the first launch of a device with no machines, as the Mac's
 /// window and an iPhone's screen show it: the choice, then the new path's name, machine,
-/// approve and done, in light and dark. With `HERDER_SCREENSHOT_DIR` set, also writes them
+/// approve and done, and approve and done again with long names, in light and dark. With `HERDER_SCREENSHOT_DIR` set, also writes them
 /// there, as `welcome-<step>-<mac|iphone>-<light|dark>.png`.
 @MainActor struct WelcomeScreenshotTests {
     nonisolated static let devices = ["mac", "iphone"]
@@ -40,6 +40,26 @@ import Testing
         flow.step = .machine
         flow.take(Self.own)
         try shoot(flow, device: device, named: "3-approve")
+    }
+
+    /// A long machine name, address and person's name, to see what wraps and what truncates.
+    static let long = "herder://own?host=build-runner-eu-west-1.internal.example.com%3A7447&fp=\(String(repeating: "ab", count: 32))&code=ROS-734&name=build-runner-eu-west-1-gpu-large-07"
+
+    @Test(arguments: devices)
+    func drawsApprovingLongNames(device: String) throws {
+        let flow = WelcomeFlow(name: "Maximilian Alexander von Hohenberg-Schwarzenstein")
+        flow.step = .machine
+        flow.take(Self.long)
+        try shoot(flow, device: device, named: "3-approve-long")
+    }
+
+    @Test(arguments: devices)
+    func drawsDoneLongNames(device: String) async throws {
+        let flow = WelcomeFlow(name: "Maximilian Alexander von Hohenberg-Schwarzenstein")
+        flow.step = .machine
+        flow.take(Self.long)
+        await flow.approve { _, _ in "build-runner" }
+        try shoot(flow, device: device, named: "4-done-long")
     }
 
     @Test(arguments: devices)
