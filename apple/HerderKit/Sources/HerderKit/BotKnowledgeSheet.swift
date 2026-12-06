@@ -84,8 +84,6 @@ struct BotKnowledgeForm: View {
                 TranscriptText(knowledge.saved.isEmpty ? "No instructions." : knowledge.saved, style: .subheadline,
                                color: knowledge.saved.isEmpty ? Theme.tertiary : Theme.text)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(Theme.cellPadding)
-                    .surface(radius: Radius.md)
             }
         }
         memory
@@ -150,7 +148,7 @@ struct BotKnowledgeForm: View {
                     HStack(spacing: Space.p6) {
                         Text(BotKnowledge.learned(fact)).font(Theme.meta).foregroundStyle(Theme.tertiary)
                         if let url = fact.thread?.url.flatMap(URL.init) {
-                            Link("Open thread", destination: url).font(Theme.meta).foregroundStyle(Theme.accent)
+                            Link("Open thread", destination: url).font(Theme.meta).foregroundStyle(Theme.secondary).underline()
                         }
                     }
                 }
