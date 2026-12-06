@@ -228,10 +228,11 @@ struct NoticeLine: View {
         // Its text selects; its chevron, not a click on the text, shows the rest.
         HStack(alignment: .firstTextBaseline, spacing: Space.p6) {
             if let symbol {
-                Image(systemName: symbol).foregroundStyle(color)
+                Image(systemName: symbol).foregroundStyle(tint)
             }
+            // The glyph carries the colour; a problem's words read a step stronger than an event's.
             TranscriptText(string: AttributedString(expanded ? notice.detail ?? notice.text : notice.text),
-                           style: .footnote, color: color)
+                           style: .footnote, color: notice.tone == .info ? Theme.tertiary : Theme.secondary)
                 .help(notice.detail ?? "")
             if notice.detail != nil {
                 Button { expanded.toggle() } label: {
@@ -259,12 +260,8 @@ struct NoticeLine: View {
         }
     }
 
-    private var color: Color {
-        switch notice.tone {
-        case .info: Theme.tertiary
-        case .attention: Theme.attention
-        case .error: Theme.failure
-        }
+    private var tint: Color {
+        notice.tone == .error ? Theme.failure : Theme.attention
     }
 }
 
@@ -691,7 +688,7 @@ private struct DeliveryLine: View {
                         Text("Delivered")
                     case .failed(let reason):
                         Image(systemName: "exclamationmark.triangle").foregroundStyle(Theme.failure)
-                        Text("Not sent: \(reason)").foregroundStyle(Theme.failure).lineLimit(2)
+                        Text("Not sent: \(reason)").foregroundStyle(Theme.secondary).lineLimit(2)
                     }
                 }
                 .contentShape(.rect)
@@ -725,7 +722,7 @@ private struct DeliveryLine: View {
                 } else {
                     ReachMark(reach: .offline)
                 }
-                Text(waiting).foregroundStyle(age >= Outgoing.overdue ? Theme.failure : Theme.tertiary).lineLimit(2)
+                Text(waiting).foregroundStyle(age >= Outgoing.overdue ? Theme.secondary : Theme.tertiary).lineLimit(2)
             } else if age >= Outgoing.quiet {
                 ProgressView().controlSize(.mini).tint(Theme.tertiary)
                 Text("Sending…")
