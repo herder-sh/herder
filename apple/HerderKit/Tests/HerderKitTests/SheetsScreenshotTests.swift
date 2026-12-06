@@ -165,7 +165,8 @@ import Testing
     private func shoot(_ content: some View, width: CGFloat, height: CGFloat? = nil, named name: String,
                        scheme: ColorScheme, layer: Layer = .sheet, titled: Bool = false) async throws {
         let appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
-        let host = NSHostingView(rootView: content.layer(layer).environment(\.colorScheme, scheme))
+        let host = NSHostingView(rootView: content.layer(layer).environment(\.colorScheme, scheme)
+            .environment(\.forcedColorScheme, nil))
         host.appearance = appearance
         host.sceneBridgingOptions = titled ? [.toolbars, .title] : []
         host.frame = NSRect(x: 0, y: 0, width: width, height: height ?? 900)
@@ -211,14 +212,16 @@ private struct PartsSheet: View {
                                       ("gemini", "Gemini", "Google")], selection: $choice)
             }
             NumberedStep(number: 2, title: "Name it") {
-                Field(label: "Label", hint: "Shown beside the account everywhere.") {
-                    InputBox(placeholder: "work", text: $name)
+                FormField(label: "Label", help: "Shown beside the account everywhere.") {
+                    TextInput(placeholder: "work", text: $name)
                 }
-                Field(label: "API key") { InputBox(placeholder: "sk-…", text: $key, mono: true, secure: true) }
+                FormField(label: "API key", error: "That key is too short: paste the whole key.") {
+                    TextInput(placeholder: "sk-…", text: $key, mono: true, secure: true)
+                }
             }
-            VStack(alignment: .leading, spacing: 8) {
-                DetailRow(label: "Machine", value: "studio")
-                DetailRow(label: "Config dir", value: "~/.config/herder/accounts/work", mono: true)
+            KeyValueList {
+                KeyValueRow("Machine", "studio")
+                KeyValueRow("Config dir", "~/.config/herder/accounts/work", mono: true)
             }
         } footer: {
             Spacer()

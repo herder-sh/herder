@@ -10,41 +10,48 @@ struct SheetScaffold<Content: View, Footer: View>: View {
     var height: CGFloat = 620
     /// The sheet's one line of hint, beside its button.
     var hint = ""
+    /// Something it started is under way: it cannot be closed until that ends.
+    var busy = false
     @ViewBuilder var content: Content
     @ViewBuilder var footer: Footer
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(title).font(.title3.weight(.bold)).foregroundStyle(Theme.text)
+            HStack(alignment: .top, spacing: Space.p12) {
+                VStack(alignment: .leading, spacing: Space.p4) {
+                    Text(title).font(Theme.heading).foregroundStyle(Theme.text)
                     if !subtitle.isEmpty {
-                        Text(subtitle).font(.subheadline).foregroundStyle(Theme.secondary)
+                        Text(subtitle).font(Theme.body).foregroundStyle(Theme.secondary)
                     }
                 }
-                Spacer()
+                Spacer(minLength: 0)
                 IconButton(symbol: "xmark", help: "Close") { dismiss() }
                     .keyboardShortcut(.cancelAction)
+                    .disabled(busy)
             }
-            .padding(20)
+            .padding(.horizontal, Space.p20)
+            .padding(.top, Space.p20)
+            .padding(.bottom, Space.p16)
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) { content }
+                VStack(alignment: .leading, spacing: Space.p20) { content }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, 20)
+                    .padding(.horizontal, Space.p20)
+                    .padding(.bottom, Space.p20)
             }
             Rectangle().fill(Theme.stroke).frame(height: 1)
-            HStack(spacing: 10) {
+            HStack(spacing: Space.p12) {
                 if !hint.isEmpty {
-                    Text(LocalizedStringKey(hint)).font(.footnote).foregroundStyle(Theme.tertiary)
+                    Text(LocalizedStringKey(hint)).font(Theme.meta).foregroundStyle(Theme.tertiary)
                         .lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 }
                 footer
             }
-            .padding(16)
+            .padding(.horizontal, Space.p20)
+            .padding(.vertical, Space.p16)
         }
         .layer(.sheet)
+        .interactiveDismissDisabled(busy)
         #if os(macOS)
         .frame(width: 560, height: height)
         #else
@@ -63,14 +70,14 @@ struct NumberedStep<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
+        HStack(alignment: .top, spacing: Space.p12) {
             Text("\(number)")
-                .font(.caption.weight(.bold)).monospacedDigit()
+                .font(Theme.caption.monospacedDigit())
                 .foregroundStyle(Theme.secondary)
                 .frame(width: 22, height: 22)
                 .background(Theme.raised, in: .circle)
-            VStack(alignment: .leading, spacing: 10) {
-                Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text)
+            VStack(alignment: .leading, spacing: Space.p12) {
+                Text(title).font(Theme.title).foregroundStyle(Theme.text)
                     .frame(minHeight: 22)
                 content
             }
@@ -85,24 +92,24 @@ struct ChoiceChips<Value: Hashable>: View {
     @Binding var selection: Value
 
     var body: some View {
-        FlowLayout(spacing: 8) {
+        FlowLayout(spacing: Space.p8) {
             ForEach(options, id: \.value) { option in
                 let selected = option.value == selection
                 Button { selection = option.value } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(option.label).font(.subheadline.weight(.semibold))
+                    VStack(alignment: .leading, spacing: Space.p2) {
+                        Text(option.label).font(Theme.label).foregroundStyle(Theme.text)
                         if !option.detail.isEmpty {
-                            Text(option.detail).font(.caption).opacity(0.7)
+                            Text(option.detail).font(Theme.meta).foregroundStyle(Theme.secondary)
                         }
                     }
-                    .foregroundStyle(Theme.text)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .frame(minHeight: 44)
-                    .selectionFill(in: .rect(cornerRadius: Radius.lg), selected: selected)
+                    .padding(.horizontal, Space.p12)
+                    .padding(.vertical, Space.p8)
+                    .frame(minHeight: ControlHeight.lg)
+                    .selectionFill(in: .rect(cornerRadius: Radius.md), selected: selected)
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
     }

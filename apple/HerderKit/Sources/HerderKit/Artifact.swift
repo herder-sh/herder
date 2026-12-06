@@ -211,7 +211,6 @@ struct ArtifactBlock: View {
     @State private var viewing = false
     #endif
     @Environment(\.openURL) private var openURL
-    @State private var copied = false
     #if os(iOS)
     /// The file Download shares.
     @State private var file: URL?
@@ -229,9 +228,8 @@ struct ArtifactBlock: View {
             }
             footer
         }
-        .background(.card, in: .rect(cornerRadius: Radius.lg))
+        .surface()
         .clipShape(.rect(cornerRadius: Radius.lg))
-        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
         .task { await fleet.fetchAttachment(artifact.attachment.attachmentId, of: key) }
         #if os(iOS)
         .fullScreenCover(isPresented: $viewing) { ArtifactViewer(fleet: fleet, key: key, start: artifact.id) }
@@ -254,13 +252,13 @@ struct ArtifactBlock: View {
             case .image:
                 Picture(data: data, height: 280)
                     .frame(maxWidth: .infinity)
-                    .padding(8)
+                    .padding(Space.p8)
                     .opening(open)
             case .video:
                 ArtifactVideo(artifact: artifact, data: data)
                     .frame(height: 280)
-                    .clipShape(.rect(cornerRadius: Radius.lg))
-                    .padding(8)
+                    .clipShape(.rect(cornerRadius: Radius.md))
+                    .padding(Space.p8)
             case .page:
                 // A picture of the page, not a page to use: swipes scroll the thread, a click opens it.
                 let id = artifact.attachment.attachmentId
@@ -274,58 +272,49 @@ struct ArtifactBlock: View {
             case .pdf:
                 PDFThumbnail(data: data)
                     .frame(maxWidth: .infinity)
-                    .padding(8)
+                    .padding(Space.p8)
                     .opening(open)
             case .text:
                 Text(CodeHighlight.attributed(String(decoding: data.prefix(4 * 1024), as: UTF8.self),
                                               language: artifact.language))
-                    .font(.caption.monospaced())
+                    .font(Theme.monoSmall)
                     .foregroundStyle(Theme.text)
                     .lineLimit(14)
                     .frame(maxWidth: .infinity, alignment: .topLeading)
-                    .padding(12)
+                    .padding(Space.p12)
                     .opening(open)
             case .file:
                 EmptyView()
             }
         } else {
             ProgressView().controlSize(.small).tint(Theme.tertiary)
-                .frame(maxWidth: .infinity, minHeight: 72)
+                .frame(maxWidth: .infinity, minHeight: 120)
         }
     }
 
-    /// The title gets the card's width: beside the buttons where it fits whole, else above them;
-    /// where even the buttons don't fit, all but Open fold into a ⋯ menu.
+    /// What it is, then Open, its one action; the rest in a ⋯ menu.
     private var footer: some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
             let link = artifact.link(at: context.date)
             let actions = artifact.actions(at: context.date, opensFiles: ArtifactBrowser.opensFiles)
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) {
-                    heading(link: link).fixedSize(horizontal: true, vertical: false)
-                    Spacer(minLength: 0)
-                    buttons(actions, link: link)
-                }
-                VStack(alignment: .leading, spacing: 8) {
-                    heading(link: link)
-                    buttons(actions, link: link).padding(.leading, 16)
-                }
-                VStack(alignment: .leading, spacing: 8) {
-                    heading(link: link)
-                    HStack(spacing: HeaderControl.spacing) {
-                        button(.open, link: link)
-                        Menu {
-                            ForEach(actions.dropFirst(), id: \.self) { item($0, link: link) }
-                        } label: {
-                            HeaderLabel(symbol: "ellipsis")
-                        }
-                        .modifier(HeaderMenuStyle())
-                        .accessibilityLabel("More")
+            HStack(spacing: Space.p12) {
+                heading(link: link)
+                Spacer(minLength: 0)
+                Button("Open") { open() }
+                    .buttonStyle(.secondary).controlSize(.small)
+                    .disabled(data == nil)
+                    .help("Open in the viewer")
+                    .accessibilityIdentifier("artifact-open")
+                MoreMenu(help: "More for \(artifact.title)") {
+                    ForEach(actions.dropFirst(), id: \.self) { item($0, link: link) }
+                    if let link {
+                        ShareLink(item: link, subject: Text(artifact.title)) { Label("Share…", systemImage: "square.and.arrow.up") }
                     }
-                    .padding(.leading, 16)
                 }
+                .controlSize(.small)
+                .accessibilityIdentifier("artifact-more")
             }
-            .padding(.leading, 12).padding(.trailing, 8).padding(.vertical, 8)
+            .padding(.leading, Space.p12).padding(.trailing, Space.p8).padding(.vertical, Space.p8)
             .contextMenu {
                 if let link {
                     Button("Copy Link", systemImage: "link") { Clipboard.string = link.absoluteString }
@@ -339,50 +328,19 @@ struct ArtifactBlock: View {
     }
 
     private func heading(link: URL?) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: artifact.symbol).font(.callout).foregroundStyle(Theme.tertiary).frame(width: 16)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(artifact.title).font(.callout.weight(.medium)).foregroundStyle(Theme.text)
-                Text(meta(link: link)).font(.caption).foregroundStyle(Theme.tertiary).lineLimit(1)
+        HStack(alignment: .firstTextBaseline, spacing: Space.p8) {
+            Image(systemName: artifact.symbol).font(Theme.body).foregroundStyle(Theme.tertiary).frame(width: 16)
+            VStack(alignment: .leading, spacing: Space.p2) {
+                Text(artifact.title).font(Theme.label).foregroundStyle(Theme.text).lineLimit(2)
+                Text(meta(link: link)).font(Theme.meta).foregroundStyle(Theme.tertiary).lineLimit(1)
             }
-        }
-    }
-
-    private func buttons(_ actions: [Artifact.Action], link: URL?) -> some View {
-        HStack(spacing: HeaderControl.spacing) {
-            ForEach(actions, id: \.self) { button($0, link: link) }
-        }
-    }
-
-    @ViewBuilder private func button(_ action: Artifact.Action, link: URL?) -> some View {
-        switch action {
-        case .download:
-            #if os(iOS)
-            // iOS saves through the share sheet: Save to Files, Save Image.
-            if let file {
-                ShareLink(item: file) { HeaderLabel(symbol: "square.and.arrow.down", title: "Download") }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("artifact-download")
-            } else {
-                HeaderButton(symbol: "square.and.arrow.down", title: "Download") {}.disabled(true)
-            }
-            #else
-            HeaderButton(symbol: "square.and.arrow.down", title: "Download", action: download)
-                .disabled(data == nil)
-                .help(help(.download, link: nil))
-                .accessibilityIdentifier("artifact-download")
-            #endif
-        default:
-            HeaderButton(symbol: symbol(action), title: title(action)) { perform(action, link: link) }
-                .disabled(action == .open && data == nil)
-                .help(help(action, link: link))
-                .accessibilityIdentifier("artifact-\(action)")
         }
     }
 
     /// `action` as an item of the ⋯ menu.
     @ViewBuilder private func item(_ action: Artifact.Action, link: URL?) -> some View {
         #if os(iOS)
+        // iOS saves through the share sheet: Save to Files, Save Image.
         if action == .download, let file {
             ShareLink(item: file) { Label("Download", systemImage: "square.and.arrow.down") }
         } else if action != .download {
@@ -398,8 +356,8 @@ struct ArtifactBlock: View {
         switch action {
         case .open: "Open"
         case .download: "Download"
-        case .copyLink: copied ? "Copied" : "Copy link"
-        case .browser: "Open in browser"
+        case .copyLink: "Copy Link"
+        case .browser: "Open in Browser"
         }
     }
 
@@ -407,17 +365,8 @@ struct ArtifactBlock: View {
         switch action {
         case .open: "arrow.up.left.and.arrow.down.right"
         case .download: "square.and.arrow.down"
-        case .copyLink: copied ? "checkmark" : "link"
+        case .copyLink: "link"
         case .browser: "arrow.up.right.square"
-        }
-    }
-
-    private func help(_ action: Artifact.Action, link: URL?) -> String {
-        switch action {
-        case .open: "Open in the viewer"
-        case .download: "Save to Downloads"
-        case .copyLink: "Copy the public link"
-        case .browser: link?.absoluteString ?? "Open a copy of the file"
         }
     }
 
@@ -427,7 +376,7 @@ struct ArtifactBlock: View {
         case .download: download()
         case .copyLink:
             Clipboard.string = link?.absoluteString
-            copied = true
+            fleet.toast = Toast(text: "Link copied")
         case .browser:
             if let link { openURL(link) } else if let data { ArtifactBrowser.open(artifact, data) }
         }
@@ -450,7 +399,7 @@ struct ArtifactBlock: View {
     }
 
     private func meta(link: URL?) -> String {
-        let reach = link != nil ? "Public link" : artifact.url == nil ? "Private" : "Link expired"
+        let reach = link != nil ? "Public link" : artifact.url == nil ? "No public link" : "Link expired"
         return "\(artifact.summary) · \(reach)"
     }
 }
