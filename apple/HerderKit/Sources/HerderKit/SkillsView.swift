@@ -106,13 +106,13 @@ struct SkillsPage: View {
                 }
             } else if library.writer != nil {
                 SortableTable("skills.library", rows: library.skills, sortedBy: TableSort(column: "Skill"),
-                              columns: columns(library)) { skill in
+                              columns: columns(library), menu: { skill in
                     Button("Replace…", systemImage: "square.and.pencil") {
                         sheet = .skill(.existing(skill.name, description: skill.description))
                     }
                     Divider()
                     Button("Delete…", systemImage: "trash", role: .destructive) { removal = deletion(skill, library) }
-                }
+                })
             } else {
                 SortableTable("skills.library", rows: library.skills, sortedBy: TableSort(column: "Skill"),
                               columns: columns(library))
@@ -546,7 +546,7 @@ struct SkillImportSheet: View {
 
     /// Importing the folder over the library's skill of its name.
     func replacement(_ library: SkillLibrary) -> DestructiveAction {
-        let name = name
+        let name = self.name
         return DestructiveAction(
             verb: "Replace", object: "skill", identity: name, scope: library.scope(of: name), preposition: "on",
             consequences: ["Its files become the \(files.count) in \(folder?.lastPathComponent ?? "the folder"); the others are deleted."],

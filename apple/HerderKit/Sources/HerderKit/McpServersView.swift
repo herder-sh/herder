@@ -163,7 +163,7 @@ struct McpServersSection: View {
 
     private func servers(_ table: McpServerTable, _ editable: Set<HostId>, compact: Bool) -> some View {
         SortableTable("providers.mcp", rows: table.rows, sortedBy: TableSort(column: "Server"),
-                      columns: columns(editable, compact: compact)) { row in menu(row, editable) }
+                      columns: columns(editable, compact: compact), menu: { row in menu(row, editable) })
     }
 
     /// Server, machines, what it runs and its switch; a narrow pane keeps the server and its
