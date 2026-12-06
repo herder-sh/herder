@@ -1974,7 +1974,7 @@ fn bots_list_the_bots_conversations_by_bot() {
     settle(Duration::from_millis(200));
     assert_eq!(window.list_title().0, "Bots");
     let texts = window.list_texts();
-    for wanted in ["TRASH-CAN", "Title of b1", "Kim · #general"] {
+    for wanted in ["trash-can", "Title of b1", "Kim · #general"] {
         assert!(has(&texts, wanted), "{wanted} in {texts:?}");
     }
     let sidebar = window.sidebar_texts();
