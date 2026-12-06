@@ -18,7 +18,7 @@ struct FormField<Control: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.p6) {
             HStack(spacing: Space.p6) {
-                Text(label).font(Theme.label).foregroundStyle(Theme.text)
+                Text(label).font(Theme.body).foregroundStyle(Theme.text)
                 if optional { Text("Optional").font(Theme.meta).foregroundStyle(Theme.tertiary) }
             }
             control.environment(\.fieldInvalid, !error.isEmpty)
@@ -80,14 +80,14 @@ struct TextInput: View {
         .textInputAutocapitalization(.never)
         #endif
         .focused($focused)
-        .padding(.horizontal, Space.p12)
-        .padding(.vertical, Space.p8)
+        .padding(.horizontal, Space.p8)
+        .padding(.vertical, Space.p4)
         .frame(minHeight: ControlHeight.md)
-        .surface(radius: Radius.md, border: invalid ? Theme.danger : focused ? Theme.accent : Theme.strokeStrong)
+        .surface(radius: Radius.sm, fill: Theme.field, border: invalid ? Theme.danger : focused ? Theme.accent : Theme.strokeStrong)
         .overlay {
             // The focus ring, outside the border, as the system draws one.
             if focused {
-                RoundedRectangle(cornerRadius: Radius.md + 2)
+                RoundedRectangle(cornerRadius: Radius.sm + 2)
                     .strokeBorder((invalid ? Theme.danger : Theme.accent).opacity(0.3), lineWidth: 3)
                     .padding(-3)
             }

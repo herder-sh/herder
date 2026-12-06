@@ -172,7 +172,7 @@ private struct SettingsSwitch: View {
 
     var body: some View {
         Capsule()
-            .fill(isOn ? Theme.success : Theme.switchOff)
+            .fill(isOn ? Theme.accent : Theme.switchOff)
             .frame(width: 34, height: 20)
             .overlay(alignment: isOn ? .trailing : .leading) {
                 Circle().fill(.white).frame(width: 16, height: 16).padding(2)

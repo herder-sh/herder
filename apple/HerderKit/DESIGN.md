@@ -1,17 +1,25 @@
 # herder design system (Apple apps)
 
 The tokens and components every macOS and iOS screen is built from. The code is in
-`Sources/HerderKit/Design/`; `DesignGallery` draws everything on one page, and
-`DesignGalleryScreenshotTests` renders it in light and dark at a Mac's and an iPhone's width
-(`design-gallery-{mac,iphone}-{light,dark}.png` in the `herderkit-screenshots` artifact).
+`Sources/HerderKit/Design/`. `DesignGallery` draws real screens built only from them:
+Providers with a hub login and a machine login of one email, that hub login's removal, a session
+with its composer, and Machines. `DesignGalleryScreenshotTests` renders them in light and dark
+at a Mac's and an iPhone's width (`design-gallery-{mac,iphone}-{light,dark}.png` in the
+`herderkit-screenshots` artifact).
+
+The look is the Mac's own, as System Settings and Raycast draw it: a plain window, grouped rows
+in rounded boxes one step off it, hairline separators, the system font at 13 pt, the system
+blue only on the one default action, links and focus, and colour otherwise only as a small dot
+or glyph beside a word.
 
 A screen draws nothing by hand that a component here already draws. If you need something
 that is not here, add it here first, with its doc comment and a gallery sample, in its own PR.
 
 ## Principles
 
-1. **Calm by default.** Neutral greys, 1 pt borders, no shadows on the page, no gradients,
-   no decorative cards. A screen uses colour only to mean something.
+1. **Calm by default.** Neutral greys, grouped rows, hairlines, no shadows on the page, no
+   gradients, no tinted boxes, no cards inside cards. A screen uses colour only to mean
+   something, and then only as a dot or a glyph.
 2. **One obvious primary action.** At most one `.primary` button per page, sheet or card.
    Everything else is `.secondary`, `.ghost` or inside a `MoreMenu`.
 3. **Say what is true now.** The page header carries a live status sentence ("5 accounts · 1
@@ -29,8 +37,9 @@ that is not here, add it here first, with its doc comment and a gallery sample, 
    the name. Never a bare `confirmationDialog` or `alert` for a removal.
 7. **Every problem carries its fix.** A warning or danger `Callout` has its action beside it.
 8. **State is never colour alone.** A glyph or a word goes with every status colour.
-9. **Native first.** System font, SF Symbols, native `Menu`, `Picker`, `Toggle`, sheets and
-   keyboard shortcuts; 44 pt hit areas on iOS (`hitTarget()`), denser controls on the Mac.
+9. **Native first.** It should look like the Mac made it: System Settings' grouped rows,
+   push buttons, sheets; the system font, SF Symbols, native `Menu`, `Picker`, `Toggle` and
+   keyboard shortcuts; 44 pt hit areas and Dynamic Type on iOS (`hitTarget()`).
 
 ## Tokens (`Theme.swift`)
 
@@ -40,42 +49,46 @@ Every role has a light and a dark value (`Color(light:dark:)`). No view uses a l
 
 | Role | Tokens | Use |
 |---|---|---|
-| Surfaces | `canvas` < `pane` < `card`; `sheet` < `cardInSheet`; `raised` | Paint the layer with `.layer(_:)` / `.ground`, a card with `.card` or `surface()`. `raised` is hover, selection, neutral badge and code fills. |
-| Borders | `stroke`, `strokeStrong` | 1 pt. `stroke` for cards, rows, hairlines; `strokeStrong` for secondary buttons and fields. |
-| Text | `text`, `secondary`, `tertiary` | Titles and values; descriptions and labels; meta, hints, column titles. |
-| Accent | `accent`, `onAccent`, `accentSubtle`, `accentBorder` | The one interactive colour: primary buttons, links, add rows, focus, a selected choice, info callouts. Nothing that is not clickable or selected is blue, except info. |
-| Status | `attention` (+ `Subtle`, `Border`), `success` (+ `Subtle`, `Border`), `failure`, `running`, `waiting`, `idle`, `merged`, `limit`, `link`, `child` | `attention` is needs you, and warnings. `failure` is a state (error, offline); `danger` is an action. |
-| Danger | `danger`, `dangerSubtle`, `dangerBorder`, `dangerStrong` | Danger button label, destructive menu items; danger callout fill and border; the solid button that carries out a removal. |
+| Surfaces | `canvas` (the window) < `pane` (sidebar, list pane) < `card` (a group of rows); `sheet` < `cardInSheet` | Paint the layer with `.layer(_:)` / `.ground`, a group with `.card` or `surface()`. |
+| Fills | `raised`, `hover`, `control`, `field` | A selected row, a badge's ground, a code block; a row under the pointer (every list alike); a push button's face; a text field's ground. |
+| Borders | `stroke`, `strokeStrong` | 1 pt. `stroke` for groups and the separators between rows; `strokeStrong` for push buttons, fields and badges. |
+| Text | `text`, `secondary`, `tertiary` | Titles and values; descriptions, a row's second line, values beside labels; meta, hints, column titles. |
+| Accent | `accent`, `onAccent`, `accentSubtle`, `accentBorder` | The system blue: the one default button, links, focus, a switch that is on, a selected choice, a hub's scope glyph. Nothing else is blue. |
+| Status | `attention`, `success`, `failure`, `running`, `waiting`, `idle`; `merged`, `limit`, `child` (neutral) | A dot or glyph beside a word, never a box. `attention` is needs you, and warnings. `failure` is a state (error, offline); `danger` is an action. Merged, a low limit and a child session are neutral: none needs an answer. |
+| Danger | `danger`, `dangerStrong` | A danger button's red label, destructive menu items, an irreversible removal's glyph; the solid fill of the button that carries out a removal once its name is typed. |
 | Chat | `bubble`, `onBubble`, `onBubbleCode` | The user's messages. |
 
-`Tone` maps a meaning to its colours (`foreground`, `fill`, `border`, `symbol`): `.neutral`,
-`.info`, `.success`, `.warning`, `.danger`, `.custom(Color)`. `Urgency.tone` maps a state.
+`Tone` maps a meaning to its dot's or glyph's colour and its symbol (`foreground`, `symbol`):
+`.neutral`, `.info`, `.success`, `.warning`, `.danger`, `.custom(Color)`. A tone never fills a
+box. `Urgency.tone` maps a state.
 
 ### Type
 
 | Token | Mac | iOS | Use |
 |---|---|---|---|
-| `Theme.page` | 20 semibold | title 2 semibold | A page's title |
-| `Theme.heading` | 15 semibold | headline | A sheet's, an empty state's, a confirmation's title |
-| `Theme.title` | 13 semibold | subheadline semibold | Section header, row title |
-| `Theme.label` | 13 medium | subheadline medium | Form label, key, button |
-| `Theme.body` | 13 | subheadline | Body text, values |
-| `Theme.meta` | 11.5 | footnote | Times, counts, hints, a row's second line |
-| `Theme.caption` | 11 medium | caption medium | Badges, column titles |
+| `Theme.page` | 15 bold, in the toolbar | title 2 bold | A page's title |
+| `Theme.heading` | 13 bold | headline | A sheet's, an empty state's, a confirmation's title |
+| `Theme.title` | 13 semibold | headline | A section header over a group |
+| `Theme.label` | 13 medium | body | A row's title, a form label |
+| `Theme.body` | 13 | body | Body text, values |
+| `Theme.meta` | 11 | footnote | Times, counts, hints, a row's second line |
+| `Theme.caption` | 11 | caption | Badges, column titles |
 | `Theme.mono`, `monoSmall` | footnote / caption mono | same | Ids, versions, paths, code only |
 
-Sentence case everywhere: titles, buttons, section headers. Never all caps.
+Numbers that line up use `monospacedDigit()`. Sentence case everywhere: titles, buttons, section headers. Never all caps.
 
 ### Space, radius, height, motion
 
 - **Space** (`Space.p4` … `p48`): multiples of 4 pt. `p2` and `p6` only between an icon and
   its label. Page margins: `Theme.margin` (24 Mac, 16 iOS); cells: `Theme.cellPadding` (12).
-- **Radius**: `xs` 4 badges · `sm` 6 small buttons, menu rows · `md` 8 buttons, fields,
-  callouts · `lg` 10 cards, groups, empty states · `xl` 14 sheets, popovers. A shape inside
-  another takes the next size down.
-- **Elevation**: a surface is `surface()`: fill plus a 1 pt border. Only what floats over the
-  page (toast, drag preview) adds `floating()`, the one shadow.
-- **Control heights** (`ControlHeight`, by `controlSize`): sm 24 / md 32 / lg 40 on the Mac;
+- **Radius**: `xs` 4 · `sm` 6 buttons, fields, menu rows (all of them on the Mac) · `md` 8
+  buttons on iOS · `lg` 10 groups, callouts, empty states · `xl` 14 sheets, popovers, the
+  composer. Badges are capsules.
+- **Elevation**: a group is `surface()`: one step off the window plus a 1 pt border. Only what
+  floats over the page (a sheet, a popover, a toast) adds `floating()`, the one shadow.
+- **Rows**: `Theme.rowHeight` 36 / `tallRowHeight` 52 on the Mac (44 / 60 on iOS).
+  `Theme.settingsWidth` (680) is a settings page's centred column, as System Settings'.
+- **Control heights** (`ControlHeight`, by `controlSize`): sm 22 / md 28 / lg 32 on the Mac;
   30 / 36 / 48 on iOS. `HeaderControl.height` is md.
 - **Motion**: `Motion.quick` (hover, press), `.standard` (disclosure, sort), `.emphasis`
   (something arriving). Nothing loops but the running glyph.
@@ -85,6 +98,10 @@ Sentence case everywhere: titles, buttons, section headers. Never all caps.
 Each has a doc comment in its file saying when to use it. Do / don't in short:
 
 ### Button (`Buttons.swift`)
+The Mac's push buttons: a flat face, a 1 pt border, 6 pt corners, no glow. `.primary` is the
+default button in the system blue; `.secondary` a plain push button; `.ghost` borderless;
+`.danger` a push button with a red label; `.dangerSolid` red label until the removal can go,
+then solid red.
 `Button(…).buttonStyle(.primary | .secondary | .ghost | .danger | .dangerSolid)`, sized with
 `.controlSize(.small)` (sm) or the default (md), `.large` for full width (give the label
 `.frame(maxWidth: .infinity)`).
@@ -102,9 +119,12 @@ or `ShareLink` the same look.
 - Don't: an icon button for an action whose icon is not universally understood; label it.
 
 ### Badge and ScopeTag (`Badge.swift`)
-`Badge(_:symbol:tone:dot:)`; `dot: true` makes it a status chip (coloured dot, neutral text).
-`ScopeTag(Scope)` with `Scope.hub(name)`, `.allMachines`, `.machine(name)`, `.device`; `Scope`
-also gives `place`, `reach` and `isFleetWide` for sentences.
+`Badge(_:symbol:tone:dot:)`: a quiet grey outline capsule, neutral text, its glyph in the
+tone's colour. `dot: true` makes it a state instead: a coloured dot and a word, no capsule
+("● Connected").
+`ScopeTag(Scope)` with `Scope.hub(name)`, `.allMachines`, `.machine(name)`, `.device`,
+`.bot(name, machine:)`: each its own glyph, in the system blue for a fleet-wide scope, so hub
+and machine rows never look alike. `Scope` also gives `place`, `reach` and `isFleetWide`.
 - Do: one or two words; a `ScopeTag` on anything that exists in more than one place.
 - Don't: a badge for a default, a badge as a button, a sentence in a badge.
 - Wrappers: `StatusChip`, `Chip`, `Pill`.
@@ -123,8 +143,15 @@ open:leading:accessories:menu:)` for short lists of objects, in a `SettingsGroup
 menu); shorter inits leave out what a row doesn't use.
 - Truncation: one line per cell; names cut at the end, ids, emails and paths in the middle;
   numbers trailing with `monospacedDigit()`. Too narrow, the table scrolls sideways.
-- Hover lights only rows that act (open or menu). Row actions go in the trailing menu; the
-  row itself opens the object.
+- Hover lights only rows that act (open or menu), in `Theme.hover`. Row actions go in the
+  trailing menu; the row itself opens the object.
+
+### DisclosureRow (`DisclosureRow.swift`)
+`DisclosureRow(title:value:isExpanded:leading:content:)` (or without `leading`): a group's row
+that opens in place, for facts and controls short enough to stay on the page. On the Mac its
+chevron points right and turns down; on iOS it points down and turns up. Hover is
+`Theme.hover`, as `DataRow`'s.
+- Do: a value that states the row's state now. Don't: several open at once on a long page.
 - Don't: buttons in every row, cards for list items, more than one line per cell.
 
 ### KeyValueList (`KeyValueList.swift`)
@@ -135,12 +162,13 @@ menu); shorter inits leave out what a row doesn't use.
 ### EmptyState and Callout (`Callout.swift`)
 `EmptyState(symbol:title:message:action:)`: what would be here, how it gets here, one action.
 `Callout(tone:title:message:actions:)` or `Callout(.info, title:, message:)`: inline, above
-what it concerns.
+what it concerns, on a plain group with its tone only in its glyph.
 - Don't: illustrations, jokes, stacked callouts, a callout for help text.
 
 ### FormField and TextInput (`FormField.swift`)
 `FormField(label:help:error:optional:) { TextInput(placeholder:text:mono:lines:secure:) }`.
-The error replaces the help and turns the field's border red; focus rings in the accent.
+A Mac text field: 6 pt corners, `Theme.field` ground, `strokeStrong` border. The error
+replaces the help and turns the border red; focus rings in the accent.
 - Do: noun labels, help that says the format, errors that say how to fix.
 - Don't: placeholder as the only label. Wrappers: `Field`, `InputBox`.
 
@@ -173,12 +201,14 @@ removal = DestructiveAction(
 Write consequences in the user's words: what they lose and what they would have to do again,
 never how herder does it (no proxies, tokens, files or ids). `detail` is a quiet second name
 under the identity, only when it is needed to tell two namesakes apart (a label when two logins
-share an email); never a file name. The sheet states the object and its `ScopeTag`, "Where" and "Reaches" (neutral, so any verb reads right), what is
-lost, and an info ("Can be undone") or danger ("This can't be undone") callout. The danger
-callout says what is lost for good: `irreversible` when the screen can say it in the user's
-words (what they would have to do again), else "herder can't bring X back once it's gone". When
-`needsTyping` (fleet-wide or irreversible) the user types the identity. Escape cancels; Return
-never removes. The red button names the scope again ("Remove from trash-can-01"). A refusal is
+share an email); never a file name. The sheet, as a Mac sheet: the question in bold with the
+consequences under it; a group of facts (the object with its identity and `ScopeTag`, "Where",
+"Reaches", bold when fleet-wide); then a line with a red glyph, "This can't be undone." and
+what is lost for good (`irreversible` in the user's words, what they would have to do again,
+else "herder can't bring X back once it's gone"), or "Can be undone." and the `recovery`.
+When `needsTyping` (fleet-wide or irreversible) the user types the identity; until it matches
+the red button waits with a readable red label, then turns solid. Escape cancels; Return never
+removes. The red button names the scope again ("Remove from trash-can-01"). A refusal is
 shown in the sheet. Removals that must first pick a machine pick it in a plain chooser, then
 open this for that one machine (see `ProvidersView.confirmRemoval`).
 
@@ -193,33 +223,34 @@ pattern.
 
 ## Linux (GTK)
 
-The Linux app (`linux/`) uses the same tokens and components, so a screen looks and reads the
-same on all three. `linux/src/theme.rs` holds the colour roles with the same light and dark hex
-values as `Theme.swift` (as `@herder_<role>`; the accent is `herder_primary`, failure
-`herder_error`, the text levels `text`, `text_secondary`, `text_muted`). `linux/src/style.css`
-holds the type, spacing, radii and component rules as `ds-` classes, and `linux/src/design.rs`
-builds the components:
+The Linux app (`linux/`) builds the same screens from the same components, in libadwaita's own
+terms rather than as a copy of the Mac: where the Mac draws System Settings, GNOME draws
+libadwaita's boxed lists. `linux/src/theme.rs` keeps libadwaita's stock palette and leaves the
+accent to the user's system; its `@herder_<role>` tokens (for what libadwaita has no class for)
+take the same stock values in each style. `linux/src/design.rs` builds the components and
+`linux/src/style.css` styles only what libadwaita has no class for, as `ds-` classes:
 
-| Apple | Linux (`design.rs`) | Classes |
+| Apple | Linux (`design.rs`) | libadwaita |
 |---|---|---|
-| `Theme.page` … `caption`, `mono` | — | `ds-page`, `ds-heading`, `ds-title`, `ds-label`, `ds-body`, `ds-meta`, `ds-caption`, `ds-mono`; `ds-secondary` |
-| `surface()` | `group` | `ds-surface`, `ds-hairline`, `ds-canvas` |
-| `.buttonStyle(.primary …)`, `controlSize` | `button(label, Kind, Size)` | `ds-button` + `primary`/`secondary`/`ghost`/`danger`/`danger-solid`, `ds-sm`/`ds-lg` |
-| `IconButton` | `icon_button(icon, tooltip)` | `ds-icon` |
-| `Badge`, `dot` | `badge(text, icon, Tone)`, `status_chip(text, Tone)` | `ds-badge` + tone, `ds-dot` |
-| `Scope`, `ScopeTag` | `Scope`, `scope_tag(&Scope)` | `ds-badge` (`info` when fleet-wide) |
-| `SectionHeader` | `section_header(title, count)` | `ds-title`, `ds-count` |
-| `DataRow`, `SettingsGroup` | `data_row(title, subtitle, accessories)`, `group(rows)` | `ds-row` |
-| `KeyValueList` | `key_values(rows)` | — |
-| `Callout` | `callout(Tone, title, message, actions)` | `ds-callout` + tone |
-| `EmptyState` | `empty_state(icon, title, message, action)` | `ds-empty-icon` |
-| `FormField`, `TextInput` | `form_field(label, help, error, entry)`, `input(…)` | `ds-input`, `ds-invalid`, `ds-field-error` |
-| `DestructiveAction`, `.destructiveConfirmation` | `DestructiveAction`, `confirm_destructive(parent, &action, perform)` | an `adw::Dialog` with the same content |
+| `SettingsGroup`, `SectionHeader` with an action | `group(title, action)` | `AdwPreferencesGroup` with a header suffix |
+| `DataRow` (`leading`, accessories, `open`) | `data_row(title, subtitle, prefix, suffixes, opens)`, `mark(icon, initial)` | `AdwActionRow`, `.boxed-list` |
+| `MoreMenu` | `row_menu(items, removal)` | a flat `GtkMenuButton` |
+| `.buttonStyle(.primary / .secondary / .ghost / .dangerSolid)` | `button(label, Kind)` | `.suggested-action`, plain, `.flat`, `.destructive-action` |
+| `.danger`, a waiting `.dangerSolid` | `ds-danger` | a plain button with a red label |
+| `IconButton` | `icon_button(icon, tooltip)` | `.flat` |
+| `Badge`, `ScopeTag` | `badge(text, icon, Tone)`, `scope_tag(&Scope)` (`Hub`, `Machine`) | `ds-badge` |
+| `Badge(dot:)` | `status(text, Tone)` | `ds-dot`, `ds-status` |
+| `UsageBar` | `usage(percent)` | `ds-track`, `ds-fill` |
+| `Callout` | `callout(Tone, title, message, actions)` | `.card` + `ds-callout` |
+| `Theme.heading`, `secondary`, `mono` | — | `.title-4`, `.heading`, `.dim-label`, `.monospace`, `.numeric` |
+| `DestructiveAction`, `.destructiveConfirmation` | `DestructiveAction`, `confirm_destructive(parent, &action, perform)` | an `AdwDialog`: facts in a boxed list, the name in an `AdwEntryRow` |
 
-`herder-gtk --design-gallery` opens the Linux gallery; `cargo test -p herder-gtk
-design_gallery_screenshots -- --ignored` (with a display, such as broadway) writes it in dark
-and light to `docs/screenshots/ds-1/`. A Linux screen moves onto these the same way a Swift one
-does (the checklist below); `docs/screens.toml` maps each screen's Swift view to its Linux item.
+`herder-gtk --design-gallery` opens the Linux gallery, the same four screens in an
+`AdwNavigationSplitView`; `cargo test -p herder-gtk design_gallery_screenshots -- --ignored`
+(with a display, such as broadway) writes them in dark and light to
+`docs/screenshots/ds-1/linux-{providers,removal,session,machines}-{dark,light}.png`. A Linux
+screen moves onto these the same way a Swift one does (the checklist below);
+`docs/screens.toml` maps each screen's Swift view to its Linux item.
 
 ## Migrating a screen
 
@@ -228,7 +259,8 @@ does (the checklist below); `docs/screens.toml` maps each screen's Swift view to
 2. Pick the one primary action. Make it `.primary`; demote the rest to `.secondary`, `.ghost`
    or a `MoreMenu`.
 3. Replace hand-drawn buttons, chips and pills with `Button` + `HerderButtonStyle`,
-   `IconButton`, `Badge`. Delete the screen's private button and badge structs.
+   `IconButton`, `Badge`. Delete the screen's private button and badge structs. Tinted boxes
+   become plain groups with a coloured glyph.
 4. Headings become `SectionHeader` with counts; drop uppercase and subtitles.
 5. Lists of four or more of one kind become a `SortableTable`; short mixed lists become
    `DataRow`s in a `SettingsGroup`. Row actions go in the trailing menu. Set truncation for id
@@ -240,7 +272,7 @@ does (the checklist below); `docs/screens.toml` maps each screen's Swift view to
    `Callout` with the fix.
 9. Forms use `FormField` + `TextInput`; errors go in the field, not in an alert.
 10. Move ids and rarely needed facts behind disclosure: `AboutSection` / `KeyValueList`.
-11. Do the same on Linux with `design.rs` and the `ds-` classes (or mark the screen's
+11. Do the same on Linux with `design.rs` and libadwaita's widgets (or mark the screen's
     `linux` entry in `docs/screens.toml` as a todo, per AGENTS.md).
 12. Check light and dark, Mac and iPhone widths (a screenshot test in your PR), VoiceOver
     labels on icon-only controls, and 44 pt hit areas on iOS.

@@ -141,6 +141,24 @@ import Testing
         #expect(!Scope.machine("a").isFleetWide && !Scope.device.isFleetWide)
     }
 
+    /// Status that needs no answer is neutral: only needs-you, success and failure are coloured.
+    @Test func quietStatusesAreNeutral() {
+        #expect(Theme.merged == Theme.secondary)
+        #expect(Theme.limit == Theme.secondary)
+        #expect(Theme.child == Theme.secondary)
+        #expect(Theme.link == Theme.accent)
+    }
+
+    /// A disclosure row can lead with a mark from any file.
+    @Test func aDisclosureRowTakesALeadingMark() {
+        let row = DisclosureRow(title: "Tailscale", value: "Working", isExpanded: .constant(false)) {
+            Image(systemName: "network")
+        } content: {
+            Text("100.64.0.7")
+        }
+        #expect(row.title == "Tailscale" && row.value == "Working")
+    }
+
     @Test func controlsAreOnTheFourPointGrid() {
         for height in [ControlHeight.sm, ControlHeight.md, ControlHeight.lg] {
             #expect(height.truncatingRemainder(dividingBy: 2) == 0)

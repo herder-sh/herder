@@ -224,7 +224,7 @@ struct SortableTable<Row: Identifiable>: View {
         // Only a row that does something lights up under the pointer; the fill reaches past
         // the content edge, which stays on the page's.
         .background(
-            ((open != nil || menu != nil) && hovered == row.id ? Theme.raised.opacity(0.6) : .clear)
+            ((open != nil || menu != nil) && hovered == row.id ? Theme.hover : .clear)
                 .clipShape(.rect(cornerRadius: Radius.sm))
                 .padding(.horizontal, -Theme.cellPadding / 2))
         .overlay(alignment: .bottom) { Hairline() }
@@ -313,7 +313,7 @@ struct DataRow<Leading: View, Accessories: View, Items: View>: View {
         .padding(.horizontal, Theme.cellPadding)
         .padding(.vertical, Space.p8)
         .frame(minHeight: subtitle.isEmpty ? Theme.rowHeight : Theme.tallRowHeight)
-        .background(hovered && (open != nil || Items.self != EmptyView.self) ? Theme.raised.opacity(0.6) : .clear)
+        .background(hovered && (open != nil || Items.self != EmptyView.self) ? Theme.hover : .clear)
         .onHover { hovered = $0 }
         .animation(Motion.quick, value: hovered)
     }

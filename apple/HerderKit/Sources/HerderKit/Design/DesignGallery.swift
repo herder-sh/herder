@@ -1,430 +1,362 @@
 import SwiftUI
 
-/// Every token and component of the design system on one page, as screens use them: the
-/// reference `DESIGN.md` points at, and what `DesignGalleryScreenshotTests` draws in light and
-/// dark at a Mac's and an iPhone's width. `compact` lays it out for an iPhone's width.
+/// The design system drawn as real screens, built only from its components: Providers with a
+/// hub login and a machine login of one email, the hub login's removal, a session with its
+/// composer, and Machines. It is the reference `DESIGN.md` points at, and what
+/// `DesignGalleryScreenshotTests` draws in light and dark at a Mac's and an iPhone's width;
+/// `compact` lays it out for an iPhone's.
 struct DesignGallery: View {
     var compact = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.p40) {
-            intro
-            GallerySection("Colour", note: "Neutral surfaces a step apart, 1 pt borders, three text levels. Colour is spent on meaning only.") {
-                colours
+        VStack(alignment: .leading, spacing: Space.p32) {
+            screen("Providers: a hub login and a machine login with one email") {
+                GalleryWindow(title: "Providers", selected: "Providers", height: 600, compact: compact) {
+                    providerActions
+                } content: {
+                    providers
+                }
             }
-            GallerySection("Type", note: "The system font. Mono only for ids, versions, paths and code.") { type }
-            GallerySection("Space, radius, elevation", note: "A 4 pt grid. Elevation is a 1 pt border, not a shadow.") { layout }
-            GallerySection("Buttons", note: "One primary per view. Sizes by controlSize: sm in rows, md in headers and forms, lg full width.") {
-                buttons
+            screen("Removing the hub login") {
+                ZStack(alignment: .top) {
+                    GalleryWindow(title: "Providers", selected: "Providers", height: 600, compact: compact) {
+                        providerActions
+                    } content: {
+                        providers
+                    }
+                    .overlay { Color.black.opacity(0.3).clipShape(.rect(cornerRadius: Radius.xl)) }
+                    DestructiveConfirmation(action: Self.hubRemoval)
+                        .clipShape(.rect(cornerRadius: Radius.xl))
+                        .overlay(RoundedRectangle(cornerRadius: Radius.xl).strokeBorder(Theme.strokeStrong))
+                        .floating()
+                        .padding(.top, Theme.headerHeight)
+                        .padding(.horizontal, compact ? Space.p12 : 0)
+                }
             }
-            GallerySection("Badges and scope", note: "Badges state facts. A scope tag tells apart things that look alike but live in different places.") {
-                badges
+            screen("A session and its composer") {
+                GalleryWindow(title: "Fix the flaky migration test", selected: "Sessions", height: 600, compact: compact) {
+                    Badge("Running", tone: .info, dot: true)
+                    MoreMenu(help: "Actions for this session") {
+                        Button("Rename…", systemImage: "pencil") {}
+                        Divider()
+                        Button("Archive", systemImage: "archivebox") {}
+                    }
+                } content: {
+                    session
+                }
             }
-            GallerySection("Headers", note: "The page header says what is true now; a section header counts what it holds.") { headers }
-            GallerySection("Data table", note: "Sortable columns, hairline rows, hover on rows that act, a trailing menu, one line per cell.") {
-                table
-            }
-            GallerySection("Rows and key/value list", note: "A short list of objects as rows in a group; facts as keys and values.") { rows }
-            GallerySection("Callouts", note: "Inline, above what they concern. Warnings and dangers carry their fix.") { callouts }
-            GallerySection("Form fields", note: "Label, control, then help or the error in its place.") { forms }
-            GallerySection("Empty state", note: "What would be here, how it gets here, and the one action that adds the first.") { empty }
-            GallerySection("Menus", note: "A ⋯ menu for an object's other actions, destructive ones last; a value menu for a filter.") { menus }
-            GallerySection("Destructive confirmation", note: "The object, where it goes from, what that reaches, what else is lost, whether it can be undone.") {
-                confirmations
+            screen("Machines") {
+                GalleryWindow(title: "Machines", selected: "Machines", height: 380, compact: compact) {
+                    Button("Add Machine", systemImage: "plus") {}.buttonStyle(.primary)
+                } content: {
+                    machines
+                }
             }
         }
-        .padding(compact ? Space.p16 : Space.p40)
+        .padding(compact ? Space.p12 : Space.p32)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .layer(.canvas)
+        .background(Theme.pane)
     }
 
-    // MARK: Intro
-
-    private var intro: some View {
+    private func screen<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: Space.p8) {
-            HStack(spacing: Space.p8) {
-                Text("herder design system").font(Theme.page).foregroundStyle(Theme.text)
-                Badge("DS.1", tone: .info)
-            }
-            Text("Calm, minimal screens: one obvious primary action, detail behind disclosure, and removals that name the object, its scope and the consequence.")
-                .font(Theme.body).foregroundStyle(Theme.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: 640, alignment: .leading)
+            Text(title).font(Theme.label).foregroundStyle(Theme.secondary)
+            content()
         }
     }
 
-    // MARK: Tokens
+    // MARK: Providers
 
-    private var colours: some View {
-        VStack(alignment: .leading, spacing: Space.p20) {
-            SwatchRow(title: "Surfaces", swatches: [
-                ("canvas", Theme.canvas), ("pane", Theme.pane), ("card", Theme.card),
-                ("sheet", Theme.sheet), ("cardInSheet", Theme.cardInSheet), ("raised", Theme.raised),
-            ])
-            SwatchRow(title: "Borders and text", swatches: [
-                ("stroke", Theme.stroke), ("strokeStrong", Theme.strokeStrong),
-                ("text", Theme.text), ("secondary", Theme.secondary), ("tertiary", Theme.tertiary),
-            ])
-            SwatchRow(title: "Accent", swatches: [
-                ("accent", Theme.accent), ("accentSubtle", Theme.accentSubtle), ("accentBorder", Theme.accentBorder),
-            ])
-            SwatchRow(title: "Status", swatches: [
-                ("attention", Theme.attention), ("success", Theme.success), ("failure", Theme.failure),
-                ("running", Theme.running), ("waiting", Theme.waiting), ("idle", Theme.idle),
-                ("merged", Theme.merged), ("limit", Theme.limit), ("child", Theme.child),
-            ])
-            SwatchRow(title: "Danger", swatches: [
-                ("danger", Theme.danger), ("dangerSubtle", Theme.dangerSubtle),
-                ("dangerBorder", Theme.dangerBorder), ("dangerStrong", Theme.dangerStrong),
-            ])
-        }
-    }
-
-    private var type: some View {
-        VStack(alignment: .leading, spacing: Space.p12) {
-            TypeSample(name: "page", font: Theme.page, text: "Providers")
-            TypeSample(name: "heading", font: Theme.heading, text: "Remove Claude login?")
-            TypeSample(name: "title", font: Theme.title, text: "Accounts")
-            TypeSample(name: "label", font: Theme.label, text: "Endpoint")
-            TypeSample(name: "body", font: Theme.body, text: "Rotates to another account when this one runs out.")
-            TypeSample(name: "meta", font: Theme.meta, text: "3 min. ago · 2 sessions", color: Theme.tertiary)
-            TypeSample(name: "caption", font: Theme.caption, text: "SESSION LEFT", color: Theme.tertiary)
-            TypeSample(name: "mono", font: Theme.mono, text: "claude-ops · 2.1.310", color: Theme.secondary)
-        }
-    }
-
-    private var layout: some View {
-        VStack(alignment: .leading, spacing: Space.p20) {
-            FlowLayout(spacing: Space.p16, lineSpacing: Space.p12) {
-                ForEach([("p4", Space.p4), ("p8", Space.p8), ("p12", Space.p12), ("p16", Space.p16),
-                         ("p24", Space.p24), ("p32", Space.p32), ("p48", Space.p48)], id: \.0) { step in
-                    VStack(alignment: .leading, spacing: Space.p4) {
-                        Rectangle().fill(Theme.accent.opacity(0.55)).frame(width: step.1, height: 12)
-                        Text(step.0).font(Theme.monoSmall).foregroundStyle(Theme.tertiary)
-                    }
-                }
-            }
-            FlowLayout(spacing: Space.p16, lineSpacing: Space.p12) {
-                ForEach([("xs", Radius.xs), ("sm", Radius.sm), ("md", Radius.md), ("lg", Radius.lg), ("xl", Radius.xl)], id: \.0) { radius in
-                    VStack(alignment: .leading, spacing: Space.p4) {
-                        Color.clear.frame(width: 48, height: 32).surface(radius: radius.1)
-                        Text("\(radius.0) \(Int(radius.1))").font(Theme.monoSmall).foregroundStyle(Theme.tertiary)
-                    }
-                }
-                VStack(alignment: .leading, spacing: Space.p4) {
-                    Color.clear.frame(width: 72, height: 32).surface()
-                    Text("surface()").font(Theme.monoSmall).foregroundStyle(Theme.tertiary)
-                }
-                VStack(alignment: .leading, spacing: Space.p4) {
-                    Color.clear.frame(width: 72, height: 32).surface().floating()
-                    Text("floating()").font(Theme.monoSmall).foregroundStyle(Theme.tertiary)
-                }
-            }
-        }
-    }
-
-    // MARK: Components
-
-    private var buttons: some View {
-        VStack(alignment: .leading, spacing: Space.p16) {
-            ForEach([(ControlSize.small, "sm"), (ControlSize.regular, "md")], id: \.1) { size in
-                FlowLayout(spacing: Space.p8, lineSpacing: Space.p8) {
-                    Text(size.1).font(Theme.monoSmall).foregroundStyle(Theme.tertiary).frame(width: 24, alignment: .leading)
-                    Button("Add Account", systemImage: "plus") {}.buttonStyle(.primary)
-                    Button("Edit…") {}.buttonStyle(.secondary)
-                    Button("Skip") {}.buttonStyle(.ghost)
-                    Button("Remove…") {}.buttonStyle(.danger)
-                    Button("Disabled") {}.buttonStyle(.secondary).disabled(true)
-                }
-                .controlSize(size.0)
-            }
-            HStack(spacing: Space.p8) {
-                Text("lg").font(Theme.monoSmall).foregroundStyle(Theme.tertiary).frame(width: 24, alignment: .leading)
-                Button {} label: { Text("Allow").frame(maxWidth: .infinity) }.buttonStyle(.primary)
-                Button {} label: { Text("Deny").frame(maxWidth: .infinity) }.buttonStyle(.secondary)
-            }
-            .controlSize(.large)
-            .frame(maxWidth: 420)
-            HStack(spacing: Space.p8) {
-                Text("icon").font(Theme.monoSmall).foregroundStyle(Theme.tertiary).frame(width: 24, alignment: .leading)
-                IconButton(symbol: "arrow.clockwise", help: "Refresh") {}
-                IconButton(symbol: "square.and.arrow.up", help: "Share", bordered: true) {}
-                IconButton(symbol: "trash", help: "Delete", role: .destructive) {}
-                IconButton(symbol: "xmark", help: "Close") {}.controlSize(.small)
-                Button("Remove from trash-can-01") {}.buttonStyle(.dangerSolid)
-            }
-        }
-    }
-
-    private var badges: some View {
-        VStack(alignment: .leading, spacing: Space.p16) {
-            FlowLayout(spacing: Space.p6, lineSpacing: Space.p8) {
-                Badge("Fallback")
-                Badge("Owner", tone: .success)
-                Badge("Info", tone: .info)
-                Badge("Signed out", tone: .warning)
-                Badge("Offline", tone: .danger)
-                Badge("Merged", symbol: "arrow.triangle.merge", tone: .custom(Theme.merged))
-                Badge("Connected · 38 ms", tone: .success, dot: true)
-                Badge("Needs sign-in", tone: .warning, dot: true)
-                Badge("Updating", tone: .info, dot: true)
-            }
-            // The incident: one email, two places.
-            SettingsGroup {
-                DataRow(title: "ops@example.com", subtitle: "Claude · hub login", titleTruncation: .middle) {
-                    ProviderMark(provider: "claude", size: 16)
-                } accessories: {
-                    ScopeTag(.hub("studio"))
-                }
-                RowDivider()
-                DataRow(title: "ops@example.com", subtitle: "Claude · machine login", titleTruncation: .middle) {
-                    ProviderMark(provider: "claude", size: 16)
-                } accessories: {
-                    ScopeTag(.machine("trash-can-01"))
-                }
-                RowDivider()
-                DataRow(title: "MacBook Pro", subtitle: "Signed in 2 days ago") {
-                    Image(systemName: "laptopcomputer").foregroundStyle(Theme.secondary)
-                } accessories: {
-                    ScopeTag(.device)
-                }
-                RowDivider()
-                DataRow(title: "sam@example.com", subtitle: "A person a bot answers") {
-                    Image(systemName: "person").foregroundStyle(Theme.secondary)
-                } accessories: {
-                    ScopeTag(.bot("trash-can", machine: "studio"))
-                }
-            }
-        }
-    }
-
-    private var headers: some View {
-        VStack(alignment: .leading, spacing: Space.p20) {
-            PageHeader(title: "Providers", status: "5 accounts · 1 needs sign-in") {
-                PaneButton(title: "Update All", symbol: "arrow.down.circle") {}
-                PaneButton(title: "Add Account", symbol: "plus", prominent: true) {}
-            }
-            .environment(\.pageMargin, 0)
-            .surface()
-            VStack(alignment: .leading, spacing: Space.p12) {
-                SectionHeader(title: "Accounts", count: 3) {
-                    Button("Add…", systemImage: "plus") {}.buttonStyle(.ghost)
-                }
-                SectionHeader("Needs you", count: 1)
-            }
-        }
-    }
-
-    private var table: some View {
-        SortableTable("gallery.logins", rows: GalleryLogin.samples, sortedBy: TableSort(column: "Session left", ascending: false),
-                      columns: compact ? GalleryLogin.compactColumns : GalleryLogin.columns, open: { _ in }) { _ in
-            Button("Rename…", systemImage: "pencil") {}
-            Divider()
-            Button("Remove…", systemImage: "trash", role: .destructive) {}
-        }
-    }
-
-    private var rows: some View {
-        VStack(alignment: .leading, spacing: Space.p20) {
-            SettingsGroup {
-                DataRow(title: "work@example.com", subtitle: "Claude · on 3 machines", open: {}) {
-                    ProviderMark(provider: "claude", size: 16)
-                } accessories: {
-                    Badge("Fallback")
-                }
-                RowDivider()
-                DataRow(title: "studio", subtitle: "Hub · 4 machines") {
-                    Badge("Connected", tone: .success, dot: true)
-                } menu: {
-                    Button("Open") {}
-                }
-            }
-            KeyValueList {
-                KeyValueRow("Host id", "h-3f9a2c7e-41d0-4b8e-9a7d-2f8c5e1b0a63", mono: true, copyable: true)
-                KeyValueRow("Version", "0.21.0", mono: true)
-                KeyValueRow("Owner", "")
-                KeyValueRow(key: "Scope") { ScopeTag(.hub("studio")) }
-            }
-            .padding(Space.p16)
-            .surface()
-        }
-    }
-
-    private var callouts: some View {
-        VStack(alignment: .leading, spacing: Space.p12) {
-            Callout(.info, title: "Sessions move to another login when this one runs out",
-                    message: "herder never switches accounts before a limit is hit.")
-            Callout(tone: .warning, title: "ops@example.com is signed out on trash-can-01",
-                    message: "2 sessions are waiting.") {
-                Button("Sign In Again") {}.buttonStyle(.primary)
-            }
-            Callout(tone: .danger, title: "trash-can-01 can’t be reached", message: "Last seen 12 min. ago.") {
-                Button("Retry") {}.buttonStyle(.secondary)
-            }
-            Callout(.success, title: "All 3 machines are up to date")
-        }
-    }
-
-    private var forms: some View {
-        let fields = Group {
-            FormField(label: "Name", help: "Shown on every device.") {
-                TextInput(placeholder: "trash-can-01", text: .constant("trash-can-01"))
-            }
-            FormField(label: "Endpoint", error: "Not a URL. Start with https://") {
-                TextInput(placeholder: "https://", text: .constant("api.example"), mono: true)
-            }
-            FormField(label: "Label", help: "Blank uses the email.", optional: true) {
-                TextInput(placeholder: "Display label", text: .constant(""))
-            }
-        }
-        return Group {
-            if compact {
-                VStack(alignment: .leading, spacing: Space.p16) { fields }
-            } else {
-                HStack(alignment: .top, spacing: Space.p16) { fields }
-            }
-        }
-    }
-
-    private var empty: some View {
-        EmptyState(symbol: "person.badge.key", title: "No accounts yet",
-                   message: "Add a Claude, Codex or Gemini login to run sessions on your machines.") {
+    @ViewBuilder private var providerActions: some View {
+        IconButton(symbol: "arrow.clockwise", help: "Refresh usage") {}
+        if compact {
+            IconButton(symbol: "plus", help: "Add account") {}
+        } else {
             Button("Add Account", systemImage: "plus") {}.buttonStyle(.primary)
         }
-        .surface()
     }
 
-    private var menus: some View {
-        HStack(spacing: Space.p12) {
-            MoreMenu(help: "Actions for ops@example.com") {
-                Button("Rename…", systemImage: "pencil") {}
-                Divider()
-                Button("Remove from Hub…", systemImage: "trash", role: .destructive) {}
+    private var providers: some View {
+        VStack(alignment: .leading, spacing: Space.p20) {
+            Text("herder moves a session to the next account when one runs out. A hub login works on every machine; a machine login only on its own.")
+                .font(Theme.body).foregroundStyle(Theme.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, Space.p4)
+            providerSection("Claude", count: 3) {
+                DataRow(title: "ops@example.com", subtitle: compact ? "Hub login · In use" : "Hub login · CLI 2.1.310",
+                        titleTruncation: .middle, open: nil) {
+                    mark("claude")
+                } accessories: {
+                    ScopeTag(.hub("studio"))
+                    if !compact {
+                        usage(42)
+                        status(.success, "In use")
+                    }
+                } menu: {
+                    loginMenu(.hub("studio"))
+                }
+                RowDivider()
+                DataRow(title: "ops@example.com", subtitle: compact ? "Machine login · Fallback" : "Machine login · CLI 2.1.304",
+                        titleTruncation: .middle, open: nil) {
+                    mark("claude")
+                } accessories: {
+                    ScopeTag(.machine("trash-can-01"))
+                    if !compact {
+                        usage(7)
+                        status(.neutral, "Fallback")
+                    }
+                } menu: {
+                    loginMenu(.machine("trash-can-01"))
+                }
+                RowDivider()
+                DataRow(title: "sam@example.com", subtitle: compact ? "Hub login · Signed out" : "Hub login · CLI 2.1.310",
+                        titleTruncation: .middle, open: nil) {
+                    mark("claude")
+                } accessories: {
+                    if compact {
+                        ScopeTag(.hub("studio"))
+                    } else {
+                        Badge("Signed out", tone: .warning, dot: true)
+                        Button("Sign In Again…") {}.buttonStyle(.secondary).controlSize(.small)
+                    }
+                } menu: {
+                    loginMenu(.hub("studio"))
+                }
             }
-            ValueMenu(title: "Period", selection: .constant("week"), label: "This week") {
-                Text("Today").tag("today")
-                Text("This week").tag("week")
+            providerSection("Codex", count: 1) {
+                DataRow(title: "dev@example.com", subtitle: compact ? "Machine login · Ready" : "Machine login · CLI 0.48.0",
+                        titleTruncation: .middle, open: nil) {
+                    mark("codex")
+                } accessories: {
+                    ScopeTag(.machine("studio-mac"))
+                    if !compact {
+                        usage(86)
+                        status(.success, "Ready")
+                    }
+                } menu: {
+                    loginMenu(.machine("studio-mac"))
+                }
             }
+            providerSection("Gemini", count: 0) {
+                EmptyRow(text: "No Gemini accounts")
+            }
+        }
+        .frame(maxWidth: Theme.settingsWidth)
+        .frame(maxWidth: .infinity)
+    }
+
+    private func providerSection<Rows: View>(_ title: String, count: Int, @ViewBuilder rows: () -> Rows) -> some View {
+        VStack(alignment: .leading, spacing: Space.p8) {
+            SectionHeader(title: title, count: count) {
+                Button("Add…") {}.buttonStyle(.secondary)
+            }
+            .padding(.horizontal, Space.p4)
+            SettingsGroup { rows() }
         }
     }
 
-    private var confirmations: some View {
-        let hub = DestructiveAction(
+    private func mark(_ provider: String) -> some View {
+        ProviderMark(provider: provider, size: 15)
+            .frame(width: 28, height: 28)
+            .background(Theme.raised, in: .circle)
+    }
+
+    private func usage(_ percent: Double) -> some View {
+        HStack(spacing: Space.p6) {
+            UsageBar(percent: percent, height: 4).frame(width: 44)
+            Text("\(Int(percent))%").font(Theme.meta.monospacedDigit()).foregroundStyle(Theme.secondary)
+                .frame(width: 30, alignment: .trailing)
+        }
+    }
+
+    private func status(_ tone: Tone, _ text: String) -> some View {
+        Badge(text, tone: tone, dot: true).frame(width: 72, alignment: .leading)
+    }
+
+    @ViewBuilder private func loginMenu(_ scope: Scope) -> some View {
+        Button("Rename…", systemImage: "pencil") {}
+        Button("Copy Email", systemImage: "doc.on.doc") {}
+        Divider()
+        Button(scope.isFleetWide ? "Remove from Hub…" : "Remove from This Machine…", systemImage: "trash", role: .destructive) {}
+    }
+
+    private static var hubRemoval: DestructiveAction {
+        DestructiveAction(
             verb: "Remove", object: "Claude login", identity: "ops@example.com",
             scope: .hub("studio"),
             consequences: ["Sessions using it move to the hub’s other logins."],
             recovery: nil,
             irreversible: "The sign-in is deleted. To use ops@example.com again, someone has to sign in to Claude again.") { nil }
-        let machine = DestructiveAction(
-            verb: "Remove", object: "Claude login", identity: "ops@example.com",
-            scope: .machine("trash-can-01"),
-            recovery: "Its sign-in stays on trash-can-01: add the login there again and it is signed in at once.") { nil }
-        let pair = Group {
-            DestructiveConfirmation(action: hub).surface(radius: Radius.xl).frame(maxWidth: 480)
-            DestructiveConfirmation(action: machine).surface(radius: Radius.xl).frame(maxWidth: 480)
-        }
-        return Group {
-            if compact {
-                VStack(alignment: .leading, spacing: Space.p16) { pair }
-            } else {
-                HStack(alignment: .top, spacing: Space.p16) { pair }
-            }
-        }
-    }
-}
-
-/// A part of the gallery: its title, what it shows, then the samples, under a hairline.
-private struct GallerySection<Content: View>: View {
-    let title: String
-    let note: String
-    @ViewBuilder var content: Content
-
-    init(_ title: String, note: String, @ViewBuilder content: () -> Content) {
-        self.title = title
-        self.note = note
-        self.content = content()
     }
 
-    var body: some View {
+    // MARK: Session
+
+    private var session: some View {
         VStack(alignment: .leading, spacing: Space.p16) {
-            Rectangle().fill(Theme.stroke).frame(height: 1)
-            VStack(alignment: .leading, spacing: Space.p4) {
-                Text(title).font(Theme.heading).foregroundStyle(Theme.text)
-                Text(note).font(Theme.meta).foregroundStyle(Theme.tertiary)
-                    .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Spacer(minLength: compact ? Space.p32 : Space.p48)
+                Text("The migration test fails about one run in five. Find out why and fix it.")
+                    .font(Theme.body).foregroundStyle(Theme.onBubble)
+                    .padding(.horizontal, Space.p12)
+                    .padding(.vertical, Space.p8)
+                    .background(Theme.bubble, in: .rect(cornerRadius: Radius.xl))
             }
-            content
-        }
-    }
-}
-
-private struct SwatchRow: View {
-    let title: String
-    let swatches: [(String, Color)]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Space.p8) {
-            Text(title).font(Theme.label).foregroundStyle(Theme.secondary)
-            FlowLayout(spacing: Space.p12, lineSpacing: Space.p12) {
-                ForEach(swatches, id: \.0) { swatch in
-                    VStack(alignment: .leading, spacing: Space.p6) {
-                        RoundedRectangle(cornerRadius: Radius.md).fill(swatch.1)
-                            .overlay(RoundedRectangle(cornerRadius: Radius.md).strokeBorder(Theme.stroke))
-                            .frame(width: 96, height: 44)
-                        Text(swatch.0).font(Theme.monoSmall).foregroundStyle(Theme.secondary)
-                    }
+            Text("It races the index rebuild: the test reads before `rebuild_index` commits. I made it wait for the rebuild’s event and ran it 200 times without a failure.")
+                .font(Theme.body).foregroundStyle(Theme.text)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: Space.p8) {
+                Image(systemName: "terminal").foregroundStyle(Theme.tertiary)
+                Text("cargo test -p herder-store migration").font(Theme.mono).foregroundStyle(Theme.secondary)
+                    .lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: Space.p8)
+                Badge("Passed", tone: .success, dot: true)
+            }
+            .padding(.horizontal, Theme.cellPadding)
+            .frame(minHeight: Theme.rowHeight)
+            .surface()
+            Callout(tone: .warning, title: "Allow git push to origin?",
+                    message: "Pushes the branch fix-migration-race from ~/code/app on trash-can-01.") {
+                Button("Allow") {}.buttonStyle(.primary)
+                Button("Deny") {}.buttonStyle(.secondary)
+            }
+            Spacer(minLength: Space.p8)
+            VStack(alignment: .leading, spacing: Space.p12) {
+                Text("Reply to claude…").font(Theme.body).foregroundStyle(Theme.tertiary)
+                HStack(spacing: Space.p6) {
+                    Badge(text: "claude", symbol: "sparkle")
+                    Badge(text: "trash-can-01", symbol: "desktopcomputer")
+                    Spacer(minLength: Space.p8)
+                    CircleButton(symbol: "arrow.up", help: "Send") {}
                 }
             }
+            .padding(Space.p12)
+            .surface(radius: Radius.xl)
+        }
+        .frame(maxWidth: 680, maxHeight: .infinity, alignment: .top)
+        .frame(maxWidth: .infinity)
+    }
+
+    // MARK: Machines
+
+    private var machines: some View {
+        VStack(alignment: .leading, spacing: Space.p8) {
+            SectionHeader("Hub studio", count: 3).padding(.horizontal, Space.p4)
+            SettingsGroup {
+                machine("trash-can-01", "Linux · herder 0.21.0 · 4 sessions", symbol: "server.rack", tone: .success, state: "Connected")
+                RowDivider()
+                machine("studio-mac", "macOS · herder 0.21.0 · 2 sessions", symbol: "macmini", tone: .success, state: "Connected")
+                RowDivider()
+                machine("work-mbp", "macOS · last seen 12 min. ago", symbol: "laptopcomputer", tone: .danger, state: "Offline")
+            }
+        }
+        .frame(maxWidth: Theme.settingsWidth)
+        .frame(maxWidth: .infinity)
+    }
+
+    private func machine(_ name: String, _ detail: String, symbol: String, tone: Tone, state: String) -> some View {
+        DataRow(title: name, subtitle: detail, open: {}) {
+            Image(systemName: symbol).font(Theme.body).foregroundStyle(Theme.secondary)
+                .frame(width: 28, height: 28)
+                .background(Theme.raised, in: .circle)
+        } accessories: {
+            Badge(state, tone: tone, dot: true)
         }
     }
 }
 
-private struct TypeSample: View {
-    let name: String
-    let font: Font
-    let text: String
-    var color = Theme.text
+/// A window of the gallery: the Mac's sidebar and toolbar around a page, or an iPhone's screen
+/// with its large title when `compact`.
+private struct GalleryWindow<Actions: View, Content: View>: View {
+    let title: String
+    let selected: String
+    let height: CGFloat
+    let compact: Bool
+    @ViewBuilder var actions: Actions
+    @ViewBuilder var content: Content
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: Space.p16) {
-            Text(name).font(Theme.monoSmall).foregroundStyle(Theme.tertiary).frame(width: 64, alignment: .leading)
-            Text(text).font(font).foregroundStyle(color).lineLimit(1)
+        HStack(spacing: 0) {
+            if !compact {
+                GallerySidebar(selected: selected)
+                Rectangle().fill(Theme.stroke).frame(width: 1)
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: Space.p8) {
+                    Text(title)
+                        .font(compact ? Font.largeTitle.weight(.bold) : Theme.page)
+                        .foregroundStyle(Theme.text)
+                        .lineLimit(1)
+                    Spacer(minLength: Space.p8)
+                    actions
+                }
+                .padding(.horizontal, compact ? Space.p16 : Space.p20)
+                .frame(minHeight: Theme.headerHeight)
+                content
+                    .padding(.horizontal, compact ? Space.p16 : Space.p24)
+                    .padding(.top, Space.p8)
+                    .padding(.bottom, Space.p24)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .layer(.canvas)
         }
+        .frame(height: compact ? nil : height)
+        .fixedSize(horizontal: false, vertical: compact)
+        .clipShape(.rect(cornerRadius: Radius.xl))
+        .overlay(RoundedRectangle(cornerRadius: Radius.xl).strokeBorder(Theme.stroke))
     }
 }
 
-private struct GalleryLogin: Identifiable {
-    let id: String
-    let provider: String
-    let scope: Scope
-    let left: Double
-    let used: Date
+/// The Mac's sidebar, as the app's: search, its sections with the one shown selected, then
+/// Settings at its foot.
+private struct GallerySidebar: View {
+    let selected: String
 
-    static let samples = [
-        GalleryLogin(id: "ops@example.com", provider: "claude", scope: .hub("studio"), left: 0.62, used: .now.addingTimeInterval(-190)),
-        GalleryLogin(id: "ops@example.com ", provider: "claude", scope: .machine("trash-can-01"), left: 0.18, used: .now.addingTimeInterval(-4000)),
-        GalleryLogin(id: "release-automation-bot@infrastructure.example.com", provider: "codex", scope: .machine("work-mbp"),
-                     left: 0.91, used: .now.addingTimeInterval(-90000)),
+    private static let sections = [
+        ("Sessions", "text.bubble"), ("Machines", "desktopcomputer"), ("Providers", "person.2"),
+        ("Hub", "point.3.filled.connected.trianglepath.dotted"), ("Bots", "bubble.left.and.bubble.right"),
     ]
 
-    static var columns: [SortableColumn<GalleryLogin>] { [
-        SortableColumn("Login", truncation: .middle, value: \.id) { login in
-            HStack(spacing: Space.p8) {
-                ProviderMark(provider: login.provider, size: 14)
-                Text(login.id.trimmingCharacters(in: .whitespaces)).truncationMode(.middle)
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.p2) {
+            HStack(spacing: Space.p6) {
+                Image(systemName: "magnifyingglass")
+                Text("Search")
+                Spacer(minLength: 0)
             }
-        },
-        SortableColumn("Scope", width: 150) { ScopeTag($0.scope) },
-        SortableColumn("Session left", width: 110, value: \.left) { UsageBar(percent: (1 - $0.left) * 100).frame(width: 80) },
-        SortableColumn("Last used", width: 96, alignment: .trailing, value: \.used) {
-            RelativeTime(date: $0.used).font(Theme.meta).foregroundStyle(Theme.secondary)
-        },
-    ] }
+            .font(Theme.body)
+            .foregroundStyle(Theme.tertiary)
+            .padding(.horizontal, Space.p8)
+            .frame(height: ControlHeight.md)
+            .background(Theme.raised.opacity(0.6), in: .rect(cornerRadius: Radius.sm))
+            .padding(.top, Theme.headerHeight - Space.p8)
+            .padding(.bottom, Space.p12)
+            ForEach(Self.sections, id: \.0) { section in
+                item(section.0, symbol: section.1)
+            }
+            Spacer(minLength: Space.p16)
+            item("Settings", symbol: "gearshape")
+        }
+        .padding(.horizontal, Space.p8)
+        .padding(.bottom, Space.p12)
+        .frame(width: 200)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(Theme.pane)
+    }
 
-    static var compactColumns: [SortableColumn<GalleryLogin>] { [
-        SortableColumn("Login", truncation: .middle, value: \.id) { Text($0.id.trimmingCharacters(in: .whitespaces)) },
-        SortableColumn("Scope", width: 130) { ScopeTag($0.scope) },
-    ] }
+    private func item(_ title: String, symbol: String) -> some View {
+        let on = title == selected
+        return HStack(spacing: Space.p8) {
+            Image(systemName: symbol)
+                .foregroundStyle(on ? Theme.text : Theme.secondary)
+                .frame(width: 18)
+            Text(title).foregroundStyle(Theme.text)
+            Spacer(minLength: 0)
+        }
+        .font(Theme.body)
+        .padding(.horizontal, Space.p8)
+        .frame(height: Theme.rowHeight - Space.p6)
+        .background(on ? Theme.raised : .clear, in: .rect(cornerRadius: Radius.sm))
+    }
 }
 
 #Preview("DesignGallery") {

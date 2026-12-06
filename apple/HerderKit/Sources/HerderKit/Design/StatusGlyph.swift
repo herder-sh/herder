@@ -204,7 +204,7 @@ extension PrState {
     }
 }
 
-/// A thin usage bar: neutral below 70%, accent from 70%, red from 90%, as the TUI colours it.
+/// A thin usage bar: neutral below 70%, amber from 70%, red from 90%, as the TUI colours it.
 struct UsageBar: View {
     let percent: Double
     var height: CGFloat = 6
@@ -221,6 +221,6 @@ struct UsageBar: View {
     }
 
     private var color: Color {
-        percent >= 90 ? Theme.failure : percent >= 70 ? Theme.limit : Theme.secondary
+        percent >= 90 ? Theme.failure : percent >= 70 ? Theme.attention : Theme.secondary
     }
 }

@@ -1,16 +1,19 @@
 import SwiftUI
 
-/// herder's button: a `Button` with one of these styles, sized by `controlSize`.
+/// herder's button: a `Button` with one of these styles, sized by `controlSize`. They are the
+/// Mac's push buttons: a flat face, a 1 pt border, 6 pt corners, no glow.
 ///
-/// - `.primary`: the one action a page, sheet or card is for. At most one per view.
-/// - `.secondary`: every other action that deserves a button.
+/// - `.primary`: the default action, in the system blue. At most one per view: the action a
+///   page, sheet or card is for.
+/// - `.secondary`: every other action that deserves a button, as a plain push button.
 /// - `.ghost`: actions in toolbars and dense rows that should not draw the eye.
-/// - `.danger`: opens a removal (`Remove…`, `Forget…`), which then asks in a
-///   `DestructiveConfirmation`. Never the default action.
-/// - `.dangerSolid`: the button that carries the removal out, inside the confirmation only.
+/// - `.danger`: opens a removal (`Remove…`, `Forget…`): a push button with a red label, which
+///   then asks in a `DestructiveConfirmation`. Never the default action.
+/// - `.dangerSolid`: the button that carries the removal out, inside the confirmation only:
+///   a red label until the removal can go ahead, then solid red.
 ///
-/// Sizes: `.controlSize(.small)` (sm) in rows, cards and section headers; the default
-/// `.regular` (md) in page headers, forms and sheets; `.large` (lg) for full-width buttons. For
+/// Sizes: `.controlSize(.small)` (sm) in rows, groups and section headers; the default
+/// `.regular` (md) in toolbars, forms and sheets; `.large` (lg) for full-width buttons. For
 /// a full-width button give its label `.frame(maxWidth: .infinity)`.
 ///
 /// ```swift
@@ -43,22 +46,28 @@ private struct HerderButtonBody: View {
     @Environment(\.isEnabled) private var enabled
     @State private var hovered = false
 
-    /// The removal's button, until its name is typed, keeps a readable label: outlined in red
-    /// rather than faded, and solid only once it can act.
+    /// The removal's button, until its name is typed, keeps a readable label: a push button
+    /// with a red label rather than a faded one, and solid only once it can act.
     private var waiting: Bool { kind == .dangerSolid && !enabled }
+    private var solid: Bool { kind == .primary || (kind == .dangerSolid && enabled) }
 
     var body: some View {
         let small = size == .small || size == .mini
+        #if os(macOS)
+        let shape = RoundedRectangle(cornerRadius: Radius.sm)
+        #else
         let shape = RoundedRectangle(cornerRadius: small ? Radius.sm : Radius.md)
+        #endif
         configuration.label
             .labelStyle(ButtonLabelStyle())
-            .font(small ? ButtonFont.small : ButtonFont.regular)
+            .font(small ? ButtonFont.small : solid ? ButtonFont.prominent : ButtonFont.regular)
             .lineLimit(1)
             .foregroundStyle(foreground)
             .padding(.horizontal, small ? Space.p8 : size == .large ? Space.p16 : Space.p12)
             .frame(minHeight: ControlHeight.of(size), maxHeight: ControlHeight.of(size))
             .background(fill, in: shape)
             .overlay(shape.strokeBorder(border))
+            .shadow(color: .black.opacity(kind == .ghost ? 0 : 0.08), radius: 0.5, y: 0.5)
             .opacity(enabled || waiting ? (configuration.isPressed ? 0.8 : 1) : 0.45)
             .contentShape(shape)
             .onHover { hovered = $0 && enabled }
@@ -78,33 +87,33 @@ private struct HerderButtonBody: View {
     }
 
     private var fill: AnyShapeStyle {
-        if waiting { return AnyShapeStyle(.card) }
+        if waiting { return AnyShapeStyle(Theme.control) }
         return switch kind {
-        case .primary: AnyShapeStyle(Theme.accent.opacity(hovered ? 0.88 : 1))
-        case .dangerSolid: AnyShapeStyle(Theme.dangerStrong.opacity(hovered ? 0.88 : 1))
-        case .secondary: hovered ? AnyShapeStyle(Theme.raised) : AnyShapeStyle(.card)
-        case .ghost: AnyShapeStyle(hovered ? Theme.raised : .clear)
-        case .danger: hovered ? AnyShapeStyle(Theme.dangerSubtle) : AnyShapeStyle(.card)
+        case .primary: AnyShapeStyle(Theme.accent.opacity(hovered ? 0.9 : 1))
+        case .dangerSolid: AnyShapeStyle(Theme.dangerStrong.opacity(hovered ? 0.9 : 1))
+        case .secondary, .danger: AnyShapeStyle(Theme.control)
+        case .ghost: AnyShapeStyle(hovered ? Theme.hover : .clear)
         }
     }
 
     private var border: Color {
-        if waiting { return Theme.dangerBorder }
+        if waiting { return Theme.strokeStrong }
         return switch kind {
         case .primary, .dangerSolid, .ghost: .clear
-        case .secondary: Theme.strokeStrong
-        case .danger: Theme.dangerBorder
+        case .secondary, .danger: Theme.strokeStrong
         }
     }
 }
 
 private enum ButtonFont {
     #if os(macOS)
-    static let regular = Font.system(size: 13, weight: .medium)
-    static let small = Font.system(size: 12, weight: .medium)
+    static let regular = Font.system(size: 13)
+    static let prominent = Font.system(size: 13, weight: .medium)
+    static let small = Font.system(size: 12)
     #else
-    static let regular = Font.subheadline.weight(.semibold)
-    static let small = Font.footnote.weight(.semibold)
+    static let regular = Font.body
+    static let prominent = Font.body.weight(.semibold)
+    static let small = Font.subheadline
     #endif
 }
 
@@ -161,13 +170,13 @@ private struct IconButtonBody: View {
 
     var body: some View {
         let side = ControlHeight.of(size)
-        let shape = RoundedRectangle(cornerRadius: size == .small ? Radius.sm : Radius.md)
+        let shape = RoundedRectangle(cornerRadius: Radius.sm)
         configuration.label
             .font((size == .small ? Font.footnote : Font.callout).weight(.medium))
             .foregroundStyle(danger ? Theme.danger : hovered ? Theme.text : Theme.secondary)
             .frame(width: side, height: side)
-            .background(hovered ? AnyShapeStyle(danger ? Theme.dangerSubtle : Theme.raised)
-                        : bordered ? AnyShapeStyle(.card) : AnyShapeStyle(.clear), in: shape)
+            .background(bordered ? AnyShapeStyle(Theme.control)
+                        : AnyShapeStyle(hovered ? Theme.hover : .clear), in: shape)
             .overlay(shape.strokeBorder(bordered ? Theme.strokeStrong : .clear))
             .opacity(enabled ? (configuration.isPressed ? 0.7 : 1) : 0.45)
             .contentShape(shape)

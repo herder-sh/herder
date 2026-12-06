@@ -1,8 +1,9 @@
 import SwiftUI
 
 /// A small label that states a fact about the thing beside it: "Fallback", "Owner",
-/// "Signed out". It is not clickable, so never blue unless it means info. `tone` colours it by
-/// meaning; with `dot` it becomes a status chip: a coloured dot and neutral text ("● Connected").
+/// "Signed out". A quiet grey outline pill with neutral text; `tone` colours only its glyph,
+/// never its fill. With `dot` it is a state instead: a coloured dot and a word, no pill
+/// ("● Connected"). It is not clickable.
 ///
 /// Do: one or two words, sentence case. Don't: a sentence, an action, or a badge for a default.
 struct Badge: View {
@@ -26,15 +27,13 @@ struct Badge: View {
     var body: some View {
         HStack(spacing: Space.p4) {
             if dot { Circle().fill(tone.foreground).frame(width: 6, height: 6) }
-            if let symbol { Image(systemName: symbol).imageScale(.small) }
-            Text(text).lineLimit(1)
+            if let symbol { Image(systemName: symbol).imageScale(.small).foregroundStyle(tone == .neutral ? Theme.secondary : tone.foreground) }
+            Text(text).lineLimit(1).foregroundStyle(Theme.secondary)
         }
         .font(Theme.caption)
-        .foregroundStyle(dot ? Theme.secondary : tone.foreground)
-        .padding(.horizontal, Space.p6)
+        .padding(.horizontal, dot ? 0 : Space.p8)
         .frame(minHeight: 18)
-        .background(dot ? Theme.raised : tone.fill, in: .rect(cornerRadius: Radius.xs))
-        .overlay(RoundedRectangle(cornerRadius: Radius.xs).strokeBorder(dot ? Theme.stroke : tone.border))
+        .overlay(Capsule().strokeBorder(dot ? .clear : Theme.strokeStrong))
         .fixedSize()
     }
 }
@@ -114,9 +113,9 @@ enum Scope: Hashable {
     }
 }
 
-/// A `Scope` as a tag: fleet-wide scopes tinted, one machine or this device neutral, each with
-/// its own icon, so a hub login and a machine login never look alike. Its tooltip spells out
-/// the reach.
+/// A `Scope` as a tag: each scope with its own glyph, in the system blue for one that reaches
+/// more than one machine, so a hub login and a machine login never look alike. Its tooltip
+/// spells out the reach.
 struct ScopeTag: View {
     let scope: Scope
 

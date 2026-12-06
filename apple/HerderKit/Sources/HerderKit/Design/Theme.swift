@@ -9,104 +9,103 @@ import AppKit
 /// herder's design tokens: colour roles, type, layout. Every view takes its colours, fonts,
 /// spacing, radii and motion from here (`Theme`, `Space`, `Radius`, `Motion`, `ControlHeight`);
 /// none uses a literal. `apple/HerderKit/DESIGN.md` says when to use each, and
-/// `DesignGallery` draws them all.
+/// `DesignGallery` draws real screens with them.
 ///
-/// The palette is neutral grey with one interactive blue, as Vercel's Geist is: surfaces a step
-/// apart, 1 pt borders instead of shadows, three text levels, and colour spent only on meaning
-/// (needs you, success, danger). Each role has a light and a dark value.
+/// The look is the Mac's own, as System Settings draws it: a plain window, grouped rows in
+/// rounded boxes a step off it, hairline separators, three text levels, the system blue for the
+/// one default action, links and focus, and colour otherwise spent only on meaning (needs you,
+/// success, danger), as a small dot or glyph beside a word, never as a tinted box. Each role has
+/// a light and a dark value.
 enum Theme {
     // MARK: Surfaces, lowest first. Views paint the layer they are on with `.ground` and a card
     // on it with `.card` (`Layer`), rather than these.
 
-    /// The canvas: under a page, a session and the empty detail pane.
-    static let canvas = Color(light: 0xFAFAFA, dark: 0x111111)
-    /// The sidebar and a list pane, one step from the canvas beside them.
-    static let pane = Color(light: 0xF4F4F4, dark: 0x161616)
-    /// A card, a settings group, a table's box, the composer: on the canvas or a pane.
-    static let card = Color(light: 0xFFFFFF, dark: 0x1A1A1A)
+    /// The window: under a page, a session and the empty detail pane.
+    static let canvas = Color(light: 0xFFFFFF, dark: 0x1E1E1E)
+    /// The sidebar and a list pane, one step from the window beside them.
+    static let pane = Color(light: 0xF0F0F0, dark: 0x232323)
+    /// A group of rows, a table's box, the composer: on the window or a pane.
+    static let card = Color(light: 0xF7F7F7, dark: 0x282828)
     /// A sheet and a popover.
-    static let sheet = Color(light: 0xF7F7F7, dark: 0x1C1C1C)
-    /// A card, a settings group or a field inside a sheet.
-    static let cardInSheet = Color(light: 0xFFFFFF, dark: 0x242424)
-    /// A neutral fill above any card: a row's hover and selection, a badge, a secondary button,
-    /// a code block.
-    static let raised = Color(light: 0xEFEFEF, dark: 0x272727)
+    static let sheet = Color(light: 0xF6F6F6, dark: 0x2A2A2A)
+    /// A group of rows inside a sheet.
+    static let cardInSheet = Color(light: 0xFFFFFF, dark: 0x313131)
+    /// A neutral fill above any group: a selected row, a badge's ground, a code block.
+    static let raised = Color(light: 0xE8E8E8, dark: 0x3A3A3A)
+    /// A row under the pointer, in every list and table alike.
+    static let hover = Color(light: 0xEFEFEF, dark: 0x2F2F2F)
+    /// A push button's face: a secondary button, a bordered icon button.
+    static let control = Color(light: 0xFFFFFF, dark: 0x3A3A3A)
+    /// A text field's ground.
+    static let field = Color(light: 0xFFFFFF, dark: 0x1F1F1F)
 
     // MARK: Borders. One point wide, always.
 
-    /// A card's, a field's, a table row's edge; where two equal layers meet.
-    static let stroke = Color(light: 0xE5E5E5, dark: 0x2B2B2B)
-    /// A border that must read on its own: a secondary button, a focused field's outer ring.
-    static let strokeStrong = Color(light: 0xD0D0D0, dark: 0x3D3D3D)
+    /// A group's edge and the separators between its rows; where two equal layers meet.
+    static let stroke = Color(light: 0xE6E6E6, dark: 0x363636)
+    /// A border that must read on its own: a push button's, a text field's.
+    static let strokeStrong = Color(light: 0xD4D4D4, dark: 0x474747)
 
     // MARK: Text, three levels.
 
     /// Titles, values, what the user reads first.
-    static let text = Color(light: 0x171717, dark: 0xEDEDED)
-    /// Descriptions, labels of values, a page's status sentence.
-    static let secondary = Color(light: 0x525252, dark: 0xA1A1A1)
+    static let text = Color(light: 0x1D1D1F, dark: 0xECECEC)
+    /// Descriptions, a row's second line, values beside their labels.
+    static let secondary = Color(light: 0x6E6E73, dark: 0x9A9A9A)
     /// Meta: times, counts, hints, placeholders, column headers.
-    static let tertiary = Color(light: 0x737373, dark: 0x7E7E7E)
+    static let tertiary = Color(light: 0x8A8A8E, dark: 0x787878)
 
-    // MARK: Accent: the one interactive colour.
+    // MARK: Accent: the system blue.
 
-    /// The primary button's fill, links, "+ Add …" rows, focus, a selected choice. Nothing that
-    /// is not clickable or selected is blue.
-    static let accent = Color(light: 0x0068D6, dark: 0x0A84FF)
+    /// The default button's fill (one per view), links, focus, a selected choice, a switch that
+    /// is on. Nothing that is not clickable or selected is blue.
+    static let accent = Color(light: 0x007AFF, dark: 0x0A84FF)
     /// Text and icons on `accent`.
     static let onAccent = Color.white
-    /// The fill of a selected choice and an info callout.
-    static let accentSubtle = Color(light: 0xEBF3FE, dark: 0x0F2236)
-    /// The border of a selected choice and an info callout.
-    static let accentBorder = Color(light: 0xB9D4F6, dark: 0x1E426B)
+    /// The fill of a selected choice.
+    static let accentSubtle = Color(light: 0xE8F1FE, dark: 0x1B2A3D)
+    /// The border of a selected choice.
+    static let accentBorder = Color(light: 0x99C2FF, dark: 0x2F5A8C)
 
-    // MARK: Status. Never colour alone: a glyph or a word carries each too (`StatusGlyph`).
+    // MARK: Status. A dot or glyph beside a word, never colour alone and never a tinted box
+    // (`StatusGlyph`, `Badge`).
 
-    /// Needs you: approvals, questions, anything waiting on the user. Also a warning callout's
-    /// colour, as a warning is something to look at.
-    static let attention = Color(light: 0xA35200, dark: 0xF5A524)
-    static let attentionSubtle = Color(light: 0xFFF6E5, dark: 0x271D0B)
-    static let attentionBorder = Color(light: 0xF3D9A6, dark: 0x5A4112)
-    /// Done, passing, connected, a switch that is on.
-    static let success = Color(light: 0x1A7F37, dark: 0x3FB950)
-    static let successSubtle = Color(light: 0xEAF6EE, dark: 0x0E2216)
-    static let successBorder = Color(light: 0xBCE3C8, dark: 0x1E4A2C)
+    /// Needs you: approvals, questions, anything waiting on the user, and a warning's glyph.
+    static let attention = Color(light: 0xB35C00, dark: 0xFF9F0A)
+    /// Done, passing, connected.
+    static let success = Color(light: 0x248A3D, dark: 0x30D158)
     /// An error, a failed turn, a closed PR, an offline machine: a state, not an action.
-    static let failure = Color(light: 0xCB2A2F, dark: 0xFF6166)
+    static let failure = Color(light: 0xD70015, dark: 0xFF453A)
     /// Running.
     static let running = accent
     /// Waiting for capacity, and idle.
-    static let waiting = Color(light: 0x8F8F8F, dark: 0x8F8F8F)
-    static let idle = Color(light: 0xBDBDBD, dark: 0x5C5C5C)
-    static let merged = Color(light: 0x8445BC, dark: 0xBF7AF0)
-    /// A plan limit running low: not amber, as it needs no answer yet.
-    static let limit = Color(light: 0xB4467F, dark: 0xE57BB8)
+    static let waiting = Color(light: 0x8E8E93, dark: 0x8E8E93)
+    static let idle = Color(light: 0xC7C7CC, dark: 0x5A5A5A)
+    /// A merged PR, a plan limit running low, a child session's mark: neutral, as none needs
+    /// an answer; their glyph and word tell them apart.
+    static let merged = secondary
+    static let limit = secondary
+    static let child = secondary
     /// Links in prose.
-    static let link = Color(light: 0x0068D6, dark: 0x52A8FF)
-    /// Marks a child session: its banner, header edge and composer.
-    static let child = Color(light: 0x6E56CF, dark: 0x9D8CF0)
+    static let link = accent
 
     // MARK: Danger: what removes, forgets or cannot be undone, and nothing else.
 
-    /// A danger button's label, a destructive menu item, a danger callout's icon.
-    static let danger = Color(light: 0xCB2A2F, dark: 0xFF6166)
-    /// The fill of a danger callout and of a danger button under the pointer.
-    static let dangerSubtle = Color(light: 0xFFF0F0, dark: 0x2A1314)
-    /// The border of a danger callout, a danger button and the danger zone.
-    static let dangerBorder = Color(light: 0xF6C6C8, dark: 0x5A1F23)
-    /// The fill of the one button that carries out a removal, in `DestructiveConfirmation`.
-    static let dangerStrong = Color(light: 0xD93036, dark: 0xE5484D)
+    /// A danger button's label, a destructive menu item, an irreversible removal's glyph.
+    static let danger = Color(light: 0xD70015, dark: 0xFF453A)
+    /// The fill of the one button that carries out a removal, once its name is typed.
+    static let dangerStrong = Color(light: 0xD70015, dark: 0xE5372C)
 
     // MARK: Chat.
 
     /// The user's own messages.
-    static let bubble = Color(light: 0xEBEBEB, dark: 0x262626)
-    static let onBubble = Color(light: 0x171717, dark: 0xEDEDED)
+    static let bubble = Color(light: 0xE9E9EB, dark: 0x2C2C2E)
+    static let onBubble = Color(light: 0x1D1D1F, dark: 0xECECEC)
     /// The ground of inline code in a bubble.
     static let onBubbleCode = onBubble.opacity(0.1)
 
-    /// A switch that is off: a clearly visible track under its white knob. On, it is `success`.
-    static let switchOff = Color(light: 0xD4D4D4, dark: 0x3A3A3A)
+    /// A switch that is off: a clearly visible track under its white knob. On, it is `accent`.
+    static let switchOff = Color(light: 0xE3E3E3, dark: 0x3A3A3A)
     /// The fills of a person's initials (`Avatar`), white on each in both appearances.
     static let avatars: [Color] = [0x6A5ACD, 0x2F8F83, 0xB5653A, 0x3D7FC1, 0xA8508F, 0x7A8A35]
         .map { Color(light: $0, dark: $0) }
@@ -114,28 +113,28 @@ enum Theme {
     // MARK: Type. The Mac uses the scale's point sizes; iOS the Dynamic Type styles nearest them.
 
     #if os(macOS)
-    /// A page's title.
-    static let page = Font.system(size: 20, weight: .semibold)
+    /// A page's title, in its toolbar.
+    static let page = Font.system(size: 15, weight: .bold)
     /// A sheet's title, an empty state's, a confirmation's.
-    static let heading = Font.system(size: 15, weight: .semibold)
-    /// A section header, a row's title.
+    static let heading = Font.system(size: 13, weight: .bold)
+    /// A section header over a group of rows.
     static let title = Font.system(size: 13, weight: .semibold)
-    /// A button, a form field's label, a key in a key/value list.
+    /// A row's title, a form field's label.
     static let label = Font.system(size: 13, weight: .medium)
     /// Body text and values.
     static let body = Font.system(size: 13)
     /// Times, counts, hints, a row's second line.
-    static let meta = Font.system(size: 11.5)
+    static let meta = Font.system(size: 11)
     /// A badge, a table's column titles.
-    static let caption = Font.system(size: 11, weight: .medium)
+    static let caption = Font.system(size: 11)
     #else
-    static let page = Font.title2.weight(.semibold)
+    static let page = Font.title2.weight(.bold)
     static let heading = Font.headline
-    static let title = Font.subheadline.weight(.semibold)
-    static let label = Font.subheadline.weight(.medium)
-    static let body = Font.subheadline
+    static let title = Font.headline
+    static let label = Font.body
+    static let body = Font.body
     static let meta = Font.footnote
-    static let caption = Font.caption.weight(.medium)
+    static let caption = Font.caption
     #endif
 
     /// Monospace is only for versions, branches, ids, paths and code.
@@ -154,16 +153,22 @@ enum Theme {
     #endif
     static let paneMargin: CGFloat = Space.p16
     static let pageWidth: CGFloat = 920
-    /// A settings page's column (`DetailPage`), centred in the room beside its index.
-    static let settingsWidth: CGFloat = 880
+    /// A settings page's column (`DetailPage`), centred in the room beside its index, as
+    /// System Settings centres its panes.
+    static let settingsWidth: CGFloat = 680
     /// A page header's height, the sidebar's top bar's on the Mac, so their lines meet.
     static let headerHeight: CGFloat = 52
     /// A section heading's line (Today, Accounts), over its rows.
     static let sectionHeight: CGFloat = 32
     /// A row of one line, and a row with a second line under its title. iOS rows grow from them
     /// with Dynamic Type.
-    static let rowHeight: CGFloat = 44
+    #if os(macOS)
+    static let rowHeight: CGFloat = 36
     static let tallRowHeight: CGFloat = 52
+    #else
+    static let rowHeight: CGFloat = 44
+    static let tallRowHeight: CGFloat = 60
+    #endif
     /// A cell's inset from its column's edge, in tables and grouped rows alike.
     static let cellPadding: CGFloat = Space.p12
 }
@@ -213,9 +218,9 @@ enum Motion {
 /// full-width buttons of a sheet's footer on iOS and of request cards.
 enum ControlHeight {
     #if os(macOS)
-    static let sm: CGFloat = 24
-    static let md: CGFloat = 32
-    static let lg: CGFloat = 40
+    static let sm: CGFloat = 22
+    static let md: CGFloat = 28
+    static let lg: CGFloat = 32
     #else
     static let sm: CGFloat = 30
     static let md: CGFloat = 36
@@ -231,13 +236,14 @@ enum ControlHeight {
     }
 }
 
-/// The meaning a badge, a callout or a status carries, and its colours.
+/// The meaning a badge, a callout or a status carries: the colour of its dot or glyph, and the
+/// glyph. Text stays neutral; a tone never fills a box.
 enum Tone: Hashable {
     case neutral, info, success, warning, danger
     /// A colour of its own, for a status the tones do not cover (merged, a child session).
     case custom(Color)
 
-    /// Its text and icon colour.
+    /// Its dot's and glyph's colour.
     var foreground: Color {
         switch self {
         case .neutral: Theme.secondary
@@ -246,30 +252,6 @@ enum Tone: Hashable {
         case .warning: Theme.attention
         case .danger: Theme.danger
         case .custom(let color): color
-        }
-    }
-
-    /// Its quiet fill.
-    var fill: Color {
-        switch self {
-        case .neutral: Theme.raised
-        case .info: Theme.accentSubtle
-        case .success: Theme.successSubtle
-        case .warning: Theme.attentionSubtle
-        case .danger: Theme.dangerSubtle
-        case .custom(let color): color.opacity(0.14)
-        }
-    }
-
-    /// Its border.
-    var border: Color {
-        switch self {
-        case .neutral: Theme.stroke
-        case .info: Theme.accentBorder
-        case .success: Theme.successBorder
-        case .warning: Theme.attentionBorder
-        case .danger: Theme.dangerBorder
-        case .custom(let color): color.opacity(0.35)
         }
     }
 
@@ -326,8 +308,9 @@ extension View {
     }
 
     /// A surface: the card fill of the layer in use (or `fill`) inside a 1 pt `border`, rounded
-    /// to `radius`. Elevation in herder is this border, not a shadow; only what floats over
-    /// the page (a popover, a toast) adds `floating()`.
+    /// to `radius`: a group of rows, one step off the window. Elevation in herder is this step,
+    /// not a shadow; only what floats over the page (a sheet, a popover, a toast) adds
+    /// `floating()`.
     func surface(radius: CGFloat = Radius.lg, border: Color = Theme.stroke) -> some View {
         surface(radius: radius, fill: CardStyle(), border: border)
     }
@@ -434,7 +417,7 @@ private extension NSColor {
 #endif
 
 extension View {
-    /// The primary fill on a control that is not a `Button` with a herder style, such as the
+    /// The default action's fill on a control that is not a `Button` with a herder style, such as the
     /// round send button: `Theme.accent` while `on`, else the plain `off` fill. Its label uses
     /// `Theme.onAccent` while on.
     func primaryFill<S: InsettableShape>(in shape: S, on: Bool = true, off: AnyShapeStyle = AnyShapeStyle(Theme.raised)) -> some View {

@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// A message inline in a page or sheet, in the flow of its content: `.info` for context the
+/// A message inline in a page or sheet, in the flow of its content, on a plain group with its
+/// tone only in its glyph: `.info` for context the
 /// user should know, `.warning` for something to look at, `.danger` for what is broken or
 /// cannot be undone, `.success` for a result. Its tone's icon leads, a bold title states the
 /// fact, an optional line says more, and `actions` carry the fix: every warning and danger
@@ -36,7 +37,7 @@ struct Callout<Actions: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(Space.p12)
-        .surface(radius: Radius.md, fill: tone.fill, border: tone.border)
+        .surface(radius: Radius.lg)
         .accessibilityElement(children: .combine)
     }
 }
@@ -65,7 +66,7 @@ struct EmptyState<Action: View>: View {
                 .font(.system(size: 20, weight: .regular))
                 .foregroundStyle(Theme.secondary)
                 .frame(width: 44, height: 44)
-                .surface(radius: Radius.lg, fill: Theme.raised)
+                .background(Theme.raised, in: .rect(cornerRadius: Radius.lg))
             VStack(spacing: Space.p4) {
                 Text(title).font(Theme.heading).foregroundStyle(Theme.text)
                 if !message.isEmpty {

@@ -72,8 +72,9 @@ extension View {
 /// 1. the exact object, with its identity and the scope tag that tells it from a namesake;
 /// 2. where it is removed from, and what that reaches ("every machine on hub studio" vs "only
 ///    trash-can-01");
-/// 3. what else is lost;
-/// 4. whether it can be undone, and how.
+/// 3. what happens with it, under the question;
+/// 4. whether it can be undone, and how: a red glyph and what is lost for good, or how to get
+///    it back.
 ///
 /// A removal that cannot be undone or that reaches more than one machine asks the user to type
 /// its name. Escape cancels and Return never removes (but in the typed name's field, once it
@@ -86,26 +87,22 @@ struct DestructiveConfirmation: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Space.p20) {
-                    header
-                    subject
-                    if !action.consequences.isEmpty { consequences }
-                    undo
-                    if action.needsTyping { confirmField }
-                    if let refusal { Callout(.danger, title: "Couldn’t \(action.verb.lowercased()) it", message: refusal) }
-                }
-                .padding(Space.p24)
+        ScrollView {
+            VStack(alignment: .leading, spacing: Space.p16) {
+                header
+                subject
+                undo
+                if action.needsTyping { confirmField }
+                if let refusal { Callout(.danger, title: "Couldn’t \(action.verb.lowercased()) it", message: refusal) }
+                footer
             }
-            .scrollBounceBehavior(.basedOnSize)
-            Rectangle().fill(Theme.stroke).frame(height: 1)
-            footer
+            .padding(Space.p20)
         }
+        .scrollBounceBehavior(.basedOnSize)
         .layer(.sheet)
         .interactiveDismissDisabled(running)
         #if os(macOS)
-        .frame(minWidth: 320, idealWidth: 480, maxWidth: 480)
+        .frame(minWidth: 320, idealWidth: 460, maxWidth: 460)
         .fixedSize(horizontal: false, vertical: true)
         #else
         .presentationDetents([.medium, .large])
@@ -113,67 +110,74 @@ struct DestructiveConfirmation: View {
         #endif
     }
 
+    /// The question, and what happens with it under it.
     private var header: some View {
-        HStack(alignment: .top, spacing: Space.p12) {
-            Image(systemName: "trash")
-                .font(.body.weight(.semibold))
-                .foregroundStyle(Theme.danger)
-                .frame(width: 32, height: 32)
-                .surface(radius: Radius.md, fill: Theme.dangerSubtle, border: Theme.dangerBorder)
+        VStack(alignment: .leading, spacing: Space.p4) {
             Text(action.title)
                 .font(Theme.heading)
                 .foregroundStyle(Theme.text)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
+            ForEach(action.consequences, id: \.self) { line in
+                Text(line).font(Theme.body).foregroundStyle(Theme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
-    /// The object and its scope, as facts.
+    /// The object and its scope, as a group of facts.
     private var subject: some View {
-        VStack(alignment: .leading, spacing: Space.p12) {
-            VStack(alignment: .leading, spacing: Space.p2) {
-                HStack(spacing: Space.p8) {
-                    Text(action.identity).font(Theme.label).foregroundStyle(Theme.text)
-                        .lineLimit(1).truncationMode(.middle)
-                    ScopeTag(action.scope)
-                }
-                if !action.detail.isEmpty {
-                    Text(action.detail).font(Theme.meta).foregroundStyle(Theme.tertiary).lineLimit(1)
+        VStack(spacing: 0) {
+            fact(String(action.object.prefix(1)).uppercased() + String(action.object.dropFirst())) {
+                VStack(alignment: .trailing, spacing: Space.p2) {
+                    HStack(spacing: Space.p8) {
+                        Text(action.identity).font(Theme.body).foregroundStyle(Theme.text)
+                            .lineLimit(1).truncationMode(.middle)
+                        ScopeTag(action.scope)
+                    }
+                    if !action.detail.isEmpty {
+                        Text(action.detail).font(Theme.meta).foregroundStyle(Theme.tertiary).lineLimit(1)
+                    }
                 }
             }
-            KeyValueList(keyWidth: 96) {
-                KeyValueRow("What", String(action.object.prefix(1)).uppercased() + String(action.object.dropFirst()))
-                KeyValueRow("Where", action.scope.place)
-                KeyValueRow(key: "Reaches") {
-                    Text(action.scope.reach)
-                        .font(Theme.body.weight(action.scope.isFleetWide ? .semibold : .regular))
-                        .foregroundStyle(action.scope.isFleetWide ? Theme.danger : Theme.text)
-                }
+            RowDivider()
+            fact("Where") {
+                Text(action.scope.place).font(Theme.body).foregroundStyle(Theme.secondary)
+            }
+            RowDivider()
+            fact("Reaches") {
+                Text(action.scope.reach)
+                    .font(Theme.body.weight(action.scope.isFleetWide ? .semibold : .regular))
+                    .foregroundStyle(action.scope.isFleetWide ? Theme.text : Theme.secondary)
             }
         }
-        .padding(Space.p16)
         .surface()
     }
 
-    private var consequences: some View {
-        VStack(alignment: .leading, spacing: Space.p6) {
-            Text("What happens").font(Theme.label).foregroundStyle(Theme.text)
-            ForEach(action.consequences, id: \.self) { line in
-                HStack(alignment: .firstTextBaseline, spacing: Space.p8) {
-                    Circle().fill(Theme.tertiary).frame(width: 4, height: 4).alignmentGuide(.firstTextBaseline) { $0.height + 4 }
-                    Text(line).font(Theme.body).foregroundStyle(Theme.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
+    private func fact<Value: View>(_ key: String, @ViewBuilder value: () -> Value) -> some View {
+        HStack(spacing: Space.p12) {
+            Text(key).font(Theme.body).foregroundStyle(Theme.text)
+            Spacer(minLength: Space.p8)
+            value()
         }
+        .padding(.horizontal, Theme.cellPadding)
+        .frame(minHeight: Theme.rowHeight)
     }
 
-    @ViewBuilder private var undo: some View {
-        if let recovery = action.recovery {
-            Callout(.info, title: "Can be undone", message: recovery)
-        } else {
-            Callout(.danger, title: "This can’t be undone", message: action.irreversibleMessage)
+    /// Whether it can be undone: a red glyph and what is lost for good, or how to get it back.
+    private var undo: some View {
+        let irreversible = action.recovery == nil
+        return HStack(alignment: .firstTextBaseline, spacing: Space.p8) {
+            Image(systemName: irreversible ? "exclamationmark.triangle.fill" : "arrow.uturn.backward.circle")
+                .foregroundStyle(irreversible ? Theme.danger : Theme.secondary)
+            let lead = Text(irreversible ? "This can’t be undone." : "Can be undone.")
+                .foregroundStyle(Theme.text).fontWeight(.medium)
+            Text("\(lead) \(Text(action.recovery ?? action.irreversibleMessage))")
+                .font(Theme.body)
+                .foregroundStyle(Theme.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
+        .accessibilityElement(children: .combine)
     }
 
     private var confirmField: some View {
@@ -198,8 +202,7 @@ struct DestructiveConfirmation: View {
             .disabled(running || !action.confirms(typed))
             .accessibilityIdentifier("destructive-confirm")
         }
-        .padding(.horizontal, Space.p24)
-        .padding(.vertical, Space.p16)
+        .padding(.top, Space.p4)
     }
 
     private func perform() {

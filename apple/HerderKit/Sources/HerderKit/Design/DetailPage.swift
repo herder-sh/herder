@@ -204,7 +204,7 @@ struct NeedsAttention<Content: View>: View {
         VStack(alignment: .leading, spacing: 8) {
             SectionHeader("Needs attention")
             VStack(spacing: 0) { content }
-                .surface(border: Theme.attentionBorder)
+                .surface()
         }
         .detailSection("Needs attention")
     }
@@ -274,9 +274,9 @@ struct DangerZone<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            SectionHeader("Danger zone", tint: Theme.danger)
+            SectionHeader("Danger zone")
             VStack(spacing: 0) { content }
-                .surface(border: Theme.dangerBorder)
+                .surface()
         }
         .detailSection("Danger zone")
     }
