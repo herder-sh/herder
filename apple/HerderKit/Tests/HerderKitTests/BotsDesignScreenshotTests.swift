@@ -42,7 +42,7 @@ import Testing
                           notify: false)
         for device in Self.devices {
             for scheme in Self.schemes {
-                try await shoot(BotPersonSheet(bot: "trash-can", user: kim, set: { _ in }, remove: {}),
+                try await shoot(BotPersonSheet(bot: "trash-can", machine: "studio", user: kim, set: { _ in }, remove: {}),
                                 width: min(device.width, 480), height: 560, scheme: scheme,
                                 named: "botsds-person-\(device.name)")
             }
@@ -85,7 +85,7 @@ import Testing
                     ]
                 }
                 let knowledge = await machine.knowledge(editable: editable)
-                try await shoot(BotKnowledgeSheet(knowledge: knowledge, name: "trash-can"),
+                try await shoot(BotKnowledgeSheet(knowledge: knowledge, name: "trash-can", machine: "studio"),
                                 width: min(device.width, 560), height: 680, scheme: scheme,
                                 named: "botsds-knowledge-\(named)-\(device.name)")
             }
@@ -100,7 +100,7 @@ import Testing
                 setup.kind = kind
                 await setup.check([BotTarget(hostId: "studio", name: "studio"),
                                    BotTarget(hostId: "laptop", name: "laptop", problem: "Not connected.")])
-                let form = SheetScaffold(title: "Add Bot", height: 600, hint: "Tokens stay in the hub.") {
+                let form = SheetScaffold(title: "Add Bot", height: 600, hint: "Tokens go straight to the hub; herder never shows them again.") {
                     AddBotForm(setup: setup)
                 } footer: {
                     Spacer()

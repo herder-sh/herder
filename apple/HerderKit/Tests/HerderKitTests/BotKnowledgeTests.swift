@@ -46,14 +46,16 @@ struct BotKnowledgeTests {
     @Test func theRowSaysWhatTheBotKnows() async {
         let machine = Machine()
         let knowledge = await machine.knowledge()
-        #expect(knowledge.summary == "No instructions · No facts yet")
-        machine.bot.instructions = "Answer in British English."
+        #expect(knowledge.instructionsSummary == "None")
+        #expect(knowledge.memorySummary == "Nothing yet")
+        machine.bot.instructions = "Answer in British English.\nBe brief."
         machine.facts = [BotFact(id: "f1", text: "Ada leads payments", learnedAt: "2026-10-27T09:00:00Z",
                                  thread: nil, place: nil, by: nil)]
         await knowledge.bots.reload()
         await knowledge.reload()
-        #expect(knowledge.summary == "Instructions · 1 fact")
-        #expect(knowledge.instructions == "Answer in British English.")
+        #expect(knowledge.instructionsSummary == "Answer in British English.")
+        #expect(knowledge.memorySummary == "1 fact")
+        #expect(knowledge.instructions == "Answer in British English.\nBe brief.")
     }
 
     @Test func editedInstructionsSaveOnTheBotAndEmptyOnesAreNone() async {
