@@ -43,6 +43,7 @@ import Testing
         let signOut = sheet.signOutConfirmation(phone)
         #expect(signOut.title == "Sign out device Kim’s iPhone of this Mac, trash-can-01 and draugelis?")
         #expect(signOut.confirmTitle == "Sign out of this Mac, trash-can-01 and draugelis")
+        #expect(signOut.detail == "herder-ios", "two iPhones of one person differ by their id")
     }
 
     @Test func theActsForBannerNamesNoUserId() {

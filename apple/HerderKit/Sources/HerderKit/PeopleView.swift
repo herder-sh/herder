@@ -178,7 +178,7 @@ struct PersonSheet: View {
         let scope: Scope = names.count > 1 && names.count == directory.columns.count
             ? .allMachines : .machine(Directory.list(names))
         return DestructiveAction(verb: "Sign out", object: "device", identity: "\(person.name)’s \(device.title)",
-                                 scope: scope, preposition: "of",
+                                 detail: device.id, scope: scope, preposition: "of",
                                  consequences: ["Sessions open on it stop updating there."],
                                  recovery: "\(person.name) signs in on it again with their passkey.") {
             signOut(device)
