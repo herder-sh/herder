@@ -178,7 +178,7 @@ struct ActivityList: View {
     }
 
     private var groups: some View {
-        VStack(alignment: .leading, spacing: Space.p4) {
+        VStack(alignment: .leading, spacing: 0) {
             ForEach(Self.grouped(items), id: \.group) { group, members in
                 SectionHeader(group.title, count: members.count, tint: Theme.secondary)
                     .padding(.horizontal, Space.p16)
@@ -262,7 +262,7 @@ struct ActivityRow: View {
                 .accessibilityHidden(true)
         }
         .padding(.horizontal, Space.p16)
-        .frame(minHeight: Theme.tallRowHeight)
+        .frame(minHeight: Theme.rowHeight)
     }
 }
 
@@ -370,7 +370,7 @@ struct WarningCard: View {
         Callout(tone: .warning, title: warning.title,
                 message: warning.fix == nil ? warning.detail : "\(warning.detail) To fix it, run this on \(machine):") {
             if let fix = warning.fix {
-                TranscriptText(fix, style: .caption, monospaced: true)
+                Text(fix).font(Theme.monoSmall).foregroundStyle(Theme.text).textSelection(.enabled)
                 CopyButton(text: fix)
             }
         }
