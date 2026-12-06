@@ -1062,11 +1062,7 @@ impl Sections {
         let working = self.working(&machine.host_id, "secrets");
         // A way to the hub's secrets, not the page's one primary action.
         let open = |title: &str, hub: &HostId| {
-            let button = crate::design::button(
-                title,
-                crate::design::Kind::Secondary,
-                crate::design::Size::Small,
-            );
+            let button = crate::design::button(title, crate::design::Kind::Secondary);
             button.set_valign(gtk::Align::Center);
             let this = self.clone();
             let hub = hub.clone();
@@ -1639,19 +1635,14 @@ impl Sections {
     // screen: herder-update
     pub fn update_button(&self, machine: &Machine) -> gtk::Widget {
         if machine.herder_version.is_none() {
-            let copy = gtk::Button::builder()
-                .label("herder update")
-                .tooltip_text(format!(
-                    "Run it on {} to update herder there. Update once by hand; after that it \
-                     updates from here.",
-                    machine.name
-                ))
-                .valign(gtk::Align::Center)
-                .build();
-            copy.add_css_class("ds-button");
-            copy.add_css_class("secondary");
-            copy.add_css_class("ds-sm");
-            copy.add_css_class("ds-mono");
+            let copy = crate::design::button("herder update", crate::design::Kind::Secondary);
+            copy.set_tooltip_text(Some(&format!(
+                "Run it on {} to update herder there. Update once by hand; after that it \
+                 updates from here.",
+                machine.name
+            )));
+            copy.set_valign(gtk::Align::Center);
+            copy.add_css_class("monospace");
             copy.connect_clicked(|button| button.clipboard().set_text("herder update"));
             return copy.upcast();
         }
@@ -1666,7 +1657,6 @@ impl Sections {
         let button = crate::design::button(
             if underway { "Updating…" } else { "Update" },
             crate::design::Kind::Secondary,
-            crate::design::Size::Small,
         );
         button.set_tooltip_text(Some(&format!(
             "Update herder on {} to the latest release and restart it",
