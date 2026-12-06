@@ -62,7 +62,8 @@ struct ArtifactViewer: View {
                 } else if artifact != nil {
                     ProgressView().tint(Theme.tertiary)
                 } else {
-                    ContentUnavailableView("This artifact is gone", systemImage: "doc")
+                    EmptyState(symbol: "doc", title: "Artifact not found",
+                               message: "The session no longer has it.")
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -238,12 +239,9 @@ private struct ArtifactContent: View {
         case .text:
             CodeText(artifact: artifact, data: data)
         case .file:
-            ContentUnavailableView {
-                Label(artifact.name, systemImage: artifact.symbol)
-            } description: {
-                Text(artifact.summary)
-            } actions: {
-                Button("Save As…", action: save).buttonStyle(.borderedProminent)
+            EmptyState(symbol: artifact.symbol, title: artifact.name,
+                       message: "\(artifact.summary). herder can’t show this kind of file; save it to open it.") {
+                Button("Save As…", action: save).buttonStyle(.primary)
             }
         }
     }
@@ -301,11 +299,11 @@ private struct CodeText: View {
             ScrollView([.horizontal, .vertical]) {
                 Text(CodeHighlight.attributed(String(decoding: data.prefix(512 * 1024), as: UTF8.self),
                                               language: artifact.language))
-                    .font(.callout.monospaced())
+                    .font(Theme.body.monospaced())
                     .foregroundStyle(Theme.text)
                     .textSelection(.enabled)
                     .fixedSize()
-                    .padding(16)
+                    .padding(Space.p16)
                     .frame(minWidth: geometry.size.width, minHeight: geometry.size.height, alignment: .topLeading)
             }
         }

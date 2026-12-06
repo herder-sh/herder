@@ -188,55 +188,9 @@ struct ProjectPicker: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            if newProject || other {
-                // Scrolls on iOS, so the keyboard does not push its heading off the sheet.
-                #if os(iOS)
-                ScrollView { pathForm }
-                #else
-                pathForm
-                #endif
-            } else {
-                HStack(spacing: 10) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(Theme.tertiary)
-                    TextField("Start a session in…", text: $query)
-                        .textFieldStyle(.plain)
-                        .font(.title3)
-                        .foregroundStyle(Theme.text)
-                        .focused($searching)
-                        .onSubmit {
-                            if let first = projects.first { pick(first.id, first.machines) }
-                        }
-                }
-                .padding(.horizontal, 18)
-                .frame(height: 56)
-                Rectangle().fill(Theme.stroke).frame(height: 1)
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 2) {
-                        ForEach(projects, id: \.id) { project in
-                            PickRow(title: project.name, detail: project.machines.map(\.name).joined(separator: ", "),
-                                    symbol: "shippingbox", icon: ProjectIcon(projectId: project.id, name: project.name, image: fleet.projectIcon(project.id))) {
-                                pick(project.id, project.machines)
-                            }
-                        }
-                        PickRow(title: "Other repository…", detail: "", symbol: "folder.badge.plus") { other = true }
-                    }
-                    .padding(8)
-                }
-                #if os(macOS)
-                .frame(maxHeight: 360)
-                #endif
-            }
+        Group {
+            if newProject || other { pathForm } else { palette }
         }
-        // A palette on the Mac; on iOS it fills the system sheet.
-        #if os(macOS)
-        .frame(width: 520)
-        .fixedSize(horizontal: false, vertical: true)
-        #else
-        .frame(maxHeight: .infinity, alignment: .top)
-        #endif
-        .layer(.sheet)
-        .forcedColorScheme()
         .onAppear {
             hostId = machines.first?.hostId ?? ""
             searching = !newProject
@@ -255,109 +209,130 @@ struct ProjectPicker: View {
         .onChange(of: input.into) { input.addError = nil }
     }
 
+    /// The projects to start in, filtered as you type, then a row that adds one.
+    private var palette: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: Space.p12) {
+                Image(systemName: "magnifyingglass").foregroundStyle(Theme.tertiary)
+                TextField("Start a session in…", text: $query)
+                    .textFieldStyle(.plain)
+                    .font(Theme.heading.weight(.regular))
+                    .foregroundStyle(Theme.text)
+                    .focused($searching)
+                    .onSubmit {
+                        if let first = projects.first { pick(first.id, first.machines) }
+                    }
+            }
+            .padding(.horizontal, Space.p16)
+            .frame(height: Theme.headerHeight)
+            Rectangle().fill(Theme.stroke).frame(height: 1)
+            ScrollView {
+                VStack(alignment: .leading, spacing: Space.p2) {
+                    if machines.isEmpty {
+                        PaletteNote(text: "No machine is connected.")
+                    } else if projects.isEmpty && !query.trimmingCharacters(in: .whitespaces).isEmpty {
+                        PaletteNote(text: "No project matches “\(query.trimmingCharacters(in: .whitespaces))”.")
+                    }
+                    ForEach(projects, id: \.id) { project in
+                        PickRow(title: project.name, detail: project.machines.map(\.name).joined(separator: ", "),
+                                symbol: "shippingbox", icon: ProjectIcon(projectId: project.id, name: project.name, image: fleet.projectIcon(project.id))) {
+                            pick(project.id, project.machines)
+                        }
+                    }
+                    PickRow(title: "Add project…", detail: "", symbol: "plus") { other = true }
+                }
+                .padding(Space.p8)
+            }
+            #if os(macOS)
+            .frame(maxHeight: 360)
+            #endif
+        }
+        // A palette on the Mac; on iOS it fills the system sheet.
+        #if os(macOS)
+        .frame(width: 520)
+        .fixedSize(horizontal: false, vertical: true)
+        #else
+        .frame(maxHeight: .infinity, alignment: .top)
+        .presentationBackground(Theme.sheet)
+        #endif
+        .layer(.sheet)
+        .forcedColorScheme()
+    }
+
     /// Choose the machine first; repository paths always belong to that machine.
     private var pathForm: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            HStack {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Add project").font(.title3.weight(.semibold)).foregroundStyle(Theme.text)
-                    Text("Choose a repository on the machine where you’ll work.")
-                        .font(.subheadline).foregroundStyle(Theme.secondary)
-                }
-                Spacer()
-                Button { dismiss() } label: { Image(systemName: "xmark") }
-                    .buttonStyle(.plain).foregroundStyle(Theme.secondary)
-                    .accessibilityLabel("Cancel")
-                    .disabled(submitting)
-            }
+        SheetScaffold(title: "Add project", subtitle: "A repository on the machine where you’ll work.",
+                      height: input.cloning ? 520 : 640, busy: submitting) {
             if machines.isEmpty {
                 Text(existingProjectId == nil ? "Connect a machine to add a project." : "No other connected machine is available for this project.")
-                    .font(.subheadline).foregroundStyle(Theme.secondary)
+                    .font(Theme.body).foregroundStyle(Theme.secondary)
             } else {
-                HStack {
-                    Label("Machine", systemImage: "desktopcomputer")
-                        .font(.subheadline).foregroundStyle(Theme.secondary)
-                    Spacer()
+                FormField(label: "Machine") {
                     Picker("Machine", selection: $hostId) {
                         ForEach(machines, id: \.hostId) { machine in
                             Text(machine.name).tag(machine.hostId)
                         }
                     }
-                    .labelsHidden().pickerStyle(.menu)
+                    .labelsHidden().pickerStyle(.menu).fixedSize()
                 }
                 .disabled(submitting)
-                Picker("Repository source", selection: $input.cloning) {
-                    Text("Use existing").tag(false)
-                    Text("Clone repository").tag(true)
-                }
-                .pickerStyle(.segmented)
-                .disabled(submitting)
-                repositoryFields.disabled(submitting)
-            }
-            if let addError = input.addError {
-                VStack(alignment: .leading, spacing: 8) {
-                    Label(addError, systemImage: "exclamationmark.circle")
-                        .font(.footnote).foregroundStyle(Theme.failure)
-                    if input.cloning {
-                        Text("If this folder already contains your repository, use it instead.")
-                            .font(.footnote).foregroundStyle(Theme.secondary)
-                        Button("Use existing repository") {
-                            input.useExistingRepository()
+                FormField(label: "Repository", help: input.cloning
+                          ? "GitHub owner/repo or a git URL. Uses this machine’s git login."
+                          : "A folder on \(machines.first { $0.hostId == hostId }?.name ?? "the machine"): type its path or pick it below.",
+                          error: input.addError ?? "") {
+                    VStack(alignment: .leading, spacing: Space.p8) {
+                        Picker("Repository", selection: $input.cloning) {
+                            Text("Existing folder").tag(false)
+                            Text("Clone").tag(true)
                         }
-                        .disabled(submitting)
+                        .pickerStyle(.segmented).labelsHidden().fixedSize()
+                        repositoryFields
                     }
                 }
-                .padding(12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Theme.raised, in: .rect(cornerRadius: Radius.lg))
-            }
-            HStack {
-                Button("Cancel") { dismiss() }.disabled(submitting)
-                Spacer()
-                ActionButton(title: input.cloning ? "Clone and add" : "Add project", style: .primary) {
-                    await submitPath()
+                .disabled(submitting)
+                if input.addError != nil && input.cloning {
+                    Callout(tone: .info, title: "Already cloned there?",
+                            message: "If this folder already holds the repository, add it as it is.") {
+                        Button("Use Existing Folder") { input.useExistingRepository() }
+                            .buttonStyle(.secondary)
+                            .disabled(submitting)
+                    }
                 }
-                .frame(width: 160)
-                .disabled(!pathReady || submitting)
-                .opacity(pathReady ? 1 : 0.4)
-                .keyboardShortcut(.defaultAction)
             }
+        } footer: {
+            Spacer()
+            ActionButton(title: input.cloning ? "Clone and Add" : "Add Project", style: .primary) {
+                await submitPath()
+            }
+            .frame(width: 180)
+            .disabled(!pathReady || submitting)
+            .keyboardShortcut(.defaultAction)
         }
-        .padding(24)
-        .interactiveDismissDisabled(submitting)
     }
 
     @ViewBuilder private var repositoryFields: some View {
         if input.cloning {
-            Field(label: "Repository", hint: "GitHub owner/repo or a git URL. Uses this machine’s git login.") {
-                InputBox(placeholder: "owner/repo", text: $input.url, mono: true)
-                    .onChange(of: input.url) { old, new in
-                        input.updateCloneDestination(from: old, to: new)
-                    }
-            }
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text("Location").font(.subheadline).foregroundStyle(Theme.secondary)
-                    Spacer()
-                    Button(input.changingLocation ? "Done" : "Change location") { input.changingLocation.toggle() }
-                        .font(.subheadline)
+            TextInput(placeholder: "owner/repo", text: $input.url, mono: true)
+                .onChange(of: input.url) { old, new in
+                    input.updateCloneDestination(from: old, to: new)
                 }
+            HStack(alignment: .firstTextBaseline, spacing: Space.p8) {
+                Text("Into").font(Theme.meta).foregroundStyle(Theme.tertiary)
                 if input.changingLocation {
-                    InputBox(placeholder: "~/Projects/project", text: $input.into, mono: true)
+                    TextInput(placeholder: "~/Projects/project", text: $input.into, mono: true)
                 } else {
-                    TranscriptText(input.into.isEmpty ? "Enter a repository to choose its folder" : input.into,
+                    TranscriptText(input.into.isEmpty ? "—" : input.into,
                                    style: .caption, monospaced: true, color: Theme.secondary)
                 }
+                Spacer(minLength: 0)
+                Button(input.changingLocation ? "Done" : "Change…") { input.changingLocation.toggle() }
+                    .buttonStyle(.ghost).controlSize(.small)
             }
         } else {
-            Field(label: "Repository", hint: "Browse or enter a repository path on the selected machine.") {
-                VStack(spacing: 8) {
-                    InputBox(placeholder: "~/Projects/project", text: $input.repo, mono: true)
-                    FolderBrowser(fleet: fleet, hostId: hostId, picked: $input.repo)
-                        .id(hostId)
-                        .frame(height: 220)
-                }
-            }
+            TextInput(placeholder: "~/Projects/project", text: $input.repo, mono: true)
+            FolderBrowser(fleet: fleet, hostId: hostId, picked: $input.repo)
+                .id(hostId)
+                .frame(height: 220)
         }
     }
 
@@ -458,22 +433,33 @@ private struct PickRow: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 12) {
+            HStack(spacing: Space.p12) {
                 Group {
                     if let icon { icon } else { Image(systemName: symbol).foregroundStyle(Theme.secondary) }
                 }
                 .frame(width: 20)
-                Text(title).font(.body.weight(.medium)).foregroundStyle(Theme.text)
-                Spacer()
-                Text(detail).font(.footnote).foregroundStyle(Theme.tertiary).lineLimit(1)
+                Text(title).font(Theme.label).foregroundStyle(Theme.text).lineLimit(1)
+                Spacer(minLength: Space.p12)
+                Text(detail).font(Theme.meta).foregroundStyle(Theme.tertiary).lineLimit(1).truncationMode(.middle)
             }
-            .padding(.horizontal, 12)
-            .frame(height: 40)
-            .background(hovering ? Theme.raised : .clear, in: .rect(cornerRadius: 8))
+            .padding(.horizontal, Space.p12)
+            .frame(minHeight: ControlHeight.lg)
+            .background(hovering ? Theme.raised : .clear, in: .rect(cornerRadius: Radius.md))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
+    }
+}
+
+/// A line in the palette where its rows would be, saying why there are none.
+private struct PaletteNote: View {
+    let text: String
+
+    var body: some View {
+        Text(text).font(Theme.body).foregroundStyle(Theme.secondary)
+            .padding(.horizontal, Space.p12)
+            .frame(minHeight: ControlHeight.lg, alignment: .leading)
     }
 }
 
@@ -492,26 +478,28 @@ struct AddressRow: View {
     let remove: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 10) {
-                Text("\(index + 1)").monospacedDigit().foregroundStyle(Theme.tertiary)
+        VStack(alignment: .leading, spacing: Space.p4) {
+            HStack(spacing: Space.p8) {
+                Text("\(index + 1)").font(Theme.meta.monospacedDigit()).foregroundStyle(Theme.tertiary)
+                    .frame(minWidth: 12, alignment: .leading)
                 TranscriptText(address, style: .caption, monospaced: true)
                 statusView
-                Spacer()
-                Button("Move Up", systemImage: "chevron.up") { move(index - 1) }
-                    .disabled(index == 0)
-                Button("Move Down", systemImage: "chevron.down") { move(index + 1) }
-                    .disabled(index == count - 1)
-                Button("Remove", systemImage: "minus.circle", action: remove)
-                    .disabled(count == 1)
+                Spacer(minLength: Space.p8)
+                HStack(spacing: Space.p2) {
+                    IconButton(symbol: "chevron.up", help: "Move up") { move(index - 1) }
+                        .disabled(index == 0)
+                    IconButton(symbol: "chevron.down", help: "Move down") { move(index + 1) }
+                        .disabled(index == count - 1)
+                    IconButton(symbol: "minus.circle", help: "Remove address", action: remove)
+                        .disabled(count == 1)
+                }
+                .controlSize(.small)
             }
-            .labelStyle(.iconOnly)
-            .buttonStyle(.borderless)
-            .font(.subheadline)
             if case .failed(let message) = status {
-                Text(message).font(.caption).foregroundStyle(Theme.failure)
+                Label(message, systemImage: "exclamationmark.circle.fill")
+                    .font(Theme.meta).foregroundStyle(Theme.failure)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.leading, 17)
+                    .padding(.leading, 20)
             }
         }
     }
@@ -520,25 +508,17 @@ struct AddressRow: View {
     private var statusView: some View {
         switch status {
         case .inUse:
-            Text("In use").font(.caption.weight(.semibold)).foregroundStyle(Theme.success)
+            Badge("In use", tone: .success, dot: true)
         case .connecting:
-            HStack(spacing: 6) {
+            HStack(spacing: Space.p6) {
                 ProgressView().controlSize(.mini)
-                Text("Connecting…").font(.caption).foregroundStyle(Theme.tertiary)
+                Text("Connecting…").font(Theme.meta).foregroundStyle(Theme.tertiary)
             }
         case .available, .failed:
-            Button(action: connect) {
-                Text("Connect")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(Theme.secondary)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 2)
-                    .background(Theme.raised, in: .capsule)
-                    .overlay(Capsule().strokeBorder(Theme.stroke))
-            }
-            .buttonStyle(.plain)
-            .help("Move to the top and reconnect through this address now")
-            .disabled(busy)
+            Button("Connect", action: connect)
+                .buttonStyle(.secondary).controlSize(.small)
+                .help("Move to the top and reconnect through this address now")
+                .disabled(busy)
         }
     }
 }
@@ -617,8 +597,8 @@ struct LinkQualityView: View {
     let roundTrips: [RoundTrip]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 18) {
+        VStack(alignment: .leading, spacing: Space.p12) {
+            HStack(spacing: Space.p20) {
                 stat("Round trip", quality.lastRttMs.map { "\($0) ms" } ?? "—")
                 stat("Average", quality.averageRttMs.map { "\($0) ms" } ?? "—")
                 stat("Range", quality.minRttMs.flatMap { min in quality.maxRttMs.map { "\(min)–\($0) ms" } } ?? "—")
@@ -626,17 +606,18 @@ struct LinkQualityView: View {
             }
             if roundTrips.count > 1 { bars }
             if let verdict = LinkVerdict(quality) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: Space.p8) {
                     Circle().fill(color(verdict.level)).frame(width: 8, height: 8)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(verdict.summary).font(.footnote.weight(.semibold)).foregroundStyle(Theme.text)
+                    VStack(alignment: .leading, spacing: Space.p2) {
+                        Text(verdict.summary).font(Theme.title).foregroundStyle(Theme.text)
                         if !verdict.advice.isEmpty {
-                            Text(verdict.advice).font(.caption).foregroundStyle(Theme.secondary)
+                            Text(verdict.advice).font(Theme.meta).foregroundStyle(Theme.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                 }
             } else {
-                Text("Measuring…").font(.footnote).foregroundStyle(Theme.tertiary)
+                Text("Measuring…").font(Theme.meta).foregroundStyle(Theme.tertiary)
             }
         }
     }
@@ -665,9 +646,9 @@ struct LinkQualityView: View {
     }
 
     private func stat(_ label: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(value).font(.headline.monospacedDigit()).foregroundStyle(Theme.text)
-            Text(label).font(.caption).foregroundStyle(Theme.tertiary)
+        VStack(alignment: .leading, spacing: Space.p2) {
+            Text(value).font(Theme.heading.monospacedDigit()).foregroundStyle(Theme.text)
+            Text(label).font(Theme.meta).foregroundStyle(Theme.tertiary)
         }
     }
 }
@@ -785,19 +766,23 @@ struct FolderBrowser: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
-                Button { open(parent) } label: { SwiftUI.Image(systemName: "chevron.up") }
-                    .buttonStyle(.plain).foregroundStyle(Theme.secondary).disabled(path == "/")
+            HStack(spacing: Space.p4) {
+                IconButton(symbol: "chevron.up", help: "Parent folder") { open(parent) }
+                    .controlSize(.small)
+                    .disabled(path == "/")
                 Text(path).font(Theme.monoSmall).foregroundStyle(Theme.secondary).lineLimit(1).truncationMode(.head)
-                Spacer()
+                Spacer(minLength: 0)
                 if loading { ProgressView().controlSize(.mini).tint(Theme.tertiary) }
             }
-            .padding(.horizontal, 10)
-            .frame(height: 30)
+            .padding(.horizontal, Space.p4)
+            .frame(height: ControlHeight.md)
             Rectangle().fill(Theme.stroke).frame(height: 1)
             if let error {
-                Text(error).font(.footnote).foregroundStyle(Theme.failure).padding(10)
-                Spacer()
+                Label(error, systemImage: "exclamationmark.circle.fill")
+                    .font(Theme.meta).foregroundStyle(Theme.failure)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(Space.p12)
+                Spacer(minLength: 0)
             } else {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
@@ -807,23 +792,24 @@ struct FolderBrowser: View {
                             Button {
                                 if entry.isRepo { picked = full } else { open(full) }
                             } label: {
-                                HStack(spacing: 8) {
+                                HStack(spacing: Space.p8) {
                                     SwiftUI.Image(systemName: entry.isRepo ? "shippingbox.fill" : "folder")
-                                        .foregroundStyle(entry.isRepo ? Theme.attention : Theme.secondary)
+                                        .foregroundStyle(entry.isRepo ? Theme.text : Theme.tertiary)
                                         .frame(width: 18)
-                                    Text(entry.name).foregroundStyle(Theme.text)
-                                    if entry.isRepo { Text("repository").font(.caption).foregroundStyle(Theme.tertiary) }
-                                    Spacer()
-                                    if picked == full { SwiftUI.Image(systemName: "checkmark").foregroundStyle(Theme.text) }
+                                    Text(entry.name).font(Theme.body).foregroundStyle(Theme.text).lineLimit(1)
+                                    if entry.isRepo { Text("repository").font(Theme.meta).foregroundStyle(Theme.tertiary) }
+                                    Spacer(minLength: 0)
+                                    if picked == full {
+                                        SwiftUI.Image(systemName: "checkmark").font(Theme.label).foregroundStyle(Theme.accent)
+                                    }
                                     if entry.isRepo {
-                                        Button { open(full) } label: { SwiftUI.Image(systemName: "chevron.right") }
-                                            .buttonStyle(.plain).foregroundStyle(Theme.tertiary).help("Open the folder")
+                                        IconButton(symbol: "chevron.right", help: "Open the folder") { open(full) }
+                                            .controlSize(.small)
                                     }
                                 }
-                                .font(.subheadline)
-                                .padding(.horizontal, 10)
-                                .frame(height: 32)
-                                .background(picked == full ? Theme.raised : .clear)
+                                .padding(.horizontal, Space.p12)
+                                .frame(height: ControlHeight.md)
+                                .background(picked == full ? Theme.accentSubtle : .clear)
                                 .contentShape(.rect)
                             }
                             .buttonStyle(.plain)
@@ -832,8 +818,8 @@ struct FolderBrowser: View {
                 }
             }
         }
-        .background(.card, in: .rect(cornerRadius: Radius.lg))
-        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
+        .surface(radius: Radius.md, border: Theme.strokeStrong)
+        .clipShape(.rect(cornerRadius: Radius.md))
         .task { await load(picked.isEmpty ? "~" : picked) }
         // Typing browses: a path ending in "/" opens that folder; otherwise its folder is
         // shown, filtered to names starting with what follows the last "/".
