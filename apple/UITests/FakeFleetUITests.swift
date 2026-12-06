@@ -8,10 +8,13 @@ final class FakeFleetUITests: XCTestCase {
         let app = XCUIApplication()
         try app.launchOnFakeFleet()
 
-        XCTAssertTrue(app.staticTexts["All 2 machines connected"].waitForExistence(timeout: 15))
-
         // The Board, which no longer leads to Pull Requests.
-        XCTAssertTrue(app.navigationBars["Board"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Board"].waitForExistence(timeout: 15))
+        // The Board says "1 of 2 machines connected" only while one is not; once both are joined
+        // the line goes.
+        let notAll = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH 'machines connected'")).firstMatch
+        let joined = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: notAll)
+        XCTAssertEqual(XCTWaiter().wait(for: [joined], timeout: 15), .completed, "a fake machine never connected")
         let prs = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Pull Requests'")).firstMatch
         XCTAssertFalse(prs.exists, "the Board still leads to Pull Requests")
     }
