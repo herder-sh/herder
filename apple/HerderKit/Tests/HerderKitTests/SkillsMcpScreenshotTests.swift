@@ -27,7 +27,7 @@ import Testing
         let lists = try await mcpLists(long: true)
         let studio = try #require(fleet.machines.first)
         let machine = McpMachineServers(fleet: fleet, lists: lists, machine: studio, sheet: .constant(nil))
-            .background(.card, in: .rect(cornerRadius: Theme.corner))
+            .surface()
             .padding(20)
             .frame(maxHeight: .infinity, alignment: .top)
         try await shoot(machine, "mcp-machine-long", width: 390, height: 420, scheme: scheme)
@@ -62,7 +62,7 @@ import Testing
         let studio = try #require(fleet.machines.first)
         for width in [760, 390] as [CGFloat] {
             let view = McpMachineServers(fleet: fleet, lists: lists, machine: studio, sheet: .constant(nil))
-                .background(.card, in: .rect(cornerRadius: Theme.corner))
+                .surface()
                 .padding(20)
                 .frame(maxHeight: .infinity, alignment: .top)
             try await shoot(view, "mcp-machine", width: width, height: 360, scheme: scheme)
