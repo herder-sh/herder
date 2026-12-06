@@ -678,11 +678,11 @@ searchbar entry,
   padding: 0 16px 24px 16px;
 }
 
-/* Request cards: an amber edge and mark, as everything that waits on the user; the one
-   answer that lets the agent go on is the suggested (blue) button. */
+/* Request cards: an amber edge and mark, as everything that waits on the user; their
+   answers are the design system's buttons, the one that lets the agent go on primary. */
 .request-card {
   background-color: @herder_card;
-  border: 1px solid mix(@herder_card, @herder_attention, 0.5);
+  border: 1px solid @herder_attention_border;
   border-radius: 10px;
   padding: 16px;
   margin-bottom: 12px;
@@ -714,18 +714,12 @@ button.request-session {
   padding: 2px 0;
 }
 
-.request-card button.deny,
-.request-card button.allow,
 .request-card button.choice {
   min-height: 40px;
   border-radius: 8px;
-  font-weight: 600;
-}
-
-.request-card button.deny,
-.request-card button.choice {
+  font-weight: 500;
   background-color: @herder_card;
-  box-shadow: inset 0 0 0 1px alpha(currentColor, 0.18);
+  border: 1px solid @herder_stroke_strong;
 }
 
 /* Task rows, a card a day. */
@@ -1070,27 +1064,15 @@ button.pill-small {
   font-size: 0.8em;
 }
 
-/* A standing failure, with its fixes: a callout, amber for what the user can fix or wait
-   out, red for a turn that failed. */
+/* A standing failure, with its fixes: a `ds-callout`, warning or danger. */
 .failure-card {
-  background-color: mix(@herder_card, @herder_attention, 0.08);
-  border: 1px solid mix(@herder_card, @herder_attention, 0.4);
-  border-radius: 8px;
-  padding: 12px;
   margin: 6px 0;
+  color: @herder_text;
 }
 
-.failure-card.problem {
-  background-color: mix(@herder_card, @herder_error, 0.08);
-  border-color: mix(@herder_card, @herder_error, 0.4);
-}
-
-.failure-card .failure-icon {
-  color: @herder_attention;
-}
-
-.failure-card.problem .failure-icon {
-  color: @herder_error;
+.failure-card .dim-label {
+  color: @herder_text_secondary;
+  opacity: 1;
 }
 
 .failure-details {
