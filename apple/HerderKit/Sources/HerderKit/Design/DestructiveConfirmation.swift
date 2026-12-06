@@ -13,7 +13,9 @@ struct DestructiveAction: Identifiable {
     /// The thing itself, as the user knows it: "ops@acme.com", "trash-can-01". The name typed
     /// to confirm.
     let identity: String
-    /// A second identifier that tells it apart from a namesake: an account id, a fingerprint.
+    /// A second name that tells it apart from a namesake, shown as a quiet line under it: a
+    /// label, when two logins share an email. Never a file name or an internal id; empty unless
+    /// it is needed.
     var detail = ""
     /// Where it is removed from.
     let scope: Scope
@@ -119,14 +121,18 @@ struct DestructiveConfirmation: View {
     /// The object and its scope, as facts.
     private var subject: some View {
         VStack(alignment: .leading, spacing: Space.p12) {
-            HStack(spacing: Space.p8) {
-                Text(action.identity).font(Theme.label).foregroundStyle(Theme.text)
-                    .lineLimit(1).truncationMode(.middle)
-                ScopeTag(action.scope)
+            VStack(alignment: .leading, spacing: Space.p2) {
+                HStack(spacing: Space.p8) {
+                    Text(action.identity).font(Theme.label).foregroundStyle(Theme.text)
+                        .lineLimit(1).truncationMode(.middle)
+                    ScopeTag(action.scope)
+                }
+                if !action.detail.isEmpty {
+                    Text(action.detail).font(Theme.meta).foregroundStyle(Theme.tertiary).lineLimit(1)
+                }
             }
             KeyValueList(keyWidth: 96) {
                 KeyValueRow("What", String(action.object.prefix(1)).uppercased() + String(action.object.dropFirst()))
-                if !action.detail.isEmpty { KeyValueRow("Id", action.detail, mono: true) }
                 KeyValueRow("Removed from", action.scope.place)
                 KeyValueRow(key: "Reaches") {
                     Text(action.scope.reach)

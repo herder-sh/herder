@@ -43,6 +43,10 @@ private struct HerderButtonBody: View {
     @Environment(\.isEnabled) private var enabled
     @State private var hovered = false
 
+    /// The removal's button, until its name is typed, keeps a readable label: outlined in red
+    /// rather than faded, and solid only once it can act.
+    private var waiting: Bool { kind == .dangerSolid && !enabled }
+
     var body: some View {
         let small = size == .small || size == .mini
         let shape = RoundedRectangle(cornerRadius: small ? Radius.sm : Radius.md)
@@ -55,24 +59,27 @@ private struct HerderButtonBody: View {
             .frame(minHeight: ControlHeight.of(size), maxHeight: ControlHeight.of(size))
             .background(fill, in: shape)
             .overlay(shape.strokeBorder(border))
-            .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.45)
+            .opacity(enabled || waiting ? (configuration.isPressed ? 0.8 : 1) : 0.45)
             .contentShape(shape)
             .onHover { hovered = $0 && enabled }
             .animation(Motion.quick, value: hovered)
+            .animation(Motion.quick, value: enabled)
             .hitTarget()
     }
 
     private var foreground: Color {
+        if waiting { return Theme.danger }
         switch kind {
-        case .primary, .dangerSolid: Theme.onAccent
-        case .secondary: Theme.text
-        case .ghost: hovered ? Theme.text : Theme.secondary
-        case .danger: Theme.danger
+        case .primary, .dangerSolid: return Theme.onAccent
+        case .secondary: return Theme.text
+        case .ghost: return hovered ? Theme.text : Theme.secondary
+        case .danger: return Theme.danger
         }
     }
 
     private var fill: AnyShapeStyle {
-        switch kind {
+        if waiting { return AnyShapeStyle(.card) }
+        return switch kind {
         case .primary: AnyShapeStyle(Theme.accent.opacity(hovered ? 0.88 : 1))
         case .dangerSolid: AnyShapeStyle(Theme.dangerStrong.opacity(hovered ? 0.88 : 1))
         case .secondary: hovered ? AnyShapeStyle(Theme.raised) : AnyShapeStyle(.card)
@@ -82,7 +89,8 @@ private struct HerderButtonBody: View {
     }
 
     private var border: Color {
-        switch kind {
+        if waiting { return Theme.dangerBorder }
+        return switch kind {
         case .primary, .dangerSolid, .ghost: .clear
         case .secondary: Theme.strokeStrong
         case .danger: Theme.dangerBorder

@@ -1327,6 +1327,14 @@ button.ds-button.danger:hover { background-color: @herder_danger_subtle; }
 button.ds-button.danger-solid { background-color: @herder_danger_strong; color: #ffffff; }
 button.ds-button.danger-solid:hover { background-color: alpha(@herder_danger_strong, 0.88); }
 button.ds-button:disabled { opacity: 0.45; }
+/* The removal's button, until the name is typed: its label stays readable, outlined in red,
+   and turns solid only once the name matches. */
+button.ds-button.danger-solid:disabled {
+  opacity: 1;
+  background-color: @herder_card;
+  color: @herder_danger;
+  border-color: @herder_danger_border;
+}
 button.ds-icon {
   min-width: 32px;
   min-height: 32px;

@@ -393,7 +393,8 @@ pub struct DestructiveAction {
     pub object: String,
     /// The thing itself, as the user knows it; the name typed to confirm.
     pub identity: String,
-    /// A second identifier that tells it from a namesake.
+    /// A second name that tells it from a namesake, as a quiet line under it: a label, when
+    /// two logins share an email. Never a file name or an internal id; empty unless needed.
     pub detail: String,
     pub scope: Scope,
     /// "from" or "on".
@@ -459,18 +460,20 @@ pub fn confirmation(action: &DestructiveAction) -> Confirmation {
     inner.set_margin_bottom(16);
     inner.set_margin_start(16);
     inner.set_margin_end(16);
+    let who = column(2);
     let identity = row(8);
     let name = label(&action.identity, &["ds-label"]);
     name.set_ellipsize(pango::EllipsizeMode::Middle);
     identity.append(&name);
     identity.append(&scope_tag(&action.scope));
-    inner.append(&identity);
+    who.append(&identity);
+    if !action.detail.is_empty() {
+        who.append(&label(&action.detail, &["ds-meta"]));
+    }
+    inner.append(&who);
     let what = capitalized(&action.object);
     let place = action.scope.place();
     let mut facts: Vec<(&str, &str, bool)> = vec![("What", &what, false)];
-    if !action.detail.is_empty() {
-        facts.push(("Id", &action.detail, true));
-    }
     facts.push(("Removed from", &place, false));
     let grid = key_values(&facts);
     let reach_key = label("Reaches", &["ds-body", "ds-secondary"]);
@@ -798,12 +801,12 @@ pub fn gallery() -> gtk::Box {
             verb: "Remove".to_owned(),
             object: "Claude login".to_owned(),
             identity: "ops@example.com".to_owned(),
-            detail: "claude-ops@example.com.json".to_owned(),
+            detail: String::new(),
             scope: Scope::Hub("studio".to_owned()),
             preposition: "from".to_owned(),
             consequences: vec![
-                "The hub’s CLIProxyAPI drops the login and its tokens.".to_owned(),
-                "Sessions on it move to the hub’s other logins.".to_owned(),
+                "The sign-in is deleted. To use this account again, someone has to sign in to Claude again.".to_owned(),
+                "Sessions using it move to the hub’s other logins.".to_owned(),
             ],
             recovery: None,
         },
@@ -831,13 +834,13 @@ fn machine_removal() -> DestructiveAction {
         verb: "Remove".to_owned(),
         object: "Claude login".to_owned(),
         identity: "ops@example.com".to_owned(),
-        detail: "claude-ops".to_owned(),
+        detail: String::new(),
         scope: Scope::Machine("trash-can-01".to_owned()),
         preposition: "from".to_owned(),
         consequences: Vec::new(),
         recovery: Some(
-            "The login stays in its config directory on trash-can-01, so adding it again there \
-             finds it signed in."
+            "Its sign-in stays on trash-can-01: add the login there again and it is signed in \
+             at once."
                 .to_owned(),
         ),
     }

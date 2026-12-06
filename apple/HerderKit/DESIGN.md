@@ -159,16 +159,20 @@ when the object could live in more than one place ("Remove from Hub…").
 @State private var removal: DestructiveAction?
 …
 removal = DestructiveAction(
-    verb: "Remove", object: "Claude login", identity: login.title, detail: accountId,
+    verb: "Remove", object: "Claude login", identity: login.title,
     scope: .hub(hubName),                  // or .machine(name), .allMachines, .device
-    consequences: ["Sessions on it move to the hub’s other logins."],
+    consequences: ["The sign-in is deleted. To use this account again, someone has to sign in to Claude again.",
+                   "Sessions using it move to the hub’s other logins."],
     recovery: nil) {                       // nil: cannot be undone
     await remove()                         // nil when done, else the refusal to show
 }
 …
 .destructiveConfirmation($removal)
 ```
-The sheet states the object and its `ScopeTag`, "Removed from" and "Reaches", what else is
+Write consequences in the user's words: what they lose and what they would have to do again,
+never how herder does it (no proxies, tokens, files or ids). `detail` is a quiet second name
+under the identity, only when it is needed to tell two namesakes apart (a label when two logins
+share an email); never a file name. The sheet states the object and its `ScopeTag`, "Removed from" and "Reaches", what else is
 lost, and an info ("Can be undone") or danger ("This can't be undone") callout. When
 `needsTyping` (fleet-wide or irreversible) the user types the identity. Escape cancels; Return
 never removes. The red button names the scope again ("Remove from trash-can-01"). A refusal is

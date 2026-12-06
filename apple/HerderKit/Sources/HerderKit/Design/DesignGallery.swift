@@ -304,15 +304,15 @@ struct DesignGallery: View {
 
     private var confirmations: some View {
         let hub = DestructiveAction(
-            verb: "Remove", object: "Claude login", identity: "ops@example.com", detail: "claude-ops@example.com.json",
+            verb: "Remove", object: "Claude login", identity: "ops@example.com",
             scope: .hub("studio"),
-            consequences: ["The hub’s CLIProxyAPI drops the login and its tokens.",
-                           "Sessions on it, on every machine of the hub, move to the hub’s other logins."],
+            consequences: ["The sign-in is deleted. To use this account again, someone has to sign in to Claude again.",
+                           "Sessions using it move to the hub’s other logins."],
             recovery: nil) { nil }
         let machine = DestructiveAction(
-            verb: "Remove", object: "Claude login", identity: "ops@example.com", detail: "claude-ops",
+            verb: "Remove", object: "Claude login", identity: "ops@example.com",
             scope: .machine("trash-can-01"),
-            recovery: "The login stays in its config directory on trash-can-01, so adding it again there finds it signed in.") { nil }
+            recovery: "Its sign-in stays on trash-can-01: add the login there again and it is signed in at once.") { nil }
         let pair = Group {
             DestructiveConfirmation(action: hub).surface(radius: Radius.xl).frame(maxWidth: 480)
             DestructiveConfirmation(action: machine).surface(radius: Radius.xl).frame(maxWidth: 480)
