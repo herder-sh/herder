@@ -1573,11 +1573,7 @@ impl BotPage {
             .title("Remove bot")
             .subtitle(format!("It stops answering in {}", kind_label(bot.kind)))
             .build();
-        let button = gtk::Button::builder()
-            .label("Remove…")
-            .valign(gtk::Align::Center)
-            .build();
-        button.add_css_class("destructive-action");
+        let button = crate::design::button("Remove…", crate::design::Kind::Danger);
         let page = integrations.clone();
         let (host, id) = (host_id.clone(), bot_id.clone());
         let (removed, machine_name) = (bot.clone(), machine.name.clone());
