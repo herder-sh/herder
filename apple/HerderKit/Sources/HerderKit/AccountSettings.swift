@@ -417,7 +417,7 @@ struct AddAccountForm: View {
             } label: {
                 HStack(spacing: Space.p8) {
                     Image(systemName: on ? "checkmark.square.fill" : "square")
-                        .foregroundStyle(on ? Theme.accent : Theme.tertiary)
+                        .foregroundStyle(on ? Theme.text : Theme.tertiary)
                     Text(target.name).font(Theme.label).foregroundStyle(target.problem == nil ? Theme.text : Theme.tertiary)
                     if let problem = target.problem {
                         Text(problem).font(Theme.meta).foregroundStyle(Theme.tertiary)
