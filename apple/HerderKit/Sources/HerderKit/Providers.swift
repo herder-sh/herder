@@ -355,10 +355,8 @@ struct ProvidersView: View {
     /// The login being renamed from the list, and the label typed for it.
     @State private var renaming: Change?
     @State private var label = ""
-    /// The login on several machines whose removal waits for one to be chosen.
+    /// The login asked about removing from the list.
     @State private var removing: Change?
-    /// The removal being confirmed.
-    @State private var removal: DestructiveAction?
     /// Why the last rename or removal from the list was refused.
     @State private var changeError: String?
     private let period = UsagePeriod.week
@@ -431,21 +429,24 @@ struct ProvidersView: View {
             Text(change.target.onHub ? "On every host of the hub. Leave it empty to go back to its email."
                  : "On every machine you own.")
         }
-        // A login on several machines is removed from one at a time: this picks the machine,
-        // then the confirmation states what goes from it.
-        .confirmationDialog("Remove \(removing?.login.title ?? "") from which machine?", isPresented: Binding(
+        .confirmationDialog(removing.map { question($0).title } ?? "", isPresented: Binding(
             get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible,
                             presenting: removing) { change in
-            if case .accounts(let rows) = change.target {
+            switch change.target {
+            case .hubLogin:
+                Button("Remove Login", role: .destructive) { remove(change) }
+            case .accounts(let rows) where rows.count == 1:
+                Button("Remove Account", role: .destructive) { remove(change) }
+                    .disabled(!rows[0].place.connected)
+            case .accounts(let rows):
                 ForEach(rows) { row in
-                    Button(row.place.name) { confirmRemoval(change, row: row) }
+                    Button("Remove from \(row.place.name)", role: .destructive) { remove(change, row: row) }
                         .disabled(!row.place.connected)
                 }
             }
-        } message: { _ in
-            Text("Each machine keeps its own copy of the login. You’ll see what goes before anything is removed.")
+        } message: { change in
+            Text(question(change).message)
         }
-        .destructiveConfirmation($removal)
     }
 
     /// The page's sections, a List on iPhone so each account row swipes, stacked in a scroll
@@ -497,24 +498,18 @@ struct ProvidersView: View {
                 label = login.subtitle ?? (login.email == nil ? login.account.label : "")
                 renaming = Change(login: login, target: target)
             },
-            remove: { login, target in confirmRemoval(Change(login: login, target: target)) }))
+            remove: { login, target in removing = Change(login: login, target: target) }))
         HerderVersionsSection(fleet: fleet).padding(.top, 28)
         if !fleet.mcpMachines.isEmpty { McpServersSection(fleet: fleet).padding(.top, 28) }
         if let report, !report.models.isEmpty { models(report.models).padding(.top, 28) }
     }
 
-    /// Asks to remove `change`'s login from `row`'s machine, or from its only place; first asks
-    /// which machine when it is on several.
-    private func confirmRemoval(_ change: Change, row: AccountMachine? = nil) {
-        let fleet = fleet
-        if let action = change.target.removal(of: change.login, row: row, perform: {
-            await LoginChanges(fleet: fleet).remove(change.target, row: row)
-        }) {
-            removing = nil
-            removal = action
-        } else {
-            removing = change
-        }
+    private func question(_ change: Change) -> (title: String, message: String) {
+        change.target.removalQuestion(title: change.login.title)
+    }
+
+    private func remove(_ change: Change, row: AccountMachine? = nil) {
+        Task { changeError = await LoginChanges(fleet: fleet).remove(change.target, row: row) }
     }
 
     /// The week's tokens and dollars per model, folded away until asked for.
@@ -804,8 +799,7 @@ struct ProviderAccountRow: View {
             if let rename { Button("Rename…", systemImage: "pencil", action: rename) }
             if let remove {
                 Divider()
-                Button(login.hubLogin != nil ? "Remove from Hub…" : "Remove…", systemImage: "trash",
-                       role: .destructive, action: remove)
+                Button("Remove…", systemImage: "trash", role: .destructive, action: remove)
             }
         }
         #if os(iOS)
@@ -869,8 +863,6 @@ struct ProviderAccountRow: View {
             if subtitle, let label = login.subtitle {
                 Text(label).foregroundStyle(Theme.tertiary).lineLimit(1).truncationMode(.tail)
             }
-            // One email can be a hub login and a machine login at once: the tag tells them apart.
-            if login.hubLogin != nil { ScopeTag(.hub(login.hub?.name ?? "")) }
             if login.endpoint != nil && !login.isHubProxy { Badge(text: "Endpoint") }
             if !login.fallbackOn.isEmpty { Badge(text: "Fallback") }
         }
@@ -880,7 +872,10 @@ struct ProviderAccountRow: View {
     /// endpoint account, whose server holds its limits.
     @ViewBuilder private func session(resets: Bool) -> some View {
         if login.signedOutEverywhere {
-            Badge("Signed out", tone: .warning)
+            Text("Signed out").font(Theme.meta.weight(.medium)).foregroundStyle(Theme.attention)
+                .padding(.horizontal, 8).padding(.vertical, 2)
+                .background(Theme.attention.opacity(0.12), in: .capsule)
+                .fixedSize()
         } else if let session = login.session {
             limit(session, resets: resets)
         } else {

@@ -188,13 +188,11 @@ struct AccountPageTests {
     }
 
     @Test func itAsksFirstAndSaysTheLoginStays() throws {
-        let machines = machines()
-        let login = try #require(ProviderAccounts(machines: machines, now: now).groups.first?.logins.first)
-        let row = try #require(try rows(machines).first)
-        let removal = try #require(LoginTarget.accounts([row]).removal(of: login, row: row) { nil })
-        #expect(removal.title == "Remove Claude login \(login.title) from work-mbp?")
-        #expect(removal.scope == .machine("work-mbp"))
-        #expect(removal.recovery?.contains("stays in its config directory") == true)
+        let row = try #require(try rows(machines()).first)
+        let question = row.removalQuestion(title: "work")
+        #expect(question.title == "Remove work from work-mbp?")
+        #expect(question.message.hasPrefix("Archive its sessions there first."))
+        #expect(question.message.contains("stays in its config directory"))
     }
 
     @Test func onlyAnOwnerMayRemoveAnAccount() throws {

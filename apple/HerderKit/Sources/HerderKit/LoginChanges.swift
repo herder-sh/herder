@@ -30,41 +30,18 @@ enum LoginTarget: Equatable {
     /// Whether the login's label is the user's to change: the hub's proxy is named for what it
     /// is, so has none shown.
     static func renamable(_ login: ProviderAccounts.Login) -> Bool { !login.isHubProxy }
-}
 
-extension LoginTarget {
-    /// Removing `login` as `DestructiveConfirmation` states it: one of a hub's logins goes from
-    /// every machine on the hub and cannot be brought back by herder; a machine's account goes
-    /// from that machine only. `row` is the machine chosen when the login is on several; nil
-    /// while one is still to be chosen.
-    func removal(of login: ProviderAccounts.Login, row: AccountMachine? = nil,
-                 perform: @escaping @MainActor () async -> String?) -> DestructiveAction? {
-        let provider = ModelCatalog.providerName(login.provider)
+    /// What removing it asks first, the login shown as `title`; `row` is the machine chosen
+    /// when the login is on several.
+    func removalQuestion(title: String, row: AccountMachine? = nil) -> (title: String, message: String) {
         switch self {
-        case .hubLogin(_, let name):
-            return DestructiveAction(
-                verb: "Remove", object: "\(provider) login", identity: login.title, detail: name,
-                scope: .hub(login.hub?.name ?? ""),
-                consequences: ["The hub’s CLIProxyAPI drops the login and its tokens.",
-                               "Sessions on it, on every machine of the hub, move to the hub’s other logins."],
-                recovery: nil, perform: perform)
+        case .hubLogin:
+            return ("Remove \(title) from the hub?",
+                    "The hub’s CLIProxyAPI drops the login and its tokens. Sessions on it move to its other logins.")
         case .accounts(let rows):
-            guard let row = row ?? (rows.count == 1 ? rows.first : nil) else { return nil }
-            let endpoint = row.account?.endpoint != nil
-            let machine = row.place.name
-            var consequences: [String] = []
-            if row.sessions > 0 {
-                consequences.append(row.sessions == 1 ? "1 open session on \(machine) uses it; archive it first."
-                                    : "\(row.sessions) open sessions on \(machine) use it; archive them first.")
-            }
-            if endpoint { consequences.append("\(machine) forgets the endpoint and its client key.") }
-            return DestructiveAction(
-                verb: "Remove", object: endpoint ? "\(provider) endpoint account" : "\(provider) login",
-                identity: login.title, detail: row.account?.accountId ?? "", scope: .machine(machine),
-                consequences: consequences,
-                recovery: endpoint ? nil
-                    : "The login stays in its config directory on \(machine), so adding it again there finds it signed in.",
-                perform: perform)
+            if let row = row ?? (rows.count == 1 ? rows.first : nil) { return row.removalQuestion(title: title) }
+            return ("Remove \(title) from which machine?",
+                    "Archive its sessions there first. The login stays in its config directory, so adding it again finds it signed in.")
         }
     }
 }

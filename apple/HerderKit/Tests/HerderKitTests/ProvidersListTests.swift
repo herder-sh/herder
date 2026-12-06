@@ -117,30 +117,18 @@ struct ProvidersListTests {
         #expect(proxies.count == 2)
     }
 
-    /// The incident this guards against: a hub login and a machine login with one email looked
-    /// alike, and removing one did not say which, nor what it reached.
-    @Test func removingStatesTheLoginItsScopeAndWhatItReaches() throws {
+    @Test func removingAsksFirstAndWhichMachineWhenOnSeveral() throws {
         let machines = ProvidersFixture.tidyMachines(now: now)
+        let hub = LoginTarget.hubLogin(hub: "hub", name: "claude-sam@example.com.json")
+        #expect(hub.removalQuestion(title: "sam@example.com").title == "Remove sam@example.com from the hub?")
+        #expect(hub.removalQuestion(title: "x").message.contains("drops the login and its tokens"))
         let sam = try login(machines) { $0.title == "sam@example.com" && !$0.throughHub }
-        let hub = try #require(LoginTarget.hubLogin(hub: "hub", name: "claude-sam@example.com.json")
-            .removal(of: sam) { nil })
-        #expect(hub.title.hasPrefix("Remove Claude login sam@example.com from "))
-        #expect(hub.scope.isFleetWide)
-        #expect(hub.scope.reach.hasPrefix("every machine on "))
-        #expect(hub.recovery == nil && hub.needsTyping)
-        #expect(hub.consequences.contains { $0.contains("drops the login and its tokens") })
-        #expect(!hub.confirms("") && !hub.confirms("sam") && hub.confirms(" SAM@example.com "))
-
-        // On several machines, a machine is picked first; each removal reaches that one only.
         let target = try #require(LoginTarget(sam, machines: machines))
-        #expect(target.removal(of: sam) { nil } == nil)
+        #expect(target.removalQuestion(title: "sam@example.com").title == "Remove sam@example.com from which machine?")
         let security = try login(machines) { $0.title == "sam.security@example.com" && !$0.throughHub }
-        let one = try #require(LoginTarget(security, machines: machines)?.removal(of: security) { nil })
-        #expect(one.title == "Remove Claude login sam.security@example.com from trash-can-01?")
-        #expect(one.scope == .machine("trash-can-01") && one.scope.reach == "only trash-can-01")
-        #expect(one.confirmTitle == "Remove from trash-can-01")
-        #expect(one.recovery?.contains("stays in its config directory") == true)
-        #expect(!one.needsTyping && one.confirms(""))
+        let one = try #require(LoginTarget(security, machines: machines))
+        #expect(one.removalQuestion(title: "sam.security@example.com").title
+                == "Remove sam.security@example.com from trash-can-01?")
     }
 
     @Test func removingAHubLoginFromTheListDoesWhatTheLoginsTabDoes() async {

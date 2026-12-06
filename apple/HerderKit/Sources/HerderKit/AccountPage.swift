@@ -33,6 +33,14 @@ struct AccountMachine: Equatable, Identifiable {
         return account.hubLogin == nil && place.owner
     }
 
+    /// What removing the row's account asks first.
+    func removalQuestion(title: String) -> (title: String, message: String) {
+        let message = account?.endpoint == nil
+            ? "Archive its sessions there first. The login stays in its config directory, so adding it again finds it signed in."
+            : "Archive its sessions there first. \(place.name) forgets its endpoint and key."
+        return ("Remove \(title) from \(place.name)?", message)
+    }
+
     /// Removes the row's account from its machine. Nil once removed; else the daemon's refusal,
     /// which names the sessions or settings that still use the account.
     @MainActor
@@ -122,7 +130,8 @@ struct AccountPage: View {
     @State private var editingDirectory: AccountMachine?
     @State private var directory = ""
     @State private var error: String?
-    @State private var removal: DestructiveAction?
+    @State private var removing: AccountMachine?
+    @State private var removeError: String?
     @State private var saves = Autosave()
     @FocusState private var editingLabel: Bool
     private let period = UsagePeriod.week
@@ -209,7 +218,13 @@ struct AccountPage: View {
         } message: {
             Text("Leave it empty for the provider’s default login. Archive every session on the machine first.")
         }
-        .destructiveConfirmation($removal)
+        .confirmationDialog(removing.map { $0.removalQuestion(title: login?.title ?? "the account").title } ?? "",
+                            isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+                            titleVisibility: .visible, presenting: removing) { row in
+            Button("Remove Account", role: .destructive) { Task { await remove(row, of: rows) } }
+        } message: { row in
+            Text(row.removalQuestion(title: login?.title ?? "the account").message)
+        }
     }
 
     /// The fields as the login has them.
@@ -607,21 +622,36 @@ struct AccountPage: View {
                            hint: removable.count == 1 ? "From \(removable[0].place.name); its config directory stays"
                                : "From one machine; its config directory stays") {
                     if removable.count == 1 {
-                        DangerButton(title: "Remove Account…") { confirmRemoval(removable[0], of: rows) }
+                        DangerButton(title: "Remove Account…") { removing = removable[0] }
                             .disabled(!removable[0].place.connected)
                             .accessibilityIdentifier("account-remove")
                     } else {
                         Menu {
                             ForEach(removable) { row in
-                                Button(row.place.name) { confirmRemoval(row, of: rows) }.disabled(!row.place.connected)
+                                Button(row.place.name) { removing = row }.disabled(!row.place.connected)
                             }
                         } label: {
                             Text("Remove Account…")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(Theme.danger)
+                                .padding(.horizontal, 12)
+                                .frame(height: 32)
+                                .background(Theme.raised, in: .rect(cornerRadius: 7))
                         }
-                        .menuStyle(.button).buttonStyle(.danger).menuIndicator(.hidden)
+                        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
                         .fixedSize()
                         .accessibilityIdentifier("account-remove")
                     }
+                }
+                if let removeError {
+                    RowDivider()
+                    Label(removeError, systemImage: "exclamationmark.triangle")
+                        .font(.footnote).foregroundStyle(Theme.failure)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityIdentifier("account-remove-error")
                 }
             }
         }
@@ -629,18 +659,11 @@ struct AccountPage: View {
 
     // MARK: Actions
 
-    /// Asks to remove the row's account from its machine; once it was the login's last, leaves
-    /// for Providers. The confirmation shows a refusal.
-    private func confirmRemoval(_ row: AccountMachine, of rows: [AccountMachine]) {
-        guard let login else { return }
+    /// Removes the row's account; once it was the login's last, leaves for Providers.
+    private func remove(_ row: AccountMachine, of rows: [AccountMachine]) async {
         let client = fleet.client
-        let pages = pages
-        let last = rows.filter { $0.account != nil }.count == 1
-        removal = LoginTarget.accounts([row]).removal(of: login, row: row) {
-            let refused = await row.remove { try await client.send(hostId: $0, command: $1) }
-            if refused == nil && last { pages.close() }
-            return refused
-        }
+        removeError = await row.remove { try await client.send(hostId: $0, command: $1) }
+        if removeError == nil && rows.filter({ $0.account != nil }).count == 1 { pages.close() }
     }
 
     private func setUp(_ login: ProviderAccounts.Login, on place: ProviderAccounts.Place) {
