@@ -83,7 +83,7 @@ struct BotsTests {
         code: .badRequest, message: "invalid message: unknown variant `list_bots`, expected one of `hello`, `list_sessions`"))
 
     @Test func aCommandTheMachineDoesNotKnowAsksForANewerHerder() {
-        #expect(describe(Self.unknownCommand) == "This needs a newer herder on that machine.")
+        #expect(describe(Self.unknownCommand) == "The herder on that machine is too old for this. Update it, then try again.")
         let other = HerderError.Rejected(info: ErrorInfo(code: .badRequest, message: "invalid message: missing field `name`"))
         #expect(!other.needsNewerHerder)
         #expect(describe(other) == "invalid message: missing field `name`")

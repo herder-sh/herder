@@ -422,12 +422,12 @@ extension JobProgress {
     /// `before` is an install's CLI version when it started.
     func detail(machine: String, before: String?) -> String {
         switch self {
-        case .queued: "Queued · one installer at a time on \(machine)"
-        case .starting: "Opening its terminal on \(machine)"
+        case .queued: "Waits for the install before it on \(machine)"
+        case .starting: "Starting on \(machine)"
         case .installing:
             before.map { $0.isEmpty ? "Running the vendor’s updater" : "From \($0) · running the vendor’s updater" }
                 ?? "Running the vendor’s installer"
-        case .running: "Waiting for you to finish the provider’s login"
+        case .running: "Waiting for you to finish signing in"
         case .approve(let device): "Approve code \(device.userCode) in the browser"
         case .installed(let version): version.isEmpty ? "Installed" : version
         case .updated(let from, let to): from.isEmpty || to.isEmpty ? "Updated" : "\(from) → \(to)"

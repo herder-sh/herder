@@ -66,7 +66,7 @@ public struct HerderScene: Scene {
                                 do {
                                     demo = try Fleet.demo()
                                 } catch {
-                                    fleet.toast = Toast(text: describe(error))
+                                    fleet.toast = .failure("Could not open the demo", error)
                                 }
                             }
                     }

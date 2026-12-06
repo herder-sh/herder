@@ -23,7 +23,7 @@ struct DemoTests {
         #expect(!fleet.lists.board(matching: "").isEmpty)
 
         await fleet.send(.interrupt(sessionId: key.sessionId), about: key)
-        #expect(fleet.refusals[key] == "This is a demo; nothing is sent.")
+        #expect(fleet.refusals[key] == "This is the demo, so nothing was sent.")
         guard case .people(let people) = try await fleet.client.send(hostId: key.hostId, command: .listPeople) else {
             Issue.record("the demo has no recorded people")
             return

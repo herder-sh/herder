@@ -6,11 +6,11 @@ extension HerderError {
     public var message: String {
         switch self {
         case .InvalidLink(let detail), .Local(let detail), .SignInRefused(_, let detail): detail
-        case .Unreachable(let detail): "No address answered: \(detail)"
-        case .UnknownMachine(let hostId): "No paired machine \(hostId)."
+        case .Unreachable(let detail): "Could not reach the machine (\(detail)). Check that it is on and online."
+        case .UnknownMachine(let hostId): "This device is not paired with machine \(hostId). Pair it again."
         case .Rejected(let info): needsNewerHerder ? Self.newerHerder : info.message
-        case .Closed: "herder stopped."
-        case .Demo: "This is a demo; nothing is sent."
+        case .Closed: "The app closed its connection before this finished. Try again."
+        case .Demo: "This is the demo, so nothing was sent."
         }
     }
 
@@ -21,7 +21,7 @@ extension HerderError {
         return info.code == .badRequest && info.message.contains("unknown variant `")
     }
 
-    static let newerHerder = "This needs a newer herder on that machine."
+    static let newerHerder = "The herder on that machine is too old for this. Update it, then try again."
 }
 
 /// Any error as a sentence for the UI.
