@@ -443,11 +443,12 @@ struct WelcomeScreen: View {
         let name = flow.request?.name ?? "Your machine"
         return WelcomePage(progress: 3) {
             VStack(alignment: .leading, spacing: Space.p8) {
-                Image(systemName: "checkmark.circle.fill")
-                    .font(.largeTitle)
-                    .foregroundStyle(Theme.success)
-                    .padding(.bottom, Space.p8)
-                    .accessibilityHidden(true)
+                HStack(spacing: Space.p6) {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.success)
+                    Text("Approved").foregroundStyle(Theme.secondary)
+                }
+                .font(Theme.meta)
+                .accessibilityHidden(true)
                 Text("\(name) is yours")
                     .font(Theme.page)
                     .foregroundStyle(Theme.text)
