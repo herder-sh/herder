@@ -33,16 +33,6 @@ pub enum State {
 }
 
 impl State {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Working => "Working",
-            Self::Unseen => "Set up, not seen working from outside yet",
-            Self::NotSetUp => "Not set up",
-            Self::Idle => "Set up, idle until needed",
-            Self::WontWork => "Won’t work as set up",
-        }
-    }
-
     /// The state's CSS class, for its mark and tile.
     pub fn class(self) -> &'static str {
         match self {
@@ -52,15 +42,6 @@ impl State {
             Self::Idle => "idle",
             Self::WontWork => "wont-work",
         }
-    }
-
-    /// The best of `states`: working, then set up, then idle, then won't work, then not
-    /// set up.
-    pub fn best(states: &[Self]) -> Self {
-        [Self::Working, Self::Unseen, Self::Idle, Self::WontWork]
-            .into_iter()
-            .find(|state| states.contains(state))
-            .unwrap_or(Self::NotSetUp)
     }
 }
 
@@ -223,7 +204,7 @@ impl Route {
             Self::Tunnel => "Tunnel".to_owned(),
             Self::Internet => "Internet".to_owned(),
             Self::Hub(hub) => format!("Through {hub}"),
-            Self::OwnVpn => "Your VPN".to_owned(),
+            Self::OwnVpn => "Your WireGuard".to_owned(),
             Self::HubWireGuard => "Hub WireGuard".to_owned(),
             Self::Relay => "Cloudflare relay".to_owned(),
         }
@@ -440,6 +421,18 @@ impl Status {
     pub fn host(&self) -> String {
         host_of(&self.url)
     }
+
+    /// What it says beside its name: its host, "Failed: …", "Setting up host…".
+    pub fn said(&self) -> String {
+        match self.state {
+            State::Working => self.host(),
+            State::WontWork => format!(
+                "Failed: {}",
+                self.error.as_deref().unwrap_or("Cloudflare refused it")
+            ),
+            _ => format!("Setting up {}…", self.host()),
+        }
+    }
 }
 
 /// A WireGuard config herder carries its own connections through, imported or the hub's.
@@ -468,19 +461,6 @@ impl Tunnel {
             },
         }
     }
-
-    /// What it routes: "all addresses" for a full-tunnel export, else its AllowedIPs.
-    pub fn reaches(&self) -> String {
-        if self
-            .allowed_ips
-            .iter()
-            .any(|ip| ip == "0.0.0.0/0" || ip == "::/0")
-        {
-            "all addresses".to_owned()
-        } else {
-            self.allowed_ips.join(", ")
-        }
-    }
 }
 
 /// The hub's WireGuard port unless set otherwise.
@@ -502,6 +482,8 @@ pub struct Options {
     pub answered: bool,
     /// Why the hub could not say.
     pub problem: Option<String>,
+    /// Whether this device is not connected to the hub, so it cannot be asked.
+    pub offline: bool,
     /// herder's WireGuard on the hub: its endpoint while it is on.
     pub hub_wireguard: Option<String>,
     pub enrolled: bool,
@@ -580,7 +562,7 @@ impl Options {
         self.tunnel.as_ref().map_or(State::NotSetUp, |s| s.state)
     }
 
-    /// Cloudflare as one card: the worse of the tunnel and the relay when one failed, else
+    /// Cloudflare as one row: the worse of the tunnel and the relay when one failed, else
     /// the better.
     pub fn cloudflare_state(&self) -> State {
         let states = [self.tunnel_state(), self.relay_state()];
@@ -595,92 +577,19 @@ impl Options {
         }
     }
 
-    pub fn cloudflare_line(&self) -> String {
-        if let Some(problem) = &self.problem {
-            return problem.clone();
+    /// What the options the hub runs say while its answer is not in: "Checking…", "Hub
+    /// offline", "Couldn’t check"; `None` once it answered, or with no hub.
+    pub fn pending(&self) -> Option<&'static str> {
+        if self.hub.is_none() || self.answered {
+            return None;
         }
-        let lines: Vec<String> = [
-            self.tunnel.as_ref().map(|_| self.tunnel_line()),
-            self.relay.as_ref().map(|_| self.relay_line()),
-        ]
-        .into_iter()
-        .flatten()
-        .collect();
-        if !lines.is_empty() {
-            return lines.join("\n");
-        }
-        if self.owner {
-            "Not set up. With a Cloudflare API token, the hub runs a tunnel on a hostname of \
-             yours, or a relay on workers.dev for no public IP and no domain."
-                .to_owned()
+        Some(if self.problem.is_some() {
+            "Couldn’t check"
+        } else if self.offline {
+            "Hub offline"
         } else {
-            "Not set up. An owner of the hub sets it up.".to_owned()
-        }
-    }
-
-    pub fn own_vpn_line(&self) -> String {
-        let imported = self.imported();
-        if imported.is_empty() {
-            return "Not set up. Import your WireGuard server’s config (a UniFi gateway’s, say), \
-                    and herder reaches home through it, beside any other VPN."
-                .to_owned();
-        }
-        let count = if imported.len() == 1 {
-            "1 config".to_owned()
-        } else {
-            format!("{} configs", imported.len())
-        };
-        format!(
-            "{count} · {}",
-            if imported.iter().any(|t| t.up) {
-                "up now"
-            } else {
-                "idle until herder needs one"
-            }
-        )
-    }
-
-    pub fn hub_wireguard_line(&self) -> String {
-        if let Some(problem) = &self.problem {
-            return problem.clone();
-        }
-        match &self.hub_wireguard {
-            None if self.owner => "Off. One UDP port forwarded to the hub, and every device of \
-                                   yours reaches every machine through it."
-                .to_owned(),
-            None => "Off. An owner of the hub turns it on.".to_owned(),
-            Some(endpoint) if self.enrolled => {
-                format!("On, at {endpoint} · this device uses it away from home")
-            }
-            Some(endpoint) => format!("On, at {endpoint} · not used on this device"),
-        }
-    }
-
-    pub fn tunnel_line(&self) -> String {
-        if let Some(problem) = &self.problem {
-            return problem.clone();
-        }
-        match &self.tunnel {
-            None if self.owner => {
-                "Not set up. The hub creates and runs a Cloudflare Tunnel on a hostname of yours."
-                    .to_owned()
-            }
-            None => "Not set up. An owner of the hub sets it up.".to_owned(),
-            Some(status) => line(status, "Up at"),
-        }
-    }
-
-    pub fn relay_line(&self) -> String {
-        if let Some(problem) = &self.problem {
-            return problem.clone();
-        }
-        match &self.relay {
-            None if self.owner => "Not set up. For no public IP and no domain: the hub deploys \
-                                   a relay to your Cloudflare account."
-                .to_owned(),
-            None => "Not set up. An owner of the hub sets it up.".to_owned(),
-            Some(status) => line(status, "Relaying at"),
-        }
+            "Checking…"
+        })
     }
 
     /// The settings with herder's WireGuard as given, keeping the rest; `None` turns it off.
@@ -715,18 +624,6 @@ impl Options {
             tunnel_hostname: (!self.tunnel_hostname.is_empty())
                 .then(|| self.tunnel_hostname.clone()),
         })
-    }
-}
-
-fn line(status: &Status, up: &str) -> String {
-    let host = status.host();
-    match status.state {
-        State::Working => format!("{up} {host}"),
-        State::WontWork => format!(
-            "Failed: {}",
-            status.error.as_deref().unwrap_or("Cloudflare refused it")
-        ),
-        _ => format!("Setting up {host}…"),
     }
 }
 
@@ -1120,36 +1017,43 @@ impl Reach {
             .cloned()
     }
 
-    /// The fleet's reach in a line, the Hub tab's.
+    /// What carries the fleet from outside now, for the summary: "the hub", "Tailscale".
+    fn carriers(&self) -> Vec<String> {
+        [
+            (self.hub.state(), "the hub"),
+            (self.options.hub_wireguard_state(), "Hub WireGuard"),
+            (self.options.own_vpn_state(), "your WireGuard"),
+            (self.tailscale_state, "Tailscale"),
+            (self.router_state, "a VPN app on this device"),
+            (self.options.relay_state(), "the Cloudflare relay"),
+        ]
+        .into_iter()
+        .filter(|(state, _)| *state == State::Working)
+        .map(|(_, name)| name.to_owned())
+        .collect()
+    }
+
+    /// Where the fleet is reached from, in a few words: the Hub tab row's title.
+    pub fn headline(&self) -> &'static str {
+        match self.overall() {
+            State::Working => "Reachable from anywhere",
+            State::WontWork => "Not reachable from outside",
+            State::Unseen | State::Idle => "Not seen from outside yet",
+            State::NotSetUp => "Reached only at home",
+        }
+    }
+
+    /// The fleet's reach in a sentence, the Remote access page's status: "Reachable from
+    /// anywhere, through the hub and Tailscale".
     pub fn summary(&self) -> String {
-        match self.hub.state() {
-            State::Working => return "Reachable from anywhere through the hub".to_owned(),
-            State::WontWork => {
-                return format!(
-                    "The hub’s public address {} doesn’t reach it from outside",
-                    self.hub.host().unwrap_or_default()
-                );
-            }
-            _ => {}
+        if self.overall() == State::Working {
+            return format!("{}, through {}", self.headline(), joined(&self.carriers()));
         }
-        let mut others = Vec::new();
-        if self.options.hub_wireguard_state() == State::Working {
-            others.push("herder’s WireGuard".to_owned());
-        }
-        if self.options.own_vpn_state() == State::Working {
-            others.push("your VPN".to_owned());
-        }
-        if self.tailscale_state == State::Working {
-            others.push("Tailscale".to_owned());
-        }
-        if self.router_state == State::Working {
-            others.push("your router’s VPN".to_owned());
-        }
-        if self.options.relay_state() == State::Working {
-            others.push("the Cloudflare relay".to_owned());
-        }
-        if !others.is_empty() {
-            return format!("Reachable over {}", joined(&others));
+        if self.hub.state() == State::WontWork {
+            return format!(
+                "The hub’s public address {} doesn’t reach it from outside",
+                self.hub.host().unwrap_or_default()
+            );
         }
         if self.hub.state() == State::Unseen {
             return "The hub has a public address, not seen working from outside yet".to_owned();
@@ -1157,14 +1061,26 @@ impl Reach {
         if self.tailscale_state == State::Unseen {
             return "Machines have Tailscale addresses, not seen answering on them yet".to_owned();
         }
-        "Reached at home only · set up access from anywhere".to_owned()
+        self.headline().to_owned()
     }
 
-    /// The fleet's state as one mark.
-    pub fn overall(&self) -> State {
-        if self.hub.state() == State::WontWork {
-            return State::WontWork;
+    /// The Hub tab row's second line: what carries the fleet, or what is wrong; empty when
+    /// the headline says it all.
+    pub fn detail(&self) -> String {
+        if self.overall() == State::Working {
+            return format!("Through {}", joined(&self.carriers()));
         }
+        let summary = self.summary();
+        if summary == self.headline() {
+            String::new()
+        } else {
+            summary
+        }
+    }
+
+    /// The fleet's state as one mark: working when any route works, else won't work when
+    /// the hub's address does not, else set up and unseen, else idle, else not set up.
+    pub fn overall(&self) -> State {
         let states = [
             self.hub.state(),
             self.tailscale_state,
@@ -1175,55 +1091,14 @@ impl Reach {
         ];
         if states.contains(&State::Working) {
             State::Working
+        } else if self.hub.state() == State::WontWork {
+            State::WontWork
         } else if states.contains(&State::Unseen) {
             State::Unseen
+        } else if states.contains(&State::Idle) {
+            State::Idle
         } else {
             State::NotSetUp
-        }
-    }
-
-    /// Each route by its short name, with its state: the Hub tab's row. herder's own options
-    /// join it once set up.
-    pub fn routes(&self) -> Vec<(&'static str, State)> {
-        let mut routes = vec![
-            ("Hub", self.hub.state()),
-            ("Tailscale", self.tailscale_state),
-            ("Router VPN", self.router_state),
-        ];
-        routes.extend(
-            [
-                ("Your VPN", self.options.own_vpn_state()),
-                ("WireGuard", self.options.hub_wireguard_state()),
-                ("Relay", self.options.relay_state()),
-            ]
-            .into_iter()
-            .filter(|(_, state)| *state != State::NotSetUp),
-        );
-        routes
-    }
-
-    /// The hub's public address when a port forward or a proxy carries it.
-    pub fn direct_state(&self) -> State {
-        match &self.hub.address {
-            Some(address) if !takes_headers(address) => self.hub.state(),
-            _ => State::NotSetUp,
-        }
-    }
-
-    pub fn direct_line(&self) -> String {
-        match (self.direct_state(), self.hub.host()) {
-            (State::NotSetUp, _) | (_, None) => "Not set up. Optional: a port forward or a proxy \
-                                                 of yours to the hub, its address saved once."
-                .to_owned(),
-            (_, Some(host)) => {
-                let checked = self.checked();
-                let mut chars = checked.chars();
-                let lowered = chars
-                    .next()
-                    .map(|c| c.to_lowercase().collect::<String>() + chars.as_str())
-                    .unwrap_or_default();
-                format!("{host} · {lowered}")
-            }
         }
     }
 
@@ -1234,19 +1109,6 @@ impl Reach {
             State::Unseen
         } else {
             State::NotSetUp
-        }
-    }
-
-    pub fn front_door_line(&self) -> String {
-        let host = self.hub.host().unwrap_or_else(|| "the hub".to_owned());
-        if self.hub.signed_in {
-            format!("Signed in on this device to the login in front of {host}")
-        } else if self.hub.sign_in.is_some() {
-            format!("The login in front of {host} asks you to sign in with a browser")
-        } else {
-            "Not set up. Optional: a login such as Cloudflare Access in front of the hub’s \
-             tunnel, signed in to here with a browser."
-                .to_owned()
         }
     }
 
@@ -1267,22 +1129,6 @@ impl Reach {
         }
     }
 
-    pub fn tailscale_line(&self) -> String {
-        if self.tailscale.is_empty() {
-            return "No machine has a Tailscale address".to_owned();
-        }
-        let on = if self.tailscale.len() == 1 {
-            "On 1 machine".to_owned()
-        } else {
-            format!("On {} machines", self.tailscale.len())
-        };
-        match self.tailscale.iter().filter(|m| m.answering).count() {
-            0 => on,
-            1 => format!("{on} · 1 answers on it now"),
-            n => format!("{on} · {n} answer on it now"),
-        }
-    }
-
     /// What a machine's row under Tailscale says.
     pub fn tailscale_label(&self, machine: &TailscaleMachine) -> String {
         if machine.answering {
@@ -1293,19 +1139,6 @@ impl Reach {
             .map_or("Has a Tailscale address".to_owned(), |at| {
                 format!("Answered {}", self.ago(at))
             })
-    }
-
-    pub fn router_line(&self) -> String {
-        if self.router_state != State::Working {
-            return "None seen yet. A VPN app here that reaches home is used by itself, with \
-                    nothing to add in herder."
-                .to_owned();
-        }
-        let subnets = self.router_subnets.join(", ");
-        match self.router_last_seen {
-            Some(at) => format!("Worked from outside home {}, to {subnets}", self.ago(at)),
-            None => format!("Working from outside home now, to {subnets}"),
-        }
     }
 }
 
@@ -1399,45 +1232,13 @@ impl MachineRoutes {
         }
     }
 
-    /// Every machine's route in one line: "All 4 connected · 4 routes · 12–61 ms".
-    pub fn summary(machines: &[Self]) -> String {
-        let connected: Vec<&Self> = machines.iter().filter(|m| m.route.is_some()).collect();
-        if connected.is_empty() {
-            return if machines.is_empty() {
-                String::new()
-            } else {
-                "No machine connected right now".to_owned()
-            };
+    /// What a route's choice says beside it.
+    pub fn choice_label(choice: RouteChoice) -> &'static str {
+        match choice {
+            RouteChoice::Auto => "Automatic",
+            RouteChoice::Pinned => "Only this",
+            RouteChoice::Disabled => "Don’t use",
         }
-        let count = if connected.len() < machines.len() {
-            format!("{} of {} connected", connected.len(), machines.len())
-        } else if machines.len() == 1 {
-            "Connected".to_owned()
-        } else {
-            format!("All {} connected", machines.len())
-        };
-        let mut routes: Vec<String> = Vec::new();
-        for route in connected.iter().filter_map(|m| m.route.clone()) {
-            if !routes.contains(&route) {
-                routes.push(route);
-            }
-        }
-        let over = if routes.len() <= 2 {
-            joined(&routes)
-        } else {
-            format!("{} routes", routes.len())
-        };
-        let trips: Vec<u32> = connected.iter().filter_map(|m| m.round_trip_ms).collect();
-        let trip = match (trips.iter().min(), trips.iter().max()) {
-            (Some(low), Some(high)) if low == high => Some(format!("{low} ms")),
-            (Some(low), Some(high)) => Some(format!("{low}–{high} ms")),
-            _ => None,
-        };
-        [Some(count), Some(over), trip]
-            .into_iter()
-            .flatten()
-            .collect::<Vec<_>>()
-            .join(" · ")
     }
 }
 
@@ -1447,6 +1248,214 @@ pub fn moving(addresses: &[String], index: usize, by: isize) -> Vec<String> {
     let to = (index as isize + by).clamp(0, addresses.len() as isize - 1) as usize;
     addresses.swap(index, to);
     addresses
+}
+
+/// A way in from outside home: a row on the Remote access page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Way {
+    /// The hub's public address: a port forward, a TCP proxy or a tunnel of the owner's.
+    PublicAddress,
+    Tailscale,
+    /// A VPN app on this device that reaches home by itself.
+    VpnApp,
+    /// The owner's own WireGuard server, its configs imported into herder.
+    OwnVpn,
+    /// herder's WireGuard endpoint on the hub.
+    HubWireGuard,
+    /// The tunnel and the relay the hub runs in the owner's Cloudflare account.
+    Cloudflare,
+    /// A browser sign-in to a login in front of the hub's tunnel.
+    FrontDoor,
+}
+
+impl Way {
+    pub const ALL: [Self; 7] = [
+        Self::PublicAddress,
+        Self::Tailscale,
+        Self::VpnApp,
+        Self::OwnVpn,
+        Self::HubWireGuard,
+        Self::Cloudflare,
+        Self::FrontDoor,
+    ];
+
+    /// Its row's widget name, and the key of its last error.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::PublicAddress => "public-address",
+            Self::Tailscale => "tailscale",
+            Self::VpnApp => "vpn-app",
+            Self::OwnVpn => "own-vpn",
+            Self::HubWireGuard => "hub-wireguard",
+            Self::Cloudflare => "cloudflare",
+            Self::FrontDoor => "front-door",
+        }
+    }
+
+    /// Its one name, everywhere it is named.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::PublicAddress => "Public address",
+            Self::Tailscale => "Tailscale",
+            Self::VpnApp => "VPN app",
+            Self::OwnVpn => "Your WireGuard",
+            Self::HubWireGuard => "Hub WireGuard",
+            Self::Cloudflare => "Cloudflare",
+            Self::FrontDoor => "Browser sign-in",
+        }
+    }
+
+    pub fn state(self, reach: &Reach) -> State {
+        let options = &reach.options;
+        match self {
+            Self::PublicAddress => reach.hub.state(),
+            Self::Tailscale => reach.tailscale_state,
+            Self::VpnApp => reach.router_state,
+            Self::OwnVpn => options.own_vpn_state(),
+            Self::HubWireGuard => options.hub_wireguard_state(),
+            Self::Cloudflare => options.cloudflare_state(),
+            Self::FrontDoor => reach.front_door_state(),
+        }
+    }
+
+    /// Whether it is set up anywhere: its state says so, or the hub runs its WireGuard and
+    /// only this device has yet to use it.
+    pub fn set_up(self, reach: &Reach) -> bool {
+        self.state(reach) != State::NotSetUp
+            || (self == Self::HubWireGuard && reach.options.hub_wireguard.is_some())
+    }
+
+    /// Whether the hub runs it, so it needs one.
+    pub fn needs_hub(self) -> bool {
+        matches!(
+            self,
+            Self::PublicAddress | Self::HubWireGuard | Self::Cloudflare | Self::FrontDoor
+        )
+    }
+
+    /// How it stands, in a few words: "Working", "Not set up", "On 2 machines".
+    pub fn value(self, reach: &Reach) -> String {
+        let options = &reach.options;
+        if self.needs_hub() && reach.hub.name.is_none() {
+            return "Needs a hub".to_owned();
+        }
+        if matches!(self, Self::HubWireGuard | Self::Cloudflare)
+            && let Some(pending) = options.pending()
+        {
+            return pending.to_owned();
+        }
+        let state = self.state(reach);
+        match self {
+            Self::PublicAddress => match reach.hub.host() {
+                None => "Not set up".to_owned(),
+                Some(host) if state == State::WontWork => format!("{host} · doesn’t reach it"),
+                Some(host) => host,
+            },
+            Self::Tailscale => {
+                let count = reach.tailscale.len();
+                if count == 0 {
+                    return "Not set up".to_owned();
+                }
+                let on = if count == 1 {
+                    "On 1 machine".to_owned()
+                } else {
+                    format!("On {count} machines")
+                };
+                match reach.tailscale.iter().filter(|m| m.answering).count() {
+                    0 => on,
+                    answering => format!("{on} · {answering} answering"),
+                }
+            }
+            Self::VpnApp if state != State::Working => "None seen".to_owned(),
+            Self::VpnApp => reach.router_last_seen.map_or("Working".to_owned(), |at| {
+                format!("Worked {}", reach.ago(at))
+            }),
+            Self::OwnVpn => {
+                let count = options.imported().len();
+                if count == 0 {
+                    return "Not set up".to_owned();
+                }
+                let configs = if count == 1 {
+                    "1 config".to_owned()
+                } else {
+                    format!("{count} configs")
+                };
+                let now = if state == State::Working {
+                    "up now"
+                } else {
+                    "idle"
+                };
+                format!("{configs} · {now}")
+            }
+            Self::HubWireGuard => match (&options.hub_wireguard, state, options.enrolled) {
+                (None, _, _) => "Off".to_owned(),
+                (_, State::Working, _) => "Working".to_owned(),
+                (_, _, true) => "On".to_owned(),
+                (_, _, false) => "On · not used here".to_owned(),
+            },
+            Self::Cloudflare if options.tunnel.is_none() && options.relay.is_none() => {
+                "Not set up".to_owned()
+            }
+            Self::Cloudflare => match state {
+                State::Working => "Working",
+                State::WontWork => "Failed",
+                _ => "Setting up…",
+            }
+            .to_owned(),
+            Self::FrontDoor if reach.hub.signed_in => "Signed in".to_owned(),
+            Self::FrontDoor if reach.hub.sign_in.is_some() => "Sign-in needed".to_owned(),
+            Self::FrontDoor => "Not set up".to_owned(),
+        }
+    }
+
+    /// What it is, in a sentence, said while it is not set up.
+    pub fn about(self) -> &'static str {
+        match self {
+            Self::PublicAddress => {
+                "A port forward, a TCP proxy or a tunnel of yours to the hub, its address saved on \
+                 the hub’s page."
+            }
+            Self::Tailscale => {
+                "Machines and this device on one tailnet reach each other over it, with nothing to \
+                 set up here."
+            }
+            Self::VpnApp => {
+                "A VPN app on this device that reaches home is used by itself, with nothing to set \
+                 up here."
+            }
+            Self::OwnVpn => {
+                "herder reaches home through your WireGuard server, such as a UniFi gateway, beside \
+                 any other VPN."
+            }
+            Self::HubWireGuard => {
+                "The hub answers WireGuard on one UDP port your router forwards; only devices you \
+                 paired get an answer."
+            }
+            Self::Cloudflare => {
+                "With a Cloudflare API token, the hub runs a tunnel on a hostname of yours, or a \
+                 relay for no public IP and no domain."
+            }
+            Self::FrontDoor => {
+                "A login such as Cloudflare Access in front of the hub’s tunnel, signed in to here \
+                 with a browser."
+            }
+        }
+    }
+
+    /// The ways in as the page lists them: the one that won't work first, as it needs you,
+    /// then those working, set up, and not set up, each in the order of [`Way::ALL`].
+    pub fn sorted(reach: &Reach) -> Vec<Self> {
+        let rank = |way: &Self| match way.state(reach) {
+            State::WontWork => 0,
+            State::Working => 1,
+            State::Unseen => 2,
+            State::Idle => 3,
+            State::NotSetUp => 4,
+        };
+        let mut ways = Self::ALL.to_vec();
+        ways.sort_by_key(rank);
+        ways
+    }
 }
 
 #[cfg(test)]
@@ -1503,7 +1512,12 @@ mod tests {
             Options::default(),
             now(),
         );
-        assert_eq!(reach.summary(), "Reachable from anywhere through the hub");
+        assert_eq!(
+            reach.summary(),
+            "Reachable from anywhere, through the hub and Tailscale"
+        );
+        assert_eq!(reach.headline(), "Reachable from anywhere");
+        assert_eq!(reach.detail(), "Through the hub and Tailscale");
         assert_eq!(reach.overall(), State::Working);
         assert_eq!(reach.checked(), "Connected through it now");
         assert_eq!(
@@ -1511,11 +1525,8 @@ mod tests {
             Some("Sends cf-access-client-id, cf-access-client-secret")
         );
         assert_eq!(reach.hub.relays, ["work-mbp"]);
-        assert_eq!(
-            reach.tailscale_line(),
-            "On 2 machines · 1 answers on it now"
-        );
-        assert_eq!(reach.direct_state(), State::NotSetUp);
+        assert_eq!(Way::Tailscale.value(&reach), "On 2 machines · 1 answering");
+        assert_eq!(Way::PublicAddress.value(&reach), "hub.example.com");
         assert!(
             reach
                 .sightings
@@ -1527,10 +1538,6 @@ mod tests {
             .collect();
         assert_eq!(routes[1].line(), "Through herder-hub-0 · 12 ms · pinned");
         assert_eq!(routes[2].line(), "Tailscale · 38 ms");
-        assert_eq!(
-            MachineRoutes::summary(&routes),
-            "All 3 connected · 3 routes · 12–38 ms"
-        );
     }
 
     #[test]
@@ -1549,8 +1556,26 @@ mod tests {
             now(),
         );
         assert_eq!(reach.hub.state(), State::WontWork);
+        // Tailscale still carries the fleet; the address's row says it doesn't reach, first.
+        assert_eq!(reach.overall(), State::Working);
         assert_eq!(
-            reach.summary(),
+            Way::PublicAddress.value(&reach),
+            "hub.example.com · doesn’t reach it"
+        );
+        assert_eq!(Way::sorted(&reach)[0], Way::PublicAddress);
+        let alone = Reach::new(
+            &fleet[..1],
+            None,
+            &resolved,
+            &[],
+            &Sightings::default(),
+            Options::default(),
+            now(),
+        );
+        assert_eq!(alone.overall(), State::WontWork);
+        assert_eq!(alone.headline(), "Not reachable from outside");
+        assert_eq!(
+            alone.summary(),
             "The hub’s public address hub.example.com doesn’t reach it from outside"
         );
         assert_eq!(
@@ -1601,11 +1626,11 @@ mod tests {
             now(),
         );
         assert_eq!(reach.router_state, State::Working);
+        assert_eq!(Way::VpnApp.value(&reach), "Working");
         assert_eq!(
-            reach.router_line(),
-            "Working from outside home now, to 172.20.40.0/24"
+            reach.summary(),
+            "Reachable from anywhere, through a VPN app on this device"
         );
-        assert_eq!(reach.summary(), "Reachable over your router’s VPN");
     }
 
     #[test]
@@ -1639,10 +1664,8 @@ mod tests {
         );
         let tunnel = &reach.options.tunnels[0];
         assert_eq!(reach.options.own_vpn_state(), State::Idle);
-        assert_eq!(
-            reach.options.own_vpn_line(),
-            "1 config · idle until herder needs one"
-        );
+        assert_eq!(Way::OwnVpn.value(&reach), "1 config · idle");
+
         assert_eq!(
             reach.status(tunnel),
             "Not used: work-mbp is connected through Tailscale"
@@ -1651,7 +1674,6 @@ mod tests {
             reach.tryable(tunnel).map(|u| u.address),
             Some("wg://home/192.168.1.5:7447".to_owned())
         );
-        assert_eq!(tunnel.reaches(), "all addresses");
     }
 
     #[test]
@@ -1673,10 +1695,75 @@ mod tests {
         );
         assert_eq!(reach.hub.sign_in.as_deref(), Some("Sign In…"));
         assert_eq!(reach.front_door_state(), State::Unseen);
-        assert_eq!(
-            reach.front_door_line(),
-            "The login in front of hub.example.com asks you to sign in with a browser"
+        assert_eq!(Way::FrontDoor.value(&reach), "Sign-in needed");
+    }
+
+    #[test]
+    fn nothing_set_up_says_so_in_a_word_and_lists_the_ways_in_as_they_come() {
+        let mut home = machine("box", "box", Vec::new());
+        home.address = Some("192.168.1.5:7447".to_owned());
+        let fleet = [home];
+        let reach = Reach::new(
+            &fleet,
+            None,
+            &HashMap::new(),
+            &[],
+            &Sightings::default(),
+            Options::default(),
+            now(),
         );
+        assert_eq!(reach.overall(), State::NotSetUp);
+        assert_eq!(reach.summary(), "Reached only at home");
+        assert_eq!(reach.detail(), "");
+        assert_eq!(Way::sorted(&reach), Way::ALL);
+        assert!(!Way::ALL.iter().any(|way| way.set_up(&reach)));
+        assert_eq!(Way::Tailscale.value(&reach), "Not set up");
+        assert_eq!(Way::VpnApp.value(&reach), "None seen");
+        assert_eq!(Way::HubWireGuard.value(&reach), "Needs a hub");
+    }
+
+    #[test]
+    fn what_the_hub_runs_says_whether_it_was_asked() {
+        let mut options = Options {
+            hub: Some(HostId::new("herder-hub-0")),
+            ..Options::default()
+        };
+        assert_eq!(options.pending(), Some("Checking…"));
+        options.offline = true;
+        assert_eq!(options.pending(), Some("Hub offline"));
+        options.problem = Some("owners only".to_owned());
+        assert_eq!(options.pending(), Some("Couldn’t check"));
+        let reach = Reach::new(
+            &hub_fleet(),
+            None,
+            &HashMap::new(),
+            &[],
+            &Sightings::default(),
+            options.clone(),
+            now(),
+        );
+        assert_eq!(Way::Cloudflare.value(&reach), "Couldn’t check");
+        options.answered = true;
+        options.problem = None;
+        assert_eq!(options.pending(), None);
+        let reach = Reach::new(
+            &hub_fleet(),
+            None,
+            &HashMap::new(),
+            &[],
+            &Sightings::default(),
+            options,
+            now(),
+        );
+        assert_eq!(Way::HubWireGuard.value(&reach), "Off");
+        assert!(!Way::HubWireGuard.set_up(&reach));
+        // On at the hub and unused here, it is set up: the page offers its switch, not an
+        // import.
+        let mut on = reach.clone();
+        on.options.hub_wireguard = Some("home.example.net:51820".to_owned());
+        assert_eq!(Way::HubWireGuard.state(&on), State::NotSetUp);
+        assert!(Way::HubWireGuard.set_up(&on));
+        assert_eq!(Way::Cloudflare.value(&reach), "Not set up");
     }
 
     #[test]

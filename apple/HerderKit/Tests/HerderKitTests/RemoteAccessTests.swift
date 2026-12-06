@@ -39,6 +39,13 @@ func interface(_ name: String, _ address: String, _ netmask: String = "255.255.2
         // What the hub runs needs one first.
         #expect(WayIn.hubWireGuard.value(access) == "Needs a hub" && WayIn.publicAddress.value(access) == "Needs a hub")
         #expect(WayIn.allCases.allSatisfy { $0.state(access) == .notSetUp })
+        #expect(!WayIn.allCases.contains { $0.isSetUp(access) })
+        // The hub's WireGuard, on and unused here, is set up: the page offers its switch,
+        // not an import.
+        var options = RemoteOptions()
+        options.hubWireGuard = "home.example.net:51820"
+        let hubOn = FleetReach(machines: machines, options: options, now: now)
+        #expect(WayIn.hubWireGuard.state(hubOn) == .notSetUp && WayIn.hubWireGuard.isSetUp(hubOn))
         // A split config routes the subnets the machines answer on.
         #expect(access.homeSubnets == ["192.168.1.0/24"])
         #expect(SetupOption.ownVpn(access)[0].steps[2].contains("(`192.168.1.0/24`)"))

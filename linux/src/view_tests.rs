@@ -784,7 +784,7 @@ fn hub_hangs_each_hubs_machines_under_it_with_its_remote_access() {
     window.show_machines(&two_hubs());
     window.pick_for_test(crate::lists::Section::Hub);
     window.root().present();
-    let card = "home-hub · Reached at home only · set up access from anywhere";
+    let card = "home-hub · Reached only at home";
     until("the hubs' remote access", || {
         settle(Duration::from_millis(10));
         has(&window.hub_texts(), card)
@@ -809,7 +809,7 @@ fn hub_hangs_each_hubs_machines_under_it_with_its_remote_access() {
         "spare",
         "Remote access",
         card,
-        "office-hub · Reached at home only · set up access from anywhere",
+        "office-hub · Reached only at home",
     ];
     let places: Vec<usize> = order.iter().map(|wanted| at(wanted)).collect();
     assert!(places.is_sorted(), "{order:?} in order in {texts:?}");
@@ -838,10 +838,7 @@ fn hub_hangs_each_hubs_machines_under_it_with_its_remote_access() {
         window
             .hub_rows()
             .into_iter()
-            .find(|row| {
-                row.title()
-                    .starts_with(&format!("Remote access, {name} · "))
-            })
+            .find(|row| row.title().starts_with(&format!("{name} · ")))
             .expect("the card")
             .emit_activate();
         settle(Duration::from_millis(50));
@@ -858,9 +855,11 @@ fn hub_hangs_each_hubs_machines_under_it_with_its_remote_access() {
     let texts = window.hub_texts();
     for wanted in [
         "Remote access · home-hub",
-        "On, at home.example.net:51900 · not used on this device",
-        "Up at hub.example.com",
-        "Turn Off",
+        "On · not used here",
+        "Use on this device",
+        "home.example.net:51900",
+        "hub.example.com",
+        "Turn Off…",
         "Change…",
     ] {
         assert!(has(&texts, wanted), "{wanted} in {texts:?}");
@@ -868,10 +867,10 @@ fn hub_hangs_each_hubs_machines_under_it_with_its_remote_access() {
 
     // Using it on this device enrolls through the client, then asks the hub again.
     let asked_before = asked.borrow().len();
-    let switch = window
-        .hub_rows()
-        .into_iter()
-        .find_map(|row| row.downcast::<adw::SwitchRow>().ok())
+    let switches: Vec<gtk::Switch> = all_in(&window);
+    let switch = switches
+        .iter()
+        .find(|switch| switch.widget_name() == "use-on-this-device")
         .expect("the switch");
     switch.set_active(true);
     settle(Duration::from_millis(50));
@@ -2088,64 +2087,66 @@ fn remote_access_reads_the_fleets_reach_and_changes_its_routes() {
     window.show_machines(&remote_fleet());
     window.pick_for_test(crate::lists::Section::Hub);
     window.root().present();
-    let summary = "Reachable from anywhere through the hub";
-    until("the remote access card", || {
-        has(&window.hub_texts(), summary)
+    until("the remote access row", || {
+        has(&window.hub_texts(), "Reachable from anywhere")
     });
     window
         .hub_rows()
         .into_iter()
-        .find(|row| row.title() == format!("Remote access, {summary}"))
-        .expect("the card")
+        .find(|row| row.title() == "Reachable from anywhere")
+        .expect("the row")
         .emit_activate();
     settle(Duration::from_millis(50));
 
-    // The summary, then the hub's facts and each machine's route, then the tabs.
+    // The reach in a sentence, each machine's route, then every way in with its state.
+    let summary = "Reachable from anywhere, through the hub, your WireGuard and Tailscale";
     let texts = window.hub_texts();
     for wanted in [
-        "Remote access",
         summary,
-        "All 4 connected · 4 routes · 12–61 ms",
-        "Public address",
-        "hub.example.com",
-        "Connected through it now",
-        "Sends cf-access-client-id, cf-access-client-secret",
-        "trash-can-01 and work-mbp",
-        "Public addresses and proxy headers are set on herder-hub-0’s page.",
-        "Open herder-hub-0",
-        "Your VPN",
-        "Hub WireGuard",
-        "Cloudflare",
-        "Tailscale & others",
-        "WireGuard configs",
-        "1 config · up now",
-        "Home router",
-        "Import Another…",
-        "On, at home.example.net:51900 · this device uses it away from home",
-        "These carry herder by themselves once they reach your machines: nothing to set up here.",
-        "On 2 machines · 1 answers on it now",
-        "Every connection is end-to-end encrypted to the machine, whatever carries it. None of these is required: use any, or none.",
-    ] {
-        assert!(has(&texts, wanted), "{wanted} in {texts:?}");
-    }
-    // The hub's facts and the machines show once the summary is open.
-    let rows = window.hub_rows();
-    let machine_row = rows
-        .iter()
-        .find(|row| row.title() == "work-mbp")
-        .expect("work-mbp's routes");
-    assert!(!machine_row.is_visible());
-    let summary_row = rows
-        .iter()
-        .find_map(|row| row.clone().downcast::<adw::ExpanderRow>().ok())
-        .expect("the summary");
-    summary_row.set_expanded(true);
-    assert!(machine_row.is_visible());
-    let texts = window.hub_texts();
-    for wanted in [
+        "Machines",
         "Through herder-hub-0 · 12 ms · pinned",
         "Tailscale · 38 ms",
         "Local network · 61 ms",
+        "Ways in",
+        "Public address",
+        "hub.example.com",
+        "Tailscale",
+        "On 2 machines · 1 answering",
+        "VPN app",
+        "Your WireGuard",
+        "1 config · up now",
+        "Hub WireGuard",
+        "Cloudflare",
+        "Browser sign-in",
+    ] {
+        assert!(has(&texts, wanted), "{wanted} in {texts:?}");
+    }
+    // Nothing reaches the fleet only when nothing is set up, so no import leads the page.
+    assert!(!has(&texts, "Import WireGuard Config…"));
+    // The working ways come first, and each opens on its facts, one at a time.
+    let ways: Vec<adw::ExpanderRow> = all_in(&window);
+    let ways: Vec<adw::ExpanderRow> = ways
+        .into_iter()
+        .filter(|row| row.has_css_class("way-in"))
+        .collect();
+    let names: Vec<String> = ways.iter().map(|row| row.title().to_string()).collect();
+    assert_eq!(names.first().map(String::as_str), Some("Public address"));
+    assert_eq!(names.last().map(String::as_str), Some("Browser sign-in"));
+    let public = &ways[0];
+    let tailscale = ways
+        .iter()
+        .find(|row| row.title() == "Tailscale")
+        .expect("Tailscale");
+    public.set_expanded(true);
+    tailscale.set_expanded(true);
+    assert!(!public.is_expanded());
+    let texts = window.hub_texts();
+    for wanted in [
+        "Connected through it now",
+        "Sends cf-access-client-id, cf-access-client-secret",
+        "Open herder-hub-0",
+        "Home router",
+        "Import Another…",
     ] {
         assert!(has(&texts, wanted), "{wanted} in {texts:?}");
     }
@@ -2156,7 +2157,7 @@ fn remote_access_reads_the_fleets_reach_and_changes_its_routes() {
         .iter()
         .find(|m| m.tooltip_text().as_deref() == Some("How this route is used"))
         .expect("a route's menu");
-    assert_eq!(menu.label().as_deref(), Some("Auto"));
+    assert_eq!(menu.label().as_deref(), Some("Automatic"));
     menu.activate_action("route.choice", Some(&"disabled".to_variant()))
         .expect("the choice");
     menu.activate_action("route.later", None).expect("later");
@@ -2180,10 +2181,10 @@ fn remote_access_reads_the_fleets_reach_and_changes_its_routes() {
     let views: Vec<gtk::TextView> = all_in(&window);
     let text = views.last().expect("the config's text");
     text.buffer().set_text("[Interface]");
-    let entries: Vec<adw::EntryRow> = all_in(&window);
+    let entries: Vec<gtk::Entry> = all_in(&window);
     entries
         .iter()
-        .find(|e| e.title() == "Name, e.g. Home router")
+        .find(|e| e.placeholder_text().as_deref() == Some("Home router"))
         .expect("the name")
         .set_text("Office");
     let buttons: Vec<gtk::Button> = all_in(&window);
@@ -2200,13 +2201,42 @@ fn remote_access_reads_the_fleets_reach_and_changes_its_routes() {
     assert_eq!(*calls.borrow(), ["import Office"]);
     calls.borrow_mut().clear();
 
-    // Turning the hub's WireGuard off keeps the rest of its settings.
+    // Turning the hub's WireGuard off asks first, naming the hub and what every machine
+    // loses, and needs the endpoint typed; then it keeps the rest of the hub's settings.
     let buttons: Vec<gtk::Button> = all_in(&window);
     buttons
         .iter()
-        .find(|b| b.label().as_deref() == Some("Turn Off"))
-        .expect("Turn Off")
+        .find(|b| b.label().as_deref() == Some("Turn Off…"))
+        .expect("Turn Off…")
         .emit_clicked();
+    settle(Duration::from_millis(50));
+    let texts = window.window_texts();
+    for wanted in [
+        "Turn off Hub WireGuard home.example.net:51900 on hub herder-hub-0?",
+        "every machine on hub herder-hub-0",
+        "Type home.example.net:51900 to confirm",
+    ] {
+        assert!(has(&texts, wanted), "{wanted} in {texts:?}");
+    }
+    let buttons: Vec<gtk::Button> = all_in(&window);
+    let confirm = buttons
+        .iter()
+        .find(|b| b.label().as_deref() == Some("Turn off on hub herder-hub-0"))
+        .expect("the confirmation")
+        .clone();
+    assert!(!confirm.is_sensitive());
+    let entries: Vec<gtk::Entry> = all_in(&window);
+    entries
+        .iter()
+        .find(|e| e.placeholder_text().as_deref() == Some("home.example.net:51900"))
+        .expect("the confirmation's field")
+        .set_text("home.example.net:51900");
+    assert!(confirm.is_sensitive());
+    assert!(!sent.borrow().iter().any(|command| matches!(
+        command,
+        CommandBody::SetRemoteAccess { settings } if settings.wireguard.is_none()
+    )));
+    confirm.emit_clicked();
     settle(Duration::from_millis(50));
     assert!(sent.borrow().iter().any(|command| matches!(
         command,
@@ -2236,9 +2266,9 @@ fn proxy_headers_are_typed_as_name_value_lines() {
         "Proxy headers",
         "wss://hub.example.com",
         "Headers",
-        "Sends cf-access-client-id, cf-access-client-secret now. Saving replaces them.",
-        "Kept on this device only, never sent to the machine.",
-        "Remove",
+        "One per line, as Name: value. Sends cf-access-client-id, cf-access-client-secret now; \
+         saving replaces them. Kept on this device only, never sent to the machine.",
+        "Remove…",
     ] {
         assert!(has(&texts, wanted), "{wanted} in {texts:?}");
     }
