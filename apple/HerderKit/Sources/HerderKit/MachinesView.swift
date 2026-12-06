@@ -446,8 +446,8 @@ private struct MachineLine: View {
 
     /// "Local network · This Mac", "On another network · Member".
     private var subtitle: String {
-        [row.reach.label, row.local ? "This Mac" : nil, row.member ? "Member" : nil]
-            .compactMap(\.self).joined(separator: " · ")
+        let parts: [String?] = [row.reach.label, row.local ? "This Mac" : nil, row.member ? "Member" : nil]
+        return parts.compactMap(\.self).joined(separator: " · ")
     }
 }
 
