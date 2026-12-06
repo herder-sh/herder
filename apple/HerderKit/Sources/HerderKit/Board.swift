@@ -332,10 +332,15 @@ struct BoardView: View {
             }
             #endif
             if sections.isEmpty {
-                Text(query.isEmpty ? "Nothing open." : "No tasks match.")
-                    .foregroundStyle(Theme.tertiary)
-                    .padding(.vertical, 24)
-                    .taskListRow()
+                Group {
+                    if query.isEmpty {
+                        EmptyState(symbol: "square.stack.3d.up", title: "Nothing open",
+                                   message: "Sessions you start, and those waiting on you, show here.")
+                    } else {
+                        EmptyState(symbol: "magnifyingglass", title: "No tasks match “\(query)”")
+                    }
+                }
+                .taskListRow()
             }
             ForEach(sections) { section in
                 TaskSectionHeading(title: section.title, count: section.trees.count)

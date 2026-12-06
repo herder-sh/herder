@@ -16,17 +16,7 @@ struct Splash: View {
         if shown {
             ZStack {
                 Theme.canvas.ignoresSafeArea()
-                VStack(spacing: 22) {
-                    Wordmark(rows: rows)
-                        .frame(maxWidth: 260)
-                        .aspectRatio(Wordmark.size.width / Wordmark.size.height, contentMode: .fit)
-                    Text("Every coding agent. Every account. Every machine.")
-                        .font(Theme.monoSmall)
-                        .foregroundStyle(Theme.tertiary)
-                        .opacity(rows == Wordmark.rows ? 1 : 0)
-                        .animation(.easeOut(duration: 0.4), value: rows)
-                }
-                .padding(32)
+                SplashMark(rows: rows)
             }
             // The fleet's views are there underneath and take touches as it fades.
             .allowsHitTesting(false)
@@ -62,8 +52,28 @@ struct Splash: View {
 
     private func hide() {
         guard shown else { return }
-        withAnimation(.easeOut(duration: 0.2)) { shown = false }
+        withAnimation(Motion.standard) { shown = false }
         Launch.mark(.shown)
+    }
+}
+
+/// The splash's mark: the wordmark, its top `rows` rows drawn, over herder's line once all are.
+struct SplashMark: View {
+    var rows = Wordmark.rows
+
+    var body: some View {
+        VStack(spacing: Space.p24) {
+            Wordmark(rows: rows)
+                .aspectRatio(Wordmark.size.width / Wordmark.size.height, contentMode: .fit)
+                .frame(maxWidth: 240)
+            Text("Every coding agent. Every account. Every machine.")
+                .font(Theme.meta)
+                .foregroundStyle(Theme.tertiary)
+                .opacity(rows == Wordmark.rows ? 1 : 0)
+                .animation(Motion.standard, value: rows)
+        }
+        .multilineTextAlignment(.center)
+        .padding(Space.p32)
     }
 }
 
