@@ -721,10 +721,21 @@ final class ScreenshotTests: XCTestCase {
         // Escape would go to a focused terminal; a click outside the popover closes it, on the
         // sidebar's empty space under the projects, as a page's rows reach any spot of the pane.
         app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.75)).click()
-        #else
-        app.swipeDown(velocity: .fast)
-        #endif
         settle()
+        #else
+        // A swipe while a login's terminal holds the keyboard can put the keyboard away and leave
+        // the sheet up: the sheet is pulled down by its top until its terminal and list are gone.
+        for _ in 0..<3 {
+            app.swipeDown(velocity: .fast)
+            settle()
+            let terminal = app.descendants(matching: .any)["job-terminal"].firstMatch
+            guard terminal.exists || app.buttons["Copy log"].firstMatch.exists
+                || app.navigationBars["Activity"].exists else { return }
+            let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.07))
+            top.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
+            settle()
+        }
+        #endif
     }
 
     /// Cancels the login whose detail is open, from its Cancel Login button, and waits for it to
@@ -987,13 +998,20 @@ final class ScreenshotTests: XCTestCase {
     /// Closes the sheet on screen.
     private func dismiss() {
         #if os(macOS)
-        // A sheet's close button: Escape would go to a focused terminal instead.
-        let close = app.sheets.firstMatch.buttons["Close"].firstMatch
-        if close.exists { close.click() } else { app.typeKey(.escape, modifierFlags: []) }
+        // A sheet's close button: Escape would go to a focused terminal, or a focused field,
+        // instead. A query can time out on a busy window, so it is waited for and tried again
+        // until the sheet is gone.
+        let sheet = app.sheets.firstMatch
+        for _ in 0..<3 where sheet.exists {
+            let close = sheet.buttons["Close"].firstMatch
+            if close.waitForExistence(timeout: 5) { close.click() } else { app.typeKey(.escape, modifierFlags: []) }
+            settle()
+        }
+        if sheet.exists { missed.append("the sheet closed") }
         #else
         app.swipeDown(velocity: .fast)
-        #endif
         settle()
+        #endif
     }
 
     /// Back from a page: ⌘[ on the Mac, the navigation bar's back button on the iPhone.
