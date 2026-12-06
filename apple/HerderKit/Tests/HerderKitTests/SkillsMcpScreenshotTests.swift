@@ -47,7 +47,29 @@ import Testing
                 .frame(maxHeight: .infinity, alignment: .top)
             try await shoot(view, "mcp-machine", width: width, height: 360, scheme: scheme)
         }
-        try await shoot(shell(fleet, .providers), "mcp-providers", width: 1100, height: 900, scheme: scheme)
+    }
+
+    @Test(arguments: schemes) func drawsTheMcpTable(scheme: ColorScheme) async throws {
+        let fleet = try sampleFleet(repo: nil)
+        let lists = try await mcpLists()
+        for width in [900, 390] as [CGFloat] {
+            let view = McpServersSection(fleet: fleet, lists: lists).padding(20).frame(maxHeight: .infinity, alignment: .top)
+            try await shoot(view, "mcp-table", width: width, height: 420, scheme: scheme)
+        }
+    }
+
+    @Test(arguments: schemes) func drawsTheConfirmations(scheme: ColorScheme) async throws {
+        let fleet = try sampleFleet(repo: "git@github.com:acme/skills.git")
+        let library = SkillLibrary(fleet.machines)
+        let skill = try #require(library.skills.first { $0.name == "review-pr" })
+        let page = SkillsPage(fleet: fleet, sheet: .constant(nil))
+        try await shoot(DestructiveConfirmation(action: page.deletion(skill, library)), "skill-delete",
+                        width: 520, height: 560, scheme: scheme)
+        let lists = try await mcpLists()
+        let github = try #require(lists.servers(on: "studio")?.first)
+        let owned = fleet.mcpEditable
+        try await shoot(DestructiveConfirmation(action: McpChanges(fleet: fleet, lists: lists).removal(github, from: owned)),
+                        "mcp-remove", width: 520, height: 560, scheme: scheme)
     }
 
     @Test(arguments: schemes) func drawsTheMcpSheets(scheme: ColorScheme) async throws {
@@ -66,6 +88,7 @@ import Testing
     @Test(arguments: schemes) func drawsIntegrations(scheme: ColorScheme) async throws {
         let fleet = try sampleFleet(repo: nil)
         try await shoot(shell(fleet, .integrations), "integrations", width: 1100, scheme: scheme)
+        try await shoot(IntegrationsView(fleet: fleet, sheet: .constant(nil)), "integrations", width: 390, scheme: scheme)
     }
 
     private func shell(_ fleet: Fleet, _ item: SidebarItem) -> some View {
@@ -98,8 +121,11 @@ import Testing
     }
 
     private func mcpLists() async throws -> McpServerLists {
-        let lists = McpServerLists(read: { _ in SkillsFixture.mcp }, write: { _, _ in })
+        // laptop has github and linear; studio has every server.
+        let lists = McpServerLists(read: { $0 == "laptop" ? Array(SkillsFixture.mcp.prefix(2)) : SkillsFixture.mcp },
+                                   write: { _, _ in })
         await lists.reload("studio")
+        await lists.reload("laptop")
         return lists
     }
 

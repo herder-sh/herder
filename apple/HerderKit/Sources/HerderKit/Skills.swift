@@ -89,6 +89,21 @@ struct SkillLibrary: Equatable {
         repo == nil ? checkouts.filter(\.writable).map(\.hostId) : writer.map { [$0] } ?? []
     }
 
+    /// The machines a change of the skill `name` reaches, by name: with a repository, every
+    /// machine on it, as they pull the change; without, those the change is written to.
+    func reach(of name: String) -> [String] {
+        let reached = repo == nil ? Set(writers) : Set(checkouts.filter { $0.repo == repo }.map(\.hostId))
+        return checkouts.filter { reached.contains($0.hostId) }.map(\.name)
+    }
+
+    /// Where a change of the skill `name` lands, for its confirmation: every machine when it
+    /// reaches all of them, else the ones it reaches.
+    func scope(of name: String) -> Scope {
+        let names = reach(of: name)
+        if names.count > 1 && names.count == checkouts.count { return .allMachines }
+        return .machine(ListFormatter.localizedString(byJoining: names))
+    }
+
     /// The machine to set the library's repository on: the first connected one the user owns.
     /// The client sets it on every other machine they own.
     var setter: HostId? { checkouts.first { $0.connected && $0.owner }?.hostId }
