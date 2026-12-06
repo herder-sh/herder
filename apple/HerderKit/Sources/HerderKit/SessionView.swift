@@ -244,12 +244,13 @@ private struct SessionPane: View {
         .frame(minHeight: compact ? nil : Theme.headerHeight)
     }
 
-    /// The title, at most two lines, and the status line. The branch shows under the composer,
+    /// The title, at most two lines on a Mac and whole on a phone, and the status line under it,
+    /// never beside it. The branch shows under the composer,
     /// the rest of the session's detail in the inspector.
     private func heading(_ model: SessionModel?, _ summary: SessionSummary?) -> some View {
         VStack(alignment: .leading, spacing: Space.p4) {
             Text(summary?.title ?? model?.title ?? "Session")
-                .font(Theme.page).foregroundStyle(Theme.text).lineLimit(2)
+                .font(Theme.page).foregroundStyle(Theme.text).lineLimit(compact ? nil : 2)
                 .fixedSize(horizontal: false, vertical: true)
                 .titleLine()
                 .accessibilityAddTraits(.isHeader)
