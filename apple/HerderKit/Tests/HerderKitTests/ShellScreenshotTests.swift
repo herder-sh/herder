@@ -7,8 +7,9 @@ import SwiftUI
 import Testing
 
 /// Draws the frame every screen sits in, in light and dark: the Mac window with the sidebar open
-/// on the Board, with the rail on a project and no session open, the window narrow enough that
-/// the list takes the whole pane, and the Board at an iPhone's width. Attaches each; with
+/// on Sessions, with the rail on a project and no session open, the window narrow enough that
+/// the list takes the whole pane, and Sessions at an iPhone's width; then long names and titles
+/// beside the sidebar and at an iPhone's width, which must cut off rather than wrap or push. Attaches each; with
 /// `HERDER_SCREENSHOT_DIR` set, also writes them there as `shell-<view>-<appearance>.png`.
 @MainActor @Suite(.serialized) struct ShellScreenshotTests {
     @Test(arguments: ["light", "dark"])
@@ -37,6 +38,20 @@ import Testing
         let fleet = try await sampleFleet()
         try await shoot(BoardView(fleet: fleet, query: "").background(.ground), collapsed: true,
                         size: CGSize(width: 393, height: 640), appearance: appearance, named: "shell-board-iphone")
+    }
+
+    @Test(arguments: ["light", "dark"])
+    func drawsLongNamesBesideTheSidebar(appearance: String) async throws {
+        let fleet = try await sampleFleet(long: true)
+        try await shoot(window(fleet, item: .board), collapsed: false, size: CGSize(width: 1100, height: 640),
+                        appearance: appearance, named: "shell-long-sidebar")
+    }
+
+    @Test(arguments: ["light", "dark"])
+    func drawsLongNamesAtTheIPhonesWidth(appearance: String) async throws {
+        let fleet = try await sampleFleet(long: true)
+        try await shoot(BoardView(fleet: fleet, query: "").background(.ground), collapsed: true,
+                        size: CGSize(width: 393, height: 640), appearance: appearance, named: "shell-long-iphone")
     }
 
     @Test(arguments: ["light", "dark"])
@@ -84,16 +99,23 @@ import Testing
         }
     }
 
-    /// studio with three projects' tasks, one waiting on an approval, and a chat.
-    private func sampleFleet() async throws -> Fleet {
+    /// studio with three projects' tasks, one waiting on an approval, and a chat; with `long`, a
+    /// fourth project and tasks whose names run far past any row.
+    private func sampleFleet(long: Bool = false) async throws -> Fleet {
         guard case .opened(let fleet) = Profile.open(at: temporaryProfile(), client: "test") else {
             throw CancellationError()
         }
         let api = "github.com/acme/api"
         let web = "github.com/acme/web"
         let docs = "github.com/acme/docs"
+        let ledger = "github.com/acme/payments-reconciliation-and-ledger-migration-service"
+        let projects = long ? [api, web, docs, ledger] : [api, web, docs]
         // Title, project (`nil` for a chat), and whether it waits on an approval.
-        let sessions: [(String, String?, Bool)] = [
+        let stress: [(String, String?, Bool)] = !long ? [] : [
+            ("Move every invoice from the old billing tables onto the ledger without losing a cent", ledger, true),
+            ("Why does the reconciliation job report a mismatch every first Monday of the month?", nil, false),
+        ]
+        let sessions: [(String, String?, Bool)] = stress + [
             ("Audit webhook retries", api, false),
             ("Upgrade date-fns to v4", web, true),
             ("Move invoices onto the ledger", api, false),
@@ -103,7 +125,7 @@ import Testing
             ("What is a monad?", nil, false),
         ]
         let ids = sessions.indices.map { String(format: "01K%023d", $0) }
-        var studio = machine("studio", name: "studio", sessions: ids, projects: [api, web, docs].map {
+        var studio = machine("studio", name: "studio", sessions: ids, projects: projects.map {
             Project(projectId: $0, name: String($0.split(separator: "/").last ?? ""), paths: [],
                     defaultPermissionMode: nil, defaultAccount: nil, setupCommand: nil)
         })
