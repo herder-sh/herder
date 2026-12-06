@@ -95,10 +95,16 @@ func interface(_ name: String, _ address: String, _ netmask: String = "255.255.2
         #expect(access.overall == .working)
         #expect(WayIn.publicAddress.value(access) == "home.example.net · doesn’t reach it")
         #expect(WayIn.sorted(access).first == .publicAddress)
+        // With no Tailscale either, neither listed nor the address a machine is connected at,
+        // nothing else reaches it, so the address that cannot work is the page's news.
         var nothingElse = machines
-        for index in nothingElse.indices where nothingElse[index].addresses.contains(where: { AddressScope($0) == .vpn }) {
+        for index in nothingElse.indices {
+            let onTailscale = nothingElse[index].address.map { AddressScope($0) == .vpn } ?? false
             nothingElse[index].addresses.removeAll { AddressScope($0) == .vpn }
-            nothingElse[index].connection = .disconnected(error: "away")
+            if onTailscale {
+                nothingElse[index].address = nil
+                nothingElse[index].connection = .disconnected(error: "away")
+            }
         }
         let alone = FleetReach(machines: nothingElse, resolved: ["home.example.net": ["172.20.40.200"]], now: now)
         #expect(alone.overall == .wontWork)
