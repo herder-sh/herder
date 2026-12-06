@@ -97,6 +97,81 @@ final class TranscriptScrollUITests: XCTestCase {
         XCTAssertFalse(pill.exists, "the transcript left its end again")
     }
 
+    /// The owner's iPhone showed a long coordinator of tall reports blank from its header to its
+    /// composer, with only the arrow to the end. Opened, read up to its start a swipe at a time
+    /// and back down, and taken to its end by the arrow, it shows rows at every step.
+    @MainActor
+    func testALongCoordinatorOfTallReportsStaysDrawn() throws {
+        let environment = ProcessInfo.processInfo.environment
+        guard let link = environment["HERDER_LONG_LINK"], let passkey = environment["HERDER_LONG_PASSKEY"],
+              !link.isEmpty, !passkey.isEmpty else {
+            throw XCTSkip("needs HERDER_LONG_LINK and HERDER_LONG_PASSKEY")
+        }
+        let app = XCUIApplication()
+        app.launchEnvironment["HERDER_PROFILE"] = "transcript-coordinator-\(UUID().uuidString)"
+        app.launchEnvironment["HERDER_FAKE_FLEET"] = link
+        app.launchEnvironment["HERDER_FAKE_PASSKEY"] = passkey
+        app.launch()
+        XCTAssertTrue(app.tabBars.buttons["Board"].waitForExistence(timeout: 30))
+        let session = app.buttons.matching(NSPredicate(format: "label CONTAINS 'A long coordinator,'")).firstMatch
+        XCTAssertTrue(session.waitForExistence(timeout: 30))
+        session.tap()
+        let transcript = app.descendants(matching: .any)["transcript"].firstMatch
+        XCTAssertTrue(app.descendants(matching: .any)["composer"].firstMatch.waitForExistence(timeout: 10))
+        // Its history comes in as it opens: the reports, then the turns before them.
+        XCTAssertTrue(Self.drawn(transcript, within: 30), "blank as it opened")
+        var blanks: [String] = []
+        func check(_ step: String) {
+            guard !Self.drawn(transcript, within: 3) else { return }
+            blanks.append(step)
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = "blank \(step)"
+            shot.lifetime = .keepAlways
+            add(shot)
+        }
+        for second in 0..<5 {
+            sleep(1)
+            check("opened, after \(second + 1) s")
+        }
+        for swipe in 0..<12 {
+            transcript.swipeDown(velocity: .fast)
+            check("swiping up, \(swipe + 1)")
+        }
+        for swipe in 0..<12 {
+            transcript.swipeUp(velocity: .fast)
+            check("swiping down, \(swipe + 1)")
+        }
+        let pill = app.buttons["transcript-new"]
+        if pill.exists {
+            pill.tap()
+            check("at the end by the arrow")
+        }
+        XCTAssertEqual(blanks, [], "the transcript showed no rows: \(blanks.joined(separator: "; "))")
+    }
+
+    /// Whether `transcript` shows a text, within `seconds`: from one snapshot of it at a time.
+    /// Blank, it showed none, only the arrow to the end over it.
+    @MainActor
+    private static func drawn(_ transcript: XCUIElement, within seconds: TimeInterval) -> Bool {
+        let deadline = Date().addingTimeInterval(seconds)
+        repeat {
+            if let snapshot = try? transcript.snapshot() {
+                let view = snapshot.frame
+                if shown(in: snapshot).contains(where: { $0.frame.maxY > view.minY + 1 && $0.frame.minY < view.maxY - 1 }) {
+                    return true
+                }
+            }
+            Thread.sleep(forTimeInterval: 0.2)
+        } while Date() < deadline
+        return false
+    }
+
+    /// The texts in `snapshot`, of a row's text views and labels.
+    private static func shown(in snapshot: XCUIElementSnapshot) -> [XCUIElementSnapshot] {
+        let text = [.textView, .staticText].contains(snapshot.elementType) && snapshot.frame.height > 0
+        return (text ? [snapshot] : []) + snapshot.children.flatMap { shown(in: $0) }
+    }
+
     /// Whether a round shows in `transcript`, within ten seconds: from one snapshot of it at a
     /// time. A round comes every 200 ms and takes the one before up out of view; the rounds
     /// asked for one by one, near a second apiece on the simulator, were each answered for

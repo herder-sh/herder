@@ -40,7 +40,9 @@
 //! on `devbox`, a session with [`BUSY_TURNS`] finished turns, about 2,000 items, whose next turn
 //! keeps streaming. `fake_daemon --long` adds the same session idle, as the Mac UI tests send
 //! in it (`apple/scripts/test-mac-ui.sh`): a UI test cannot drive an app that redraws a turn
-//! streaming into a transcript that long.
+//! streaming into a transcript that long. It adds a coordinator too, as the owner's that went
+//! blank on their iPhone: [`COORDINATOR_TURNS`] turns of work, then [`COORDINATOR_CHILDREN`]
+//! children spawned, each reporting back a long message.
 
 use std::collections::HashMap;
 use std::ffi::OsStr;
@@ -121,6 +123,12 @@ const NEXT_STEP: &str = "Next step.";
 const KEEP_GOING: &str = "Keep going.";
 /// A turn of [`BUSY_ROUNDS`] rounds a second apart: prompts sent meanwhile queue behind it.
 const SLOW_STEP: &str = "Next step, slowly.";
+/// The coordinator's turns of work before it spawns its children, and how many it spawns.
+const COORDINATOR_TURNS: usize = 15;
+const COORDINATOR_CHILDREN: usize = 25;
+/// A child's prompt: it reads, then reports back [`REPORT_LINES`] lines, folded behind Show more.
+const AUDIT: &str = "Audit one policy of the hub's login flow and report what you checked.";
+const REPORT_LINES: usize = 40;
 /// A turn of 900 rounds 200 ms apart, three minutes of a session that streams: long enough
 /// for a UI test's scrolling, on a runner where each scroll takes seconds, before it ends.
 const STREAM: &str = "Stream rounds.";
@@ -538,6 +546,7 @@ impl Demo {
             Extra::Busy => demo.busy().await?,
             Extra::Long => {
                 demo.long("A long transcript").await?;
+                demo.coordinator("A long coordinator").await?;
             }
         }
         let hub = DemoHub::start(&tmp.path().join(HUB)).await?;
@@ -892,6 +901,34 @@ impl Scenario<'_> {
             self.prompt("devbox", &session, NEXT_STEP).await?;
             devbox.until(&session, finished(turns)).await?;
         }
+        Ok(session)
+    }
+
+    /// A session titled `title` with [`COORDINATOR_TURNS`] finished turns, then
+    /// [`COORDINATOR_CHILDREN`] children that each reported a long message, idle.
+    async fn coordinator(&self, title: &str) -> Result<SessionId> {
+        let session = self
+            .session("devbox", "claude-personal", "api", "coordinator", title)
+            .await?;
+        let devbox = self.daemon("devbox")?;
+        for turns in 1..=COORDINATOR_TURNS {
+            self.prompt("devbox", &session, NEXT_STEP).await?;
+            devbox.until(&session, finished(turns)).await?;
+        }
+        for child in 1..=COORDINATOR_CHILDREN {
+            devbox
+                .spawn(&session, &format!("Audit login policy {child}"), AUDIT)
+                .await?;
+        }
+        devbox
+            .until(&session, |events| {
+                events
+                    .iter()
+                    .filter(|body| matches!(body, EventBody::ChildReported { .. }))
+                    .count()
+                    >= COORDINATOR_CHILDREN
+            })
+            .await?;
         Ok(session)
     }
 
@@ -1788,6 +1825,7 @@ fn script(dir: &Path, account: &str, text: &str, turn_id: &TurnId) -> Result<Vec
         KEEP_GOING => return Ok(work(turn_id, 3600, 1000)),
         SLOW_STEP => return Ok(work(turn_id, BUSY_ROUNDS, 1000)),
         STREAM => return Ok(work(turn_id, 900, 200)),
+        AUDIT => return Ok(audit(turn_id)),
         _ => {}
     }
     let Some((_, _, file)) = SCRIPTS
@@ -1906,6 +1944,57 @@ fn work(turn_id: &TurnId, rounds: usize, pause_ms: u64) -> Vec<Step> {
         usage: None,
     }));
     steps
+}
+
+/// A child's turn of [`AUDIT`]: a read, then a report of [`REPORT_LINES`] lines.
+fn audit(turn_id: &TurnId) -> Vec<Step> {
+    let item = |id: &str, body: ItemBody| {
+        Step::Emit(AdapterEvent::ItemCompleted {
+            item: Item {
+                agent_message: None,
+                follow_up: None,
+                parent_call_id: None,
+                id: ItemId::new(format!("{turn_id}-{id}")),
+                turn_id: turn_id.clone(),
+                body,
+            },
+        })
+    };
+    let report = (1..=REPORT_LINES).fold(
+        "## Login policy audit\n\nChecked against the hub's sign-in flow:\n\n".to_owned(),
+        |mut report, line| {
+            report.push_str(&format!(
+                "- Rule {line}: the delete confirmation names the login it removes and the \
+                 machines that lose it.\n"
+            ));
+            report
+        },
+    );
+    vec![
+        Step::Emit(AdapterEvent::TurnStarted {
+            turn_id: turn_id.clone(),
+        }),
+        item(
+            "call",
+            ItemBody::ToolCall {
+                name: "Read".into(),
+                input: json!({ "file_path": "src/hub/logins.rs" }),
+            },
+        ),
+        item(
+            "result",
+            ItemBody::ToolResult {
+                call_id: ItemId::new(format!("{turn_id}-call")),
+                output: "pub fn delete_login(..)".into(),
+                is_error: false,
+            },
+        ),
+        item("report", ItemBody::AssistantMessage { text: report }),
+        Step::Emit(AdapterEvent::TurnCompleted {
+            turn_id: turn_id.clone(),
+            usage: None,
+        }),
+    ]
 }
 
 /// GitHub as the demo has it: `acme`'s repositories with the pull requests in [`PRS`], their
