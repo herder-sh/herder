@@ -9,7 +9,7 @@ final class TabsUITests: XCTestCase {
         try app.launchOnFakeFleet()
 
         app.tabBars.buttons["Chats"].tap()
-        let note = app.staticTexts["Ask anything, about no project."]
+        let note = app.staticTexts["A chat is a session about no project: ask anything."]
         XCTAssertTrue(note.waitForExistence(timeout: 10))
         // An empty scroll view is as narrow as its content, which wrapped this word by word.
         XCTAssertGreaterThan(note.frame.width, app.windows.firstMatch.frame.width / 2,
