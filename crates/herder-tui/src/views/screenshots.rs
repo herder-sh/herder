@@ -744,3 +744,102 @@ fn vault_storage_frames() {
         .unwrap();
     }
 }
+
+// DS.20 audit scratch: not committed.
+fn css(color: Color, default: &str) -> String {
+    const ANSI16: [&str; 16] = [
+        "#1d1f21", "#cc6666", "#7fb35a", "#d6a84a", "#5f8fd6", "#b07cc6", "#4fb3b3", "#c5c8c6",
+        "#666a70", "#ff7b7b", "#a6e07a", "#f0c674", "#81a2ff", "#d7a6ef", "#8be3e3", "#ffffff",
+    ];
+    let idx = |i: u8| ANSI16[i as usize].to_owned();
+    match color {
+        Color::Reset => default.to_owned(),
+        Color::Rgb(r, g, b) => format!("#{r:02x}{g:02x}{b:02x}"),
+        Color::Indexed(i) if i < 16 => idx(i),
+        Color::Indexed(_) => "#888".to_owned(),
+        Color::Black => idx(0), Color::Red => idx(1), Color::Green => idx(2),
+        Color::Yellow => idx(3), Color::Blue => idx(4), Color::Magenta => idx(5),
+        Color::Cyan => idx(6), Color::Gray => idx(7), Color::DarkGray => idx(8),
+        Color::LightRed => idx(9), Color::LightGreen => idx(10), Color::LightYellow => idx(11),
+        Color::LightBlue => idx(12), Color::LightMagenta => idx(13), Color::LightCyan => idx(14),
+        Color::White => idx(15),
+    }
+}
+
+fn html(buffer: &Buffer, fg0: &str, bg0: &str) -> String {
+    let mut out = String::new();
+    let area = buffer.area;
+    for y in area.top()..area.bottom() {
+        let mut skip = 0;
+        let mut cur = String::new();
+        let mut run = String::new();
+        for x in area.left()..area.right() {
+            if skip > 0 { skip -= 1; continue; }
+            let cell = &buffer[(x, y)];
+            let mut fg = css(cell.fg, fg0);
+            let mut bg = css(cell.bg, bg0);
+            if cell.modifier.contains(Modifier::REVERSED) { std::mem::swap(&mut fg, &mut bg); }
+            let mut st = format!("color:{fg};background:{bg}");
+            if cell.modifier.contains(Modifier::BOLD) { st.push_str(";font-weight:bold"); }
+            if cell.modifier.contains(Modifier::DIM) { st.push_str(";opacity:.6"); }
+            if cell.modifier.contains(Modifier::ITALIC) { st.push_str(";font-style:italic"); }
+            if cell.modifier.contains(Modifier::UNDERLINED) { st.push_str(";text-decoration:underline"); }
+            if st != cur {
+                if !run.is_empty() { let _ = write!(out, "<span style=\"{cur}\">{run}</span>"); }
+                run.clear();
+                cur = st;
+            }
+            run.push_str(&cell.symbol().replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;"));
+            skip = crate::ui::width(cell.symbol()).saturating_sub(1);
+        }
+        if !run.is_empty() { let _ = write!(out, "<span style=\"{cur}\">{run}</span>"); }
+        out.push('\n');
+    }
+    out
+}
+
+fn text(buffer: &Buffer) -> String {
+    let mut out = String::new();
+    let area = buffer.area;
+    for y in area.top()..area.bottom() {
+        let mut skip = 0;
+        for x in area.left()..area.right() {
+            if skip > 0 { skip -= 1; continue; }
+            let s = buffer[(x, y)].symbol();
+            out.push_str(s);
+            skip = crate::ui::width(s).saturating_sub(1);
+        }
+        out.push('\n');
+    }
+    out
+}
+
+#[test]
+#[ignore = "DS.20 audit scratch"]
+fn audit() {
+    let out = std::env::var_os("HERDER_AUDIT").expect("set HERDER_AUDIT");
+    let out = Path::new(&out);
+    std::fs::create_dir_all(out).unwrap();
+    let themes: [(&str, Theme, Mode, &str, &str); 4] = [
+        ("dark", Theme::herder(Mode::Dark), Mode::Dark, "#e6e6e6", "#111216"),
+        ("light", Theme::herder(Mode::Light), Mode::Light, "#1c1c1c", "#ffffff"),
+        ("ansi16", Theme::ansi(), Mode::Dark, "#c5c8c6", "#1d1f21"),
+        ("nocolor", Theme::default(), Mode::Dark, "#c5c8c6", "#1d1f21"),
+    ];
+    for (tname, theme, mode, fg0, bg0) in &themes {
+        let mut page = format!("<!doctype html><meta charset=utf-8><title>herder TUI before · {tname}</title><style>body{{background:#0b0b0d;color:#ddd;font:14px system-ui;margin:24px}}pre{{font:13px/1.2 'JetBrains Mono',ui-monospace,Menlo,monospace;display:inline-block;padding:12px;margin:0 16px 8px 0;vertical-align:top}}h2{{font-weight:500;margin:28px 0 8px}}nav a{{color:#8ab4ff;margin-right:10px}}</style><h1>herder TUI · before · {tname}</h1><nav>");
+        for (name, _) in SCENES { let _ = write!(page, "<a href=#{name}>{name}</a>"); }
+        page.push_str("</nav>");
+        for (name, draw) in SCENES {
+            let _ = write!(page, "<h2 id={name}>{name}</h2>");
+            for (w, h) in [(100u16, 30u16), (45, 40)] {
+                let buffer = draw(theme, *mode, w, h);
+                if *tname == "dark" {
+                    std::fs::write(out.join(format!("{name}-{w}.txt")), text(&buffer)).unwrap();
+                }
+                let _ = write!(page, "<pre style=\"background:{bg0}\">{}</pre>", html(&buffer, fg0, bg0));
+            }
+        }
+        std::fs::write(out.join(format!("tui-before-{tname}.html")), page).unwrap();
+    }
+}
