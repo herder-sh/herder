@@ -39,6 +39,8 @@ mod checkpoints;
 #[cfg(target_os = "linux")]
 mod children;
 #[cfg(target_os = "linux")]
+mod destructive;
+#[cfg(target_os = "linux")]
 mod draft;
 #[cfg(all(test, target_os = "linux"))]
 mod e2e;

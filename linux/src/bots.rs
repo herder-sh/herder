@@ -11,6 +11,7 @@ use herder_protocol::{
     MAX_BOT_FACTS, MAX_BOT_INSTRUCTIONS_BYTES, SessionOrigin, Timestamp, UserId,
 };
 
+use crate::destructive::{Removal, Scope};
 use crate::integrations::{BotRole, IntegrationsPage};
 
 /// What a bot remembers, as last asked: `None` while asking.
@@ -541,22 +542,23 @@ impl KnowledgeSheet {
         };
         let clearing = this.clone();
         let name = bot.name.clone();
+        let machine = page.machine_name(host_id);
         clear.connect_clicked(move |button| {
-            let dialog = adw::AlertDialog::builder()
-                .heading(format!("Clear what {name} remembers?"))
-                .body("Its instructions stay. New conversations start knowing nothing else.")
-                .default_response("cancel")
-                .close_response("cancel")
-                .build();
-            dialog.add_responses(&[("cancel", "Cancel"), ("clear", "Clear memory")]);
-            dialog.set_response_appearance("clear", adw::ResponseAppearance::Destructive);
+            let removal = Removal::new(
+                "Clear",
+                "the memory of",
+                &name,
+                Scope::Machine(machine.clone()),
+            )
+            .on()
+            .also("What it learned is deleted. Its instructions stay.")
+            .also("New conversations start knowing nothing else.");
             let clearing = clearing.clone();
-            dialog.connect_response(Some("clear"), move |_, _| {
+            crate::destructive::confirm(button, &removal, move || {
                 clearing.run(CommandBody::ClearBotMemory {
                     bot_id: clearing.bot_id.clone(),
                 });
             });
-            dialog.present(Some(button));
         });
         this.draw();
         this.run(CommandBody::GetBotMemory {

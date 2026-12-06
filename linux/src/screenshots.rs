@@ -1848,3 +1848,68 @@ fn start_screenshots() {
     settle(Duration::from_millis(1000));
     capture(&window.root(), &dir.join("skill-picker.png"));
 }
+
+/// What removing asks, as `DestructiveConfirmation` does on the Mac: a machine's Claude login
+/// on box beside the hub's login with the same email, removing the machine's own, and deleting
+/// a skill, which asks for its name: `cargo test -p herder-gtk destructive_screenshots --
+/// --ignored` writes them to `docs/screenshots/ds-2/`.
+#[gtk::test]
+#[ignore = "writes the PR's screenshots; needs a display"]
+fn destructive_screenshots() {
+    adw::init().expect("libadwaita initializes");
+    crate::theme::load();
+    if let Some(settings) = gtk::Settings::default() {
+        settings.set_gtk_enable_animations(false);
+    }
+    let dir = out_dir("ds-2");
+    let window = MainWindow::new(None);
+    window.set_sender(std::rc::Rc::new(|_, _| {
+        Box::pin(async { Ok(herder_protocol::CommandResult::Applied) })
+    }));
+    let mut fleet = machines(SessionStatus::Idle);
+    let email = "sam.security@example.com";
+    fleet[0].accounts[0].email = Some(email.to_owned());
+    let mut hub = fleet[0].accounts[0].clone();
+    hub.account_id = AccountId::new("vault-security");
+    hub.label = "Sam Security".to_owned();
+    hub.hub_login = Some(format!("claude-{email}.json"));
+    fleet[0].accounts.push(hub);
+    window.show_machines(&fleet);
+    window.present();
+    window.set_size(1100, 800);
+    window.pick_for_test(crate::lists::Section::Hub);
+    window.open_machine(&herder_protocol::HostId::new("h1"));
+    settle(Duration::from_millis(1500));
+    capture(&window.root(), &dir.join("linux-machine-accounts.png"));
+    let dialog = |shot: &str| {
+        settle(Duration::from_millis(800));
+        let mut dialogs: Vec<adw::Dialog> = Vec::new();
+        crate::window::find_all_for_test(window.root().upcast_ref(), &mut dialogs);
+        let dialog = dialogs.pop().expect("the dialog");
+        capture(&dialog, &dir.join(shot));
+        dialog.close();
+        settle(Duration::from_millis(400));
+    };
+    window.machines_buttons("Remove Account…")[0].emit_clicked();
+    dialog("linux-remove-machine-login.png");
+
+    window.show_machines(&skills_fleet());
+    window.pick_for_test(crate::lists::Section::Skills);
+    settle(Duration::from_millis(800));
+    let mut buttons: Vec<gtk::Button> = Vec::new();
+    for row in window.skills().rows(crate::skills::Tab::Library) {
+        crate::window::find_all_for_test(row.upcast_ref(), &mut buttons);
+    }
+    buttons
+        .iter()
+        .find(|b| b.tooltip_text().as_deref() == Some("Delete deploy"))
+        .expect("Delete deploy")
+        .emit_clicked();
+    settle(Duration::from_millis(400));
+    let mut entries: Vec<gtk::Entry> = Vec::new();
+    crate::window::find_all_for_test(window.root().upcast_ref(), &mut entries);
+    if let Some(entry) = entries.last() {
+        entry.set_text("depl");
+    }
+    dialog("linux-delete-skill-typed.png");
+}

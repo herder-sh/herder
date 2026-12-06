@@ -15,6 +15,7 @@ use herder_protocol::{
     SecretSet, Timestamp, UpdateStage, UpdateWhen,
 };
 
+use crate::destructive::{Removal, Scope};
 use crate::hub::{is_hub, route_name};
 use crate::machines::MachineOps;
 use crate::mcp::McpServers;
@@ -844,20 +845,17 @@ impl Sections {
         name: &str,
         linked: &LinkedHub,
     ) {
-        let dialog = adw::AlertDialog::builder()
-            .heading(format!("Stop backing {name} up?"))
-            .body(
-                "It no longer backs up there nor fetches secrets from it. What the hub holds \
-                 stays there.",
-            )
-            .default_response("cancel")
-            .close_response("cancel")
-            .build();
-        dialog.add_responses(&[("cancel", "Cancel"), ("unlink", "Unlink")]);
-        dialog.set_response_appearance("unlink", adw::ResponseAppearance::Destructive);
+        let all = self.state.borrow().all.clone();
+        let hub = paired_hub(linked, &all).map_or_else(|| "its hub".to_owned(), |hub| hub.name);
+        let removal = Removal::new("Unlink", "hub", &hub, Scope::Machine(name.to_owned()))
+            .also(format!(
+                "{name} no longer backs up there nor fetches secrets from it."
+            ))
+            .also("What the hub already holds stays there.")
+            .undo("Link it again from here.");
         let this = self.clone();
         let (host_id, linked) = (host_id.clone(), linked.clone());
-        dialog.connect_response(Some("unlink"), move |_, _| {
+        crate::destructive::confirm(anchor, &removal, move || {
             let all = this.state.borrow().all.clone();
             let mut commands = vec![(host_id.clone(), CommandBody::UnlinkHub)];
             if let Some(hub) = paired_hub(&linked, &all).filter(|hub| hub.role == Some(Role::Owner))
@@ -871,7 +869,6 @@ impl Sections {
             }
             this.run(&host_id, "backup", commands);
         });
-        dialog.present(Some(anchor));
     }
 
     /// Sends `commands` in turn for a section of `host_id`'s page, then asks again where it

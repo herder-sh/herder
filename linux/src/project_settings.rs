@@ -14,6 +14,7 @@ use herder_protocol::{
     PermissionMode, Project, ProjectId, Role, SessionStatus,
 };
 
+use crate::destructive::{Removal, Scope};
 use crate::session_view::Sender;
 use crate::skills::ProjectSkills;
 
@@ -815,16 +816,17 @@ impl ProjectSettings {
 
     fn confirm_remove(&self, clone: &Clone) {
         let name = self.title.title();
-        let dialog = adw::AlertDialog::builder()
-            .heading(format!("Remove {name} from {}?", clone.name))
-            .body("Its clones stay on disk. Archived sessions keep their history.")
-            .build();
-        dialog.add_responses(&[("cancel", "Cancel"), ("remove", "Remove")]);
-        dialog.set_response_appearance("remove", adw::ResponseAppearance::Destructive);
-        dialog.set_close_response("cancel");
+        let removal = Removal::new(
+            "Remove",
+            "project",
+            &name,
+            Scope::Machine(clone.name.clone()),
+        )
+        .also("Its clones stay on disk. Archived sessions keep their history.")
+        .undo(format!("Add the project to {} again.", clone.name));
         let page = self.clone();
         let host_id = clone.host_id.clone();
-        dialog.connect_response(Some("remove"), move |_, _| {
+        crate::destructive::confirm(&self.page, &removal, move || {
             page.run(
                 host_id.clone(),
                 CommandBody::RemoveProject {
@@ -832,7 +834,6 @@ impl ProjectSettings {
                 },
             );
         });
-        dialog.present(Some(&self.page));
     }
 }
 
