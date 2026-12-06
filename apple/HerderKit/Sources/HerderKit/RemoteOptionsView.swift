@@ -273,16 +273,8 @@ struct OwnVpnFacts: View {
     /// Asks before removing `tunnel` from this device, saying which machines lose it.
     private func remove(_ tunnel: RemoteOptions.Tunnel) {
         let carried = access.tunnelUses[tunnel.id]?.filter(\.carried).map(\.name) ?? []
-        var consequences: [String] = []
-        if !carried.isEmpty {
-            consequences.append("\(FleetReach.joined(carried)) \(carried.count == 1 ? "reconnects" : "reconnect") over another route.")
-        }
         let removeTunnel = actions.removeTunnel
-        removal = DestructiveAction(
-            verb: "Remove", object: "WireGuard config", identity: tunnel.name, detail: tunnel.endpoint,
-            scope: .device, consequences: consequences,
-            irreversible: "Its private key is deleted from this device. To use it again, add a new client "
-                + "for this device on your WireGuard server and import that config.") {
+        removal = Self.removal(of: tunnel, carried: carried) {
             do {
                 try removeTunnel(tunnel.id)
                 return nil
@@ -290,6 +282,20 @@ struct OwnVpnFacts: View {
                 return describe(error)
             }
         }
+    }
+
+    /// The removal of `tunnel` from this device, naming the machines it carries now.
+    static func removal(of tunnel: RemoteOptions.Tunnel, carried: [String],
+                        perform: @escaping @MainActor () async -> String?) -> DestructiveAction {
+        var consequences: [String] = []
+        if !carried.isEmpty {
+            consequences.append("\(FleetReach.joined(carried)) \(carried.count == 1 ? "reconnects" : "reconnect") over another route.")
+        }
+        return DestructiveAction(
+            verb: "Remove", object: "WireGuard config", identity: tunnel.name, detail: tunnel.endpoint,
+            scope: .device, consequences: consequences,
+            irreversible: "Its private key is deleted from this device. To use it again, add a new client "
+                + "for this device on your WireGuard server and import that config.", perform: perform)
     }
 
     /// Runs `action` for the config `id`, its error under the rows.
@@ -423,12 +429,7 @@ struct HubWireGuardFacts: View {
     private func turnOff() {
         let settings = options.settings(wireGuard: nil)
         let setSettings = actions.setSettings
-        removal = DestructiveAction(
-            verb: "Turn off", object: "Hub WireGuard", identity: options.hubWireGuard ?? options.wireGuardEndpoint,
-            scope: .hub(hubName), preposition: "on",
-            consequences: ["Every device and machine that uses it loses this route and reconnects another way."],
-            irreversible: "The hub’s WireGuard keys and every device’s pairing are deleted. Turned on again, it "
-                + "has new keys, and each device turns on Use on this device again.") {
+        removal = Self.turningOff(options.hubWireGuard ?? options.wireGuardEndpoint, on: hubName) {
             do {
                 try await setSettings(settings)
                 return nil
@@ -436,6 +437,17 @@ struct HubWireGuardFacts: View {
                 return describe(error)
             }
         }
+    }
+
+    /// Turning the hub's WireGuard at `endpoint` off, for every device and machine that uses it.
+    static func turningOff(_ endpoint: String, on hubName: String,
+                           perform: @escaping @MainActor () async -> String?) -> DestructiveAction {
+        DestructiveAction(
+            verb: "Turn off", object: "Hub WireGuard", identity: endpoint,
+            scope: .hub(hubName), preposition: "on",
+            consequences: ["Every device and machine that uses it loses this route and reconnects another way."],
+            irreversible: "The hub’s WireGuard keys and every device’s pairing are deleted. Turned on again, it "
+                + "has new keys, and each device turns on Use on this device again.", perform: perform)
     }
 
     private func run(_ action: @escaping () async throws -> Void) {
