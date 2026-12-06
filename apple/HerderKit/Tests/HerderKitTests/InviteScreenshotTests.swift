@@ -38,11 +38,11 @@ import Testing
     @Test(arguments: widths)
     func drawsTheInviteForm(width: Double, platform: String) throws {
         let maker = maker()
-        try shoot(InvitePreview(title: "Invite a Teammate",
-                                subtitle: "They open the link in herder and join with a passkey of their own.",
+        try shoot(SheetPreview(title: InviteSheetView.title, subtitle: InviteSheetView.subtitle,
                                 hint: "Face ID asks once for each machine.") {
             InviteForm(maker: maker)
         } footer: {
+            Spacer()
             ActionButton(title: "Create Invite Link", style: .primary) {}.frame(maxWidth: 220)
         }, width: width, height: 760, named: "invite-form-\(platform).png")
     }
@@ -52,9 +52,10 @@ import Testing
         let maker = maker()
         await maker.make(sign: sign)
         let link = try #require(maker.link)
-        try shoot(InvitePreview(title: "Invite for Lina", subtitle: link.summary, hint: "") {
+        try shoot(SheetPreview(title: "Invite for Lina", subtitle: link.summary, hint: "") {
             InviteLinkPanel(link: link, expiresAt: maker.expiresAt, now: now)
         } footer: {
+            Spacer()
             InviteLinkButtons(link: link.string)
         }, width: width, height: 620, named: "invite-link-\(platform).png")
     }
@@ -75,9 +76,10 @@ import Testing
     @Test(arguments: widths)
     func drawsJoiningFromAnInvite(width: Double, platform: String) throws {
         let join = join()
-        try shoot(InvitePreview(title: "Join herder", subtitle: "", hint: join.hint(biometry: "Face ID")) {
+        try shoot(SheetPreview(title: join.title, subtitle: join.subtitle, hint: join.hint(biometry: "Face ID")) {
             JoinInviteContent(join: join)
         } footer: {
+            Spacer()
             JoinInviteButtons(join: join, biometry: "Face ID")
         }, width: width, height: 860, named: "invite-join-\(platform).png")
     }
@@ -86,9 +88,10 @@ import Testing
     func drawsHowJoiningWent(width: Double, platform: String) async throws {
         let join = join()
         await join.run()
-        try shoot(InvitePreview(title: join.title, subtitle: "", hint: join.hint(biometry: "Face ID")) {
+        try shoot(SheetPreview(title: join.title, subtitle: "", hint: join.hint(biometry: "Face ID")) {
             JoinInviteContent(join: join)
         } footer: {
+            Spacer()
             JoinInviteButtons(join: join, biometry: "Face ID")
         }, width: width, height: 620, named: "invite-joined-\(platform).png")
     }
@@ -106,49 +109,6 @@ import Testing
         Attachment.record(png, named: name)
         if let dir = ProcessInfo.processInfo.environment["HERDER_SCREENSHOT_DIR"] {
             try png.write(to: URL(fileURLWithPath: dir).appendingPathComponent(name))
-        }
-    }
-}
-
-/// A sheet as the Mac draws it (`SheetScaffold`, 560 wide), or at the iPhone's width its
-/// content as the phone's full-width sheet lays it out.
-private struct InvitePreview<Content: View, Footer: View>: View {
-    let title: String
-    let subtitle: String
-    let hint: String
-    @ViewBuilder var content: Content
-    @ViewBuilder var footer: Footer
-
-    var body: some View {
-        ViewThatFits(in: .horizontal) {
-            SheetScaffold(title: title, subtitle: subtitle, height: 1000, hint: hint) {
-                content
-            } footer: {
-                Spacer()
-                footer
-            }
-            VStack(alignment: .leading, spacing: 0) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(title).font(.title3.weight(.bold)).foregroundStyle(Theme.text)
-                    if !subtitle.isEmpty {
-                        Text(subtitle).font(.subheadline).foregroundStyle(Theme.secondary)
-                    }
-                }
-                .padding(20)
-                VStack(alignment: .leading, spacing: 18) { content }
-                    .padding(.horizontal, 20)
-                Spacer(minLength: 20)
-                Rectangle().fill(Theme.stroke).frame(height: 1)
-                VStack(alignment: .leading, spacing: 10) {
-                    if !hint.isEmpty {
-                        Text(hint).font(.footnote).foregroundStyle(Theme.tertiary)
-                    }
-                    HStack(spacing: 10) { footer }
-                }
-                .padding(16)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .layer(.sheet)
         }
     }
 }
