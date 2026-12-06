@@ -533,11 +533,12 @@ struct YouSections: View {
         passkey.store ?? "Passkey"
     }
 
-    /// "7Q2F…K9F9 · added Nov 11 · on 5 machines": the id first, as it alone tells two
-    /// passkeys kept in one place apart.
+    /// "7Q2F…K9F9 · added Nov 11", and "on 3 of 5 machines" when some do not know it: the id
+    /// first, as it alone tells two passkeys kept in one place apart.
     func summary(_ passkey: You.Passkey) -> String {
         let added = passkey.addedAt.map { "added \($0.formatted(.dateTime.month(.abbreviated).day()))" }
-        return [You.short(passkey.id), added, you.reach(passkey)].compactMap(\.self).joined(separator: " · ")
+        let reach = passkey.machines.count < you.columns.count ? you.reach(passkey) : nil
+        return [You.short(passkey.id), added, reach].compactMap(\.self).joined(separator: " · ")
     }
 
     /// "On 5 of 5 machines · seen 2 hours ago", or for a terminal "herder login · 1 machine".
