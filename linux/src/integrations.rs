@@ -1771,21 +1771,25 @@ impl IntegrationsPage {
     /// Adds a person to the bot: their member ID, which the chat does not list for the bot,
     /// and name. They start as an approver, and an owner when they are the bot's first.
     fn add_person(&self, anchor: &impl IsA<gtk::Widget>, host_id: &HostId, bot_id: &BotId) {
-        let member = gtk::Entry::builder()
-            .placeholder_text("Member ID, such as U012AB3CD")
-            .build();
-        let name = gtk::Entry::builder()
-            .placeholder_text("Name, such as Sam")
+        let member = adw::EntryRow::builder().title("Member ID").build();
+        member.add_css_class("monospace");
+        let name = adw::EntryRow::builder()
+            .title("Name")
             .activates_default(true)
             .build();
+        let rows = gtk::ListBox::builder()
+            .selection_mode(gtk::SelectionMode::None)
+            .build();
+        rows.add_css_class("boxed-list");
+        rows.append(&member);
+        rows.append(&name);
         let message = gtk::Label::builder()
             .wrap(true)
             .xalign(0.0)
             .visible(false)
             .build();
         let fields = gtk::Box::new(gtk::Orientation::Vertical, 6);
-        fields.append(&member);
-        fields.append(&name);
+        fields.append(&rows);
         fields.append(&message);
         let dialog = adw::AlertDialog::builder()
             .heading("Add person")
