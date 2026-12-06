@@ -138,12 +138,15 @@ struct DestructiveConfirmation: View {
         VStack(spacing: 0) {
             fact(String(action.object.prefix(1)).uppercased() + String(action.object.dropFirst()), stacked: stacked) {
                 VStack(alignment: stacked ? .leading : .trailing, spacing: Space.p2) {
-                    // The name and its tag are one unit: the name cuts in its middle, the tag
-                    // never moves off its line.
-                    HStack(spacing: Space.p8) {
-                        Text(action.identity).font(Theme.body).foregroundStyle(Theme.text)
-                            .lineLimit(1).truncationMode(.middle)
-                        ScopeTag(action.scope).fixedSize()
+                    // The name and its tag are one unit on one line. Stacked, the tag goes under
+                    // the name, both at the leading edge, rather than cut the name.
+                    if stacked {
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: Space.p8) { identity; ScopeTag(action.scope).fixedSize() }
+                            VStack(alignment: .leading, spacing: Space.p4) { identity; ScopeTag(action.scope).fixedSize() }
+                        }
+                    } else {
+                        HStack(spacing: Space.p8) { identity; ScopeTag(action.scope).fixedSize() }
                     }
                     if !action.detail.isEmpty {
                         Text(action.detail).font(Theme.meta).foregroundStyle(Theme.secondary).lineLimit(1)
@@ -156,6 +159,11 @@ struct DestructiveConfirmation: View {
             fact("Reaches", stacked: stacked) { value(action.scope.reach, stacked: stacked) }
         }
         .surface()
+    }
+
+    private var identity: some View {
+        Text(action.identity).font(Theme.body).foregroundStyle(Theme.text)
+            .lineLimit(1).truncationMode(.middle)
     }
 
     private func value(_ text: String, stacked: Bool) -> some View {
