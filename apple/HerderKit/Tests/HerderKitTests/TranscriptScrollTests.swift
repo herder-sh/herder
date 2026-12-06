@@ -303,6 +303,64 @@ final class TranscriptScrollTests {
         #expect(textSpot(back, read) == spot, "\(back.position)\n\(transcriptLog())")
     }
 
+    /// A long report is folded from its first layout: drawn in full and folded a moment later,
+    /// each one a lazy stack drew as the reader scrolled up to it moved the rows under it.
+    @Test func aLongReportIsFoldedFromItsFirstLayout() async throws {
+        let host = NSHostingView(rootView: reportCard(lines: 30))
+        let first = host.fittingSize.height
+        window.contentView = host
+        window.setContentSize(NSSize(width: 600, height: 700))
+        window.orderFront(nil)
+        await Self.spin(0.5)
+        let settled = host.fittingSize.height
+        #expect(settled < 300, "not folded: \(settled)")
+        #expect(abs(first - settled) < 6, "first laid out \(first) tall, then \(settled)")
+    }
+
+    /// A report card draws down to its bottom: the room kept under it for the copy buttons a
+    /// hover shows put twice the transcript's spacing between one card and the next.
+    @Test func aReportCardKeepsNoRoomUnderIt() async throws {
+        let card = reportCard(lines: 2)
+        let height = NSHostingView(rootView: card).fittingSize.height
+        let host = NSHostingView(rootView: VStack(spacing: 0) { card; Spacer(minLength: 0) })
+        window.contentView = host
+        window.setContentSize(NSSize(width: 600, height: height + 100))
+        window.orderFront(nil)
+        await Self.spin(0.5)
+        let ink = try #require(inkHeight(), "nothing drawn")
+        #expect(abs(ink - height) <= 2, "the card draws \(ink) of the \(height) it takes")
+    }
+
+    /// A report of `lines` lines, 600 points wide.
+    private func reportCard(lines: Int) -> some View {
+        let report = ChildReport(id: 1, sessionId: "01C0", turnId: "c1", summary: "## Policy 0\n\n"
+            + String(repeating: "- Checked a compliance rule and wrapped it.\n", count: lines))
+        return ChildReportCard(report: report, superseded: false, id: "report-1", fleet: fleet, hostId: "h", open: { _ in })
+            .frame(width: 600)
+    }
+
+    /// How tall what the window draws is: from the first row that differs from the ground,
+    /// a corner's colour, to the last.
+    private func inkHeight() -> CGFloat? {
+        guard let root = window.contentView, let layer = root.layer else { return nil }
+        let (width, height) = (Int(root.bounds.width), Int(root.bounds.height))
+        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                      space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let data = context.data else { return nil }
+        layer.render(in: context)
+        let pixels = data.bindMemory(to: UInt8.self, capacity: width * height * 4)
+        func light(_ x: Int, _ y: Int) -> Int {
+            let i = (y * width + x) * 4
+            return Int(pixels[i]) + Int(pixels[i + 1]) + Int(pixels[i + 2]) + Int(pixels[i + 3])
+        }
+        // A corner is ground whichever way up the bitmap runs: the card's corners are round.
+        let ground = light(0, 0)
+        let rows = (0..<height).filter { y in (0..<width).contains { abs(light($0, y) - ground) > 6 } }
+        guard let first = rows.first, let last = rows.last else { return nil }
+        return CGFloat(last - first + 1)
+    }
+
     /// A page's card scrolled out of the lazy stack and back is drawn again at the height its
     /// page measured, not at the placeholder's, which grew as it landed.
     @Test func aPagesCardDrawnAgainKeepsItsMeasuredHeight() throws {
