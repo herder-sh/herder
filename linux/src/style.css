@@ -414,14 +414,14 @@ spinner.tool-status {
   font-size: 11.5px;
 }
 
-/* A PR's state: a badge in the state's colour (`ds-badge`'s shape). */
+/* A PR's state: a neutral badge (`ds-badge`'s shape); only its word takes the state's colour. */
 .pr-state {
   font-size: 11px;
   font-weight: 500;
   padding: 0 6px;
   border-radius: 4px;
-  background-color: alpha(currentColor, 0.12);
-  border: 1px solid alpha(currentColor, 0.3);
+  background-color: @herder_raised;
+  border: 1px solid @herder_stroke;
 }
 
 .pr-check.ok { color: @herder_success; }
