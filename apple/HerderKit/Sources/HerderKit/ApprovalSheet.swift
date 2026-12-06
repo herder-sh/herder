@@ -48,8 +48,9 @@ struct ApprovalSheet: View {
 
     @ViewBuilder private var asking: some View {
         VStack(alignment: .leading, spacing: Space.p4) {
-            Text(title).font(Theme.heading).foregroundStyle(Theme.text)
+            Text(title.unbroken).font(Theme.heading).foregroundStyle(Theme.text)
                 .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel(title)
                 .accessibilityAddTraits(.isHeader)
             Text(consequence).font(Theme.body).foregroundStyle(Theme.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -65,7 +66,8 @@ struct ApprovalSheet: View {
             if !about.isEmpty {
                 RowDivider()
                 fact(request.kind == .login ? "From" : "Address") {
-                    Text(about).font(Theme.body).foregroundStyle(Theme.secondary).lineLimit(1)
+                    Text(about).font(Theme.body).foregroundStyle(Theme.secondary)
+                        .lineLimit(1).truncationMode(.middle)
                 }
             }
             RowDivider()
@@ -179,7 +181,9 @@ struct ApprovalSheet: View {
                 .foregroundStyle(Theme.success)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: Space.p4) {
-                Text(doneTitle).font(Theme.heading).foregroundStyle(Theme.text)
+                Text(doneTitle.unbroken).font(Theme.heading).foregroundStyle(Theme.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel(doneTitle)
                     .accessibilityIdentifier("approved")
                 Text(doneDetail).font(Theme.body).foregroundStyle(Theme.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -198,7 +202,9 @@ struct ApprovalSheet: View {
                 if request.kind == .machine { open() }
                 dismiss()
             } label: {
-                Text(request.kind == .login ? "Done" : "Open \(request.name)").frame(maxWidth: touch ? .infinity : nil)
+                Text(request.kind == .login ? "Done" : "Open \(request.name)")
+                    .lineLimit(1).truncationMode(.middle)
+                    .frame(maxWidth: touch ? .infinity : nil)
             }
             .buttonStyle(.primary)
             .keyboardShortcut(.defaultAction)

@@ -99,8 +99,9 @@ struct ActionRequestSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.p16) {
             VStack(alignment: .leading, spacing: Space.p4) {
-                Text(request.title).font(Theme.heading).foregroundStyle(Theme.text)
+                Text(request.title.unbroken).font(Theme.heading).foregroundStyle(Theme.text)
                     .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel(request.title)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("action-request-title")
                 Text("Approving lets it do this once, and nothing else.")

@@ -322,6 +322,23 @@ pub fn request_ask(kind: &RequestKind) -> (String, Option<String>) {
     }
 }
 
+/// `text` with no line break inside its tokens: a word joiner on each side of every character
+/// that is not a letter, a digit or a space, so a command wraps at its spaces and a path or
+/// branch never breaks after a slash. Only for display: never for text a user copies.
+pub fn unbroken(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if c.is_alphanumeric() || c.is_whitespace() {
+            out.push(c);
+        } else {
+            out.push('\u{2060}');
+            out.push(c);
+            out.push('\u{2060}');
+        }
+    }
+    out
+}
+
 /// How long ago `at` was, as a row says it: `now`, `4m`, `3h`, `2d`, `5w`.
 pub fn age(at: Timestamp, now: Timestamp) -> String {
     let seconds = now.as_second().saturating_sub(at.as_second()).max(0);
@@ -1210,6 +1227,12 @@ pub mod tests {
         });
         assert!(titles(&none).is_empty());
         assert!(none.requests.is_empty());
+    }
+
+    #[test]
+    fn a_command_wraps_only_at_its_spaces() {
+        assert_eq!(unbroken("cd ~/a"), "cd \u{2060}~\u{2060}\u{2060}/\u{2060}a");
+        assert_eq!(unbroken("git push").replace('\u{2060}', ""), "git push");
     }
 
     #[test]

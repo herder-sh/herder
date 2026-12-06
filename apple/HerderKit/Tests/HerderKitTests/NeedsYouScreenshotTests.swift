@@ -132,6 +132,53 @@ import Testing
         }
     }
 
+    /// The longest names these screens must survive, as the design gallery's stress shots: a
+    /// 60-character session title, a command over long paths, a long machine name and address,
+    /// and a 40-character account label. Each is `needs-you-stress-<what>-<device>-<scheme>.png`.
+    @Test func drawsTheStressNames() async throws {
+        guard case .opened(let fleet) = Profile.open(at: temporaryProfile(), client: "test") else {
+            Issue.record("no profile")
+            return
+        }
+        let machine = "build-runner-eu-central-1-spot-instance-07"
+        let session = SessionSummary(
+            key: SessionKey(hostId: "h1", sessionId: "s1"),
+            title: "Move the audit-log export onto the streaming writer and backfill",
+            project: "siem", branch: "", machine: machine, state: .needsYou, activity: "", age: "now")
+        let command = PendingRequest(
+            requestId: "a1", session: session,
+            kind: .approval(summary: "Bash: git -C ~/code/herder-sh/herder/crates/herder-store push origin feature/streaming-audit-log-export"),
+            since: .now, age: "1m ago")
+        try await shootAll("stress-command") { RequestCard(request: command, fleet: fleet) }
+        try await shootAll("stress-command-compact") { RequestCard(request: command, fleet: fleet, compact: true) }
+        let approval = Approval(ApprovalRequest(kind: .machine, name: machine, code: "K7Q4PD",
+                                                fingerprint: ApprovalTests.fingerprint,
+                                                hosts: ["build-runner-eu-central-1.internal.example.com:7447"]),
+                                authenticator: FakeAuthenticator()) { _, _ in nil }
+        try await shootAll("stress-approve-machine", layer: .sheet) {
+            ApprovalSheet(approval: approval, teammates: ["Sam", "Kim"], biometry: "Face ID")
+        }
+        let request = ActionRequest(hostId: "h", machine: machine, request: ActionRequestTests.request("r"))
+        try await shootAll("stress-action-request", layer: .sheet) {
+            ActionRequestSheet(approval: ActionApproval(request) { _ in }, biometry: "Face ID",
+                               now: Timestamp.date("2026-10-29T12:00:08Z"))
+        }
+        let accounts = [
+            Account(accountId: "ops", provider: "claude", label: "ops", configDir: nil, email: nil,
+                    usage: [UsageWindow(window: "5h", usedPercent: 100, resetsAt: nil)]),
+            Account(accountId: "work", provider: "claude", label: "platform-oncall-rotation@example.com", configDir: nil,
+                    email: nil, usage: [UsageWindow(window: "5h", usedPercent: 18, resetsAt: nil)]),
+        ]
+        let limit = Failure(id: 8, turnId: "t3", error: TurnError(class: .limitReached, message: "5-hour limit reached ∙ resets 3pm"),
+                            prompt: "go", provider: "claude", accountId: "ops")
+        let card = FailureCard(limit, FailureCard.Context(
+            status: .waitingForCapacity, retryAt: Timestamp.date("2026-12-06T15:00:00Z"), accounts: accounts,
+            machine: machine, canSignIn: true))
+        try await shootAll("stress-failure-limit") {
+            FailureCardView(failure: limit, card: card, fleet: fleet, key: SessionKey(hostId: "h1", sessionId: "s1"))
+        }
+    }
+
     @Test func drawsTheSignInCard() async throws {
         guard case .opened(let fleet) = Profile.open(at: temporaryProfile(), client: "test") else {
             Issue.record("no profile")

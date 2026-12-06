@@ -1435,14 +1435,23 @@ impl MainWindow {
 
         match &request.kind {
             RequestKind::Approval { id, secret, .. } => {
+                // Wrapped only at its spaces; a right click copies it as given, without the
+                // word joiners that hold its paths together on screen.
+                let command = shown.unwrap_or_default();
                 let code = gtk::Label::builder()
-                    .label(shown.as_deref().unwrap_or_default())
+                    .label(lists::unbroken(&command))
                     .xalign(0.0)
                     .wrap(true)
                     .wrap_mode(gtk::pango::WrapMode::WordChar)
-                    .selectable(true)
                     .build();
                 code.add_css_class("request-code");
+                let copy = gtk::GestureClick::builder().button(3).build();
+                copy.connect_pressed(move |gesture, _, _, _| {
+                    if let Some(widget) = gesture.widget() {
+                        widget.clipboard().set_text(&command);
+                    }
+                });
+                code.add_controller(copy);
                 card.append(&code);
                 let buttons = gtk::Box::builder()
                     .orientation(gtk::Orientation::Horizontal)

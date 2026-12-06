@@ -144,9 +144,15 @@ struct RequestCard: View {
         }
     }
 
-    /// The command or text an approval is about, as the agent gave it.
+    /// The command or text an approval is about, as the agent gave it, wrapped only at its spaces
+    /// so a path or branch never breaks after a slash. Its menu copies the command as given,
+    /// without the word joiners that hold it together on screen.
     private func command(_ text: String) -> some View {
-        TranscriptText(text, style: .footnote, monospaced: true)
+        Text(text.unbroken)
+            .font(Theme.mono)
+            .foregroundStyle(Theme.text)
+            .fixedSize(horizontal: false, vertical: true)
+            .contextMenu { Button("Copy Command") { Clipboard.string = text } }
             .padding(Space.p8)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.raised, in: .rect(cornerRadius: Radius.md))
