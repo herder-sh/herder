@@ -36,8 +36,8 @@ struct ActsForBanner: View {
                     .padding(.vertical, Space.p8)
                 }
                 .font(Theme.meta)
-                .background(Theme.attentionSubtle)
-                .overlay(alignment: .bottom) { Rectangle().fill(Theme.attentionBorder).frame(height: 1) }
+                .background(Theme.pane)
+                .overlay(alignment: .bottom) { Rectangle().fill(Theme.stroke).frame(height: 1) }
                 .accessibilityElement(children: .combine)
             }
         }
