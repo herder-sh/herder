@@ -1,8 +1,8 @@
 import Herder
 import SwiftUI
 
-/// Why a machine's bots are not listed, in one calm line: its herder is too old for bots,
-/// or it refused to list them.
+/// Why a machine's bots are not listed, as one callout: its herder is too old for bots, which
+/// updating it fixes, or it refused to list them.
 struct BotsNote: View {
     let fleet: Fleet
     let hostId: HostId
@@ -26,21 +26,15 @@ struct BotsNote: View {
     }
 
     var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: outdated ? "arrow.up.circle" : "exclamationmark.circle")
-                .foregroundStyle(outdated ? Theme.secondary : Theme.failure)
-            Text(text).font(.subheadline).foregroundStyle(Theme.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 8)
-            if outdated { HerderUpdateButton(fleet: fleet, hostId: hostId) }
+        if outdated {
+            Callout(tone: .warning, title: text) { HerderUpdateButton(fleet: fleet, hostId: hostId) }
+        } else {
+            Callout(.danger, title: text)
         }
-        .padding(.horizontal, 8)
-        .frame(minHeight: 36)
-        .accessibilityElement(children: .combine)
     }
 }
 
-/// A pill that copies `text`, and says so for a moment.
+/// A button that copies `text`, and says so for a moment.
 struct CopyPill: View {
     let title: String
     let text: String
@@ -48,10 +42,14 @@ struct CopyPill: View {
     @State private var copied = false
 
     var body: some View {
-        PillButton(title: copied ? "Copied" : title, symbol: copied ? "checkmark" : "doc.on.doc", prominent: prominent) {
+        Button {
             Clipboard.string = text
             copied = true
+        } label: {
+            Label(copied ? "Copied" : title, systemImage: copied ? "checkmark" : "doc.on.doc")
         }
+        .buttonStyle(HerderButtonStyle(prominent ? .primary : .secondary))
+        .controlSize(.small)
         .fixedSize()
         .task(id: copied) {
             guard copied else { return }
@@ -61,55 +59,25 @@ struct CopyPill: View {
     }
 }
 
-/// A bot in a list: its kind, name and machine, the people it answers and its default project,
+/// A bot in a list: its chat's logo, its name, the people it answers and its default project,
 /// then how its connection stands.
 struct BotRow: View {
     let bot: Bot
-    let machine: String
     let status: BotStatus?
     /// Its default project's name; `nil` for chats.
     let project: String?
     let open: () -> Void
 
     var body: some View {
-        Button(action: open) {
-            HStack(spacing: 12) {
-                BotMark(kind: bot.kind)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(bot.name).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text).lineLimit(1)
-                    Text([bot.kind.label, machine, bot.allow.count == 1 ? "1 person" : "\(bot.allow.count) people",
-                          project ?? "Chats"].joined(separator: " · "))
-                        .font(.caption).foregroundStyle(Theme.tertiary).lineLimit(1)
-                }
-                Spacer(minLength: 8)
-                if let status {
-                    StatusChip(text: status.state.label, urgency: status.state.urgency)
-                }
-                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Theme.tertiary)
+        DataRow(title: bot.name, subtitle: [bot.kind.label, BotPage.people(bot.allow.count), project ?? "Chats"]
+            .joined(separator: " · "), open: open) {
+            IntegrationLogo(integration: Integration.of(bot.kind), size: 28)
+        } accessories: {
+            if let status {
+                StatusChip(text: status.state.label, urgency: status.state.urgency)
             }
-            .padding(.horizontal, Theme.cellPadding)
-            .padding(.vertical, 8)
-            .frame(minHeight: Theme.tallRowHeight)
-            .contentShape(.rect)
         }
-        .buttonStyle(.plain)
         .accessibilityIdentifier("bot-\(bot.botId)")
-    }
-}
-
-/// A chat's mark: its initial on a neutral tile.
-struct BotMark: View {
-    let kind: BotKind
-    var size: CGFloat = 28
-
-    var body: some View {
-        Text(kind.label.prefix(1))
-            .font(.system(size: size * 0.5, weight: .bold, design: .rounded))
-            .foregroundStyle(Theme.secondary)
-            .frame(width: size, height: size)
-            .background(Theme.raised, in: .rect(cornerRadius: size * 0.28))
-            .overlay(RoundedRectangle(cornerRadius: size * 0.28).strokeBorder(Theme.stroke))
-            .accessibilityHidden(true)
     }
 }
 
@@ -136,7 +104,7 @@ struct AddBotSheet: View {
     }
 
     var body: some View {
-        SheetScaffold(title: "Add Bot", height: 600, hint: "Tokens stay in the hub.") {
+        SheetScaffold(title: "Add Bot", height: 600, hint: "Tokens go straight to the hub; herder never shows them again.") {
             AddBotForm(setup: setup)
         } footer: {
             Spacer()
@@ -158,63 +126,70 @@ struct AddBotForm: View {
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        NumberedStep(number: 1, title: "Machine and kind") {
+        NumberedStep(number: 1, title: "Machine and chat") {
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) { machinePicker; kindPicker }
-                VStack(alignment: .leading, spacing: 10) { machinePicker; kindPicker }
+                HStack(spacing: Space.p8) { machinePicker; kindPicker }
+                VStack(alignment: .leading, spacing: Space.p8) { machinePicker; kindPicker }
             }
             if setup.hostId == nil, let problem = setup.targets.first?.problem {
-                Text(setup.targets.count == 1 ? problem : "No machine can run a bot now. \(setup.targets[0].name): \(problem)")
-                    .font(.footnote).foregroundStyle(Theme.secondary)
+                Callout(.warning, title: setup.targets.count == 1 ? problem : "No machine can run a bot now",
+                        message: setup.targets.count == 1 ? "" : "\(setup.targets[0].name): \(problem)")
             }
         }
         NumberedStep(number: 2, title: "Name") {
-            InputBox(placeholder: setup.machineName ?? "trash-can", text: $setup.name).accessibilityIdentifier("bot-name")
+            TextInput(placeholder: setup.machineName ?? "trash-can", text: $setup.name).accessibilityIdentifier("bot-name")
         }
         if setup.kind == .slack {
             NumberedStep(number: 3, title: "Create the Slack app") {
                 Text("Create an app from this manifest at api.slack.com, then install it to your workspace.")
-                    .font(.subheadline).foregroundStyle(Theme.secondary)
+                    .font(Theme.body).foregroundStyle(Theme.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 8) {
-                    CopyPill(title: "Copy manifest", text: BotSetup.slackManifest(name: setup.botName), prominent: true)
-                    PillButton(title: "Open api.slack.com", symbol: "arrow.up.right") {
-                        BotSetup.slackAppsURL.map { openURL($0) }
-                    }
+                HStack(spacing: Space.p8) {
+                    CopyPill(title: "Copy manifest", text: BotSetup.slackManifest(name: setup.botName))
+                    Button("Open api.slack.com", systemImage: "arrow.up.right") { BotSetup.slackAppsURL.map { openURL($0) } }
+                        .buttonStyle(.secondary)
+                        .controlSize(.small)
                 }
                 DisclosureGroup(isExpanded: $showsManifest) {
-                    ManifestBox(text: BotSetup.slackManifest(name: setup.botName)).padding(.top, 6)
+                    ManifestBox(text: BotSetup.slackManifest(name: setup.botName)).padding(.top, Space.p6)
                 } label: {
-                    Text("Show manifest").font(.subheadline).foregroundStyle(Theme.secondary)
+                    Text("Show manifest").font(Theme.body).foregroundStyle(Theme.secondary)
                 }
                 .tint(Theme.secondary)
             }
             NumberedStep(number: 4, title: "Tokens") {
-                TokenField(label: "Bot token", hint: "OAuth & Permissions › Bot User OAuth Token",
-                           placeholder: "xoxb-…", text: $setup.botToken.text)
-                    .accessibilityIdentifier("bot-token")
-                TokenField(label: "App-level token", hint: "Basic Information › App-Level Tokens, with connections:write",
-                           placeholder: "xapp-…", text: $setup.appToken.text)
-                    .accessibilityIdentifier("bot-app-token")
+                FormField(label: "Bot token", help: "OAuth & Permissions › Bot User OAuth Token") {
+                    TextInput(placeholder: "xoxb-…", text: $setup.botToken.text, mono: true, secure: true)
+                        .accessibilityIdentifier("bot-token")
+                }
+                FormField(label: "App-level token", help: "Basic Information › App-Level Tokens, with connections:write") {
+                    TextInput(placeholder: "xapp-…", text: $setup.appToken.text, mono: true, secure: true)
+                        .accessibilityIdentifier("bot-app-token")
+                }
             }
         } else {
             NumberedStep(number: 3, title: "Create the Telegram bot") {
                 Text("Message @BotFather, send /newbot and follow its questions.")
-                    .font(.subheadline).foregroundStyle(Theme.secondary)
+                    .font(Theme.body).foregroundStyle(Theme.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                PillButton(title: "Open @BotFather", symbol: "arrow.up.right") { BotSetup.botFatherURL.map { openURL($0) } }
+                Button("Open @BotFather", systemImage: "arrow.up.right") { BotSetup.botFatherURL.map { openURL($0) } }
+                    .buttonStyle(.secondary)
+                    .controlSize(.small)
+                    .fixedSize()
             }
             NumberedStep(number: 4, title: "Token") {
-                TokenField(label: "Bot token", hint: "The token @BotFather sends once the bot is made",
-                           placeholder: "123456:ABC…", text: $setup.botToken.text)
-                    .accessibilityIdentifier("bot-token")
+                FormField(label: "Bot token", help: "The token @BotFather sends once the bot is made") {
+                    TextInput(placeholder: "123456:ABC…", text: $setup.botToken.text, mono: true, secure: true)
+                        .accessibilityIdentifier("bot-token")
+                }
             }
         }
         if let error = setup.error {
-            Text(error).font(.footnote).foregroundStyle(Theme.failure).accessibilityIdentifier("bot-error")
+            Callout(.danger, title: "Couldn’t add the bot", message: error).accessibilityIdentifier("bot-error")
         }
     }
 
+    /// The machine to run it, as a menu of every paired machine, those that can't with why.
     private var machinePicker: some View {
         Menu {
             ForEach(setup.targets) { target in
@@ -225,95 +200,32 @@ struct AddBotForm: View {
                 .disabled(target.problem != nil)
             }
         } label: {
-            HStack(spacing: 6) {
+            HStack(spacing: Space.p6) {
                 Image(systemName: "desktopcomputer").foregroundStyle(Theme.tertiary)
                 Text(setup.targets.first { $0.hostId == setup.hostId }?.name ?? (setup.targets.isEmpty ? "Checking machines…" : "No machine"))
                     .foregroundStyle(setup.hostId == nil ? Theme.tertiary : Theme.text)
                     .lineLimit(1)
-                Spacer(minLength: 6)
+                Spacer(minLength: Space.p6)
                 Image(systemName: "chevron.up.chevron.down").imageScale(.small).foregroundStyle(Theme.tertiary)
             }
-            .font(.subheadline)
-            .padding(.horizontal, 12)
-            .frame(minWidth: 200, minHeight: 36)
-            .background(.card, in: .rect(cornerRadius: Radius.lg))
-            .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
-            .contentShape(.rect)
+            .frame(minWidth: 176)
         }
         .menuStyle(.button)
-        .buttonStyle(.plain)
+        .buttonStyle(.secondary)
         .menuIndicator(.hidden)
+        .fixedSize()
+        .accessibilityLabel("Machine")
         .accessibilityIdentifier("bot-machine")
     }
 
-    /// Slack or Telegram, as two segments in the sheet's dark style.
+    /// Slack or Telegram.
     private var kindPicker: some View {
-        HStack(spacing: 2) {
-            ForEach([BotKind.slack, .telegram], id: \.self) { kind in
-                let selected = setup.kind == kind
-                Button { setup.kind = kind } label: {
-                    Text(kind.label)
-                        .font(.subheadline.weight(selected ? .semibold : .regular))
-                        .foregroundStyle(selected ? Theme.text : Theme.secondary)
-                        .frame(maxWidth: .infinity, minHeight: 30)
-                        .selectionFill(in: .rect(cornerRadius: Radius.md), selected: selected, off: AnyShapeStyle(.clear))
-                        .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(selected ? .isSelected : [])
-            }
+        Picker("Chat", selection: $setup.kind) {
+            ForEach([BotKind.slack, .telegram], id: \.self) { Text($0.label).tag($0) }
         }
-        .padding(2)
+        .pickerStyle(.segmented)
+        .labelsHidden()
         .frame(width: 190)
-        .background(.card, in: .rect(cornerRadius: Radius.lg))
-        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
-    }
-}
-
-/// A token's field: its name and where the chat shows it, then the hidden input.
-private struct TokenField: View {
-    let label: String
-    let hint: String
-    let placeholder: String
-    @Binding var text: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 6) { title; place.lineLimit(1) }
-                VStack(alignment: .leading, spacing: 2) { title; place.fixedSize(horizontal: false, vertical: true) }
-            }
-            TokenBox(placeholder: placeholder, text: $text)
-        }
-    }
-
-    private var title: some View {
-        Text(label).font(.footnote.weight(.semibold)).foregroundStyle(Theme.secondary)
-    }
-
-    private var place: Text {
-        Text(hint).font(.footnote).foregroundColor(Theme.tertiary)
-    }
-}
-
-/// A token as it is typed: hidden, and never filled in again.
-private struct TokenBox: View {
-    let placeholder: String
-    @Binding var text: String
-
-    var body: some View {
-        SecureField(placeholder, text: $text)
-            .textFieldStyle(.plain)
-            .font(Theme.mono)
-            .foregroundStyle(Theme.text)
-            .autocorrectionDisabled()
-            #if os(iOS)
-            .textInputAutocapitalization(.never)
-            #endif
-            .padding(.horizontal, 12)
-            .frame(minHeight: 36)
-            .background(.card, in: .rect(cornerRadius: Radius.lg))
-            .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
     }
 }
 
@@ -325,11 +237,10 @@ private struct ManifestBox: View {
         ScrollView {
             TranscriptText(text, style: .caption, monospaced: true, color: Theme.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(12)
+                .padding(Theme.cellPadding)
         }
         .frame(maxHeight: 200)
-        .background(.card, in: .rect(cornerRadius: Radius.lg))
-        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
+        .surface(radius: Radius.md)
     }
 }
 
@@ -347,19 +258,23 @@ struct MachineBotsSection: View {
     }
 
     var body: some View {
-        SettingsList(title: "Bots") {
-            ForEach(Array(bots.list.enumerated()), id: \.element.botId) { index, bot in
-                if index > 0 { RowDivider() }
-                BotRow(bot: bot, machine: machine.name, status: bots.statuses[bot.botId],
-                       project: bot.defaults.projectId.map { fleet.projectName($0) }) {
-                    pages.open(.bot(hostId: machine.hostId, botId: bot.botId))
-                }
-            }
+        VStack(alignment: .leading, spacing: Space.p8) {
+            SectionHeader("Bots", count: bots.list.isEmpty ? nil : bots.list.count)
             if let note = BotsNote(fleet: fleet, machine: machine, bots: bots) {
-                note.padding(.horizontal, 6).padding(.vertical, 4)
-            } else if bots.list.isEmpty {
-                Text("No bots. Add one from Integrations.").font(.subheadline).foregroundStyle(Theme.tertiary)
-                    .padding(.horizontal, Theme.cellPadding).frame(maxWidth: .infinity, minHeight: Theme.rowHeight, alignment: .leading)
+                note
+            } else {
+                SettingsGroup {
+                    if bots.list.isEmpty {
+                        EmptyRow(text: "No bots. Add one from Integrations.")
+                    }
+                    ForEach(Array(bots.list.enumerated()), id: \.element.botId) { index, bot in
+                        if index > 0 { RowDivider() }
+                        BotRow(bot: bot, status: bots.statuses[bot.botId],
+                               project: bot.defaults.projectId.map { fleet.projectName($0) }) {
+                            pages.open(.bot(hostId: machine.hostId, botId: bot.botId))
+                        }
+                    }
+                }
             }
         }
         .task { await bots.reload() }
@@ -372,19 +287,13 @@ struct ThreadBadge: View {
 
     var body: some View {
         if let thread = threads.last {
-            let label = Label(thread.kind.label, systemImage: "bubble.left.and.text.bubble.right")
-                .labelStyle(.titleAndIcon)
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(Theme.secondary)
-                .padding(.horizontal, 6).padding(.vertical, 1)
-                .background(Theme.raised, in: .capsule)
-                .lineLimit(1)
+            let badge = Badge(thread.kind.label, symbol: "bubble.left.and.text.bubble.right")
             if let url = thread.url.flatMap(URL.init) {
-                Link(destination: url) { label }
+                Link(destination: url) { badge }
                     .buttonStyle(.plain)
                     .help("Open the linked \(thread.kind.label) thread")
             } else {
-                label.help("Linked to a \(thread.kind.label) thread")
+                badge.help("Linked to a \(thread.kind.label) thread")
             }
         }
     }

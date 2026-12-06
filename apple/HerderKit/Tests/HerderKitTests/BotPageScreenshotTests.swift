@@ -22,7 +22,7 @@ import Testing
     @Test func drawsAPersonsSheet() async throws {
         let kim = BotUser(externalUserId: "U04KIM0003", displayName: "Kim", dm: true, channels: true, approve: false,
                           notify: false)
-        try await snap(BotPersonSheet(bot: "trash-can", user: kim, set: { _ in }, remove: {}),
+        try await snap(BotPersonSheet(bot: "trash-can", machine: "studio", user: kim, set: { _ in }, remove: {}),
                        size: CGSize(width: 480, height: 470), named: "bot-person.png")
     }
 
