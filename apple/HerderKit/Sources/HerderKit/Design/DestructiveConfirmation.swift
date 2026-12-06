@@ -22,7 +22,8 @@ struct DestructiveAction: Identifiable {
     /// The word before the scope's place in the title: "from" (Remove … from hub studio?) or
     /// "on" (Forget … on this device?).
     var preposition = "from"
-    /// What else goes with it, a sentence each: "2 sessions on trash-can-01 stop."
+    /// What happens with it, a sentence each, under "What happens": "2 sessions on
+    /// trash-can-01 stop."
     var consequences: [String] = []
     /// How to get it back, if it can be: "Add it again; its login stays in its config
     /// directory." Nil when it cannot be undone.
@@ -147,7 +148,7 @@ struct DestructiveConfirmation: View {
 
     private var consequences: some View {
         VStack(alignment: .leading, spacing: Space.p6) {
-            Text("Also lost").font(Theme.label).foregroundStyle(Theme.text)
+            Text("What happens").font(Theme.label).foregroundStyle(Theme.text)
             ForEach(action.consequences, id: \.self) { line in
                 HStack(alignment: .firstTextBaseline, spacing: Space.p8) {
                     Circle().fill(Theme.tertiary).frame(width: 4, height: 4).alignmentGuide(.firstTextBaseline) { $0.height + 4 }

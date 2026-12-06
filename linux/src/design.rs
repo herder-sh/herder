@@ -152,6 +152,9 @@ pub enum Scope {
     Machine(String),
     /// On this device only.
     Device,
+    /// Held by one chat bot, such as a person it answers or a fact it remembers: the bot's
+    /// name and its machine's.
+    Bot(String, String),
 }
 
 impl Scope {
@@ -167,6 +170,7 @@ impl Scope {
             Scope::AllMachines => "All your machines".to_owned(),
             Scope::Machine(name) => name.clone(),
             Scope::Device => "This device".to_owned(),
+            Scope::Bot(name, machine) => format!("{name} on {machine}"),
         }
     }
 
@@ -178,6 +182,7 @@ impl Scope {
             Scope::AllMachines => "all your machines".to_owned(),
             Scope::Machine(name) => name.clone(),
             Scope::Device => "this device".to_owned(),
+            Scope::Bot(name, _) => format!("bot {name}"),
         }
     }
 
@@ -188,6 +193,7 @@ impl Scope {
             Scope::AllMachines => "every machine you own".to_owned(),
             Scope::Machine(name) => format!("only {name}"),
             Scope::Device => "only this device".to_owned(),
+            Scope::Bot(name, machine) => format!("only bot {name} on {machine}"),
         }
     }
 
@@ -197,6 +203,7 @@ impl Scope {
             Scope::AllMachines => "network-server-symbolic",
             Scope::Machine(_) => "computer-symbolic",
             Scope::Device => "user-home-symbolic",
+            Scope::Bot(..) => "user-available-symbolic",
         }
     }
 }
@@ -330,6 +337,8 @@ pub fn key_values(rows: &[(&str, &str, bool)]) -> gtk::Grid {
         let shown = if value.is_empty() { "—" } else { value };
         let value = label(shown, &[if *mono { "ds-mono" } else { "ds-body" }]);
         value.set_selectable(true);
+        // Selectable, but never where focus lands when a dialog opens.
+        value.set_focusable(false);
         value.set_hexpand(true);
         value.set_ellipsize(if *mono {
             pango::EllipsizeMode::Middle
@@ -441,6 +450,8 @@ pub struct Confirmation {
     pub root: gtk::Box,
     pub cancel: gtk::Button,
     pub confirm: gtk::Button,
+    /// Where the name is typed, when it must be.
+    pub entry: Option<gtk::Entry>,
 }
 
 /// Builds the confirmation for `action`, as [`confirm_destructive`] shows it.
@@ -490,7 +501,7 @@ pub fn confirmation(action: &DestructiveAction) -> Confirmation {
 
     if !action.consequences.is_empty() {
         let lost = column(6);
-        lost.append(&label("Also lost", &["ds-label"]));
+        lost.append(&label("What happens", &["ds-label"]));
         for line in &action.consequences {
             lost.append(&wrapped(
                 &format!("•  {line}"),
@@ -513,6 +524,7 @@ pub fn confirmation(action: &DestructiveAction) -> Confirmation {
     });
 
     let confirm = button(&action.confirm_title(), Kind::DangerSolid, Size::Medium);
+    let mut typed = None;
     if action.needs_typing() {
         let entry = input(&action.identity, "");
         entry.add_css_class("ds-mono");
@@ -526,6 +538,7 @@ pub fn confirmation(action: &DestructiveAction) -> Confirmation {
         let action = action.clone();
         let target = confirm.clone();
         entry.connect_changed(move |entry| target.set_sensitive(action.confirms(&entry.text())));
+        typed = Some(entry);
     }
     let cancel = button("Cancel", Kind::Secondary, Size::Medium);
     let footer = row(8);
@@ -537,6 +550,7 @@ pub fn confirmation(action: &DestructiveAction) -> Confirmation {
         root,
         cancel,
         confirm,
+        entry: typed,
     }
 }
 
@@ -570,6 +584,11 @@ pub fn confirm_destructive(
         perform();
         closing.close();
     });
+    // Focus starts where it is safe: the name's field when it must be typed, else Cancel.
+    match &view.entry {
+        Some(entry) => dialog.set_focus(Some(entry)),
+        None => dialog.set_focus(Some(&view.cancel)),
+    }
     dialog.present(Some(parent));
 }
 
@@ -700,6 +719,11 @@ pub fn gallery() -> gtk::Box {
                 scope_tag(&Scope::AllMachines).upcast(),
                 scope_tag(&Scope::Device).upcast(),
             ],
+        ),
+        data_row(
+            "sam@example.com",
+            "A person a bot answers",
+            &[scope_tag(&Scope::Bot("trash-can".to_owned(), "studio".to_owned())).upcast()],
         ),
     ]));
     inner.append(&section(

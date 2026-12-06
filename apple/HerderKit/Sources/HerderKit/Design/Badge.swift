@@ -52,12 +52,15 @@ enum Scope: Hashable {
     case machine(String)
     /// On the device in hand only.
     case device
+    /// Held by one chat bot, such as a person it answers or a fact it remembers: the bot's name
+    /// and its machine's.
+    case bot(String, machine: String)
 
     /// Whether a change here reaches more than one machine.
     var isFleetWide: Bool {
         switch self {
         case .hub, .allMachines: true
-        case .machine, .device: false
+        case .machine, .device, .bot: false
         }
     }
 
@@ -68,6 +71,7 @@ enum Scope: Hashable {
         case .allMachines: "All your machines"
         case .machine(let name): name
         case .device: "This device"
+        case .bot(let name, let machine): "\(name) on \(machine)"
         }
     }
 
@@ -78,6 +82,7 @@ enum Scope: Hashable {
         case .allMachines: "all your machines"
         case .machine(let name): name
         case .device: "this device"
+        case .bot(let name, _): "bot \(name)"
         }
     }
 
@@ -89,6 +94,7 @@ enum Scope: Hashable {
         case .allMachines: "every machine you own"
         case .machine(let name): "only \(name)"
         case .device: "only this device"
+        case .bot(let name, let machine): "only bot \(name) on \(machine)"
         }
     }
 
@@ -97,6 +103,7 @@ enum Scope: Hashable {
         case .hub: return "point.3.filled.connected.trianglepath.dotted"
         case .allMachines: return "square.stack.3d.up"
         case .machine: return "desktopcomputer"
+        case .bot: return "bubble.left.and.bubble.right"
         case .device:
             #if os(iOS)
             return "iphone"

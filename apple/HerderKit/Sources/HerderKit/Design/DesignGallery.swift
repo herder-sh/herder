@@ -188,6 +188,12 @@ struct DesignGallery: View {
                 } accessories: {
                     ScopeTag(.device)
                 }
+                RowDivider()
+                DataRow(title: "sam@example.com", subtitle: "A person a bot answers") {
+                    Image(systemName: "person").foregroundStyle(Theme.secondary)
+                } accessories: {
+                    ScopeTag(.bot("trash-can", machine: "studio"))
+                }
             }
         }
     }
