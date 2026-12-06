@@ -283,7 +283,22 @@ import AppKit
         guard case .opened(let fleet) = Profile.open(at: temporaryProfile(), client: "test") else {
             throw CancellationError()
         }
-        fleet.setMachinesForTesting(sampleFleetMachines())
+        // Long names at iPhone width: each row's title and line truncate on one line, and no
+        // badge or button wraps under them.
+        let long = "build-server-in-the-basement-rack-02"
+        fleet.setMachinesForTesting(sampleFleetMachines().map { machine in
+            var machine = machine
+            if machine.hostId == "h-can" { machine.name = long }
+            if machine.hostId == "h-hub" {
+                machine.name = "herder-hub-for-the-whole-company-eu-west"
+                machine.hosts = machine.hosts.map { host in
+                    var host = host
+                    if host.hostId == "h-can" { host.hostName = long }
+                    return host
+                }
+            }
+            return machine
+        })
         try await shoot(MachinesView(fleet: fleet, sheet: .constant(nil)).padding(16)
             .frame(width: 393, height: 520, alignment: .top), named: "machines-narrow.png", height: 520, width: 393)
         let empty = try self.fleet()
