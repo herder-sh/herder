@@ -2559,8 +2559,9 @@ fn the_queue_shows_over_the_composer_and_sends_merges_and_moves_its_messages() {
     let tray = window.session_view().queue_tray();
     let shown = tray.shown().expect("the tray");
     for wanted in [
-        "Queued · runs when this turn ends",
-        "Merge into one",
+        "Runs after this turn",
+        "3",
+        "Merge into One",
         "Then add a metrics endpoint",
         "2",
         // The agent that sent it, by its session's title.

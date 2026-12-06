@@ -2537,7 +2537,7 @@ impl Composer {
         let attach = gtk::Button::builder()
             .icon_name("list-add-symbolic")
             .tooltip_text("Attach images (or paste or drop them)")
-            .css_classes(["flat", "control"])
+            .css_classes(["ds-icon", "control"])
             .valign(gtk::Align::Center)
             .build();
         let images = hbox(6);
@@ -2579,7 +2579,7 @@ impl Composer {
         model_box.add_css_class("picker");
         model_box.append(
             &gtk::Label::builder()
-                .label("Model · switches between turns")
+                .label("Model")
                 .xalign(0.0)
                 .css_classes(["picker-heading"])
                 .build(),
