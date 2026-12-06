@@ -21,26 +21,28 @@ extension EnvironmentValues {
     @Entry var exploreDemo: (() -> Void)?
 }
 
-/// The band across the top of the demo: it is one, and the way out.
+/// The band across the top of the demo: that it is one, and the way out.
 // screen: demo-banner
 struct DemoBanner: View {
     let leave: () -> Void
 
     var body: some View {
-        HStack(spacing: 8) {
-            Text("Demo")
-                .font(Theme.title)
-                .foregroundStyle(Theme.text)
-            Text("·").foregroundStyle(Theme.tertiary)
-            Button("Leave demo", action: leave)
-                .buttonStyle(.plain)
-                .font(Theme.title)
-                .foregroundStyle(Theme.accent)
+        HStack(spacing: Space.p8) {
+            Badge("Demo", tone: .info)
+            Text("Sample machines and sessions, to look around.")
+                .font(Theme.meta)
+                .foregroundStyle(Theme.secondary)
+                .lineLimit(1)
+            Button("Leave Demo", action: leave)
+                .buttonStyle(.secondary)
+                .controlSize(.small)
                 .accessibilityIdentifier("leave-demo")
         }
+        // Centred: on the Mac the window's traffic lights sit at its left end.
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 8)
-        .background(Theme.raised)
+        .padding(.horizontal, Theme.margin)
+        .padding(.vertical, Space.p8)
+        .background(.ground)
         .overlay(alignment: .bottom) { Theme.stroke.frame(height: 1) }
     }
 }

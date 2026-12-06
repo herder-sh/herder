@@ -14,7 +14,7 @@ struct PairScanner: View {
 
     var body: some View {
         QRScanner(
-            hint: "Point the camera at the QR code herder shows on your other device, or herder claim prints.",
+            hint: "Point the camera at herder’s QR code, on your other device or in a machine’s terminal.",
             rejected: "That QR code is not one of herder’s.",
             otherwise: "Paste the link instead.",
             close: close
@@ -44,26 +44,27 @@ struct QRScanner: View {
             Color.black.ignoresSafeArea()
             if camera.running {
                 CameraPreview(session: camera.session).ignoresSafeArea()
-                RoundedRectangle(cornerRadius: 24)
+                RoundedRectangle(cornerRadius: Radius.xl * 2)
                     .strokeBorder(Theme.text.opacity(0.9), lineWidth: 3)
                     .frame(width: 260, height: 260)
             }
             VStack(spacing: 0) {
                 HStack {
-                    Text("Scan the QR code").font(.title3.weight(.bold)).foregroundStyle(Theme.text)
+                    Text("Scan the QR code").font(Theme.heading).foregroundStyle(Theme.text)
                     Spacer()
-                    IconButton(symbol: "xmark", help: "Close", action: close)
+                    IconButton(symbol: "xmark", help: "Close", bordered: true, action: close)
                 }
-                .padding(20)
+                .padding(Theme.margin)
                 Spacer()
-                Text(camera.error ?? camera.hint ?? hint)
-                    .font(.subheadline)
-                    .multilineTextAlignment(.center)
+                Label(camera.error ?? camera.hint ?? hint,
+                      systemImage: camera.error == nil ? (camera.hint == nil ? "qrcode.viewfinder" : "exclamationmark.circle")
+                          : "exclamationmark.triangle")
+                    .font(Theme.body)
                     .foregroundStyle(camera.error == nil ? Theme.text : Theme.failure)
-                    .padding(14)
-                    .frame(maxWidth: .infinity)
-                    .background(Theme.sheet.opacity(0.9), in: .rect(cornerRadius: Radius.lg))
-                    .padding(20)
+                    .padding(Space.p12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .surface(radius: Radius.lg, fill: Theme.sheet.opacity(0.92))
+                    .padding(Theme.margin)
             }
         }
         .forcedColorScheme()

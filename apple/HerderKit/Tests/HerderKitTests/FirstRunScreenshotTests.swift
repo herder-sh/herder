@@ -9,22 +9,13 @@ import Testing
 /// Draws what a fresh install shows around Welcome, which `WelcomeScreenshotTests` draws: the
 /// splash, Welcome's pasted-link problem, the Mac window with one machine and no sessions yet,
 /// the demo's banner, and AWS sign-in with no machine to sign in on and with one that fails to
-/// list its profiles. Attaches each; with `HERDER_SCREENSHOT_DIR` set, also writes them there as
-/// `first-run-<name>.png`.
+/// list its profiles, each in light and dark. Attaches each; with `HERDER_SCREENSHOT_DIR` set,
+/// also writes them there as `first-run-<name>-<light|dark>.png`.
 @MainActor @Suite(.serialized) struct FirstRunScreenshotTests {
     @Test func drawsTheSplash() async throws {
-        // The splash once its wordmark is etched in: `Splash` hides itself on an empty fleet.
         let splash = ZStack {
             Theme.canvas
-            VStack(spacing: 22) {
-                Wordmark()
-                    .frame(maxWidth: 260)
-                    .aspectRatio(Wordmark.size.width / Wordmark.size.height, contentMode: .fit)
-                Text("Every coding agent. Every account. Every machine.")
-                    .font(Theme.monoSmall)
-                    .foregroundStyle(Theme.tertiary)
-            }
-            .padding(32)
+            SplashMark()
         }
         try await shoot(splash, width: 402, height: 874, named: "splash-iphone")
         try await shoot(splash, width: 960, height: 680, named: "splash-mac")
@@ -80,8 +71,16 @@ import Testing
     }
 
     private func shoot(_ content: some View, width: CGFloat, height: CGFloat, named name: String) async throws {
-        let host = NSHostingView(rootView: content.environment(\.colorScheme, .dark).frame(width: width, height: height))
-        host.appearance = NSAppearance(named: .darkAqua)
+        for scheme in [ColorScheme.light, .dark] {
+            try await shoot(content, width: width, height: height, scheme: scheme,
+                            named: "\(name)-\(scheme == .dark ? "dark" : "light")")
+        }
+    }
+
+    private func shoot(_ content: some View, width: CGFloat, height: CGFloat, scheme: ColorScheme,
+                       named name: String) async throws {
+        let host = NSHostingView(rootView: content.environment(\.colorScheme, scheme).frame(width: width, height: height))
+        host.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
         host.frame = NSRect(x: 0, y: 0, width: width, height: height)
         let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.contentView = host
