@@ -192,7 +192,7 @@ private struct MomentRow: View {
             }
         case .spawned(let child, let task):
             line("arrow.branch", Theme.child) {
-                Text("Spawned **\(childName(child, task))**").foregroundStyle(Theme.text).lineLimit(2)
+                Text("Started **\(childName(child, task))**").foregroundStyle(Theme.text).lineLimit(2)
             }
         case .reported(let child, let summary):
             line("arrow.turn.down.left", Theme.child) {
