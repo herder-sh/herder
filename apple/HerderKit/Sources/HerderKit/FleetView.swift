@@ -327,7 +327,7 @@ struct FleetView: View {
     /// over it in the same change, so the screen never shows first and Back lands on its list.
     private var projectsStack: Binding<[NavRoute]> {
         Binding(get: { projectsPath }, set: { next in
-            projectsPath = compact ? ProjectMemory.reopening(next, from: projectsPath, last: lastSession) : next
+            projectsPath = compact ? ProjectMemory.reopening(next, from: projectsPath, last: { lastSession(in: $0) }) : next
         })
     }
 
