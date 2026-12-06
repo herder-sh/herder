@@ -622,31 +622,45 @@ impl IntegrationsPage {
         let available = adw::PreferencesGroup::builder().title("Available").build();
         let can_install = !bot_machines(&self.state.borrow().machines).is_empty();
         for integration in CATALOG {
+            let Some(kind) = integration.installs else {
+                continue;
+            };
             let row = adw::ActionRow::builder()
                 .title(integration.name)
                 .subtitle(integration.summary)
                 .build();
             row.add_prefix(&logo(Some(integration.logo), 34));
-            match integration.installs {
-                Some(kind) => {
-                    let install = gtk::Button::builder()
-                        .label("Install")
-                        .valign(gtk::Align::Center)
-                        .sensitive(can_install)
-                        .build();
-                    install.add_css_class("suggested-action");
-                    install.add_css_class("pill");
-                    let page = self.clone();
-                    install.connect_clicked(move |button| page.add_bot(button, kind));
-                    row.add_suffix(&install);
-                }
-                None => {
-                    let soon = gtk::Label::new(Some("Coming soon"));
-                    soon.add_css_class("dim-label");
-                    row.add_suffix(&soon);
-                }
-            }
+            let install = gtk::Button::builder()
+                .label("Install")
+                .valign(gtk::Align::Center)
+                .sensitive(can_install)
+                .build();
+            let page = self.clone();
+            install.connect_clicked(move |button| page.add_bot(button, kind));
+            row.add_suffix(&install);
             available.add(&row);
+        }
+        // The rest of the catalog is not ready: its names, in one quiet line.
+        let soon: Vec<String> = CATALOG
+            .iter()
+            .filter(|i| i.installs.is_none())
+            .map(|i| i.name.to_owned())
+            .collect();
+        if !soon.is_empty() {
+            let line = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+            line.set_margin_top(12);
+            let title = gtk::Label::new(Some("Coming soon"));
+            title.add_css_class("heading");
+            title.add_css_class("dim-label");
+            let names = gtk::Label::builder()
+                .label(crate::skills::join_names(&soon))
+                .wrap(true)
+                .xalign(0.0)
+                .build();
+            names.add_css_class("dim-label");
+            line.append(&title);
+            line.append(&names);
+            available.add(&line);
         }
         groups.push(available);
         for group in &groups {

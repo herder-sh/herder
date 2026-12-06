@@ -17,7 +17,7 @@ use herder_protocol::{
     Timestamp,
 };
 
-use crate::destructive::{Removal, Scope};
+use crate::design::{DestructiveAction, Scope, confirm_destructive};
 use crate::session_view::Sender;
 
 /// Shows a refusal over the window.
@@ -214,6 +214,65 @@ impl Library {
                 .collect()
         } else {
             self.writer().cloned().into_iter().collect()
+        }
+    }
+
+    /// The machines a change of a skill reaches, by name: with a repository, every machine on
+    /// it, as they pull the change; without, those the change is written to.
+    pub fn reach(&self) -> Vec<String> {
+        let writers = self.writers();
+        self.checkouts
+            .iter()
+            .filter(|c| match self.repo() {
+                Some(repo) => c.repo.as_deref() == Some(repo),
+                None => writers.contains(&c.host_id),
+            })
+            .map(|c| c.name.clone())
+            .collect()
+    }
+
+    /// Where a change of a skill lands, for its confirmation: every machine when it reaches all
+    /// of them, else the ones it reaches.
+    pub fn scope(&self) -> Scope {
+        let names = self.reach();
+        if names.len() > 1 && names.len() == self.checkouts.len() {
+            Scope::AllMachines
+        } else {
+            Scope::Machine(join_names(&names))
+        }
+    }
+
+    /// Writing over or deleting the skill `name`: `verb` it, with `consequences`; the
+    /// repository's history, when there is one, gets it back.
+    pub fn destructive(
+        &self,
+        verb: &str,
+        name: &str,
+        mut consequences: Vec<String>,
+    ) -> DestructiveAction {
+        let delete = verb == "Delete";
+        if delete {
+            if let Some(repo) = self.repo() {
+                consequences.push(format!(
+                    "The deletion is pushed to {repo}, so every machine that pulls it loses the skill."
+                ));
+            }
+        }
+        DestructiveAction {
+            verb: verb.to_owned(),
+            object: "skill".to_owned(),
+            identity: name.to_owned(),
+            detail: String::new(),
+            scope: self.scope(),
+            preposition: if delete { "from" } else { "on" }.to_owned(),
+            consequences,
+            recovery: self.repo().map(|repo| {
+                if delete {
+                    format!("Restore it from {repo}'s history.")
+                } else {
+                    format!("Restore the old version from {repo}'s history.")
+                }
+            }),
         }
     }
 
@@ -450,6 +509,15 @@ const MAX_NAME: usize = 64;
 
 /// Whether `name` may name a skill, as the daemon checks it: lowercase ASCII letters, digits
 /// and hyphens, neither starting nor ending with a hyphen nor holding two in a row.
+/// Names as a sentence lists them: "studio", "studio and laptop", "a, b and c".
+pub fn join_names(names: &[String]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
 pub fn is_valid_name(name: &str) -> bool {
     !name.is_empty()
         && name.chars().count() <= MAX_NAME
@@ -691,6 +759,45 @@ impl SkillsPage {
         }
         self.state.borrow_mut().machines = machines.to_vec();
         self.redraw();
+    }
+
+    /// The library as the machines last reported it.
+    fn library(&self) -> Library {
+        Library::new(&self.state.borrow().machines)
+    }
+
+    /// Asks before writing `files` over the library's skill `name` over `anchor`, then writes
+    /// them and closes `dialog`; a refusal shows as a toast.
+    fn confirm_replace(
+        &self,
+        anchor: &gtk::Button,
+        dialog: &adw::Dialog,
+        name: String,
+        files: Vec<SkillFile>,
+        consequences: Vec<String>,
+    ) {
+        let destructive = self.library().destructive("Replace", &name, consequences);
+        let (page, dialog) = (self.clone(), dialog.clone());
+        confirm_destructive(anchor, &destructive, move || {
+            let write = page.write(CommandBody::PutSkill {
+                name: name.clone(),
+                files: files.clone(),
+            });
+            let (page, dialog, name) = (page.clone(), dialog.clone(), name.clone());
+            glib::spawn_future_local(async move {
+                match write.await {
+                    Ok(()) => {
+                        dialog.close();
+                    }
+                    Err(err) => page.toast(&format!("Could not replace {name}: {err}")),
+                }
+            });
+        });
+    }
+
+    /// Whether the library has a skill named `name`.
+    fn has(&self, name: &str) -> bool {
+        self.library().skills.iter().any(|s| s.name == name)
     }
 
     fn toast(&self, message: &str) {
@@ -1104,11 +1211,14 @@ impl SkillsPage {
     }
 
     fn confirm_delete(&self, parent: &gtk::Button, name: &str) {
-        let removal = Removal::new("Delete", "skill", name, Scope::AllMachines)
-            .also("It goes from the library on every machine. Sessions no longer get it.");
+        let destructive = self.library().destructive(
+            "Delete",
+            name,
+            vec!["Its folder and every file in it are deleted.".to_owned()],
+        );
         let page = self.clone();
         let name = name.to_owned();
-        crate::destructive::confirm(parent, &removal, move || {
+        confirm_destructive(parent, &destructive, move || {
             let write = page.write(CommandBody::DeleteSkill { name: name.clone() });
             let page = page.clone();
             let name = name.clone();
@@ -1284,16 +1394,13 @@ fn skill_editor(page: &SkillsPage, editing: Option<(String, String)>) -> adw::Di
         &if is_new {
             "New Skill".to_owned()
         } else {
-            format!("Edit {name}")
+            format!("Replace {name}")
         },
         "Saved to the library on your machines",
-        "Save",
+        if is_new { "Save" } else { "Replace…" },
     );
-    sheet.hint.set_label(if is_new {
-        "Agents use it as `$name`."
-    } else {
-        "Saving replaces the skill's folder: its other files are removed."
-    });
+    sheet.hint.set_label(REPLACE_HINT);
+    sheet.hint.set_visible(!is_new);
     let fields = adw::PreferencesGroup::new();
     let name_row = adw::EntryRow::builder()
         .title("Name")
@@ -1321,12 +1428,22 @@ fn skill_editor(page: &SkillsPage, editing: Option<(String, String)>) -> adw::Di
         move || is_valid_name(&name_row.text()) && !description_row.text().trim().is_empty()
     };
     let action = sheet.action.clone();
-    action.set_sensitive(ready());
-    let check = Rc::new(move || action.set_sensitive(ready()));
+    let check = {
+        let (page, name_row, hint) = (page.clone(), name_row.clone(), sheet.hint.clone());
+        Rc::new(move || {
+            action.set_sensitive(ready());
+            // A new skill named as one of the library's replaces it, so the sheet says so.
+            let replaces = page.has(&name_row.text());
+            action.set_label(if replaces { "Replace…" } else { "Save" });
+            hint.set_visible(replaces);
+        })
+    };
+    check();
     let checked = Rc::clone(&check);
     name_row.connect_changed(move |_| checked());
     description_row.connect_changed(move |_| check());
     let page = page.clone();
+    let (dialog, anchor) = (sheet.dialog.clone(), sheet.action.clone());
     sheet.on_action(move || {
         let name = name_row.text().to_string();
         let buffer = body.buffer();
@@ -1340,16 +1457,35 @@ fn skill_editor(page: &SkillsPage, editing: Option<(String, String)>) -> adw::Di
             data: Bytes(markdown.into_bytes()),
             executable: false,
         }];
+        if page.has(&name) {
+            page.confirm_replace(
+                &anchor,
+                &dialog,
+                name,
+                files,
+                vec![
+                    "Its instructions become the ones written here.".to_owned(),
+                    "Its other files are deleted.".to_owned(),
+                ],
+            );
+            return None;
+        }
         Some(page.write(CommandBody::PutSkill { name, files }))
     });
     sheet.dialog
 }
 
+/// What the editor says when it writes over a skill of the library.
+const REPLACE_HINT: &str = "herder can't read a skill's files back, so its current instructions \
+                            aren't shown. Saving writes a new SKILL.md with only what is here and \
+                            deletes the skill's other files.";
+
 /// Imports a skill: a folder picked on this device, or one in a git repository.
 // screen: skill-import
 fn skill_import(page: &SkillsPage) -> adw::Dialog {
     const FOLDER_HINT: &str = "A folder with a SKILL.md at its top; all of it is copied.";
-    const GIT_HINT: &str = "The machine clones it with its own git access.";
+    const GIT_HINT: &str = "The machine clones it with its own git access. A skill of the same \
+                            name already in the library is replaced.";
     let sheet = Sheet::new(
         "Import Skill",
         "Copied into the library on your machines",
@@ -1418,7 +1554,14 @@ fn skill_import(page: &SkillsPage) -> adw::Dialog {
         }
     };
     let action = sheet.action.clone();
-    let check: Rc<dyn Fn()> = Rc::new(move || action.set_sensitive(ready()));
+    let check: Rc<dyn Fn()> = {
+        let (page, folder_toggle, name_row) = (page.clone(), folder_toggle.clone(), name_row.clone());
+        Rc::new(move || {
+            action.set_sensitive(ready());
+            let replaces = folder_toggle.is_active() && page.has(&name_row.text());
+            action.set_label(if replaces { "Replace…" } else { "Import" });
+        })
+    };
     check();
     {
         let (check, hint, folder_fields, git_fields) = (
@@ -1470,12 +1613,25 @@ fn skill_import(page: &SkillsPage) -> adw::Dialog {
         });
     }
     let page = page.clone();
+    let (dialog, anchor) = (sheet.dialog.clone(), sheet.action.clone());
     sheet.on_action(move || {
         let command = if folder_toggle.is_active() {
-            CommandBody::PutSkill {
-                name: name_row.text().to_string(),
-                files: files.borrow().clone(),
+            let name = name_row.text().to_string();
+            let files = files.borrow().clone();
+            if page.has(&name) {
+                let count = files.len();
+                page.confirm_replace(
+                    &anchor,
+                    &dialog,
+                    name,
+                    files,
+                    vec![format!(
+                        "Its files become the {count} in the folder; the others are deleted."
+                    )],
+                );
+                return None;
             }
+            CommandBody::PutSkill { name, files }
         } else {
             let path = path_row.text().trim().to_owned();
             CommandBody::ImportSkill {

@@ -17,7 +17,8 @@ use herder_protocol::{
 };
 use serde_json::Value;
 
-use crate::destructive::{Removal, Scope};
+use crate::design::{DestructiveAction, Scope, confirm_destructive};
+use crate::skills::join_names;
 use crate::session_view::Sender;
 
 /// How a CLI reaches an MCP server, as the form picks it.
@@ -40,7 +41,7 @@ impl Kind {
 
     pub fn title(self) -> &'static str {
         match self {
-            Self::Stdio => "stdio",
+            Self::Stdio => "Command",
             Self::Http => "HTTP",
             Self::Sse => "SSE",
         }
@@ -876,25 +877,44 @@ impl McpServers {
         }
         for (label, to) in targets {
             let this = self.clone();
+            let source = machine.name.clone();
             let (pop, anchor, server) = (popover.clone(), button.clone(), server.clone());
             item(&label).connect_clicked(move |_| {
                 pop.popdown();
-                this.copy(&anchor, &server, &to);
+                this.copy(&anchor, &source, &server, &to);
             });
         }
         let this = self.clone();
         let host_id = machine.host_id.clone();
-        let (name, machine_name) = (server.name.clone(), machine.name.clone());
-        let (pop, anchor) = (popover.clone(), button.clone());
-        let remove = item("Remove…");
+        let machine_name = machine.name.clone();
+        let (pop, anchor, removed) = (popover.clone(), button.clone(), server.clone());
+        let remove = item(&format!("Remove from {machine_name}…"));
         remove.add_css_class("destructive-action");
         remove.connect_clicked(move |_| {
             pop.popdown();
-            let removal = Removal::new("Remove", "MCP server", &name, Scope::Machine(machine_name.clone()))
-                .also(format!("Sessions on {machine_name} lose it from their agent’s next start. Other machines keep theirs."))
-                .undo("Add it again with its settings.");
-            let (this, host_id, name) = (this.clone(), host_id.clone(), name.clone());
-            crate::destructive::confirm(&anchor, &removal, move || {
+            let lost = match removed.transport {
+                McpTransport::Stdio { .. } => {
+                    "Its command, arguments, environment and secret names are deleted."
+                }
+                McpTransport::Http { .. } | McpTransport::Sse { .. } => {
+                    "Its URL and headers are deleted."
+                }
+            };
+            let destructive = DestructiveAction {
+                verb: "Remove".to_owned(),
+                object: "MCP server".to_owned(),
+                identity: removed.name.clone(),
+                detail: String::new(),
+                scope: Scope::Machine(machine_name.clone()),
+                preposition: "from".to_owned(),
+                consequences: vec![
+                    lost.to_owned(),
+                    "Sessions there stop getting it the next time their agent starts.".to_owned(),
+                ],
+                recovery: None,
+            };
+            let (this, host_id, name) = (this.clone(), host_id.clone(), removed.name.clone());
+            confirm_destructive(&anchor, &destructive, move || {
                 let name = name.clone();
                 this.change_here(&host_id, move |servers| {
                     servers.into_iter().filter(|s| s.name != name).collect()
@@ -904,8 +924,49 @@ impl McpServers {
         button
     }
 
-    /// Copies `server` to `machines`, saying how it went in a toast.
+    /// Copies `server` from `source` to `machines`, saying how it went in a toast; asks first
+    /// when one of them has a server of its name, which the copy replaces.
     fn copy(
+        &self,
+        anchor: &impl IsA<gtk::Widget>,
+        source: &str,
+        server: &McpServerSettings,
+        machines: &[Machine],
+    ) {
+        let taken: Vec<String> = machines
+            .iter()
+            .filter(|m| {
+                self.servers(&m.host_id)
+                    .is_some_and(|servers| servers.iter().any(|s| s.name == server.name))
+            })
+            .map(|m| m.name.clone())
+            .collect();
+        if taken.is_empty() {
+            self.copy_now(anchor, server, machines);
+            return;
+        }
+        let destructive = DestructiveAction {
+            verb: "Replace".to_owned(),
+            object: "MCP server".to_owned(),
+            identity: server.name.clone(),
+            detail: String::new(),
+            scope: Scope::Machine(join_names(&taken)),
+            preposition: "on".to_owned(),
+            consequences: vec![format!("Its settings there are overwritten with {source}'s.")],
+            recovery: None,
+        };
+        let (this, anchor, server, machines) = (
+            self.clone(),
+            anchor.clone().upcast::<gtk::Widget>(),
+            server.clone(),
+            machines.to_vec(),
+        );
+        confirm_destructive(&anchor.clone(), &destructive, move || {
+            this.copy_now(&anchor, &server, &machines);
+        });
+    }
+
+    fn copy_now(
         &self,
         anchor: &impl IsA<gtk::Widget>,
         server: &McpServerSettings,
@@ -1066,11 +1127,6 @@ impl McpServers {
                     draft.problem(&taken)
                 };
                 save.set_sensitive(problem.is_none());
-                save.set_label(&match (&editing, picked.len()) {
-                    (Some(_), _) => "Save".to_owned(),
-                    (None, n) if n > 1 => format!("Add to {n} Machines"),
-                    (None, _) => "Add Server".to_owned(),
-                });
                 let name = draft.server().name;
                 let replacing: Vec<String> = if editing.is_none() {
                     targets
@@ -1085,6 +1141,13 @@ impl McpServers {
                 } else {
                     Vec::new()
                 };
+                save.set_label(&match (&editing, picked.len()) {
+                    (Some(_), _) => "Save".to_owned(),
+                    (None, 1) if !replacing.is_empty() => "Replace Server".to_owned(),
+                    (None, _) if !replacing.is_empty() => "Add and Replace".to_owned(),
+                    (None, n) if n > 1 => format!("Add to {n} Machines"),
+                    (None, _) => "Add Server".to_owned(),
+                });
                 match problem {
                     Some(problem) if !draft.name.is_empty() || editing.is_some() => {
                         show(&status, &problem, true);
@@ -1092,8 +1155,8 @@ impl McpServers {
                     _ if !replacing.is_empty() => show(
                         &status,
                         &format!(
-                            "Replaces the server named {name} on {}.",
-                            replacing.join(", ")
+                            "Replaces {name} on {}: its settings there are overwritten.",
+                            join_names(&replacing)
                         ),
                         false,
                     ),

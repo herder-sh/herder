@@ -975,7 +975,7 @@ fn integrations_lists_the_machines_bots_then_the_catalog() {
             "{wanted} in {texts:?}"
         );
     }
-    // Slack and Telegram install; the nine others are coming soon, with no action.
+    // Slack and Telegram install; the nine others are named on one coming-soon line.
     let rows = window.integrations_rows();
     let mut installs = 0;
     for row in &rows {
@@ -990,13 +990,10 @@ fn integrations_lists_the_machines_bots_then_the_catalog() {
     assert_eq!(installs, 2);
     assert_eq!(
         texts.iter().filter(|text| *text == "Coming soon").count(),
-        9
+        1
     );
-    let soon = rows
-        .iter()
-        .find(|row| row.title() == "GitHub")
-        .expect("GitHub's row");
-    assert!(!soon.is_activatable());
+    assert!(texts.iter().any(|text| text.starts_with("GitHub, Linear")));
+    assert!(!rows.iter().any(|row| row.title() == "GitHub"));
     // The bot this device can't manage does not open.
     let ops = rows
         .iter()
