@@ -71,9 +71,6 @@ private struct SessionPane: View {
                 ActsForBanner(fleet: fleet, machine: machine, actsFor: actsFor)
             }
             header(model, summary)
-                .overlay(alignment: .leading) {
-                    if model?.parent != nil { Rectangle().fill(Theme.child).frame(width: 3) }
-                }
             Rectangle().fill(Theme.stroke).frame(height: 1)
             if showsTerminal {
                 TerminalPane(fleet: fleet, key: opened)
@@ -89,20 +86,24 @@ private struct SessionPane: View {
                 // Its jumps (the rail, Find, the arrow to the end) go unanimated: an animated one lands by
                 // estimated heights, and with a row resizing as it lands, on rows the stack never
                 // draws, blank until the reader scrolls.
-                LazyVStack(alignment: .leading, spacing: 16) {
+                LazyVStack(alignment: .leading, spacing: Space.p16) {
                     if fleet.loadingEarlier(key) {
-                        HStack(spacing: 8) {
+                        HStack(spacing: Space.p8) {
                             ProgressView().controlSize(.small).tint(Theme.secondary)
-                            Text("Loading earlier messages").foregroundStyle(Theme.tertiary)
+                            Text("Loading earlier messages").font(Theme.meta).foregroundStyle(Theme.tertiary)
                         }
                         .frame(maxWidth: .infinity)
                         .accessibilityIdentifier("loadingEarlier")
                     }
                     if model?.loaded != true && blocks.isEmpty {
-                        ProgressView().tint(Theme.secondary).frame(maxWidth: .infinity).padding(40)
+                        VStack(spacing: Space.p8) {
+                            ProgressView().controlSize(.small).tint(Theme.secondary)
+                            Text("Loading messages").font(Theme.meta).foregroundStyle(Theme.tertiary)
+                        }
+                        .frame(maxWidth: .infinity).padding(Space.p40)
                     } else if blocks.isEmpty && model?.status != .waitingForCapacity {
-                        Text("No turns yet. Send a prompt to start.").foregroundStyle(Theme.tertiary)
-                            .frame(maxWidth: .infinity).padding(40)
+                        EmptyState(symbol: "text.bubble", title: "No messages yet",
+                                   message: "Send a message below to start.")
                     }
                     ForEach(blocks) { block in
                         TranscriptBlockView(block: block, fleet: fleet, key: key, open: open)
@@ -141,7 +142,7 @@ private struct SessionPane: View {
             }
             .overlay(alignment: .topTrailing) {
                 if find.shown {
-                    FindBar(find: $find, matches: matches).padding(12)
+                    FindBar(find: $find, matches: matches).padding(Space.p12)
                 }
             }
             .overlay(alignment: .leading) {
@@ -162,7 +163,6 @@ private struct SessionPane: View {
         .environment(\.transcriptExpanded, $expanded)
         .environment(\.pageHeights, pageHeights)
         .background(.ground)
-        .overlay(alignment: .trailing) { EmptyView() }
         .safeAreaInset(edge: .trailing, spacing: 0) {
             if inspector == .pane && inspectorShown {
                 HStack(spacing: 0) {
@@ -231,7 +231,7 @@ private struct SessionPane: View {
             if compact {
                 heading(model, summary)
             } else {
-                HStack(alignment: .titleLine, spacing: 16) {
+                HStack(alignment: .titleLine, spacing: Space.p16) {
                     heading(model, summary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     buttons(model, summary)
@@ -240,25 +240,23 @@ private struct SessionPane: View {
         }
         // 12 points over the 28 point title line centre it in `Theme.headerHeight`, on the line
         // of the list pane's title and the sidebar's top bar.
-        .padding(.vertical, compact ? 4 : 12)
+        .padding(.vertical, compact ? Space.p4 : Space.p12)
         .frame(minHeight: compact ? nil : Theme.headerHeight)
     }
 
-    /// The title, at most two lines; the status line; the branch and where it was forked from.
+    /// The title, at most two lines, and the status line. The branch shows under the composer,
+    /// the rest of the session's detail in the inspector.
     private func heading(_ model: SessionModel?, _ summary: SessionSummary?) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .top, spacing: 8) {
-                if model?.parent != nil { ChildAvatar(session: model, size: 22, showsState: false) }
-                Text(summary?.title ?? model?.title ?? "Session")
-                    .font(Theme.page).foregroundStyle(Theme.text).lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .titleLine()
-                    .accessibilityAddTraits(.isHeader)
-            }
+        VStack(alignment: .leading, spacing: Space.p4) {
+            Text(summary?.title ?? model?.title ?? "Session")
+                .font(Theme.page).foregroundStyle(Theme.text).lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .titleLine()
+                .accessibilityAddTraits(.isHeader)
             // One line, so a narrow header truncates where it runs on rather than wrapping
             // its parts beside each other. A button: it opens the machine's connection card.
             Button { showsConnection = true } label: {
-                HStack(spacing: 6) {
+                HStack(spacing: Space.p6) {
                     StatusGlyph(state: model?.state ?? .idle, size: 7)
                     let detail = SessionHeading.detail(project: summary?.project, machine: summary?.machine,
                                                        archiving: fleet.archiving.contains(key))
@@ -279,35 +277,18 @@ private struct SessionPane: View {
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .font(Theme.body.weight(.medium))
+            .font(Theme.meta)
             .help("How this device reaches the machine")
             .accessibilityIdentifier("session-connection")
             .connectionCard(isPresented: $showsConnection, fleet: fleet, hostId: key.hostId, pages: pages)
-            if let branch = model?.branch {
-                Text(branch).font(Theme.monoSmall).foregroundStyle(Theme.tertiary).textSelection(.enabled)
-                    .lineLimit(1).truncationMode(.middle)
-            }
-            if let origin = fleet.forkOrigins[key] {
-                Text("Forked from \(origin.sessionId) on \(origin.hostId)")
-                    .font(Theme.meta).foregroundStyle(Theme.tertiary).textSelection(.enabled)
-                    .lineLimit(1).truncationMode(.middle)
-            }
         }
     }
 
-    /// The header's buttons, icons with their tooltips: the linked thread, the PRs, the
-    /// terminal, find, the inspector, the list (on the Mac) and the session's menu. They keep
+    /// The header's buttons, icons with their tooltips: the PRs, the terminal, find, the
+    /// inspector, the list (on the Mac) and the session's menu, which holds the linked thread. They keep
     /// their size; the title, status and branch take what is left.
     private func buttons(_ model: SessionModel?, _ summary: SessionSummary?) -> some View {
         HStack(spacing: HeaderControl.spacing) {
-            if let thread = summary?.threads.last(where: { $0.url != nil }), let url = thread.url.flatMap(URL.init) {
-                Link(destination: url) {
-                    HeaderLabel(symbol: "bubble.left.and.text.bubble.right")
-                }
-                .buttonStyle(.plain)
-                .help("Open the linked \(thread.kind.label) thread")
-                .accessibilityLabel("Open in \(thread.kind.label)")
-            }
             prChip(inToolbar: false)
             if ownsTerminal, model?.state != .archived {
                 HeaderButton(symbol: showsTerminal ? "text.bubble" : "terminal", selected: showsTerminal) {
@@ -324,8 +305,8 @@ private struct SessionPane: View {
             HeaderButton(symbol: "info.circle", selected: inspector == .pane && inspectorShown) {
                 showInspector()
             }
-                .accessibilityLabel("Events and Statistics")
-                .help("Events and statistics", shortcut: .inspector)
+                .accessibilityLabel("Inspector")
+                .help("Activity and details", shortcut: .inspector)
             #if os(macOS)
             HeaderButton(symbol: listHidden ? "sidebar.squares.left" : "rectangle.expand.vertical") {
                 listHidden.toggle()
@@ -389,7 +370,7 @@ private struct SessionPane: View {
                     Button { showsPRs.toggle() } label: {
                         Label(rollup.chip, systemImage: "arrow.triangle.pull")
                             .labelStyle(.titleAndIcon)
-                            .font(.subheadline.weight(.semibold).monospacedDigit())
+                            .font(Theme.title.monospacedDigit())
                             .foregroundStyle(rollup.urgency.color)
                     }
                 } else {
@@ -421,16 +402,17 @@ private struct SessionPane: View {
                         Button(showsTerminal ? "Chat" : "Terminal",
                                systemImage: showsTerminal ? "text.bubble" : "terminal") { showsTerminal.toggle() }
                     }
-                    Button("Events and Statistics", systemImage: "info.circle") { showInspector() }
+                    Button("Inspector", systemImage: "info.circle") { showInspector() }
                     if !showsTerminal {
                         Button("Find in Transcript", systemImage: "magnifyingglass") { toggleFind() }
                     }
-                    if let thread = threads.last(where: { $0.url != nil }), let url = thread.url.flatMap(URL.init) {
-                        Link(destination: url) {
-                            Label("Open \(thread.kind.label) Thread", systemImage: "bubble.left.and.text.bubble.right")
-                        }
-                    }
                 }
+            }
+            if let thread = threads.last(where: { $0.url != nil }), let url = thread.url.flatMap(URL.init) {
+                Link(destination: url) {
+                    Label("Open \(thread.kind.label) Thread", systemImage: "bubble.left.and.text.bubble.right")
+                }
+                Divider()
             }
             if model.state != .archived {
                 if model.turn != nil {
@@ -451,14 +433,14 @@ private struct SessionPane: View {
             }
         }
         .modifier(HeaderMenuStyle(applies: !inToolbar))
-        .help("Interrupt, rename or archive")
+        .help("More actions")
     }
 
     // MARK: Controls
 
     @ViewBuilder
     private func controls(_ model: SessionModel, _ summary: SessionSummary?) -> some View {
-        VStack(spacing: 8) {
+        VStack(spacing: Space.p8) {
             ChildRequests(fleet: fleet, key: key, open: open)
             if let request = pinned(model, summary) {
                 // The composer takes the user's own answer, as it would with the card gone; each
@@ -470,18 +452,14 @@ private struct SessionPane: View {
                                             removal: .opacity))
             }
             if let readOnly = readOnly(model, summary) {
-                Label(readOnly, systemImage: "lock")
-                    .font(.footnote.weight(.medium))
-                    .foregroundStyle(Theme.secondary)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .background(.card, in: .rect(cornerRadius: Radius.lg))
+                ComposerNote(text: readOnly, symbol: "lock")
+                    .frame(minHeight: Theme.rowHeight)
+                    .padding(.horizontal, Space.p12)
+                    .surface(radius: Radius.lg)
             } else {
                 if let away = Fleet.away(machine: summary?.machine, offline: summary?.machineOffline == true,
                                          reached: fleet.reachesHost(of: key)) {
-                    Label(away, systemImage: "wifi.slash")
-                        .font(.footnote.weight(.medium))
-                        .foregroundStyle(Theme.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    ComposerNote(text: away, symbol: "wifi.slash")
                 }
                 Composer(fleet: fleet, key: key, draft: opened, model: model) { host, account in
                     Task {
@@ -497,8 +475,8 @@ private struct SessionPane: View {
         .frame(maxWidth: SessionColumn.composer)
         .frame(maxWidth: .infinity)
         .padding(.horizontal, SessionColumn.composerMargin)
-        .padding(.top, 8)
-        .padding(.bottom, 10)
+        .padding(.top, Space.p8)
+        .padding(.bottom, Space.p12)
         .background(.ground)
     }
 
@@ -510,8 +488,8 @@ private struct SessionPane: View {
     /// Why the session cannot be driven from here, if it cannot. A host out of reach is not
     /// one: what is typed waits in the outbox and goes once the host is back.
     private func readOnly(_ model: SessionModel, _ summary: SessionSummary?) -> String? {
-        if model.state == .moved { return "Moved to another host · read-only here" }
-        if !fleet.drivable(key) { return "\(summary?.machine ?? "The host") is reached only through its hub · read-only" }
+        if model.state == .moved { return "Moved to another machine. Read-only here." }
+        if !fleet.drivable(key) { return "\(summary?.machine ?? "The machine") is reached only through its hub. Read-only here." }
         return nil
     }
 }
@@ -756,22 +734,13 @@ private struct FollowsEnd: ViewModifier {
             .overlay(alignment: .bottom) {
                 // One small round arrow while the reader is up the transcript, as in Messages.
                 if !follows {
-                    Button {
+                    IconButton(symbol: "arrow.down", help: "Jump to Latest", bordered: true) {
                         follows = true
                         toEnd()
-                    } label: {
-                        Image(systemName: "arrow.down")
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(Theme.text)
-                            .frame(width: 30, height: 30)
-                            .background(.card, in: .circle)
-                            .overlay(Circle().strokeBorder(Theme.stroke))
-                            .contentShape(.circle)
                     }
-                    .buttonStyle(.plain)
-                    .padding(.bottom, 12)
+                    .floating()
+                    .padding(.bottom, Space.p12)
                     .transition(.opacity)
-                    .accessibilityLabel("Jump to Latest")
                     .accessibilityIdentifier("transcript-new")
                 }
             }
@@ -827,10 +796,10 @@ private struct Composer: View {
         let account = accounts.first { $0.accountId == model.accountId }
         // The provider is the session's; its account menu moves it to another provider's account.
         let current = ModelCatalog.Choice(provider: model.provider ?? "", model: model.model ?? "")
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: Space.p6) {
             if model.state == .archived {
-                Label("Archived · sending a message brings it back", systemImage: "archivebox")
-                    .font(.caption).foregroundStyle(Theme.tertiary).padding(.horizontal, 18)
+                ComposerNote(text: "Archived. Sending a message brings it back.", symbol: "archivebox")
+                    .padding(.horizontal, Space.p16)
             }
             // Held messages show in the transcript, above the failure that holds them.
             let queue = model.status == .needsLogin ? [] : model.waiting(in: fleet.queue(of: key))
@@ -869,7 +838,7 @@ private struct Composer: View {
                 }
             }
             if let refusal = fleet.refusals[key] {
-                Text(refusal).font(.footnote).foregroundStyle(Theme.failure).padding(.horizontal, 18)
+                Text(refusal).font(Theme.meta).foregroundStyle(Theme.failure).padding(.horizontal, Space.p16)
             }
         }
         .onAppear {
@@ -952,15 +921,22 @@ private struct Composer: View {
 /// The amber "Needs sign-in" chip on the status line of a session whose account is signed out.
 struct NeedsSignInChip: View {
     var body: some View {
-        Label("Needs sign-in", systemImage: "exclamationmark.circle.fill")
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(Theme.attention)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(Theme.attention.opacity(0.14), in: .capsule)
-            .overlay(Capsule().strokeBorder(Theme.attention.opacity(0.5)))
-            .fixedSize()
+        Badge("Needs sign-in", symbol: "exclamationmark.circle.fill", tone: .warning)
             .accessibilityIdentifier("needs-sign-in")
+    }
+}
+
+/// A line above the composer saying why it is held or limited: archived, out of reach,
+/// read-only.
+private struct ComposerNote: View {
+    let text: String
+    let symbol: String
+
+    var body: some View {
+        Label(text, systemImage: symbol)
+            .font(Theme.meta)
+            .foregroundStyle(Theme.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

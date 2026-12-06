@@ -122,10 +122,12 @@ struct FindBar: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Space.p4) {
             Image(systemName: "magnifyingglass").foregroundStyle(Theme.tertiary)
+                .padding(.leading, Space.p4)
             TextField("Find in transcript", text: $find.query)
                 .textFieldStyle(.plain)
+                .font(Theme.body)
                 .foregroundStyle(Theme.text)
                 .focused($focused)
                 .frame(minWidth: 140, maxWidth: 220)
@@ -137,27 +139,27 @@ struct FindBar: View {
                     return .handled
                 }
             if !find.query.isEmpty {
-                Text(position).font(.caption.monospacedDigit()).foregroundStyle(Theme.tertiary)
+                Text(position).font(Theme.meta.monospacedDigit()).foregroundStyle(Theme.tertiary)
+                    .padding(.horizontal, Space.p4)
             }
-            Button("Previous Match", systemImage: "chevron.up") { find.step(by: -1, in: matches) }
-                .keyboardShortcut(.previousMatch)
-                .help("Previous match", shortcut: .previousMatch)
-                .disabled(matches.isEmpty)
-            Button("Next Match", systemImage: "chevron.down") { find.step(by: 1, in: matches) }
-                .keyboardShortcut(.nextMatch)
-                .help("Next match", shortcut: .nextMatch)
-                .disabled(matches.isEmpty)
+            IconButton(symbol: "chevron.up", help: "Previous Match", shortcut: .previousMatch) {
+                find.step(by: -1, in: matches)
+            }
+            .keyboardShortcut(.previousMatch)
+            .disabled(matches.isEmpty)
+            IconButton(symbol: "chevron.down", help: "Next Match", shortcut: .nextMatch) {
+                find.step(by: 1, in: matches)
+            }
+            .keyboardShortcut(.nextMatch)
+            .disabled(matches.isEmpty)
             Button("Done") { find.shown = false }
                 .keyboardShortcut(.cancelAction)
-                .font(.callout.weight(.semibold))
+                .buttonStyle(.ghost)
         }
-        .labelStyle(.iconOnly)
-        .buttonStyle(.plain)
-        .foregroundStyle(Theme.secondary)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(Theme.raised, in: .rect(cornerRadius: Radius.lg))
-        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
+        .controlSize(.small)
+        .padding(Space.p4)
+        .surface(radius: Radius.md)
+        .floating()
         .onAppear {
             focused = true
             land()
