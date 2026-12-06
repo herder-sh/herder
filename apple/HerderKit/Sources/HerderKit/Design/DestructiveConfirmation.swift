@@ -85,6 +85,7 @@ struct DestructiveConfirmation: View {
     @State private var running = false
     @State private var refusal: String?
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.touchLayout) private var touch
 
     var body: some View {
         ScrollView {
@@ -106,6 +107,7 @@ struct DestructiveConfirmation: View {
         .fixedSize(horizontal: false, vertical: true)
         #else
         .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
         .presentationBackground(Theme.sheet)
         #endif
     }
@@ -125,48 +127,60 @@ struct DestructiveConfirmation: View {
         }
     }
 
-    /// The object and its scope, as a group of facts.
+    /// The object and its scope, as a group of facts. Every value is drawn alike; the scope tag
+    /// is what marks a fleet-wide removal.
     private var subject: some View {
         VStack(spacing: 0) {
             fact(String(action.object.prefix(1)).uppercased() + String(action.object.dropFirst())) {
-                VStack(alignment: .trailing, spacing: Space.p2) {
-                    // The tag goes under the name where both don't fit on one line.
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: Space.p8) { identity; ScopeTag(action.scope) }
-                        VStack(alignment: .trailing, spacing: Space.p4) { identity; ScopeTag(action.scope) }
+                VStack(alignment: touch ? .leading : .trailing, spacing: Space.p2) {
+                    // The name and its tag are one unit: the name cuts in its middle, the tag
+                    // never moves off its line.
+                    HStack(spacing: Space.p8) {
+                        Text(action.identity).font(Theme.body).foregroundStyle(Theme.text)
+                            .lineLimit(1).truncationMode(.middle)
+                        ScopeTag(action.scope).fixedSize()
                     }
                     if !action.detail.isEmpty {
-                        Text(action.detail).font(Theme.meta).foregroundStyle(Theme.tertiary).lineLimit(1)
+                        Text(action.detail).font(Theme.meta).foregroundStyle(Theme.secondary).lineLimit(1)
                     }
                 }
             }
             RowDivider()
-            fact("Where") {
-                Text(action.scope.place).font(Theme.body).foregroundStyle(Theme.secondary)
-            }
+            fact("Where") { value(action.scope.place) }
             RowDivider()
-            fact("Reaches") {
-                Text(action.scope.reach)
-                    .font(Theme.body.weight(action.scope.isFleetWide ? .semibold : .regular))
-                    .foregroundStyle(action.scope.isFleetWide ? Theme.text : Theme.secondary)
-            }
+            fact("Reaches") { value(action.scope.reach) }
         }
         .surface()
     }
 
-    private var identity: some View {
-        Text(action.identity).font(Theme.body).foregroundStyle(Theme.text)
-            .lineLimit(1).truncationMode(.middle)
+    private func value(_ text: String) -> some View {
+        Text(text).font(Theme.body).foregroundStyle(Theme.text)
+            .multilineTextAlignment(touch ? .leading : .trailing)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
+    /// A fact: its key, then its value. On the Mac on one line, the value at the trailing edge;
+    /// in the touch layout the key above its value, so a long value has the whole width.
+    @ViewBuilder
     private func fact<Value: View>(_ key: String, @ViewBuilder value: () -> Value) -> some View {
-        HStack(spacing: Space.p12) {
-            Text(key).font(Theme.body).foregroundStyle(Theme.text)
-            Spacer(minLength: Space.p8)
-            value()
+        if touch {
+            VStack(alignment: .leading, spacing: Space.p2) {
+                Text(key).font(Theme.meta).foregroundStyle(Theme.secondary)
+                value()
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, Theme.cellPadding)
+            .padding(.vertical, Space.p8)
+        } else {
+            HStack(alignment: .firstTextBaseline, spacing: Space.p12) {
+                Text(key).font(Theme.body).foregroundStyle(Theme.secondary)
+                Spacer(minLength: Space.p8)
+                value()
+            }
+            .padding(.horizontal, Theme.cellPadding)
+            .padding(.vertical, Space.p8)
+            .frame(minHeight: Theme.rowHeight)
         }
-        .padding(.horizontal, Theme.cellPadding)
-        .frame(minHeight: Theme.rowHeight)
     }
 
     /// Whether it can be undone: a red glyph and what is lost for good, or how to get it back.
@@ -193,21 +207,45 @@ struct DestructiveConfirmation: View {
         }
     }
 
+    /// Cancel and the removal: on the Mac push buttons at the trailing edge; in the touch layout
+    /// full-width buttons, the removal on top, as an iOS sheet's.
+    @ViewBuilder
     private var footer: some View {
-        HStack(spacing: Space.p8) {
-            Spacer()
-            Button("Cancel") { dismiss() }
-                .buttonStyle(.secondary)
-                .keyboardShortcut(.cancelAction)
-                .accessibilityIdentifier("destructive-cancel")
-            Button(role: .destructive) { perform() } label: {
+        if touch {
+            VStack(spacing: Space.p8) {
+                confirmButton.controlSize(.large)
+                cancelButton.controlSize(.large)
+            }
+            .padding(.top, Space.p4)
+        } else {
+            HStack(spacing: Space.p8) {
+                Spacer()
+                cancelButton
+                confirmButton
+            }
+            .padding(.top, Space.p4)
+        }
+    }
+
+    private var cancelButton: some View {
+        Button { dismiss() } label: {
+            Text("Cancel").frame(maxWidth: touch ? .infinity : nil)
+        }
+        .buttonStyle(.secondary)
+        .keyboardShortcut(.cancelAction)
+        .accessibilityIdentifier("destructive-cancel")
+    }
+
+    private var confirmButton: some View {
+        Button(role: .destructive) { perform() } label: {
+            Group {
                 if running { ProgressView().controlSize(.small).tint(Theme.onAccent) } else { Text(action.confirmTitle) }
             }
-            .buttonStyle(.dangerSolid)
-            .disabled(running || !action.confirms(typed))
-            .accessibilityIdentifier("destructive-confirm")
+            .frame(maxWidth: touch ? .infinity : nil)
         }
-        .padding(.top, Space.p4)
+        .buttonStyle(.dangerSolid)
+        .disabled(running || !action.confirms(typed))
+        .accessibilityIdentifier("destructive-confirm")
     }
 
     private func perform() {

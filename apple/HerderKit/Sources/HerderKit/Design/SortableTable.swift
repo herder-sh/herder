@@ -275,6 +275,11 @@ private extension View {
 /// actions, or a chevron when the whole row opens its object. Rows go in a `SettingsGroup`,
 /// split by `RowDivider`s.
 ///
+/// Layout: on the Mac, the title and subtitle, then the accessories on the same line. In the
+/// touch layout (`touchLayout`, an iPhone's width) the title has the row's whole width and the
+/// accessories go at the end of the subtitle's line, in every row whatever its state, so a
+/// tag never takes room from a name and a list's rows keep one anatomy.
+///
 /// Truncation: the title keeps priority and cuts at its end (`titleTruncation: .middle` for an
 /// email or id); the subtitle cuts first. Accessories never wrap.
 struct DataRow<Leading: View, Accessories: View, Items: View>: View {
@@ -286,6 +291,7 @@ struct DataRow<Leading: View, Accessories: View, Items: View>: View {
     @ViewBuilder var accessories: Accessories
     @ViewBuilder var menu: Items
     @State private var hovered = false
+    @Environment(\.touchLayout) private var touch
 
     init(title: String, subtitle: String = "", titleTruncation: Text.TruncationMode = .tail,
          open: (() -> Void)? = nil, @ViewBuilder leading: () -> Leading,
@@ -312,29 +318,38 @@ struct DataRow<Leading: View, Accessories: View, Items: View>: View {
         }
         .padding(.horizontal, Theme.cellPadding)
         .padding(.vertical, Space.p8)
-        .frame(minHeight: subtitle.isEmpty ? Theme.rowHeight : Theme.tallRowHeight)
+        .frame(minHeight: twoLines ? Theme.tallRowHeight : Theme.rowHeight)
         .background(hovered && (open != nil || Items.self != EmptyView.self) ? Theme.hover : .clear)
         .onHover { hovered = $0 }
         .animation(Motion.quick, value: hovered)
     }
 
-    /// The mark, the text and the accessories on one line; where the whole title and the
-    /// accessories don't fit (an iPhone), the accessories go under the text, so the name is
-    /// never cut for a tag.
+    private var hasAccessories: Bool { Accessories.self != EmptyView.self }
+    private var twoLines: Bool { !subtitle.isEmpty || (touch && hasAccessories) }
+
     private var main: some View {
         HStack(spacing: Space.p12) {
             leading
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: Space.p12) {
-                    text
-                    Spacer(minLength: Space.p8)
-                    HStack(spacing: Space.p6) { accessories }.fixedSize()
-                }
-                VStack(alignment: .leading, spacing: Space.p4) {
-                    text
-                    HStack(spacing: Space.p6) { accessories }
+            if touch {
+                VStack(alignment: .leading, spacing: Space.p2) {
+                    titleText
+                    if twoLines {
+                        HStack(spacing: Space.p8) {
+                            subtitleText
+                            Spacer(minLength: Space.p8)
+                            HStack(spacing: Space.p6) { accessories }.fixedSize()
+                        }
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                VStack(alignment: .leading, spacing: Space.p2) {
+                    titleText
+                    if !subtitle.isEmpty { subtitleText }
+                }
+                .layoutPriority(1)
+                Spacer(minLength: Space.p8)
+                HStack(spacing: Space.p6) { accessories }.fixedSize()
             }
             if open != nil && Items.self == EmptyView.self {
                 Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Theme.tertiary)
@@ -343,15 +358,13 @@ struct DataRow<Leading: View, Accessories: View, Items: View>: View {
         .contentShape(.rect)
     }
 
-    private var text: some View {
-        VStack(alignment: .leading, spacing: Space.p2) {
-            Text(title).font(Theme.label).foregroundStyle(Theme.text)
-                .lineLimit(1).truncationMode(titleTruncation)
-            if !subtitle.isEmpty {
-                Text(subtitle).font(Theme.meta).foregroundStyle(Theme.secondary).lineLimit(1)
-            }
-        }
-        .layoutPriority(1)
+    private var titleText: some View {
+        Text(title).font(Theme.label).foregroundStyle(Theme.text)
+            .lineLimit(1).truncationMode(titleTruncation)
+    }
+
+    private var subtitleText: some View {
+        Text(subtitle).font(Theme.meta).foregroundStyle(Theme.secondary).lineLimit(1)
     }
 }
 

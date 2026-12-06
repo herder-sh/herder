@@ -4,38 +4,34 @@ import SwiftUI
 /// hub login and a machine login of one email, the hub login's removal, a session with its
 /// composer, and Machines. It is the reference `DESIGN.md` points at, and what
 /// `DesignGalleryScreenshotTests` draws in light and dark at a Mac's and an iPhone's width;
-/// `compact` lays it out for an iPhone's.
+/// `compact` lays it out for an iPhone's; `stress` fills it with the longest names it must
+/// survive (a 40-character email, a 60-character title, a long path and branch).
 struct DesignGallery: View {
     var compact = false
+    var stress = false
+
+    private var email: String { stress ? "platform-release-oncall-team@example.com" : "ops@example.com" }
+    private var machineName: String { stress ? "build-runner-eu-west-1a-07" : "trash-can-01" }
+    private var sessionTitle: String {
+        stress ? "Fix the flaky migration test that races the search index job" : "Fix the flaky migration test"
+    }
+    private var command: String {
+        stress ? "cargo test -p herder-store migration -- --test-threads 1 --nocapture" : "cargo test -p herder-store migration"
+    }
+    private var branch: String { stress ? "fix-migration-race-with-index-rebuild" : "fix-migration-race" }
+    private var path: String { stress ? "~/code/herder-sh/herder/crates/herder-store" : "~/code/app" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.p32) {
             screen("Providers: a hub login and a machine login with one email") {
-                GalleryWindow(title: "Providers", selected: "Providers", height: 600, compact: compact) {
-                    providerActions
-                } content: {
-                    providers
-                }
+                providersWindow
             }
             screen("Removing the hub login") {
-                ZStack(alignment: .top) {
-                    GalleryWindow(title: "Providers", selected: "Providers", height: 600, compact: compact) {
-                        providerActions
-                    } content: {
-                        providers
-                    }
-                    .overlay { Color.black.opacity(0.3).clipShape(.rect(cornerRadius: Radius.xl)) }
-                    DestructiveConfirmation(action: Self.hubRemoval)
-                        .clipShape(.rect(cornerRadius: Radius.xl))
-                        .overlay(RoundedRectangle(cornerRadius: Radius.xl).strokeBorder(Theme.strokeStrong))
-                        .floating()
-                        .padding(.top, Theme.headerHeight)
-                        .padding(.horizontal, compact ? Space.p12 : 0)
-                }
+                if compact { removalSheet } else { removalDialog }
             }
             screen("A session and its composer") {
-                GalleryWindow(title: "Fix the flaky migration test", selected: "Sessions", height: 600, compact: compact) {
-                    Badge("Running", tone: .info, dot: true)
+                GalleryWindow(title: sessionTitle, selected: "Sessions", height: 600, compact: compact) {
+                    if !compact { Badge("Running", tone: .info, dot: true) }
                     MoreMenu(help: "Actions for this session") {
                         Button("Rename…", systemImage: "pencil") {}
                         Divider()
@@ -56,6 +52,43 @@ struct DesignGallery: View {
         .padding(compact ? Space.p12 : Space.p32)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.pane)
+    }
+
+    /// The Mac's: a sheet on the window, as a confirmation dialog.
+    private var removalDialog: some View {
+        ZStack(alignment: .top) {
+            providersWindow
+                .overlay { Color.black.opacity(0.3).clipShape(.rect(cornerRadius: Radius.xl)) }
+            DestructiveConfirmation(action: hubRemoval)
+                .clipShape(.rect(cornerRadius: Radius.xl))
+                .overlay(RoundedRectangle(cornerRadius: Radius.xl).strokeBorder(Theme.strokeStrong))
+                .floating()
+                .padding(.top, Theme.headerHeight)
+        }
+    }
+
+    /// The iPhone's: a sheet from the bottom edge, with its grabber, over the dimmed screen.
+    private var removalSheet: some View {
+        ZStack(alignment: .bottom) {
+            providersWindow
+                .overlay { Color.black.opacity(0.3).clipShape(.rect(cornerRadius: Radius.xl)) }
+            VStack(spacing: 0) {
+                Capsule().fill(Theme.strokeStrong).frame(width: 36, height: 5).padding(.top, Space.p6)
+                DestructiveConfirmation(action: hubRemoval)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .background(Theme.sheet)
+            .clipShape(UnevenRoundedRectangle(topLeadingRadius: Radius.xl, topTrailingRadius: Radius.xl))
+        }
+        .clipShape(.rect(cornerRadius: Radius.xl))
+    }
+
+    private var providersWindow: some View {
+        GalleryWindow(title: "Providers", selected: "Providers", height: 600, compact: compact) {
+            providerActions
+        } content: {
+            providers
+        }
     }
 
     private func screen<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
@@ -83,7 +116,7 @@ struct DesignGallery: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, Space.p4)
             providerSection("Claude", count: 3) {
-                DataRow(title: "ops@example.com", subtitle: compact ? "Hub login · In use" : "Hub login · CLI 2.1.310",
+                DataRow(title: email, subtitle: compact ? "Hub login · In use" : "Hub login · CLI 2.1.310",
                         titleTruncation: .middle, open: nil) {
                     mark("claude")
                 } accessories: {
@@ -96,17 +129,17 @@ struct DesignGallery: View {
                     loginMenu(.hub("studio"))
                 }
                 RowDivider()
-                DataRow(title: "ops@example.com", subtitle: compact ? "Machine login · Fallback" : "Machine login · CLI 2.1.304",
+                DataRow(title: email, subtitle: compact ? "Machine login · Fallback" : "Machine login · CLI 2.1.304",
                         titleTruncation: .middle, open: nil) {
                     mark("claude")
                 } accessories: {
-                    ScopeTag(.machine("trash-can-01"))
+                    ScopeTag(.machine(machineName))
                     if !compact {
                         usage(7)
                         status(.neutral, "Fallback")
                     }
                 } menu: {
-                    loginMenu(.machine("trash-can-01"))
+                    loginMenu(.machine(machineName))
                 }
                 RowDivider()
                 DataRow(title: "sam@example.com", subtitle: compact ? "Hub login · Signed out" : "Hub login · CLI 2.1.310",
@@ -147,8 +180,10 @@ struct DesignGallery: View {
 
     private func providerSection<Rows: View>(_ title: String, count: Int, @ViewBuilder rows: () -> Rows) -> some View {
         VStack(alignment: .leading, spacing: Space.p8) {
+            // On the iPhone the header's + is the one way to add; on the Mac, Add… adds to
+            // this provider.
             SectionHeader(title: title, count: count) {
-                Button("Add…") {}.buttonStyle(.secondary)
+                if !compact { Button("Add…") {}.buttonStyle(.secondary) }
             }
             .padding(.horizontal, Space.p4)
             SettingsGroup { rows() }
@@ -180,19 +215,20 @@ struct DesignGallery: View {
         Button(scope.isFleetWide ? "Remove from Hub…" : "Remove from This Machine…", systemImage: "trash", role: .destructive) {}
     }
 
-    private static var hubRemoval: DestructiveAction {
+    private var hubRemoval: DestructiveAction {
         DestructiveAction(
-            verb: "Remove", object: "Claude login", identity: "ops@example.com",
+            verb: "Remove", object: "Claude login", identity: email,
             scope: .hub("studio"),
             consequences: ["Sessions using it move to the hub’s other logins."],
             recovery: nil,
-            irreversible: "The sign-in is deleted. To use ops@example.com again, someone has to sign in to Claude again.") { nil }
+            irreversible: "The sign-in is deleted. To use \(email.unbroken) again, someone has to sign in to Claude again.") { nil }
     }
 
     // MARK: Session
 
     private var session: some View {
         VStack(alignment: .leading, spacing: Space.p16) {
+            if compact { Badge("Running", tone: .info, dot: true) }
             HStack {
                 Spacer(minLength: compact ? Space.p32 : Space.p48)
                 Text("The migration test fails about one run in five. Find out why and fix it.")
@@ -206,8 +242,8 @@ struct DesignGallery: View {
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: Space.p8) {
                 Image(systemName: "terminal").foregroundStyle(Theme.tertiary)
-                Text("cargo test -p herder-store migration").font(Theme.mono).foregroundStyle(Theme.secondary)
-                    .lineLimit(1).truncationMode(.middle)
+                Text(command).font(Theme.mono).foregroundStyle(Theme.secondary)
+                    .lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: Space.p8)
                 Badge("Passed", tone: .success, dot: true)
             }
@@ -215,7 +251,7 @@ struct DesignGallery: View {
             .frame(minHeight: Theme.rowHeight)
             .surface()
             Callout(tone: .warning, title: "Allow git push to origin?",
-                    message: "Pushes the branch fix-migration-race from ~/code/app on trash-can-01.") {
+                    message: "Pushes the branch \(branch.unbroken) from \(path.unbroken) on \(machineName.unbroken).") {
                 Button("Allow") {}.buttonStyle(.primary)
                 Button("Deny") {}.buttonStyle(.secondary)
             }
@@ -224,7 +260,7 @@ struct DesignGallery: View {
                 Text("Reply to claude…").font(Theme.body).foregroundStyle(Theme.tertiary)
                 HStack(spacing: Space.p6) {
                     Badge(text: "claude", symbol: "sparkle")
-                    Badge(text: "trash-can-01", symbol: "desktopcomputer")
+                    Badge(text: machineName, symbol: "desktopcomputer")
                     Spacer(minLength: Space.p8)
                     CircleButton(symbol: "arrow.up", help: "Send") {}
                 }
@@ -242,7 +278,7 @@ struct DesignGallery: View {
         VStack(alignment: .leading, spacing: Space.p8) {
             SectionHeader("Hub studio", count: 3).padding(.horizontal, Space.p4)
             SettingsGroup {
-                machine("trash-can-01", "Linux · herder 0.21.0 · 4 sessions", symbol: "server.rack", tone: .success, state: "Connected")
+                machine(machineName, "Linux · herder 0.21.0 · 4 sessions", symbol: "server.rack", tone: .success, state: "Connected")
                 RowDivider()
                 machine("studio-mac", "macOS · herder 0.21.0 · 2 sessions", symbol: "macmini", tone: .success, state: "Connected")
                 RowDivider()
@@ -281,16 +317,31 @@ private struct GalleryWindow<Actions: View, Content: View>: View {
                 Rectangle().fill(Theme.stroke).frame(width: 1)
             }
             VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: Space.p8) {
+                if compact {
+                    // An iPhone's navigation bar holds the actions; the large title under it has
+                    // the whole width and wraps to a second line rather than cut.
+                    HStack(spacing: Space.p8) {
+                        Spacer(minLength: 0)
+                        actions
+                    }
+                    .padding(.horizontal, Space.p16)
+                    .frame(minHeight: 44)
                     Text(title)
-                        .font(compact ? Font.largeTitle.weight(.bold) : Theme.page)
+                        .font(Font.largeTitle.weight(.bold))
                         .foregroundStyle(Theme.text)
-                        .lineLimit(1)
-                    Spacer(minLength: Space.p8)
-                    actions
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, Space.p16)
+                        .padding(.bottom, Space.p8)
+                } else {
+                    HStack(spacing: Space.p8) {
+                        Text(title).font(Theme.page).foregroundStyle(Theme.text).lineLimit(1)
+                        Spacer(minLength: Space.p8)
+                        actions
+                    }
+                    .padding(.horizontal, Space.p20)
+                    .frame(minHeight: Theme.headerHeight)
                 }
-                .padding(.horizontal, compact ? Space.p16 : Space.p20)
-                .frame(minHeight: Theme.headerHeight)
                 content
                     .padding(.horizontal, compact ? Space.p16 : Space.p24)
                     .padding(.top, Space.p8)

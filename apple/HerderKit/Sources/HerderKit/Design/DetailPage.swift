@@ -23,6 +23,7 @@ struct DetailPage<Leading: View, Actions: View, Content: View>: View {
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
+    @Environment(\.touchLayout) private var touch
 
     /// A page with at least this many sections is long enough for an index.
     static var indexedFrom: Int { 4 }
@@ -82,8 +83,9 @@ struct DetailPage<Leading: View, Actions: View, Content: View>: View {
                         Text(title).font(Theme.page).foregroundStyle(Theme.text).lineLimit(1)
                         if let chip { chip }
                     }
+                    // In the touch layout a long title takes a second line rather than being cut.
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(title).font(Theme.page).foregroundStyle(Theme.text).lineLimit(1)
+                        Text(title).font(Theme.page).foregroundStyle(Theme.text).lineLimit(touch ? 2 : 1)
                         if let chip { chip }
                     }
                 }

@@ -5,7 +5,10 @@ The tokens and components every macOS and iOS screen is built from. The code is 
 Providers with a hub login and a machine login of one email, that hub login's removal, a session
 with its composer, and Machines. `DesignGalleryScreenshotTests` renders them in light and dark
 at a Mac's and an iPhone's width (`design-gallery-{mac,iphone}-{light,dark}.png` in the
-`herderkit-screenshots` artifact).
+`herderkit-screenshots` artifact), and again with the longest names they must survive (a
+40-character email, a 60-character title, a long path and branch) as
+`design-gallery-stress-{mac,iphone}-{light,dark}.png`. Check a change against the stress shots
+at 1:1, not the page's thumbnail.
 
 The look is the Mac's own, as System Settings and Raycast draw it: a plain window, grouped rows
 in rounded boxes one step off it, hairline separators, the system font at 13 pt, the system
@@ -142,7 +145,11 @@ open:leading:accessories:menu:)` for short lists of objects, in a `SettingsGroup
 `RowDivider`s. That full init takes every part at once (a leading mark, accessories and a ⋯
 menu); shorter inits leave out what a row doesn't use.
 - Truncation: one line per cell; names cut at the end, ids, emails and paths in the middle;
-  numbers trailing with `monospacedDigit()`. Too narrow, the table scrolls sideways.
+  commands at the end (their start says what runs); numbers trailing with
+  `monospacedDigit()`. Too narrow, the table scrolls sideways.
+- Layout: on the Mac a `DataRow` is one line of title and subtitle, then its accessories. In
+  the touch layout its title has the whole width and the accessories end the subtitle's line,
+  in every row whatever its state: a tag never cuts a name, and a list's rows look alike.
 - Hover lights only rows that act (open or menu), in `Theme.hover`. Row actions go in the
   trailing menu; the row itself opens the object.
 
@@ -157,7 +164,13 @@ chevron points right and turns down; on iOS it points down and turns up. Hover i
 ### KeyValueList (`KeyValueList.swift`)
 `KeyValueList(keyWidth:) { KeyValueRow("Host id", id, mono: true, copyable: true) }`;
 `KeyValueRow(key:) { view }` for a value that is not text. `DetailRow` is the wrapper.
+- In the touch layout the key goes above its value, which gets the whole width.
 - Do: nouns as keys, `—` for unknown. Don't: editable settings here (`SettingRow`).
+
+### Text that must not break
+A path, branch, host or email in running text (a callout's message, a consequence) goes in as
+`value.unbroken`, so the line never breaks after its slashes or hyphens: "Pushes
+\(branch.unbroken) from \(path.unbroken)". Only for display, never for copied or typed text.
 
 ### EmptyState and Callout (`Callout.swift`)
 `EmptyState(symbol:title:message:action:)`: what would be here, how it gets here, one action.
@@ -175,7 +188,8 @@ replaces the help and turns the border red; focus rings in the accent.
 ### Page header (`PageHeader.swift`, `HeaderButton.swift`)
 `PageHeader(title:status:shortStatus:state:icon:switcher:actions:)`. Title, live status, then
 the actions: `PaneButton`s (one `prominent`), `HeaderButton`s for icon controls. All controls
-are `HeaderControl.height`; below 480 pt they collapse to icons.
+are `HeaderControl.height`; below 480 pt they collapse to icons. In the touch layout a long
+title takes a second line, and the status goes under it, never beside a cut title.
 
 ### Menus (`MoreMenu.swift`)
 `MoreMenu(help:) { items }`: the ⋯ of an object's other actions: open and edit first, copy,
@@ -201,15 +215,18 @@ removal = DestructiveAction(
 Write consequences in the user's words: what they lose and what they would have to do again,
 never how herder does it (no proxies, tokens, files or ids). `detail` is a quiet second name
 under the identity, only when it is needed to tell two namesakes apart (a label when two logins
-share an email); never a file name. The sheet, as a Mac sheet: the question in bold with the
-consequences under it; a group of facts (the object with its identity and `ScopeTag`, "Where",
-"Reaches", bold when fleet-wide); then a line with a red glyph, "This can't be undone." and
+share an email); never a file name. The sheet: the question in bold with the consequences
+under it; a group of facts (the object with its identity and `ScopeTag` as one unit, "Where",
+"Reaches", every value drawn alike; the tag marks a fleet-wide removal); then a line with a red glyph, "This can't be undone." and
 what is lost for good (`irreversible` in the user's words, what they would have to do again,
 else "herder can't bring X back once it's gone"), or "Can be undone." and the `recovery`.
 When `needsTyping` (fleet-wide or irreversible) the user types the identity; until it matches
 the red button waits with a readable red label, then turns solid. Escape cancels; Return never
 removes. The red button names the scope again ("Remove from trash-can-01"). A refusal is
-shown in the sheet. Removals that must first pick a machine pick it in a plain chooser, then
+shown in the sheet. On the Mac it is a sheet on the window, its facts key and value on a line,
+Cancel and the red button at the trailing edge. On iOS it is a sheet from the bottom edge with
+its grabber: each fact's key above its value, then the red button and Cancel full width, the
+red one on top. Removals that must first pick a machine pick it in a plain chooser, then
 open this for that one machine (see `ProvidersView.confirmRemoval`).
 
 ## Screenshot tests
@@ -218,7 +235,9 @@ Render a screen with `NSHostingView` in a borderless window (text fields and men
 AppKit's, which `ImageRenderer` leaves out), once per appearance: `.environment(\.colorScheme,
 …)` plus `.environment(\.forcedColorScheme, nil)`, as sheets otherwise force dark. For an
 iPhone shot drawn on the Mac, set the iPhone's width and `.environment(\.touchLayout, true)`,
-so views with a touch variant (`FlowProgress`) draw it. `DesignGalleryScreenshotTests` is the
+so views with a touch variant (`FlowProgress`, `DataRow`, `KeyValueRow`, `PageHeader`,
+`DestructiveConfirmation`) draw it. The iPhone shot keeps the Mac's type sizes, which are
+smaller than iOS's, so it is a check of layout, not of Dynamic Type. `DesignGalleryScreenshotTests` is the
 pattern.
 
 ## Linux (GTK)

@@ -445,3 +445,22 @@ struct Card<Content: View>: View {
             .surface()
     }
 }
+
+extension String {
+    /// The string with no line break inside its tokens: a path, a branch, a host or an email
+    /// in running text ("from ~/code/app on trash-can-01"), which would otherwise break after
+    /// a slash or a hyphen. A word joiner goes on each side of every character that is not a
+    /// letter, a digit or a space; it draws nothing and VoiceOver skips it. Only for display:
+    /// never for text a user copies or types.
+    var unbroken: String {
+        var out = ""
+        for character in self {
+            if character.isLetter || character.isNumber || character.isWhitespace {
+                out.append(character)
+            } else {
+                out += "\u{2060}\(character)\u{2060}"
+            }
+        }
+        return out
+    }
+}

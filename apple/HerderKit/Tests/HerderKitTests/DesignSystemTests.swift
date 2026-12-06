@@ -149,6 +149,17 @@ import Testing
         #expect(Theme.link == Theme.accent)
     }
 
+    /// A path or branch in running text never breaks at its slashes or hyphens, but still at
+    /// the spaces around it, and reads the same.
+    @Test func anUnbrokenTokenKeepsItsCharactersAndSpaces() {
+        let joiner: Character = "\u{2060}"
+        let path = "~/code/app on trash-can-01".unbroken
+        #expect(path.filter { $0 != joiner } == "~/code/app on trash-can-01")
+        #expect(path.contains("code\u{2060}/\u{2060}app"))
+        #expect(path.contains("trash\u{2060}-\u{2060}can"))
+        #expect(path.contains(" on "))
+    }
+
     /// A disclosure row can lead with a mark from any file.
     @Test func aDisclosureRowTakesALeadingMark() {
         let row = DisclosureRow(title: "Tailscale", value: "Working", isExpanded: .constant(false)) {

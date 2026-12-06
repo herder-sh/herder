@@ -21,17 +21,26 @@ struct KeyValueList<Content: View>: View {
 /// One line of a `KeyValueList`: the key, then the value, or a view in its place. `copyable`
 /// adds a copy button for an id worth pasting elsewhere. A long value truncates in its middle
 /// when `mono` (so an id keeps both ends), else at its end; its full text is in the tooltip.
+/// In the touch layout the key goes above its value, which then has the whole width.
 struct KeyValueRow<Value: View>: View {
     let key: String
     @ViewBuilder var value: Value
     @Environment(\.keyWidth) private var keyWidth
+    @Environment(\.touchLayout) private var touch
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: Space.p12) {
-            Text(key).font(Theme.body).foregroundStyle(Theme.secondary)
-                .lineLimit(1)
-                .frame(width: keyWidth, alignment: .leading)
-            value.frame(maxWidth: .infinity, alignment: .leading)
+        if touch {
+            VStack(alignment: .leading, spacing: Space.p2) {
+                Text(key).font(Theme.meta).foregroundStyle(Theme.secondary).lineLimit(1)
+                value.frame(maxWidth: .infinity, alignment: .leading)
+            }
+        } else {
+            HStack(alignment: .firstTextBaseline, spacing: Space.p12) {
+                Text(key).font(Theme.body).foregroundStyle(Theme.secondary)
+                    .lineLimit(1)
+                    .frame(width: keyWidth, alignment: .leading)
+                value.frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
     }
 }
