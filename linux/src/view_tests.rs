@@ -1259,7 +1259,7 @@ fn shown_dialog<D: IsA<gtk::Widget>>(window: &MainWindow) -> D {
 fn cheat_sheet_keys(window: &MainWindow) -> Vec<(String, String)> {
     window.act("win.cheat-sheet");
     let sheet: adw::Dialog = shown_dialog(window);
-    assert_eq!(sheet.title(), "Keyboard Shortcuts");
+    assert_eq!(sheet.title(), "Keyboard shortcuts");
     let mut caps: Vec<gtk::ShortcutLabel> = Vec::new();
     crate::window::find_all_for_test(sheet.upcast_ref(), &mut caps);
     let keys = caps
@@ -1307,10 +1307,10 @@ fn the_cheat_sheet_lists_every_shortcut_by_group_with_its_key() {
     window.act("win.cheat-sheet");
     let texts = window.window_texts();
     for heading in [
-        "GENERAL",
-        "VIEW",
-        "GO",
-        "COMPOSER",
+        "General",
+        "View",
+        "Go",
+        "Composer",
         "Change them in Settings (Ctrl+,)",
     ] {
         assert!(has(&texts, heading), "{heading} in {texts:?}");
