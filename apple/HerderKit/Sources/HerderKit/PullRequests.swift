@@ -178,28 +178,28 @@ struct PRList: View {
             case .popover:
                 VStack(alignment: .leading, spacing: 0) {
                     if hasControls {
-                        controls.padding(.horizontal, 12).padding(.vertical, 10)
+                        controls.padding(Space.p12)
                         Rectangle().fill(Theme.stroke).frame(height: 1)
                     }
                     ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 10) { groups }
-                            .padding(8)
+                        LazyVStack(alignment: .leading, spacing: Space.p12) { groups }
+                            .padding(Space.p8)
                     }
                     .frame(maxHeight: 460)
                     .fixedSize(horizontal: false, vertical: true)
                     Rectangle().fill(Theme.stroke).frame(height: 1)
                     HStack { actions }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
+                        .padding(.horizontal, Space.p12)
+                        .padding(.vertical, Space.p8)
                 }
                 .frame(width: 520)
                 .layer(.sheet)
             case .sheet:
                 SheetScaffold(title: "Pull Requests", subtitle: rollup.groups.count > 1
-                              ? "This session's and its agents'." : "Linked to this session.") {
+                              ? "Linked to this session and its agents." : "Linked to this session.") {
                     if hasControls { controls }
-                    LazyVStack(alignment: .leading, spacing: 10) { groups }
-                        .padding(.horizontal, -10)
+                    LazyVStack(alignment: .leading, spacing: Space.p12) { groups }
+                        .padding(.horizontal, -Space.p8)
                 } footer: {
                     actions
                 }
@@ -221,11 +221,10 @@ struct PRList: View {
     private var actions: some View {
         Group {
             Spacer()
-            Button("Link PR…", systemImage: "link") { linking = true }
+            Button("Link Pull Request…", systemImage: "link") { linking = true }
+                .buttonStyle(.ghost)
+                .controlSize(.small)
         }
-        .buttonStyle(.plain)
-        .font(Theme.meta.weight(.medium))
-        .foregroundStyle(Theme.secondary)
     }
 
     private var filter: Binding<Bool> {
@@ -238,7 +237,7 @@ struct PRList: View {
     private var hasControls: Bool { filters || searches }
 
     private var controls: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Space.p8) {
             if filters {
                 Picker("Show", selection: filter) {
                     Text("Open \(rollup.open)").tag(true)
@@ -249,23 +248,7 @@ struct PRList: View {
                 .fixedSize()
             }
             if searches {
-                HStack(spacing: 6) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(Theme.tertiary)
-                    TextField("Number, title or branch", text: $query)
-                        .textFieldStyle(.plain)
-                        .foregroundStyle(Theme.text)
-                    if !query.isEmpty {
-                        Button { query = "" } label: {
-                            Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.tertiary)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Clear search")
-                    }
-                }
-                .font(Theme.body)
-                .padding(.horizontal, 10)
-                .frame(height: 30)
-                .background(.card, in: .rect(cornerRadius: Radius.lg - 2))
+                TextInput(placeholder: "Search by number, title or branch", text: $query)
             } else {
                 Spacer()
             }
@@ -275,9 +258,9 @@ struct PRList: View {
     @ViewBuilder private var groups: some View {
         let shown = rollup.shown(openOnly: filter.wrappedValue, query: query)
         if shown.isEmpty {
-            Text(!query.isEmpty ? "No PRs match." : "No open PRs. Show All for the merged and closed.")
+            Text(!query.isEmpty ? "No pull requests match." : "No open pull requests.")
                 .font(Theme.body).foregroundStyle(Theme.tertiary)
-                .padding(12)
+                .padding(Space.p12)
         }
         ForEach(shown) { group in
             VStack(alignment: .leading, spacing: 0) {
@@ -290,27 +273,27 @@ struct PRList: View {
                         ForEach(finished, id: \.url) { PRLine(pr: $0, fleet: fleet, key: group.key) }
                     } else {
                         Button { unfolded.insert(group.key) } label: {
-                            HStack(spacing: 6) {
-                                Image(systemName: "chevron.right").font(.caption2.weight(.bold))
+                            HStack(spacing: Space.p6) {
+                                Image(systemName: "chevron.right").font(Theme.caption)
                                 Text(PRRollup.folded(finished))
                             }
                             .font(Theme.meta.weight(.medium))
                             .foregroundStyle(Theme.tertiary)
-                            .padding(.horizontal, 10)
-                            .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+                            .padding(.horizontal, Space.p8)
+                            .frame(maxWidth: .infinity, minHeight: ControlHeight.sm + Space.p4, alignment: .leading)
                             .hitTarget()
                         }
                         .buttonStyle(.plain)
                     }
                 }
             }
-            .padding(.leading, CGFloat(min(group.depth, 4)) * 14)
+            .padding(.leading, CGFloat(min(group.depth, 4)) * Space.p16)
         }
     }
 
     /// A group's session: this one as it is, a descendant as a link to it.
     @ViewBuilder private func heading(_ group: PRRollup.Group) -> some View {
-        let label = HStack(spacing: 6) {
+        let label = HStack(spacing: Space.p6) {
             if group.depth > 0 {
                 Image(systemName: "arrow.turn.down.right").foregroundStyle(Theme.child)
             }
@@ -319,12 +302,12 @@ struct PRList: View {
             Text("\(group.prs.count)").foregroundStyle(Theme.tertiary)
             Spacer(minLength: 0)
             if group.depth > 0 {
-                Image(systemName: "chevron.right").font(.caption2.weight(.bold)).foregroundStyle(Theme.tertiary)
+                Image(systemName: "chevron.right").font(Theme.caption).foregroundStyle(Theme.tertiary)
             }
         }
-        .font(Theme.meta.weight(.semibold))
-        .padding(.horizontal, 10)
-        .frame(minHeight: 26)
+        .font(Theme.caption)
+        .padding(.horizontal, Space.p8)
+        .frame(minHeight: ControlHeight.sm + Space.p4)
         .hitTarget()
         if group.depth == 0 {
             label
@@ -347,7 +330,7 @@ struct PRLine: View {
 
     var body: some View {
         Button { open() } label: {
-            HStack(spacing: 8) {
+            HStack(spacing: Space.p8) {
                 Image(systemName: pr.state == .merged ? "arrow.triangle.merge" : "arrow.triangle.pull")
                     .font(Theme.meta)
                     .foregroundStyle(pr.state.color)
@@ -356,13 +339,13 @@ struct PRLine: View {
                     .foregroundStyle(pr.state.color)
                 Text(pr.title).font(Theme.body).foregroundStyle(pr.state.rank == 0 ? Theme.text : Theme.secondary)
                     .lineLimit(1).truncationMode(.tail)
-                Spacer(minLength: 6)
+                Spacer(minLength: Space.p6)
                 Text(pr.state.word).font(Theme.meta).foregroundStyle(pr.state.color)
-                ci.font(Theme.meta.weight(.bold)).frame(width: 14)
+                ci.font(Theme.caption).frame(width: 14)
             }
-            .padding(.horizontal, 10)
-            .frame(minHeight: 32)
-            .background(hovering ? Theme.raised : .clear, in: .rect(cornerRadius: Radius.lg - 2))
+            .padding(.horizontal, Space.p8)
+            .frame(minHeight: ControlHeight.md)
+            .background(hovering ? Theme.raised : .clear, in: .rect(cornerRadius: Radius.sm))
             .hitTarget()
         }
         .buttonStyle(.plain)
@@ -373,7 +356,7 @@ struct PRLine: View {
             Button("Open in Browser", systemImage: "safari") { open() }
             Button("Copy Link", systemImage: "link") { Clipboard.string = pr.url }
             Divider()
-            Button("Unlink from Session", systemImage: "minus.circle") { Task { await fleet.unlinkPR(pr.number, from: key) } }
+            Button("Unlink #\(String(pr.number)) from This Session", systemImage: "minus.circle") { Task { await fleet.unlinkPR(pr.number, from: key) } }
         }
     }
 

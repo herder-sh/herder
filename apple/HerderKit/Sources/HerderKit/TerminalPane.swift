@@ -207,12 +207,17 @@ struct TerminalPane: View {
         let machine = fleet.machines.first { $0.hostId == key.hostId }
         Group {
             if machine?.role != .owner {
-                VStack(spacing: 8) {
-                    Image(systemName: "lock").font(.title2).foregroundStyle(Theme.tertiary)
-                    Text(machine?.role == nil ? "The machine has not connected yet." : "Terminals are owner-only.")
-                        .foregroundStyle(Theme.secondary)
+                Group {
+                    if machine?.role == nil {
+                        EmptyState(symbol: "terminal", title: "Waiting for the machine",
+                                   message: "The terminal opens once the machine connects.")
+                    } else {
+                        EmptyState(symbol: "lock", title: "Only owners can open a terminal",
+                                   message: "Ask an owner of \(machine?.name ?? "this machine") for a shell.")
+                    }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(.ground)
             } else {
                 VStack(spacing: 0) {
                     tabs
@@ -223,45 +228,40 @@ struct TerminalPane: View {
                             .accessibilityIdentifier("session-terminal")
                     }
                 }
+                .background(Color.black)
             }
         }
-        .background(Color.black)
         .onAppear(perform: load)
     }
 
     private var tabs: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: Space.p4) {
             ForEach(Array(connections.enumerated()), id: \.offset) { index, connection in
                 Button { store.selected = index } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "terminal").imageScale(.small)
+                    HStack(spacing: Space.p6) {
                         Text("Shell \(index + 1)")
-                        if case .exited = connection.state { Text("exited").foregroundStyle(Theme.tertiary) }
+                        if case .exited = connection.state { Text("Exited").foregroundStyle(Theme.tertiary) }
                     }
-                    .font(.caption.weight(.medium))
+                    .font(Theme.label)
                     .foregroundStyle(index == store.selected ? Theme.text : Theme.secondary)
-                    .padding(.horizontal, 10)
-                    .frame(height: 28)
-                    .background(index == store.selected ? Theme.raised : .clear, in: .rect(cornerRadius: 7))
+                    .padding(.horizontal, Space.p8)
+                    .frame(height: ControlHeight.sm)
+                    .background(index == store.selected ? Theme.raised : .clear, in: .rect(cornerRadius: Radius.sm))
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
             }
-            Button {
+            IconButton(symbol: "plus", help: "New Shell in This Session's Worktree") {
                 store.connections.append(TerminalConnection(hostId: key.hostId, terminalId: nil))
                 store.selected = store.connections.count - 1
-            } label: {
-                Image(systemName: "plus").font(.caption.weight(.bold)).foregroundStyle(Theme.secondary)
-                    .frame(width: 28, height: 28).contentShape(.rect)
             }
-            .buttonStyle(.plain)
-            .help("New shell in the session's worktree")
+            .controlSize(.small)
             Spacer()
-            Text("Shells keep running on the machine.").font(.caption2).foregroundStyle(Theme.tertiary)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
+        .padding(.horizontal, Space.p8)
+        .padding(.vertical, Space.p4)
         .background(Theme.pane)
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.stroke).frame(height: 1) }
     }
 
     /// The machine's open shells of this session, then a new one if there are none.
@@ -287,7 +287,7 @@ struct TerminalSurface: View {
         EmulatorView(connection: connection, client: client, sessionId: sessionId)
             // A new container per connection: the view keeps the emulator it was made with.
             .id(ObjectIdentifier(connection))
-            .padding(6)
+            .padding(Space.p6)
             .overlay {
                 switch connection.state {
                 case .exited where connection.awsProfile != nil:
@@ -314,13 +314,13 @@ struct TerminalSurface: View {
 
     private func notice(_ text: String) -> some View {
         Text(text)
-            .font(.footnote.weight(.medium))
+            .font(Theme.label)
             .foregroundStyle(Theme.text)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .background(Theme.raised, in: .capsule)
+            .padding(.horizontal, Space.p12)
+            .padding(.vertical, Space.p8)
+            .surface(radius: Radius.md, fill: Theme.raised)
             .frame(maxHeight: .infinity, alignment: .bottom)
-            .padding(.bottom, 16)
+            .padding(.bottom, Space.p16)
     }
 }
 
