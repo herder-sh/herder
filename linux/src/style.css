@@ -959,9 +959,7 @@ statuspage.compact > scrolledwindow > viewport > box {
 }
 .route-mark.unseen { border-style: dashed; }
 .route-row > * { padding: 12px; }
-.way-detail { padding-top: 0; }
 .remote-access { margin: 24px 12px; }
-.destructive-text { color: @herder_danger; }
 textview.ds-text-area {
   border-radius: 8px;
   border: 1px solid @herder_stroke_strong;

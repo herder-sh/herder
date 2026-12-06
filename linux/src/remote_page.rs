@@ -17,7 +17,7 @@ use herder_protocol::{
     Timestamp, WireGuardSettings,
 };
 
-use crate::design::{self, DestructiveAction, Kind, Scope, Size, Tone};
+use crate::design::{self, DestructiveAction, Kind, Scope, Tone};
 use crate::hub::{Remote, is_hub};
 use crate::machines::MachineOps;
 use crate::remote::{
@@ -415,6 +415,30 @@ pub fn boxed(child: &impl IsA<gtk::Widget>) -> adw::PreferencesRow {
     row
 }
 
+/// An open row's content as rows of its list: a row as itself, the widgets between rows
+/// together in one padded row.
+fn rows(parts: Vec<gtk::Widget>) -> Vec<adw::PreferencesRow> {
+    let mut rows = Vec::new();
+    let mut run: Option<gtk::Box> = None;
+    for part in parts {
+        match part.downcast::<adw::PreferencesRow>() {
+            Ok(row) => {
+                if let Some(run) = run.take() {
+                    rows.push(boxed(&run));
+                }
+                rows.push(row);
+            }
+            Err(widget) => run
+                .get_or_insert_with(|| gtk::Box::new(gtk::Orientation::Vertical, 12))
+                .append(&widget),
+        }
+    }
+    if let Some(run) = run {
+        rows.push(boxed(&run));
+    }
+    rows
+}
+
 /// Buttons side by side, at the start of what they act on.
 fn buttons(buttons: &[gtk::Button]) -> gtk::Box {
     let line = gtk::Box::new(gtk::Orientation::Horizontal, 8);
@@ -422,6 +446,68 @@ fn buttons(buttons: &[gtk::Button]) -> gtk::Box {
         line.append(button);
     }
     line
+}
+
+/// A button that opens a removal's confirmation: a push button with only its label red; a
+/// red button would be tinted, as libadwaita fills a button with its text's colour.
+fn danger(title: &str) -> gtk::Button {
+    let button = design::button(title, Kind::Secondary);
+    if let Some(label) = button.child() {
+        label.add_css_class("error");
+    }
+    button
+}
+
+/// Facts of an open way, a key and its value a line each; flat, as they sit in the way's
+/// row, which is already in a boxed list. An empty value reads "—".
+fn key_values(rows: &[(&str, &str, bool)]) -> gtk::Grid {
+    let grid = gtk::Grid::new();
+    grid.set_column_spacing(12);
+    grid.set_row_spacing(8);
+    for (index, (key, value, mono)) in rows.iter().enumerate() {
+        let row = i32::try_from(index).unwrap_or(i32::MAX);
+        let key = label(key, &["dim-label"]);
+        key.set_width_chars(12);
+        grid.attach(&key, 0, row, 1, 1);
+        let shown = if value.is_empty() { "—" } else { value };
+        let value = label(shown, if *mono { &["monospace"] } else { &[] });
+        value.set_selectable(true);
+        // Selectable, but never where focus lands when a dialog opens.
+        value.set_focusable(false);
+        value.set_hexpand(true);
+        value.set_ellipsize(if *mono {
+            gtk::pango::EllipsizeMode::Middle
+        } else {
+            gtk::pango::EllipsizeMode::End
+        });
+        grid.attach(&value, 1, row, 1, 1);
+    }
+    grid
+}
+
+/// A one-line text input showing `placeholder` until something is typed.
+pub fn input(placeholder: &str, text: &str) -> gtk::Entry {
+    let entry = gtk::Entry::new();
+    entry.set_placeholder_text(Some(placeholder));
+    entry.set_text(text);
+    entry
+}
+
+/// A form's field around an input: its label, the input, then its error or else its help.
+pub fn form_field(title: &str, help: &str, error: &str, control: &gtk::Entry) -> gtk::Box {
+    let field = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    field.append(&label(title, &["heading"]));
+    field.append(control);
+    if error.is_empty() {
+        control.remove_css_class("error");
+        if !help.is_empty() {
+            field.append(&label(help, &["dim-label", "caption"]));
+        }
+    } else {
+        control.add_css_class("error");
+        field.append(&label(error, &["error", "caption"]));
+    }
+    field
 }
 
 /// Hub's Remote access row: the hub's reach in a few words, what carries it under them;
@@ -586,12 +672,12 @@ impl RemotePage {
         let status = gtk::Box::new(gtk::Orientation::Horizontal, 10);
         status.add_css_class("remote-status");
         status.append(&mark(reach.overall()));
-        let summary = label(&reach.summary(), &["ds-body", "ds-secondary"]);
+        let summary = label(&reach.summary(), &["dim-label"]);
         summary.set_hexpand(true);
         status.append(&summary);
         // No way in is set up: the one thing to do is bring one.
         if !Way::ALL.iter().any(|way| way.set_up(reach)) {
-            let import = design::button("Import WireGuard Config…", Kind::Primary, Size::Medium);
+            let import = design::button("Import WireGuard Config…", Kind::Primary);
             import.set_valign(gtk::Align::Center);
             let page = self.clone();
             import.connect_clicked(move |button| page.import_config(button));
@@ -603,7 +689,7 @@ impl RemotePage {
     /// What the hub runs could not be read: why, and Try Again.
     fn problem(&self, reach: &Reach, problem: &str) -> gtk::Box {
         let name = reach.hub.name.as_deref().unwrap_or("the hub");
-        let again = design::button("Try Again", Kind::Secondary, Size::Small);
+        let again = design::button("Try Again", Kind::Secondary);
         if let Some(hub) = reach.options.hub.clone() {
             let actions = self.actions();
             again.connect_clicked(move |_| (actions.ask)(&hub, CommandBody::GetRemoteAccess));
@@ -620,15 +706,14 @@ impl RemotePage {
     /// are tried, each to pin, turn off or move.
     fn machines(&self, routes: &[MachineRoutes]) -> gtk::Box {
         let section = gtk::Box::new(gtk::Orientation::Vertical, 8);
-        section.append(&design::section_header("Machines", Some(routes.len())));
-        let group = adw::PreferencesGroup::new();
+        let group = design::group("Machines", None);
         for machine in routes {
             group.add(&self.machine_routes(machine));
         }
+        section.append(&group);
         if let Some(error) = self.error("routes") {
             section.append(&error);
         }
-        section.append(&group);
         section
     }
 
@@ -645,10 +730,7 @@ impl RemotePage {
         } else {
             State::NotSetUp
         }));
-        row.add_suffix(&unwrapped(
-            &machine.line(),
-            &["ds-body", "ds-secondary", "numeric"],
-        ));
+        row.add_suffix(&unwrapped(&machine.line(), &["dim-label", "numeric"]));
         let addresses: Vec<String> = machine.entries.iter().map(|e| e.address.clone()).collect();
         for (index, entry) in machine.entries.iter().enumerate() {
             let route = adw::ActionRow::builder()
@@ -661,7 +743,7 @@ impl RemotePage {
             }
             route.add_prefix(&unwrapped(
                 &(index + 1).to_string(),
-                &["ds-meta", "numeric"],
+                &["dim-label", "caption", "numeric"],
             ));
             if entry.in_use {
                 route.add_suffix(&design::badge("In use", None, Tone::Success));
@@ -767,8 +849,7 @@ impl RemotePage {
     /// first; open, its facts, its controls and, until it works, how to set it up.
     fn ways(&self, reach: &Reach) -> gtk::Box {
         let section = gtk::Box::new(gtk::Orientation::Vertical, 8);
-        section.append(&design::section_header("Ways in", None));
-        let group = adw::PreferencesGroup::new();
+        let group = design::group("Ways in", None);
         let open = self.state.borrow().open;
         let mut rows: Vec<(Way, adw::ExpanderRow)> = Vec::new();
         for way in Way::sorted(reach) {
@@ -779,11 +860,10 @@ impl RemotePage {
             row.add_css_class("way-in");
             row.set_widget_name(way.key());
             row.add_prefix(&mark(way.state(reach)));
-            row.add_suffix(&unwrapped(
-                &way.value(reach),
-                &["ds-body", "ds-secondary", "numeric"],
-            ));
-            row.add_row(&boxed(&self.detail(way, reach)));
+            row.add_suffix(&unwrapped(&way.value(reach), &["dim-label", "numeric"]));
+            for part in self.detail(way, reach) {
+                row.add_row(&part);
+            }
             group.add(&row);
             rows.push((way, row));
         }
@@ -810,23 +890,20 @@ impl RemotePage {
 
     /// A way in, open: what it is while not set up, its facts and controls, then how to set
     /// it up until it works.
-    fn detail(&self, way: Way, reach: &Reach) -> gtk::Box {
-        let detail = gtk::Box::new(gtk::Orientation::Vertical, 12);
-        detail.add_css_class("way-detail");
+    fn detail(&self, way: Way, reach: &Reach) -> Vec<adw::PreferencesRow> {
+        let mut detail: Vec<gtk::Widget> = Vec::new();
         if !way.set_up(reach) {
-            detail.append(&label(way.about(), &["ds-body", "ds-secondary"]));
+            detail.push(label(way.about(), &["dim-label"]).upcast());
         }
-        for fact in self.facts(way, reach) {
-            detail.append(&fact);
-        }
+        detail.extend(self.facts(way, reach));
         if let Some(error) = self.error(way.key()) {
-            detail.append(&error);
+            detail.push(error.upcast());
         }
         let options = steps(way, reach);
         if way.state(reach) != State::Working && !options.is_empty() {
-            detail.append(&self.steps(way, &options));
+            detail.push(self.steps(way, &options).upcast());
         }
-        detail
+        rows(detail)
     }
 
     /// How to set a way in up, folded until asked for.
@@ -869,11 +946,11 @@ impl RemotePage {
                     .iter()
                     .map(|(name, said)| (name.as_str(), said.as_str(), false))
                     .collect();
-                vec![design::key_values(&rows).upcast()]
+                vec![key_values(&rows).upcast()]
             }
             Way::VpnApp if reach.router_state == State::Working => {
                 let subnets = reach.router_subnets.join(", ");
-                vec![design::key_values(&[("Home subnets", &subnets, true)]).upcast()]
+                vec![key_values(&[("Home subnets", &subnets, true)]).upcast()]
             }
             Way::VpnApp => Vec::new(),
             Way::OwnVpn => self.own_vpn(reach),
@@ -899,9 +976,9 @@ impl RemotePage {
             if takes_headers(address) {
                 rows.push(("Proxy headers", &headers, false));
             }
-            facts.push(design::key_values(&rows).upcast());
+            facts.push(key_values(&rows).upcast());
         }
-        let open = design::button(&format!("Open {name}"), Kind::Secondary, Size::Small);
+        let open = design::button(&format!("Open {name}"), Kind::Secondary);
         let actions = self.actions();
         let host_id = host_id.clone();
         open.connect_clicked(move |_| (actions.open_machine)(&host_id));
@@ -912,17 +989,8 @@ impl RemotePage {
     fn own_vpn(&self, reach: &Reach) -> Vec<gtk::Widget> {
         let imported = reach.options.imported();
         let mut facts: Vec<gtk::Widget> = Vec::new();
-        if !imported.is_empty() {
-            let rows: Vec<gtk::Box> = imported
-                .iter()
-                .map(|tunnel| self.tunnel_row(reach, tunnel))
-                .collect();
-            // Flat in the open row: a box here would be a card inside the group's card.
-            let list = gtk::Box::new(gtk::Orientation::Vertical, 0);
-            for row in &rows {
-                list.append(row);
-            }
-            facts.push(list.upcast());
+        for tunnel in &imported {
+            facts.push(self.tunnel_row(reach, tunnel).upcast());
         }
         let import = design::button(
             if imported.is_empty() {
@@ -931,7 +999,6 @@ impl RemotePage {
                 "Import Another…"
             },
             Kind::Secondary,
-            Size::Small,
         );
         let page = self.clone();
         import.connect_clicked(move |button| page.import_config(button));
@@ -941,7 +1008,7 @@ impl RemotePage {
 
     /// An imported config's row: its mark, name and status, Try It Now while a machine it
     /// reaches is connected over another route, and a menu that removes it.
-    fn tunnel_row(&self, reach: &Reach, tunnel: &Tunnel) -> gtk::Box {
+    fn tunnel_row(&self, reach: &Reach, tunnel: &Tunnel) -> adw::ActionRow {
         let working = tunnel.up
             || reach
                 .tunnel_uses
@@ -957,7 +1024,6 @@ impl RemotePage {
                     "Try It Now"
                 },
                 Kind::Secondary,
-                Size::Small,
             );
             button.set_sensitive(trying.is_none());
             let page = self.clone();
@@ -970,7 +1036,7 @@ impl RemotePage {
             object: "WireGuard config".to_owned(),
             identity: tunnel.name.clone(),
             detail: tunnel.endpoint.clone(),
-            scope: Scope::Device,
+            scope: Scope::Machine("this device".to_owned()),
             preposition: "from".to_owned(),
             consequences: {
                 let mut lost = Vec::new();
@@ -1017,9 +1083,13 @@ impl RemotePage {
             })
             .upcast(),
         );
-        let line = design::data_row(&tunnel.name, &reach.status(tunnel), &accessories);
-        line.prepend(&mark(if working { State::Working } else { State::Idle }));
-        line
+        design::data_row(
+            &tunnel.name,
+            &reach.status(tunnel),
+            &mark(if working { State::Working } else { State::Idle }),
+            &accessories,
+            false,
+        )
     }
 
     fn try_now(&self, id: &str, host_id: &HostId, address: &str) {
@@ -1042,13 +1112,13 @@ impl RemotePage {
 
     /// The form that imports a config: its name and text, from a file or pasted.
     fn import_config(&self, anchor: &gtk::Button) {
-        let name = design::input("Home router", "");
+        let name = input("Home router", "");
         let text = text_area("[Interface]\nPrivateKey = …\n\n[Peer]\nEndpoint = …", 160);
-        let choose = design::button("Choose File…", Kind::Secondary, Size::Small);
-        let message = label("", &["ds-field-error"]);
+        let choose = design::button("Choose File…", Kind::Secondary);
+        let message = label("", &["error", "caption"]);
         message.set_visible(false);
         let form = form(&[
-            design::form_field("Name", "Optional", "", &name).upcast(),
+            form_field("Name", "Optional", "", &name).upcast(),
             field(
                 "Config",
                 "Its private key stays on this device. herder carries only its own connections \
@@ -1059,7 +1129,7 @@ impl RemotePage {
             buttons(std::slice::from_ref(&choose)).upcast(),
             message.clone().upcast(),
         ]);
-        let import = design::button("Import", Kind::Primary, Size::Medium);
+        let import = design::button("Import", Kind::Primary);
         import.set_sensitive(false);
         {
             let import = import.clone();
@@ -1138,23 +1208,25 @@ impl RemotePage {
             switch.connect_active_notify(move |switch| {
                 (actions.use_wireguard)(&hub, switch.is_active());
             });
-            let line = design::data_row("Use on this device", endpoint, &[switch.upcast()]);
+            let line = adw::ActionRow::builder()
+                .title("Use on this device")
+                .subtitle(endpoint)
+                .use_markup(false)
+                .activatable_widget(&switch)
+                .build();
+            line.add_suffix(&switch);
             facts.push(line.upcast());
         }
         if options.owner && options.answered {
             let on = options.hub_wireguard.is_some();
-            let change = design::button(
-                if on { "Change…" } else { "Turn On…" },
-                Kind::Secondary,
-                Size::Small,
-            );
+            let change = design::button(if on { "Change…" } else { "Turn On…" }, Kind::Secondary);
             {
                 let (page, hub, options) = (self.clone(), hub.clone(), options.clone());
                 change.connect_clicked(move |button| page.wireguard_form(button, &hub, &options));
             }
             let mut row = vec![change];
             if on {
-                let off = design::button("Turn Off…", Kind::Danger, Size::Small);
+                let off = danger("Turn Off…");
                 let removal = turning_off(options, name);
                 let (page, hub, settings) =
                     (self.clone(), hub.clone(), options.with_wireguard(None));
@@ -1173,12 +1245,12 @@ impl RemotePage {
 
     /// The hub's WireGuard endpoint and port, then Turn On, or Save once on.
     fn wireguard_form(&self, anchor: &gtk::Button, hub: &HostId, options: &Options) {
-        let endpoint = design::input(
+        let endpoint = input(
             &format!("home.example.net:{DEFAULT_PORT}"),
             &options.wireguard_endpoint,
         );
-        endpoint.add_css_class("ds-mono");
-        let port = design::input(
+        endpoint.add_css_class("monospace");
+        let port = input(
             &DEFAULT_PORT.to_string(),
             &options
                 .wireguard_port
@@ -1186,7 +1258,7 @@ impl RemotePage {
                 .unwrap_or_default(),
         );
         let form = form(&[
-            design::form_field(
+            form_field(
                 "Router’s public name and port",
                 "A dynamic DNS name is fine. Forward that UDP port on your router to the hub; to \
                  anyone but your paired devices it looks closed.",
@@ -1194,14 +1266,10 @@ impl RemotePage {
                 &endpoint,
             )
             .upcast(),
-            design::form_field("UDP port on the hub", "Optional", "", &port).upcast(),
+            form_field("UDP port on the hub", "Optional", "", &port).upcast(),
         ]);
         let on = options.hub_wireguard.is_some();
-        let save = design::button(
-            if on { "Save" } else { "Turn On" },
-            Kind::Primary,
-            Size::Medium,
-        );
+        let save = design::button(if on { "Save" } else { "Turn On" }, Kind::Primary);
         save.set_sensitive(options.wireguard_endpoint.contains(':'));
         {
             let save = save.clone();
@@ -1245,7 +1313,7 @@ impl RemotePage {
                 .iter()
                 .map(|(key, value)| (*key, value.as_str(), false))
                 .collect();
-            facts.push(design::key_values(&rows).upcast());
+            facts.push(key_values(&rows).upcast());
         }
         if options.owner && options.answered {
             let set_up = options.cloudflare();
@@ -1256,7 +1324,6 @@ impl RemotePage {
                     "Set Up…"
                 },
                 Kind::Secondary,
-                Size::Small,
             );
             {
                 let (page, hub, options) = (self.clone(), hub.clone(), options.clone());
@@ -1264,7 +1331,7 @@ impl RemotePage {
             }
             let mut row = vec![change];
             if let Some(settings) = set_up {
-                let remove = design::button("Remove…", Kind::Danger, Size::Small);
+                let remove = danger("Remove…");
                 let removal = DestructiveAction {
                     verb: "Remove".to_owned(),
                     object: "Cloudflare".to_owned(),
@@ -1304,14 +1371,14 @@ impl RemotePage {
 
     /// The Cloudflare account and API token, then the tunnel's hostname and the relay.
     fn cloudflare_form(&self, anchor: &gtk::Button, hub: &HostId, options: &Options) {
-        let account = design::input("", &options.cloudflare_account);
-        account.add_css_class("ds-mono");
+        let account = input("", &options.cloudflare_account);
+        account.add_css_class("monospace");
         let kept = options.cloudflare_token.is_some();
-        let token = design::input(if kept { "Kept; type to replace" } else { "" }, "");
+        let token = input(if kept { "Kept; type to replace" } else { "" }, "");
         token.set_visibility(false);
         token.set_input_purpose(gtk::InputPurpose::Password);
-        let hostname = design::input("hub.example.com", &options.tunnel_hostname);
-        hostname.add_css_class("ds-mono");
+        let hostname = input("hub.example.com", &options.tunnel_hostname);
+        hostname.add_css_class("monospace");
         let relay = gtk::Switch::builder()
             .active(options.relay_on)
             .valign(gtk::Align::Center)
@@ -1320,16 +1387,16 @@ impl RemotePage {
         let relay_row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
         let relay_text = gtk::Box::new(gtk::Orientation::Vertical, 4);
         relay_text.set_hexpand(true);
-        relay_text.append(&label("Relay", &["ds-label"]));
+        relay_text.append(&label("Relay", &["heading"]));
         relay_text.append(&label(
             "For no public IP and no domain: on workers.dev.",
-            &["ds-meta"],
+            &["dim-label", "caption"],
         ));
         relay_row.append(&relay_text);
         relay_row.append(&relay);
         let form = form(&[
-            design::form_field("Account ID", "", "", &account).upcast(),
-            design::form_field(
+            form_field("Account ID", "", "", &account).upcast(),
+            form_field(
                 "API token",
                 "Stays on the hub, as a secret no device or machine reads back. It needs \
                  Workers Scripts, Cloudflare Tunnel and DNS edit.",
@@ -1337,10 +1404,10 @@ impl RemotePage {
                 &token,
             )
             .upcast(),
-            design::form_field("Tunnel hostname", "Optional, on your zone", "", &hostname).upcast(),
+            form_field("Tunnel hostname", "Optional, on your zone", "", &hostname).upcast(),
             relay_row.upcast(),
         ]);
-        let save = design::button("Set Up", Kind::Primary, Size::Medium);
+        let save = design::button("Set Up", Kind::Primary);
         let complete: Rc<dyn Fn()> = {
             let (account, token, hostname, relay, save) = (
                 account.clone(),
@@ -1451,7 +1518,7 @@ impl RemotePage {
             return Vec::new();
         };
         let signing_in = self.state.borrow().signing_in;
-        let button = design::button(title, Kind::Primary, Size::Small);
+        let button = design::button(title, Kind::Primary);
         button.set_sensitive(!signing_in);
         let (page, hub, address) = (self.clone(), hub.clone(), address.clone());
         button.connect_clicked(move |button| page.sign_in(button, &hub, &address));
@@ -1459,7 +1526,7 @@ impl RemotePage {
         if signing_in {
             line.append(&label(
                 "Waiting for you to sign in in the browser…",
-                &["ds-meta"],
+                &["dim-label", "caption"],
             ));
         }
         vec![line.upcast()]
@@ -1512,13 +1579,16 @@ pub fn turning_off(options: &Options, hub: &str) -> DestructiveAction {
 /// An option's name and its numbered steps, commands in monospace.
 fn steps_of(option: &SetupOption) -> gtk::Box {
     let content = gtk::Box::new(gtk::Orientation::Vertical, 6);
-    content.append(&label(option.title, &["ds-label"]));
+    content.append(&label(option.title, &["heading"]));
     for (index, step) in option.steps.iter().enumerate() {
         let line = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        let number = unwrapped(&format!("{}.", index + 1), &["ds-meta", "numeric"]);
+        let number = unwrapped(
+            &format!("{}.", index + 1),
+            &["dim-label", "caption", "numeric"],
+        );
         number.set_valign(gtk::Align::Start);
         line.append(&number);
-        let text = label("", &["ds-body", "ds-secondary"]);
+        let text = label("", &["dim-label"]);
         text.set_markup(&markup(step));
         text.set_selectable(true);
         text.set_hexpand(true);
@@ -1537,7 +1607,7 @@ pub fn removal_menu(
 ) -> gtk::MenuButton {
     let remove = gtk::Button::with_label(title);
     remove.add_css_class("flat");
-    remove.add_css_class("destructive-text");
+    remove.add_css_class("ds-danger");
     let popover = gtk::Popover::builder().child(&remove).build();
     let menu = gtk::MenuButton::builder()
         .icon_name("view-more-symbolic")
@@ -1574,10 +1644,10 @@ fn text_area(placeholder: &str, height: i32) -> gtk::TextView {
 /// A form's field around a text area: its label, the area, then the help.
 fn field(title: &str, help: &str, area: &gtk::TextView) -> gtk::Box {
     let field = gtk::Box::new(gtk::Orientation::Vertical, 6);
-    field.append(&label(title, &["ds-label"]));
+    field.append(&label(title, &["heading"]));
     field.append(area);
     if !help.is_empty() {
-        field.append(&label(help, &["ds-meta"]));
+        field.append(&label(help, &["dim-label", "caption"]));
     }
     field
 }
@@ -1653,9 +1723,9 @@ pub fn address_headers_dialog(
                  never sent to the machine."
             .to_owned(),
     };
-    let message = label("", &["ds-field-error"]);
+    let message = label("", &["error", "caption"]);
     message.set_visible(false);
-    let remove = design::button("Remove…", Kind::Danger, Size::Small);
+    let remove = danger("Remove…");
     let mut fields: Vec<gtk::Widget> = vec![
         field("Headers", &help, &text).upcast(),
         message.clone().upcast(),
@@ -1664,7 +1734,7 @@ pub fn address_headers_dialog(
         fields.push(buttons(std::slice::from_ref(&remove)).upcast());
     }
     let content = form(&fields);
-    let save = design::button("Save", Kind::Primary, Size::Medium);
+    let save = design::button("Save", Kind::Primary);
     let dialog = sheet("Proxy headers", Some(address), &content, &save);
     let save_with: Rc<dyn Fn(HashMap<String, String>)> = {
         let (ops, host_id, address, message, dialog) = (
@@ -1689,7 +1759,7 @@ pub fn address_headers_dialog(
             object: "proxy headers".to_owned(),
             identity: names.join(", "),
             detail: address.to_owned(),
-            scope: Scope::Device,
+            scope: Scope::Machine("this device".to_owned()),
             preposition: "on".to_owned(),
             consequences: vec![
                 "The login in front of this address stops letting this device through until \

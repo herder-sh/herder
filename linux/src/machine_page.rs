@@ -15,7 +15,7 @@ use herder_protocol::{
     SecretSet, Timestamp, UpdateStage, UpdateWhen,
 };
 
-use crate::design::{self, DestructiveAction, Kind, Scope, Size, Tone};
+use crate::design::{self, DestructiveAction, Kind, Scope, Tone};
 use crate::destructive::Removal;
 use crate::hub::{is_hub, route_name};
 use crate::machines::MachineOps;
@@ -1283,10 +1283,11 @@ impl Sections {
                     ));
                     group.add(&row);
                 }
-                let entry = design::input("home.example.net:7447 or https://hub.example.com", "");
-                entry.add_css_class("ds-mono");
+                let entry =
+                    remote_page::input("home.example.net:7447 or https://hub.example.com", "");
+                entry.add_css_class("monospace");
                 entry.set_hexpand(true);
-                let add = design::button("Add", Kind::Secondary, Size::Medium);
+                let add = design::button("Add", Kind::Secondary);
                 add.set_sensitive(false);
                 {
                     let add = add.clone();
@@ -1332,7 +1333,7 @@ impl Sections {
                 }
             }
             Some(Asked::Failed(why)) => {
-                let again = design::button("Try Again", Kind::Secondary, Size::Small);
+                let again = design::button("Try Again", Kind::Secondary);
                 let this = self.clone();
                 let host_id = machine.host_id.clone();
                 again.connect_clicked(move |_| this.settings_addresses(&host_id, None));
@@ -2068,8 +2069,7 @@ impl ConnectionFacts {
                 .width_chars(14)
                 .valign(gtk::Align::Start)
                 .build();
-            name.add_css_class("ds-body");
-            name.add_css_class("ds-secondary");
+            name.add_css_class("dim-label");
             line.append(&name);
             let value = gtk::Label::builder()
                 .label(value)
@@ -2078,7 +2078,9 @@ impl ConnectionFacts {
                 .selectable(true)
                 .hexpand(true)
                 .build();
-            value.add_css_class(if *mono { "ds-mono" } else { "ds-body" });
+            if *mono {
+                value.add_css_class("monospace");
+            }
             line.append(&value);
             card.append(&line);
         }
@@ -2087,8 +2089,7 @@ impl ConnectionFacts {
                 .label("Not connected yet")
                 .xalign(0.0)
                 .build();
-            none.add_css_class("ds-body");
-            none.add_css_class("ds-secondary");
+            none.add_css_class("dim-label");
             card.append(&none);
         }
         card

@@ -2314,10 +2314,10 @@ fn remote_access_reads_the_fleets_reach_and_changes_its_routes() {
         .expect("the confirmation")
         .clone();
     assert!(!confirm.is_sensitive());
-    let entries: Vec<gtk::Entry> = all_in(&window);
+    let entries: Vec<adw::EntryRow> = all_in(&window);
     entries
         .iter()
-        .find(|e| e.placeholder_text().as_deref() == Some("home.example.net:51900"))
+        .find(|e| e.title() == "Type home.example.net:51900 to confirm")
         .expect("the confirmation's field")
         .set_text("home.example.net:51900");
     assert!(confirm.is_sensitive());
