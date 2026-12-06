@@ -308,13 +308,16 @@ pub fn stalled_line(machines: &[Machine]) -> Option<String> {
 pub fn request_ask(kind: &RequestKind) -> (String, Option<String>) {
     match kind {
         RequestKind::Question { .. } => ("Question".to_owned(), None),
-        RequestKind::Approval { summary, secret: true, .. } => {
-            ("Wants to store a secret".to_owned(), Some(summary.clone()))
-        }
+        RequestKind::Approval {
+            summary,
+            secret: true,
+            ..
+        } => ("Wants to store a secret".to_owned(), Some(summary.clone())),
         RequestKind::Approval { summary, .. } => match summary.split_once(": ") {
-            Some((tool, detail)) if !detail.trim().is_empty() => {
-                (format!("Wants to use {tool}"), Some(detail.trim().to_owned()))
-            }
+            Some((tool, detail)) if !detail.trim().is_empty() => (
+                format!("Wants to use {tool}"),
+                Some(detail.trim().to_owned()),
+            ),
             _ => ("Needs your approval".to_owned(), Some(summary.clone())),
         },
     }
@@ -1219,11 +1222,17 @@ pub mod tests {
         };
         assert_eq!(
             request_ask(&approval("Bash: cargo test -p herder", false)),
-            ("Wants to use Bash".to_owned(), Some("cargo test -p herder".to_owned()))
+            (
+                "Wants to use Bash".to_owned(),
+                Some("cargo test -p herder".to_owned())
+            )
         );
         assert_eq!(
             request_ask(&approval("cargo test --workspace", false)),
-            ("Needs your approval".to_owned(), Some("cargo test --workspace".to_owned()))
+            (
+                "Needs your approval".to_owned(),
+                Some("cargo test --workspace".to_owned())
+            )
         );
         assert_eq!(
             request_ask(&approval("Store ~/key.p8 as KEY", true)).0,
