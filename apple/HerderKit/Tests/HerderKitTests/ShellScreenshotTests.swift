@@ -58,10 +58,14 @@ import Testing
 
     private func shoot(_ view: some View, collapsed: Bool, size: CGSize, appearance: String,
                        named name: String) async throws {
-        UserDefaults.standard.set(collapsed, forKey: "sidebarCollapsed")
-        defer { UserDefaults.standard.removeObject(forKey: "sidebarCollapsed") }
+        // A store of its own: other suites set the sidebar's key in the standard one as they run.
+        let name = "shell-screenshots-\(UUID().uuidString)"
+        let store = try #require(UserDefaults(suiteName: name))
+        defer { store.removePersistentDomain(forName: name) }
+        store.set(collapsed, forKey: "sidebarCollapsed")
         let dark = appearance == "dark"
-        let host = NSHostingView(rootView: view.environment(\.colorScheme, dark ? .dark : .light))
+        let host = NSHostingView(rootView: view.defaultAppStorage(store)
+            .environment(\.colorScheme, dark ? .dark : .light))
         host.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         host.frame = NSRect(origin: .zero, size: size)
         let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
