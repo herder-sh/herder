@@ -80,12 +80,8 @@ struct HerderUpdateButton: View {
         let machine = fleet.machines.first { $0.hostId == hostId }
         let name = machine?.name ?? hostId
         if machine?.herderVersion == nil {
-            VStack(alignment: .trailing, spacing: Space.p2) {
-                CopyPill(title: "herder update", text: "herder update")
-                    .help("Run it on \(name) to update herder there")
-                Text("Run once on \(name); after that it updates from here.")
-                    .font(Theme.meta).foregroundStyle(Theme.tertiary)
-            }
+            CopyPill(title: "herder update", text: "herder update")
+                .help("Run it once on \(name); after that it updates from here")
         } else {
             let key = JobKey(hostId: hostId, kind: .updateHerder)
             let running = Int(machine?.resources?.runningTurns ?? 0)

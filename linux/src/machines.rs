@@ -290,6 +290,7 @@ impl Machines {
             scope: design::Scope::Machine(machine.to_owned()),
             preposition: "from".to_owned(),
             consequences: Vec::new(),
+            irreversible: None,
             recovery: Some(
                 "Its login stays in its config directory, so adding the account again brings it \
                  back."
@@ -342,6 +343,7 @@ impl Machines {
                     scope: design::Scope::Device,
                     preposition: "on".to_owned(),
                     consequences: Vec::new(),
+                    irreversible: None,
                     recovery: Some(
                         "The machine and its sessions are not changed; add it again to see it \
                          here."
