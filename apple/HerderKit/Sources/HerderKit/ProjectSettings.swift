@@ -49,13 +49,13 @@ struct ProjectSettingsPage: View {
                 addingMachine = false
             }, existingProjectId: projectId)
         }
-        .confirmationDialog("Remove \(group?.name ?? "the project") from \(removing?.name ?? "")?",
-                            isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
-                            titleVisibility: .visible, presenting: removing) { clone in
-            Button("Remove", role: .destructive) { Task { await remove(from: clone.hostId) } }
-        } message: { _ in
-            Text("Its clones stay on disk. Archived sessions keep their history.")
-        }
+        .destructiveConfirmation(item: $removing, { clone in
+            DestructiveConfirmation(
+                title: "Remove \(group?.name ?? "the project") from \(clone.name)?",
+                scope: "Only from \(clone.name). Other machines keep it.",
+                consequence: "Its clones stay on disk. Archived sessions keep their history.",
+                action: "Remove from \(clone.name)")
+        }, perform: { clone in Task { await remove(from: clone.hostId) } })
         // Removed from its last machine: nothing is left to set.
         .onChange(of: machines.isEmpty) { if machines.isEmpty { pages.close() } }
     }

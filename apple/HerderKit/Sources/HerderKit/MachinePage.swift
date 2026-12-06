@@ -146,14 +146,13 @@ struct MachinePage: View {
         }
         .onAppear { name = machine?.name ?? "" }
         .onChange(of: editingName) { if !editingName { rename() } }
-        .confirmationDialog("Forget \(machine?.name ?? "") on this device?", isPresented: $confirmingForget,
-                            titleVisibility: .visible) {
-            Button("Forget", role: .destructive) {
-                perform { try fleet.forget(hostId) }
-                pages.close()
-            }
-        } message: {
-            Text("Pair again to get it back.")
+        .destructiveConfirmation(isPresented: $confirmingForget, DestructiveConfirmation(
+            title: "Forget \(machine?.name ?? "the machine") on this device?",
+            scope: "Only on this device. The machine, its sessions and your other devices are not changed.",
+            consequence: "To use it here again, pair this device with it again.",
+            action: "Forget machine")) {
+            perform { try fleet.forget(hostId) }
+            pages.close()
         }
     }
 

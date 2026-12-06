@@ -73,15 +73,15 @@ struct McpServersSection: View {
         .sheet(item: $sheet) { sheet in
             if let lists { McpSheetView(fleet: fleet, lists: lists, sheet: sheet) }
         }
-        .confirmationDialog("Remove \(removing?.name ?? "")?",
-                            isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
-                            titleVisibility: .visible, presenting: removing) { row in
-            Button("Remove", role: .destructive) {
-                change(row) { servers, _ in servers.filter { $0.name != row.name } }
-            }
-        } message: { row in
-            Text("Sessions on \(row.places.map(\.machine).joined(separator: ", ")) lose it from their agent’s next start.")
-        }
+        .destructiveConfirmation(item: $removing, { row in
+            DestructiveConfirmation(
+                title: "Remove the MCP server \(row.name)?",
+                scope: "From \(Directory.list(row.places.map(\.machine))), every machine of yours it is on.",
+                consequence: "Sessions there lose it from their agent’s next start. Adding it again needs its settings again.",
+                action: "Remove server")
+        }, perform: { row in
+            change(row) { servers, _ in servers.filter { $0.name != row.name } }
+        })
     }
 
     private func servers(_ table: McpServerTable, _ editable: Set<HostId>, compact: Bool) -> some View {
@@ -328,15 +328,15 @@ struct McpMachineServers: View {
         .task(id: owner && connected) {
             if owner && connected { await lists.reload(machine.hostId) }
         }
-        .confirmationDialog("Remove \(removing?.name ?? "") from \(machine.name)?",
-                            isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
-                            titleVisibility: .visible, presenting: removing) { server in
-            Button("Remove", role: .destructive) {
-                change { $0.filter { $0.name != server.name } }
-            }
-        } message: { _ in
-            Text("Sessions there lose it from their agent’s next start.")
-        }
+        .destructiveConfirmation(item: $removing, { server in
+            DestructiveConfirmation(
+                title: "Remove the MCP server \(server.name) from \(machine.name)?",
+                scope: "Only from \(machine.name). Other machines keep theirs.",
+                consequence: "Sessions there lose it from their agent’s next start. Adding it again needs its settings again.",
+                action: "Remove from \(machine.name)")
+        }, perform: { server in
+            change { $0.filter { $0.name != server.name } }
+        })
     }
 
     @ViewBuilder private var content: some View {

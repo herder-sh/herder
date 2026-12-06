@@ -106,19 +106,19 @@ struct BotPage: View {
                 }
             }
         }
-        .confirmationDialog("Remove \(bot?.name ?? botId)?", isPresented: $confirmingRemove, titleVisibility: .visible) {
-            Button("Remove", role: .destructive) {
-                Task {
-                    do {
-                        try await bots.remove(botId)
-                        pages.close()
-                    } catch {
-                        self.error = describe(error)
-                    }
+        .destructiveConfirmation(isPresented: $confirmingRemove, DestructiveConfirmation(
+            title: "Remove the bot \(bot?.name ?? botId)?",
+            scope: "From \(fleet.machines.first { $0.hostId == hostId }?.name ?? hostId), the machine it runs on.",
+            consequence: "It disconnects from its chat now, and its settings are deleted. To have it again, add it again.",
+            action: "Remove bot")) {
+            Task {
+                do {
+                    try await bots.remove(botId)
+                    pages.close()
+                } catch {
+                    self.error = describe(error)
                 }
             }
-        } message: {
-            Text("It disconnects from its chat now.")
         }
     }
 

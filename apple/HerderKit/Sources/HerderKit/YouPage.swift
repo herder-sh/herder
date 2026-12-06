@@ -391,23 +391,23 @@ struct YouPage: View {
                 }
             }
         }
-        .confirmationDialog("Sign out \(signingOut.map(YouSections.name) ?? "this device")?",
-                            isPresented: Binding(get: { signingOut != nil }, set: { if !$0 { signingOut = nil } }),
-                            titleVisibility: .visible, presenting: signingOut) { device in
-            Button("Sign Out", role: .destructive) {
-                error = nil
-                Task {
-                    do {
-                        try await people.signOut(device, machines: machines, sign: sign)
-                    } catch where isCancelled(error) {
-                    } catch {
-                        self.error = describe(error)
-                    }
+        .destructiveConfirmation(item: $signingOut, { device in
+            DestructiveConfirmation(
+                title: "Sign out your \(YouSections.name(device))?",
+                scope: "From every machine you are on.",
+                consequence: "Every machine forgets it. It can sign in again only with your passkey.",
+                action: "Sign out device")
+        }, perform: { device in
+            error = nil
+            Task {
+                do {
+                    try await people.signOut(device, machines: machines, sign: sign)
+                } catch where isCancelled(error) {
+                } catch {
+                    self.error = describe(error)
                 }
             }
-        } message: { _ in
-            Text("Every machine forgets it. It can sign in again only with your passkey.")
-        }
+        })
     }
 }
 
@@ -627,10 +627,13 @@ struct PasskeySheet: View {
 
     var body: some View {
         PasskeyDetails(you: you, passkey: passkey, removing: removing, error: error) { confirming = true }
-            .confirmationDialog("Remove this passkey?", isPresented: $confirming, titleVisibility: .visible) {
-                Button("Remove Passkey", role: .destructive) { remove() }
-            } message: {
-                Text(you.afterRemoving(passkey))
+            .destructiveConfirmation(isPresented: $confirming, DestructiveConfirmation(
+                title: "Remove your \(passkey.store.map { "\($0) " } ?? "")passkey?",
+                scope: passkey.only.isEmpty ? "From every machine that knows it."
+                    : "From every machine that knows it, except those that know you by it alone.",
+                consequence: you.afterRemoving(passkey),
+                action: "Remove passkey")) {
+                remove()
             }
     }
 

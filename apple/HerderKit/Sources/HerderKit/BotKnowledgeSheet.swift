@@ -27,10 +27,12 @@ struct BotKnowledgeSheet: View {
                 .keyboardShortcut(.defaultAction)
         }
         .task { await knowledge.reload() }
-        .confirmationDialog("Clear what \(name) remembers?", isPresented: $confirmingClear, titleVisibility: .visible) {
-            Button("Clear memory", role: .destructive) { Task { await knowledge.clear() } }
-        } message: {
-            Text("Its instructions stay. New conversations start knowing nothing else.")
+        .destructiveConfirmation(isPresented: $confirmingClear, DestructiveConfirmation(
+            title: "Clear what \(name) remembers?",
+            scope: "Only \(name)’s memory. Its instructions stay.",
+            consequence: "What it learned is deleted for good. New conversations start knowing nothing else.",
+            action: "Clear memory")) {
+            Task { await knowledge.clear() }
         }
     }
 }

@@ -75,14 +75,15 @@ struct SkillsPage: View {
             case .project: projectTab(projects)
             }
         }
-        .confirmationDialog("Delete \(deleting?.name ?? "")?", isPresented: Binding(
-            get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
-            Button("Delete", role: .destructive) {
-                if let deleting { run("Could not delete \(deleting.name)") { try await fleet.deleteSkill(deleting.name) } }
-            }
-        } message: {
-            Text("It is removed from the library on every machine.")
-        }
+        .destructiveConfirmation(item: $deleting, { skill in
+            DestructiveConfirmation(
+                title: "Delete the skill \(skill.name)?",
+                scope: "From the library on every machine.",
+                consequence: "It is deleted for good. Sessions no longer get it; to have it again, write it again.",
+                action: "Delete skill")
+        }, perform: { skill in
+            run("Could not delete \(skill.name)") { try await fleet.deleteSkill(skill.name) }
+        })
     }
 
     private func tabButton(_ value: SkillsTab, _ title: String, count: Int) -> some View {

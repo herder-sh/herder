@@ -31,18 +31,31 @@ enum LoginTarget: Equatable {
     /// is, so has none shown.
     static func renamable(_ login: ProviderAccounts.Login) -> Bool { !login.isHubProxy }
 
-    /// What removing it asks first, the login shown as `title`; `row` is the machine chosen
-    /// when the login is on several.
-    func removalQuestion(title: String, row: AccountMachine? = nil) -> (title: String, message: String) {
+    /// What removing `login` asks first; `row` is the machine chosen when it is on several,
+    /// nil until one is.
+    func removal(of login: ProviderAccounts.Login, row: AccountMachine? = nil) -> DestructiveConfirmation? {
+        let identity = DestructiveConfirmation.identity(login.title, label: login.subtitle)
         switch self {
-        case .hubLogin:
-            return ("Remove \(title) from the hub?",
-                    "The hub’s CLIProxyAPI drops the login and its tokens. Sessions on it move to its other logins.")
+        case .hubLogin(_, let name):
+            return .hubLogin(identity, typed: login.email ?? name, provider: ModelCatalog.providerName(login.provider),
+                             hub: login.hub?.name)
         case .accounts(let rows):
-            if let row = row ?? (rows.count == 1 ? rows.first : nil) { return row.removalQuestion(title: title) }
-            return ("Remove \(title) from which machine?",
-                    "Archive its sessions there first. The login stays in its config directory, so adding it again finds it signed in.")
+            return (row ?? (rows.count == 1 ? rows.first : nil))?.removal(identity)
         }
+    }
+}
+
+extension DestructiveConfirmation {
+    /// Deleting one of a hub's logins, `identity`: it goes from the hub, so from every machine
+    /// that uses it, and its sign-in is gone for good; `typed` is what to type first.
+    static func hubLogin(_ identity: String, typed: String, provider: String, hub: String?) -> DestructiveConfirmation {
+        DestructiveConfirmation(
+            title: "Delete the hub login \(identity)?",
+            scope: "From the hub\(hub.map { " \($0)" } ?? ""), so from every machine that uses it.",
+            consequence: "The sign-in is deleted for good. To use it again, someone has to sign in to \(provider) again. "
+                + "Sessions on it move to the hub’s other \(provider) logins.",
+            action: "Delete hub login",
+            typed: typed)
     }
 }
 

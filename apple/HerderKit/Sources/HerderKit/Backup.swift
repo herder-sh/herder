@@ -125,13 +125,13 @@ struct BackupSection: View {
             }
         }
         .task(id: machine.hostId) { await refresh() }
-        .confirmationDialog("Stop backing \(machine.name) up?", isPresented: $confirmingStop, titleVisibility: .visible) {
-            Button("Unlink", role: .destructive) {
-                guard case .linked(let hub) = fleet.backupLinks[machine.hostId] else { return }
-                run { try await fleet.stopBackingUp(machine.hostId, from: hub) }
-            }
-        } message: {
-            Text("It no longer backs up there nor fetches secrets from it. What the hub holds stays there.")
+        .destructiveConfirmation(isPresented: $confirmingStop, DestructiveConfirmation(
+            title: "Stop backing \(machine.name) up?",
+            scope: "Only the link between \(machine.name) and its hub.",
+            consequence: "It no longer backs up there nor fetches secrets from it. What the hub already holds stays there.",
+            action: "Stop backing up")) {
+            guard case .linked(let hub) = fleet.backupLinks[machine.hostId] else { return }
+            run { try await fleet.stopBackingUp(machine.hostId, from: hub) }
         }
     }
 

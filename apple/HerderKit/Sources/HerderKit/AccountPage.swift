@@ -33,12 +33,23 @@ struct AccountMachine: Equatable, Identifiable {
         return account.hubLogin == nil && place.owner
     }
 
-    /// What removing the row's account asks first.
-    func removalQuestion(title: String) -> (title: String, message: String) {
-        let message = account?.endpoint == nil
-            ? "Archive its sessions there first. The login stays in its config directory, so adding it again finds it signed in."
-            : "Archive its sessions there first. \(place.name) forgets its endpoint and key."
-        return ("Remove \(title) from \(place.name)?", message)
+    /// What removing the row's account, `identity`, asks first: it goes from this machine
+    /// alone, and what stays behind.
+    func removal(_ identity: String) -> DestructiveConfirmation {
+        let machine = place.name
+        let consequence = if account?.endpoint == nil {
+            "The sign-in stays on \(machine)’s disk, so adding it again is instant."
+        } else if account?.keySecret != nil {
+            "\(machine) forgets the endpoint. Its key stays on the hub, so adding it again is instant."
+        } else {
+            "\(machine) forgets the endpoint and its key. Adding it again needs the key typed again."
+        }
+        return DestructiveConfirmation(
+            title: "Remove \(identity) from \(machine)?",
+            scope: "Only from \(machine). Other machines and the hub are not changed.",
+            consequence: "Archive its sessions there first. " + consequence,
+            action: "Remove from \(machine)",
+            unavailable: place.connected ? nil : "\(machine) is not connected.")
     }
 
     /// Removes the row's account from its machine. Nil once removed; else the daemon's refusal,
@@ -145,7 +156,7 @@ struct AccountPage: View {
         let rows = login.map { AccountMachine.rows($0, machines: fleet.machines, summaries: fleet.lists.machines) } ?? []
         DetailPage(title: login?.title ?? "Account",
                    chip: rows.contains { if case .signedOut = $0.state { true } else { false } }
-                       ? StatusChip(text: "Signed out", urgency: .needsYou) : nil,
+                       ? StatusChip(text: "Signed out", urgency: .needsYou) : login.flatMap(Self.scope).map { StatusChip(text: $0) },
                    status: login.map(status) ?? "") {
             if let login { ProviderMark(provider: login.provider, size: 28) }
         } actions: {
@@ -218,13 +229,9 @@ struct AccountPage: View {
         } message: {
             Text("Leave it empty for the provider’s default login. Archive every session on the machine first.")
         }
-        .confirmationDialog(removing.map { $0.removalQuestion(title: login?.title ?? "the account").title } ?? "",
-                            isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
-                            titleVisibility: .visible, presenting: removing) { row in
-            Button("Remove Account", role: .destructive) { Task { await remove(row, of: rows) } }
-        } message: { row in
-            Text(row.removalQuestion(title: login?.title ?? "the account").message)
-        }
+        .destructiveConfirmation(item: $removing, {
+            $0.removal(login.map { DestructiveConfirmation.identity($0.title, label: $0.subtitle) } ?? "the account")
+        }, perform: { row in Task { await remove(row, of: rows) } })
     }
 
     /// The fields as the login has them.
@@ -248,6 +255,13 @@ struct AccountPage: View {
         let kind = login.hubLogin != nil ? "hub login" : login.endpoint == nil || login.isHubProxy ? nil : "endpoint"
         let parts: [String?] = [ModelCatalog.providerName(login.provider), login.subtitle, kind, on, rotation]
         return parts.compactMap(\.self).joined(separator: " · ")
+    }
+
+    /// Where a hub login lives, beside its title: "Hub · home-hub". A machine's own login has
+    /// none, as its Machines table says where it is.
+    nonisolated static func scope(_ login: ProviderAccounts.Login) -> String? {
+        guard login.hubLogin != nil else { return nil }
+        return ["Hub", login.hub?.name].compactMap(\.self).joined(separator: " · ")
     }
 
     // MARK: Hub login

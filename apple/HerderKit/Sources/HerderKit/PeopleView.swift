@@ -137,14 +137,13 @@ struct PersonSheet: View {
                     .contentShape(.rect)
             }
         }
-        .confirmationDialog("Remove \(person.name) from all your machines?", isPresented: $removing,
-                            titleVisibility: .visible) {
-            Button("Remove \(person.name)", role: .destructive) {
-                setRole(nil, nil)
-                dismiss()
-            }
-        } message: {
-            Text("They can no longer use any machine you own, and their devices are signed out of them.")
+        .destructiveConfirmation(isPresented: $removing, DestructiveConfirmation(
+            title: "Remove \(person.name)?",
+            scope: "From every machine you own.",
+            consequence: "They can no longer use any of them, and their devices are signed out.",
+            action: "Remove \(person.name)")) {
+            setRole(nil, nil)
+            dismiss()
         }
     }
 
