@@ -201,18 +201,25 @@ final class HubLogins {
     }
 
     /// The removal of `login` from the hub named `hub`, which `hosts` use: what is lost, and on
-    /// which machines.
+    /// which machines. It cannot be undone: its sign-in goes, and only signing in again brings
+    /// the account back. Beside a login of its provider and email, its own name tells it apart.
     func removal(_ login: ProviderLogin, hub: String, hosts: [String]) -> DestructiveAction {
         let provider = ModelCatalog.providerName(login.provider)
-        let machines = hosts.isEmpty ? "Every machine on \(hub)" : Directory.list(hosts)
+        let machines = hosts.isEmpty ? "Every machine on \(Scope.hub(hub).place)" : Directory.list(hosts)
+        let identity = login.email ?? Self.title(login)
+        let namesake = logins.contains {
+            $0.name != login.name && $0.provider == login.provider && $0.email == login.email
+        }
+        let account = login.email ?? "this account"
         return DestructiveAction(
-            verb: "Remove", object: "\(provider) login", identity: login.email ?? Self.title(login), detail: login.name,
+            verb: "Remove", object: "\(provider) login", identity: identity,
+            detail: namesake && Self.title(login) != identity ? Self.title(login) : "",
             scope: .hub(hub),
             consequences: [
                 "\(machines) \(hosts.count == 1 ? "stops" : "stop") using it now; sessions on it move to the hub’s other \(provider) logins.",
-                "Its sign-in is deleted from the hub.",
             ],
-            recovery: "Add it again with Add Login and sign in\(login.email.map { " as \($0)" } ?? ""). Its name and fallback setting are not kept.") {
+            recovery: nil,
+            irreversible: "The sign-in is deleted. To use \(account) again, someone has to sign in to \(provider) again.") {
             do {
                 try await self.remove(login)
                 return nil
@@ -384,6 +391,8 @@ struct ProviderLoginsSection: View {
 
     private func row(_ login: ProviderLogin, among list: [ProviderLogin], compact: Bool) -> some View {
         DataRow(title: HubLogins.title(login), subtitle: HubLogins.subtitle(login, among: list), titleTruncation: .middle) {
+            ProviderMark(provider: login.provider, size: 16).frame(width: 20)
+        } accessories: {
             if let tone = HubLogins.stateTone(login.state) {
                 Badge(compact ? HubLogins.shortStateLabel(login.state) : HubLogins.stateLabel(login), tone: tone, dot: true)
                     .help(login.message ?? "")
