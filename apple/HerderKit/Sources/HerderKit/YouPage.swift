@@ -95,11 +95,11 @@ struct You: Equatable {
             : "on \(passkey.machines.count) of \(Self.machines(columns.count))"
     }
 
-    /// "On 5 machines", or "On 3 of 5 machines" when some do not know the device.
+    /// "on 5 machines", or "on 3 of 5 machines" when some do not know the device.
     func reach(_ device: Directory.Device) -> String {
         device.paired.count == columns.count
-            ? "On \(Self.machines(device.paired.count))"
-            : "On \(device.paired.count) of \(Self.machines(columns.count))"
+            ? "on \(Self.machines(device.paired.count))"
+            : "on \(device.paired.count) of \(Self.machines(columns.count))"
     }
 
     /// The passkeys that stay once `passkey` is gone, as a sentence: "You’ll still sign in with
@@ -529,25 +529,30 @@ struct YouSections: View {
     }
 
     /// "added Nov 11", and "on 3 of 5 machines" when some do not know it. When another passkey is
-    /// kept in the same place, its id goes first, as it alone tells the two apart.
+    /// kept in the same place, its id goes first, as it alone tells the two apart. "this device"
+    /// leads the line, in every row alike, rather than a tag that moves with the row's width.
     func summary(_ passkey: You.Passkey) -> String {
         let shared = you.passkeys.filter { $0.store == passkey.store }.count > 1
         let added = passkey.addedAt.map { "added \($0.formatted(.dateTime.month(.abbreviated).day()))" }
         let reach = passkey.machines.count < you.columns.count ? you.reach(passkey) : nil
-        return [shared ? You.short(passkey.id) : nil, added, reach].compactMap(\.self).joined(separator: " · ")
+        return [passkey.thisDevice ? Self.thisDevice : nil, shared ? You.short(passkey.id) : nil, added, reach]
+            .compactMap(\.self).joined(separator: " · ")
     }
 
-    /// "On 5 machines · seen 2 hours ago", or for a terminal "herder login · 1 machine".
+    /// "on 5 machines · seen 2 hours ago", "this device · on 5 machines", or for a terminal
+    /// "herder login · 1 machine".
     func summary(_ device: Directory.Device) -> String {
         let reach = device.kind == .terminal ? "herder login · \(You.machines(device.paired.count))" : you.reach(device)
-        return device.current ? reach : "\(reach) · seen \(device.seen(now: now))"
+        return device.current ? "\(Self.thisDevice) · \(reach)" : "\(reach) · seen \(device.seen(now: now))"
     }
+
+    static let thisDevice = "this device"
 
     private func passkeyRow(_ passkey: You.Passkey) -> some View {
         DataRow(title: Self.title(passkey), subtitle: summary(passkey), open: { open(passkey) }) {
             Self.mark("key")
         } accessories: {
-            if passkey.thisDevice { Badge("This device") }
+            EmptyView()
         }
         .accessibilityIdentifier("you-passkey-\(passkey.id)")
     }
@@ -557,7 +562,7 @@ struct YouSections: View {
             DataRow(title: Self.name(device), subtitle: summary(device)) {
                 Self.mark(device.symbol)
             } accessories: {
-                Badge("This device")
+                EmptyView()
             }
             .accessibilityIdentifier("you-device-\(device.id)")
         } else {

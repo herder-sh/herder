@@ -73,10 +73,10 @@ struct ProjectIconRow: View {
                     PhotosPicker(selection: $photo, matching: .images) { Label("Photo Library", systemImage: "photo") }
                     Button { choosingFile = true } label: { Label("Files…", systemImage: "folder") }
                 } label: {
-                    label("Choose image…")
+                    label("Choose Image…")
                 }
                 #else
-                button("Choose image…") { choosingFile = true }
+                button("Choose Image…") { choosingFile = true }
                 #endif
             }
             .disabled(busy)
