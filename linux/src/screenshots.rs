@@ -1505,10 +1505,15 @@ fn remote_access_screenshots() {
         };
         // The demo fleet on a fresh window, at its Hub. Each open way gets one: broadway's
         // server fails when an open row with rows inside closes.
-        let open = || {
+        // `long`: every machine with a long name, at a phone's width.
+        let open = |long: bool| {
             let window = MainWindow::new(None);
             window.present();
-            window.set_size(1200, 900);
+            if long {
+                window.set_size(460, 1000);
+            } else {
+                window.set_size(1200, 900);
+            }
             window.set_sender(std::rc::Rc::new(|_, command| {
             Box::pin(async move {
                 Ok(match command {
@@ -1544,6 +1549,11 @@ fn remote_access_screenshots() {
                     sign_in: false,
                 }];
             }
+            if long {
+                for machine in &mut fleet {
+                    machine.name = format!("{}-in-the-basement-rack-cabinet", machine.name);
+                }
+            }
             window.show_machines(&fleet);
             window.pick_for_test(crate::lists::Section::Hub);
             settle(Duration::from_millis(1500));
@@ -1559,7 +1569,7 @@ fn remote_access_screenshots() {
                 .emit_activate();
             settle(Duration::from_millis(800));
         };
-        let window = open();
+        let window = open(false);
         shot(&window, "hub");
         to_page(&window);
         shot(&window, "page");
@@ -1576,7 +1586,7 @@ fn remote_access_screenshots() {
         shot(&window, "machine");
         window.root().close();
         for way in ["own-vpn", "hub-wireguard", "cloudflare", "public-address"] {
-            let page = open();
+            let page = open(false);
             to_page(&page);
             let mut rows: Vec<adw::ExpanderRow> = Vec::new();
             crate::window::find_all_for_test(page.root().upcast_ref(), &mut rows);
@@ -1649,6 +1659,28 @@ fn remote_access_screenshots() {
             .emit_activate();
         shot(&none, "none");
         none.root().close();
+        // Long names at a phone's width, a way open: names cut on one line, nothing off the side.
+        for way in ["own-vpn", "hub-wireguard"] {
+            let page = open(true);
+            to_page(&page);
+            let mut rows: Vec<adw::ExpanderRow> = Vec::new();
+            crate::window::find_all_for_test(page.root().upcast_ref(), &mut rows);
+            let row = rows
+                .into_iter()
+                .find(|row| row.widget_name() == way)
+                .expect("the way in");
+            row.set_expanded(true);
+            if way == "own-vpn" {
+                shot(&page, "long-page");
+            }
+            let group = row
+                .ancestor(adw::PreferencesGroup::static_type())
+                .expect("the ways in");
+            group.add_css_class("background");
+            settle(Duration::from_millis(1500));
+            capture(&group, &dir.join(format!("long-{way}{suffix}.png")));
+            page.root().close();
+        }
     }
 }
 
