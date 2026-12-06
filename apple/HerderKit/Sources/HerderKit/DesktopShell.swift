@@ -30,12 +30,11 @@ struct DesktopShell: View {
             Group {
                 if sidebarCollapsed {
                     SidebarRail(fleet: fleet, item: section, session: $session,
-                                collapsed: $sidebarCollapsed, order: order, newSession: newSession)
+                                collapsed: $sidebarCollapsed, order: order)
                         .frame(width: 76)
                 } else {
                     Sidebar(fleet: fleet, item: section, session: $session, sheet: $sheet,
-                            collapsed: $sidebarCollapsed, sort: $projectSort, manual: $projectOrder,
-                            newSession: newSession)
+                            collapsed: $sidebarCollapsed, sort: $projectSort, manual: $projectOrder)
                         .frame(width: 228)
                 }
             }
@@ -45,7 +44,7 @@ struct DesktopShell: View {
                 if let page = pages.top {
                     VStack(spacing: 0) {
                         PageTrail(crumbs: crumbs) { pages.back(to: $0) }
-                            .overlay(alignment: .trailing) { ActivityChip(fleet: fleet).padding(.trailing, 20) }
+                            .overlay(alignment: .trailing) { ActivityChip(fleet: fleet).padding(.trailing, Theme.margin) }
                         page.view(fleet: fleet, sheet: $sheet).id(page)
                     }
                 } else {
@@ -99,7 +98,8 @@ struct DesktopShell: View {
         switch item {
         case .project(let id):
             let project = lists.projects.first { $0.id == id }
-            ListAndSession(fleet: fleet, session: $session, draft: $draft, typed: $typed, opened: opened) {
+            ListAndSession(fleet: fleet, session: $session, draft: $draft, typed: $typed, opened: opened,
+                           newSession: { perform(.newSession) }) {
                 Pane(fleet: fleet, title: project?.name ?? "Project",
                      status: project.map { ProjectSessions.status(live: $0.live, archived: $0.archived) } ?? "",
                      shortStatus: project.map { ProjectSessions.shortStatus(live: $0.live, archived: $0.archived) },
@@ -120,7 +120,8 @@ struct DesktopShell: View {
                 }
             }
         case .chats:
-            ListAndSession(fleet: fleet, session: $session, draft: $draft, typed: $typed, opened: opened) {
+            ListAndSession(fleet: fleet, session: $session, draft: $draft, typed: $typed, opened: opened,
+                           newSession: { perform(.newSession) }) {
                 Pane(fleet: fleet, title: "Chats", switcher: switcher, query: $query) {
                     drafting(\.isChat) {
                         ProjectSessions(fleet: fleet, live: lists.chats, archived: lists.archivedChats,
@@ -135,9 +136,11 @@ struct DesktopShell: View {
             }
         case .bots(let id):
             let groups = lists.bots(id)
-            ListAndSession(fleet: fleet, session: $session, draft: $draft, typed: $typed, opened: opened) {
+            ListAndSession(fleet: fleet, session: $session, draft: $draft, typed: $typed, opened: opened,
+                           newSession: { perform(.newSession) }) {
                 Pane(fleet: fleet, title: id == nil ? "Bots" : groups.first.map(fleet.botName) ?? "Bots",
-                     status: BotSessions.status(groups), switcher: switcher, query: $query) {
+                     status: BotSessions.status(groups), switcher: switcher, query: $query,
+                     searchPrompt: "Search conversations") {
                     BotSessions(fleet: fleet, groups: groups, query: query, selection: $session)
                 } actions: {
                     // One bot's opens its own page; every bot's, the bots' settings.
@@ -156,8 +159,10 @@ struct DesktopShell: View {
                 }
             }
         case .board:
-            ListAndSession(fleet: fleet, session: $session, draft: $draft, typed: $typed, opened: opened) {
-                Pane(fleet: fleet, title: "Board", status: boardStatus(lists), switcher: switcher, query: $query) {
+            ListAndSession(fleet: fleet, session: $session, draft: $draft, typed: $typed, opened: opened,
+                           newSession: { perform(.newSession) }) {
+                Pane(fleet: fleet, title: "Board", status: boardStatus(lists), switcher: switcher, query: $query,
+                     searchPrompt: "Search tasks") {
                     drafting { BoardView(fleet: fleet, selection: $session, query: query) }
                 } actions: {
                     BoardSortMenu(inHeader: true)
@@ -207,11 +212,11 @@ struct DesktopShell: View {
             .filter { $0.draft.key != draft?.key && shows($0.draft) }
         let cards = (draft.map { [(draft: $0, text: typed)] } ?? []) + unsent
         let starting = fleet.starting.filter { shows($0.draft) }
-        return VStack(spacing: 8) {
+        return VStack(spacing: 0) {
             ForEach(starting) { start in
                 StartingCard(start: start, fleet: fleet)
                     .frame(maxWidth: 760)
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, Theme.paneMargin)
             }
             ForEach(cards, id: \.draft.key) { card in
                 DraftCard(draft: card.draft, fleet: fleet, text: card.text, open: card.draft.key == draft?.key) {
@@ -221,14 +226,11 @@ struct DesktopShell: View {
                     if draft?.key == card.draft.key { draft = nil }
                 }
                 .frame(maxWidth: 760)
-                .padding(.horizontal, 16)
+                .padding(.horizontal, Theme.paneMargin)
             }
-            list().padding(.top, cards.isEmpty && starting.isEmpty ? 0 : 2)
+            list().padding(.top, cards.isEmpty && starting.isEmpty ? 0 : Space.p4)
         }
     }
-
-    /// ⌘N, as the menu bar's New Session.
-    private func newSession() { perform(.newSession) }
 
     private var order: ProjectOrder { ProjectOrder(sort: projectSort, stored: projectOrder) }
 
@@ -254,6 +256,8 @@ private struct ListAndSession<List: View>: View {
     @Binding var draft: Draft?
     @Binding var typed: String
     let opened: (SessionKey) -> Void
+    /// Starts a session from the empty detail, as ⌘N does.
+    let newSession: () -> Void
     @ViewBuilder var list: List
     @AppStorage("listHidden") private var listHidden = false
     /// The session the list moved on to after archiving the open one: it opens with the keyboard
@@ -287,13 +291,10 @@ private struct ListAndSession<List: View>: View {
                         if !wide {
                             Button { session = nil; draft = nil } label: {
                                 Label("Back", systemImage: "chevron.left")
-                                    .font(.body.weight(.medium))
-                                    .foregroundStyle(Theme.text)
-                                    .frame(minHeight: 44)
-                                    .contentShape(.rect)
                             }
-                            .buttonStyle(.plain)
-                            .padding(.horizontal, 16)
+                            .buttonStyle(.ghost)
+                            .padding(.horizontal, Space.p8)
+                            .padding(.vertical, Space.p4)
                         }
                         detail
                     }
@@ -319,9 +320,9 @@ private struct ListAndSession<List: View>: View {
             SessionView(fleet: fleet, key: session) { self.session = $0 }
                 .environment(\.focusesPrompt, session != movedOn)
         } else {
-            VStack(spacing: 10) {
-                Image(systemName: "text.bubble").font(.largeTitle).foregroundStyle(Theme.tertiary)
-                Text("Select a session").font(.headline).foregroundStyle(Theme.secondary)
+            EmptyState(symbol: "text.bubble", title: "No session open", message: "Pick one from the list.") {
+                Button("New Session", systemImage: "plus", action: newSession)
+                    .buttonStyle(.secondary)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -346,6 +347,8 @@ struct Pane<Content: View, Actions: View>: View {
     var switcher: Switcher?
     /// Shows a search field under the header.
     var query: Binding<String>?
+    /// What the search field finds, its placeholder.
+    var searchPrompt = "Search sessions"
     @ViewBuilder var content: Content
     @ViewBuilder var actions: Actions
     @Environment(\.pageMargin) private var margin
@@ -358,9 +361,9 @@ struct Pane<Content: View, Actions: View>: View {
                 actions
             }
             if let query {
-                HStack(spacing: 8) {
+                HStack(spacing: Space.p8) {
                     Image(systemName: "magnifyingglass").foregroundStyle(Theme.tertiary)
-                    TextField("Search sessions, branches, PRs", text: query)
+                    TextField(searchPrompt, text: query)
                         .textFieldStyle(.plain)
                         .foregroundStyle(Theme.text)
                     if !query.wrappedValue.isEmpty {
@@ -368,14 +371,15 @@ struct Pane<Content: View, Actions: View>: View {
                             Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.tertiary)
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel("Clear Search")
                     }
                 }
-                .font(.subheadline)
-                .padding(.horizontal, 12)
-                .frame(height: 34)
-                .background(.card, in: .rect(cornerRadius: Radius.lg))
+                .font(Theme.body)
+                .padding(.horizontal, Space.p12)
+                .frame(height: ControlHeight.md)
+                .surface(radius: Radius.md)
                 .padding(.horizontal, margin)
-                .padding(.bottom, 8)
+                .padding(.bottom, Space.p8)
             }
             content
         }
@@ -433,11 +437,10 @@ struct Sidebar: View {
     static let topBar: CGFloat = 44
     #endif
     /// The sidebar's grid: a row's icon `inset` from the row's edge in a column `icon` wide, its
-    /// label `gap` after it; a heading starts where the labels do (`labelInset`).
-    static let inset: CGFloat = 10
-    static let icon: CGFloat = 20
-    static let gap: CGFloat = 10
-    static var labelInset: CGFloat { inset + icon + gap }
+    /// label `gap` after it; a heading starts where the icons do.
+    static let inset = Space.p8
+    static let icon = Space.p20
+    static let gap = Space.p8
     let fleet: Fleet
     @Binding var item: SidebarItem
     @Binding var session: SessionKey?
@@ -446,7 +449,6 @@ struct Sidebar: View {
     @Binding var sort: ProjectSort
     /// The manual order, as `ProjectOrder` keeps it.
     @Binding var manual: String
-    let newSession: () -> Void
     @State private var showsQuiet = false
     @Environment(\.pages) private var pages
 
@@ -464,17 +466,16 @@ struct Sidebar: View {
     var body: some View {
         let lists = fleet.lists
         let (shown, quiet) = ProjectOrder(sort: sort, stored: manual).folded(lists.projects, open: item)
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: Space.p2) {
+            // The collapse toggle alone: New Session is each list's own button and ⌘N, Reconnect
+            // the menu bar's ⌘R and a list's pull to refresh.
+            HStack {
                 Spacer()
-                // Their keys are the menu bar's (`HerderCommands`).
                 IconButton(symbol: "sidebar.left", help: "Collapse the sidebar", shortcut: .sidebar) { collapsed = true }
-                IconButton(symbol: "arrow.clockwise", help: "Reconnect", shortcut: .reconnect) { fleet.wake() }
-                IconButton(symbol: "square.and.pencil", help: "New Session", shortcut: .newSession, action: newSession)
             }
             // Room for the window's traffic lights on the Mac.
             .frame(height: Self.topBar)
-            .padding(.horizontal, 10)
+            .padding(.horizontal, Space.p4)
 
             SidebarRow(title: "Board", symbol: "checklist", selected: item == .board) { select(.board) }
             SidebarRow(title: "Chats", symbol: Switcher.chatSymbol, selected: item == .chats) { select(.chats) }
@@ -504,39 +505,36 @@ struct Sidebar: View {
                     }
                     .pickerStyle(.inline)
                 } label: {
-                    Image(systemName: "arrow.up.arrow.down").font(.caption.weight(.bold)).foregroundStyle(Theme.secondary)
-                        .frame(width: 24, height: 24).contentShape(.rect)
+                    Image(systemName: "arrow.up.arrow.down")
                 }
-                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                .buttonStyle(IconButtonStyle())
+                .menuStyle(.button).menuIndicator(.hidden).fixedSize()
                 .help("Sort Projects")
                 .accessibilityLabel("Sort Projects")
-                Button { sheet = .newProject } label: {
-                    Image(systemName: "plus").font(.caption.weight(.bold)).foregroundStyle(Theme.secondary)
-                        .frame(width: 24, height: 24).contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .help("Add Project")
+                IconButton(symbol: "plus", help: "Add Project") { sheet = .newProject }
             }
+            .controlSize(.small)
             ScrollView {
-                VStack(spacing: 2) {
+                VStack(spacing: Space.p2) {
                     ForEach(shown) { project in row(project, among: shown + quiet) }
                     if !quiet.isEmpty {
-                        Button { showsQuiet.toggle() } label: {
+                        Button { withAnimation(Motion.standard) { showsQuiet.toggle() } } label: {
                             HStack(spacing: Self.gap) {
-                                Image(systemName: "chevron.down")
-                                    .rotationEffect(.degrees(showsQuiet ? 0 : -90))
+                                Image(systemName: "chevron.right")
+                                    .font(Theme.caption)
+                                    .rotationEffect(.degrees(showsQuiet ? 90 : 0))
                                     .frame(width: Self.icon)
-                                Text(showsQuiet ? "Fewer" : "\(quiet.count) more")
+                                Text(showsQuiet ? "Hide quiet projects" : "\(quiet.count) quiet")
                                 Spacer()
                             }
-                            .font(.subheadline)
-                            .foregroundStyle(Theme.secondary)
+                            .font(Theme.body)
+                            .foregroundStyle(Theme.tertiary)
                             .padding(.horizontal, Self.inset)
-                            .frame(height: 30)
+                            .frame(height: ControlHeight.md)
                             .contentShape(.rect)
                         }
                         .buttonStyle(.plain)
-                        .help("Projects quiet for 30 days")
+                        .help("Projects with nothing done in them for 30 days")
                         if showsQuiet {
                             ForEach(quiet) { project in row(project, among: shown + quiet) }
                         }
@@ -546,23 +544,23 @@ struct Sidebar: View {
             Spacer(minLength: 0)
             StalledWork(machines: lists.machines, open: openMachine)
         }
-        .padding(.horizontal, 8)
+        .padding(.horizontal, Space.p8)
         .frame(maxHeight: .infinity, alignment: .top)
     }
 
     private func heading<Actions: View>(
         _ title: String, @ViewBuilder actions: () -> Actions = { EmptyView() }
     ) -> some View {
-        HStack(spacing: 2) {
+        HStack(spacing: Space.p2) {
             SectionHeading(title: title)
             Spacer()
             actions()
         }
-        .frame(minHeight: 24)
-        .padding(.leading, Self.labelInset)
-        .padding(.trailing, 6)
-        .padding(.top, 18)
-        .padding(.bottom, 4)
+        .frame(minHeight: ControlHeight.sm)
+        .padding(.leading, Self.inset)
+        .padding(.trailing, Space.p4)
+        .padding(.top, Space.p20)
+        .padding(.bottom, Space.p4)
     }
 
     /// A project's row; dragging it onto another puts it there and sorts the projects by hand
@@ -596,27 +594,27 @@ private struct SidebarRail: View {
     @Binding var session: SessionKey?
     @Binding var collapsed: Bool
     let order: ProjectOrder
-    let newSession: () -> Void
     @Environment(\.pages) private var pages
 
     var body: some View {
         let lists = fleet.lists
-        VStack(spacing: 10) {
-            Spacer().frame(height: Sidebar.topBar - 8)
+        // The sidebar's rows and gaps, icons alone: the same order, rhythm and selection.
+        VStack(spacing: Space.p2) {
+            // The collapse toggle where the sidebar's is, under the traffic lights.
             IconButton(symbol: "sidebar.left", help: "Expand the sidebar", shortcut: .sidebar) { collapsed = false }
-            IconButton(symbol: "square.and.pencil", help: "New Session", shortcut: .newSession, action: newSession)
-            Rectangle().fill(Theme.stroke).frame(width: 28, height: 1)
+                .frame(height: Sidebar.topBar, alignment: .bottom)
+                .padding(.bottom, Space.p8)
             rail("checklist", "Board", .board)
             rail(Switcher.chatSymbol, "Chats", .chats)
             rail(Switcher.botsSymbol, "Bots", .bots(nil))
-            Rectangle().fill(Theme.stroke).frame(width: 28, height: 1)
+            divider
             rail("person.2", "Providers", .providers)
             rail("book.closed", "Skills", .skills)
             rail(Switcher.hubSymbol, "Hub", .hub)
             if fleet.showsIntegrations { rail(Switcher.integrationsSymbol, "Integrations", .integrations) }
-            Rectangle().fill(Theme.stroke).frame(width: 28, height: 1)
+            divider
             ScrollView {
-                VStack(spacing: 10) {
+                VStack(spacing: Space.p2) {
                     ForEach(order.folded(lists.projects, open: item).shown) { project in
                         rail("shippingbox", project.name, .project(project.id),
                              icon: ProjectIcon(projectId: project.projectId, name: project.name,
@@ -632,8 +630,13 @@ private struct SidebarRail: View {
                 if let hostId { pages.open(.machine(hostId)) }
             }
         }
-        .padding(.bottom, 14)
+        .padding(.bottom, Space.p12)
         .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    /// The gap between the rail's groups, where the sidebar has a heading.
+    private var divider: some View {
+        Rectangle().fill(Theme.stroke).frame(width: Space.p20, height: 1).padding(.vertical, Space.p12)
     }
 
     /// A section or project's button.
@@ -647,9 +650,10 @@ private struct SidebarRail: View {
             Group {
                 if let icon { icon } else { Image(systemName: symbol) }
             }
+                .font(Theme.body)
                 .foregroundStyle(item == target ? Theme.text : Theme.secondary)
-                .frame(width: 38, height: 34)
-                .background(item == target ? Theme.raised : .clear, in: .rect(cornerRadius: 8))
+                .frame(width: ControlHeight.md + Space.p8, height: ControlHeight.md)
+                .background(item == target ? Theme.raised : .clear, in: .rect(cornerRadius: Radius.md))
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -681,23 +685,19 @@ private struct SidebarRow: View {
                 }
                     .frame(width: Sidebar.icon)
                     .foregroundStyle(selected ? Theme.text : Theme.secondary)
-                Text(title).foregroundStyle(Theme.text).lineLimit(1)
-                    .font(indented ? .subheadline.weight(selected ? .semibold : .regular) : nil)
+                Text(title).foregroundStyle(selected ? Theme.text : Theme.secondary).lineLimit(1)
                 Spacer()
                 if let settings, hovering || selected {
-                    Button(action: settings) {
-                        Image(systemName: "gearshape").foregroundStyle(Theme.secondary)
-                            .frame(width: 22, height: 22).contentShape(.rect)
-                    }
-                    .buttonStyle(.plain)
-                    .help("Project Settings")
+                    IconButton(symbol: "gearshape", help: "Project Settings", action: settings)
+                        .controlSize(.small)
                 }
             }
-            .font(.body.weight(selected ? .semibold : .regular))
+            // Selection is the fill and the text's colour: a heavier weight would move the label.
+            .font(Theme.body)
             .padding(.horizontal, Sidebar.inset)
-            .frame(height: indented ? 28 : 34)
-            .background(selected ? Theme.raised : hovering ? Theme.raised.opacity(0.5) : .clear,
-                        in: .rect(cornerRadius: 8))
+            .frame(height: indented ? ControlHeight.sm + Space.p4 : ControlHeight.md)
+            .background(selected ? Theme.raised : hovering ? Theme.raised.opacity(0.6) : .clear,
+                        in: .rect(cornerRadius: Radius.md))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -733,10 +733,14 @@ struct ProjectSessions: View {
         List {
             ForEach(starting) { StartingCard(start: $0, fleet: fleet).taskListRow() }
             if open.isEmpty && archived.isEmpty && starting.isEmpty {
-                Text("No sessions match.")
-                    .foregroundStyle(Theme.tertiary)
-                    .padding(.vertical, 24)
-                    .taskListRow()
+                Group {
+                    if query.isEmpty {
+                        EmptyState(symbol: "tray", title: "No sessions yet")
+                    } else {
+                        EmptyState(symbol: "magnifyingglass", title: "No results", message: "No session matches “\(query)”.")
+                    }
+                }
+                .taskListRow()
             }
             ForEach(sections) { section in
                 if !section.title.isEmpty {
@@ -745,7 +749,7 @@ struct ProjectSessions: View {
                 ForEach(section.trees) { row($0, machines: machines) }
             }
             if !archived.isEmpty {
-                archivedLine(archived.count)
+                ArchivedDisclosure(count: archived.count, shown: $showsArchived)
                 if showsArchived {
                     ForEach(archived) { row($0, machines: machines) }
                 }
@@ -769,28 +773,6 @@ struct ProjectSessions: View {
             tree.toggleArchived(fleet: fleet, undoManager: undoManager)
         }
         .equatable()
-    }
-
-    /// "Archived · N", which shows or hides the archived tasks.
-    private func archivedLine(_ count: Int) -> some View {
-        Button {
-            withAnimation(.snappy) { showsArchived.toggle() }
-        } label: {
-            HStack(spacing: 6) {
-                Text("Archived · \(count)")
-                Image(systemName: "chevron.right")
-                    .font(.caption2.weight(.bold))
-                    .rotationEffect(.degrees(showsArchived ? 90 : 0))
-                Spacer()
-            }
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .font(.caption)
-        .foregroundStyle(Theme.tertiary)
-        .padding(.vertical, 10)
-        .accessibilityLabel(showsArchived ? "Hide Archived" : "Show Archived")
-        .taskListRow()
     }
 
     /// Whether `sessions` run on more than one machine, so their rows name theirs.
