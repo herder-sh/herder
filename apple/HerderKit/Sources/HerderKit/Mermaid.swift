@@ -205,8 +205,8 @@ struct MermaidBlock: View {
             .padding(.leading, 12).padding(.trailing, 6).padding(.top, 6)
             content
         }
-        .background(.card, in: .rect(cornerRadius: Theme.corner))
-        .overlay(RoundedRectangle(cornerRadius: Theme.corner).strokeBorder(Theme.stroke))
+        .background(.card, in: .rect(cornerRadius: Radius.lg))
+        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
         .task(id: source) { outcome = await MermaidRenderer.shared.render(source) }
         .task(id: copied) {
             guard copied else { return }

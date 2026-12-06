@@ -314,7 +314,7 @@ struct BotPage: View {
                 }
             }
             .font(.subheadline)
-            .foregroundStyle(Theme.action)
+            .foregroundStyle(Theme.accent)
         }
     }
 
@@ -363,7 +363,7 @@ struct BotPage: View {
                             .pickerStyle(.inline)
                         }
                         .font(.subheadline)
-                        .foregroundStyle(Theme.action)
+                        .foregroundStyle(Theme.accent)
                     }
                 }
             }
@@ -520,7 +520,7 @@ private struct AddChannelSheet: View {
                     .pickerStyle(.inline)
                 }
                 .font(.subheadline)
-                .foregroundStyle(Theme.action)
+                .foregroundStyle(Theme.accent)
             }
             if let error {
                 Text(error).font(.footnote).foregroundStyle(Theme.failure)

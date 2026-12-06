@@ -899,7 +899,7 @@ struct TaskGlyph: View {
                 Image(systemName: "circle.lefthalf.filled").font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Theme.running)
             case .waitingForYou:
-                Circle().fill(Theme.accent).frame(width: 7, height: 7)
+                Circle().fill(Theme.attention).frame(width: 7, height: 7)
             case .idle:
                 Image(systemName: "circle").font(.system(size: 12)).foregroundStyle(Theme.idle)
             }
@@ -964,7 +964,7 @@ private struct TaskListInsets: ViewModifier {
             .listRowInsets(EdgeInsets(top: 0, leading: inset, bottom: 0, trailing: inset))
             .listRowSeparator(.hidden)
             .listRowBackground(
-                RoundedRectangle(cornerRadius: Theme.corner - 2)
+                RoundedRectangle(cornerRadius: Radius.lg - 2)
                     .fill(highlighted ? Theme.raised : .clear)
                     .padding(.horizontal, margin / 2))
     }

@@ -22,7 +22,7 @@ struct ActsForBanner: View {
             if case .loaded(let people) = people.people, !people.contains(where: { $0.personId == actsFor }) {
                 SessionColumnLayout {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Image(systemName: "person.crop.circle.badge.exclamationmark").foregroundStyle(Theme.accent)
+                        Image(systemName: "person.crop.circle.badge.exclamationmark").foregroundStyle(Theme.attention)
                         Text("Agents here act as \(actsFor), who isn't on \(machine.name) anymore. Send a prompt and they act as you.")
                             .foregroundStyle(Theme.text)
                             .fixedSize(horizontal: false, vertical: true)
@@ -31,8 +31,8 @@ struct ActsForBanner: View {
                     .padding(.vertical, 10)
                 }
                 .font(.caption.weight(.semibold))
-                .background(Theme.accent.opacity(0.09))
-                .overlay(alignment: .bottom) { Rectangle().fill(Theme.accent.opacity(0.22)).frame(height: 1) }
+                .background(Theme.attention.opacity(0.09))
+                .overlay(alignment: .bottom) { Rectangle().fill(Theme.attention.opacity(0.22)).frame(height: 1) }
                 .accessibilityElement(children: .combine)
             }
         }

@@ -22,7 +22,7 @@ struct InviteLinkCode: View {
                         .resizable()
                         .frame(width: 220, height: 220)
                         .padding(14)
-                        .background(.white, in: .rect(cornerRadius: Theme.corner))
+                        .background(.white, in: .rect(cornerRadius: Radius.lg))
                         .opacity(expired ? 0.15 : 1)
                         .accessibilityLabel("QR code of the link")
                 }
@@ -46,7 +46,7 @@ struct InviteLinkCode: View {
                 CopyButton(text: link)
             }
             .padding(12)
-            .background(.card, in: .rect(cornerRadius: Theme.corner))
+            .background(.card, in: .rect(cornerRadius: Radius.lg))
         }
     }
 }

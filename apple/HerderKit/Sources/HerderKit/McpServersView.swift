@@ -294,8 +294,8 @@ struct McpMachineSettings: View {
             }
             if let lists {
                 McpMachineServers(fleet: fleet, lists: lists, machine: machine, sheet: $sheet)
-                    .background(.card, in: .rect(cornerRadius: Theme.corner))
-                    .overlay(RoundedRectangle(cornerRadius: Theme.corner).strokeBorder(Theme.stroke.opacity(0.6)))
+                    .background(.card, in: .rect(cornerRadius: Radius.lg))
+                    .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke.opacity(0.6)))
             }
         }
         .onAppear { if lists == nil { lists = McpServerLists(fleet: fleet) } }
@@ -527,7 +527,7 @@ struct McpServerSheet: View {
             } else if !replacing.isEmpty {
                 Label("Replaces the server named \(draft.server.name) on \(replacing.joined(separator: ", ")).",
                       systemImage: "arrow.triangle.2.circlepath")
-                    .font(.footnote).foregroundStyle(Theme.accent)
+                    .font(.footnote).foregroundStyle(Theme.attention)
             }
             if let error {
                 Label(error, systemImage: "xmark.octagon").font(.footnote).foregroundStyle(Theme.failure)
@@ -703,8 +703,8 @@ struct McpPairsEditor: View {
                     .foregroundStyle(Theme.secondary)
                     .padding(12)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                    .background(.card, in: .rect(cornerRadius: Theme.corner))
-                    .overlay(RoundedRectangle(cornerRadius: Theme.corner).strokeBorder(Theme.stroke))
+                    .background(.card, in: .rect(cornerRadius: Radius.lg))
+                    .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
                     .contentShape(.rect)
             }
             .buttonStyle(.plain)
@@ -807,7 +807,7 @@ struct McpMachinePicker: View {
             .foregroundStyle(Theme.text)
             .padding(.horizontal, 12)
             .frame(minHeight: 40)
-            .primaryFill(in: .rect(cornerRadius: Theme.corner), on: selected)
+            .selectionFill(in: .rect(cornerRadius: Radius.lg), selected: selected)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -883,7 +883,7 @@ struct McpImportSheet: View {
                         .filter { lists.servers(on: $0.hostId)?.contains { $0.name == server.name } == true }
                     if !on.isEmpty {
                         Text("Replaces on \(on.map(\.name).joined(separator: ", "))")
-                            .font(.caption).foregroundStyle(Theme.accent).lineLimit(1)
+                            .font(.caption).foregroundStyle(Theme.attention).lineLimit(1)
                     }
                 }
                 .padding(.horizontal, 14)

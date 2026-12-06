@@ -354,8 +354,8 @@ struct NativeAgentDetail: View {
             MarkdownText(text: result)
                 .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(.card, in: .rect(cornerRadius: Theme.corner))
-                .overlay(RoundedRectangle(cornerRadius: Theme.corner)
+                .background(.card, in: .rect(cornerRadius: Radius.lg))
+                .overlay(RoundedRectangle(cornerRadius: Radius.lg)
                     .strokeBorder(agent.outcome == .failed ? Theme.failure.opacity(0.5) : Theme.stroke))
                 .messageCopy(result)
         } else {
@@ -375,8 +375,8 @@ struct NativeAgentDetail: View {
             .foregroundStyle(Theme.secondary)
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.card, in: .rect(cornerRadius: Theme.corner))
-            .overlay(RoundedRectangle(cornerRadius: Theme.corner).strokeBorder(Theme.stroke, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+            .background(.card, in: .rect(cornerRadius: Radius.lg))
+            .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
         }
     }
 
@@ -410,8 +410,8 @@ private struct AgentTask: View {
             }
         }
         .padding(14)
-        .background(.card, in: .rect(cornerRadius: Theme.corner))
-        .overlay(RoundedRectangle(cornerRadius: Theme.corner).strokeBorder(Theme.stroke))
+        .background(.card, in: .rect(cornerRadius: Radius.lg))
+        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
     }
 }
 

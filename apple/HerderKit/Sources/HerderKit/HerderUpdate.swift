@@ -132,8 +132,8 @@ struct HerderVersionsSection: View {
                         .frame(minHeight: 48)
                     }
                 }
-                .background(.card, in: .rect(cornerRadius: Theme.corner))
-                .overlay(RoundedRectangle(cornerRadius: Theme.corner).strokeBorder(Theme.stroke))
+                .background(.card, in: .rect(cornerRadius: Radius.lg))
+                .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
             }
         }
     }

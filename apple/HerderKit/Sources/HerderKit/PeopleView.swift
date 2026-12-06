@@ -131,7 +131,7 @@ struct PersonSheet: View {
                 Button("This is me…", action: itsMe)
                     .buttonStyle(.plain)
                     .font(.subheadline.weight(.medium))
-                    .foregroundStyle(Theme.action)
+                    .foregroundStyle(Theme.accent)
                     .padding(.horizontal, Theme.cellPadding)
                     .frame(maxWidth: .infinity, minHeight: Theme.rowHeight, alignment: .leading)
                     .contentShape(.rect)
@@ -235,18 +235,6 @@ struct RoleBox: View {
     }
 }
 
-/// A capsule of quiet text: "this device", "● passkey · iCloud Keychain", "✓ ready".
-struct Pill: View {
-    let text: String
-    var tint = Theme.secondary
-
-    var body: some View {
-        Text(text).font(.caption2.weight(.medium)).foregroundStyle(tint).lineLimit(1)
-            .padding(.horizontal, 8).padding(.vertical, 2)
-            .background(Theme.cardInSheet, in: .capsule)
-    }
-}
-
 /// A role on one machine: Owner green, Member blue, no access a dash.
 struct AccessLabel: View {
     let role: Role?
@@ -254,6 +242,6 @@ struct AccessLabel: View {
     var body: some View {
         Text(role == .owner ? "Owner" : role == .member ? "Member" : "—")
             .font(Theme.body)
-            .foregroundStyle(role == .owner ? Theme.switchOn : role == .member ? Theme.action : Theme.tertiary)
+            .foregroundStyle(role == .owner ? Theme.success : role == .member ? Theme.accent : Theme.tertiary)
     }
 }

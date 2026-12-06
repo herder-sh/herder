@@ -1,0 +1,47 @@
+import SwiftUI
+
+/// A section's title over its rows or table: sentence case, with the count of what it holds
+/// and, at the trailing edge, at most one small action or a `MoreMenu`. It sits on the rows'
+/// content edge, never in a full-width band.
+///
+/// Do: "Accounts 3", "Needs you 1". Don't: uppercase, a subtitle explaining the section (that
+/// goes in an `InfoButton` or the empty state), or more than one button.
+struct SectionHeader<Trailing: View>: View {
+    let title: String
+    var count: Int?
+    var tint = Theme.text
+    @ViewBuilder var trailing: Trailing
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Space.p6) {
+            Text(title).font(Theme.title).foregroundStyle(tint).lineLimit(1)
+            if let count {
+                Text("\(count)").font(Theme.meta.monospacedDigit()).foregroundStyle(Theme.tertiary)
+            }
+            if Trailing.self != EmptyView.self {
+                Spacer(minLength: Space.p8)
+                trailing.controlSize(.small)
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isHeader)
+    }
+}
+
+extension SectionHeader where Trailing == EmptyView {
+    init(_ title: String, count: Int? = nil, tint: Color = Theme.text) {
+        self.init(title: title, count: count, tint: tint) { EmptyView() }
+    }
+}
+
+/// A `SectionHeader` in quieter `tint` (secondary unless said), for headings inside sidebars,
+/// sheets and settings groups. New code uses `SectionHeader`.
+struct SectionHeading: View {
+    let title: String
+    var count: Int?
+    var tint: Color = Theme.secondary
+
+    var body: some View {
+        SectionHeader(title, count: count, tint: tint)
+    }
+}

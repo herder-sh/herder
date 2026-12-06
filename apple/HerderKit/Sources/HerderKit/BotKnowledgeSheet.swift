@@ -66,7 +66,7 @@ struct BotKnowledgeForm: View {
                                color: knowledge.saved.isEmpty ? Theme.tertiary : Theme.text)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(12)
-                    .background(.card, in: .rect(cornerRadius: Theme.corner))
+                    .background(.card, in: .rect(cornerRadius: Radius.lg))
             }
         }
         memory

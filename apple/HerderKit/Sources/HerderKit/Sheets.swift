@@ -309,7 +309,7 @@ struct ProjectPicker: View {
                 }
                 .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Theme.raised, in: .rect(cornerRadius: Theme.corner))
+                .background(Theme.raised, in: .rect(cornerRadius: Radius.lg))
             }
             HStack {
                 Button("Cancel") { dismiss() }.disabled(submitting)
@@ -648,7 +648,7 @@ struct LinkQualityView: View {
         return HStack(alignment: .bottom, spacing: 2) {
             ForEach(Array(recent.enumerated()), id: \.offset) { _, trip in
                 RoundedRectangle(cornerRadius: 1.5)
-                    .fill(trip.milliseconds >= 300 ? Theme.failure : trip.milliseconds >= 120 ? Theme.accent : Theme.success)
+                    .fill(trip.milliseconds >= 300 ? Theme.failure : trip.milliseconds >= 120 ? Theme.attention : Theme.success)
                     .frame(width: 4, height: max(2, 36 * Double(trip.milliseconds) / top))
                     .help("\(trip.milliseconds) ms at \(trip.at.formatted(date: .omitted, time: .standard))")
             }
@@ -659,7 +659,7 @@ struct LinkQualityView: View {
     private func color(_ level: LinkVerdict.Level) -> Color {
         switch level {
         case .good: Theme.success
-        case .fair: Theme.accent
+        case .fair: Theme.attention
         case .poor: Theme.failure
         }
     }
@@ -737,12 +737,10 @@ struct CopyButton: View {
             copied = true
         } label: {
             Image(systemName: copied ? "checkmark" : "doc.on.doc")
-                .foregroundStyle(Theme.secondary)
-                .frame(width: 30, height: 30)
-                .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(IconButtonStyle())
         .help("Copy")
+        .accessibilityLabel(copied ? "Copied" : "Copy")
         .task(id: copied) {
             guard copied else { return }
             try? await Task.sleep(for: .seconds(1.5))
@@ -811,7 +809,7 @@ struct FolderBrowser: View {
                             } label: {
                                 HStack(spacing: 8) {
                                     SwiftUI.Image(systemName: entry.isRepo ? "shippingbox.fill" : "folder")
-                                        .foregroundStyle(entry.isRepo ? Theme.accent : Theme.secondary)
+                                        .foregroundStyle(entry.isRepo ? Theme.attention : Theme.secondary)
                                         .frame(width: 18)
                                     Text(entry.name).foregroundStyle(Theme.text)
                                     if entry.isRepo { Text("repository").font(.caption).foregroundStyle(Theme.tertiary) }
@@ -834,8 +832,8 @@ struct FolderBrowser: View {
                 }
             }
         }
-        .background(.card, in: .rect(cornerRadius: Theme.corner))
-        .overlay(RoundedRectangle(cornerRadius: Theme.corner).strokeBorder(Theme.stroke))
+        .background(.card, in: .rect(cornerRadius: Radius.lg))
+        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
         .task { await load(picked.isEmpty ? "~" : picked) }
         // Typing browses: a path ending in "/" opens that folder; otherwise its folder is
         // shown, filtered to names starting with what follows the last "/".

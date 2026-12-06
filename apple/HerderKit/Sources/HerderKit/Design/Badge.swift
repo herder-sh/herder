@@ -1,0 +1,170 @@
+import SwiftUI
+
+/// A small label that states a fact about the thing beside it: "Fallback", "Owner",
+/// "Signed out". It is not clickable, so never blue unless it means info. `tone` colours it by
+/// meaning; with `dot` it becomes a status chip: a coloured dot and neutral text ("● Connected").
+///
+/// Do: one or two words, sentence case. Don't: a sentence, an action, or a badge for a default.
+struct Badge: View {
+    let text: String
+    var symbol: String?
+    var tone = Tone.neutral
+    /// Draws the tone as a dot before neutral text, for a state.
+    var dot = false
+
+    init(text: String, symbol: String? = nil, tone: Tone = .neutral, dot: Bool = false) {
+        self.text = text
+        self.symbol = symbol
+        self.tone = tone
+        self.dot = dot
+    }
+
+    init(_ text: String, symbol: String? = nil, tone: Tone = .neutral, dot: Bool = false) {
+        self.init(text: text, symbol: symbol, tone: tone, dot: dot)
+    }
+
+    var body: some View {
+        HStack(spacing: Space.p4) {
+            if dot { Circle().fill(tone.foreground).frame(width: 6, height: 6) }
+            if let symbol { Image(systemName: symbol).imageScale(.small) }
+            Text(text).lineLimit(1)
+        }
+        .font(Theme.caption)
+        .foregroundStyle(dot ? Theme.secondary : tone.foreground)
+        .padding(.horizontal, Space.p6)
+        .frame(minHeight: 18)
+        .background(dot ? Theme.raised : tone.fill, in: .rect(cornerRadius: Radius.xs))
+        .overlay(RoundedRectangle(cornerRadius: Radius.xs).strokeBorder(dot ? Theme.stroke : tone.border))
+        .fixedSize()
+    }
+}
+
+/// Where something lives, and so what a change to it reaches: a hub (every machine on it), all
+/// of the user's machines, one machine, or this device. Two things that look the same but live
+/// in different places, such as a hub login and a machine login with one email, each carry a
+/// `ScopeTag`; a removal states its scope in its `DestructiveConfirmation`.
+enum Scope: Hashable {
+    /// On a hub, so on every machine connected to it; the hub's name, empty when not known.
+    case hub(String)
+    /// On each of the user's machines.
+    case allMachines
+    /// On one machine; its name.
+    case machine(String)
+    /// On the device in hand only.
+    case device
+
+    /// Whether a change here reaches more than one machine.
+    var isFleetWide: Bool {
+        switch self {
+        case .hub, .allMachines: true
+        case .machine, .device: false
+        }
+    }
+
+    /// The tag's text: "Hub · all machines", "trash-can-01".
+    var tag: String {
+        switch self {
+        case .hub: "Hub · all machines"
+        case .allMachines: "All your machines"
+        case .machine(let name): name
+        case .device: "This device"
+        }
+    }
+
+    /// The place, after "from" or "on": "hub studio", "trash-can-01".
+    var place: String {
+        switch self {
+        case .hub(let name): name.isEmpty ? "the hub" : "hub \(name)"
+        case .allMachines: "all your machines"
+        case .machine(let name): name
+        case .device: "this device"
+        }
+    }
+
+    /// What a change here reaches, as a sentence's end: "every machine on hub studio",
+    /// "only trash-can-01".
+    var reach: String {
+        switch self {
+        case .hub: "every machine on \(place)"
+        case .allMachines: "every machine you own"
+        case .machine(let name): "only \(name)"
+        case .device: "only this device"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .hub: "point.3.filled.connected.trianglepath.dotted"
+        case .allMachines: "square.stack.3d.up"
+        case .machine: "desktopcomputer"
+        case .device:
+            #if os(iOS)
+            "iphone"
+            #else
+            "laptopcomputer"
+            #endif
+        }
+    }
+}
+
+/// A `Scope` as a tag: fleet-wide scopes tinted, one machine or this device neutral, each with
+/// its own icon, so a hub login and a machine login never look alike. Its tooltip spells out
+/// the reach.
+struct ScopeTag: View {
+    let scope: Scope
+
+    init(_ scope: Scope) { self.scope = scope }
+
+    var body: some View {
+        Badge(text: scope.tag, symbol: scope.symbol, tone: scope.isFleetWide ? .info : .neutral)
+            .help("On \(scope.place): reaches \(scope.reach)")
+            .accessibilityLabel("Scope: \(scope.tag)")
+    }
+}
+
+extension Urgency {
+    /// The tone a state's badge or callout takes.
+    var tone: Tone {
+        switch self {
+        case .needsYou: .warning
+        case .failing: .danger
+        case .running: .info
+        case .done: .success
+        case .quiet: .neutral
+        }
+    }
+}
+
+// MARK: - Thin wrappers over `Badge`. New code uses `Badge` instead.
+
+/// A state after a page's title: "● Connected · 38 ms". A `Badge` with a dot.
+struct StatusChip: View {
+    let text: String
+    var urgency = Urgency.quiet
+
+    var body: some View {
+        Badge(text: text, tone: urgency.tone, dot: true)
+    }
+}
+
+/// A label with an optional icon: model, account, machine, mode. A neutral `Badge`, or one in
+/// `tint`.
+struct Chip: View {
+    var symbol: String?
+    let text: String
+    var tint: Color?
+
+    var body: some View {
+        Badge(text: text, symbol: symbol, tone: tint.map(Tone.custom) ?? .neutral)
+    }
+}
+
+/// A quiet label: "this device", "✓ ready". A neutral `Badge`, or one in `tint`.
+struct Pill: View {
+    let text: String
+    var tint: Color?
+
+    var body: some View {
+        Badge(text: text, tone: tint.map(Tone.custom) ?? .neutral)
+    }
+}

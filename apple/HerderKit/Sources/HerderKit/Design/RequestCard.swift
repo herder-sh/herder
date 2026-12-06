@@ -69,8 +69,8 @@ struct RequestCard: View {
             }
         }
         .padding(14)
-        .background(.card, in: .rect(cornerRadius: Theme.corner))
-        .overlay(RoundedRectangle(cornerRadius: Theme.corner).strokeBorder(Theme.accent, lineWidth: 1.5))
+        .background(.card, in: .rect(cornerRadius: Radius.lg))
+        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.attention, lineWidth: 1.5))
         // The next question of a batch starts with nothing ticked.
         .onChange(of: request.requestId) {
             answering = false
@@ -123,7 +123,7 @@ struct RequestCard: View {
             Spacer()
             Text(request.age).font(.caption).foregroundStyle(Theme.tertiary)
         }
-        .foregroundStyle(Theme.accent)
+        .foregroundStyle(Theme.attention)
     }
 
     /// What an approval asks; its Allow and Deny are under it, outside its scroll.
@@ -226,7 +226,7 @@ struct RequestCard: View {
             Button(action: sendAnswer) {
                 Image(systemName: "arrow.up")
                     .font(.caption.weight(.bold))
-                    .foregroundStyle(typed.isEmpty ? Theme.tertiary : Theme.text)
+                    .foregroundStyle(typed.isEmpty ? Theme.tertiary : Theme.onAccent)
                     .frame(width: 24, height: 24)
                     .primaryFill(in: .circle, on: !typed.isEmpty)
             }
@@ -237,7 +237,7 @@ struct RequestCard: View {
         .padding(.leading, 12)
         .padding(.trailing, 6)
         .frame(minHeight: ChoiceButton.height)
-        .overlay(RoundedRectangle(cornerRadius: Theme.corner).strokeBorder(Theme.stroke))
+        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
     }
 
     private var typed: String { answer.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -335,7 +335,7 @@ private struct StepDots: View {
             HStack(spacing: 3) {
                 ForEach(1...max(of, 1), id: \.self) { index in
                     Capsule()
-                        .fill(index <= number ? Theme.accent : Theme.stroke)
+                        .fill(index <= number ? Theme.attention : Theme.stroke)
                         .frame(width: index == number ? 12 : 5, height: 5)
                 }
             }
@@ -343,37 +343,6 @@ private struct StepDots: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Question \(number) of \(of)")
-    }
-}
-
-/// A full-width button that runs an async action, disabled while it runs.
-struct ActionButton: View {
-    enum Style { case primary, secondary }
-    let title: String
-    let style: Style
-    let action: () async -> Void
-    @State private var running = false
-
-    var body: some View {
-        Button {
-            running = true
-            Task {
-                await action()
-                running = false
-            }
-        } label: {
-            Group {
-                if running { ProgressView().tint(Theme.text) } else { Text(title) }
-            }
-            .font(.body.weight(.semibold))
-            .frame(maxWidth: .infinity)
-            .frame(height: 48)
-            .foregroundStyle(Theme.text)
-            .primaryFill(in: .rect(cornerRadius: Theme.corner), on: style == .primary)
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .disabled(running)
     }
 }
 
@@ -433,7 +402,7 @@ private struct ChoiceButton: View {
                 if let ticked {
                     Image(systemName: ticked ? "checkmark.square.fill" : "square")
                         .font(.body)
-                        .foregroundStyle(ticked ? Theme.accent : Theme.tertiary)
+                        .foregroundStyle(ticked ? Theme.attention : Theme.tertiary)
                         .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
                 }
                 Text("\(index)")
@@ -448,9 +417,9 @@ private struct ChoiceButton: View {
                         if choice.recommended {
                             Text("Recommended")
                                 .font(.caption2.weight(.semibold))
-                                .foregroundStyle(Theme.accent)
+                                .foregroundStyle(Theme.attention)
                                 .padding(.horizontal, 6).padding(.vertical, 1)
-                                .background(Theme.accent.opacity(0.15), in: .capsule)
+                                .background(Theme.attention.opacity(0.15), in: .capsule)
                         }
                     }
                     if let detail = choice.detail {
@@ -463,7 +432,7 @@ private struct ChoiceButton: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
             .frame(minHeight: Self.height)
-            .background(hovering ? Theme.stroke : Theme.raised, in: .rect(cornerRadius: Theme.corner))
+            .background(hovering ? Theme.stroke : Theme.raised, in: .rect(cornerRadius: Radius.lg))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)

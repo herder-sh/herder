@@ -15,7 +15,7 @@ struct QuestionRecord: View {
                 Text(question.routedTo == .primary ? "Question for the primary session" : "Question")
                     .fontWeight(.semibold).foregroundStyle(Theme.text)
                 Spacer(minLength: 8)
-                Text(status).foregroundStyle(waitsForYou ? Theme.accent : Theme.tertiary)
+                Text(status).foregroundStyle(waitsForYou ? Theme.attention : Theme.tertiary)
             }
             .font(.footnote)
             if let reason = question.reason {
@@ -39,9 +39,9 @@ struct QuestionRecord: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.card, in: .rect(cornerRadius: Theme.corner))
-        .overlay(RoundedRectangle(cornerRadius: Theme.corner)
-            .strokeBorder(waitsForYou ? Theme.accent.opacity(0.6) : Theme.stroke))
+        .background(.card, in: .rect(cornerRadius: Radius.lg))
+        .overlay(RoundedRectangle(cornerRadius: Radius.lg)
+            .strokeBorder(waitsForYou ? Theme.attention.opacity(0.6) : Theme.stroke))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("question-\(question.id)")
     }
@@ -66,7 +66,7 @@ private struct ChoiceLine: View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: picked ? "checkmark.circle.fill" : "circle")
                 .imageScale(.small)
-                .foregroundStyle(picked ? Theme.accent : Theme.tertiary)
+                .foregroundStyle(picked ? Theme.attention : Theme.tertiary)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(choice.label)

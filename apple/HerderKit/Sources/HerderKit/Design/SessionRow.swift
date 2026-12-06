@@ -31,7 +31,7 @@ struct SessionRow: View {
                     if session.childrenNeedYou > 0 {
                         Text("\(session.childrenNeedYou) need you")
                             .font(.caption.weight(.bold))
-                            .foregroundStyle(Theme.accent)
+                            .foregroundStyle(Theme.attention)
                     }
                     Spacer(minLength: 4)
                     CatchingUpMark(catchingUp: session.catchingUp)
@@ -41,7 +41,7 @@ struct SessionRow: View {
                 }
                 Text(session.activity)
                     .font(.subheadline)
-                    .foregroundStyle(session.state == .needsYou ? Theme.accent : Theme.secondary)
+                    .foregroundStyle(session.state == .needsYou ? Theme.attention : Theme.secondary)
                     .lineLimit(1)
                 HStack(spacing: 6) {
                     if showsProject && !session.project.isEmpty {
@@ -136,9 +136,9 @@ struct DraftCard: View {
         .padding(.vertical, 8)
         .padding(.horizontal, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.card.opacity(open ? 1 : 0.5), in: .rect(cornerRadius: Theme.corner))
+        .background(Theme.card.opacity(open ? 1 : 0.5), in: .rect(cornerRadius: Radius.lg))
         .overlay {
-            RoundedRectangle(cornerRadius: Theme.corner)
+            RoundedRectangle(cornerRadius: Radius.lg)
                 .strokeBorder(open ? Theme.secondary : Theme.stroke, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
         }
         .contentShape(.rect)
@@ -181,9 +181,9 @@ struct StartingCard: View {
         .padding(.vertical, 8)
         .padding(.horizontal, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.card.opacity(0.5), in: .rect(cornerRadius: Theme.corner))
+        .background(Theme.card.opacity(0.5), in: .rect(cornerRadius: Radius.lg))
         .overlay {
-            RoundedRectangle(cornerRadius: Theme.corner)
+            RoundedRectangle(cornerRadius: Radius.lg)
                 .strokeBorder(Theme.stroke, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
         }
         .accessibilityElement(children: .combine)

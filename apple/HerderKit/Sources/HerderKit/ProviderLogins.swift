@@ -165,7 +165,7 @@ final class HubLogins {
     nonisolated static func stateTint(_ state: ProviderLoginState) -> Color {
         switch state {
         case .active: Theme.success
-        case .coolingDown: Theme.accent
+        case .coolingDown: Theme.attention
         case .needsSignIn, .error: Theme.failure
         case .disabled: Theme.tertiary
         }
@@ -262,7 +262,7 @@ struct ProviderLoginsSection: View {
                                          signInAgain: { signInAgain(login) }, remove: { remove(login) })
                     }
                 }
-                .background(.card, in: .rect(cornerRadius: Theme.corner))
+                .background(.card, in: .rect(cornerRadius: Radius.lg))
             }
         }
     }
@@ -280,7 +280,7 @@ extension ProviderLoginsSection {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.failure.opacity(0.12), in: .rect(cornerRadius: Theme.corner))
+        .background(Theme.failure.opacity(0.12), in: .rect(cornerRadius: Radius.lg))
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("provider-logins-signed-out")
     }

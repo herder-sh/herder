@@ -93,3 +93,50 @@ import Testing
         #expect(exact.contains("2026") && !exact.contains("2026-10"))
     }
 }
+
+@MainActor struct DesignTokenTests {
+    /// A removal that reaches more than one machine, or cannot be undone, asks for the name;
+    /// one that reaches one machine and can be undone does not.
+    @Test func aFleetWideOrIrreversibleRemovalAsksForTheName() {
+        func removal(_ scope: Scope, recovery: String?) -> DestructiveAction {
+            DestructiveAction(verb: "Remove", object: "Claude login", identity: "ops@example.com",
+                              scope: scope, recovery: recovery) { nil }
+        }
+        #expect(removal(.hub("studio"), recovery: "Add it again.").needsTyping)
+        #expect(removal(.allMachines, recovery: "Add it again.").needsTyping)
+        #expect(removal(.machine("trash-can-01"), recovery: nil).needsTyping)
+        #expect(!removal(.machine("trash-can-01"), recovery: "Add it again.").needsTyping)
+        #expect(!removal(.device, recovery: "Pair again.").needsTyping)
+    }
+
+    @Test func aRemovalNamesTheObjectAndItsScopeTwice() {
+        let hub = DestructiveAction(verb: "Remove", object: "Claude login", identity: "ops@example.com",
+                                    scope: .hub("studio")) { nil }
+        #expect(hub.title == "Remove Claude login ops@example.com from hub studio?")
+        #expect(hub.confirmTitle == "Remove from hub studio")
+        let device = DestructiveAction(verb: "Forget", object: "machine", identity: "trash-can-01",
+                                       scope: .device, preposition: "on", recovery: "Pair again.") { nil }
+        #expect(device.title == "Forget machine trash-can-01 on this device?")
+        #expect(device.confirmTitle == "Forget on this device")
+    }
+
+    @Test func aScopeSaysWhatItReaches() {
+        #expect(Scope.hub("studio").reach == "every machine on hub studio")
+        #expect(Scope.hub("").reach == "every machine on the hub")
+        #expect(Scope.machine("trash-can-01").reach == "only trash-can-01")
+        #expect(Scope.hub("studio").tag == "Hub · all machines")
+        #expect(Scope.machine("trash-can-01").tag == "trash-can-01")
+        #expect(Scope.hub("studio").isFleetWide && Scope.allMachines.isFleetWide)
+        #expect(!Scope.machine("a").isFleetWide && !Scope.device.isFleetWide)
+    }
+
+    @Test func controlsAreOnTheFourPointGrid() {
+        for height in [ControlHeight.sm, ControlHeight.md, ControlHeight.lg] {
+            #expect(height.truncatingRemainder(dividingBy: 2) == 0)
+        }
+        #expect(ControlHeight.of(.small) == ControlHeight.sm)
+        #expect(ControlHeight.of(.regular) == ControlHeight.md)
+        #expect(ControlHeight.of(.large) == ControlHeight.lg)
+        #expect(HeaderControl.height == ControlHeight.md)
+    }
+}

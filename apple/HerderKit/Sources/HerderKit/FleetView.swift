@@ -619,7 +619,7 @@ struct ConnectionLine: View {
         let connected = machines.filter(\.connected).count
         if !machines.isEmpty {
             HStack(spacing: 8) {
-                Circle().fill(connected == machines.count ? Theme.success : Theme.accent)
+                Circle().fill(connected == machines.count ? Theme.success : Theme.attention)
                     .frame(width: 7, height: 7)
                 Text(Self.text(machines))
             }

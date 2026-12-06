@@ -6,7 +6,7 @@ enum Urgency {
 
     var color: Color {
         switch self {
-        case .needsYou: Theme.accent
+        case .needsYou: Theme.attention
         case .failing: Theme.failure
         case .running: Theme.running
         case .done: Theme.success

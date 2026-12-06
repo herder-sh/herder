@@ -350,7 +350,7 @@ private struct MachineCell: View {
             .disabled(!presence.changeable)
             .accessibilityIdentifier("skill-\(skill.name)-\(checkout.hostId)")
         } else if behind {
-            Circle().fill(Theme.accent).frame(width: 7, height: 7)
+            Circle().fill(Theme.attention).frame(width: 7, height: 7)
                 .hitTarget()
                 .help("\(checkout.name) is behind; pull to get \(skill.name)")
                 .accessibilityLabel("\(checkout.name) is behind")
@@ -485,7 +485,7 @@ struct SkillImportSheet: View {
                         .foregroundStyle(Theme.text)
                         .padding(.horizontal, 12)
                         .frame(minHeight: Theme.rowHeight)
-                        .background(Theme.raised, in: .rect(cornerRadius: Theme.corner))
+                        .background(Theme.raised, in: .rect(cornerRadius: Radius.lg))
                         .contentShape(.rect)
                     }
                     .buttonStyle(.plain)

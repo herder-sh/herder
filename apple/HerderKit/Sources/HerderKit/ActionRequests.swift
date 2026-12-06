@@ -109,7 +109,7 @@ struct ActionRequestSheet: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.vertical, 10)
             .padding(.horizontal, 12)
-            .background(.card, in: .rect(cornerRadius: Theme.corner))
+            .background(.card, in: .rect(cornerRadius: Radius.lg))
             .padding(.vertical, 12)
             if case .failed(let why) = approval.state {
                 Text(why).font(.footnote).foregroundStyle(Theme.danger).padding(.bottom, 8)
@@ -118,7 +118,7 @@ struct ActionRequestSheet: View {
                 .disabled(approval.state == .signing || approval.state == .settled)
                 .keyboardShortcut(.defaultAction)
                 .accessibilityIdentifier("approve-action")
-            WideButton(title: "Refuse", tint: Theme.danger) { Task { await approval.refuse() } }
+            WideButton(title: "Refuse", danger: true) { Task { await approval.refuse() } }
                 .disabled(approval.state == .signing || approval.state == .settled)
                 .padding(.top, 8)
                 .accessibilityIdentifier("refuse-action")

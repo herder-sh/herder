@@ -45,7 +45,7 @@ struct FindHighlight: Equatable {
         guard !query.isEmpty else { return }
         var rest = string.startIndex..<string.endIndex
         while let range = string[rest].range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) {
-            string[range].backgroundColor = Theme.accent.opacity(current ? 0.55 : 0.25)
+            string[range].backgroundColor = Theme.attention.opacity(current ? 0.55 : 0.25)
             rest = range.upperBound..<string.endIndex
         }
     }
@@ -156,8 +156,8 @@ struct FindBar: View {
         .foregroundStyle(Theme.secondary)
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(Theme.raised, in: .rect(cornerRadius: Theme.corner))
-        .overlay(RoundedRectangle(cornerRadius: Theme.corner).strokeBorder(Theme.stroke))
+        .background(Theme.raised, in: .rect(cornerRadius: Radius.lg))
+        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
         .onAppear {
             focused = true
             land()

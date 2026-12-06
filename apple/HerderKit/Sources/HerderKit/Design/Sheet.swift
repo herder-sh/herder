@@ -79,55 +79,6 @@ struct NumberedStep<Content: View>: View {
     }
 }
 
-/// A labelled form field: a small heading, the control, and an optional hint.
-struct Field<Control: View>: View {
-    let label: String
-    var hint = ""
-    @ViewBuilder var control: Control
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            SectionHeading(title: label)
-            control
-            if !hint.isEmpty {
-                Text(LocalizedStringKey(hint)).font(.footnote).foregroundStyle(Theme.tertiary)
-            }
-        }
-    }
-}
-
-/// A text input on a raised surface.
-struct InputBox: View {
-    let placeholder: String
-    @Binding var text: String
-    var mono = false
-    var lines: ClosedRange<Int> = 1...1
-    /// Typed hidden, as a key or password is.
-    var secure = false
-
-    var body: some View {
-        Group {
-            if secure {
-                SecureField(placeholder, text: $text)
-            } else {
-                TextField(placeholder, text: $text, axis: lines.upperBound > 1 ? .vertical : .horizontal)
-            }
-        }
-            .textFieldStyle(.plain)
-            .font(mono ? Theme.mono : .body)
-            .foregroundStyle(Theme.text)
-            .lineLimit(lines)
-            .autocorrectionDisabled()
-            #if os(iOS)
-            .textInputAutocapitalization(.never)
-            #endif
-            .padding(12)
-            .frame(minHeight: 44)
-            .background(.card, in: .rect(cornerRadius: Theme.corner))
-            .overlay(RoundedRectangle(cornerRadius: Theme.corner).strokeBorder(Theme.stroke))
-    }
-}
-
 /// One-of-several choice as large chips; wraps onto more lines when needed.
 struct ChoiceChips<Value: Hashable>: View {
     let options: [(value: Value, label: String, detail: String)]
@@ -148,28 +99,12 @@ struct ChoiceChips<Value: Hashable>: View {
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
                     .frame(minHeight: 44)
-                    .primaryFill(in: .rect(cornerRadius: Theme.corner), on: selected)
+                    .selectionFill(in: .rect(cornerRadius: Radius.lg), selected: selected)
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
             }
         }
-    }
-}
-
-/// A row of label and value, for read-only details.
-struct DetailRow: View {
-    let label: String
-    let value: String
-    var mono = false
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text(label).foregroundStyle(Theme.secondary).frame(width: 120, alignment: .leading)
-            TranscriptText(value.isEmpty ? "—" : value, style: mono ? .footnote : .subheadline, monospaced: mono)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .font(.subheadline)
     }
 }
 

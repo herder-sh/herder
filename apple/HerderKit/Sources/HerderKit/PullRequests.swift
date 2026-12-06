@@ -265,7 +265,7 @@ struct PRList: View {
                 .font(Theme.body)
                 .padding(.horizontal, 10)
                 .frame(height: 30)
-                .background(.card, in: .rect(cornerRadius: Theme.corner - 2))
+                .background(.card, in: .rect(cornerRadius: Radius.lg - 2))
             } else {
                 Spacer()
             }
@@ -362,7 +362,7 @@ struct PRLine: View {
             }
             .padding(.horizontal, 10)
             .frame(minHeight: 32)
-            .background(hovering ? Theme.raised : .clear, in: .rect(cornerRadius: Theme.corner - 2))
+            .background(hovering ? Theme.raised : .clear, in: .rect(cornerRadius: Radius.lg - 2))
             .hitTarget()
         }
         .buttonStyle(.plain)

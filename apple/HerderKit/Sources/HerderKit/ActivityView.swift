@@ -61,7 +61,7 @@ struct ActivityChip: View {
                     ActivityRing(summary: summary)
                     if !compact { Text(summary.title).lineLimit(1) }
                 }
-                .headerControl(tint: summary.needsYou ? Theme.accent : Theme.secondary, selected: open,
+                .headerControl(tint: summary.needsYou ? Theme.attention : Theme.secondary, selected: open,
                                labelled: !compact)
             }
             .buttonStyle(.plain)
@@ -109,7 +109,7 @@ struct ActivityRing: View {
             ZStack {
                 Circle().stroke(Theme.stroke, lineWidth: 2.5)
                 Circle().trim(from: 0, to: max(done, 0.08))
-                    .stroke(summary.needsYou ? Theme.accent : Theme.running, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                    .stroke(summary.needsYou ? Theme.attention : Theme.running, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
                     .rotationEffect(.degrees(-90))
             }
             .frame(width: 13, height: 13)
@@ -186,7 +186,7 @@ struct ActivityList: View {
                     Text("\(members.count)").foregroundStyle(Theme.tertiary)
                 }
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(group == .needsYou ? Theme.accent : Theme.secondary)
+                .foregroundStyle(group == .needsYou ? Theme.attention : Theme.secondary)
                 .padding(.horizontal, 14)
                 .padding(.top, 12)
                 .padding(.bottom, 2)
@@ -240,9 +240,9 @@ struct ActivityRow: View {
                     Spacer(minLength: 8)
                     if !text.warnings.isEmpty {
                         Text(text.warnings.count == 1 ? "1 warning" : "\(text.warnings.count) warnings")
-                            .font(.caption.weight(.semibold)).foregroundStyle(Theme.accent)
+                            .font(.caption.weight(.semibold)).foregroundStyle(Theme.attention)
                             .padding(.horizontal, 8).padding(.vertical, 3)
-                            .overlay(Capsule().strokeBorder(Theme.accent.opacity(0.6)))
+                            .overlay(Capsule().strokeBorder(Theme.attention.opacity(0.6)))
                     }
                 }
                 .contentShape(.rect)
@@ -309,8 +309,8 @@ struct ActivityDetail: View {
             if let connection = fleet.activity[key]?.connection, progress.group != .queued {
                 TerminalSurface(connection: connection, client: fleet.client, sessionId: nil)
                     .frame(minHeight: 260, maxHeight: 360)
-                    .background(.black, in: .rect(cornerRadius: Theme.corner))
-                    .clipShape(.rect(cornerRadius: Theme.corner))
+                    .background(.black, in: .rect(cornerRadius: Radius.lg))
+                    .clipShape(.rect(cornerRadius: Radius.lg))
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("job-terminal")
             }
@@ -361,7 +361,7 @@ struct WarningCard: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.accent)
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.attention)
             VStack(alignment: .leading, spacing: 4) {
                 Text(warning.title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text)
                 Text(warning.detail).font(.caption).foregroundStyle(Theme.secondary)
@@ -377,8 +377,8 @@ struct WarningCard: View {
             Spacer(minLength: 0)
         }
         .padding(12)
-        .background(Theme.accent.opacity(0.08), in: .rect(cornerRadius: Theme.corner))
-        .overlay(RoundedRectangle(cornerRadius: Theme.corner).strokeBorder(Theme.accent.opacity(0.5)))
+        .background(Theme.attention.opacity(0.08), in: .rect(cornerRadius: Radius.lg))
+        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.attention.opacity(0.5)))
     }
 }
 
@@ -433,7 +433,7 @@ struct JobGlyph: View {
     var body: some View {
         Group {
             switch progress.group {
-            case .needsYou: Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Theme.accent)
+            case .needsYou: Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Theme.attention)
             case .running:
                 Image(systemName: "circle.lefthalf.filled").foregroundStyle(Theme.running).symbolEffect(.pulse)
             case .queued: Image(systemName: "clock").foregroundStyle(Theme.tertiary)
@@ -472,7 +472,7 @@ extension JobProgress {
         switch self {
         case .queued, .ended: Theme.tertiary
         case .starting, .installing, .settingUpHub, .claimingHub, .waitingForTurns, .downloading, .restarting: Theme.running
-        case .running, .approve: Theme.accent
+        case .running, .approve: Theme.attention
         case .added, .signedIn, .installed, .updated, .upToDate, .hubReady: Theme.success
         case .failed, .needsNewerHerder: Theme.failure
         }

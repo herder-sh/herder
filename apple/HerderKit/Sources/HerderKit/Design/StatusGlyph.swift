@@ -16,7 +16,7 @@ struct StatusGlyph: View {
                 if pulses { RunningPulse(diameter: size * 2) }
                 Circle().fill(Theme.running).frame(width: size, height: size)
             case .needsYou:
-                Circle().fill(Theme.accent).frame(width: size + 4, height: size + 4)
+                Circle().fill(Theme.attention).frame(width: size + 4, height: size + 4)
                     .overlay(Text("!").font(.system(size: size, weight: .black)).foregroundStyle(.ground))
             case .waiting:
                 Circle().strokeBorder(Theme.waiting, style: StrokeStyle(lineWidth: 2, dash: [2, 2]))
@@ -175,7 +175,7 @@ struct PRBadge: View {
                 switch pr.ci {
                 case .passing: Image(systemName: "checkmark").foregroundStyle(Theme.success)
                 case .failing: Image(systemName: "xmark").foregroundStyle(Theme.failure)
-                case .pending: Image(systemName: "circle.dotted").foregroundStyle(Theme.accent)
+                case .pending: Image(systemName: "circle.dotted").foregroundStyle(Theme.attention)
                 case .none: EmptyView()
                 }
                 if pr.mergeable == .conflicting || pr.review == .changesRequested {

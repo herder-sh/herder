@@ -256,7 +256,7 @@ private struct SessionPane: View {
                         if !detail.isEmpty { Text(detail).foregroundStyle(Theme.tertiary).lineLimit(1) }
                     } else {
                         (Text(model?.stateLabel ?? "")
-                            .foregroundStyle(model?.state == .needsYou ? Theme.accent : Theme.secondary)
+                            .foregroundStyle(model?.state == .needsYou ? Theme.attention : Theme.secondary)
                          + Text(detail.isEmpty ? "" : " · " + detail).foregroundStyle(Theme.tertiary))
                             .lineLimit(1)
                     }
@@ -463,7 +463,7 @@ private struct SessionPane: View {
                     .font(.footnote.weight(.medium))
                     .foregroundStyle(Theme.secondary)
                     .frame(maxWidth: .infinity, minHeight: 44)
-                    .background(.card, in: .rect(cornerRadius: Theme.corner))
+                    .background(.card, in: .rect(cornerRadius: Radius.lg))
             } else {
                 if let away = Fleet.away(machine: summary?.machine, offline: summary?.machineOffline == true,
                                          reached: fleet.reachesHost(of: key)) {
@@ -852,11 +852,11 @@ struct NeedsSignInChip: View {
     var body: some View {
         Label("Needs sign-in", systemImage: "exclamationmark.circle.fill")
             .font(.caption.weight(.semibold))
-            .foregroundStyle(Theme.accent)
+            .foregroundStyle(Theme.attention)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
-            .background(Theme.accent.opacity(0.14), in: .capsule)
-            .overlay(Capsule().strokeBorder(Theme.accent.opacity(0.5)))
+            .background(Theme.attention.opacity(0.14), in: .capsule)
+            .overlay(Capsule().strokeBorder(Theme.attention.opacity(0.5)))
             .fixedSize()
             .accessibilityIdentifier("needs-sign-in")
     }

@@ -355,8 +355,10 @@ struct ProvidersView: View {
     /// The login being renamed from the list, and the label typed for it.
     @State private var renaming: Change?
     @State private var label = ""
-    /// The login asked about removing from the list.
+    /// The login on several machines whose removal waits for one to be chosen.
     @State private var removing: Change?
+    /// The removal being confirmed.
+    @State private var removal: DestructiveAction?
     /// Why the last rename or removal from the list was refused.
     @State private var changeError: String?
     private let period = UsagePeriod.week
@@ -429,24 +431,21 @@ struct ProvidersView: View {
             Text(change.target.onHub ? "On every host of the hub. Leave it empty to go back to its email."
                  : "On every machine you own.")
         }
-        .confirmationDialog(removing.map { question($0).title } ?? "", isPresented: Binding(
+        // A login on several machines is removed from one at a time: this picks the machine,
+        // then the confirmation states what goes from it.
+        .confirmationDialog("Remove \(removing?.login.title ?? "") from which machine?", isPresented: Binding(
             get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible,
                             presenting: removing) { change in
-            switch change.target {
-            case .hubLogin:
-                Button("Remove Login", role: .destructive) { remove(change) }
-            case .accounts(let rows) where rows.count == 1:
-                Button("Remove Account", role: .destructive) { remove(change) }
-                    .disabled(!rows[0].place.connected)
-            case .accounts(let rows):
+            if case .accounts(let rows) = change.target {
                 ForEach(rows) { row in
-                    Button("Remove from \(row.place.name)", role: .destructive) { remove(change, row: row) }
+                    Button(row.place.name) { confirmRemoval(change, row: row) }
                         .disabled(!row.place.connected)
                 }
             }
-        } message: { change in
-            Text(question(change).message)
+        } message: { _ in
+            Text("Each machine keeps its own copy of the login. You’ll see what goes before anything is removed.")
         }
+        .destructiveConfirmation($removal)
     }
 
     /// The page's sections, a List on iPhone so each account row swipes, stacked in a scroll
@@ -498,18 +497,24 @@ struct ProvidersView: View {
                 label = login.subtitle ?? (login.email == nil ? login.account.label : "")
                 renaming = Change(login: login, target: target)
             },
-            remove: { login, target in removing = Change(login: login, target: target) }))
+            remove: { login, target in confirmRemoval(Change(login: login, target: target)) }))
         HerderVersionsSection(fleet: fleet).padding(.top, 28)
         if !fleet.mcpMachines.isEmpty { McpServersSection(fleet: fleet).padding(.top, 28) }
         if let report, !report.models.isEmpty { models(report.models).padding(.top, 28) }
     }
 
-    private func question(_ change: Change) -> (title: String, message: String) {
-        change.target.removalQuestion(title: change.login.title)
-    }
-
-    private func remove(_ change: Change, row: AccountMachine? = nil) {
-        Task { changeError = await LoginChanges(fleet: fleet).remove(change.target, row: row) }
+    /// Asks to remove `change`'s login from `row`'s machine, or from its only place; first asks
+    /// which machine when it is on several.
+    private func confirmRemoval(_ change: Change, row: AccountMachine? = nil) {
+        let fleet = fleet
+        if let action = change.target.removal(of: change.login, row: row, perform: {
+            await LoginChanges(fleet: fleet).remove(change.target, row: row)
+        }) {
+            removing = nil
+            removal = action
+        } else {
+            removing = change
+        }
     }
 
     /// The week's tokens and dollars per model, folded away until asked for.
@@ -542,8 +547,8 @@ struct ProvidersView: View {
                         .padding(.vertical, 10)
                     }
                 }
-                .background(.card, in: .rect(cornerRadius: Theme.corner))
-                .overlay(RoundedRectangle(cornerRadius: Theme.corner).strokeBorder(Theme.stroke))
+                .background(.card, in: .rect(cornerRadius: Radius.lg))
+                .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
             }
         }
     }
@@ -652,7 +657,7 @@ struct ProvidersPage: View {
     /// Signed-out accounts, failed installs and accounts missing on machines, each with its fix.
     private var attention: some View {
         VStack(alignment: .leading, spacing: 8) {
-            SectionHeading(title: "Needs you", tint: Theme.accent)
+            SectionHeading(title: "Needs you", tint: Theme.attention)
             ForEach(overview.signedOut) { signedOut in
                 let name = "\(ModelCatalog.providerName(signedOut.login.provider)) · \(signedOut.login.title)"
                 problem(urgency: .needsYou, title: "\(name) is signed out on \(signedOut.place.name)") {
@@ -733,8 +738,8 @@ struct ProvidersPage: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(Theme.cellPadding)
-        .background(.card, in: .rect(cornerRadius: Theme.corner))
-        .overlay(RoundedRectangle(cornerRadius: Theme.corner).strokeBorder(urgency.color.opacity(0.45)))
+        .background(.card, in: .rect(cornerRadius: Radius.lg))
+        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(urgency.color.opacity(0.45)))
     }
 
     private func problemText<Detail: View>(urgency: Urgency, title: String, detail: () -> Detail) -> some View {
@@ -872,9 +877,9 @@ struct ProviderAccountRow: View {
     /// endpoint account, whose server holds its limits.
     @ViewBuilder private func session(resets: Bool) -> some View {
         if login.signedOutEverywhere {
-            Text("Signed out").font(Theme.meta.weight(.medium)).foregroundStyle(Theme.accent)
+            Text("Signed out").font(Theme.meta.weight(.medium)).foregroundStyle(Theme.attention)
                 .padding(.horizontal, 8).padding(.vertical, 2)
-                .background(Theme.accent.opacity(0.12), in: .capsule)
+                .background(Theme.attention.opacity(0.12), in: .capsule)
                 .fixedSize()
         } else if let session = login.session {
             limit(session, resets: resets)
@@ -1234,10 +1239,10 @@ struct VersionCell: View {
             case .missing:
                 Text("Not installed").font(.caption).foregroundStyle(Theme.tertiary)
             case .outdated:
-                Image(systemName: "arrow.up.circle.fill").font(.caption).foregroundStyle(Theme.accent)
+                Image(systemName: "arrow.up.circle.fill").font(.caption).foregroundStyle(Theme.attention)
                 Text(cell.version ?? "").font(Theme.monoSmall).foregroundStyle(Theme.text)
                 if showsAvailable, let available = cell.available {
-                    Text("→ \(available)").font(Theme.monoSmall).foregroundStyle(Theme.accent)
+                    Text("→ \(available)").font(Theme.monoSmall).foregroundStyle(Theme.attention)
                         .help("Update available → \(available)")
                 }
             case .current, .unknown:
@@ -1262,47 +1267,6 @@ struct CellAction: View {
                 .disabled(cell.blocked != nil)
                 .help(cell.blocked ?? "\(action.title) \(ModelCatalog.providerName(cell.provider)) on \(cell.machine)")
         }
-    }
-}
-
-/// A small quiet capsule: fallback-only, and the like.
-struct Badge: View {
-    let text: String
-
-    var body: some View {
-        Text(text)
-            .font(.caption2.weight(.semibold)).foregroundStyle(Theme.secondary)
-            .padding(.horizontal, 6).padding(.vertical, 1)
-            .background(Theme.raised, in: .capsule)
-            .lineLimit(1)
-    }
-}
-
-/// A compact button for actions inside a card or section header; `prominent` for the one that
-/// matters most there.
-struct PillButton: View {
-    let title: String
-    var symbol: String?
-    var prominent = false
-    let action: () -> Void
-    @Environment(\.isEnabled) private var enabled
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 4) {
-                if let symbol { Image(systemName: symbol).imageScale(.small) }
-                Text(title)
-            }
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(Theme.text)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .primaryFill(in: .capsule, on: prominent)
-            .opacity(enabled ? 1 : 0.45)
-            .contentShape(.capsule)
-            .fixedSize()
-        }
-        .buttonStyle(.plain)
     }
 }
 
@@ -1347,6 +1311,6 @@ struct FailureOutput: View {
         }
         .defaultScrollAnchor(.bottom)
         .frame(maxHeight: 220)
-        .background(.card, in: .rect(cornerRadius: Theme.corner))
+        .background(.card, in: .rect(cornerRadius: Radius.lg))
     }
 }

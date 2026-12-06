@@ -62,7 +62,7 @@ struct QRScanner: View {
                     .foregroundStyle(camera.error == nil ? Theme.text : Theme.failure)
                     .padding(14)
                     .frame(maxWidth: .infinity)
-                    .background(Theme.sheet.opacity(0.9), in: .rect(cornerRadius: Theme.corner))
+                    .background(Theme.sheet.opacity(0.9), in: .rect(cornerRadius: Radius.lg))
                     .padding(20)
             }
         }
