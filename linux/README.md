@@ -82,3 +82,8 @@ the fake adapter.
 `cargo test -p herder-gtk screenshots -- --ignored` renders the demo fleet into
 `docs/screenshots/p8-8/`; `design_gallery_screenshots` renders the design system's gallery
 (`herder-gtk --design-gallery`) into `docs/screenshots/ds-1/`.
+
+Broadway crashes (`decode_nodes: assertion failed (node != NULL)`) when an `adw::Dialog` that
+opens on a `gtk::Entry` is presented: `confirm_destructive` with typing, and the import forms.
+Render the dialog's content inline in a window of its own instead (`design::confirmation`, as the
+gallery does). The crash also comes now and then after expander or scroll changes; run again.
