@@ -44,8 +44,9 @@ import Testing
                         named: "settings-diagnostics-ask-\(scheme).png")
     }
 
-    @Test(arguments: [("mac", 1040.0), ("iphone", 390.0)], schemes)
-    func drawsAProjectsSettings(width: (name: String, points: Double), scheme: String) async throws {
+    /// At the Mac's width only: hosted on the Mac, the page keeps the index the iPhone drops.
+    @Test(arguments: schemes)
+    func drawsAProjectsSettings(scheme: String) async throws {
         guard case .opened(let fleet) = Profile.open(at: temporaryProfile(), client: "test") else {
             throw CocoaError(.fileWriteUnknown)
         }
@@ -62,10 +63,8 @@ import Testing
         let server = machine("t", name: "trash-can-01", sessions: [], projects: [herder("~/src/herder")])
         fleet.setMachinesForTesting([work, server, machine("d", name: "draugelis", sessions: [])])
         let group = try #require(fleet.lists.projects.first { $0.projectId == id })
-        let page = ProjectSettingsPage(fleet: fleet, projectId: group.id)
-            .frame(height: width.name == "mac" ? 1100 : 1600)
-        try await shoot(page, width: width.points, scheme: scheme, fits: false,
-                        named: "settings-project-\(width.name)-\(scheme).png")
+        let page = ProjectSettingsPage(fleet: fleet, projectId: group.id).frame(height: 1100)
+        try await shoot(page, width: 1040, scheme: scheme, fits: false, named: "settings-project-mac-\(scheme).png")
     }
 
     @Test(arguments: ["login", "endpoint"], schemes)
