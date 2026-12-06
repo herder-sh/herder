@@ -16,38 +16,38 @@ expression: dump(&buffer)
 |│ h2 under Reference                        │|
 |╰───────────────────────────────────────────╯|
 
- 0   0..45  fg=#0a84ff bg=#111111
- 1   0..1   fg=#0a84ff bg=#111111
- 1   1..2   fg=#ededed bg=#111111
- 1   2..3   fg=#ededed bg=#111111 REVERSED
- 1   3..44  fg=#ededed bg=#111111
- 1  44..45  fg=#0a84ff bg=#111111
- 2   0..1   fg=#0a84ff bg=#111111
- 2   1..44  fg=#ededed bg=#111111
- 2  44..45  fg=#0a84ff bg=#111111
- 3   0..18  fg=#0a84ff bg=#111111
- 3  18..29  fg=#ededed bg=#111111
- 3  29..42  fg=#7e7e7e bg=#111111
- 3  42..45  fg=#0a84ff bg=#111111
- 4   0..45  fg=#ededed bg=#111111
- 5   0..45  fg=#3d3d3d bg=#111111
- 6   0..1   fg=#3d3d3d bg=#111111
- 6   1..2   fg=#ededed bg=#111111
- 6   2..43  fg=#7e7e7e bg=#111111
- 6  43..44  fg=#ededed bg=#111111
- 6  44..45  fg=#3d3d3d bg=#111111
- 7   0..1   fg=#3d3d3d bg=#111111
- 7   1..44  fg=#ededed bg=#111111
- 7  44..45  fg=#3d3d3d bg=#111111
- 8   0..18  fg=#3d3d3d bg=#111111
- 8  18..29  fg=#ededed bg=#111111
- 8  29..42  fg=#7e7e7e bg=#111111
- 8  42..45  fg=#3d3d3d bg=#111111
- 9   0..45  fg=#ededed bg=#111111
-10   0..45  fg=#f5a524 bg=#111111
-11   0..1   fg=#f5a524 bg=#111111
-11   1..2   fg=#ededed bg=#111111
-11   2..3   fg=#ededed bg=#111111 REVERSED
-11   3..44  fg=#ededed bg=#111111
-11  44..45  fg=#f5a524 bg=#111111
-12   0..45  fg=#f5a524 bg=#111111
+ 0   0..45  fg=#0a84ff bg=#1e1e1e
+ 1   0..1   fg=#0a84ff bg=#1e1e1e
+ 1   1..2   fg=#ececec bg=#1e1e1e
+ 1   2..3   fg=#ececec bg=#1e1e1e REVERSED
+ 1   3..44  fg=#ececec bg=#1e1e1e
+ 1  44..45  fg=#0a84ff bg=#1e1e1e
+ 2   0..1   fg=#0a84ff bg=#1e1e1e
+ 2   1..44  fg=#ececec bg=#1e1e1e
+ 2  44..45  fg=#0a84ff bg=#1e1e1e
+ 3   0..18  fg=#0a84ff bg=#1e1e1e
+ 3  18..29  fg=#ececec bg=#1e1e1e
+ 3  29..42  fg=#858585 bg=#1e1e1e
+ 3  42..45  fg=#0a84ff bg=#1e1e1e
+ 4   0..45  fg=#ececec bg=#1e1e1e
+ 5   0..45  fg=#474747 bg=#1e1e1e
+ 6   0..1   fg=#474747 bg=#1e1e1e
+ 6   1..2   fg=#ececec bg=#1e1e1e
+ 6   2..43  fg=#858585 bg=#1e1e1e
+ 6  43..44  fg=#ececec bg=#1e1e1e
+ 6  44..45  fg=#474747 bg=#1e1e1e
+ 7   0..1   fg=#474747 bg=#1e1e1e
+ 7   1..44  fg=#ececec bg=#1e1e1e
+ 7  44..45  fg=#474747 bg=#1e1e1e
+ 8   0..18  fg=#474747 bg=#1e1e1e
+ 8  18..29  fg=#ececec bg=#1e1e1e
+ 8  29..42  fg=#858585 bg=#1e1e1e
+ 8  42..45  fg=#474747 bg=#1e1e1e
+ 9   0..45  fg=#ececec bg=#1e1e1e
+10   0..45  fg=#ff9f0a bg=#1e1e1e
+11   0..1   fg=#ff9f0a bg=#1e1e1e
+11   1..2   fg=#ececec bg=#1e1e1e
+11   2..3   fg=#ececec bg=#1e1e1e REVERSED
+11   3..44  fg=#ececec bg=#1e1e1e
+11  44..45  fg=#ff9f0a bg=#1e1e1e
+12   0..45  fg=#ff9f0a bg=#1e1e1e

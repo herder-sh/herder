@@ -2,7 +2,7 @@
   "theme": {
     "primary": 12,
     "secondary": "none",
-    "accent": 5,
+    "accent": "none",
     "error": 1,
     "warning": 3,
     "success": 2,
@@ -28,6 +28,6 @@
     "stateWaiting": 8,
     "stateIdle": 8,
     "usageLow": "none",
-    "usageHigh": 5
+    "usageHigh": "none"
   }
 }

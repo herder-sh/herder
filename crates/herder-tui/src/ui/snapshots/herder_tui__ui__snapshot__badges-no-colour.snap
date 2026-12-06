@@ -12,7 +12,7 @@ expression: dump(&buffer)
  0   9..10  fg=Reset bg=Reset
  0  10..20  fg=Reset bg=Reset BOLD | REVERSED
  0  20..21  fg=Reset bg=Reset
- 0  21..31  fg=Reset bg=Reset BOLD
+ 0  21..31  fg=Reset bg=Reset BOLD | REVERSED
  0  31..40  fg=Reset bg=Reset
  1   0..40  fg=Reset bg=Reset
  2   0..40  fg=Reset bg=Reset

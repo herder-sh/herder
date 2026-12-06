@@ -164,7 +164,7 @@ impl Gallery {
             gap(),
             badge::neutral(ui, "NAVIGATE"),
             gap(),
-            badge::solid(ui, "APPROVAL", theme.attention),
+            badge::neutral(ui, "APPROVAL"),
         ])
         .render(inset(next(&mut y, 1)), buf);
         y += 1;

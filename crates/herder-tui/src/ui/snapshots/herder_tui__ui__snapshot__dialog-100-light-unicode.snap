@@ -15,53 +15,53 @@ expression: dump(&buffer)
 |behind the dialog: what it covers dims                                                              |
 |behind the dialog: what it covers dims                                                              |
 
- 0   0..100 fg=#737373 bg=#fafafa
- 1   0..100 fg=#737373 bg=#fafafa
- 2   0..20  fg=#737373 bg=#fafafa
- 2  20..22  fg=#ffffff bg=#ffffff
- 2  22..27  fg=#171717 bg=#ffffff BOLD
- 2  27..74  fg=#ffffff bg=#ffffff
- 2  74..79  fg=#737373 bg=#ffffff
- 2  79..80  fg=#ffffff bg=#ffffff
- 2  80..100 fg=#737373 bg=#fafafa
- 3   0..20  fg=#737373 bg=#fafafa
- 3  20..21  fg=#ffffff bg=#ffffff
- 3  21..79  fg=#171717 bg=#ffffff
- 3  79..80  fg=#ffffff bg=#ffffff
- 3  80..100 fg=#737373 bg=#fafafa
- 4   0..20  fg=#737373 bg=#fafafa
- 4  20..21  fg=#ffffff bg=#ffffff
- 4  21..79  fg=#171717 bg=#ffffff
- 4  79..80  fg=#ffffff bg=#ffffff
- 4  80..100 fg=#737373 bg=#fafafa
- 5   0..20  fg=#737373 bg=#fafafa
- 5  20..21  fg=#ffffff bg=#ffffff
- 5  21..79  fg=#171717 bg=#ffffff
- 5  79..80  fg=#ffffff bg=#ffffff
- 5  80..100 fg=#737373 bg=#fafafa
- 6   0..20  fg=#737373 bg=#fafafa
- 6  20..21  fg=#ffffff bg=#ffffff
- 6  21..79  fg=#171717 bg=#ffffff
- 6  79..80  fg=#ffffff bg=#ffffff
- 6  80..100 fg=#737373 bg=#fafafa
- 7   0..20  fg=#737373 bg=#fafafa
- 7  20..21  fg=#ffffff bg=#ffffff
- 7  21..23  fg=#171717 bg=#ffffff
- 7  23..28  fg=#171717 bg=#ffffff BOLD
- 7  28..33  fg=#737373 bg=#ffffff
- 7  33..35  fg=#171717 bg=#ffffff
- 7  35..38  fg=#171717 bg=#ffffff BOLD
- 7  38..44  fg=#737373 bg=#ffffff
- 7  44..79  fg=#171717 bg=#ffffff
- 7  79..80  fg=#ffffff bg=#ffffff
- 7  80..100 fg=#737373 bg=#fafafa
- 8   0..20  fg=#737373 bg=#fafafa
- 8  20..21  fg=#ffffff bg=#ffffff
- 8  21..79  fg=#171717 bg=#ffffff
- 8  79..80  fg=#ffffff bg=#ffffff
- 8  80..100 fg=#737373 bg=#fafafa
- 9   0..20  fg=#737373 bg=#fafafa
- 9  20..80  fg=#ffffff bg=#ffffff
- 9  80..100 fg=#737373 bg=#fafafa
-10   0..100 fg=#737373 bg=#fafafa
-11   0..100 fg=#737373 bg=#fafafa
+ 0   0..100 fg=#7a7a7e bg=#ffffff
+ 1   0..100 fg=#7a7a7e bg=#ffffff
+ 2   0..20  fg=#7a7a7e bg=#ffffff
+ 2  20..22  fg=#f7f7f7 bg=#f7f7f7
+ 2  22..27  fg=#1d1d1f bg=#f7f7f7 BOLD
+ 2  27..74  fg=#f7f7f7 bg=#f7f7f7
+ 2  74..79  fg=#7a7a7e bg=#f7f7f7
+ 2  79..80  fg=#f7f7f7 bg=#f7f7f7
+ 2  80..100 fg=#7a7a7e bg=#ffffff
+ 3   0..20  fg=#7a7a7e bg=#ffffff
+ 3  20..21  fg=#f7f7f7 bg=#f7f7f7
+ 3  21..79  fg=#1d1d1f bg=#f7f7f7
+ 3  79..80  fg=#f7f7f7 bg=#f7f7f7
+ 3  80..100 fg=#7a7a7e bg=#ffffff
+ 4   0..20  fg=#7a7a7e bg=#ffffff
+ 4  20..21  fg=#f7f7f7 bg=#f7f7f7
+ 4  21..79  fg=#1d1d1f bg=#f7f7f7
+ 4  79..80  fg=#f7f7f7 bg=#f7f7f7
+ 4  80..100 fg=#7a7a7e bg=#ffffff
+ 5   0..20  fg=#7a7a7e bg=#ffffff
+ 5  20..21  fg=#f7f7f7 bg=#f7f7f7
+ 5  21..79  fg=#1d1d1f bg=#f7f7f7
+ 5  79..80  fg=#f7f7f7 bg=#f7f7f7
+ 5  80..100 fg=#7a7a7e bg=#ffffff
+ 6   0..20  fg=#7a7a7e bg=#ffffff
+ 6  20..21  fg=#f7f7f7 bg=#f7f7f7
+ 6  21..79  fg=#1d1d1f bg=#f7f7f7
+ 6  79..80  fg=#f7f7f7 bg=#f7f7f7
+ 6  80..100 fg=#7a7a7e bg=#ffffff
+ 7   0..20  fg=#7a7a7e bg=#ffffff
+ 7  20..21  fg=#f7f7f7 bg=#f7f7f7
+ 7  21..23  fg=#1d1d1f bg=#f7f7f7
+ 7  23..28  fg=#1d1d1f bg=#f7f7f7 BOLD
+ 7  28..33  fg=#7a7a7e bg=#f7f7f7
+ 7  33..35  fg=#1d1d1f bg=#f7f7f7
+ 7  35..38  fg=#1d1d1f bg=#f7f7f7 BOLD
+ 7  38..44  fg=#7a7a7e bg=#f7f7f7
+ 7  44..79  fg=#1d1d1f bg=#f7f7f7
+ 7  79..80  fg=#f7f7f7 bg=#f7f7f7
+ 7  80..100 fg=#7a7a7e bg=#ffffff
+ 8   0..20  fg=#7a7a7e bg=#ffffff
+ 8  20..21  fg=#f7f7f7 bg=#f7f7f7
+ 8  21..79  fg=#1d1d1f bg=#f7f7f7
+ 8  79..80  fg=#f7f7f7 bg=#f7f7f7
+ 8  80..100 fg=#7a7a7e bg=#ffffff
+ 9   0..20  fg=#7a7a7e bg=#ffffff
+ 9  20..80  fg=#f7f7f7 bg=#f7f7f7
+ 9  80..100 fg=#7a7a7e bg=#ffffff
+10   0..100 fg=#7a7a7e bg=#ffffff
+11   0..100 fg=#7a7a7e bg=#ffffff

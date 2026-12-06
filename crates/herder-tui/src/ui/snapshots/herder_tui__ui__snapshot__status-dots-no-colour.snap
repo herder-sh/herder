@@ -14,8 +14,8 @@ expression: dump(&buffer)
 | ◉ ✗ ✓ ● ◌ ○ ▪ → ·  |
 
  0   0..1   fg=Reset bg=Reset
- 0   1..12  fg=Reset bg=Reset BOLD
- 0  12..20  fg=Reset bg=Reset
+ 0   1..2   fg=Reset bg=Reset BOLD
+ 0   2..20  fg=Reset bg=Reset
  1   0..20  fg=Reset bg=Reset
  2   0..20  fg=Reset bg=Reset
  3   0..20  fg=Reset bg=Reset

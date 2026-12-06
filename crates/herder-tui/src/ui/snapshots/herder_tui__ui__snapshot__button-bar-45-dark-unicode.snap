@@ -6,44 +6,44 @@ expression: dump(&buffer)
 | y allow   n deny   < back   ^c stop   : cmd |
 | n deny   < back   ^c stop   : cmd   ? help  |
 
- 0   0..2   fg=#0a84ff bg=#272727 BOLD
- 0   2..9   fg=#ededed bg=#272727
- 0   9..10  fg=#ededed bg=#111111
- 0  10..12  fg=#0a84ff bg=#272727 BOLD
- 0  12..18  fg=#ededed bg=#272727
- 0  18..19  fg=#ededed bg=#111111
- 0  19..21  fg=#0a84ff bg=#272727 BOLD
- 0  21..27  fg=#ededed bg=#272727
- 0  27..28  fg=#ededed bg=#111111
- 0  28..31  fg=#0a84ff bg=#272727 BOLD
- 0  31..37  fg=#ededed bg=#272727
- 0  37..38  fg=#ededed bg=#111111
- 0  38..40  fg=#0a84ff bg=#272727 BOLD
- 0  40..45  fg=#ededed bg=#272727
- 1   0..9   fg=#111111 bg=#0a84ff BOLD
- 1   9..10  fg=#ededed bg=#111111
- 1  10..12  fg=#0a84ff bg=#272727 BOLD
- 1  12..18  fg=#ededed bg=#272727
- 1  18..19  fg=#ededed bg=#111111
- 1  19..21  fg=#0a84ff bg=#272727 BOLD
- 1  21..27  fg=#ededed bg=#272727
- 1  27..28  fg=#ededed bg=#111111
- 1  28..31  fg=#0a84ff bg=#272727 BOLD
- 1  31..37  fg=#ededed bg=#272727
- 1  37..38  fg=#ededed bg=#111111
- 1  38..40  fg=#0a84ff bg=#272727 BOLD
- 1  40..45  fg=#ededed bg=#272727
- 2   0..2   fg=#0a84ff bg=#272727 BOLD
- 2   2..8   fg=#ededed bg=#272727
- 2   8..9   fg=#ededed bg=#111111
- 2   9..11  fg=#0a84ff bg=#272727 BOLD
- 2  11..17  fg=#ededed bg=#272727
- 2  17..18  fg=#ededed bg=#111111
- 2  18..21  fg=#0a84ff bg=#272727 BOLD
- 2  21..27  fg=#ededed bg=#272727
- 2  27..28  fg=#ededed bg=#111111
- 2  28..30  fg=#0a84ff bg=#272727 BOLD
- 2  30..35  fg=#ededed bg=#272727
- 2  35..36  fg=#ededed bg=#111111
- 2  36..44  fg=#111111 bg=#0a84ff BOLD
- 2  44..45  fg=#ededed bg=#111111
+ 0   0..2   fg=#0a84ff bg=#3a3a3a BOLD
+ 0   2..9   fg=#ececec bg=#3a3a3a
+ 0   9..10  fg=#ececec bg=#1e1e1e
+ 0  10..12  fg=#0a84ff bg=#3a3a3a BOLD
+ 0  12..18  fg=#ececec bg=#3a3a3a
+ 0  18..19  fg=#ececec bg=#1e1e1e
+ 0  19..21  fg=#0a84ff bg=#3a3a3a BOLD
+ 0  21..27  fg=#ececec bg=#3a3a3a
+ 0  27..28  fg=#ececec bg=#1e1e1e
+ 0  28..31  fg=#0a84ff bg=#3a3a3a BOLD
+ 0  31..37  fg=#ececec bg=#3a3a3a
+ 0  37..38  fg=#ececec bg=#1e1e1e
+ 0  38..40  fg=#0a84ff bg=#3a3a3a BOLD
+ 0  40..45  fg=#ececec bg=#3a3a3a
+ 1   0..9   fg=#ffffff bg=#0a84ff BOLD
+ 1   9..10  fg=#ececec bg=#1e1e1e
+ 1  10..12  fg=#0a84ff bg=#3a3a3a BOLD
+ 1  12..18  fg=#ececec bg=#3a3a3a
+ 1  18..19  fg=#ececec bg=#1e1e1e
+ 1  19..21  fg=#0a84ff bg=#3a3a3a BOLD
+ 1  21..27  fg=#ececec bg=#3a3a3a
+ 1  27..28  fg=#ececec bg=#1e1e1e
+ 1  28..31  fg=#0a84ff bg=#3a3a3a BOLD
+ 1  31..37  fg=#ececec bg=#3a3a3a
+ 1  37..38  fg=#ececec bg=#1e1e1e
+ 1  38..40  fg=#0a84ff bg=#3a3a3a BOLD
+ 1  40..45  fg=#ececec bg=#3a3a3a
+ 2   0..2   fg=#0a84ff bg=#3a3a3a BOLD
+ 2   2..8   fg=#ececec bg=#3a3a3a
+ 2   8..9   fg=#ececec bg=#1e1e1e
+ 2   9..11  fg=#0a84ff bg=#3a3a3a BOLD
+ 2  11..17  fg=#ececec bg=#3a3a3a
+ 2  17..18  fg=#ececec bg=#1e1e1e
+ 2  18..21  fg=#0a84ff bg=#3a3a3a BOLD
+ 2  21..27  fg=#ececec bg=#3a3a3a
+ 2  27..28  fg=#ececec bg=#1e1e1e
+ 2  28..30  fg=#0a84ff bg=#3a3a3a BOLD
+ 2  30..35  fg=#ececec bg=#3a3a3a
+ 2  35..36  fg=#ececec bg=#1e1e1e
+ 2  36..44  fg=#ffffff bg=#0a84ff BOLD
+ 2  44..45  fg=#ececec bg=#1e1e1e

@@ -33,12 +33,11 @@ pub(super) fn draw(frame: &mut Frame, area: Rect, app: &App, hits: &mut Hits) {
     let ui = app.ui();
     let mut lead = Vec::new();
     if let Some(mode) = app.mode() {
-        // Colour only where it means something: typing goes in the accent, a question for
-        // the user in attention; the other modes are neutral.
+        // Typing goes in the accent, as focus does; the other modes are neutral, and a
+        // question for the user shows as its dot beside the count.
         lead.push(match mode {
             Mode::Prompt => badge::solid(ui, mode.label(), ui.theme.primary),
-            Mode::Approval => badge::solid(ui, mode.label(), ui.theme.attention),
-            Mode::Navigate | Mode::Leader => badge::neutral(ui, mode.label()),
+            Mode::Approval | Mode::Navigate | Mode::Leader => badge::neutral(ui, mode.label()),
         });
     }
     let waiting = app.waiting().len();
@@ -47,10 +46,8 @@ pub(super) fn draw(frame: &mut Frame, area: Rect, app: &App, hits: &mut Hits) {
         lead.push(Span::styled(notice.clone(), ui.tone(Tone::Warning)));
     } else if waiting > 0 && app.focus != Focus::Inbox {
         lead.push(Span::raw(" ".repeat(GAP)));
-        lead.push(Span::styled(
-            format!("{} {waiting} waiting", ui.glyphs.state(State::NeedsYou)),
-            state::style(ui, State::NeedsYou),
-        ));
+        lead.push(state::dot(ui, State::NeedsYou));
+        lead.push(Span::styled(format!(" {waiting} waiting"), ui.secondary()));
     }
     let hints = hints(app);
     let shown: Vec<Hint> = hints.iter().map(|(hint, _)| hint.clone()).collect();

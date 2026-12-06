@@ -120,11 +120,8 @@ pub(super) fn draw(frame: &mut Frame, area: Rect, app: &mut App, hits: &mut Hits
 fn header(frame: &mut Frame, area: Rect, app: &App, hits: &mut Hits) {
     let ui = app.ui();
     let waiting = app.waiting().len();
-    let inbox_style = if waiting > 0 {
-        state::style(ui, State::NeedsYou)
-    } else {
-        ui.muted()
-    };
+    // Words stay neutral: a waiting inbox reads in bold, and the rows' marks carry the colour.
+    let inbox_style = if waiting > 0 { ui.strong() } else { ui.muted() };
     let brand = Span::styled("herder", ui.strong());
     let inbox = Span::styled(format!("inbox {waiting}"), inbox_style);
     let collapse = Span::styled(ui.glyphs.collapse, ui.accent());
@@ -449,10 +446,7 @@ fn row_text(
     let ui = app.ui();
     let needing = |row: &Row| match app.row_needing(row) {
         0 => Vec::new(),
-        n => vec![Span::styled(
-            n.to_string(),
-            state::style(ui, State::NeedsYou),
-        )],
+        n => vec![Span::styled(n.to_string(), ui.secondary())],
     };
     match row {
         Row::Project(_) | Row::Chats => {
@@ -579,10 +573,7 @@ fn session_text(
     if needing > 0 {
         push_spaced(
             &mut right,
-            vec![Span::styled(
-                needing.to_string(),
-                state::style(ui, State::NeedsYou),
-            )],
+            vec![Span::styled(needing.to_string(), ui.secondary())],
         );
     }
     if let Some(mark) = super::composer::waiting_glyph(session) {

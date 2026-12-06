@@ -121,7 +121,7 @@ pub fn buttons(ui: Ui, labels: &[&str], chosen: usize) -> (Line<'static>, Vec<(u
             x += GAP;
         }
         let span = if at == chosen {
-            badge::solid(ui, label, ui.theme.attention)
+            badge::solid(ui, label, ui.theme.primary)
         } else {
             Span::styled(format!(" {label} "), ui.muted())
         };
