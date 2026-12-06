@@ -353,7 +353,7 @@ struct AddAccountForm: View {
         }
         // An endpoint's key is the owner's to enter: a member sees no key field.
         if AccountDraft.supportsEndpoint(draft.provider) && targets.contains(where: \.owner) {
-            FormField(label: "Sign in with", help: Self.signIn(draft)) {
+            FormField(label: "Sign in with") {
                 ChoiceChips(options: Self.kinds(hub: targets.contains { $0.owner && $0.hub != nil }),
                             selection: $draft.kind)
                 .accessibilityIdentifier("account-kind")
@@ -396,15 +396,6 @@ struct AddAccountForm: View {
             } label: {
                 Text("More options").font(Theme.label).foregroundStyle(Theme.secondary)
             }
-        }
-    }
-
-    /// The line under the sign-in choice: what the chosen way needs.
-    static func signIn(_ draft: AccountDraft) -> String {
-        switch draft.kind {
-        case .login: "Opens the provider’s own login in a terminal on each machine."
-        case .endpoint: "Runs on an API server you point it at."
-        case .hub: "Each machine uses the logins on its hub. Nothing to type."
         }
     }
 
