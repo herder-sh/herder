@@ -19,6 +19,26 @@ import Testing
         }
     }
 
+    /// Long skill, machine and server names at a phone's width: nothing may wrap into another
+    /// column or push a control off the row.
+    @Test(arguments: schemes) func drawsLongNamesOnAPhone(scheme: ColorScheme) async throws {
+        let fleet = try sampleFleet(repo: "git@github.com:acme-platform-engineering/agent-skills-library.git", long: true)
+        try await shoot(shell(fleet, .skills), "skills-long", width: 390, scheme: scheme)
+        let lists = try await mcpLists(long: true)
+        let studio = try #require(fleet.machines.first)
+        let machine = McpMachineServers(fleet: fleet, lists: lists, machine: studio, sheet: .constant(nil))
+            .background(.card, in: .rect(cornerRadius: Theme.corner))
+            .padding(20)
+            .frame(maxHeight: .infinity, alignment: .top)
+        try await shoot(machine, "mcp-machine-long", width: 390, height: 420, scheme: scheme)
+        let table = McpServersSection(fleet: fleet, lists: lists).padding(20).frame(maxHeight: .infinity, alignment: .top)
+        try await shoot(table, "mcp-table-long", width: 390, height: 480, scheme: scheme)
+        let library = SkillLibrary(fleet.machines)
+        let skill = try #require(library.skills.first { $0.name == SkillsFixture.longSkill })
+        try await shoot(DestructiveConfirmation(action: SkillsPage(fleet: fleet, sheet: .constant(nil)).deletion(skill, library)),
+                        "skill-delete-long", width: 390, height: 640, scheme: scheme)
+    }
+
     @Test(arguments: schemes) func drawsSkillsNotSynced(scheme: ColorScheme) async throws {
         let fleet = try sampleFleet(repo: nil)
         try await shoot(shell(fleet, .skills), "skills-unsynced", width: 1100, scheme: scheme)
@@ -134,9 +154,10 @@ import Testing
         }
     }
 
-    private func mcpLists() async throws -> McpServerLists {
+    private func mcpLists(long: Bool = false) async throws -> McpServerLists {
         // laptop has github and linear; studio has every server.
-        let lists = McpServerLists(read: { $0 == "laptop" ? Array(SkillsFixture.mcp.prefix(2)) : SkillsFixture.mcp },
+        let all = SkillsFixture.mcp + (long ? [SkillsFixture.longServer] : [])
+        let lists = McpServerLists(read: { $0 == "laptop" ? Array(all.prefix(2)) : all },
                                    write: { _, _ in })
         await lists.reload("studio")
         await lists.reload("laptop")
@@ -145,7 +166,7 @@ import Testing
 
     /// An owned `studio` and `laptop` (behind the library's head when synced) and a teammate's
     /// `build-box`, each with library skills, and two accounts with their own.
-    private func sampleFleet(repo: String?, skills: Bool = true) throws -> Fleet {
+    private func sampleFleet(repo: String?, skills: Bool = true, long: Bool = false) throws -> Fleet {
         guard case .opened(let fleet) = Profile.open(at: temporaryProfile(), client: "test") else {
             throw CancellationError()
         }
@@ -170,11 +191,12 @@ import Testing
         }
         var studio = machine("studio", name: "studio", sessions: [], accounts: accounts)
         studio.skills = status(head: "4f2a91c0", [("deploy", true), ("review-pr", true), ("write-changelog", true),
-                                                 ("triage-issue", false)])
+                                                 ("triage-issue", false)] + (long ? [(SkillsFixture.longSkill, true)] : []))
         var laptop = machine("laptop", name: "laptop", sessions: [], accounts: accounts)
         laptop.skills = status(head: repo == nil ? "4f2a91c0" : "9b17e3d2",
                                [("deploy", true), ("review-pr", false), ("triage-issue", true)])
-        var buildBox = machine("build-box", name: "build-box", sessions: [], role: .member)
+        var buildBox = machine("build-box", name: long ? "build-box-in-the-basement-rack-two" : "build-box",
+                               sessions: [], role: .member)
         buildBox.skills = status(head: "4f2a91c0", [("deploy", true), ("review-pr", true), ("write-changelog", true),
                                                    ("triage-issue", true)])
         fleet.setMachinesForTesting([studio, laptop, buildBox])
@@ -189,7 +211,12 @@ private enum SkillsFixture {
         "review-pr": review,
         "write-changelog": "Draft the changelog entry from the merged pull requests since the last tag.",
         "triage-issue": "Label a new issue, find its owner and ask for what is missing.",
+        longSkill: "Collect the week's deploy, incident and review numbers into a one-page summary for the leadership sync.",
     ]
+
+    static let longSkill = "summarize-weekly-engineering-metrics-for-leadership"
+    static let longServer = McpServerSettings(name: "postgres-analytics-read-only-replica", enabled: true, project: nil,
+                                              transport: .http(url: "https://mcp.internal.acme-platform.example.com/postgres/analytics/readonly", headers: [:]))
 
     static let mcp: [McpServerSettings] = [
         McpServerSettings(name: "github", enabled: true, project: nil, transport: .stdio(

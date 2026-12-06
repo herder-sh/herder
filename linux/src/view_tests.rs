@@ -1530,7 +1530,7 @@ fn skills_lists_the_library_and_its_switches_and_writes_through_the_sheets() {
             }
         ))
     );
-    assert!(has(&skills.texts(), "laptop is behind; pull to get deploy"));
+    assert!(has(&skills.texts(), "Behind; pull to get it"));
 
     // New Skill writes a SKILL.md through devbox, which laptop pulls from.
     let (pull, import, new_skill) = skills.header_buttons();

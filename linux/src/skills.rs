@@ -1002,6 +1002,10 @@ impl SkillsPage {
         let row = adw::ExpanderRow::builder()
             .title(glib::markup_escape_text(&skill.name))
             .subtitle(glib::markup_escape_text(&skill.description))
+            // One line for the name, cut at its end, two for the description; the tooltip has both.
+            .title_lines(1)
+            .subtitle_lines(2)
+            .tooltip_text(format!("{}\n{}", skill.name, skill.description).trim_end())
             .expanded(expanded.contains(&skill.name))
             .build();
         row.add_css_class("skill-row");
@@ -1070,14 +1074,16 @@ impl SkillsPage {
                     row.add_row(&switch);
                 }
                 None => {
+                    // The row names the machine, so its second line need not again.
                     let subtitle = if behind.contains(&&checkout.host_id) {
-                        format!("{} is behind; pull to get {}", checkout.name, skill.name)
+                        "Behind; pull to get it"
                     } else {
-                        format!("Not on {}", checkout.name)
+                        "Not on this machine"
                     };
                     let missing = adw::ActionRow::builder()
                         .title(glib::markup_escape_text(&checkout.name))
-                        .subtitle(glib::markup_escape_text(&subtitle))
+                        .subtitle(subtitle)
+                        .title_lines(1)
                         .build();
                     row.add_row(&missing);
                 }

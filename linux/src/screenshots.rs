@@ -1243,6 +1243,31 @@ fn skills_screenshots() {
     ));
     window.open_project_settings_for_test();
     dialog("project-settings.png");
+
+    // Long names in a narrow window: nothing may wrap into another column or push a control off.
+    let mut long = skills_fleet();
+    long[1].name = "build-box-in-the-basement-rack-two".to_owned();
+    if let Some(status) = long[0].skills.as_mut() {
+        status.skills.push(
+            serde_json::from_value(json!({
+                "name": "summarize-weekly-engineering-metrics-for-leadership",
+                "description": "Collect the week's deploy, incident and review numbers into a \
+                                one-page summary for the leadership sync",
+                "enabled": true, "providers": ["claude", "codex"],
+            }))
+            .expect("a skill"),
+        );
+    }
+    window.show_machines(&long);
+    window.set_size(760, 900);
+    window.pick_for_test(crate::lists::Section::Skills);
+    for row in window.skills().rows(crate::skills::Tab::Library) {
+        if let Ok(row) = row.downcast::<adw::ExpanderRow>() {
+            row.set_expanded(true);
+        }
+    }
+    settle(Duration::from_millis(1500));
+    capture(&window.root(), &dir.join("skills-long.png"));
 }
 
 /// `studio`, whose bots trash-can and acme-ops started conversations: one waits for the user.
