@@ -66,19 +66,24 @@ struct ProjectIconRow: View {
                                                     background: background),
                             size: 32)
                 if project.iconUploaded {
-                    button("Reset") { await upload(nil) }
+                    // Says what it does: the repository's own icon comes back.
+                    Button("Use Repository Icon") { Task { await upload(nil) } }
+                        .buttonStyle(.ghost)
+                        .help("Removes the icon you uploaded from your machines; the icon in the repository shows again")
                 }
                 #if os(iOS)
-                Menu {
+                Menu("Choose Image…") {
                     PhotosPicker(selection: $photo, matching: .images) { Label("Photo Library", systemImage: "photo") }
                     Button { choosingFile = true } label: { Label("Files…", systemImage: "folder") }
-                } label: {
-                    label("Choose image…")
                 }
+                .buttonStyle(.secondary)
+                .menuIndicator(.hidden)
                 #else
-                button("Choose image…") { choosingFile = true }
+                Button("Choose Image…") { choosingFile = true }
+                    .buttonStyle(.secondary)
                 #endif
             }
+            .controlSize(.small)
             .disabled(busy)
         }
         .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.image]) { result in
@@ -101,22 +106,8 @@ struct ProjectIconRow: View {
     }
 
     private var detail: String {
-        if project.iconUploaded { return "Uploaded" }
-        return project.icon == nil ? "None found in the clone" : "Found in the clone"
-    }
-
-    private func label(_ title: String) -> some View {
-        Text(title)
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(Theme.text)
-            .padding(.horizontal, 12)
-            .frame(height: 32)
-            .background(Theme.raised, in: .rect(cornerRadius: 7))
-    }
-
-    private func button(_ title: String, action: @escaping () async -> Void) -> some View {
-        Button { Task { await action() } } label: { label(title) }
-            .buttonStyle(.plain)
+        if project.iconUploaded { return "Uploaded by you" }
+        return project.icon == nil ? "None in the repository" : "From the repository"
     }
 
     private func pick(_ result: Result<URL, any Error>) async {
