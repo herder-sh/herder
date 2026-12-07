@@ -66,7 +66,7 @@ struct AddMachineTests {
 
     @Test func doneSaysWhichDevicesCanUseTheNewMachine() {
         #expect(AddMachineView.coverage(Directory.Device(id: "mac", kind: .mac, current: true)) == "Signed in")
-        #expect(AddMachineView.coverage(Directory.Device(id: "phone", kind: .phone)) == "Not on it yet: Add a Device brings it over")
+        #expect(AddMachineView.coverage(Directory.Device(id: "phone", kind: .phone)) == "Not on it yet")
         #expect(AddMachineView.coverage(Directory.Device(id: "tui", kind: .terminal, host: "trash-can-01")) == "Not needed")
     }
 }

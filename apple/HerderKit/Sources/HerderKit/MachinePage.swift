@@ -105,10 +105,10 @@ struct MachinePage: View {
                 }
                 if runsSessions && machine.role == .owner && machine.connection == .connected {
                     BackupSection(fleet: fleet, machine: machine, sheet: $sheet).detailSection("Backup")
-                    SecretsSection(fleet: fleet, machine: machine, sheet: $sheet).detailSection("Secrets")
+                    SecretsSection(fleet: fleet, machine: machine).detailSection("Secrets")
                     MachineBotsSection(fleet: fleet, machine: machine).detailSection("Bots")
                 } else if runsSessions && machine.role == .member {
-                    SecretsSection(fleet: fleet, machine: machine, sheet: $sheet).detailSection("Secrets")
+                    SecretsSection(fleet: fleet, machine: machine).detailSection("Secrets")
                 }
                 if machine.connection == .connected {
                     PeopleLink(hostId: machine.hostId).detailSection("People")
@@ -235,7 +235,7 @@ struct MachinePage: View {
             }
             ForEach(missing, id: \.login.id) { gap in
                 RowDivider()
-                DataRow(title: "\(ModelCatalog.providerName(gap.login.provider)) · \(gap.login.email ?? gap.login.account.label)",
+                DataRow(title: Self.title(gap.login.provider, gap.login.email ?? gap.login.account.label),
                         subtitle: "Not set up here · on \(gap.login.on.map(\.name).joined(separator: ", "))") {
                     ProviderMark(provider: gap.login.provider, size: 16).frame(width: 18).opacity(0.6)
                 } accessories: {
@@ -278,8 +278,8 @@ struct MachinePage: View {
     /// An account: who it is, then signed out or what is left of its tightest limit; it opens
     /// the account's page.
     private func accountRow(_ account: Account, login: ProviderAccounts.Login?) -> some View {
-        DataRow(title: "\(ModelCatalog.providerName(account.provider)) · \(account.label)",
-                subtitle: account.email.map { "\($0) · \(account.accountId)" } ?? account.accountId,
+        DataRow(title: Self.title(account.provider, account.label),
+                subtitle: account.email ?? "",
                 open: { pages.open(.account(loginId: ProviderAccounts.key(account))) }) {
             ProviderMark(provider: account.provider, size: 16).frame(width: 18)
         } accessories: {
@@ -294,6 +294,13 @@ struct MachinePage: View {
             }
         }
         .accessibilityIdentifier("machine-account-\(account.accountId)")
+    }
+
+    /// "Claude · work"; the provider alone when the label is its name ("Cursor", not
+    /// "Cursor · Cursor").
+    static func title(_ provider: Provider, _ label: String) -> String {
+        let name = ModelCatalog.providerName(provider)
+        return label.caseInsensitiveCompare(name) == .orderedSame ? name : "\(name) · \(label)"
     }
 
     // MARK: Provider CLIs
@@ -342,13 +349,24 @@ struct MachinePage: View {
 
     // MARK: Connection
 
-    /// The machine's name here and its addresses, which unfold to edit them, with the link's
-    /// health since the app opened.
+    /// How the machine is reached, its name here and its addresses, which unfold to edit them,
+    /// with the link's health since the app opened. The header has the state and round trip,
+    /// and Addresses the one in use, so the facts leave them out.
     private func connection(_ machine: Machine) -> some View {
-        SettingsList(title: "Connection") {
-            ConnectionCard(fleet: fleet, hostId: machine.hostId, titled: false)
-                .padding(Theme.cellPadding)
-            RowDivider()
+        let facts = ConnectionFacts(machine: machine, among: fleet.machines,
+                                    log: fleet.connectionLog[hostId] ?? [], now: .now)
+            .rows.filter { !["Address", "Round trip", "Connected for", "Reconnects"].contains($0.label) }
+        return SettingsList(title: "Connection") {
+            ForEach(facts) { row in
+                SettingRow(label: row.label) {
+                    Text(row.value)
+                        .font(row.mono ? Theme.mono : Theme.body)
+                        .foregroundStyle(Theme.secondary)
+                        .multilineTextAlignment(.trailing)
+                        .textSelection(.enabled)
+                }
+                RowDivider()
+            }
             SettingRow(label: "Name on this device", hint: "Only this device shows it", saved: saves["Name"]) {
                 TextField(machine.name, text: $name)
                     .textFieldStyle(.plain)
