@@ -496,18 +496,21 @@ fn the_sessions_prs_list_over_the_transcript_open_link_and_unlink() {
         "#9",
         "Document the health endpoint",
         "draft",
-        "… ci",
         "#12",
         "Add a health endpoint",
         "open",
-        "✓ ci",
-        "… review",
-        "✓ merge",
         "herder/api",
     ] {
         assert!(
             texts.iter().any(|text| text == wanted),
             "{wanted} in {texts:?}"
+        );
+    }
+    // Each check is its mark, then its word.
+    for wanted in [["…", "ci"], ["✓", "ci"], ["…", "review"], ["✓", "merge"]] {
+        assert!(
+            texts.windows(2).any(|pair| pair == wanted),
+            "{wanted:?} in {texts:?}"
         );
     }
     // Live first, in the order they were linked.
