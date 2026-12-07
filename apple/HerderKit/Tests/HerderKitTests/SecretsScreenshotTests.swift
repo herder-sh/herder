@@ -108,7 +108,8 @@ import Testing
                 path: "~/Library/Mobile Documents/com~apple~CloudDocs/Keys/AppStoreConnect/AuthKey_9WJ4T7XQ2B.p8",
                 bytes: 257, fingerprint: "2bb80d53", set: Self.longSet,
                 name: "APP_STORE_CONNECT_PRIVATE_KEY_FOR_TESTFLIGHT", description: "App Store Connect API key", deleteFileAfter: true)
-            let ask = SecretStoreAsk(fleet: fleet, hostId: "work-mbp", secret: secret, picked: .constant(nil)).padding(16)
+            let ask = SecretStoreAsk(fleet: fleet, hostId: "work-mbp", secret: secret, picked: .constant(nil),
+                                     hub: try #require(hub), sets: ["prod", "staging"]).padding(16)
             try await shoot(ask, scheme: scheme, width: 393, height: 320, named: "secrets-long-store-ask-iphone-\(name).png")
         }
     }
@@ -142,7 +143,10 @@ import Testing
             name: "ASC_PRIVATE_KEY", description: "App Store Connect API key", deleteFileAfter: true)
         for (device, width) in Self.widths {
             for (name, scheme) in Self.schemes {
-                let view = SecretStoreAsk(fleet: try fleet(), hostId: "work-mbp", secret: secret, picked: .constant(nil))
+                let paired = try fleet()
+                let hub = try #require(paired.machines.first { $0.hostId == "h-hub" })
+                let view = SecretStoreAsk(fleet: paired, hostId: "work-mbp", secret: secret, picked: .constant(nil),
+                                          hub: hub, sets: ["personal", "prod"])
                     .padding(16)
                     .frame(maxWidth: 560, alignment: .leading)
                     .padding(20)
