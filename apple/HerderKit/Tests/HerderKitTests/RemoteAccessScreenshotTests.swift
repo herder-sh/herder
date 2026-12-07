@@ -236,6 +236,9 @@ import Testing
             .frame(width: size.width, height: size.height, alignment: .topLeading)
             .background(Theme.canvas)
             .environment(\.colorScheme, scheme)
+            .environment(\.forcedColorScheme, nil)
+            // An iPhone's width draws the touch layout, as the iPhone does; a sheet's 480 is the Mac's.
+            .environment(\.touchLayout, size.width <= 430)
         let host = NSHostingView(rootView: view)
         host.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
         host.frame = NSRect(origin: .zero, size: size)
