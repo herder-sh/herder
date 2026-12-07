@@ -225,7 +225,8 @@ struct ActivityRow: View {
     var body: some View {
         let progress = item.progress
         let text = item.text
-        DataRow(title: text.title, subtitle: subtitle, open: open) {
+        // Cut in the middle, so a long account keeps the machine at the end in view.
+        DataRow(title: text.title, subtitle: subtitle, titleTruncation: .middle, open: open) {
             JobGlyph(progress: progress)
         } accessories: {
             if !text.warnings.isEmpty {
