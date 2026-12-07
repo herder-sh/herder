@@ -34,7 +34,9 @@ import Testing
                         named: "people-list-\(platform)-\(Self.name(scheme)).png")
     }
 
-    @Test(arguments: cases)
+    /// The Mac's sheet, at its own width: drawn on the Mac, `DetailSheet` keeps the Mac's 480
+    /// even in an iPhone-wide frame, so an iPhone shot would only cut it off.
+    @Test(arguments: [(480.0, "mac", ColorScheme.dark), (480.0, "mac", ColorScheme.light)])
     func drawsATeammatesSheet(width: Double, platform: String, scheme: ColorScheme) async throws {
         let directory = Directory.demo(now: now)
         for (index, person) in directory.teammates.enumerated() {

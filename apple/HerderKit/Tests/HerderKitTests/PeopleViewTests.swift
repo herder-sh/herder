@@ -25,7 +25,8 @@ import Testing
         #expect(removal.confirmTitle == "Remove from all your machines")
         #expect(removal.detail.isEmpty, "no one else is called Kim")
         #expect(removal.needsTyping, "a removal from every machine asks for the name")
-        #expect(removal.consequences.contains("Their 2 devices are signed out there."))
+        #expect(removal.consequences == ["Kim loses access to all your machines.",
+                                         "Their 2 devices are signed out of all your machines."])
     }
 
     @Test func removingFromAMachinesPageReachesOnlyThatMachine() {
