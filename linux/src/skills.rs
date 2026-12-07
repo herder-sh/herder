@@ -685,8 +685,11 @@ impl SkillsPage {
     pub fn new() -> Self {
         let title = gtk::Label::builder().label("Skills").xalign(0.0).build();
         title.add_css_class("page-title");
+        // A narrow window wraps the status onto a second line rather than cutting it.
         let status = gtk::Label::builder()
             .xalign(0.0)
+            .wrap(true)
+            .lines(2)
             .ellipsize(gtk::pango::EllipsizeMode::End)
             .build();
         status.add_css_class("meta");
@@ -1019,8 +1022,9 @@ impl SkillsPage {
         let row = adw::ExpanderRow::builder()
             .title(glib::markup_escape_text(&skill.name))
             .subtitle(glib::markup_escape_text(&skill.description))
-            // One line for the name, cut at its end, two for the description; the tooltip has both.
-            .title_lines(1)
+            // A long name wraps, at its hyphens, rather than being cut; the description takes
+            // two lines, and the tooltip has both.
+            .title_lines(3)
             .subtitle_lines(2)
             .tooltip_text(format!("{}\n{}", skill.name, skill.description).trim_end())
             .expanded(expanded.contains(&skill.name))

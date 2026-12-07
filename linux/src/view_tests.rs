@@ -1515,6 +1515,20 @@ fn skills_lists_the_library_and_its_switches_and_writes_through_the_sheets() {
     ] {
         assert!(has(&texts, wanted), "{wanted} in {texts:?}");
     }
+    // A long name and the status wrap in a narrow window rather than being cut.
+    let mut labels: Vec<gtk::Label> = Vec::new();
+    crate::window::find_all_for_test(window.root().upcast_ref(), &mut labels);
+    let status = labels
+        .iter()
+        .find(|label| label.label().contains("in library"))
+        .expect("the status line");
+    assert!(status.wraps() && status.lines() == 2);
+    let skill = skills
+        .rows(crate::skills::Tab::Library)
+        .into_iter()
+        .find_map(|row| row.downcast::<adw::ExpanderRow>().ok())
+        .expect("a skill row");
+    assert_eq!(skill.title_lines(), 3);
 
     // review-pr's switch on laptop turns it on there only; deploy is not on laptop yet.
     let rows = skills.rows(crate::skills::Tab::Library);

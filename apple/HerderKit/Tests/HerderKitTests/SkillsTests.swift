@@ -171,6 +171,18 @@ struct SkillLibraryTests {
     }
 }
 
+/// A narrow page breaks the library's repository only between its parts.
+@MainActor struct SkillRepoLineTests {
+    @Test func aRepositoryBreaksOnlyAfterASlashOrColon() {
+        let broken = SkillsPage.breakingAtSlashes("git@github.com:acme-eng/skills-library.git")
+        #expect(broken.filter { $0 != "\u{2060}" && $0 != "\u{200B}" } == "git@github.com:acme-eng/skills-library.git")
+        let parts = broken.split(separator: "\u{200B}").map { $0.filter { $0 != "\u{2060}" } }
+        #expect(parts == ["git@github.com:", "acme-eng/", "skills-library.git"])
+        // Nowhere else, not even at a hyphen.
+        #expect(String(broken.unicodeScalars.map { $0 == "\u{2060}" ? "|" : Character($0) }).contains("e|-|e|n|g|/"))
+    }
+}
+
 struct SkillFolderTests {
     @Test func aFolderIsReadWithItsFilesButNotTheHiddenOnes() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("My Skill_\(UUID().uuidString)")

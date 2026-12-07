@@ -181,19 +181,44 @@ struct SkillsPage: View {
     private func health(_ library: SkillLibrary) -> some View {
         let off = !library.behind.isEmpty || !library.stuck.isEmpty
         return VStack(alignment: .leading, spacing: Space.p8) {
-            HStack(spacing: Space.p6) {
-                Image(systemName: "arrow.triangle.branch").foregroundStyle(Theme.tertiary)
-                Text(library.repo ?? "").font(Theme.monoSmall).foregroundStyle(Theme.secondary)
-                    .lineLimit(1).truncationMode(.middle).textSelection(.enabled)
-                Text("·").foregroundStyle(Theme.tertiary)
-                // The page's Pull does the work; this line only says how the machines stand.
-                Text(library.health).foregroundStyle(off ? Theme.text : Theme.secondary).lineLimit(1)
+            // The page's Pull does the work; this line only says how the machines stand. Where it
+            // does not fit, the repository and the health each take their own lines, wrapped.
+            let repo = Text(Self.breakingAtSlashes(library.repo ?? "")).font(Theme.monoSmall)
+                .foregroundStyle(Theme.secondary).textSelection(.enabled)
+            let health = Text(library.health).foregroundStyle(off ? Theme.text : Theme.secondary)
+            let glyph = Image(systemName: "arrow.triangle.branch").foregroundStyle(Theme.tertiary)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Space.p6) {
+                    glyph
+                    repo.fixedSize()
+                    Text("·").foregroundStyle(Theme.tertiary)
+                    health.fixedSize()
+                }
+                HStack(alignment: .firstTextBaseline, spacing: Space.p6) {
+                    glyph
+                    VStack(alignment: .leading, spacing: Space.p2) {
+                        repo.fixedSize(horizontal: false, vertical: true)
+                        health.fixedSize(horizontal: false, vertical: true)
+                    }
+                }
             }
             .font(Theme.meta)
             ForEach(library.stuck.filter { $0.pullError != nil }) { checkout in
                 Callout(.danger, title: "\(checkout.name) could not pull", message: checkout.pullError ?? "")
             }
         }
+    }
+
+    /// `repo` breaking only after a "/" or ":", so a narrow page never splits a name in it:
+    /// "git@github.com:" / "acme/" / "skills.git".
+    static func breakingAtSlashes(_ repo: String) -> String {
+        var out = ""
+        for character in repo {
+            if !out.isEmpty, !out.hasSuffix("\u{200B}") { out += "\u{2060}" }
+            out.append(character)
+            if character == "/" || character == ":" { out += "\u{200B}" }
+        }
+        return out
     }
 
     /// While each machine keeps its own library: one line, and syncing it through a git
@@ -324,7 +349,9 @@ private struct SkillLabel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.p2) {
-            Text(name).font(Theme.label).foregroundStyle(Theme.text).lineLimit(1)
+            // A long name wraps, breaking at its hyphens, rather than being cut.
+            Text(name).font(Theme.label).foregroundStyle(Theme.text).lineLimit(3)
+                .fixedSize(horizontal: false, vertical: true)
             if !description.isEmpty {
                 Text(description).font(Theme.meta).foregroundStyle(Theme.secondary).lineLimit(1)
                     .help(description)
