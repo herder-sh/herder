@@ -425,8 +425,18 @@ struct McpMachineServers: View {
                 HStack { ProgressView().controlSize(.small); Spacer() }
                     .padding(.horizontal, Theme.cellPadding).frame(minHeight: Theme.rowHeight)
             case .failed(let message)?:
-                Callout(tone: .danger, title: "\(machine.name) didn't list its MCP servers", message: message) {
-                    Button("Try Again") { Task { await lists.reload(machine.hostId) } }.buttonStyle(.secondary)
+                // A row of the group, not a callout boxed inside it: the glyph, what failed and
+                // why, and the fix.
+                HStack(alignment: .firstTextBaseline, spacing: Space.p8) {
+                    Image(systemName: Tone.danger.symbol).foregroundStyle(Tone.danger.foreground)
+                    VStack(alignment: .leading, spacing: Space.p2) {
+                        Text("\(machine.name) didn't list its MCP servers").font(Theme.label).foregroundStyle(Theme.text)
+                        Text(message).font(Theme.meta).foregroundStyle(Theme.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: Space.p8)
+                    Button("Try Again") { Task { await lists.reload(machine.hostId) } }
+                        .buttonStyle(.secondary).controlSize(.small)
                 }
                 .padding(Theme.cellPadding)
             case .loaded(let servers)?:

@@ -95,6 +95,23 @@ impl Checkout {
     pub fn writable(&self) -> bool {
         self.connected && self.owner && self.reported
     }
+
+    /// Why the user can't change the library through this machine, in their words; `None`
+    /// when they can.
+    pub fn read_only_reason(&self) -> Option<String> {
+        if !self.owner {
+            Some(format!(
+                "Only {}'s owners can turn its skills on or off",
+                self.name
+            ))
+        } else if !self.connected {
+            Some(format!("{} is offline", self.name))
+        } else if !self.reported {
+            Some(format!("{} hasn't reported its skills yet", self.name))
+        } else {
+            None
+        }
+    }
 }
 
 /// A skill on one machine.
@@ -1051,11 +1068,23 @@ impl SkillsPage {
                 .iter()
                 .find(|p| p.host_id == checkout.host_id)
             {
+                // Not a greyed switch: the state as a word, and why it can't change.
+                Some(presence) if !presence.changeable => {
+                    let state = gtk::Label::new(Some(if presence.enabled { "On" } else { "Off" }));
+                    state.add_css_class("dim-label");
+                    let fixed = adw::ActionRow::builder()
+                        .title(glib::markup_escape_text(&checkout.name))
+                        .subtitle(glib::markup_escape_text(
+                            &checkout.read_only_reason().unwrap_or_default(),
+                        ))
+                        .build();
+                    fixed.add_suffix(&state);
+                    row.add_row(&fixed);
+                }
                 Some(presence) => {
                     let switch = adw::SwitchRow::builder()
                         .title(glib::markup_escape_text(&checkout.name))
                         .active(presence.enabled)
-                        .sensitive(presence.changeable)
                         .build();
                     let page = self.clone();
                     let (name, host_id) = (skill.name.clone(), checkout.host_id.clone());
@@ -1111,16 +1140,7 @@ impl SkillsPage {
             .title_selectable(true)
             .build();
         row.add_css_class("monospace-title");
-        let off = !library.behind().is_empty() || !library.stuck().is_empty();
-        if off && !library.pullable().is_empty() {
-            let pull = gtk::Button::builder()
-                .label("Pull now")
-                .valign(gtk::Align::Center)
-                .build();
-            let page = self.clone();
-            pull.connect_clicked(move |_| page.pull_all());
-            row.add_suffix(&pull);
-        }
+        // The header's Pull does the work; this row only says how the machines stand.
         group.add(&row);
         for checkout in library.stuck() {
             if let Some(error) = &checkout.pull_error {
@@ -1747,6 +1767,34 @@ impl SkillsPage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_machine_the_user_cannot_change_says_why() {
+        let checkout = |connected, owner, reported| Checkout {
+            host_id: HostId::new("box"),
+            name: "build-box".to_owned(),
+            connected,
+            owner,
+            reported,
+            repo: None,
+            head: None,
+            last_pull: None,
+            pull_error: None,
+        };
+        assert_eq!(checkout(true, true, true).read_only_reason(), None);
+        assert_eq!(
+            checkout(true, false, true).read_only_reason().as_deref(),
+            Some("Only build-box's owners can turn its skills on or off")
+        );
+        assert_eq!(
+            checkout(false, true, true).read_only_reason().as_deref(),
+            Some("build-box is offline")
+        );
+        assert_eq!(
+            checkout(true, true, false).read_only_reason().as_deref(),
+            Some("build-box hasn't reported its skills yet")
+        );
+    }
 
     #[test]
     fn a_change_without_a_repository_says_what_is_lost_for_good() {

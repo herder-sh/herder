@@ -186,11 +186,8 @@ struct SkillsPage: View {
                 Text(library.repo ?? "").font(Theme.monoSmall).foregroundStyle(Theme.secondary)
                     .lineLimit(1).truncationMode(.middle).textSelection(.enabled)
                 Text("·").foregroundStyle(Theme.tertiary)
+                // The page's Pull does the work; this line only says how the machines stand.
                 Text(library.health).foregroundStyle(off ? Theme.text : Theme.secondary).lineLimit(1)
-                if off && !library.pullable.isEmpty {
-                    Button("Pull Now") { Task { await SkillActions.pull(fleet) } }
-                        .buttonStyle(.ghost).controlSize(.small).fixedSize()
-                }
             }
             .font(Theme.meta)
             ForEach(library.stuck.filter { $0.pullError != nil }) { checkout in
@@ -336,8 +333,9 @@ private struct SkillLabel: View {
     }
 }
 
-/// A skill's cell in a machine's column: its switch there; "Behind" when the machine has not
-/// pulled it yet; a dash when the machine does not have it.
+/// A skill's cell in a machine's column: its switch there, or "On" / "Off" with the reason when
+/// the user can't change it there; "Behind" when the machine has not pulled it yet; a dash when
+/// the machine does not have it.
 private struct MachineCell: View {
     let skill: SkillLibrary.Skill
     let checkout: SkillLibrary.Checkout
@@ -345,7 +343,14 @@ private struct MachineCell: View {
     let setEnabled: (Bool) -> Void
 
     var body: some View {
-        if let presence = skill.machines.first(where: { $0.hostId == checkout.hostId }) {
+        if let presence = skill.machines.first(where: { $0.hostId == checkout.hostId }),
+           let reason = checkout.readOnlyReason {
+            // Not a dimmed switch: the state as a word, and why it can't change.
+            Text(presence.enabled ? "On" : "Off").font(Theme.body).foregroundStyle(Theme.secondary)
+                .help(reason)
+                .accessibilityLabel("\(skill.name) \(presence.enabled ? "on" : "off") on \(checkout.name). \(reason).")
+                .accessibilityIdentifier("skill-\(skill.name)-\(checkout.hostId)")
+        } else if let presence = skill.machines.first(where: { $0.hostId == checkout.hostId }) {
             Toggle(isOn: Binding(get: { presence.enabled }, set: setEnabled)) {
                 Text("\(skill.name) on \(checkout.name)")
             }
@@ -353,7 +358,6 @@ private struct MachineCell: View {
             .toggleStyle(.settings)
             .labelsHidden()
             .controlSize(.small)
-            .disabled(!presence.changeable)
             .accessibilityIdentifier("skill-\(skill.name)-\(checkout.hostId)")
         } else if behind {
             Badge("Behind", tone: .warning)

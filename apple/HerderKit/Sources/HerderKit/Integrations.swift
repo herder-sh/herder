@@ -233,9 +233,10 @@ struct IntegrationsView: View {
                     }
                     if !soon.isEmpty {
                         HStack(alignment: .firstTextBaseline, spacing: Space.p6) {
-                            Text("Coming soon").font(Theme.label).foregroundStyle(Theme.secondary)
+                            // Readable in light mode too: the label in text, the names in secondary.
+                            Text("Coming soon").font(Theme.label).foregroundStyle(Theme.text)
                             Text(ListFormatter.localizedString(byJoining: soon.map(\.name)))
-                                .font(Theme.meta).foregroundStyle(Theme.tertiary)
+                                .font(Theme.body).foregroundStyle(Theme.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         .padding(.top, Space.p4)

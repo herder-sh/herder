@@ -23,6 +23,15 @@ struct SkillLibrary: Equatable {
 
         /// Whether the user may change the library through this machine now.
         var writable: Bool { connected && owner && reported }
+
+        /// Why the user can't change the library through this machine, in their words; nil when
+        /// they can.
+        var readOnlyReason: String? {
+            if !owner { return "Only \(name)'s owners can turn its skills on or off" }
+            if !connected { return "\(name) is offline" }
+            if !reported { return "\(name) hasn't reported its skills yet" }
+            return nil
+        }
     }
 
     /// A skill on one machine.

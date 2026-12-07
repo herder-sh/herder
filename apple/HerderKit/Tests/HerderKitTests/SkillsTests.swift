@@ -49,6 +49,7 @@ struct SkillLibraryTests {
         #expect(checkout.lastPull == Timestamp.date("2026-01-01T04:00:00Z"))
         #expect(checkout.pullError == "cannot fetch: connection refused")
         #expect(library.checkouts.map(\.reported) == [true, true, false])
+        #expect(library.checkouts.last?.readOnlyReason == "silent hasn't reported its skills yet")
         #expect(library.checkouts.map(\.repo) == ["git@example.com:you/skills.git", nil, nil])
         // Writes and pulls go only through a machine with the library.
         #expect(library.writer == "desk")
@@ -65,6 +66,8 @@ struct SkillLibraryTests {
         #expect(library.setter == nil)
         #expect(library.pullable.isEmpty)
         #expect(library.skills[0].machines.map(\.changeable) == [false])
+        // The table shows why, not a dimmed switch.
+        #expect(library.checkouts.map(\.readOnlyReason) == ["Only shared's owners can turn its skills on or off"])
     }
 
     @Test func withoutARepositoryEachMachineIsWrittenToAndNonePulled() {
