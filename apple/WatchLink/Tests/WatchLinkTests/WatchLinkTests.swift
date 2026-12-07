@@ -117,7 +117,8 @@ struct WatchProseTests {
 
 struct WatchCodingTests {
     @Test func requestsAndMessagesRoundTrip() throws {
-        let requests: [WatchRequest] = [.sessions, .reply(id: "h/s"), .send(id: "h/s", text: "Drop it."), .closed]
+        let requests: [WatchRequest] = [.sessions, .reply(id: "h/s"), .send(id: "h/s", text: "Drop it."), .closed,
+                                       .speech(id: "r1", audio: Data([1, 2, 3]), last: true)]
         for request in requests {
             #expect(try WatchCoding.decode(WatchRequest.self, from: WatchCoding.encode(request)) == request)
         }
@@ -126,7 +127,7 @@ struct WatchCodingTests {
         let messages: [WatchMessage] = [
             .sessions([session]),
             .reply(WatchReply(id: "h/s", title: "p22-fleet-link", state: .running, text: "Hi")),
-            .ok, .failed("refused"), .unavailable,
+            .transcript("Drop it."), .ok, .failed("refused"), .unavailable,
         ]
         for message in messages {
             #expect(try WatchCoding.decode(WatchMessage.self, from: WatchCoding.encode(message)) == message)
@@ -179,5 +180,49 @@ struct WatchSnapshotTests {
         #expect(snapshot.save(to: defaults))
         #expect(WatchSnapshot.load(from: defaults) == snapshot)
         #expect(!snapshot.save(to: defaults))
+    }
+}
+
+struct WatchSpeechTests {
+    @Test func aRecordingGoesInPiecesAndComesBackWhole() {
+        let audio = Data((0..<250).map { UInt8($0) })
+        let pieces = WatchSpeech.pieces(of: audio, size: 100)
+        #expect(pieces.map(\.count) == [100, 100, 50])
+        var gathered = WatchSpeechPieces()
+        #expect(gathered.add(pieces[0], of: "r1", last: false) == nil)
+        #expect(gathered.add(pieces[1], of: "r1", last: false) == nil)
+        #expect(gathered.add(pieces[2], of: "r1", last: true) == audio)
+        // A recording with nothing in it still says it is done.
+        #expect(WatchSpeech.pieces(of: Data()) == [Data()])
+        #expect(gathered.add(Data(), of: "r2", last: true) == Data())
+    }
+
+    @Test func anotherRecordingDropsTheUnfinishedOne() {
+        var gathered = WatchSpeechPieces()
+        #expect(gathered.add(Data([1, 2]), of: "r1", last: false) == nil)
+        #expect(gathered.add(Data([3]), of: "r2", last: true) == Data([3]))
+    }
+
+    @Test func aWholePieceFitsOneMessage() throws {
+        let piece = Data(repeating: 0xAB, count: WatchSpeech.pieceSize)
+        let message = try WatchCoding.encode(WatchRequest.speech(id: UUID().uuidString, audio: piece, last: false))
+        #expect(message.count < 60_000)
+    }
+}
+
+struct WatchShownTests {
+    @Test func itKeepsTheRepliesOfListedSessionsOnly() throws {
+        let defaults = try #require(UserDefaults(suiteName: "WatchShownTests-\(UUID().uuidString)"))
+        let listed = WatchSession(id: "h/a", title: "a", state: .needsYou, line: "Keep it?", updatedAt: nil)
+        let shown = WatchShown(
+            sessions: [listed],
+            replies: [
+                "h/a": WatchReply(id: "h/a", title: "a", state: .needsYou, text: "Keep it?"),
+                "h/gone": WatchReply(id: "h/gone", title: "gone", state: .idle, text: "Bye"),
+            ])
+        #expect(shown.replies.keys.sorted() == ["h/a"])
+        #expect(WatchShown.load(from: defaults) == nil)
+        shown.save(to: defaults)
+        #expect(WatchShown.load(from: defaults) == shown)
     }
 }

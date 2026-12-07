@@ -2,6 +2,7 @@ import SwiftUI
 import WatchLink
 
 /// The sessions waiting for you, then the ones working, then the rest; the Crown scrolls them.
+/// The list shown last shows at once, while the iPhone is asked for what is new.
 struct SessionsView: View {
     let link: PhoneLink
 
@@ -9,7 +10,7 @@ struct SessionsView: View {
         Group {
             if link.sessions.isEmpty {
                 switch link.status {
-                case .loading: ProgressView()
+                case .loading: Loading()
                 case .unavailable: Unavailable { await link.open() }
                 case .ready:
                     Text("No sessions")
@@ -24,6 +25,12 @@ struct SessionsView: View {
             }
         }
         .navigationTitle("Sessions")
+        .toolbar {
+            // Asking the iPhone for what is new, over the list it showed last.
+            if link.refreshing, !link.sessions.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) { Refreshing() }
+            }
+        }
         // Each time the list shows, the first time and back from a session.
         .onAppear { Task { await link.open() } }
     }

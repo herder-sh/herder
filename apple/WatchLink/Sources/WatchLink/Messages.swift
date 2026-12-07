@@ -59,6 +59,9 @@ public enum WatchRequest: Codable, Hashable, Sendable {
     case reply(id: String)
     /// Sends `text` to a session, as the iPhone's composer would: queued behind a running turn.
     case send(id: String, text: String)
+    /// A piece of a reply spoken on the watch, which cannot turn speech into text: the iPhone
+    /// gathers the pieces of recording `id` and, at the `last`, answers with its words.
+    case speech(id: String, audio: Data, last: Bool)
     /// The watch app closed: the iPhone pushes nothing more.
     case closed
 }
@@ -67,11 +70,13 @@ public enum WatchRequest: Codable, Hashable, Sendable {
 public enum WatchMessage: Codable, Hashable, Sendable {
     case sessions([WatchSession])
     case reply(WatchReply)
+    /// The words of a spoken reply, empty when none were heard.
+    case transcript(String)
     /// Done, with nothing to show.
     case ok
     /// The session's machine refused it, in words.
     case failed(String)
-    /// The iPhone app reaches no machine, as when it is in the background.
+    /// The iPhone app reached no machine in time.
     case unavailable
 }
 

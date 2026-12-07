@@ -65,7 +65,13 @@ struct SentView: View {
     @ViewBuilder private var status: some View {
         switch progress {
         case .sending:
-            EmptyView()
+            HStack(spacing: 8) {
+                ProgressView()
+                    .frame(width: 18, height: 18)
+                Text("Sending")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Palette.secondary)
+            }
         case .sent:
             WorkingLine()
             Text("You’ll feel a tap when it answers.")
@@ -78,7 +84,7 @@ struct SentView: View {
                 .foregroundStyle(Palette.secondary)
             retry
         case .unavailable:
-            Text("Not sent. Open herder on your iPhone")
+            Text("Not sent: your iPhone did not answer. Open herder on it, and try again.")
                 .font(.footnote)
                 .foregroundStyle(Palette.secondary)
             retry

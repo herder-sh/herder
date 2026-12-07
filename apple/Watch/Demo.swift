@@ -2,7 +2,9 @@ import SwiftUI
 import WatchLink
 
 /// Sessions to show without an iPhone, for the screenshots (`-demo`) and the previews. The
-/// screenshots open a screen straight away with `-screen sessions|read|sent|unavailable`.
+/// screenshots open a screen straight away with `-screen <name>`: sessions, loading (the iPhone
+/// has not answered yet), refreshing (the list kept from last time, while it is asked again),
+/// read, listening, heard, sent, sending, send-failed, unavailable, widget.
 enum Demo {
     static var on: Bool { CommandLine.arguments.contains("-demo") }
 
@@ -19,8 +21,8 @@ enum Demo {
     /// Where the navigation starts for `screen`.
     static var path: [Route] {
         switch screen {
-        case "read": [.read(id: fleetLink, title: "p22-fleet-link")]
-        case "sent": [.read(id: fleetLink, title: "p22-fleet-link"), .sent(id: fleetLink, title: "p22-fleet-link", text: sent)]
+        case "read", "listening", "heard": [.read(id: fleetLink, title: "p22-fleet-link")]
+        case "sent", "sending", "send-failed": [.read(id: fleetLink, title: "p22-fleet-link"), .sent(id: fleetLink, title: "p22-fleet-link", text: sent)]
         default: []
         }
     }
@@ -58,15 +60,39 @@ enum Demo {
                                       text: WatchProse.plain(markdown))]
     }
 
-    /// What the demo answers, as the iPhone would.
-    static func answer(_ request: WatchRequest) -> WatchMessage {
-        if screen == "unavailable" { return .unavailable }
-        switch request {
-        case .sessions: return .sessions(sessions)
-        case .reply(let id):
+    /// What the demo answers, as the iPhone would; on the screens that show it waiting, never.
+    static func answer(_ request: WatchRequest) async -> WatchMessage {
+        switch (screen, request) {
+        case ("unavailable", _), ("send-failed", .send): return .unavailable
+        case ("loading", _), ("refreshing", .sessions), ("sending", .send):
+            try? await Task.sleep(for: .seconds(3600))
+            return .unavailable
+        case (_, .sessions): return .sessions(sessions)
+        case (_, .reply(let id)):
             return .reply(replies[id] ?? WatchReply(id: id, title: "", state: .idle, text: "Nothing new here."))
-        case .send, .closed: return .ok
+        case (_, .speech): return .transcript(sent)
+        case (_, .send), (_, .closed): return .ok
         }
+    }
+
+    /// The list the watch kept from last time, on the screen that shows it refreshing.
+    static var kept: [WatchSession] { screen == "refreshing" ? sessions : [] }
+
+    /// Reply is listening as the screen opens.
+    static var speaking: Bool { screen == "listening" || screen == "heard" }
+    /// Where Reply starts on its screen.
+    static var speakStep: SpeakView.Step {
+        switch screen {
+        case "listening": .listening
+        case "heard": .heard(sent)
+        default: .starting
+        }
+    }
+    /// The microphone's levels on the listening screen: a voice mid-sentence.
+    static var speakLevels: [Float]? {
+        guard screen == "listening" else { return nil }
+        return [0.08, 0.12, 0.3, 0.55, 0.42, 0.7, 0.86, 0.6, 0.38, 0.5, 0.74, 0.92, 0.66, 0.45, 0.3, 0.52,
+                0.68, 0.4, 0.22, 0.34, 0.18, 0.1]
     }
 }
 

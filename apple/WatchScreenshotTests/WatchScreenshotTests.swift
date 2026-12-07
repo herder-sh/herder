@@ -35,14 +35,54 @@ final class WatchScreenshotTests: XCTestCase {
         attach("sessions-scrolled")
     }
 
+    func testLoading() {
+        let app = launch("loading")
+        XCTAssertTrue(showing("Reaching your iPhone", in: app).waitForExistence(timeout: 30))
+        attach("loading")
+    }
+
+    func testRefreshing() {
+        let app = launch("refreshing")
+        XCTAssertTrue(showing("p22-fleet-link", in: app).waitForExistence(timeout: 30))
+        XCTAssertTrue(showing("Updating", in: app).waitForExistence(timeout: 10))
+        attach("refreshing")
+    }
+
+    /// Reply listens at once; Done shows the words, and Send sends them.
     func testRead() {
         let app = launch("read")
         XCTAssertTrue(showing("The fleet link now names", in: app).waitForExistence(timeout: 30))
         attach("read")
-        // Reply opens the watch's own text input, addressed to the session.
         app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Reply")).firstMatch.tap()
-        sleep(3)
-        attach("speak")
+        XCTAssertTrue(showing("Listening", in: app).waitForExistence(timeout: 10))
+        app.buttons["Done"].tap()
+        XCTAssertTrue(showing("Nobody’s on 20", in: app).waitForExistence(timeout: 10))
+        app.buttons["Send"].tap()
+        XCTAssertTrue(showing("You’ll feel a tap", in: app).waitForExistence(timeout: 10))
+    }
+
+    func testListening() {
+        let app = launch("listening")
+        XCTAssertTrue(showing("Listening", in: app).waitForExistence(timeout: 30))
+        attach("listening")
+    }
+
+    func testHeard() {
+        let app = launch("heard")
+        XCTAssertTrue(showing("Nobody’s on 20", in: app).waitForExistence(timeout: 30))
+        attach("heard")
+    }
+
+    func testSending() {
+        let app = launch("sending")
+        XCTAssertTrue(showing("Sending", in: app).waitForExistence(timeout: 30))
+        attach("sending")
+    }
+
+    func testSendFailed() {
+        let app = launch("send-failed")
+        XCTAssertTrue(showing("Not sent", in: app).waitForExistence(timeout: 30))
+        attach("send-failed")
     }
 
     func testSent() {
