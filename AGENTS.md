@@ -5,23 +5,31 @@ repo in parallel; these rules keep that safe. Follow them exactly.
 
 ## Work unit
 
-- One Basecamp todo = one branch = one PR.
+- One work item = one branch = one PR. P32 uses the GitHub issues under
+  [P32 · Web artifacts](https://github.com/herder-sh/herder/issues/878).
+  Existing Basecamp work stays on its original todo unless it explicitly points to a replacement.
+- Before starting, read the work item, its parent spec, and any prerequisites. Confirm that the
+  scope and “Done when” criteria authorize the change. Record approved changes to decisions
+  in the spec and affected issues so the next agent can pick up the work.
 - Branch name: `p<phase>-<n>-<slug>`, e.g. `p1-6-claude-adapter`.
-- PR title starts with the todo code: `P1.6 · Claude adapter`.
-- PR body links the Basecamp todo URL and restates its "Done when", with how you verified it.
+- PR title starts with the work item code: `P1.6 · Claude adapter`.
+- Link the work item in the PR and explain how you verified its “Done when”. For GitHub
+  issues, use `Closes #<number>`.
+- Keep the GitHub Project status current as work starts, reaches review, or merges. If
+  Project access is unavailable, link the draft or review PR to the issue so progress is visible.
 - Branch from the latest `origin/main`, using `git worktree add`. Rebase before you push.
 - Once the PR is merged or closed, remove its worktree with `git worktree remove`. The branch
   stays; each worktree's `target/` holds 10-25 GB.
 
 ## Stay in your lane
 
-- Touch only the crates and directories your todo names.
-- Public contracts change only in their own `[CONTRACT]` todo. Never change one in passing:
+- Touch only the crates and directories your work item names.
+- Public contracts change only in their own `[CONTRACT]` work item. Never change one in passing:
   - anything in `herder-protocol`
   - the `herder-store` schema
   - the adapter trait in `herder-adapters`
   - the public API of `herder-client-core`
-- If your todo cannot be done without a contract change, stop and say so in the PR.
+- If your work item cannot be done without a contract change, stop and say so in the PR.
 
 ## Crates
 
