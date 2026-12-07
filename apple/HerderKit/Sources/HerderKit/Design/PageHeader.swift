@@ -29,14 +29,14 @@ struct PageHeader<Actions: View>: View {
         HStack(alignment: .titleLine, spacing: 8) {
             if let icon { icon.padding(.trailing, 4) }
             // The status follows the title on its line, else takes the line under it, shortened,
-            // else wrapped onto a second line rather than cut.
+            // else wrapped onto as many lines as it needs rather than cut.
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .firstTextBaseline, spacing: 10) { titleView; statusView(status).fixedSize() }
                 VStack(alignment: .leading, spacing: 2) { titleView; statusView(status).fixedSize() }
                 if let shortStatus {
                     VStack(alignment: .leading, spacing: 2) { titleView; statusView(shortStatus, short: true).fixedSize() }
                 }
-                VStack(alignment: .leading, spacing: 2) { titleView; statusView(shortStatus ?? status).lineLimit(2).fixedSize(horizontal: false, vertical: true) }
+                VStack(alignment: .leading, spacing: 2) { titleView; statusView(shortStatus ?? status).fixedSize(horizontal: false, vertical: true) }
             }
             Spacer(minLength: 8)
             // The actions take their room before the title, so a label never wraps.

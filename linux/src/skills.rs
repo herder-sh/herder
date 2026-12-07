@@ -685,13 +685,8 @@ impl SkillsPage {
     pub fn new() -> Self {
         let title = gtk::Label::builder().label("Skills").xalign(0.0).build();
         title.add_css_class("page-title");
-        // A narrow window wraps the status onto a second line rather than cutting it.
-        let status = gtk::Label::builder()
-            .xalign(0.0)
-            .wrap(true)
-            .lines(2)
-            .ellipsize(gtk::pango::EllipsizeMode::End)
-            .build();
+        // A narrow window wraps the status onto more lines rather than cutting it.
+        let status = gtk::Label::builder().xalign(0.0).wrap(true).build();
         status.add_css_class("meta");
         let titles = gtk::Box::new(gtk::Orientation::Vertical, 0);
         titles.set_valign(gtk::Align::Center);

@@ -1522,7 +1522,7 @@ fn skills_lists_the_library_and_its_switches_and_writes_through_the_sheets() {
         .iter()
         .find(|label| label.label().contains("in library"))
         .expect("the status line");
-    assert!(status.wraps() && status.lines() == 2);
+    assert!(status.wraps() && status.ellipsize() == gtk::pango::EllipsizeMode::None);
     let skill = skills
         .rows(crate::skills::Tab::Library)
         .into_iter()
