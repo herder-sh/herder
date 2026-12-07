@@ -134,23 +134,31 @@ final class HubLogins {
     /// The providers the proxy signs in to from an app.
     nonisolated static let providers: [Provider] = ["claude", "codex"]
 
-    /// A login's name in a list: the owner's name for it, else its email, else the proxy's file.
-    nonisolated static func title(_ login: ProviderLogin) -> String {
-        login.label ?? login.email ?? login.name
+    /// A login's name, never the proxy's file: the owner's name for it, else its email, else
+    /// "Claude login (no email)". A later login of `among` that reads the same, of the same
+    /// provider and email, adds its place among them: "Work (2)". The proxy names such a login
+    /// with a suffix, so the shorter file name is the earlier one.
+    nonisolated static func title(_ login: ProviderLogin, among: [ProviderLogin]) -> String {
+        let name = ownTitle(login)
+        let namesakes = among
+            .filter { $0.provider == login.provider && $0.email == login.email && ownTitle($0) == name }
+            .map(\.name)
+            .sorted { ($0.count, $0) < ($1.count, $1) }
+        guard let place = namesakes.firstIndex(of: login.name), place > 0 else { return name }
+        return "\(name) (\(place + 1))"
     }
 
-    /// A login's second line: its provider, its email when the title is not, "fallback" when it
-    /// is one, and, only when another login of `among` of the same provider reads the same, the
-    /// proxy's file name, the one thing that tells such namesakes apart.
+    /// The name `login` goes by alone.
+    private nonisolated static func ownTitle(_ login: ProviderLogin) -> String {
+        login.label ?? login.email ?? "\(ModelCatalog.providerName(login.provider)) login (no email)"
+    }
+
+    /// A login's second line: its provider, its email when the title is not, and "fallback"
+    /// when it is one.
     nonisolated static func subtitle(_ login: ProviderLogin, among: [ProviderLogin]) -> String {
         var parts = [ModelCatalog.providerName(login.provider)]
-        if let email = login.email, email != title(login) { parts.append(email) }
+        if let email = login.email, email != title(login, among: among) { parts.append(email) }
         if login.fallback { parts.append("fallback") }
-        let namesakes = among.filter {
-            $0.name != login.name && $0.provider == login.provider && title($0) == title(login)
-                && $0.email == login.email
-        }
-        if !namesakes.isEmpty { parts.append(login.name) }
         return parts.joined(separator: " · ")
     }
 
@@ -179,14 +187,14 @@ final class HubLogins {
     }
 
     /// The callout above the list while `signedOut` is not empty: its title and its line.
-    nonisolated static func signedOutNotice(_ signedOut: [ProviderLogin], hub: String)
+    nonisolated static func signedOutNotice(_ signedOut: [ProviderLogin], among: [ProviderLogin], hub: String)
         -> (title: String, message: String) {
         guard signedOut.count == 1, let login = signedOut.first else {
             return ("\(signedOut.count) logins are signed out",
                     "Sessions on them fail on every machine on \(hub) until you sign each in again from its ⋯ menu.")
         }
         let account = login.email.map { " as \($0)" } ?? ""
-        return ("\(title(login)) is signed out",
+        return ("\(title(login, among: among)) is signed out",
                 "Sessions on it fail on every machine on \(hub) until you sign in again\(account).")
     }
 
@@ -287,7 +295,7 @@ struct ProviderLoginsSection: View {
             content(compact: false)
             content(compact: true)
         }
-        .alert("Rename \(renaming.map(HubLogins.title) ?? "")", isPresented: Binding(
+        .alert("Rename \(renaming.map { HubLogins.title($0, among: logins.logins) } ?? "")", isPresented: Binding(
             get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField(renaming?.email ?? "Name", text: $label)
                 .accessibilityIdentifier("provider-login-label")
@@ -340,7 +348,7 @@ struct ProviderLoginsSection: View {
                     }
                 }
                 ForEach(list.filter { logins.errors[$0.name] != nil }, id: \.name) { login in
-                    Callout(.danger, title: "Couldn’t change \(HubLogins.title(login))",
+                    Callout(.danger, title: "Couldn’t change \(HubLogins.title(login, among: list))",
                             message: logins.errors[login.name] ?? "")
                         .accessibilityIdentifier("provider-login-error-\(login.name)")
                 }
@@ -351,7 +359,7 @@ struct ProviderLoginsSection: View {
     /// One callout for every login the provider signed out, with its fix when there is one.
     private var signedOutNotice: some View {
         let signedOut = logins.signedOut
-        let notice = HubLogins.signedOutNotice(signedOut, hub: Scope.hub(hub).place)
+        let notice = HubLogins.signedOutNotice(signedOut, among: logins.logins, hub: Scope.hub(hub).place)
         return Callout(tone: .danger, title: notice.title, message: notice.message) {
             if owner, signedOut.count == 1, let login = signedOut.first {
                 Button("Sign In Again…") { signInAgain(login) }
@@ -363,7 +371,7 @@ struct ProviderLoginsSection: View {
     }
 
     private func row(_ login: ProviderLogin, among list: [ProviderLogin], compact: Bool) -> some View {
-        DataRow(title: HubLogins.title(login), subtitle: HubLogins.subtitle(login, among: list)) {
+        DataRow(title: HubLogins.title(login, among: list), subtitle: HubLogins.subtitle(login, among: list)) {
             ProviderMark(provider: login.provider, size: 16).frame(width: 20)
         } accessories: {
             if let tone = HubLogins.stateTone(login.state) {
@@ -469,7 +477,7 @@ struct AddProviderLoginSheet: View {
     private var subtitle: String {
         let place = Scope.hub(hub).place
         guard let again = adder.again else { return "Every machine on \(place) can use it" }
-        return "\(HubLogins.title(again)) on \(place), keeping its name and settings"
+        return "\(HubLogins.title(again, among: adder.logins.logins)) on \(place), keeping its name and settings"
     }
 
     /// A footer button's title, or a spinner while the hub answers.
