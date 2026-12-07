@@ -137,7 +137,9 @@ struct SecretRequestAsk: View {
                 .textSelection(.enabled)
                 .accessibilityIdentifier("request-secret-name")
             Spacer(minLength: Space.p4)
-            Text(request.age).font(Theme.meta).foregroundStyle(Theme.tertiary)
+            // "now", "5 min. ago", "11 mo. ago": as the system says how long ago, never "340d".
+            Text(request.since, format: .relative(presentation: .named, unitsStyle: .abbreviated))
+                .font(Theme.meta).foregroundStyle(Theme.tertiary)
             Button("Decline") { Task { await fleet.answer(request, allow: false) } }
                 .buttonStyle(.secondary)
                 .controlSize(.small)

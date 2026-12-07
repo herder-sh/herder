@@ -179,7 +179,9 @@ struct RequestCard: View {
                 Badge("+\(request.more) more")
             }
             Spacer(minLength: Space.p8)
-            Text(request.age).font(Theme.meta).foregroundStyle(Theme.tertiary)
+            // "now", "5 min. ago", "11 mo. ago": as the system says how long ago, never "340d".
+            Text(request.since, format: .relative(presentation: .named, unitsStyle: .abbreviated))
+                .font(Theme.meta).foregroundStyle(Theme.tertiary)
         }
     }
 
