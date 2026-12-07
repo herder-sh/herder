@@ -166,6 +166,17 @@ import Testing
         #expect(!email.contains("-\u{200B}"))
     }
 
+    /// A name too long to keep whole breaks after its separators, never before one.
+    @Test func aNameTooLongForALineBreaksAfterItsHyphens() {
+        let invisible: Set<Character> = ["\u{2060}", "\u{200B}"]
+        let name = "build-runner-eu-west-1.example.com".breakable
+        #expect(name.filter { !invisible.contains($0) } == "build-runner-eu-west-1.example.com")
+        #expect(name.contains("build\u{2060}-\u{200B}runner"))
+        #expect(name.contains("1\u{2060}.\u{200B}example"))
+        #expect(!name.contains("\u{200B}-"))
+        #expect("~/code/app".breakable.hasPrefix("\u{2060}~\u{2060}\u{2060}/\u{2060}code"))
+    }
+
     /// What has to fit a line to stay whole is the text's longest word: the machine's name.
     @Test func aNameIsTheTextsLongestWord() {
         #expect(NameText.name(in: "Terminal on build-runner-eu-west-1") == "build-runner-eu-west-1")

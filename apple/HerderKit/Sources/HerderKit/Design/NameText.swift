@@ -2,7 +2,8 @@ import SwiftUI
 
 /// Text with a name in it, such as "Terminal on build-runner-eu-west-1" or "Every machine on
 /// hub studio": the name moves whole to the next line when it fits on one (`String.unbroken`),
-/// and breaks at its hyphens only when it is longer than a line, so a name is never cut.
+/// and only when it is longer than a line breaks after a "-", "@", "." or "/" in it
+/// (`String.breakable`), so a name is never cut.
 ///
 /// `lineLimit` bounds the text while its name fits a line; a name longer than a line takes the
 /// lines it needs. A `truncationMode` on it reaches the text.
@@ -22,7 +23,7 @@ struct NameText: View {
                 styled(text.unbroken).lineLimit(lineLimit)
                     .frame(minWidth: 0, idealWidth: 0, alignment: frame)
             }
-            styled(text)
+            styled(text.breakable)
         }
     }
 

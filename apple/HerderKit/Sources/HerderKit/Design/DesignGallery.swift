@@ -259,8 +259,7 @@ struct DesignGallery: View {
             HStack(spacing: Space.p8) {
                 Image(systemName: "terminal").foregroundStyle(Theme.tertiary)
                 // A command wraps between its words and parts, never cut.
-                Text(command.unbroken).font(Theme.mono).foregroundStyle(Theme.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                NameText(text: command, font: Theme.mono, color: Theme.secondary)
                 Spacer(minLength: Space.p8)
                 Badge("Passed", tone: .success, dot: true)
             }
@@ -272,9 +271,8 @@ struct DesignGallery: View {
                 RequestCardHeader(question: false, age: "2 min")
                 VStack(alignment: .leading, spacing: Space.p4) {
                     Text("Allow git push to origin?").font(Theme.title).foregroundStyle(Theme.text)
-                    Text("Pushes the branch \(branch.unbroken) from \(path.unbroken) on \(machineName.unbroken).")
-                        .font(Theme.body).foregroundStyle(Theme.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    NameText(text: "Pushes the branch \(branch) from \(path) on \(machineName).",
+                             color: Theme.secondary)
                 }
                 RequestAnswers {
                     ActionButton(title: "Deny", style: .secondary) {}
@@ -303,13 +301,19 @@ struct DesignGallery: View {
 
     private var machines: some View {
         VStack(alignment: .leading, spacing: Space.p8) {
-            SectionHeader("Hub \(hubName)", count: 3).padding(.horizontal, Space.p4)
+            SectionHeader("Hub \(hubName)", count: stress ? 4 : 3).padding(.horizontal, Space.p4)
             SettingsGroup {
                 machine(machineName, compact ? "Linux · 4 sessions" : "Linux · herder 0.21.0 · 4 sessions", symbol: "server.rack", tone: .success, state: "Connected")
                 RowDivider()
                 machine("studio-mac", compact ? "macOS · 2 sessions" : "macOS · herder 0.21.0 · 2 sessions", symbol: "macmini", tone: .success, state: "Connected")
                 RowDivider()
                 machine("work-mbp", compact ? "macOS · seen 12 min. ago" : "macOS · last seen 12 min. ago", symbol: "laptopcomputer", tone: .danger, state: "Offline")
+                if stress {
+                    // A name longer than an iPhone's line: it breaks after a hyphen, never cut.
+                    RowDivider()
+                    machine("terminal-on-build-runner-eu-west-1-very-long-hostname-for-nightly-ci",
+                            "Linux · 1 session", symbol: "server.rack", tone: .success, state: "Connected")
+                }
             }
             SectionHeader("Connection to \(machineName)").padding(.horizontal, Space.p4).padding(.top, Space.p12)
             SettingsGroup {

@@ -140,7 +140,7 @@ struct DestructiveConfirmation: View {
         VStack(spacing: 0) {
             fact(String(action.object.prefix(1)).uppercased() + String(action.object.dropFirst())) {
                 VStack(alignment: touch ? .leading : .trailing, spacing: Space.p2) {
-                    value(action.identity.unbroken)
+                    NameText(text: action.identity, alignment: touch ? .leading : .trailing)
                     if !action.detail.isEmpty {
                         Text(action.detail).font(Theme.meta).foregroundStyle(Theme.secondary).lineLimit(1)
                     }
@@ -205,7 +205,7 @@ struct DestructiveConfirmation: View {
     }
 
     private var confirmField: some View {
-        FormField(label: "Type \(action.identity.unbroken) to confirm") {
+        FormField(label: "Type \(action.identity) to confirm") {
             TextInput(placeholder: "", text: $typed, mono: true)
                 .accessibilityIdentifier("destructive-type")
                 .onSubmit { if action.confirms(typed) { perform() } }

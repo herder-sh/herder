@@ -18,7 +18,8 @@ struct FormField<Control: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.p6) {
             HStack(spacing: Space.p6) {
-                Text(label).font(Theme.body).foregroundStyle(Theme.text)
+                // A label can name the thing, as "Type trash-can-01 to confirm" does.
+                NameText(text: label)
                 if optional { Text("Optional").font(Theme.meta).foregroundStyle(Theme.tertiary) }
             }
             control.environment(\.fieldInvalid, !error.isEmpty)

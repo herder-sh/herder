@@ -41,8 +41,7 @@ struct DisclosureRow<Leading: View, Content: View>: View {
                     leading
                     if touch {
                         VStack(alignment: .leading, spacing: Space.p2) {
-                            Text(title.unbroken).font(Theme.label).foregroundStyle(Theme.text)
-                                .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                            NameText(text: title, font: Theme.label, lineLimit: 2)
                             if !value.isEmpty {
                                 Text(value).font(Theme.meta.monospacedDigit()).foregroundStyle(Theme.secondary)
                                     .lineLimit(2).fixedSize(horizontal: false, vertical: true)

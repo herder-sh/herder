@@ -485,15 +485,24 @@ extension String {
     /// after a leading "~/" or "/". A word joiner goes on each
     /// side of every other character that is not a letter, a digit or a space, and a zero-width
     /// space after each break point; neither draws anything, and VoiceOver skips both. Only for
-    /// display: never for text a user copies or types.
-    var unbroken: String {
-        let email = contains("@")
+    /// display: never for text a user copies or types. Where the name may be longer than a
+    /// line, use `NameText`, which falls back to `breakable`.
+    var unbroken: String { joined(breakingAfter: ["@", "."], email: contains("@")) }
+
+    /// The string as an identifier too long to keep whole: a line may break after any "-", "@",
+    /// "." or "/", never before one, so a part never starts with its separator.
+    var breakable: String { joined(breakingAfter: ["-", "@", "."], email: false) }
+
+    /// Joins every character that is not a letter, a digit or a space to its neighbours, and
+    /// lets a line break after `breakingAfter` and after "/" (not after a leading "/" or "~/");
+    /// in an `email` not after ".".
+    private func joined(breakingAfter: Set<Character>, email: Bool) -> String {
         var out = ""
         var previous: Character?
         for character in self {
             if character.isLetter || character.isNumber || character.isWhitespace {
                 out.append(character)
-            } else if Self.breaksAfter.contains(character)
+            } else if (breakingAfter.contains(character) || character == "/")
                         && !(character == "/" && (previous == nil || previous == "~"))
                         && !(character == "." && email) {
                 out += "\u{2060}\(character)\u{200B}"
@@ -504,7 +513,4 @@ extension String {
         }
         return out
     }
-
-    /// Where an identifier may break: after these, between its parts.
-    private static let breaksAfter: Set<Character> = ["@", ".", "/"]
 }
