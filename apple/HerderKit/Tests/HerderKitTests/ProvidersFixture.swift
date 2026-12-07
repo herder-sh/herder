@@ -96,7 +96,7 @@ enum ProvidersFixture {
                             endpoint: "http://10.0.0.5:8317", keySecret: AccountDraft.hubKeySecret)
         let hubLogins = [
             hubLogin("sam", label: "sam@example.com", email: "sam@example.com", session: 18, week: 64),
-            hubLogin("security", label: "Sam Secutity", email: "sam.security@example.com", session: 4, week: 22),
+            hubLogin("security", label: "Sam Security", email: "sam.security@example.com", session: 4, week: 22),
             hubLogin("spare", label: "Spare", email: "spare@example.com", fallback: true),
         ]
         let host = { (id: HostId) in FleetHost(hostId: id, hostName: id, online: true, lastSeen: now.ISO8601Format()) }

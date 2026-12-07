@@ -31,12 +31,12 @@ import Testing
     }
 
     @Test func theHubPageAsksTheSameAsTheProvidersList() {
-        let login = ProviderLogin(name: "claude-sam.security@example.com.json", provider: "claude", label: "Sam Secutity",
+        let login = ProviderLogin(name: "claude-sam.security@example.com.json", provider: "claude", label: "Sam Security",
                                   email: "sam.security@example.com", pin: "security", state: .active, until: nil,
                                   message: nil)
         let asked = HubPage.removal(of: login, hub: "home-hub") { nil }
         #expect(asked.title == "Delete this hub login?")
-        #expect(asked.detail == "Sam Secutity")
+        #expect(asked.detail == "Sam Security")
         #expect(asked.needsTyping)
         #expect(asked.irreversible == "The sign-in is deleted. Someone has to sign in to Claude again to use it.")
     }
