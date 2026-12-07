@@ -58,11 +58,11 @@ struct BotPage: View {
                             AttentionRow(title: action, detail: status.state.fix ?? "", urgency: status.state.urgency) { EmptyView() }
                         }
                     }
-                    people(bot).detailSection("People")
+                    // The page fits a screen, so it has no section index: one column, centred.
+                    people(bot)
                     BotKnowledgeRows(knowledge: knowledge) { sheet = .knowledge }
-                        .detailSection("Instructions & memory")
-                    newThreads(bot).detailSection("New threads")
-                    channels(bot).detailSection("Channels")
+                    newThreads(bot)
+                    channels(bot)
                     AboutSection {
                         KeyValueList {
                             KeyValueRow("Bot id", bot.botId, mono: true, copyable: true)
