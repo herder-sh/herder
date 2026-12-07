@@ -2330,16 +2330,17 @@ impl MainWindow {
         self.outer.visible_child_name().as_deref() == Some("welcome")
     }
 
-    /// Activates Welcome's row titled `title`.
+    /// Clicks Welcome's button labelled `title`.
     pub fn welcome_choose(&self, title: &str) {
-        let mut rows: Vec<adw::ActionRow> = Vec::new();
+        let mut buttons: Vec<gtk::Button> = Vec::new();
         if let Some(welcome) = self.outer.child_by_name("welcome") {
-            find_all(&welcome, &mut rows);
+            find_all(&welcome, &mut buttons);
         }
-        rows.into_iter()
-            .find(|row| row.title() == title)
-            .expect("the row")
-            .emit_activate();
+        buttons
+            .into_iter()
+            .find(|button| button.label().as_deref() == Some(title))
+            .expect("the button")
+            .emit_clicked();
     }
 
     /// Answers the dialog the window shows with `response`, as its button does.
@@ -2664,18 +2665,18 @@ mod tests {
         let texts = window.window_texts();
         for wanted in [
             "Welcome to herder",
-            "Run your coding agents on your own machines, and drive them from here.",
-            "I’m new to herder",
-            "I already use herder",
+            "Run your coding agents on your own machines, and drive them from anywhere.",
+            "Get Started",
+            "I Already Use herder",
         ] {
             assert!(texts.iter().any(|t| t == wanted), "{wanted} in {texts:?}");
         }
         // Someone who uses herder signs in with a link or a code an app of theirs approves.
-        window.welcome_choose("I already use herder");
+        window.welcome_choose("I Already Use herder");
         settle(Duration::from_millis(50));
         assert!(window.window_texts().iter().any(|t| t == "Add a Machine"));
         // Someone new installs herder on a machine first.
-        window.welcome_choose("I’m new to herder");
+        window.welcome_choose("Get Started");
         settle(Duration::from_millis(50));
         let texts = window.window_texts();
         assert!(
