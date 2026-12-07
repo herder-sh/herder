@@ -1,0 +1,17 @@
+# herder roadmap and specs
+
+Use these specs to see what herder is building, which decisions are settled, and how to verify the result. For current status, see the [public roadmap board](https://github.com/orgs/herder-sh/projects/1). For active implementation, follow the linked GitHub issues and check their acceptance criteria before starting a PR.
+
+## In the roadmap
+
+| Phase | Scope and acceptance criteria |
+| --- | --- |
+| P32 · Web artifacts | [Product spec and implementation issues](https://github.com/herder-sh/herder/issues/878) |
+| P31 · Apple Watch | [Session replies and the status widget](apple-watch.md) |
+| P30 · Integrations and plugins | [Integration catalog and management](integrations.md) |
+
+## Published designs
+
+- [Setup, devices, and passkeys](../../design/onboarding/README.md)
+- [Apple app design](../apple-design.md)
+- [Terminal UI design](../tui-design.md)
