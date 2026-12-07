@@ -657,7 +657,7 @@ final class TranscriptScrollTests {
         for _ in 0..<abs(points) / 50 {
             let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
                                 wheel1: Int32(points.signum() * 50), wheel2: 0, wheel3: 0)
-            if let event = event.flatMap(NSEvent.init(cgEvent:)) { send(event, to: scroll) }
+            if let event = event.flatMap(NSEvent.init(cgEvent:)) { deliver(event, to: scroll) }
             await spin(0.016)
         }
         await settle(scroll)
@@ -665,7 +665,7 @@ final class TranscriptScrollTests {
 
     /// Sends a scroll-wheel event to the view as the app gets it: through the scroll monitor
     /// the app sees each wheel by, which an event sent straight to the view skips.
-    private static func send(_ event: NSEvent, to scroll: NSScrollView) {
+    private static func deliver(_ event: NSEvent, to scroll: NSScrollView) {
         Fleet.lastScroll = .now
         scroll.scrollWheel(with: event)
     }
@@ -684,7 +684,7 @@ final class TranscriptScrollTests {
             event.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
             event.setIntegerValueField(.scrollWheelEventScrollPhase, value: Int64(phase.rawValue))
             guard let ns = NSEvent(cgEvent: event) else { return }
-            send(ns, to: scroll)
+            deliver(ns, to: scroll)
             sent += CGFloat(delta)
             await spin(0.008)
             count += 1
