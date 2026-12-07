@@ -58,7 +58,7 @@ private struct ProvidersPreview: View {
                 PaneButton(title: "Add Account", symbol: "plus", prominent: true) {}
             }
             VStack(alignment: .leading, spacing: 0) {
-                ProvidersPage(overview: overview, report: report, actions: ProvidersPage.Actions(
+                ProvidersPage(overview: overview, actions: ProvidersPage.Actions(
                     open: { _ in }, signIn: { _ in }, retry: { _ in }, fix: { _ in }, install: { _ in }, setUp: {},
                     addAccount: {}))
             }
