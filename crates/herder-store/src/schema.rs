@@ -6,7 +6,7 @@ use crate::{Error, Result};
 
 /// Migration `i` takes the schema from version `i` to `i + 1`. Append only; never edit a shipped entry.
 const MIGRATIONS: &[&str] = &[
-    V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19, V20,
+    V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19, V20, V21,
 ];
 
 /// Schema version this build writes.
@@ -265,6 +265,31 @@ CREATE TABLE bot_facts (
     place      TEXT,
     by         TEXT,
     PRIMARY KEY (bot_id, fact_id)
+) STRICT;
+";
+
+/// Published web artifacts have their own timeline, independent of session attachments.
+const V21: &str = "
+CREATE TABLE artifact_versions (
+    ordinal         INTEGER NOT NULL PRIMARY KEY,
+    artifact_id     TEXT    NOT NULL,
+    version_id      TEXT    NOT NULL,
+    base_version_id TEXT,
+    storage_ref     TEXT    NOT NULL,
+    published_at    TEXT    NOT NULL,
+    retain_until    TEXT,
+    UNIQUE (artifact_id, version_id),
+    FOREIGN KEY (artifact_id, base_version_id)
+        REFERENCES artifact_versions (artifact_id, version_id)
+) STRICT;
+
+CREATE INDEX artifact_versions_history ON artifact_versions (artifact_id, ordinal);
+
+CREATE TABLE artifact_heads (
+    artifact_id TEXT NOT NULL PRIMARY KEY,
+    version_id  TEXT NOT NULL,
+    FOREIGN KEY (artifact_id, version_id)
+        REFERENCES artifact_versions (artifact_id, version_id)
 ) STRICT;
 ";
 
