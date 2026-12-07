@@ -20,7 +20,9 @@ import Testing
         let kim = directory.teammates[1]
         let sheet = PersonSheet(directory: directory, person: kim, setRole: { _, _ in }, signOut: { _ in }, itsMe: {})
         let removal = sheet.removal(directory.devices(of: kim))
-        #expect(removal.title == "Remove person Kim from all your machines?")
+        #expect(removal.identity == "Kim")
+        #expect(removal.scope == .allMachines)
+        #expect(removal.confirmTitle == "Remove from all your machines")
         #expect(removal.detail.isEmpty, "no one else is called Kim")
         #expect(removal.needsTyping, "a removal from every machine asks for the name")
         #expect(removal.consequences.contains("Their 2 devices are signed out there."))
@@ -41,7 +43,8 @@ import Testing
         let sheet = PersonSheet(directory: directory, person: kim, setRole: { _, _ in }, signOut: { _ in }, itsMe: {})
         let phone = try #require(directory.devices(of: kim).first)
         let signOut = sheet.signOutConfirmation(phone)
-        #expect(signOut.title == "Sign out device Kim’s iPhone of this Mac, trash-can-01 and draugelis?")
+        #expect(signOut.identity == "Kim’s iPhone")
+        #expect(signOut.scope == .machine("this Mac, trash-can-01 and draugelis"))
         #expect(signOut.confirmTitle == "Sign out of this Mac, trash-can-01 and draugelis")
         #expect(signOut.detail.isEmpty, "Kim has one iPhone")
     }
