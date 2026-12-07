@@ -40,6 +40,7 @@ struct SummaryRow<Leading: View, Accessory: View>: View {
     let open: () -> Void
     @ViewBuilder var leading: Leading
     @ViewBuilder var accessory: Accessory
+    @Environment(\.touchLayout) private var touch
 
     var body: some View {
         HStack(spacing: 12) {
@@ -47,7 +48,11 @@ struct SummaryRow<Leading: View, Accessory: View>: View {
                 HStack(spacing: 12) {
                     leading
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(title).font(Theme.label).foregroundStyle(Theme.text).lineLimit(1)
+                        // On a phone a name beside an accessory wraps between its parts, as a
+                        // `DataRow`'s does, rather than cut.
+                        Text(touch ? title.unbroken : title).font(Theme.label).foregroundStyle(Theme.text)
+                            .lineLimit(touch ? 2 : 1)
+                            .fixedSize(horizontal: false, vertical: touch)
                         if case .failed(let error) = saved {
                             Text(error).font(Theme.meta).foregroundStyle(Theme.failure).lineLimit(2)
                         } else if !summary.isEmpty {
