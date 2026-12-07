@@ -372,7 +372,7 @@ struct HubWireGuardFacts: View {
                 } else {
                     HStack(spacing: Space.p8) {
                         Button("Change…") { edit() }.buttonStyle(.secondary)
-                        Button("Turn Off…") { turnOff() }
+                        Button("Turn Off on Hub…") { turnOff() }
                             .buttonStyle(.danger)
                             .accessibilityIdentifier("remote-access-hub-wireguard-off")
                     }
@@ -493,7 +493,7 @@ struct CloudflareFacts: View {
                             .buttonStyle(.secondary)
                             .accessibilityIdentifier("remote-access-cloudflare-set-up")
                         if options.cloudflare != nil {
-                            Button("Remove…") { remove() }
+                            Button("Remove from Hub…") { remove() }
                                 .buttonStyle(.danger)
                                 .accessibilityIdentifier("remote-access-cloudflare-remove")
                         }
@@ -601,12 +601,13 @@ struct CloudflareFacts: View {
         }
     }
 
-    /// "hub.example.com", "Setting up hub.example.com…", "Failed: the token lacks …".
+    /// "hub.example.com", "Setting up hub.example.com…", "Failed: The token lacks …".
     static func said(_ status: RemoteOptions.Status) -> String {
         let host = URL(string: status.url)?.host ?? status.url
+        let message = status.error ?? "Cloudflare refused it"
         return switch status.state {
         case .working: host
-        case .wontWork: "Failed: \(status.error ?? "Cloudflare refused it")"
+        case .wontWork: "Failed: \(message.prefix(1).uppercased())\(message.dropFirst())"
         default: "Setting up \(host)…"
         }
     }

@@ -67,9 +67,9 @@ func homeTunnel(up: Bool = false) -> RemoteOptions.Tunnel {
         #expect(options.tunnelState == .working && options.relayState == .wontWork)
         // One failed, so the card says so first.
         #expect(options.cloudflareState == .wontWork)
-        #expect(WayIn.cloudflare.value(access) == "Failed")
+        #expect(WayIn.cloudflare.value(access) == "Relay failed")
         #expect(CloudflareFacts.said(try #require(options.tunnel)) == "hub.example.com")
-        #expect(CloudflareFacts.said(try #require(options.relay)) == "Failed: the token lacks Workers Scripts edit")
+        #expect(CloudflareFacts.said(try #require(options.relay)) == "Failed: The token lacks Workers Scripts edit")
         // Turning WireGuard off keeps Cloudflare; removing Cloudflare keeps WireGuard.
         let off = options.settings(wireGuard: nil)
         #expect(off.wireguard == nil && off.cloudflare?.tunnelHostname == "hub.example.com")
@@ -138,7 +138,7 @@ func homeTunnel(up: Bool = false) -> RemoteOptions.Tunnel {
     /// memory; it routes "all addresses" for a router's full-tunnel export.
     @Test func anImportedConfigSaysWhenItWasLastUp() {
         let up = FleetReach(machines: [], options: RemoteOptions(tunnels: [homeTunnel(up: true)]), now: now)
-        #expect(up.status(homeTunnel(up: true)) == "Working · up now")
+        #expect(up.status(homeTunnel(up: true)) == "home.example.net:51821")
         #expect(up.sightings == ["wg:home-udm"])
         // A machine with an address inside it, not connected: idle, by design.
         var machines = remoteFleet(now: now)
@@ -169,7 +169,7 @@ func homeTunnel(up: Bool = false) -> RemoteOptions.Tunnel {
         // Once its connection runs through the config, it says so.
         machines[1].address = "wg://home-udm/172.20.40.9:7447"
         let through = FleetReach(machines: machines, options: RemoteOptions(tunnels: [homeTunnel(up: true)]), now: now)
-        #expect(through.status(homeTunnel(up: true)) == "Working · carries trash-can-01")
+        #expect(through.status(homeTunnel(up: true)) == "Carries trash-can-01")
         #expect(through.tryable(homeTunnel(up: true)) == nil)
     }
 
