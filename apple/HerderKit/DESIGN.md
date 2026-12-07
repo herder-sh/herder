@@ -165,7 +165,8 @@ menu); shorter inits leave out what a row doesn't use.
 `DisclosureRow(title:value:isExpanded:leading:content:)` (or without `leading`): a group's row
 that opens in place, for facts and controls short enough to stay on the page. On the Mac its
 chevron points right and turns down; on iOS it points down and turns up. Hover is
-`Theme.hover`, as `DataRow`'s.
+`Theme.hover`, as `DataRow`'s. At an iPhone's width the value goes under the title, as a
+`DataRow`'s subtitle, and wraps; it is never cut to nothing.
 - Do: a value that states the row's state now. Don't: several open at once on a long page.
 - Don't: buttons in every row, cards for list items, more than one line per cell.
 
@@ -245,7 +246,8 @@ they would have to do again, without naming the thing again; else "herder can't 
 once it's gone"), or "Can be undone." and the `recovery`.
 When `needsTyping` (fleet-wide or irreversible) the user types the identity; until it matches
 the red button waits with a readable red label, then turns solid. Escape cancels; Return never
-removes. The red button names the scope again ("Remove from trash-can-01"). A refusal is
+removes. The red button names the scope again ("Remove from trash-can-01"); where a long name
+would cut it, it is only the verb ("Remove"), since a button label never truncates. A refusal is
 shown in the sheet. On the Mac it is a sheet on the window, its facts key and value on a line,
 Cancel and the red button at the trailing edge. On iOS it is a sheet from the bottom edge with
 its grabber: each fact's key above its value, then the red button and Cancel full width, the

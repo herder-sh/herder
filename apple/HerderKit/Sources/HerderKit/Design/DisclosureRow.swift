@@ -5,6 +5,9 @@ import SwiftUI
 /// controls are short enough to stay on its page, such as one way into a fleet; an object with
 /// a page of its own is a `DataRow` with `open`, whose chevron points right and stays.
 ///
+/// In the touch layout (`touchLayout`, an iPhone's width) the value goes under the title, as a
+/// `DataRow`'s subtitle, and wraps rather than being cut to nothing.
+///
 /// On the Mac the chevron points right and turns down as the row opens, as in System Settings
 /// and the Finder; on iOS it points down and turns up.
 ///
@@ -18,6 +21,7 @@ struct DisclosureRow<Leading: View, Content: View>: View {
     @ViewBuilder var leading: Leading
     @ViewBuilder var content: Content
     @State private var hovered = false
+    @Environment(\.touchLayout) private var touch
 
     init(title: String, value: String = "", isExpanded: Binding<Bool>,
          @ViewBuilder leading: () -> Leading, @ViewBuilder content: () -> Content) {
@@ -35,14 +39,27 @@ struct DisclosureRow<Leading: View, Content: View>: View {
             } label: {
                 HStack(spacing: Space.p12) {
                     leading
-                    Text(title).font(Theme.label).foregroundStyle(Theme.text)
-                        .lineLimit(1).layoutPriority(1)
-                    Spacer(minLength: Space.p8)
-                    Text(value).font(Theme.body.monospacedDigit()).foregroundStyle(Theme.secondary)
-                        .lineLimit(1).truncationMode(.middle)
+                    if touch {
+                        VStack(alignment: .leading, spacing: Space.p2) {
+                            Text(title.unbroken).font(Theme.label).foregroundStyle(Theme.text)
+                                .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                            if !value.isEmpty {
+                                Text(value).font(Theme.meta.monospacedDigit()).foregroundStyle(Theme.secondary)
+                                    .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    } else {
+                        Text(title).font(Theme.label).foregroundStyle(Theme.text)
+                            .lineLimit(1).layoutPriority(1)
+                        Spacer(minLength: Space.p8)
+                        Text(value).font(Theme.body.monospacedDigit()).foregroundStyle(Theme.secondary)
+                            .lineLimit(1).truncationMode(.middle)
+                    }
                     chevron
                 }
                 .padding(.horizontal, Theme.cellPadding)
+                .padding(.vertical, touch ? Space.p8 : 0)
                 .frame(maxWidth: .infinity, minHeight: Theme.rowHeight, alignment: .leading)
                 .background(hovered ? Theme.hover : .clear)
                 .contentShape(.rect)
