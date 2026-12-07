@@ -68,7 +68,7 @@ func leadSession(_ script: inout Script, turns: Int = 40, page: Data, pages: ino
         if turn % 4 == 3 {
             let attachment = Attachment(attachmentId: "01PAGE\(turn)", mediaType: "application/octet-stream",
                                         size: UInt64(page.count), name: "mockup-\(turn).html")
-            events.append(script.event(.artifactPublished(title: "Mockup \(turn)", attachment: attachment,
+            events.append(script.event(.artifactPublished(title: "Mockup \(turn)", attachment: attachment, version: nil,
                                                           url: "https://krowk.com/a/mockup-\(turn)", expiresAt: nil)))
             pages[attachment.attachmentId] = page
         }
@@ -417,7 +417,7 @@ final class TranscriptScrollTests {
         let page = Attachment(attachmentId: "01PAGE", mediaType: "application/octet-stream", size: 1, name: "page.html")
         fleet.applyForTesting(SessionUpdate(events: [
             script.event(created()),
-            script.event(.artifactPublished(title: "Mockup", attachment: page, url: nil, expiresAt: nil)),
+            script.event(.artifactPublished(title: "Mockup", attachment: page, version: nil, url: nil, expiresAt: nil)),
         ], streaming: []), to: script.key)
         fleet.setAttachmentForTesting("01PAGE", try Self.mockup())
         let artifact = try #require(fleet.artifacts(of: script.key).first)

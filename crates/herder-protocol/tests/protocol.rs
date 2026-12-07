@@ -2008,6 +2008,7 @@ fn server_fixtures() -> Vec<ServerMessage> {
                     size: 48213,
                     name: Some("settings.png".into()),
                 },
+                version: None,
                 url: Some("https://krowk.com/a/art_1".into()),
                 expires_at: Some("2026-10-11T17:57:01Z".parse().unwrap()),
             },
@@ -2037,6 +2038,7 @@ fn server_fixtures() -> Vec<ServerMessage> {
                     size: 512,
                     name: Some("customer-report.html".into()),
                 },
+                version: None,
                 url: None,
                 expires_at: None,
             },
@@ -5148,6 +5150,7 @@ fn prompts_and_published_artifacts_name_their_attachments() {
     let artifact = EventBody::ArtifactPublished {
         title: "Log".into(),
         attachment: attachment("a3"),
+        version: None,
         url: None,
         expires_at: None,
     };
@@ -5392,4 +5395,76 @@ fn aws_sign_in_wire_shape() {
             device: None,
         }
     );
+}
+
+#[test]
+fn legacy_artifact_publication_preserves_its_link_and_attachment() {
+    let legacy = json!({
+        "type": "artifact_published",
+        "title": "Report",
+        "attachment": {
+            "attachment_id": "old-file",
+            "media_type": FILE_MEDIA_TYPE,
+            "size": 20,
+            "name": "report.html"
+        },
+        "url": "https://example.com/old-link",
+        "expires_at": "2026-10-11T17:57:01Z"
+    });
+    let body: EventBody = serde_json::from_value(legacy.clone()).unwrap();
+    assert!(matches!(
+        body,
+        EventBody::ArtifactPublished { version: None, .. }
+    ));
+    assert_eq!(
+        body.attachments()[0].attachment_id,
+        AttachmentId::new("old-file")
+    );
+    assert_eq!(serde_json::to_value(body).unwrap(), legacy);
+}
+
+#[test]
+fn web_artifact_versions_round_trip_and_require_the_expected_head() {
+    let first = ArtifactVersion {
+        artifact_id: ArtifactId::new("report"),
+        version_id: ArtifactVersionId::new("v1"),
+        base_version_id: None,
+    };
+    let edit = ArtifactVersion {
+        artifact_id: first.artifact_id.clone(),
+        version_id: ArtifactVersionId::new("v2"),
+        base_version_id: Some(first.version_id.clone()),
+    };
+    assert!(first.matches_head(None));
+    assert!(!first.matches_head(Some(&first.version_id)));
+    assert!(edit.matches_head(Some(&first.version_id)));
+    assert!(!edit.matches_head(Some(&ArtifactVersionId::new("competing-edit"))));
+    assert!(!edit.matches_head(None));
+
+    let messages = [first, edit].map(|version| {
+        event(
+            1,
+            None,
+            EventBody::ArtifactPublished {
+                title: "Report".into(),
+                attachment: Attachment {
+                    attachment_id: AttachmentId::new("file"),
+                    media_type: FILE_MEDIA_TYPE.into(),
+                    size: 20,
+                    name: Some("report.html".into()),
+                },
+                version: Some(version),
+                url: Some("https://example.com/a/report".into()),
+                expires_at: None,
+            },
+        )
+    });
+    assert_valid(&server_schema(), &messages);
+    for message in messages {
+        let wire = serde_json::to_value(&message).unwrap();
+        assert_eq!(
+            serde_json::from_value::<ServerMessage>(wire).unwrap(),
+            message
+        );
+    }
 }

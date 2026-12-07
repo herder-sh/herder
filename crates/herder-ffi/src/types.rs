@@ -11,28 +11,28 @@ use herder_client_core::{
 };
 use herder_protocol::{
     Account, AccountId, AccountSkills, AgentMessage, Answer, Answerer, ApprovalDecision,
-    ApprovalId, ApprovalOutcome, ApprovalRequest, AssertionResponse, Attachment, AttachmentId,
-    AwsDeviceCode, AwsProfile, BackupSettings, Bot, BotDefaults, BotError, BotFact, BotId, BotKind,
-    BotMemory, BotPlace, BotState, BotStatus, BotUser, Bytes, ChannelBinding, CiStatus,
-    CloudflareSettings, CommandBody, CommandResult, Constraint, Container, ContainerState,
-    DaemonSettings, DeviceId, DirectoryEntry, ErrorClass, ErrorCode, ErrorInfo, EscalationReason,
-    Event, EventBody, FactId, FailoverSettings, FailoverTotal, FleetHost, FollowUp, FollowUpReason,
-    FollowUpSettings, HistoryPart, HostId, HostReplication, HostResources, HostUsage,
-    HubFailoverTotal, HubStatus, HubUsageTotal, HubVolume, Image, Item, ItemBody, ItemId,
-    LeftoverDecision, LibrarySkill, LinkedHub, LogFormat, LogSettings, McpServerSettings,
-    McpTransport, Mergeable, NewPerson, PasskeyAssertion, PasskeyChallenge, PasskeyCreation,
-    PasskeyKey, PasskeyRegistration, PermissionMode, PersonCard, PersonId, PersonInfo,
-    PersonPasskey, PrState, Pressure, Project, ProjectDiscovery, ProjectId, PromptFile, PromptId,
-    Provider, ProviderBinary, ProviderLogin, ProviderLoginState, ProviderReload, ProviderStatus,
-    PullRequest, PushEnvironment, PushRegistration, QuestionId, QueuedPrompt, RefusedPasskey,
-    RegistrationResponse, Relay, RelayGrant, RemoteAccess, RemoteAccessSettings, ResourceSettings,
-    ReviewStatus, Role, Route, RouteState, RouteStatus, SecretAccess, SecretInfo, SecretRef,
-    SecretRequest, SecretSet, SecretStoreRequest, SecretValue, SessionHead, SessionId,
-    SessionOrigin, SessionSkill, SessionStatus, SessionUsage, SignIn, SignInRefusal, SkillFile,
-    SkillReload, SkillSource, SkillsStatus, TelemetrySettings, Terminal, TerminalId,
-    TerminalPurpose, ThreadLink, Timestamp, TitleSettings, TitleSource, TurnError, TurnId,
-    TurnUsage, UpdateStage, UpdateWhen, UsagePeriod, UsageTotal, UsageWindow, UserDevice, UserId,
-    UserInfo, WireGuardEnrollment, WireGuardOffer, WireGuardSettings,
+    ApprovalId, ApprovalOutcome, ApprovalRequest, ArtifactId, ArtifactVersion, ArtifactVersionId,
+    AssertionResponse, Attachment, AttachmentId, AwsDeviceCode, AwsProfile, BackupSettings, Bot,
+    BotDefaults, BotError, BotFact, BotId, BotKind, BotMemory, BotPlace, BotState, BotStatus,
+    BotUser, Bytes, ChannelBinding, CiStatus, CloudflareSettings, CommandBody, CommandResult,
+    Constraint, Container, ContainerState, DaemonSettings, DeviceId, DirectoryEntry, ErrorClass,
+    ErrorCode, ErrorInfo, EscalationReason, Event, EventBody, FactId, FailoverSettings,
+    FailoverTotal, FleetHost, FollowUp, FollowUpReason, FollowUpSettings, HistoryPart, HostId,
+    HostReplication, HostResources, HostUsage, HubFailoverTotal, HubStatus, HubUsageTotal,
+    HubVolume, Image, Item, ItemBody, ItemId, LeftoverDecision, LibrarySkill, LinkedHub, LogFormat,
+    LogSettings, McpServerSettings, McpTransport, Mergeable, NewPerson, PasskeyAssertion,
+    PasskeyChallenge, PasskeyCreation, PasskeyKey, PasskeyRegistration, PermissionMode, PersonCard,
+    PersonId, PersonInfo, PersonPasskey, PrState, Pressure, Project, ProjectDiscovery, ProjectId,
+    PromptFile, PromptId, Provider, ProviderBinary, ProviderLogin, ProviderLoginState,
+    ProviderReload, ProviderStatus, PullRequest, PushEnvironment, PushRegistration, QuestionId,
+    QueuedPrompt, RefusedPasskey, RegistrationResponse, Relay, RelayGrant, RemoteAccess,
+    RemoteAccessSettings, ResourceSettings, ReviewStatus, Role, Route, RouteState, RouteStatus,
+    SecretAccess, SecretInfo, SecretRef, SecretRequest, SecretSet, SecretStoreRequest, SecretValue,
+    SessionHead, SessionId, SessionOrigin, SessionSkill, SessionStatus, SessionUsage, SignIn,
+    SignInRefusal, SkillFile, SkillReload, SkillSource, SkillsStatus, TelemetrySettings, Terminal,
+    TerminalId, TerminalPurpose, ThreadLink, Timestamp, TitleSettings, TitleSource, TurnError,
+    TurnId, TurnUsage, UpdateStage, UpdateWhen, UsagePeriod, UsageTotal, UsageWindow, UserDevice,
+    UserId, UserInfo, WireGuardEnrollment, WireGuardOffer, WireGuardSettings,
 };
 use serde_json::Value as Json;
 
@@ -60,6 +60,8 @@ string_ids!(
     TerminalId,
     ProjectId,
     AttachmentId,
+    ArtifactId,
+    ArtifactVersionId,
     PromptId,
     BotId,
     FactId,
@@ -293,6 +295,13 @@ pub struct Event {
     pub body: EventBody,
 }
 
+#[uniffi::remote(Record)]
+pub struct ArtifactVersion {
+    pub artifact_id: ArtifactId,
+    pub version_id: ArtifactVersionId,
+    pub base_version_id: Option<ArtifactVersionId>,
+}
+
 #[uniffi::remote(Enum)]
 pub enum EventBody {
     SessionCreated {
@@ -417,6 +426,7 @@ pub enum EventBody {
     ArtifactPublished {
         title: String,
         attachment: Attachment,
+        version: Option<ArtifactVersion>,
         url: Option<String>,
         expires_at: Option<Timestamp>,
     },

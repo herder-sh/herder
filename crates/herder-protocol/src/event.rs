@@ -4,9 +4,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AccountId, ApprovalId, Attachment, HostId, ItemId, PermissionMode, Provider, QuestionId,
-    SecretRequest, SecretStoreRequest, Seq, SessionId, ThreadLink, Timestamp, TurnId, TurnUsage,
-    UserId,
+    AccountId, ApprovalId, ArtifactId, ArtifactVersionId, Attachment, HostId, ItemId,
+    PermissionMode, Provider, QuestionId, SecretRequest, SecretStoreRequest, Seq, SessionId,
+    ThreadLink, Timestamp, TurnId, TurnUsage, UserId,
 };
 
 /// One journal record: `seq` orders it within its session, `by` names the user who caused it.
@@ -24,6 +24,28 @@ pub struct Event {
     pub by: Option<UserId>,
     /// What happened.
     pub body: EventBody,
+}
+
+/// Identifies a published web artifact version and records the head it was based on.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ArtifactVersion {
+    /// The stable identifier shared by all versions.
+    pub artifact_id: ArtifactId,
+    /// The immutable identifier of this version.
+    pub version_id: ArtifactVersionId,
+    /// The expected head for an edit. Absent for the first version of an artifact.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_version_id: Option<ArtifactVersionId>,
+}
+
+impl ArtifactVersion {
+    /// Whether this publication's precondition matches the artifact's current head.
+    ///
+    /// The publisher must check this when advancing the head. A mismatch must leave the head
+    /// unchanged. An already committed version can be returned separately on an exact retry.
+    pub fn matches_head(&self, head: Option<&ArtifactVersionId>) -> bool {
+        self.base_version_id.as_ref() == head
+    }
 }
 
 /// What a durable event records.
@@ -295,6 +317,9 @@ pub enum EventBody {
         /// The file, kept on the session's host like a prompt's file; its name's extension
         /// tells its type.
         attachment: Attachment,
+        /// Version metadata when this publication is backed by the hub's version history.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        version: Option<ArtifactVersion>,
         /// Public link to the artifact, which anyone with it can open; absent when the project
         /// keeps its artifacts private.
         #[serde(default, skip_serializing_if = "Option::is_none")]

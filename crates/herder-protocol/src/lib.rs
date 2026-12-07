@@ -46,13 +46,13 @@ pub use bots::{
 pub use bytes::Bytes;
 pub use client::{ClientHello, ClientMessage, Command, CommandBody, Cursor, HistoryPart, Relay};
 pub use event::{
-    AgentMessage, Answer, Answerer, ApprovalDecision, ApprovalOutcome, CiStatus, ErrorClass,
-    EscalationReason, Event, EventBody, FollowUp, FollowUpReason, Item, ItemBody, Mergeable,
-    PrState, PullRequest, ReviewStatus, Route, SessionStatus, TitleSource, TurnError,
+    AgentMessage, Answer, Answerer, ApprovalDecision, ApprovalOutcome, ArtifactVersion, CiStatus,
+    ErrorClass, EscalationReason, Event, EventBody, FollowUp, FollowUpReason, Item, ItemBody,
+    Mergeable, PrState, PullRequest, ReviewStatus, Route, SessionStatus, TitleSource, TurnError,
 };
 pub use ids::{
-    AccountId, ApprovalId, AttachmentId, BotId, CommandId, DeviceId, FactId, HostId, ItemId,
-    PersonId, PromptId, QuestionId, SessionId, TerminalId, TurnId, UserId,
+    AccountId, ApprovalId, ArtifactId, ArtifactVersionId, AttachmentId, BotId, CommandId, DeviceId,
+    FactId, HostId, ItemId, PersonId, PromptId, QuestionId, SessionId, TerminalId, TurnId, UserId,
 };
 pub use people::{
     AssertionResponse, LeftoverDecision, NewPerson, PASSKEY_CHALLENGE_SECS, PASSKEY_RP_ID,

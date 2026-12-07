@@ -1598,6 +1598,7 @@ mod running {
                     body: EventBody::ArtifactPublished {
                         title: "Fixed layout".into(),
                         attachment,
+                        version: None,
                         url: url.map(str::to_owned),
                         expires_at: None,
                     },

@@ -558,6 +558,7 @@ impl Session {
                 attachment,
                 url,
                 expires_at,
+                ..
             } => Some(Entry::Artifact(crate::artifacts::Artifact {
                 title: title.clone(),
                 attachment: attachment.clone(),

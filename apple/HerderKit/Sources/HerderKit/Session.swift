@@ -392,7 +392,7 @@ struct SessionModel {
             } else {
                 log.append(.handoff(handoff))
             }
-        case .artifactPublished(let title, let attachment, let url, let expiresAt):
+        case .artifactPublished(let title, let attachment, _, let url, let expiresAt):
             log.append(.artifact(Artifact(id: event.seq, title: title, attachment: attachment, url: url,
                                           expiresAt: expiresAt)))
         case .permissionModeChanged(let mode): notice("Permission mode set to \(mode.label.lowercased())")
@@ -644,7 +644,7 @@ struct SessionModel {
         case .prUnlinked(let number): return "PR #\(number) unlinked"
         case .titleChanged(let title, _): return "Title: \(title)"
         case .sessionForked(let fromSession, let fromHost): return "Machine: from \(fromHost) (\(fromSession))"
-        case .artifactPublished(let title, _, _, _): return "Published: \(title)"
+        case .artifactPublished(let title, _, _, _, _): return "Published: \(title)"
         case .threadLinked(let thread): return "Thread linked: \(thread.botId) in \(thread.channelId)"
         case .unknown: return "Event"
         }

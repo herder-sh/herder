@@ -380,6 +380,7 @@ pub fn moment(name: &str) -> (SessionStatus, SessionUpdate) {
                 EventBody::ArtifactPublished {
                     title: "Inspector stats after the change".to_owned(),
                     attachment: file(ARTIFACT_SHOT, "inspector-stats.png", 96 * 1024),
+                    version: None,
                     url: Some("https://herder.sh/a/art_7f3k2".to_owned()),
                     expires_at: None,
                 },
@@ -390,6 +391,7 @@ pub fn moment(name: &str) -> (SessionStatus, SessionUpdate) {
                 EventBody::ArtifactPublished {
                     title: "Test run".to_owned(),
                     attachment: file(ARTIFACT_LOG, "test-run.log", TEST_LOG.len() as u64),
+                    version: None,
                     url: None,
                     expires_at: None,
                 },

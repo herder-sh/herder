@@ -12,7 +12,7 @@ private func published(_ name: String, url: String? = "https://krowk.com/a/art_1
     .artifactPublished(title: "Settings screen",
                        attachment: Attachment(attachmentId: "01ART", mediaType: "application/octet-stream", size: 3,
                                               name: name),
-                       url: url, expiresAt: expiresAt)
+                       version: nil, url: url, expiresAt: expiresAt)
 }
 
 struct ArtifactTests {
@@ -48,7 +48,7 @@ struct ArtifactTests {
             ("test.log", .text), ("diff.patch", .text), ("main.rs", .text), ("bundle.zip", .file),
         ]
         for (name, kind) in kinds {
-            guard case .artifactPublished(let title, let attachment, let url, let expiresAt) = published(name) else { continue }
+            guard case .artifactPublished(let title, let attachment, _, let url, let expiresAt) = published(name) else { continue }
             let artifact = Artifact(id: 1, title: title, attachment: attachment, url: url, expiresAt: expiresAt)
             #expect(artifact.kind == kind, "\(name)")
         }
