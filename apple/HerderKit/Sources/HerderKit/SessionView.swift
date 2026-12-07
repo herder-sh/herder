@@ -640,15 +640,14 @@ private struct FollowsEnd: ViewModifier {
     /// under it; else takes where they are as their place.
     private func checkPlace() {
         guard let state = latest.state else { return }
-        let height = state.contentHeight
         let readerMoves = scrolling || moving.now || handJustMoved || wheeled
-        guard !follows, !readerMoves || place.contentChanged(height) else {
-            place.hold(state.visible, height: height)
+        guard !follows, !readerMoves || place.cameAbove else {
+            place.hold(state.visible)
             return
         }
-        switch place.place(in: state.visible, height: height) {
+        switch place.place(in: state.visible) {
         case .kept:
-            place.hold(state.visible, height: height)
+            place.hold(state.visible)
         case .moved(let drift):
             log.kept(drift: drift, key: key)
             position.scrollTo(y: state.offsetY + drift)
@@ -740,6 +739,9 @@ private struct FollowsEnd: ViewModifier {
             }
             .onChange(of: blocks.count) { old, new in
                 log.blocks(from: old, to: new, key: key)
+            }
+            .onChange(of: blocks.first?.id) { old, _ in
+                if old != nil { place.cameAbove = true }
             }
             // A message the reader sends shows where they look for it, at the end, even when
             // they had scrolled up: out of view it looks lost.

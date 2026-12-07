@@ -27,26 +27,27 @@ import Foundation
         rowsMoved?()
     }
 
-    /// Takes where the rows in `visible` are as the reader's place, in content `height` tall.
-    func hold(_ visible: CGRect, height: CGFloat) {
+    /// Takes where the rows in `visible` are as the reader's place.
+    func hold(_ visible: CGRect) {
+        cameAbove = false
         let rows = frames.filter { $0.value.maxY > visible.minY && $0.value.minY < visible.maxY }
             .sorted { $0.value.minY < $1.value.minY }
             .map { (id: $0.key, top: $0.value.minY) }
-        held = rows.isEmpty ? nil : Held(rows: rows, viewTop: visible.minY, height: height)
+        held = rows.isEmpty ? nil : Held(rows: rows, viewTop: visible.minY)
     }
 
     private struct Held {
         let rows: [(id: String, top: CGFloat)]
         let viewTop: CGFloat
-        let height: CGFloat
     }
 
-    /// Whether the content is another height than when the place was held: what moved since,
-    /// the content moved, whatever the scroll's phase says. A mouse's wheel leaves the phase
-    /// at interacting, and the history that came in as it did was taken as the reader's scroll.
-    func contentChanged(_ height: CGFloat) -> Bool {
-        held.map { abs($0.height - height) >= 1 } ?? false
-    }
+    /// Blocks came in above the first one since the place was held: the session's history,
+    /// in above its latest page. What moves then is the content, whatever the scroll's phase
+    /// says (a mouse's wheel leaves it at interacting), and the rows read go out of the layout
+    /// even as the scroll view moves its offset. Not the content's height: a turn streaming at
+    /// the end changes that as the reader flings, and the rows they had just left were taken
+    /// as pushed away, and the view taken back to them.
+    var cameAbove = false
 
     /// Forgets the reader's place, for a jump of the app's own: the place is where it lands.
     func letGo() { held = nil }
@@ -67,14 +68,14 @@ import Foundation
         case outOfLayout(String)
     }
 
-    /// Where what the reader read is, with the view at `visible` over content `height` tall.
-    func place(in visible: CGRect, height: CGFloat) -> Place {
+    /// Where what the reader read is, with the view at `visible`.
+    func place(in visible: CGRect) -> Place {
         guard let held else { return .kept }
         let viewMoved = visible.minY - held.viewTop
         guard let row = held.rows.first(where: { frames[$0.id] != nil }), let frame = frames[row.id] else {
             // Out of the layout with the view where it was, or as the content changed: the
             // scroll view keeps its offset, or goes back to the top, as rows come in above.
-            return abs(viewMoved) < 1 || contentChanged(height) ? .outOfLayout(held.rows[0].id) : .kept
+            return abs(viewMoved) < 1 || cameAbove ? .outOfLayout(held.rows[0].id) : .kept
         }
         // The rows stayed: the view moved, by the reader's hand or a jump.
         let rowsMoved = frame.minY - row.top
