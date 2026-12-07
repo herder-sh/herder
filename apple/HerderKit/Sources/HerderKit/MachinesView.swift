@@ -334,7 +334,7 @@ struct MachinesView: View {
                     }
                 }
                 if !structure.hubs.isEmpty {
-                    Text("These don’t sync to the hub. An owner turns it on from the machine’s page.")
+                    Text("These don’t back up to the hub. Each one’s owner turns backup on from its page.")
                         .font(Theme.meta).foregroundStyle(Theme.tertiary)
                         .fixedSize(horizontal: false, vertical: true)
                 }

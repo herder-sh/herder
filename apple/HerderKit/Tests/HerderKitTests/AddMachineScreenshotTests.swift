@@ -26,32 +26,32 @@ import Testing
 
     @Test
     func drawsInstall() throws {
-        try shoot(AddMachinePreview(step: .install, hubs: [Self.hub], height: 760), height: 760,
+        try shoot(AddMachinePreview(step: .install, hubs: [Self.hub], height: 580), height: 580,
                   named: "mac-add-machine-install.png")
     }
 
     @Test
     func drawsKubernetes() throws {
-        try shoot(AddMachinePreview(source: .kubernetes, step: .install, height: 660), height: 660,
+        try shoot(AddMachinePreview(source: .kubernetes, step: .install, height: 500), height: 500,
                   named: "mac-add-machine-kubernetes.png")
     }
 
     @Test
     func drawsApprove() throws {
-        try shoot(AddMachinePreview(step: .approve(.machine(Self.request)), height: 560), height: 560,
+        try shoot(AddMachinePreview(step: .approve(.machine(Self.request)), height: 500), height: 500,
                   named: "mac-add-machine-approve.png")
     }
 
     @Test
     func drawsDone() throws {
         try shoot(AddMachinePreview(step: .done(.machine(Self.request), "gpu-box"), devices: Self.devices,
-                                    backup: BackupOffer(hub: "herder-hub-0"), height: 620),
-                  height: 620, named: "mac-add-machine-done.png")
+                                    backup: BackupOffer(hub: "herder-hub-0"), height: 520),
+                  height: 520, named: "mac-add-machine-done.png")
     }
 
     @Test
     func drawsAHubToSignInTo() throws {
-        try shoot(AddMachinePreview(step: .approve(.hub(Self.hub)), height: 520), height: 520,
+        try shoot(AddMachinePreview(step: .approve(.hub(Self.hub)), height: 500), height: 500,
                   named: "mac-add-hub.png")
     }
 
