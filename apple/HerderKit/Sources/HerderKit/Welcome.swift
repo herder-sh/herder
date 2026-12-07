@@ -395,17 +395,19 @@ struct WelcomeScreen: View {
                     hint: "Uses \(biometry) once.", back: { flow.back() }) {
             if let request = flow.request {
                 KeyValueList(keyWidth: 88) {
+                    // What the user checks against the machine's screen comes first, and largest.
+                    KeyValueRow(key: "Code") {
+                        Text(request.spokenCode)
+                            .font(.system(.title3, design: .monospaced).weight(.semibold))
+                            .foregroundStyle(Theme.text)
+                            .textSelection(.enabled)
+                            .accessibilityIdentifier("approval-code")
+                    }
                     KeyValueRow("Machine", request.name)
                     if !request.about.isEmpty && request.about != request.name {
                         KeyValueRow("Address", request.about, mono: true)
                     }
-                    KeyValueRow(key: "Code") {
-                        Text(request.spokenCode)
-                            .font(Theme.mono.weight(.semibold))
-                            .foregroundStyle(Theme.text)
-                            .accessibilityIdentifier("approval-code")
-                    }
-                    KeyValueRow("Passkey", "\(flow.person), new")
+                    KeyValueRow("Passkey", "\(flow.person) (new)")
                 }
                 .padding(Theme.cellPadding)
                 .surface()
@@ -503,13 +505,20 @@ struct WelcomePage<Content: View, Dock: View>: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if compact, let back {
+            if compact {
+                // A navigation bar's Back, its height kept on every step so nothing below moves.
                 HStack {
-                    IconButton(symbol: "chevron.left", help: "Back", action: back)
+                    if let back {
+                        Button(action: back) {
+                            Label("Back", systemImage: "chevron.left")
+                        }
+                        .buttonStyle(.borderless)
                         .accessibilityIdentifier("welcome-back")
+                    }
                     Spacer()
                 }
-                .padding(.horizontal, Space.p8)
+                .frame(height: Theme.rowHeight)
+                .padding(.horizontal, Theme.margin)
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.p20) {
