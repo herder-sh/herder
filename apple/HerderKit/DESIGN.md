@@ -248,7 +248,8 @@ under the identity, only when it is needed to tell two namesakes apart (a label 
 share an email); never a file name. The sheet says each fact once: the question names only
 what is removed ("Remove this Claude login?") with the consequences under it; two facts, the
 thing by its name and "Where" (the scope's glyph and its reach, "Every machine on hub studio"),
-every value drawn alike, in one layout whatever their length; then a line with a red glyph,
+every value drawn alike, in one layout whatever their length (a name in the reach moves whole
+to the next line, and breaks at its hyphens only when it is longer than a line); then a line with a red glyph,
 "This can't be undone." and what is lost for good (`irreversible` in the user's words, what
 they would have to do again, without naming the thing again; else "herder can't bring it back
 once it's gone"), or "Can be undone." and the `recovery`.

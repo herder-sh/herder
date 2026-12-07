@@ -150,11 +150,27 @@ struct DestructiveConfirmation: View {
             fact("Where") {
                 HStack(alignment: .firstTextBaseline, spacing: Space.p6) {
                     Image(systemName: action.scope.symbol).imageScale(.small).foregroundStyle(Theme.secondary)
-                    value(String(action.scope.reach.prefix(1)).uppercased() + String(action.scope.reach.dropFirst()))
+                    sentence(String(action.scope.reach.prefix(1)).uppercased() + String(action.scope.reach.dropFirst()))
                 }
             }
         }
         .surface()
+    }
+
+    /// A sentence with a name in it, such as "Every machine on hub a-hub-with-a-long-name": the
+    /// name moves whole to the next line when it fits on one, and breaks at its hyphens only
+    /// when it is longer than a line.
+    private func sentence(_ text: String) -> some View {
+        let name = text.split(separator: " ").max { $0.count < $1.count }.map(String.init) ?? ""
+        let alignment: Alignment = touch ? .leading : .trailing
+        return ViewThatFits(in: .horizontal) {
+            // Only the name's own width decides; the sentence wraps at its spaces in the rest.
+            ZStack(alignment: alignment) {
+                Text(name.unbroken).font(Theme.body).hidden()
+                value(text.unbroken).frame(minWidth: 0, idealWidth: 0, maxWidth: .infinity, alignment: alignment)
+            }
+            value(text)
+        }
     }
 
     private func value(_ text: String) -> some View {
