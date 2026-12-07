@@ -27,8 +27,8 @@ import Testing
     }
 
     @Test func theMacKeepsItsDenserControls() {
-        #expect(size(IconButton(symbol: "gearshape", help: "Settings") {}, ios: false) == CGSize(width: 30, height: 30))
-        #expect(size(HeaderLabel(symbol: "info.circle", title: nil), ios: false).height == 32)
+        #expect(size(IconButton(symbol: "gearshape", help: "Settings") {}, ios: false) == CGSize(width: ControlHeight.md, height: ControlHeight.md))
+        #expect(size(HeaderLabel(symbol: "info.circle", title: nil), ios: false).height == HeaderControl.height)
         #expect(size(DictationButton(listening: false) {}, ios: false) == CGSize(width: 30, height: 30))
         #expect(size(FooterMenu(section: SettingsSection(kind: .machine, options: [], choose: { _ in }), text: "studio"), ios: false).height < 44)
     }

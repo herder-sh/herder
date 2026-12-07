@@ -190,7 +190,7 @@ struct AccountPageTests {
     @Test func itAsksFirstAndSaysOnlyThatMachineAndTheSignInStays() throws {
         let row = try #require(try rows(machines()).first)
         let asked = row.removal("work", label: "Work", provider: "Claude") { nil }
-        #expect(asked.title == "Remove Claude login work from work-mbp?")
+        #expect(asked.title == "Remove this Claude login?")
         #expect(asked.detail == "")
         #expect(asked.scope == .machine("work-mbp"))
         #expect(asked.recovery == "The sign-in stays on work-mbp’s disk, so adding it again is instant.")

@@ -233,7 +233,7 @@ struct NoticeLine: View {
             HStack(spacing: 4) {
                 TranscriptText(string: AttributedString(expanded ? notice.detail ?? notice.text : notice.text),
                                style: .caption, weight: .medium,
-                               color: notice.tone == .error ? Theme.failure : notice.tone == .attention ? Theme.accent : Theme.tertiary,
+                               color: notice.tone == .error ? Theme.failure : notice.tone == .attention ? Theme.attention : Theme.tertiary,
                                alignment: .center)
                     .help(notice.detail ?? "")
                 if notice.detail != nil {
@@ -287,7 +287,7 @@ struct HandoffDivider: View {
                     .foregroundStyle(Theme.secondary)
                 Image(systemName: "arrow.right").foregroundStyle(Theme.tertiary)
                 HandoffSide(handoff: handoff, side: handoff.to, accounts: accounts, machineName: machineName)
-                    .foregroundStyle(Theme.accent)
+                    .foregroundStyle(Theme.attention)
             }
             .font(.caption.weight(.medium))
             .lineLimit(1)
@@ -577,8 +577,8 @@ private struct CodeBlock: View {
             MarkdownText.codeText(code, language: language)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.card, in: .rect(cornerRadius: Theme.corner))
-        .overlay(RoundedRectangle(cornerRadius: Theme.corner).strokeBorder(Theme.stroke))
+        .background(.card, in: .rect(cornerRadius: Radius.lg))
+        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
         .task(id: copied) {
             guard copied else { return }
             try? await Task.sleep(for: .seconds(1.5))
@@ -598,8 +598,8 @@ private struct ToolGroup: View {
                 ToolRow(call: call)
             }
         }
-        .background(.card, in: .rect(cornerRadius: Theme.corner))
-        .overlay(RoundedRectangle(cornerRadius: Theme.corner).strokeBorder(Theme.stroke))
+        .background(.card, in: .rect(cornerRadius: Radius.lg))
+        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
     }
 }
 

@@ -4,12 +4,12 @@ import AppKit
 import SwiftUI
 import Testing
 
-/// The dark theme's elevation scale: each layer is lighter than the one it sits on, and none
-/// darker than the canvas.
+/// The dark theme's elevation scale: each layer is lighter than the one it sits on, none darker
+/// than the canvas, and the canvas never pure black (`#161616`, a grouped page's near-black).
 struct ThemeTests {
     @Test func eachDarkLayerIsLighterThanItsParent() throws {
         let scale = try [Theme.canvas, Theme.pane, Theme.card, Theme.sheet, Theme.cardInSheet].map(dark)
-        #expect(scale[0] >= 0x16 / 255.0 - 0.001)
+        #expect(scale[0] >= 0x11 / 255.0 - 0.001)
         for (parent, child) in zip(scale, scale.dropFirst()) {
             #expect(child > parent)
         }

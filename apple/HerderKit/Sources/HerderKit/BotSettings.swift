@@ -236,8 +236,8 @@ struct AddBotForm: View {
             .font(.subheadline)
             .padding(.horizontal, 12)
             .frame(minWidth: 200, minHeight: 36)
-            .background(.card, in: .rect(cornerRadius: Theme.corner))
-            .overlay(RoundedRectangle(cornerRadius: Theme.corner).strokeBorder(Theme.stroke))
+            .background(.card, in: .rect(cornerRadius: Radius.lg))
+            .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
             .contentShape(.rect)
         }
         .menuStyle(.button)
@@ -256,7 +256,7 @@ struct AddBotForm: View {
                         .font(.subheadline.weight(selected ? .semibold : .regular))
                         .foregroundStyle(selected ? Theme.text : Theme.secondary)
                         .frame(maxWidth: .infinity, minHeight: 30)
-                        .primaryFill(in: .rect(cornerRadius: Theme.corner - 2), on: selected, off: AnyShapeStyle(.clear))
+                        .selectionFill(in: .rect(cornerRadius: Radius.md), selected: selected, off: AnyShapeStyle(.clear))
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
@@ -265,8 +265,8 @@ struct AddBotForm: View {
         }
         .padding(2)
         .frame(width: 190)
-        .background(.card, in: .rect(cornerRadius: Theme.corner))
-        .overlay(RoundedRectangle(cornerRadius: Theme.corner).strokeBorder(Theme.stroke))
+        .background(.card, in: .rect(cornerRadius: Radius.lg))
+        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
     }
 }
 
@@ -312,8 +312,8 @@ private struct TokenBox: View {
             #endif
             .padding(.horizontal, 12)
             .frame(minHeight: 36)
-            .background(.card, in: .rect(cornerRadius: Theme.corner))
-            .overlay(RoundedRectangle(cornerRadius: Theme.corner).strokeBorder(Theme.stroke))
+            .background(.card, in: .rect(cornerRadius: Radius.lg))
+            .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
     }
 }
 
@@ -328,8 +328,8 @@ private struct ManifestBox: View {
                 .padding(12)
         }
         .frame(maxHeight: 200)
-        .background(.card, in: .rect(cornerRadius: Theme.corner))
-        .overlay(RoundedRectangle(cornerRadius: Theme.corner).strokeBorder(Theme.stroke))
+        .background(.card, in: .rect(cornerRadius: Radius.lg))
+        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
     }
 }
 

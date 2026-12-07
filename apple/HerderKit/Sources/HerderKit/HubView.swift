@@ -280,8 +280,8 @@ struct NeedsYouCard: View {
             }
         }
         .padding(14)
-        .background(.card, in: .rect(cornerRadius: Theme.corner))
-        .overlay(RoundedRectangle(cornerRadius: Theme.corner).strokeBorder(Theme.stroke.opacity(0.6)))
+        .background(.card, in: .rect(cornerRadius: Radius.lg))
+        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke.opacity(0.6)))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("needs-you-\(problem.id)")
     }

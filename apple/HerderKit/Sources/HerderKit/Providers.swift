@@ -519,8 +519,8 @@ struct ProvidersView: View {
                         .padding(.vertical, 10)
                     }
                 }
-                .background(.card, in: .rect(cornerRadius: Theme.corner))
-                .overlay(RoundedRectangle(cornerRadius: Theme.corner).strokeBorder(Theme.stroke))
+                .background(.card, in: .rect(cornerRadius: Radius.lg))
+                .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
             }
         }
     }
@@ -630,7 +630,7 @@ struct ProvidersPage: View {
     /// Signed-out accounts, failed installs and accounts missing on machines, each with its fix.
     private var attention: some View {
         VStack(alignment: .leading, spacing: 8) {
-            SectionHeading(title: "Needs you", tint: Theme.accent)
+            SectionHeading(title: "Needs you", tint: Theme.attention)
             ForEach(overview.signedOut) { signedOut in
                 let name = "\(ModelCatalog.providerName(signedOut.login.provider)) · \(signedOut.login.title)"
                 problem(urgency: .needsYou, title: "\(name) is signed out on \(signedOut.place.name)") {
@@ -711,8 +711,8 @@ struct ProvidersPage: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(Theme.cellPadding)
-        .background(.card, in: .rect(cornerRadius: Theme.corner))
-        .overlay(RoundedRectangle(cornerRadius: Theme.corner).strokeBorder(urgency.color.opacity(0.45)))
+        .background(.card, in: .rect(cornerRadius: Radius.lg))
+        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(urgency.color.opacity(0.45)))
     }
 
     private func problemText<Detail: View>(urgency: Urgency, title: String, detail: () -> Detail) -> some View {
@@ -873,9 +873,9 @@ struct ProviderAccountRow: View {
     /// endpoint account, whose server holds its limits.
     @ViewBuilder private func session(resets: Bool) -> some View {
         if login.signedOutEverywhere {
-            Text("Signed out").font(Theme.meta.weight(.medium)).foregroundStyle(Theme.accent)
+            Text("Signed out").font(Theme.meta.weight(.medium)).foregroundStyle(Theme.attention)
                 .padding(.horizontal, 8).padding(.vertical, 2)
-                .background(Theme.accent.opacity(0.12), in: .capsule)
+                .background(Theme.attention.opacity(0.12), in: .capsule)
                 .fixedSize()
         } else if let session = login.session {
             limit(session, resets: resets)
@@ -1235,10 +1235,10 @@ struct VersionCell: View {
             case .missing:
                 Text("Not installed").font(.caption).foregroundStyle(Theme.tertiary)
             case .outdated:
-                Image(systemName: "arrow.up.circle.fill").font(.caption).foregroundStyle(Theme.accent)
+                Image(systemName: "arrow.up.circle.fill").font(.caption).foregroundStyle(Theme.attention)
                 Text(cell.version ?? "").font(Theme.monoSmall).foregroundStyle(Theme.text)
                 if showsAvailable, let available = cell.available {
-                    Text("→ \(available)").font(Theme.monoSmall).foregroundStyle(Theme.accent)
+                    Text("→ \(available)").font(Theme.monoSmall).foregroundStyle(Theme.attention)
                         .help("Update available → \(available)")
                 }
             case .current, .unknown:
@@ -1263,47 +1263,6 @@ struct CellAction: View {
                 .disabled(cell.blocked != nil)
                 .help(cell.blocked ?? "\(action.title) \(ModelCatalog.providerName(cell.provider)) on \(cell.machine)")
         }
-    }
-}
-
-/// A small quiet capsule: fallback-only, and the like.
-struct Badge: View {
-    let text: String
-
-    var body: some View {
-        Text(text)
-            .font(.caption2.weight(.semibold)).foregroundStyle(Theme.secondary)
-            .padding(.horizontal, 6).padding(.vertical, 1)
-            .background(Theme.raised, in: .capsule)
-            .lineLimit(1)
-    }
-}
-
-/// A compact button for actions inside a card or section header; `prominent` for the one that
-/// matters most there.
-struct PillButton: View {
-    let title: String
-    var symbol: String?
-    var prominent = false
-    let action: () -> Void
-    @Environment(\.isEnabled) private var enabled
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 4) {
-                if let symbol { Image(systemName: symbol).imageScale(.small) }
-                Text(title)
-            }
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(Theme.text)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .primaryFill(in: .capsule, on: prominent)
-            .opacity(enabled ? 1 : 0.45)
-            .contentShape(.capsule)
-            .fixedSize()
-        }
-        .buttonStyle(.plain)
     }
 }
 
@@ -1348,6 +1307,6 @@ struct FailureOutput: View {
         }
         .defaultScrollAnchor(.bottom)
         .frame(maxHeight: 220)
-        .background(.card, in: .rect(cornerRadius: Theme.corner))
+        .background(.card, in: .rect(cornerRadius: Radius.lg))
     }
 }

@@ -118,9 +118,9 @@ private struct MomentGroupView: View {
             }
         }
         .padding(10)
-        .background(Theme.card.opacity(group.turn == nil ? 0 : 1), in: .rect(cornerRadius: Theme.corner))
+        .background(Theme.card.opacity(group.turn == nil ? 0 : 1), in: .rect(cornerRadius: Radius.lg))
         .overlay {
-            if group.turn != nil { RoundedRectangle(cornerRadius: Theme.corner).strokeBorder(Theme.stroke) }
+            if group.turn != nil { RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke) }
         }
     }
 }
@@ -158,7 +158,7 @@ private struct MomentRow: View {
                 }
             }
         case .handoff(let handoff):
-            line("arrow.left.arrow.right", Theme.accent) {
+            line("arrow.left.arrow.right", Theme.attention) {
                 let accounts = fleet.machines.first { $0.hostId == key.hostId }?.accounts ?? []
                 let name = { (id: HostId?) in fleet.machineName(id, of: key) }
                 HStack(spacing: 6) {
@@ -166,7 +166,7 @@ private struct MomentRow: View {
                         .foregroundStyle(Theme.secondary)
                     Image(systemName: "arrow.right").foregroundStyle(Theme.tertiary)
                     HandoffSide(handoff: handoff, side: handoff.to, accounts: accounts, machineName: name)
-                        .foregroundStyle(Theme.accent)
+                        .foregroundStyle(Theme.attention)
                 }
                 .fontWeight(.medium)
                 .lineLimit(1)
@@ -178,7 +178,7 @@ private struct MomentRow: View {
         case .prUnlinked(let number):
             line("arrow.triangle.pull", Theme.tertiary) { Text(verbatim: "#\(number) unlinked").foregroundStyle(Theme.secondary) }
         case .approval(let summary):
-            line("hand.raised.fill", Theme.accent) { Text(summary).foregroundStyle(Theme.text).lineLimit(2) }
+            line("hand.raised.fill", Theme.attention) { Text(summary).foregroundStyle(Theme.text).lineLimit(2) }
         case .decided(let decision, let byUser):
             let by = byUser ? "" : " by the primary"
             switch decision {
@@ -187,7 +187,7 @@ private struct MomentRow: View {
             case .expired: line("clock", Theme.tertiary) { Text("Approval expired").foregroundStyle(Theme.secondary) }
             }
         case .question(let text):
-            line("questionmark.bubble.fill", Theme.accent) { Text(text).foregroundStyle(Theme.text).lineLimit(3) }
+            line("questionmark.bubble.fill", Theme.attention) { Text(text).foregroundStyle(Theme.text).lineLimit(3) }
         case .answered(let text, let byUser):
             line("text.bubble.fill", Theme.secondary) {
                 Text((byUser ? "Answered: " : "The primary answered: ") + text).foregroundStyle(Theme.secondary).lineLimit(2)
@@ -302,7 +302,7 @@ private struct InspectorStats: View {
         HStack(spacing: 6) {
             tile("Turns", "\(stats.turns)", Theme.running)
             tile("Working", InspectorFormat.duration(model.runTime(at: now)), Theme.success)
-            tile("Prompts", "\(stats.prompts)", Theme.accent)
+            tile("Prompts", "\(stats.prompts)", Theme.attention)
             tile("Tools", "\(stats.tools.values.reduce(0, +))", Theme.merged)
         }
     }
@@ -420,7 +420,7 @@ private struct InspectorStats: View {
         let parts: [(String, Int, Color)] = [
             ("Allowed", stats.allowed, Theme.success), ("Denied", stats.denied, Theme.failure),
             ("Expired", stats.expired, Theme.idle),
-            ("Pending", max(0, stats.approvals - stats.allowed - stats.denied - stats.expired), Theme.accent),
+            ("Pending", max(0, stats.approvals - stats.allowed - stats.denied - stats.expired), Theme.attention),
         ].filter { $0.1 > 0 }
         return section("Requests", trailing: stats.questions > 0 ? "\(stats.questions) \(stats.questions == 1 ? "question" : "questions")" : nil) {
             VStack(alignment: .leading, spacing: 6) {
@@ -542,7 +542,7 @@ enum ToolKind: Hashable {
 
     var color: Color {
         switch self {
-        case .shell: Theme.accent
+        case .shell: Theme.attention
         case .edit: Theme.success
         case .read: Theme.running
         case .search: Color(light: 0x4A8FB8, dark: 0x56B4E9)

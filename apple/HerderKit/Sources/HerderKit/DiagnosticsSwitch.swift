@@ -126,8 +126,8 @@ struct DiagnosticsAsk: View {
         }
         .padding(16)
         .frame(maxWidth: 480)
-        .background(Theme.raised, in: RoundedRectangle(cornerRadius: Theme.corner))
-        .overlay(RoundedRectangle(cornerRadius: Theme.corner).strokeBorder(Theme.stroke))
+        .background(Theme.raised, in: RoundedRectangle(cornerRadius: Radius.lg))
+        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
         .padding(16)
     }
 }

@@ -91,7 +91,7 @@ struct ArtifactViewer: View {
         }
         .background(WindowFrameAutosave(name: "artifact"))
         #endif
-        .preferredColorScheme(.dark)
+        .forcedColorScheme()
         .accessibilityIdentifier("artifact-viewer")
     }
 

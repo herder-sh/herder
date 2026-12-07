@@ -59,7 +59,7 @@ extension DestructiveAction {
             detail: label.caseInsensitiveCompare(email) == .orderedSame ? "" : label,
             scope: .hub(hub),
             consequences: ["Sessions on it move to the hub’s other \(provider) logins."],
-            irreversible: "The sign-in is deleted. To use \(email) again, someone has to sign in to \(provider) again.",
+            irreversible: "The sign-in is deleted. Someone has to sign in to \(provider) again to use it.",
             perform: perform)
     }
 }

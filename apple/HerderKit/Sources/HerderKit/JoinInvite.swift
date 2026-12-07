@@ -382,7 +382,7 @@ private struct InviteJoinRow: View {
         switch row.state {
         case .added, .waiting, .joining: Theme.tertiary
         case .joined: Theme.success
-        case .unreachable, .refused, .failed: Theme.accent
+        case .unreachable, .refused, .failed: Theme.attention
         }
     }
 }

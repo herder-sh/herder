@@ -8,11 +8,11 @@ struct SettingsList<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            SectionHeading(title: title)
+        VStack(alignment: .leading, spacing: Space.p8) {
+            SectionHeader(title)
             SettingsGroup { content }
             if !caption.isEmpty {
-                Text(LocalizedStringKey(caption)).font(.footnote).foregroundStyle(Theme.tertiary)
+                Text(LocalizedStringKey(caption)).font(Theme.meta).foregroundStyle(Theme.tertiary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -25,8 +25,7 @@ struct SettingsGroup<Content: View>: View {
 
     var body: some View {
         VStack(spacing: 0) { content }
-            .background(.card, in: .rect(cornerRadius: Theme.corner))
-            .overlay(RoundedRectangle(cornerRadius: Theme.corner).strokeBorder(Theme.stroke.opacity(0.6)))
+            .surface()
     }
 }
 
@@ -48,18 +47,18 @@ struct SummaryRow<Leading: View, Accessory: View>: View {
                 HStack(spacing: 12) {
                     leading
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(title).font(.subheadline.weight(.medium)).foregroundStyle(Theme.text).lineLimit(1)
+                        Text(title).font(Theme.label).foregroundStyle(Theme.text).lineLimit(1)
                         if case .failed(let error) = saved {
-                            Text(error).font(.caption).foregroundStyle(Theme.failure).lineLimit(2)
+                            Text(error).font(Theme.meta).foregroundStyle(Theme.failure).lineLimit(2)
                         } else if !summary.isEmpty {
-                            Text(summary).font(.caption).foregroundStyle(Theme.secondary).lineLimit(1)
+                            Text(summary).font(Theme.meta).foregroundStyle(Theme.secondary).lineLimit(1)
                         }
                     }
                     .layoutPriority(1)
                     Spacer(minLength: 8)
                     SaveMark(state: saved)
                     if !value.isEmpty {
-                        Text(value).font(.subheadline).foregroundStyle(Theme.secondary).lineLimit(1)
+                        Text(value).font(Theme.body).foregroundStyle(Theme.secondary).lineLimit(1)
                     }
                     if Accessory.self == EmptyView.self {
                         Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Theme.tertiary)
@@ -91,8 +90,8 @@ struct AddRow: View {
     var body: some View {
         Button(action: action) {
             Label(title, systemImage: "plus")
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(Theme.action)
+                .font(Theme.label)
+                .foregroundStyle(Theme.accent)
                 .padding(.horizontal, Theme.cellPadding)
                 .frame(maxWidth: .infinity, minHeight: Theme.rowHeight, alignment: .leading)
                 .contentShape(.rect)
@@ -102,11 +101,12 @@ struct AddRow: View {
 }
 
 /// A line of quiet text in a group with nothing else to show: "Every channel uses the default".
+/// A whole empty list or page takes an `EmptyState` instead.
 struct EmptyRow: View {
     let text: String
 
     var body: some View {
-        Text(text).font(.subheadline).foregroundStyle(Theme.tertiary)
+        Text(text).font(Theme.body).foregroundStyle(Theme.tertiary)
             .padding(.horizontal, Theme.cellPadding)
             .frame(maxWidth: .infinity, minHeight: Theme.rowHeight, alignment: .leading)
     }
@@ -122,9 +122,9 @@ struct SwitchRow: View {
     var body: some View {
         Toggle(isOn: $isOn) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.subheadline.weight(.medium)).foregroundStyle(Theme.text)
+                Text(title).font(Theme.label).foregroundStyle(Theme.text)
                 if !detail.isEmpty {
-                    Text(detail).font(.caption).foregroundStyle(Theme.secondary)
+                    Text(detail).font(Theme.meta).foregroundStyle(Theme.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -172,7 +172,7 @@ private struct SettingsSwitch: View {
 
     var body: some View {
         Capsule()
-            .fill(isOn ? Theme.switchOn : Theme.switchOff)
+            .fill(isOn ? Theme.accent : Theme.switchOff)
             .frame(width: 34, height: 20)
             .overlay(alignment: isOn ? .trailing : .leading) {
                 Circle().fill(.white).frame(width: 16, height: 16).padding(2)
@@ -225,34 +225,6 @@ struct Avatar: View {
         hash = hash &* 0x846C_A68B
         hash ^= hash >> 16
         return Int(hash % UInt32(Theme.avatars.count))
-    }
-}
-
-/// A settings sheet's button: `primary` in the action colour, `destructive` red text, `quiet`
-/// only a hairline, else plain on the raised surface.
-struct SettingsButton: View {
-    enum Style { case primary, plain, quiet, destructive }
-    let title: String
-    var style = Style.plain
-    let action: () -> Void
-    @Environment(\.isEnabled) private var enabled
-
-    var body: some View {
-        Button(role: style == .destructive ? .destructive : nil, action: action) {
-            Text(title)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(style == .primary ? .white : style == .destructive ? Theme.danger : Theme.text)
-                .padding(.horizontal, 14)
-                .frame(minWidth: style == .primary ? 72 : 0, minHeight: 32)
-                .background(style == .primary ? Theme.action : style == .plain ? Theme.raised : .clear,
-                            in: .rect(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8)
-                    .strokeBorder(style == .destructive || style == .quiet ? Theme.stroke : .clear))
-                .opacity(enabled ? 1 : 0.45)
-                .contentShape(.rect)
-                .hitTarget()
-        }
-        .buttonStyle(.plain)
     }
 }
 
@@ -311,14 +283,14 @@ struct DetailSheet<Content: View>: View {
         .presentationDetents([.medium, .large])
         .presentationBackground(Theme.sheet)
         #endif
-        .preferredColorScheme(.dark)
+        .forcedColorScheme()
     }
 }
 
 /// The hairline between rows of a settings group.
 struct RowDivider: View {
     var body: some View {
-        Rectangle().fill(Theme.stroke.opacity(0.6)).frame(height: 1).padding(.leading, Theme.cellPadding)
+        Rectangle().fill(Theme.stroke).frame(height: 1).padding(.leading, Theme.cellPadding)
     }
 }
 
@@ -336,13 +308,13 @@ struct SettingRow<Control: View>: View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 4) {
-                    Text(label).font(.subheadline.weight(.medium)).foregroundStyle(Theme.text)
+                    Text(label).font(Theme.label).foregroundStyle(Theme.text)
                     if !help.isEmpty { InfoButton(text: help) }
                 }
                 if case .failed(let error) = saved {
-                    Text(error).font(.caption).foregroundStyle(Theme.failure).lineLimit(2)
+                    Text(error).font(Theme.meta).foregroundStyle(Theme.failure).lineLimit(2)
                 } else if !hint.isEmpty {
-                    Text(hint).font(.caption).foregroundStyle(Theme.tertiary).lineLimit(1)
+                    Text(hint).font(Theme.meta).foregroundStyle(Theme.tertiary).lineLimit(1)
                 }
             }
             Spacer(minLength: 12)
@@ -363,7 +335,7 @@ struct InfoButton: View {
     var body: some View {
         Button { showing.toggle() } label: {
             Image(systemName: "info.circle")
-                .font(.caption)
+                .font(Theme.meta)
                 .foregroundStyle(Theme.tertiary)
                 .hitTarget()
         }

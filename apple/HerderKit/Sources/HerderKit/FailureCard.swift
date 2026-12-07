@@ -199,7 +199,7 @@ struct FailureCardView: View {
         }
     }
 
-    private var tint: Color { card.kind == .problem ? Theme.failure : Theme.accent }
+    private var tint: Color { card.kind == .problem ? Theme.failure : Theme.attention }
 
     private var content: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -244,8 +244,8 @@ struct FailureCardView: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.card, in: .rect(cornerRadius: Theme.corner))
-        .overlay(RoundedRectangle(cornerRadius: Theme.corner).strokeBorder(tint.opacity(0.7), lineWidth: 1.5))
+        .background(.card, in: .rect(cornerRadius: Radius.lg))
+        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(tint.opacity(0.7), lineWidth: 1.5))
         .accessibilityIdentifier("failure-card")
     }
 

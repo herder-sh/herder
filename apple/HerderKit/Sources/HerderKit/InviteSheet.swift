@@ -194,7 +194,7 @@ private struct MachineCheck: View {
         Button { isOn.toggle() } label: {
             HStack(spacing: 10) {
                 Image(systemName: isOn ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(isOn ? Theme.action : Theme.tertiary)
+                    .foregroundStyle(isOn ? Theme.accent : Theme.tertiary)
                 Text(name).font(.subheadline).foregroundStyle(Theme.text).lineLimit(1)
                 Spacer()
             }
@@ -228,7 +228,7 @@ struct InviteLinkPanel: View {
                         .resizable()
                         .frame(width: 210, height: 210)
                         .padding(14)
-                        .background(.white, in: .rect(cornerRadius: Theme.corner))
+                        .background(.white, in: .rect(cornerRadius: Radius.lg))
                         .opacity(expired ? 0.15 : 1)
                         .accessibilityLabel("QR code of the invite link")
                         .padding(.bottom, 8)
@@ -252,7 +252,7 @@ struct InviteLinkPanel: View {
             } icon: {
                 Image(systemName: "exclamationmark.circle")
             }
-            .font(.footnote).foregroundStyle(Theme.accent)
+            .font(.footnote).foregroundStyle(Theme.attention)
             .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -285,14 +285,10 @@ struct InviteLinkButtons: View {
         if let url = URL(string: link) {
             ShareLink(item: url, subject: Text("Join me on herder")) {
                 Label("Share…", systemImage: "square.and.arrow.up")
-                    .font(.body.weight(.semibold))
                     .frame(maxWidth: .infinity)
-                    .frame(height: 48)
-                    .foregroundStyle(Theme.text)
-                    .primaryFill(in: .rect(cornerRadius: Theme.corner))
-                    .contentShape(.rect)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.primary)
+            .controlSize(.large)
             .frame(maxWidth: 150)
             .keyboardShortcut(.defaultAction)
             .accessibilityIdentifier("invite-share")

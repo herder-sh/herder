@@ -373,7 +373,7 @@ struct Pane<Content: View, Actions: View>: View {
                 .font(.subheadline)
                 .padding(.horizontal, 12)
                 .frame(height: 34)
-                .background(.card, in: .rect(cornerRadius: Theme.corner))
+                .background(.card, in: .rect(cornerRadius: Radius.lg))
                 .padding(.horizontal, margin)
                 .padding(.bottom, 8)
             }
@@ -419,37 +419,6 @@ struct Switcher {
     @MainActor private func go(_ next: SidebarItem) {
         if item.wrappedValue != next { session.wrappedValue = nil }
         item.wrappedValue = next
-    }
-}
-
-/// A labelled button in herder's style, as tall as a header control; in a narrow header
-/// (`compactActions`) a `HeaderLabel` of its icon alone, its title in the tooltip. `prominent`
-/// for the page's main action, in the primary style while it is labelled.
-struct PaneButton: View {
-    let title: String
-    let symbol: String
-    var prominent = false
-    let action: () -> Void
-    @Environment(\.compactActions) private var compact
-
-    var body: some View {
-        Button(action: action) {
-            if compact {
-                HeaderLabel(symbol: symbol)
-            } else {
-                Label(title, systemImage: symbol).lineLimit(1)
-                    .font(Theme.body.weight(.semibold))
-                    .foregroundStyle(Theme.text)
-                    .padding(.horizontal, 12)
-                    .frame(height: HeaderControl.height)
-                    .primaryFill(in: .rect(cornerRadius: 8), on: prominent)
-                    .fixedSize()
-                    .hitTarget()
-            }
-        }
-        .buttonStyle(.plain)
-        .help(title)
-        .accessibilityLabel(title)
     }
 }
 
@@ -733,29 +702,6 @@ private struct SidebarRow: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-    }
-}
-
-/// A small square icon button in herder's style.
-struct IconButton: View {
-    let symbol: String
-    let help: String
-    /// The shortcut its tooltip names, with its key as bound now.
-    var shortcut: Shortcut?
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.callout.weight(.semibold))
-                .foregroundStyle(Theme.secondary)
-                .frame(width: 30, height: 30)
-                .background(Theme.raised, in: .rect(cornerRadius: 8))
-                .hitTarget()
-        }
-        .buttonStyle(.plain)
-        .tooltip(shortcut.map { Keymap.shared.help(help, $0) } ?? help)
-        .accessibilityLabel(help)
     }
 }
 

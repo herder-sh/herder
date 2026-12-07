@@ -16,7 +16,7 @@ struct StatusGlyph: View {
                 if pulses { RunningPulse(diameter: size * 2) }
                 Circle().fill(Theme.running).frame(width: size, height: size)
             case .needsYou:
-                Circle().fill(Theme.accent).frame(width: size + 4, height: size + 4)
+                Circle().fill(Theme.attention).frame(width: size + 4, height: size + 4)
                     .overlay(Text("!").font(.system(size: size, weight: .black)).foregroundStyle(.ground))
             case .waiting:
                 Circle().strokeBorder(Theme.waiting, style: StrokeStyle(lineWidth: 2, dash: [2, 2]))
@@ -161,8 +161,9 @@ private extension CAShapeLayer {
     }
 }
 
-/// A PR as a compact badge: number coloured by state; open and draft PRs add a CI mark and a
-/// warning for conflicts or requested changes, as the TUI's badge does.
+/// A PR as a compact badge: its glyph in its state's colour, then its number in secondary
+/// text, no pill; open and draft PRs add a CI mark and a warning for conflicts or requested
+/// changes, as the TUI's badge does.
 struct PRBadge: View {
     let pr: PullRequest
 
@@ -170,12 +171,13 @@ struct PRBadge: View {
         HStack(spacing: 3) {
             Image(systemName: pr.state == .merged ? "arrow.triangle.merge" : "arrow.triangle.pull")
                 .imageScale(.small)
-            Text(verbatim: "#\(pr.number)")
+                .foregroundStyle(pr.state.color)
+            Text(verbatim: "#\(pr.number)").foregroundStyle(Theme.secondary)
             if pr.state == .open || pr.state == .draft {
                 switch pr.ci {
                 case .passing: Image(systemName: "checkmark").foregroundStyle(Theme.success)
                 case .failing: Image(systemName: "xmark").foregroundStyle(Theme.failure)
-                case .pending: Image(systemName: "circle.dotted").foregroundStyle(Theme.accent)
+                case .pending: Image(systemName: "circle.dotted").foregroundStyle(Theme.attention)
                 case .none: EmptyView()
                 }
                 if pr.mergeable == .conflicting || pr.review == .changesRequested {
@@ -186,10 +188,6 @@ struct PRBadge: View {
         .font(.caption2.weight(.semibold).monospaced())
         .lineLimit(1)
         .fixedSize()
-        .foregroundStyle(pr.state.color)
-        .padding(.horizontal, 6)
-        .padding(.vertical, 3)
-        .background(pr.state.color.opacity(0.14), in: .capsule)
     }
 }
 
@@ -204,7 +202,7 @@ extension PrState {
     }
 }
 
-/// A thin usage bar: neutral below 70%, accent from 70%, red from 90%, as the TUI colours it.
+/// A thin usage bar: neutral below 70%, amber from 70%, red from 90%, as the TUI colours it.
 struct UsageBar: View {
     let percent: Double
     var height: CGFloat = 6
@@ -221,6 +219,6 @@ struct UsageBar: View {
     }
 
     private var color: Color {
-        percent >= 90 ? Theme.failure : percent >= 70 ? Theme.limit : Theme.secondary
+        percent >= 90 ? Theme.failure : percent >= 70 ? Theme.attention : Theme.secondary
     }
 }

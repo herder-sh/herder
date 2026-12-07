@@ -1,44 +1,87 @@
-//! The app's theme: the Mac app's palette (`apple/HerderKit/.../Design/Theme.swift`) carried
-//! over to libadwaita. Like the Mac app, it is dark only for now; the light values stay
-//! defined for later.
-//!
-//! The palette's `action` blue is libadwaita's accent, so suggested buttons, focus rings and
-//! links take it; amber (`attention`) is spent on what needs the user and nothing else. The
-//! surfaces are the Mac's elevation scale: the canvas under a session, a pane for the sidebar
-//! and the list, a card on either. Views style their widgets only through the classes in
-//! `style.css`, never with colours of their own.
+//! The app's theme: the design system (`apple/HerderKit/DESIGN.md`) in libadwaita's own
+//! terms. The Mac draws System Settings' look; its GNOME equivalent is libadwaita's: boxed
+//! lists, the system accent, the stock window, sidebar, card and dialog colours. So herder
+//! keeps libadwaita's stock palette and leaves the accent to the user; its `herder_` tokens,
+//! for what libadwaita has no class for, take the same stock values in each style. Like
+//! the Mac app, it is dark only for now; the gallery draws light too. Views style their
+//! widgets only through the classes in `style.css`, never with colours of their own.
 
 use gtk::gdk;
 
-/// A token's dark and light values, from `Theme.swift`.
+/// Each token's dark and light value: libadwaita's stock palette, so the app's own widgets
+/// match the stock ones beside them, and its accent, so they take the user's.
 const TOKENS: &[(&str, &str, &str)] = &[
-    ("primary", "#5b8cff", "#3d6fe0"),
-    ("secondary", "#7fa6f5", "#1c1c1c"),
-    ("attention", "#e69f00", "#2e7d7a"),
-    ("error", "#d55e00", "#5a5a58"),
-    ("warning", "#e69f00", "#8e4a75"),
-    ("success", "#009e73", "#1c1c1c"),
-    ("info", "#7fa6f5", "#1c1c1c"),
-    ("running", "#5382ee", "#1c1c1c"),
-    ("idle", "#666666", "#b6b6b4"),
-    ("child", "#9d8cf0", "#3c3c3a"),
-    ("text", "#f7f7f7", "#1c1c1c"),
-    ("text_secondary", "#d1d1d1", "#6a6a6a"),
-    ("text_muted", "#939393", "#8c8c8a"),
-    ("canvas", "#161618", "#e6e6e4"),
-    ("pane", "#1b1b1e", "#ededeb"),
-    ("card", "#222226", "#f4f4f2"),
-    ("sheet", "#26262a", "#ededeb"),
-    ("card_in_sheet", "#2e2e33", "#f7f7f5"),
-    ("raised", "#313136", "#dadad8"),
-    ("stroke", "#34343a", "#c9c9c7"),
-    ("bubble", "#2a2a2f", "#333333"),
-    ("pr_open", "#009e73", "#1c1c1c"),
-    ("pr_draft", "#939393", "#8c8c8a"),
-    ("pr_merged", "#cc79a7", "#5a5a58"),
-    ("pr_closed", "#d55e00", "#5a5a58"),
-    ("diff_added_bg", "#14291f", "#dcf2e1"),
-    ("diff_removed_bg", "#33201a", "#f8dde1"),
+    // The accent: the one interactive colour, the user's system accent.
+    ("primary", "@accent_bg_color", "@accent_bg_color"),
+    ("secondary", "@accent_color", "@accent_color"),
+    // Status: a dot or glyph beside a word, never a tinted box.
+    ("attention", "#cd9309", "#9c6e03"),
+    ("error", "#ff938c", "#c30000"),
+    ("warning", "#cd9309", "#9c6e03"),
+    ("success", "#78e9ab", "#007c3d"),
+    ("info", "@accent_color", "@accent_color"),
+    ("running", "@accent_color", "@accent_color"),
+    ("idle", "alpha(#ffffff, 0.35)", "alpha(#000006, 0.35)"),
+    // Danger: what removes, forgets or cannot be undone.
+    ("danger", "#ff938c", "#c30000"),
+    // Text, three levels, as libadwaita dims its labels.
+    ("text", "#ffffff", "alpha(#000006, 0.8)"),
+    (
+        "text_secondary",
+        "alpha(#ffffff, 0.7)",
+        "alpha(#000006, 0.6)",
+    ),
+    ("text_muted", "alpha(#ffffff, 0.5)", "alpha(#000006, 0.45)"),
+    // Surfaces, lowest first, and borders.
+    ("canvas", "#222226", "#fafafb"),
+    ("pane", "#2e2e32", "#ebebed"),
+    ("card", "alpha(#ffffff, 0.08)", "#ffffff"),
+    ("sheet", "#36363a", "#fafafb"),
+    ("card_in_sheet", "alpha(#ffffff, 0.08)", "#ffffff"),
+    ("raised", "alpha(#ffffff, 0.1)", "alpha(#000006, 0.07)"),
+    ("stroke", "alpha(#ffffff, 0.15)", "alpha(#000006, 0.15)"),
+    (
+        "stroke_strong",
+        "alpha(#ffffff, 0.22)",
+        "alpha(#000006, 0.22)",
+    ),
+    ("bubble", "alpha(#ffffff, 0.1)", "alpha(#000006, 0.07)"),
+    ("pr_open", "#78e9ab", "#007c3d"),
+    ("pr_draft", "alpha(#ffffff, 0.5)", "alpha(#000006, 0.45)"),
+    // A merged PR is neutral, as it needs no answer.
+    ("pr_merged", "alpha(#ffffff, 0.7)", "alpha(#000006, 0.6)"),
+    ("pr_closed", "#ff938c", "#c30000"),
+    (
+        "diff_added_bg",
+        "alpha(#78e9ab, 0.15)",
+        "alpha(#007c3d, 0.12)",
+    ),
+    (
+        "diff_removed_bg",
+        "alpha(#ff938c, 0.15)",
+        "alpha(#c30000, 0.12)",
+    ),
+];
+
+/// libadwaita's own surface and text colours, its stock values in each style, set so its
+/// widgets and herder's agree whichever way the style was chosen. The accent is not among
+/// them: it stays the user's.
+const STOCK: &[(&str, &str, &str)] = &[
+    ("window_bg_color", "#222226", "#fafafb"),
+    ("view_bg_color", "#1d1d20", "#ffffff"),
+    ("headerbar_bg_color", "#2e2e32", "#ffffff"),
+    ("sidebar_bg_color", "#2e2e32", "#ebebed"),
+    ("secondary_sidebar_bg_color", "#28282c", "#f3f3f5"),
+    ("card_bg_color", "alpha(#ffffff, 0.08)", "#ffffff"),
+    ("dialog_bg_color", "#36363a", "#fafafb"),
+    ("popover_bg_color", "#36363a", "#ffffff"),
+    ("window_fg_color", "#ffffff", "alpha(#000006, 0.8)"),
+    ("view_fg_color", "#ffffff", "alpha(#000006, 0.8)"),
+    ("headerbar_fg_color", "#ffffff", "alpha(#000006, 0.8)"),
+    ("sidebar_fg_color", "#ffffff", "alpha(#000006, 0.8)"),
+    ("card_fg_color", "#ffffff", "alpha(#000006, 0.8)"),
+    ("dialog_fg_color", "#ffffff", "alpha(#000006, 0.8)"),
+    ("popover_fg_color", "#ffffff", "alpha(#000006, 0.8)"),
 ];
 
 /// The project tiles' fills, white initials on each (`Theme.avatars`).
@@ -46,13 +89,10 @@ pub const TILES: &[&str] = &[
     "#6a5acd", "#2f8f83", "#b5653a", "#3d7fc1", "#a8508f", "#7a8a35",
 ];
 
-/// Text on the accent: white on either blue.
-const ON_PRIMARY: (&str, &str) = ("#ffffff", "#ffffff");
-
 /// The rules, in the tokens' names.
 const RULES: &str = include_str!("style.css");
 
-/// Loads the theme for the display's lifetime, following the light or dark scheme.
+/// Loads the theme for the display's lifetime, following the light or dark style.
 pub fn load() {
     let Some(display) = gdk::Display::default() else {
         return;
@@ -77,65 +117,19 @@ pub fn load() {
     style.connect_dark_notify(move |style| tokens.load_from_string(&css(style.is_dark())));
 }
 
-/// The tokens of one scheme as CSS colours, with the accent set to `primary`.
+/// The tokens of one style as CSS colours, then libadwaita's stock surfaces and text.
 pub fn css(dark: bool) -> String {
-    let pick = |(dark_value, light_value): (&'static str, &'static str)| {
-        if dark { dark_value } else { light_value }
-    };
-    let mut css = String::new();
-    for (name, dark_value, light_value) in TOKENS {
-        css.push_str(&format!(
+    let pick = |dark_value, light_value| if dark { dark_value } else { light_value };
+    let tokens = TOKENS.iter().map(|(name, dark_value, light_value)| {
+        format!(
             "@define-color herder_{name} {};\n",
-            pick((dark_value, light_value))
-        ));
-    }
-    // libadwaita's surfaces and text, from the palette.
-    let token = |name: &str| {
-        TOKENS
-            .iter()
-            .find(|(token, ..)| *token == name)
-            .map_or("", |(_, dark_value, light_value)| {
-                pick((dark_value, light_value))
-            })
-    };
-    for (adw_name, name) in [
-        ("window_bg_color", "canvas"),
-        ("view_bg_color", "canvas"),
-        ("headerbar_bg_color", "canvas"),
-        ("sidebar_bg_color", "pane"),
-        ("secondary_sidebar_bg_color", "pane"),
-        ("card_bg_color", "card"),
-        ("popover_bg_color", "sheet"),
-        ("dialog_bg_color", "sheet"),
-        ("window_fg_color", "text"),
-        ("view_fg_color", "text"),
-        ("headerbar_fg_color", "text"),
-        ("sidebar_fg_color", "text"),
-        ("card_fg_color", "text"),
-        ("popover_fg_color", "text"),
-        ("dialog_fg_color", "text"),
-        ("warning_color", "attention"),
-        ("error_color", "error"),
-        ("success_color", "success"),
-    ] {
-        let value = token(name);
-        css.push_str(&format!("@define-color {adw_name} {value};\n"));
-    }
-    let primary = pick((TOKENS[0].1, TOKENS[0].2));
-    let on_primary = pick(ON_PRIMARY);
-    css.push_str(&format!(
-        "@define-color accent_color {primary};\n\
-         @define-color accent_bg_color {primary};\n\
-         @define-color accent_fg_color {on_primary};\n"
-    ));
-    // libadwaita 1.6 reads the accent from CSS variables, which GTK parses from 4.16 on.
-    if gtk::check_version(4, 16, 0).is_none() {
-        css.push_str(&format!(
-            ":root {{ --accent-color: {primary}; --accent-bg-color: {primary}; \
-             --accent-fg-color: {on_primary}; }}\n"
-        ));
-    }
-    css
+            pick(dark_value, light_value)
+        )
+    });
+    let stock = STOCK.iter().map(|(name, dark_value, light_value)| {
+        format!("@define-color {name} {};\n", pick(dark_value, light_value))
+    });
+    tokens.chain(stock).collect()
 }
 
 #[cfg(test)]
@@ -143,20 +137,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn each_scheme_defines_every_token_and_the_accent() {
+    fn each_style_defines_every_token_and_leaves_the_accent_to_the_system() {
         for dark in [true, false] {
             let css = css(dark);
             for (name, ..) in TOKENS {
                 assert!(
-                    css.contains(&format!("@define-color herder_{name} #")),
+                    css.contains(&format!("@define-color herder_{name} ")),
                     "{name}"
                 );
             }
-            assert!(css.contains("@define-color accent_bg_color"));
+            assert!(css.contains("@define-color herder_primary @accent_bg_color;"));
+            assert!(
+                !css.contains("@define-color accent"),
+                "the accent is the user's"
+            );
         }
-        assert!(css(true).contains("herder_primary #5b8cff"));
-        assert!(css(true).contains("@define-color window_bg_color #161618"));
-        assert!(css(false).contains("herder_primary #3d6fe0"));
+        assert!(css(true).contains("herder_canvas #222226"));
+        assert!(css(true).contains("@define-color window_bg_color #222226;"));
+        assert!(css(false).contains("herder_canvas #fafafb"));
         // Every token the rules use is defined.
         for word in RULES.split(|c: char| !(c.is_alphanumeric() || c == '_')) {
             if let Some(name) = word.strip_prefix("herder_") {

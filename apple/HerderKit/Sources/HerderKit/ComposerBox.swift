@@ -438,9 +438,9 @@ struct DictationButton: View {
         Button(action: action) {
             SwiftUI.Image(systemName: listening ? "mic.fill" : "mic")
                 .font(.callout.weight(.semibold))
-                .foregroundStyle(listening ? Theme.accent : Theme.secondary)
+                .foregroundStyle(listening ? Theme.attention : Theme.secondary)
                 .frame(width: 30, height: 30)
-                .background(listening ? Theme.accent.opacity(0.18) : .clear, in: .circle)
+                .background(listening ? Theme.attention.opacity(0.18) : .clear, in: .circle)
                 .symbolEffect(.pulse, isActive: listening)
                 .hitTarget()
         }
@@ -486,7 +486,7 @@ struct CircleButton: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.callout.weight(.bold))
-                .foregroundStyle(Theme.text)
+                .foregroundStyle(Theme.onAccent)
                 .frame(width: 34, height: 34)
                 .primaryFill(in: .circle)
                 .hitTarget()

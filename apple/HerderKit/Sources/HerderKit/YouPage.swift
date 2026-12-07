@@ -552,7 +552,7 @@ struct YouSections: View {
         return Button { open(passkey) } label: {
             YouRow(symbol: "key", title: you.person.name, tag: passkey.store, summary: summary) {
                 #if os(macOS)
-                if passkey.thisDevice { Pill(text: "\(Self.thisDevice) uses it", tint: Theme.action) }
+                if passkey.thisDevice { Pill(text: "\(Self.thisDevice) uses it", tint: Theme.accent) }
                 #endif
                 chevron
             }
@@ -825,11 +825,11 @@ private struct PlaceChoice: View {
                 }
                 Spacer(minLength: 8)
                 Image(systemName: picked ? "checkmark.circle.fill" : "circle")
-                    .font(.title3).foregroundStyle(picked ? Theme.action : Theme.tertiary)
+                    .font(.title3).foregroundStyle(picked ? Theme.accent : Theme.tertiary)
             }
             .padding(Theme.cellPadding)
-            .background(Theme.cardInSheet, in: .rect(cornerRadius: Theme.corner))
-            .overlay(RoundedRectangle(cornerRadius: Theme.corner).strokeBorder(picked ? Theme.action : Theme.stroke))
+            .background(Theme.cardInSheet, in: .rect(cornerRadius: Radius.lg))
+            .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(picked ? Theme.accent : Theme.stroke))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -863,7 +863,7 @@ private struct AddingRow: View {
         case .adding: ProgressView().controlSize(.small).tint(Theme.running)
         case .added: Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.success)
         case .waiting: Image(systemName: "circle.dashed").foregroundStyle(Theme.tertiary)
-        case .failed: Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Theme.accent)
+        case .failed: Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Theme.attention)
         }
     }
 
@@ -919,11 +919,11 @@ struct RecoveryView: View {
             Text("If you lose your devices").font(Theme.page).foregroundStyle(Theme.text).padding(.top, 14)
             if let you {
                 if you.covered {
-                    status(symbol: "checkmark", tint: Theme.switchOn, title: "You’re covered", detail: you.coverage)
+                    status(symbol: "checkmark", tint: Theme.success, title: "You’re covered", detail: you.coverage)
                         .accessibilityIdentifier("recovery-covered")
                 } else {
                     HStack(alignment: .center, spacing: 12) {
-                        status(symbol: "key", tint: Theme.action, title: "Add a second passkey",
+                        status(symbol: "key", tint: Theme.accent, title: "Add a second passkey",
                                detail: "With one passkey, losing it locks you out of every machine.")
                         SettingsButton(title: YouSections.adding("Add a passkey"), style: .primary, action: addPasskey)
                             .fixedSize()

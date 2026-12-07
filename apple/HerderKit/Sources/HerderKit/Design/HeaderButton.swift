@@ -5,7 +5,7 @@ import SwiftUI
 /// Only its state tints it: `tint` for what it shows (a PR's state, a job needing you), filled
 /// while its mode is on, a raised fill under the pointer.
 enum HeaderControl {
-    static let height: CGFloat = 32
+    static let height = ControlHeight.md
     /// The gap between a header's controls.
     static let spacing: CGFloat = 4
 }
@@ -58,11 +58,11 @@ private struct HeaderControlStyle: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .font(Theme.body.weight(.semibold).monospacedDigit())
+            .font(Theme.label.monospacedDigit())
             .foregroundStyle(selected || (hovered && tint == Theme.secondary) ? Theme.text : tint)
             .padding(.horizontal, labelled ? 10 : 0)
             .frame(minWidth: HeaderControl.height, minHeight: HeaderControl.height, maxHeight: HeaderControl.height)
-            .background(selected || hovered ? Theme.raised : .clear, in: .rect(cornerRadius: 8))
+            .background(selected || hovered ? Theme.raised : .clear, in: .rect(cornerRadius: Radius.md))
             .fixedSize()
             .onHover { hovered = $0 }
             .hitTarget()
