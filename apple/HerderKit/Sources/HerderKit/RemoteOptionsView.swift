@@ -186,7 +186,8 @@ struct OwnVpnFacts: View {
     /// removal in the menu.
     private func row(_ tunnel: RemoteOptions.Tunnel) -> some View {
         let working = tunnel.up || access.tunnelUses[tunnel.id]?.contains(where: \.carried) == true
-        return DataRow(title: tunnel.name, subtitle: access.status(tunnel)) {
+        // Unbroken, so an endpoint wraps after its dots and keeps its port in view.
+        return DataRow(title: tunnel.name, subtitle: access.status(tunnel).unbroken) {
             RouteMark(state: working ? .working : .idle)
         } accessories: {
             if let use = access.tryable(tunnel) {
