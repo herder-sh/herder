@@ -161,8 +161,9 @@ private extension CAShapeLayer {
     }
 }
 
-/// A PR as a compact badge: number coloured by state; open and draft PRs add a CI mark and a
-/// warning for conflicts or requested changes, as the TUI's badge does.
+/// A PR as a compact badge: its glyph in its state's colour, then its number in secondary
+/// text, no pill; open and draft PRs add a CI mark and a warning for conflicts or requested
+/// changes, as the TUI's badge does.
 struct PRBadge: View {
     let pr: PullRequest
 
@@ -170,7 +171,8 @@ struct PRBadge: View {
         HStack(spacing: 3) {
             Image(systemName: pr.state == .merged ? "arrow.triangle.merge" : "arrow.triangle.pull")
                 .imageScale(.small)
-            Text(verbatim: "#\(pr.number)")
+                .foregroundStyle(pr.state.color)
+            Text(verbatim: "#\(pr.number)").foregroundStyle(Theme.secondary)
             if pr.state == .open || pr.state == .draft {
                 switch pr.ci {
                 case .passing: Image(systemName: "checkmark").foregroundStyle(Theme.success)
@@ -186,10 +188,6 @@ struct PRBadge: View {
         .font(.caption2.weight(.semibold).monospaced())
         .lineLimit(1)
         .fixedSize()
-        .foregroundStyle(pr.state.color)
-        .padding(.horizontal, 6)
-        .padding(.vertical, 3)
-        .background(pr.state.color.opacity(0.14), in: .capsule)
     }
 }
 

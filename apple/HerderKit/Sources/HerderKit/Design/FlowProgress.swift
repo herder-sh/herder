@@ -36,7 +36,7 @@ struct FlowProgress: View {
     private func mark(_ index: Int) -> some View {
         ZStack {
             if index < current {
-                Circle().fill(Theme.success.opacity(0.18))
+                Circle().fill(Theme.raised)
                 Image(systemName: "checkmark").font(.caption2.weight(.heavy)).foregroundStyle(Theme.success)
             } else if index == current {
                 Circle().fill(Theme.text)

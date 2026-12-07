@@ -276,12 +276,13 @@ private extension View {
 /// split by `RowDivider`s.
 ///
 /// Layout: on the Mac, the title and subtitle, then the accessories on the same line. In the
-/// touch layout (`touchLayout`, an iPhone's width) the title has the row's whole width, wrapping
-/// to a second line rather than cut, and the accessories end the subtitle's line, or take the
-/// line under it where the two would cut each other; a tag never takes room from a name.
+/// touch layout (`touchLayout`, an iPhone's width) the title has the row's whole width and the
+/// accessories end the subtitle's line, in every row, the subtitle wrapping in its column; a
+/// tag never takes room from a name, and a list's rows share one anatomy.
 ///
-/// Truncation: the title keeps priority and cuts at its end (`titleTruncation: .middle` for an
-/// email or id); the subtitle cuts first. Accessories never wrap.
+/// Wrapping: the title wraps to a second line between its parts, never at a hyphen, so an email
+/// is never cut while it fits on two lines; past them it cuts at its end (`titleTruncation`).
+/// The subtitle cuts first. Accessories never wrap.
 struct DataRow<Leading: View, Accessories: View, Items: View>: View {
     let title: String
     var subtitle = ""
@@ -331,21 +332,16 @@ struct DataRow<Leading: View, Accessories: View, Items: View>: View {
         HStack(spacing: Space.p12) {
             leading
             if touch {
+                // One anatomy for every row of a list: the title, then the subtitle with the
+                // accessories at its line's end; the subtitle wraps in its column rather than
+                // move them.
                 VStack(alignment: .leading, spacing: Space.p2) {
                     titleText
                     if twoLines {
-                        // The subtitle and the accessories never cut each other: where both
-                        // don't fit on the line, the accessories take the line under it.
-                        ViewThatFits(in: .horizontal) {
-                            HStack(spacing: Space.p8) {
-                                subtitleText
-                                Spacer(minLength: Space.p8)
-                                HStack(spacing: Space.p6) { accessories }.fixedSize()
-                            }
-                            VStack(alignment: .leading, spacing: Space.p4) {
-                                subtitleText
-                                HStack(spacing: Space.p6) { accessories }.fixedSize()
-                            }
+                        HStack(alignment: .firstTextBaseline, spacing: Space.p8) {
+                            subtitleText
+                            Spacer(minLength: Space.p8)
+                            HStack(spacing: Space.p6) { accessories }.fixedSize()
                         }
                     }
                 }
@@ -366,16 +362,18 @@ struct DataRow<Leading: View, Accessories: View, Items: View>: View {
         .contentShape(.rect)
     }
 
+    /// The name wraps to a second line between its parts (`String.unbroken`) rather than cut,
+    /// so one identity reads the same in every row; only past two lines does it cut.
     private var titleText: some View {
-        // In the touch layout a long name wraps to a second line rather than cut, so two
-        // long emails that differ in their middle stay told apart.
-        Text(title).font(Theme.label).foregroundStyle(Theme.text)
-            .lineLimit(touch ? 2 : 1).truncationMode(titleTruncation)
-            .fixedSize(horizontal: false, vertical: touch)
+        Text(title.unbroken).font(Theme.label).foregroundStyle(Theme.text)
+            .lineLimit(2).truncationMode(titleTruncation)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private var subtitleText: some View {
-        Text(subtitle).font(Theme.meta).foregroundStyle(Theme.secondary).lineLimit(1)
+        Text(subtitle).font(Theme.meta).foregroundStyle(Theme.secondary)
+            .lineLimit(touch ? 2 : 1)
+            .fixedSize(horizontal: false, vertical: touch)
     }
 }
 

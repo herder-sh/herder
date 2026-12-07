@@ -34,12 +34,13 @@ extension SectionHeader where Trailing == EmptyView {
     }
 }
 
-/// A `SectionHeader` in quieter `tint` (secondary unless said), for headings inside sidebars,
-/// sheets and settings groups. New code uses `SectionHeader`.
+/// A `SectionHeader` by its older name, drawn the same, so every section of a page or sheet
+/// has one emphasis; `tint` only where a sidebar wants it quieter. New code uses
+/// `SectionHeader`.
 struct SectionHeading: View {
     let title: String
     var count: Int?
-    var tint: Color = Theme.secondary
+    var tint: Color = Theme.text
 
     var body: some View {
         SectionHeader(title, count: count, tint: tint)

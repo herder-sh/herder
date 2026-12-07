@@ -113,7 +113,9 @@ then solid red.
 - Do: `.danger` to *open* a removal; `.dangerSolid` only inside `DestructiveConfirmation`.
 - Don't: colour a button by hand, or put two primaries side by side.
 - Wrappers kept for existing code: `PaneButton` (header, md), `PillButton` (sm),
-  `SettingsButton`, `DangerButton`, `WideButton`, `ActionButton` (async, lg).
+  `SettingsButton`, `DangerButton`, `WideButton`, `ActionButton` (async; full-width lg on
+  iOS, a push button of its title's width on the Mac: put a pair after a `Spacer`, as a Mac
+  sheet's or alert's trailing buttons).
 
 ### IconButton (`Buttons.swift`)
 `IconButton(symbol:help:shortcut:bordered:role:action:)`. `help` is the tooltip and the
@@ -122,12 +124,12 @@ or `ShareLink` the same look.
 - Don't: an icon button for an action whose icon is not universally understood; label it.
 
 ### Badge and ScopeTag (`Badge.swift`)
-`Badge(_:symbol:tone:dot:)`: a quiet grey outline capsule, neutral text, its glyph in the
-tone's colour. `dot: true` makes it a state instead: a coloured dot and a word, no capsule
-("● Connected").
+`Badge(_:symbol:tone:dot:)`: secondary text with an optional glyph in the tone's colour, as
+System Settings writes a row's facts: no pill, no outline, no fill. `dot: true` makes it a
+state: a coloured dot and a word ("● Connected").
 `ScopeTag(Scope)` with `Scope.hub(name)`, `.allMachines`, `.machine(name)`, `.device`,
-`.bot(name, machine:)`: each its own glyph, in the system blue for a fleet-wide scope, so hub
-and machine rows never look alike. `Scope` also gives `place`, `reach` and `isFleetWide`.
+`.bot(name, machine:)`: each its own glyph and words, the glyph grey for every scope (colour is
+kept for state), so hub and machine rows never look alike. `Scope` also gives `place`, `reach` and `isFleetWide`.
 - Do: one or two words; a `ScopeTag` on anything that exists in more than one place.
 - Don't: a badge for a default, a badge as a button, a sentence in a badge.
 - Wrappers: `StatusChip`, `Chip`, `Pill`.
@@ -135,8 +137,8 @@ and machine rows never look alike. `Scope` also gives `place`, `reach` and `isFl
 ### SectionHeader (`SectionHeader.swift`)
 `SectionHeader(title:count:tint:trailing:)` or `SectionHeader("Accounts", count: 3)`.
 - Do: sentence case, a count, at most one small trailing action or a `MoreMenu`.
-- Don't: uppercase eyebrow text, subtitles, full-width bands. `SectionHeading` is the quiet
-  wrapper for sidebars and sheets.
+- Don't: uppercase eyebrow text, subtitles, full-width bands. `SectionHeading` is the older
+  name, drawn the same, so every section of a page or sheet has one emphasis.
 
 ### Data table and rows (`SortableTable.swift`)
 `SortableTable(id, rows:, sortedBy:, columns:, open:, menu:)` with `SortableColumn(title,
@@ -147,11 +149,13 @@ menu); shorter inits leave out what a row doesn't use.
 - Truncation: one line per cell; names cut at the end, ids, emails and paths in the middle;
   commands at the end (their start says what runs); numbers trailing with
   `monospacedDigit()`. Too narrow, the table scrolls sideways.
-- Layout: on the Mac a `DataRow` is one line of title and subtitle, then its accessories. In
-  the touch layout its title has the whole width and wraps to a second line rather than cut
-  (two long emails stay told apart); the accessories end the subtitle's line, or take the line
-  under it where the two would cut each other. Keep iPhone subtitles short so a list's rows
-  share one layout.
+- Layout, one anatomy for every row of a list: on the Mac the title and subtitle, then the
+  accessories on the title's line; in the touch layout the title has the whole width and the
+  accessories end the subtitle's line, the subtitle wrapping in its column. The title wraps to
+  a second line between its parts rather than cut (`String.unbroken`), so one identity reads
+  the same in every row; never middle-cut a name.
+- A signed-out or empty row keeps the columns of the others: put its action where its usage
+  would be, its state in the same last column.
   Don't repeat in the subtitle what an accessory says ("Hub login" beside a hub `ScopeTag`).
 - Hover lights only rows that act (open or menu), in `Theme.hover`. Row actions go in the
   trailing menu; the row itself opens the object.
@@ -167,14 +171,17 @@ chevron points right and turns down; on iOS it points down and turns up. Hover i
 ### KeyValueList (`KeyValueList.swift`)
 `KeyValueList(keyWidth:) { KeyValueRow("Host id", id, mono: true, copyable: true) }`;
 `KeyValueRow(key:) { view }` for a value that is not text. `DetailRow` is the wrapper.
-- In the touch layout the key goes above its value, which gets the whole width.
+- On the Mac the key is at the leading edge and the value at the trailing one, as System
+  Settings, so a group's values share one trailing edge. In the touch layout the key goes
+  above its value, which gets the whole width.
 - Do: nouns as keys, `—` for unknown. Don't: editable settings here (`SettingRow`).
 
 ### Text that must not break
-A path, branch, host or email in running text (a callout's message, a consequence) goes in as
-`value.unbroken`, so the line never breaks after its slashes or hyphens: "Pushes
-\(branch.unbroken) from \(path.unbroken)". A path longer than 24 characters may break after
-a slash, never inside one of its parts. Only for display, never for copied or typed text.
+A path, branch, host or email in running text or a row's title goes in as `value.unbroken`: a
+line breaks only after its "@", "." or "/" (an email only after its "@"), never at a hyphen
+("trash-can-01") and never right after "~/": "Pushes \(branch.unbroken) from
+\(path.unbroken)". `DataRow` titles and the removal's facts do it themselves. A command wraps
+the same way in mono, never cut. Only for display, never for copied or typed text.
 
 ### EmptyState and Callout (`Callout.swift`)
 `EmptyState(symbol:title:message:action:)`: what would be here, how it gets here, one action.
@@ -221,11 +228,13 @@ removal = DestructiveAction(
 Write consequences in the user's words: what they lose and what they would have to do again,
 never how herder does it (no proxies, tokens, files or ids). `detail` is a quiet second name
 under the identity, only when it is needed to tell two namesakes apart (a label when two logins
-share an email); never a file name. The sheet: the question in bold with the consequences
-under it; a group of facts (the object with its identity and `ScopeTag` as one unit, "Where",
-"Reaches", every value drawn alike; the tag marks a fleet-wide removal); then a line with a red glyph, "This can't be undone." and
-what is lost for good (`irreversible` in the user's words, what they would have to do again,
-else "herder can't bring X back once it's gone"), or "Can be undone." and the `recovery`.
+share an email); never a file name. The sheet says each fact once: the question names only
+what is removed ("Remove this Claude login?") with the consequences under it; two facts, the
+thing by its name and "Where" (the scope's glyph and its reach, "Every machine on hub studio"),
+every value drawn alike, in one layout whatever their length; then a line with a red glyph,
+"This can't be undone." and what is lost for good (`irreversible` in the user's words, what
+they would have to do again, without naming the thing again; else "herder can't bring it back
+once it's gone"), or "Can be undone." and the `recovery`.
 When `needsTyping` (fleet-wide or irreversible) the user types the identity; until it matches
 the red button waits with a readable red label, then turns solid. Escape cancels; Return never
 removes. The red button names the scope again ("Remove from trash-can-01"). A refusal is

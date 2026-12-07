@@ -22,15 +22,15 @@ struct DestructiveAction: Identifiable {
     /// The word before the scope's place in the title: "from" (Remove … from hub studio?) or
     /// "on" (Forget … on this device?).
     var preposition = "from"
-    /// What happens with it, a sentence each, under "What happens": "2 sessions on
+    /// What happens with it, a sentence each, under the question: "2 sessions on
     /// trash-can-01 stop."
     var consequences: [String] = []
     /// How to get it back, if it can be: "Add it again; its login stays in its config
     /// directory." Nil when it cannot be undone.
     var recovery: String?
-    /// What is lost for good, in the red "This can’t be undone" callout when `recovery` is nil:
-    /// "The sign-in is deleted. To use ops@acme.com again, someone has to sign in to Claude
-    /// again." Nil says herder can't bring it back.
+    /// What is lost for good, in the red "This can’t be undone" line when `recovery` is nil,
+    /// without naming the thing again: "The sign-in is deleted. Someone has to sign in to
+    /// Claude again to use it." Nil says herder can't bring it back.
     var irreversible: String?
     /// Carries the removal out: nil once done, else the refusal to show.
     let perform: @MainActor () async -> String?
@@ -41,11 +41,12 @@ struct DestructiveAction: Identifiable {
 
     /// The red callout's message when it cannot be undone.
     var irreversibleMessage: String {
-        irreversible ?? "herder can’t bring \(identity) back once it’s gone."
+        irreversible ?? "herder can’t bring it back once it’s gone."
     }
 
-    /// The question: "Remove Claude login ops@acme.com from hub studio?"
-    var title: String { "\(verb) \(object) \(identity) \(preposition) \(scope.place)?" }
+    /// The question, naming only what is removed: "Remove this Claude login?". The thing itself
+    /// and where it goes from are each said once, in the facts under it.
+    var title: String { "\(verb) this \(object)?" }
 
     /// The button that carries it out names the scope again: "Remove from hub studio",
     /// "Forget on this device".
@@ -69,12 +70,12 @@ extension View {
 /// The one way herder asks before removing something. It states, so a wrong click cannot be
 /// misread:
 ///
-/// 1. the exact object, with its identity and the scope tag that tells it from a namesake;
-/// 2. where it is removed from, and what that reaches ("every machine on hub studio" vs "only
-///    trash-can-01");
-/// 3. what happens with it, under the question;
+/// 1. what is removed, in the question ("Remove this Claude login?"), with what happens under it;
+/// 2. the thing by its name, once, as a fact;
+/// 3. where from, once, as what removing it there reaches ("Every machine on hub studio" vs
+///    "Only trash-can-01"), with its scope's glyph;
 /// 4. whether it can be undone, and how: a red glyph and what is lost for good, or how to get
-///    it back.
+///    it back, without naming the thing again.
 ///
 /// A removal that cannot be undone or that reaches more than one machine asks the user to type
 /// its name. Escape cancels and Return never removes (but in the typed name's field, once it
@@ -91,12 +92,7 @@ struct DestructiveConfirmation: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.p16) {
                 header
-                // The facts take the key-above-value layout together where any would be cut on
-                // one line, as a long email on the Mac.
-                ViewThatFits(in: .horizontal) {
-                    subject(stacked: touch)
-                    subject(stacked: true)
-                }
+                subject
                 undo
                 if action.needsTyping { confirmField }
                 if let refusal { Callout(.danger, title: "Couldn’t \(action.verb.lowercased()) it", message: refusal) }
@@ -132,52 +128,40 @@ struct DestructiveConfirmation: View {
         }
     }
 
-    /// The object and its scope, as a group of facts. Every value is drawn alike; the scope tag
-    /// is what marks a fleet-wide removal.
-    private func subject(stacked: Bool) -> some View {
+    /// What goes and where from, a fact each, each said once: the thing by its name (with its
+    /// `detail`), then its scope's glyph and what removing it there reaches.
+    private var subject: some View {
         VStack(spacing: 0) {
-            fact(String(action.object.prefix(1)).uppercased() + String(action.object.dropFirst()), stacked: stacked) {
-                VStack(alignment: stacked ? .leading : .trailing, spacing: Space.p2) {
-                    // The name and its tag are one unit on one line. Stacked, the tag goes under
-                    // the name, both at the leading edge, rather than cut the name.
-                    if stacked {
-                        ViewThatFits(in: .horizontal) {
-                            HStack(spacing: Space.p8) { identity; ScopeTag(action.scope).fixedSize() }
-                            VStack(alignment: .leading, spacing: Space.p4) { identity; ScopeTag(action.scope).fixedSize() }
-                        }
-                    } else {
-                        HStack(spacing: Space.p8) { identity; ScopeTag(action.scope).fixedSize() }
-                    }
+            fact(String(action.object.prefix(1)).uppercased() + String(action.object.dropFirst())) {
+                VStack(alignment: touch ? .leading : .trailing, spacing: Space.p2) {
+                    value(action.identity.unbroken)
                     if !action.detail.isEmpty {
                         Text(action.detail).font(Theme.meta).foregroundStyle(Theme.secondary).lineLimit(1)
                     }
                 }
             }
             RowDivider()
-            fact("Where", stacked: stacked) { value(action.scope.place, stacked: stacked) }
-            RowDivider()
-            fact("Reaches", stacked: stacked) { value(action.scope.reach, stacked: stacked) }
+            fact("Where") {
+                HStack(alignment: .firstTextBaseline, spacing: Space.p6) {
+                    Image(systemName: action.scope.symbol).imageScale(.small).foregroundStyle(Theme.secondary)
+                    value(String(action.scope.reach.prefix(1)).uppercased() + String(action.scope.reach.dropFirst()))
+                }
+            }
         }
         .surface()
     }
 
-    private var identity: some View {
-        Text(action.identity).font(Theme.body).foregroundStyle(Theme.text)
-            .lineLimit(1).truncationMode(.middle)
-    }
-
-    private func value(_ text: String, stacked: Bool) -> some View {
+    private func value(_ text: String) -> some View {
         Text(text).font(Theme.body).foregroundStyle(Theme.text)
-            .multilineTextAlignment(stacked ? .leading : .trailing)
+            .multilineTextAlignment(touch ? .leading : .trailing)
             .fixedSize(horizontal: false, vertical: true)
     }
 
-    /// A fact: its key, then its value. On the Mac on one line, the value at the trailing edge;
-    /// `stacked` (the touch layout, or a value too long for the line) the key above its value,
-    /// so the value has the whole width.
+    /// A fact, in one layout per device whatever its length: on the Mac the key, then the value
+    /// at the trailing edge, wrapping in its column; in the touch layout the key above its value.
     @ViewBuilder
-    private func fact<Value: View>(_ key: String, stacked: Bool, @ViewBuilder value: () -> Value) -> some View {
-        if stacked {
+    private func fact<Value: View>(_ key: String, @ViewBuilder value: () -> Value) -> some View {
+        if touch {
             VStack(alignment: .leading, spacing: Space.p2) {
                 Text(key).font(Theme.meta).foregroundStyle(Theme.secondary)
                 value()
@@ -187,7 +171,7 @@ struct DestructiveConfirmation: View {
             .padding(.vertical, Space.p8)
         } else {
             HStack(alignment: .firstTextBaseline, spacing: Space.p12) {
-                Text(key).font(Theme.body).foregroundStyle(Theme.secondary)
+                Text(key).font(Theme.body).foregroundStyle(Theme.secondary).fixedSize()
                 Spacer(minLength: Space.p8)
                 value()
             }
@@ -214,8 +198,8 @@ struct DestructiveConfirmation: View {
     }
 
     private var confirmField: some View {
-        FormField(label: "Type \(action.identity) to confirm") {
-            TextInput(placeholder: action.identity, text: $typed, mono: true)
+        FormField(label: "Type \(action.identity.unbroken) to confirm") {
+            TextInput(placeholder: "", text: $typed, mono: true)
                 .accessibilityIdentifier("destructive-type")
                 .onSubmit { if action.confirms(typed) { perform() } }
         }

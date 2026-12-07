@@ -97,6 +97,36 @@ fn label(text: &str, classes: &[&str]) -> gtk::Label {
     label
 }
 
+/// `text` as an identifier (an email, a host, a path): a line breaks only after its "@", "."
+/// or "/" (in an email only after its "@", so its domain stays whole), never at a hyphen
+/// inside it and never right after a leading "~/" or "/". A word
+/// joiner goes on each side of every other character that is not a letter, a digit or a
+/// space, and a zero-width space after each break point. Only for display, never for text a
+/// user copies or types.
+pub fn unbroken(text: &str) -> String {
+    let email = text.contains('@');
+    let mut out = String::new();
+    let mut previous: Option<char> = None;
+    for character in text.chars() {
+        if character.is_alphanumeric() || character.is_whitespace() {
+            out.push(character);
+        } else if matches!(character, '@' | '.' | '/')
+            && !(character == '/' && matches!(previous, None | Some('~')))
+            && !(character == '.' && email)
+        {
+            out.push('\u{2060}');
+            out.push(character);
+            out.push('\u{200B}');
+        } else {
+            out.push('\u{2060}');
+            out.push(character);
+            out.push('\u{2060}');
+        }
+        previous = Some(character);
+    }
+    out
+}
+
 fn wrapped(text: &str, classes: &[&str]) -> gtk::Label {
     let label = label(text, classes);
     label.set_wrap(true);
@@ -204,15 +234,11 @@ impl Scope {
     }
 }
 
-/// A [`Scope`] as a tag: its own icon, in the accent for a hub, so a hub login and a machine
-/// login never look alike. Its tooltip spells out the reach.
+/// A [`Scope`] as a tag: its own icon and words, so a hub login and a machine login never look
+/// alike; the icon is grey for every scope, as colour is kept for state. Its tooltip spells
+/// out the reach.
 pub fn scope_tag(scope: &Scope) -> gtk::Box {
-    let tone = if scope.is_fleet_wide() {
-        Tone::Info
-    } else {
-        Tone::Neutral
-    };
-    let tag = badge(&scope.tag(), Some(scope.icon()), tone);
+    let tag = badge(&unbroken(&scope.tag()), Some(scope.icon()), Tone::Neutral);
     tag.set_tooltip_text(Some(&format!(
         "On {}: reaches {}",
         scope.place(),
@@ -274,10 +300,10 @@ pub fn data_row(
     opens: bool,
 ) -> adw::ActionRow {
     let row = adw::ActionRow::builder()
-        .title(title)
+        .title(unbroken(title))
         .subtitle(subtitle)
         .use_markup(false)
-        .title_lines(1)
+        .title_lines(2)
         .subtitle_lines(1)
         .build();
     row.add_prefix(prefix);
@@ -395,19 +421,13 @@ impl DestructiveAction {
     pub fn irreversible_message(&self) -> String {
         self.irreversible
             .clone()
-            .unwrap_or_else(|| format!("herder can’t bring {} back once it’s gone.", self.identity))
+            .unwrap_or_else(|| "herder can’t bring it back once it’s gone.".to_owned())
     }
 
-    /// "Remove Claude login ops@example.com from hub studio?"
+    /// The question, naming only what is removed: "Remove this Claude login?". The thing itself
+    /// and where it goes from are each said once, in the facts under it.
     pub fn title(&self) -> String {
-        format!(
-            "{} {} {} {} {}?",
-            self.verb,
-            self.object,
-            self.identity,
-            self.preposition,
-            self.scope.place()
-        )
+        format!("{} this {}?", self.verb, self.object)
     }
 
     /// The button that carries it out names the scope again: "Remove from trash-can-01".
@@ -474,28 +494,30 @@ pub fn confirmation(action: &DestructiveAction) -> Confirmation {
     let facts = gtk::ListBox::new();
     facts.add_css_class("boxed-list");
     facts.set_selection_mode(gtk::SelectionMode::None);
-    let who = row(8);
-    who.set_valign(gtk::Align::Center);
-    let name = label(&action.identity, &[]);
-    name.set_ellipsize(pango::EllipsizeMode::Middle);
-    who.append(&name);
-    who.append(&scope_tag(&action.scope));
-    let object = fact(&capitalized(&action.object), &who);
+    // What goes and where from, a fact each, each said once; every value drawn alike.
+    let name = wrapped(&unbroken(&action.identity), &[]);
+    name.set_xalign(1.0);
+    name.set_justify(gtk::Justification::Right);
+    name.set_wrap_mode(pango::WrapMode::Word);
+    // As wide as the name, up to 28 characters, so a short one never wraps.
+    let chars = i32::try_from(action.identity.chars().count())
+        .unwrap_or(28)
+        .min(28);
+    name.set_width_chars(chars);
+    name.set_max_width_chars(28);
+    name.set_valign(gtk::Align::Center);
+    let object = fact(&capitalized(&action.object), &name);
     if !action.detail.is_empty() {
         object.set_subtitle(&action.detail);
     }
     facts.append(&object);
-    facts.append(&fact(
-        "Where",
-        &label(&action.scope.place(), &["dim-label"]),
-    ));
-    let reach = label(&action.scope.reach(), &[]);
-    if action.scope.is_fleet_wide() {
-        reach.add_css_class("heading");
-    } else {
-        reach.add_css_class("dim-label");
-    }
-    facts.append(&fact("Reaches", &reach));
+    let place = row(6);
+    place.set_valign(gtk::Align::Center);
+    let glyph = gtk::Image::from_icon_name(action.scope.icon());
+    glyph.add_css_class("dim-label");
+    place.append(&glyph);
+    place.append(&label(&capitalized(&action.scope.reach()), &[]));
+    facts.append(&fact("Where", &place));
     root.append(&facts);
 
     let undo = row(8);
@@ -602,7 +624,7 @@ pub fn confirm_destructive(
 // ---- The gallery: real screens built from the components. ----
 
 const IRREVERSIBLE: &str =
-    "The sign-in is deleted. To use ops@example.com again, someone has to sign in to Claude again.";
+    "The sign-in is deleted. Someone has to sign in to Claude again to use it.";
 
 /// The removal of the gallery's hub login: every machine on the hub, and for good.
 fn hub_removal() -> DestructiveAction {
@@ -688,9 +710,15 @@ fn account(
             state.set_size_request(76, -1);
             suffixes.push(state.upcast());
         }
+        // The action in the usage's place, and the state in the same last column as the
+        // other rows'.
         Standing::SignedOut => {
-            suffixes.push(status("Signed out", Tone::Warning).upcast());
-            suffixes.push(button("Sign In Again…", Kind::Secondary).upcast());
+            let again = button("Sign In Again…", Kind::Secondary);
+            again.set_valign(gtk::Align::Center);
+            suffixes.push(again.upcast());
+            let state = status("Signed out", Tone::Warning);
+            state.set_size_request(76, -1);
+            suffixes.push(state.upcast());
         }
     }
     let remove = if scope.is_fleet_wide() {
@@ -986,19 +1014,16 @@ mod tests {
         let mut login = removal(Scope::Hub("studio".to_owned()), None);
         assert_eq!(
             login.irreversible_message(),
-            "herder can’t bring ops@example.com back once it’s gone."
+            "herder can’t bring it back once it’s gone."
         );
         login.irreversible = Some("The sign-in is deleted.".to_owned());
         assert_eq!(login.irreversible_message(), "The sign-in is deleted.");
     }
 
     #[test]
-    fn a_removal_names_the_object_and_its_scope_twice() {
+    fn a_removal_asks_about_the_object_and_its_button_names_the_scope() {
         let hub = removal(Scope::Hub("studio".to_owned()), None);
-        assert_eq!(
-            hub.title(),
-            "Remove Claude login ops@example.com from hub studio?"
-        );
+        assert_eq!(hub.title(), "Remove this Claude login?");
         assert_eq!(hub.confirm_title(), "Remove from hub studio");
         assert_eq!(
             Scope::Hub(String::new()).reach(),
@@ -1014,6 +1039,23 @@ mod tests {
         assert_eq!(Scope::AllMachines.reach(), "every machine you own");
         assert!(!Scope::Device.is_fleet_wide());
         assert_eq!(capitalized("claude login"), "Claude login");
+    }
+
+    #[test]
+    fn an_identifier_breaks_only_between_its_parts() {
+        let path = format!("{} on {}", unbroken("~/code/app"), unbroken("trash-can-01"));
+        let shown: String = path
+            .chars()
+            .filter(|c| !matches!(c, '\u{2060}' | '\u{200B}'))
+            .collect();
+        assert_eq!(shown, "~/code/app on trash-can-01");
+        assert!(path.starts_with("\u{2060}~\u{2060}\u{2060}/\u{2060}code"));
+        assert!(path.contains("code\u{2060}/\u{200B}app"));
+        assert!(path.contains("trash\u{2060}-\u{2060}can"));
+        let email = unbroken("platform-release-oncall-team@example.com");
+        assert!(email.contains("team\u{2060}@\u{200B}example\u{2060}.\u{2060}com"));
+        assert!(unbroken("build-01.tailnet.ts.net").contains("01\u{2060}.\u{200B}tailnet"));
+        assert!(!email.contains("-\u{200B}"));
     }
 
     /// The removal's button waits with a readable red label, and turns solid red only once

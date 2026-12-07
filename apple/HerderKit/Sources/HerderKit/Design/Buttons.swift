@@ -285,8 +285,10 @@ struct WideButton: View {
     }
 }
 
-/// A full-width, lg button that runs an async action, a spinner in its title's place while it
-/// runs, and disabled meanwhile.
+/// A button that runs an async action, a spinner in its title's place while it runs, and
+/// disabled meanwhile. On iOS a full-width lg button; on the Mac a push button of its title's
+/// width, as a Mac sheet's or alert's: put a pair after a `Spacer` so they sit at the trailing
+/// edge.
 struct ActionButton: View {
     enum Style { case primary, secondary }
     let title: String
@@ -305,10 +307,14 @@ struct ActionButton: View {
             Group {
                 if running { ProgressView().controlSize(.small).tint(style == .primary ? Theme.onAccent : Theme.text) } else { Text(title) }
             }
+            #if os(iOS)
             .frame(maxWidth: .infinity)
+            #endif
         }
         .buttonStyle(HerderButtonStyle(style == .primary ? .primary : .secondary))
+        #if os(iOS)
         .controlSize(.large)
+        #endif
         .disabled(running)
     }
 }

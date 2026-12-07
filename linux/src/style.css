@@ -1282,12 +1282,10 @@ button.agent-card {
 button.ds-waiting:disabled { filter: none; opacity: 1; }
 
 /* A fact: a quiet grey outline pill; a tone colours only its icon. */
+/* A fact beside a row's name: an icon and secondary text, no pill. */
 .ds-badge {
   font-size: 11px;
   min-height: 18px;
-  padding: 0 8px;
-  border-radius: 9px;
-  border: 1px solid @herder_stroke_strong;
   color: @herder_text_secondary;
 }
 .ds-badge image { -gtk-icon-size: 11px; color: @herder_text_secondary; }

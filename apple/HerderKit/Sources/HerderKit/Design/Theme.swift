@@ -447,28 +447,32 @@ struct Card<Content: View>: View {
 }
 
 extension String {
-    /// The string with no line break inside its tokens: a path, a branch, a host or an email
-    /// in running text ("from ~/code/app on trash-can-01"), which would otherwise break after
-    /// a slash or a hyphen. A word joiner goes on each side of every character that is not a
-    /// letter, a digit or a space; it draws nothing and VoiceOver skips it. A path longer than
-    /// `unbrokenLength` may break after a slash, never inside one of its parts. Only for display:
-    /// never for text a user copies or types.
+    /// The string as an identifier in running text or a row (an email, a host, a path, a
+    /// branch): a line breaks only after its "@", "." or "/" (in an email only after its "@", so
+    /// its domain stays whole), never at a hyphen inside it ("trash-can-01") and never right
+    /// after a leading "~/" or "/". A word joiner goes on each
+    /// side of every other character that is not a letter, a digit or a space, and a zero-width
+    /// space after each break point; neither draws anything, and VoiceOver skips both. Only for
+    /// display: never for text a user copies or types.
     var unbroken: String {
-        // A path too long to be sure of a line may break after a slash, never inside a part.
-        let breaksAtSlashes = count > Self.unbrokenLength && contains("/")
+        let email = contains("@")
         var out = ""
+        var previous: Character?
         for character in self {
             if character.isLetter || character.isNumber || character.isWhitespace {
                 out.append(character)
-            } else if character == "/" && breaksAtSlashes {
-                out += "\u{2060}/\u{200B}"
+            } else if Self.breaksAfter.contains(character)
+                        && !(character == "/" && (previous == nil || previous == "~"))
+                        && !(character == "." && email) {
+                out += "\u{2060}\(character)\u{200B}"
             } else {
                 out += "\u{2060}\(character)\u{2060}"
             }
+            previous = character
         }
         return out
     }
 
-    /// The longest path `unbroken` keeps on one line; a longer one breaks only after a slash.
-    static let unbrokenLength = 24
+    /// Where an identifier may break: after these, between its parts.
+    private static let breaksAfter: Set<Character> = ["@", ".", "/"]
 }

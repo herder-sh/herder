@@ -52,8 +52,11 @@ struct RequestCard: View {
                     ScrollView { approval }.frame(maxHeight: 360)
                 }
                 // Outside the scroll, so short of room (the keyboard up under a pinned card) the
-                // approval's text gives way and Allow and Deny stay.
+                // approval's text gives way and Allow and Deny stay, inside the card's border.
                 HStack(spacing: 10) {
+                    #if os(macOS)
+                    Spacer(minLength: 0)
+                    #endif
                     ActionButton(title: "Deny", style: .secondary) { await fleet.answer(request, allow: false) }
                     ActionButton(title: "Allow", style: .primary) {
                         if let secret = request.secret {
@@ -63,14 +66,17 @@ struct RequestCard: View {
                         }
                     }
                 }
+                .fixedSize(horizontal: false, vertical: true)
+                .layoutPriority(1)
             }
             if let refusal = fleet.refusals[request.session.key] {
                 Text(refusal).font(.footnote).foregroundStyle(Theme.failure)
             }
         }
         .padding(14)
+        // A plain group: what it asks is in its glyph and title, not a coloured border.
         .background(.card, in: .rect(cornerRadius: Radius.lg))
-        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.attention, lineWidth: 1.5))
+        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
         // The next question of a batch starts with nothing ticked.
         .onChange(of: request.requestId) {
             answering = false
@@ -103,9 +109,13 @@ struct RequestCard: View {
                 .foregroundStyle(Theme.secondary)
             }
             HStack(spacing: 10) {
+                #if os(macOS)
+                Spacer(minLength: 0)
+                #endif
                 ActionButton(title: "Deny", style: .secondary) { await fleet.answer(request, allow: false) }
                 ActionButton(title: "Allow", style: .primary) { await fleet.answer(request, allow: true) }
             }
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -113,8 +123,10 @@ struct RequestCard: View {
         HStack(spacing: 8) {
             Image(systemName: request.isQuestion ? "questionmark.bubble.fill" : "hand.raised.fill")
                 .font(.subheadline.weight(.bold))
+                .foregroundStyle(Theme.attention)
             Text(request.isQuestion ? "Question" : "Approval needed")
                 .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.text)
             if let step = request.step {
                 StepDots(number: step.number, of: step.of)
             } else if request.more > 0 {
@@ -123,7 +135,8 @@ struct RequestCard: View {
             Spacer()
             Text(request.age).font(.caption).foregroundStyle(Theme.tertiary)
         }
-        .foregroundStyle(Theme.attention)
+        .fixedSize(horizontal: false, vertical: true)
+        .layoutPriority(1)
     }
 
     /// What an approval asks; its Allow and Deny are under it, outside its scroll.
@@ -416,10 +429,8 @@ private struct ChoiceButton: View {
                         Text(choice.label).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text)
                         if choice.recommended {
                             Text("Recommended")
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(Theme.attention)
-                                .padding(.horizontal, 6).padding(.vertical, 1)
-                                .background(Theme.attention.opacity(0.15), in: .capsule)
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(Theme.secondary)
                         }
                     }
                     if let detail = choice.detail {

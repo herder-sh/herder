@@ -153,11 +153,15 @@ struct DesignGallery: View {
                         titleTruncation: .middle, open: nil) {
                     mark("claude")
                 } accessories: {
+                    // Its columns stay where the other rows have them: the tag, the action in the
+                    // usage's place, then the state.
+                    ScopeTag(.hub("studio"))
                     if compact {
-                        ScopeTag(.hub("studio"))
-                    } else {
-                        Badge("Signed out", tone: .warning, dot: true)
                         Button("Sign In Again…") {}.buttonStyle(.secondary).controlSize(.small)
+                    } else {
+                        Button("Sign In Again…") {}.buttonStyle(.secondary).controlSize(.small)
+                            .frame(width: Self.usageWidth, alignment: .trailing)
+                        status(.warning, "Signed out")
                     }
                 } menu: {
                     loginMenu(.hub("studio"))
@@ -203,12 +207,15 @@ struct DesignGallery: View {
             .background(Theme.raised, in: .circle)
     }
 
+    private static let usageWidth: CGFloat = 104
+
     private func usage(_ percent: Double) -> some View {
         HStack(spacing: Space.p6) {
             UsageBar(percent: percent, height: 4).frame(width: 44)
             Text("\(Int(percent))%").font(Theme.meta.monospacedDigit()).foregroundStyle(Theme.secondary)
                 .frame(width: 30, alignment: .trailing)
         }
+        .frame(width: Self.usageWidth, alignment: .trailing)
     }
 
     private func status(_ tone: Tone, _ text: String) -> some View {
@@ -228,13 +235,14 @@ struct DesignGallery: View {
             scope: .hub("studio"),
             consequences: ["Sessions using it move to the hub’s other logins."],
             recovery: nil,
-            irreversible: "The sign-in is deleted. To use \(email.unbroken) again, someone has to sign in to Claude again.") { nil }
+            irreversible: "The sign-in is deleted. Someone has to sign in to Claude again to use it.") { nil }
     }
 
     // MARK: Session
 
     private var session: some View {
         VStack(alignment: .leading, spacing: Space.p16) {
+            // On the iPhone the state goes under the title, which leads the page.
             if compact { Badge("Running", tone: .info, dot: true) }
             HStack {
                 Spacer(minLength: compact ? Space.p32 : Space.p48)
@@ -249,8 +257,9 @@ struct DesignGallery: View {
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: Space.p8) {
                 Image(systemName: "terminal").foregroundStyle(Theme.tertiary)
-                Text(command).font(Theme.mono).foregroundStyle(Theme.secondary)
-                    .lineLimit(1).truncationMode(.tail)
+                // A command wraps between its words and parts, never cut.
+                Text(command.unbroken).font(Theme.mono).foregroundStyle(Theme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: Space.p8)
                 Badge("Passed", tone: .success, dot: true)
             }
@@ -290,6 +299,15 @@ struct DesignGallery: View {
                 machine("studio-mac", compact ? "macOS · 2 sessions" : "macOS · herder 0.21.0 · 2 sessions", symbol: "macmini", tone: .success, state: "Connected")
                 RowDivider()
                 machine("work-mbp", compact ? "macOS · seen 12 min. ago" : "macOS · last seen 12 min. ago", symbol: "laptopcomputer", tone: .danger, state: "Offline")
+            }
+            SectionHeader("Connection to \(machineName)").padding(.horizontal, Space.p4).padding(.top, Space.p12)
+            SettingsGroup {
+                KeyValueList {
+                    KeyValueRow("Route", "Tailscale · WebSocket")
+                    KeyValueRow("Address", "\(machineName).tailnet.ts.net:7447", mono: true)
+                    KeyValueRow("Round trip", "38 ms")
+                }
+                .padding(Theme.cellPadding)
             }
         }
         .frame(maxWidth: Theme.settingsWidth)
@@ -339,17 +357,20 @@ private struct GalleryWindow<Actions: View, Content: View>: View {
             }
             VStack(alignment: .leading, spacing: 0) {
                 if compact && inline {
-                    // A pushed page: back, its title inline (cut at its end, as iOS does), then
-                    // its actions.
+                    // A pushed page: back and its actions in the navigation bar, and its whole
+                    // title, however long, as the page's first line, as Mail shows a message's.
                     HStack(spacing: Space.p8) {
                         Image(systemName: "chevron.left").font(.body.weight(.semibold)).foregroundStyle(Theme.accent)
-                        Text(title).font(Theme.heading).foregroundStyle(Theme.text)
-                            .lineLimit(1).truncationMode(.tail)
-                            .frame(maxWidth: .infinity)
+                        Spacer(minLength: 0)
                         actions
                     }
                     .padding(.horizontal, Space.p16)
                     .frame(minHeight: 44)
+                    Text(title)
+                        .font(Theme.page)
+                        .foregroundStyle(Theme.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, Space.p16)
                 } else if compact {
                     // A top-level page: the navigation bar holds the actions; the large title
                     // under it has the whole width and wraps to a second line, no more.
@@ -367,12 +388,16 @@ private struct GalleryWindow<Actions: View, Content: View>: View {
                         .padding(.horizontal, Space.p16)
                         .padding(.bottom, Space.p8)
                 } else {
+                    // The title and actions on the content's column, so the title starts where
+                    // the groups start and the actions end where they end.
                     HStack(spacing: Space.p8) {
                         Text(title).font(Theme.page).foregroundStyle(Theme.text).lineLimit(1)
                         Spacer(minLength: Space.p8)
                         actions
                     }
-                    .padding(.horizontal, Space.p20)
+                    .frame(maxWidth: Theme.settingsWidth)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, Space.p24)
                     .frame(minHeight: Theme.headerHeight)
                 }
                 content

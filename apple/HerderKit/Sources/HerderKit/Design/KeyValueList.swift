@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// Read-only facts about one object, a key per line: identifiers in an `AboutSection`, the
-/// object and scope in a `DestructiveConfirmation`, a machine's OS and version. Keys are a
-/// fixed column in secondary text; values in `Theme.text`, selectable, monospaced for ids.
+/// Read-only facts about one object, a key per line: identifiers in an `AboutSection`, a
+/// machine's OS and version. Keys in secondary text at the leading edge; values in
+/// `Theme.text` at the trailing edge (on the Mac; under the key in the touch layout),
+/// selectable, monospaced for ids.
 ///
 /// Do: nouns as keys ("Host id", "Scope"), `—` for a value that is not known. Don't: put
 /// editable settings here (those are `SettingRow`s), or sentences as values.
@@ -35,11 +36,14 @@ struct KeyValueRow<Value: View>: View {
                 value.frame(maxWidth: .infinity, alignment: .leading)
             }
         } else {
+            // As System Settings: the key at the leading edge, the value at the trailing one, so
+            // every row of a group shares one trailing edge.
             HStack(alignment: .firstTextBaseline, spacing: Space.p12) {
                 Text(key).font(Theme.body).foregroundStyle(Theme.secondary)
                     .lineLimit(1)
-                    .frame(width: keyWidth, alignment: .leading)
-                value.frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(minWidth: keyWidth, alignment: .leading)
+                    .fixedSize()
+                value.frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
     }

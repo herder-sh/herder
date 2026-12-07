@@ -109,14 +109,16 @@ import Testing
         #expect(!removal(.device, recovery: "Pair again.").needsTyping)
     }
 
-    @Test func aRemovalNamesTheObjectAndItsScopeTwice() {
+    /// The question names what is removed, not its name or scope, which the facts state once;
+    /// the red button names the scope again.
+    @Test func aRemovalAsksAboutTheObjectAndItsButtonNamesTheScope() {
         let hub = DestructiveAction(verb: "Remove", object: "Claude login", identity: "ops@example.com",
                                     scope: .hub("studio")) { nil }
-        #expect(hub.title == "Remove Claude login ops@example.com from hub studio?")
+        #expect(hub.title == "Remove this Claude login?")
         #expect(hub.confirmTitle == "Remove from hub studio")
         let device = DestructiveAction(verb: "Forget", object: "machine", identity: "trash-can-01",
                                        scope: .device, preposition: "on", recovery: "Pair again.") { nil }
-        #expect(device.title == "Forget machine trash-can-01 on this device?")
+        #expect(device.title == "Forget this machine?")
         #expect(device.confirmTitle == "Forget on this device")
     }
 
@@ -124,7 +126,7 @@ import Testing
     @Test func anIrreversibleRemovalSaysWhatIsLost() {
         let plain = DestructiveAction(verb: "Remove", object: "machine", identity: "trash-can-01",
                                       scope: .hub("studio")) { nil }
-        #expect(plain.irreversibleMessage == "herder can’t bring trash-can-01 back once it’s gone.")
+        #expect(plain.irreversibleMessage == "herder can’t bring it back once it’s gone.")
         let login = DestructiveAction(verb: "Remove", object: "Claude login", identity: "ops@example.com",
                                       scope: .hub("studio"),
                                       irreversible: "The sign-in is deleted.") { nil }
@@ -149,24 +151,19 @@ import Testing
         #expect(Theme.link == Theme.accent)
     }
 
-    /// A path or branch in running text never breaks at its slashes or hyphens, but still at
-    /// the spaces around it, and reads the same.
-    @Test func anUnbrokenTokenKeepsItsCharactersAndSpaces() {
-        let joiner: Character = "\u{2060}"
-        // Each token on its own, as the screens build a sentence.
+    /// An identifier in running text breaks only after "@", "." or "/", never at a hyphen
+    /// and never right after "~/", and reads the same.
+    @Test func anIdentifierBreaksOnlyBetweenItsParts() {
+        let invisible: Set<Character> = ["\u{2060}", "\u{200B}"]
         let path = "~/code/app".unbroken + " on " + "trash-can-01".unbroken
-        #expect(path.filter { $0 != joiner } == "~/code/app on trash-can-01")
-        #expect(path.contains("code\u{2060}/\u{2060}app"))
+        #expect(path.filter { !invisible.contains($0) } == "~/code/app on trash-can-01")
+        #expect(path.hasPrefix("\u{2060}~\u{2060}\u{2060}/\u{2060}code"))
+        #expect(path.contains("code\u{2060}/\u{200B}app"))
         #expect(path.contains("trash\u{2060}-\u{2060}can"))
-        #expect(path.contains(" on "))
-    }
-
-    /// A path too long for a line breaks after a slash, never inside a part.
-    @Test func aLongPathBreaksOnlyAfterItsSlashes() {
-        let path = "~/code/herder-sh/herder/crates/herder-store".unbroken
-        #expect(path.contains("crates\u{2060}/\u{200B}herder"))
-        #expect(path.contains("herder\u{2060}-\u{2060}store"))
-        #expect(!"~/code/app".unbroken.contains("\u{200B}"))
+        let email = "platform-release-oncall-team@example.com".unbroken
+        #expect(email.contains("team\u{2060}@\u{200B}example\u{2060}.\u{2060}com"))
+        #expect("build-01.tailnet.ts.net".unbroken.contains("01\u{2060}.\u{200B}tailnet"))
+        #expect(!email.contains("-\u{200B}"))
     }
 
     /// A disclosure row can lead with a mark from any file.

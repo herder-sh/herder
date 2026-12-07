@@ -1,9 +1,9 @@
 import SwiftUI
 
 /// A small label that states a fact about the thing beside it: "Fallback", "Owner",
-/// "Signed out". A quiet grey outline pill with neutral text; `tone` colours only its glyph,
-/// never its fill. With `dot` it is a state instead: a coloured dot and a word, no pill
-/// ("● Connected"). It is not clickable.
+/// "Signed out". Secondary text with an optional glyph, as System Settings writes a row's facts:
+/// no pill, no outline, no fill; `tone` colours only the glyph. With `dot` it is a state: a
+/// coloured dot and a word ("● Connected"). It is not clickable.
 ///
 /// Do: one or two words, sentence case. Don't: a sentence, an action, or a badge for a default.
 struct Badge: View {
@@ -31,9 +31,7 @@ struct Badge: View {
             Text(text).lineLimit(1).foregroundStyle(Theme.secondary)
         }
         .font(Theme.caption)
-        .padding(.horizontal, dot ? 0 : Space.p8)
         .frame(minHeight: 18)
-        .overlay(Capsule().strokeBorder(dot ? .clear : Theme.strokeStrong))
         .fixedSize()
     }
 }
@@ -113,16 +111,16 @@ enum Scope: Hashable {
     }
 }
 
-/// A `Scope` as a tag: each scope with its own glyph, in the system blue for one that reaches
-/// more than one machine, so a hub login and a machine login never look alike. Its tooltip
-/// spells out the reach.
+/// A `Scope` as a tag: each scope with its own glyph and words ("Hub · all machines",
+/// "trash-can-01"), so a hub login and a machine login never look alike; the glyph is grey for
+/// every scope, as colour is kept for state. Its tooltip spells out the reach.
 struct ScopeTag: View {
     let scope: Scope
 
     init(_ scope: Scope) { self.scope = scope }
 
     var body: some View {
-        Badge(text: scope.tag, symbol: scope.symbol, tone: scope.isFleetWide ? .info : .neutral)
+        Badge(text: scope.tag, symbol: scope.symbol)
             .help("On \(scope.place): reaches \(scope.reach)")
             .accessibilityLabel("Scope: \(scope.tag)")
     }
