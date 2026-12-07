@@ -724,7 +724,10 @@ private struct DeliveryLine: View {
                 } else {
                     ReachMark(reach: .offline)
                 }
-                Text(waiting).foregroundStyle(age >= Outgoing.overdue ? Theme.secondary : Theme.tertiary).lineLimit(2)
+                // Short: the session's own banner says why, and a click opens the connection.
+                Text(age >= Outgoing.overdue ? "Not delivered yet" : "Waiting to send")
+                    .foregroundStyle(age >= Outgoing.overdue ? Theme.secondary : Theme.tertiary)
+                    .help(waiting)
             } else if age >= Outgoing.quiet {
                 ProgressView().controlSize(.mini).tint(Theme.tertiary)
                 Text("Sending…")
