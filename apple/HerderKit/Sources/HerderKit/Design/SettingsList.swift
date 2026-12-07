@@ -242,6 +242,7 @@ struct DetailSheet<Content: View>: View {
     var primaryDisabled = false
     @ViewBuilder var content: Content
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.touchLayout) private var touch
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -277,7 +278,8 @@ struct DetailSheet<Content: View>: View {
         // Escape closes it, as a sheet's close button does.
         .background { Button("Close") { dismiss() }.keyboardShortcut(.cancelAction).hidden() }
         #if os(macOS)
-        .frame(width: 480)
+        // A test drawing the iPhone's sheet on the Mac sets `touchLayout`: full width, as there.
+        .frame(width: touch ? nil : 480)
         .frame(minHeight: 200, idealHeight: 420)
         #else
         .presentationDetents([.medium, .large])
