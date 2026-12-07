@@ -43,9 +43,10 @@ struct ToastView: View {
                 .foregroundStyle(toast.failed ? Theme.failure : Theme.success)
             VStack(alignment: .leading, spacing: Space.p2) {
                 Text(toast.text).font(Theme.label).foregroundStyle(Theme.text).lineLimit(1)
-                // Wraps rather than cuts the reason; Details has the rest of the chain.
+                // Wraps rather than cuts the reason (a sentence or two, up to four lines on an
+                // iPhone); Details has the rest of the chain.
                 if let cause = toast.cause {
-                    Text(cause).font(Theme.meta).foregroundStyle(Theme.secondary).lineLimit(2)
+                    Text(cause).font(Theme.meta).foregroundStyle(Theme.secondary).lineLimit(4)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
