@@ -52,10 +52,10 @@ struct BotPage: View {
                 }
             case .loaded:
                 if let bot {
-                    if let status, let fix = status.state.fix {
+                    // The header's chip says the state; the row says what to do, and why.
+                    if let status, let action = status.state.action {
                         NeedsAttention {
-                            AttentionRow(title: status.state.label, detail: status.lastError?.message ?? fix,
-                                         urgency: status.state.urgency) { EmptyView() }
+                            AttentionRow(title: action, detail: status.state.fix ?? "", urgency: status.state.urgency) { EmptyView() }
                         }
                     }
                     people(bot).detailSection("People")
@@ -69,10 +69,11 @@ struct BotPage: View {
                             KeyValueRow("Machine", machineName)
                             KeyValueRow("Bot token", bot.token, mono: true)
                             if let app = bot.appToken { KeyValueRow("App token", app, mono: true) }
+                            if let error = status?.lastError { KeyValueRow("Last error", error.message) }
                         }
                     }
                     DangerZone {
-                        SettingRow(label: "Remove bot", hint: "It stops answering in \(bot.kind.label)") {
+                        SettingRow(label: "Remove bot", hint: "The \(bot.kind.label) app stays installed") {
                             DangerButton(title: "Remove…") { removal = Self.removal(of: bot, machine: machineName, remove: remove) }
                         }
                     }
@@ -181,7 +182,8 @@ struct BotPage: View {
         let role = BotRole(user)
         return SummaryRow(title: user.displayName, summary: role == .custom ? user.abilities : "", saved: saves[id],
                           open: { sheet = .person(id) }) {
-            Avatar(name: user.displayName, id: id)
+            // A linked herder user looks as they do on Hub: their colour comes from their id.
+            Avatar(name: user.displayName, id: user.userId ?? id)
         } accessory: {
             ValueMenu(title: "Role of \(user.displayName)", selection: Binding(get: { role }, set: { next in
                 guard next != .custom else {
@@ -419,7 +421,7 @@ struct BotPersonSheet: View {
                           isOn: binding(\.owner))
             }
             SettingsGroup {
-                SettingRow(label: "herder user", hint: "Agents act for \(name) with this user’s role") {
+                SettingRow(label: "herder user", hint: "Agents act for them with this user’s role") {
                     ValueMenu(title: "herder user", selection: Binding(get: { user.userId }, set: { userId in
                         var next = user
                         next.userId = userId

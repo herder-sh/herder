@@ -193,6 +193,16 @@ pub fn state_label(state: BotState) -> &'static str {
     }
 }
 
+/// What to do about a bot's connection, in a few words, when anything; [`state_fix`] says why.
+fn state_action(state: BotState) -> Option<&'static str> {
+    match state {
+        BotState::WaitingForHub => Some("Check the hub"),
+        BotState::TokenRejected => Some("Add the bot again with new tokens"),
+        BotState::Unsupported => Some("Update herder on this machine"),
+        BotState::Connecting | BotState::Connected | BotState::Unknown => None,
+    }
+}
+
 /// What to do about a bot's connection, when anything.
 fn state_fix(state: BotState) -> Option<&'static str> {
     match state {
@@ -1388,17 +1398,13 @@ impl BotPage {
             summary.add_suffix(&state);
         }
         top.add(&summary);
+        // The summary says the state; the row says what to do, and why.
         if let Some(status) = status
-            && let Some(fix) = state_fix(status.state)
+            && let (Some(action), Some(fix)) = (state_action(status.state), state_fix(status.state))
         {
             let attention = adw::ActionRow::builder()
-                .title(state_label(status.state))
-                .subtitle(glib::markup_escape_text(
-                    status
-                        .last_error
-                        .as_ref()
-                        .map_or(fix, |error| error.message.as_str()),
-                ))
+                .title(action)
+                .subtitle(fix)
                 .subtitle_lines(0)
                 .build();
             // Only the glyph carries the colour; the row stays neutral.
@@ -1436,7 +1442,7 @@ impl BotPage {
                 .title("No owner")
                 .subtitle(
                     "Anyone driving the bot can rebind its channels and change its memory. Make \
-                     someone Owner.",
+                     someone an owner.",
                 )
                 .subtitle_lines(0)
                 .build();
@@ -1556,6 +1562,9 @@ impl BotPage {
         if let Some(app) = &bot.app_token {
             facts.push(("App token", app.to_string()));
         }
+        if let Some(error) = status.and_then(|status| status.last_error.as_ref()) {
+            facts.push(("Last error", error.message.clone()));
+        }
         for (label, value) in facts {
             let row = adw::ActionRow::builder()
                 .title(label)
@@ -1571,7 +1580,7 @@ impl BotPage {
         let danger = adw::PreferencesGroup::new();
         let remove = adw::ActionRow::builder()
             .title("Remove bot")
-            .subtitle(format!("It stops answering in {}", kind_label(bot.kind)))
+            .subtitle(format!("The {} app stays installed", kind_label(bot.kind)))
             .build();
         let button = crate::design::button("Remove…", crate::design::Kind::Danger);
         let page = integrations.clone();
@@ -1909,7 +1918,7 @@ mod tests {
             app_token: "xapp-1".to_owned(),
         };
         let removal = bot_removal(&setup.bot().expect("a bot"), "studio");
-        assert_eq!(removal.title(), "Remove Slack bot trash-can from studio?");
+        assert_eq!(removal.title(), "Remove this Slack bot?");
         assert_eq!(removal.irreversible_message(), BOT_REMOVAL_LOSS);
     }
 
