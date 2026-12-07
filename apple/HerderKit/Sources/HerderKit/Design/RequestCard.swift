@@ -78,10 +78,10 @@ struct RequestCard: View {
         }
     }
 
-    private func compactApproval(_ ask: (tool: String, detail: String?)) -> some View {
+    private func compactApproval(_ ask: (ask: PlainAsk, detail: String?)) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             SessionButton(key: request.session.key, open: open) {
-                Text("\(Text(request.session.title).fontWeight(.semibold)) wants to use \(ask.tool)")
+                Self.askLine(title: request.session.title, ask: ask.ask)
                     .font(.subheadline)
                     .foregroundStyle(Theme.text)
                     .multilineTextAlignment(.leading)
@@ -104,6 +104,17 @@ struct RequestCard: View {
                 ActionButton(title: "Deny", style: .secondary) { await fleet.answer(request, allow: false) }
                 ActionButton(title: "Allow", style: .primary) { await fleet.answer(request, allow: true) }
             }
+        }
+    }
+
+    /// "<title> wants to run `command`", the command in monospace; "wants to use <Tool>" for
+    /// another tool; "asks to approve <summary>" for a summary that names none.
+    static func askLine(title: String, ask: PlainAsk) -> Text {
+        let who = Text(title).fontWeight(.semibold)
+        return switch ask {
+        case .run(let command): Text("\(who) wants to run \(Text(command).font(.subheadline.monospaced()))")
+        case .use(let tool): Text("\(who) wants to use \(tool)")
+        case .approve(let summary): Text("\(who) asks to approve \(summary)")
         }
     }
 
@@ -425,14 +436,36 @@ private struct ChoiceButton: View {
     }
 }
 
+/// What a plain approval asks, as its compact card says it.
+enum PlainAsk: Equatable {
+    /// A shell command: "wants to run `npm install`".
+    case run(String)
+    /// Another tool, by name: "wants to use WebFetch".
+    case use(String)
+    /// A summary that names no tool, said as it is: "asks to approve Edit files".
+    case approve(String)
+}
+
 extension PendingRequest {
-    /// A plain approval as its compact card says it: the tool, from the summary's `Tool: detail`,
-    /// and the rest for Details. `nil` for a question, and for a secret, whose card asks more.
-    var plainAsk: (tool: String, detail: String?)? {
+    /// The tools a summary's `Tool: command` runs a shell command through.
+    private static let shells: Set<String> = ["Bash", "Shell", "shell", "exec_command", "run_shell_command"]
+
+    /// A plain approval as its compact card says it, from the summary's `Tool: detail` (Claude)
+    /// or `Run command: reason` (Codex), and what is left for Details. `nil` for a question,
+    /// and for a secret, whose card asks more.
+    var plainAsk: (ask: PlainAsk, detail: String?)? {
         guard case .approval(let summary) = kind, secret == nil, secretRequest == nil else { return nil }
-        guard let colon = summary.range(of: ": ") else { return (summary, nil) }
-        let detail = summary[colon.upperBound...].trimmingCharacters(in: .whitespaces)
-        return (String(summary[..<colon.lowerBound]), detail.isEmpty ? nil : detail)
+        var head = summary
+        var detail: String?
+        if let colon = summary.range(of: ": ") {
+            head = String(summary[..<colon.lowerBound])
+            let rest = summary[colon.upperBound...].trimmingCharacters(in: .whitespaces)
+            detail = rest.isEmpty ? nil : rest
+        }
+        if Self.shells.contains(head), let command = detail { return (.run(command), nil) }
+        if head.hasPrefix("Run "), !head.dropFirst(4).isEmpty { return (.run(String(head.dropFirst(4))), detail) }
+        if !head.contains(" ") { return (.use(head), detail) }
+        return (.approve(head), detail)
     }
 }
 
