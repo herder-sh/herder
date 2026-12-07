@@ -265,6 +265,12 @@ apple = "HubPage"
 linux = { todo = "P26.46" }
 
 [[screen]]
+id = "hub-secrets"
+name = "A hub's Secrets tab, its New Set and secret sheets"
+apple = "HubSecretsTab"
+linux = { todo = "P26.46" }
+
+[[screen]]
 id = "machine-page"
 name = "Machine page"
 apple = "MachinePage"

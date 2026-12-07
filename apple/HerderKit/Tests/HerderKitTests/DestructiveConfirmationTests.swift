@@ -43,12 +43,13 @@ import Testing
 
     @Test func aSecretsValueIsGoneForGoodSoItsNameIsTyped() {
         let secret = SecretInfo(set: "prod", name: "STRIPE_KEY", description: "", updatedAt: "2026-12-01T00:00:00Z")
-        let asked = HubPage.Deleting.secret(secret).action(hub: "home-hub") { nil }
+        let asked = HubSecretsTab(secrets: HubSecrets(hub: "h-hub") { _ in .applied }, hub: nil).deletion(of: secret)
         #expect(asked.title == "Delete this secret?")
         #expect(asked.detail == "In the set prod")
         #expect(asked.recovery == nil)
         #expect(asked.needsTyping)
-        #expect(asked.irreversible == "Its value is deleted. To use it again, someone has to enter the value again.")
+        #expect(asked.irreversible
+            == "Its value is deleted, and herder never keeps a copy. To use STRIPE_KEY again, add it and paste the value again.")
     }
 
     @Test func twoPasskeysOrDevicesOfOneKindReadApart() {
