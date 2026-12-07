@@ -88,3 +88,10 @@ struct BackupFreshnessTests {
             == "Last change held 3m ago")
     }
 }
+
+struct MachinePageTitleTests {
+    @Test func anAccountNamedForItsProviderSaysTheProviderOnce() {
+        #expect(MachinePage.title("cursor", "Cursor") == "Cursor")
+        #expect(MachinePage.title("claude", "work") == "Claude · work")
+    }
+}

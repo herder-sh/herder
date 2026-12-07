@@ -42,18 +42,15 @@ enum MachineSecrets: Equatable {
 }
 
 /// A machine's Secrets section: the hub it fetches secrets from, with the sets granted to it
-/// and the way to that hub's Secrets tab, and the switch; or the ways to get a hub, linked
-/// for secrets only. Members see only that its owners keep this.
+/// and the way to that hub's Secrets tab, and the switch; or, with no hub, that Backup links
+/// one. Members see only that its owners keep this.
 // screen: machine-secrets
 struct SecretsSection: View {
     let fleet: Fleet
     let machine: Machine
-    @Binding var sheet: AppSheet?
     @Environment(\.pages) private var pages
     /// The paired hub's secrets, listed when this device owns it.
     @State private var secrets: HubSecrets?
-    @State private var working = false
-    @State private var error: String?
 
     var body: some View {
         SettingsList(title: "Secrets") {
@@ -96,17 +93,8 @@ struct SecretsSection: View {
             SettingRow(label: "Secrets off", hint: "Sessions here fetch none from \(hub)") { EmptyView() }
             secretsSwitch(link, hub: hub)
         case .none:
-            SettingRow(label: "No hub", hint: "Secrets live in a hub; this machine needs one") { EmptyView() }
-            HubChoices(fleet: fleet, machine: machine, sheet: $sheet, use: "Use for Secrets", working: working) { hub in
-                run { try await fleet.link(machine, to: hub, backup: false, secrets: true) }
-            }
-        }
-        if let error {
-            RowDivider()
-            Text(error).font(Theme.meta).foregroundStyle(Theme.failure)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, Theme.cellPadding).padding(.vertical, Space.p8)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            // The hubs to link are Backup's, offered once there; linked, the switch shows here.
+            SettingRow(label: "No hub yet", hint: "Secrets come from the hub it backs up to, set under Backup") { EmptyView() }
         }
     }
 
@@ -132,19 +120,5 @@ struct SecretsSection: View {
     private var listedSets: [SecretSet]? {
         guard let secrets, secrets.hub == pairedOwnedHub?.hostId, case .loaded(let list) = secrets.list else { return nil }
         return list.sets
-    }
-
-    private func run(_ action: @escaping () async throws -> Void) {
-        working = true
-        error = nil
-        Task {
-            do {
-                try await action()
-                try await fleet.backupLink(of: machine.hostId)
-            } catch {
-                self.error = describe(error)
-            }
-            working = false
-        }
     }
 }
