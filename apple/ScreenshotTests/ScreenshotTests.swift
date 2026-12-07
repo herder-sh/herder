@@ -307,9 +307,12 @@ final class ScreenshotTests: XCTestCase {
         let fold = app.buttons["Agents of \(title)"].firstMatch
         guard wait(fold, "\(title)'s agents") else { return }
         press(fold)
+        let child = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Open sub-session: '")).firstMatch
+        // A tap while the open session's composer holds the focus can be lost: one more, only
+        // while the fold still offers to show them, so a second never folds them away again.
+        if !child.waitForExistence(timeout: 3), fold.label.hasPrefix("Show") { press(fold) }
         settle()
         shoot(platform("task-agents"))
-        let child = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Open sub-session: '")).firstMatch
         guard wait(child, "a sub-session row") else { return }
         press(child)
         settle()
