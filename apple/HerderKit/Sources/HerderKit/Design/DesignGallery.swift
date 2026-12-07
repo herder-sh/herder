@@ -42,7 +42,7 @@ struct DesignGallery: View {
                 }
             }
             screen("Machines") {
-                GalleryWindow(title: "Machines", selected: "Machines", height: 380, compact: compact) {
+                GalleryWindow(title: "Machines", selected: "Machines", height: 540, compact: compact) {
                     // Every page adds the same way: a toolbar + on the iPhone, a labelled button
                     // on the Mac.
                     if compact {
@@ -154,16 +154,16 @@ struct DesignGallery: View {
                     mark("claude")
                 } accessories: {
                     // Its columns stay where the other rows have them: the tag, the action in the
-                    // usage's place, then the state.
+                    // usage's place, then the state. On the iPhone the action is the menu's first
+                    // item, so the row's state keeps its room.
                     ScopeTag(.hub("studio"))
-                    if compact {
-                        Button("Sign In Again…") {}.buttonStyle(.secondary).controlSize(.small)
-                    } else {
+                    if !compact {
                         Button("Sign In Again…") {}.buttonStyle(.secondary).controlSize(.small)
                             .frame(width: Self.usageWidth, alignment: .trailing)
                         status(.warning, "Signed out")
                     }
                 } menu: {
+                    if compact { Button("Sign In Again…", systemImage: "person.badge.key") {} }
                     loginMenu(.hub("studio"))
                 }
             }
