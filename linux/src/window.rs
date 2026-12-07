@@ -1135,7 +1135,7 @@ impl MainWindow {
         self.bot_settings.set_visible(bots && owner);
         self.bot_settings
             .set_tooltip_text(Some(if matches!(section, Section::Bots(Some(_))) {
-                "Bot Settings"
+                "Bot settings"
             } else {
                 "Integrations"
             }));

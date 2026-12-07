@@ -143,8 +143,8 @@ struct DesktopShell: View {
                     // One bot's opens its own page; every bot's, the bots' settings.
                     if let group = groups.first, id != nil {
                         HeaderButton(symbol: "gearshape") { pages.open(.bot(hostId: group.hostId, botId: group.botId)) }
-                            .help("Bot Settings")
-                            .accessibilityLabel("Bot Settings")
+                            .help("Bot settings")
+                            .accessibilityLabel("Bot settings")
                     } else if fleet.showsIntegrations {
                         HeaderButton(symbol: "gearshape") { section.wrappedValue = .integrations }
                             .help("Integrations")
