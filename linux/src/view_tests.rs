@@ -598,7 +598,14 @@ fn an_owner_removes_an_account_after_confirming_and_sees_a_refusal() {
     settle(Duration::from_millis(50));
     // What the page's sections asked the machine for.
     sent.borrow_mut().clear();
-    let texts = window.hub_texts();
+    // Identifiers carry word joiners so they never break inside; compare their words.
+    let plain = |texts: Vec<String>| -> Vec<String> {
+        texts
+            .into_iter()
+            .map(|text| text.replace(['\u{2060}', '\u{200B}'], ""))
+            .collect()
+    };
+    let texts = plain(window.hub_texts());
     // The hub's login is tagged as the hub's, so it never reads as this machine's.
     for wanted in [
         "Accounts",
@@ -630,9 +637,14 @@ fn an_owner_removes_an_account_after_confirming_and_sees_a_refusal() {
     // Cancelling sends nothing.
     removes[2].emit_clicked();
     settle(Duration::from_millis(50));
-    let texts = window.window_texts();
+    let texts = plain(window.window_texts());
     // It names the account, the one machine it is removed from, and how to get it back.
-    assert!(has(&texts, "Remove account Codex from box?"), "{texts:?}");
+    for wanted in ["Remove this account?", "Codex", "Only box"] {
+        assert!(
+            texts.iter().any(|text| text == wanted),
+            "{wanted} in {texts:?}"
+        );
+    }
     assert!(
         has(
             &texts,
@@ -661,12 +673,14 @@ fn an_owner_removes_an_account_after_confirming_and_sees_a_refusal() {
     removes[2].emit_clicked();
     settle(Duration::from_millis(50));
     press("Remove from box");
-    until("the refusal", || has(&window.window_texts(), refusal));
+    until("the refusal", || {
+        has(&plain(window.window_texts()), refusal)
+    });
 
     // A member sees the accounts but cannot remove them.
     fleet[0].role = Some(herder_protocol::Role::Member);
     window.show_machines(&fleet);
-    assert!(has(&window.hub_texts(), "Claude (work)"));
+    assert!(has(&plain(window.hub_texts()), "Claude (work)"));
     assert!(window.machines_buttons("Remove Account…").is_empty());
 }
 
