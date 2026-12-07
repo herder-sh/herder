@@ -40,11 +40,14 @@ struct TaskTree: Hashable, Identifiable {
         return .idle
     }
 
-    /// What its row says: what the session waiting for you waits for, else what the top is doing.
-    var activity: String {
-        guard state == .waitingForYou else { return lead.activity }
-        return ([lead] + live).first { TaskState($0.state) == .waitingForYou }?.activity ?? lead.activity
+    /// The session of the tree waiting for you, the top first; `nil` while none waits.
+    var waiting: SessionSummary? {
+        guard state == .waitingForYou else { return nil }
+        return ([lead] + live).first { TaskState($0.state) == .waitingForYou }
     }
+
+    /// What its row says: what the session waiting for you waits for, else what the top is doing.
+    var activity: String { waiting?.activity ?? lead.activity }
 
     /// Whether a search finds the tree: its top or any session under it matches.
     func matches(_ query: String) -> Bool {
@@ -379,7 +382,12 @@ struct BoardView: View {
     }
 
     private func row(_ tree: TaskTree) -> some View {
-        TaskListRow(tree: tree, fleet: fleet, selection: selection, context: tree.project) {
+        // Needs you above shows what the task's sessions ask, an agent it spawned's too: the row
+        // doesn't again.
+        let keys = Set(([tree.lead] + tree.children).map(\.key))
+        let asked = tree.waiting != nil
+            && fleet.lists.requests.contains { keys.contains($0.session.key) && $0.session.matches(query) }
+        return TaskListRow(tree: tree, fleet: fleet, selection: selection, context: tree.project, asked: asked) {
             tree.toggleArchived(fleet: fleet, undoManager: undoManager)
         }
         .equatable()
@@ -582,9 +590,11 @@ struct UnfoldedTasks {
 }
 
 extension TaskTree {
-    /// What its row's second line says: `context`, then what the task is doing.
-    func line(context: String) -> String {
-        [context, activity].filter { !$0.isEmpty }.joined(separator: " · ")
+    /// What its row's second line says: `context`, then what the task is doing. With `asked`,
+    /// the request its waiting session asks shows as a card above the list, so the row says
+    /// only that it waits, rather than the request a second time.
+    func line(context: String, asked: Bool = false) -> String {
+        [context, asked ? TaskState.waitingForYou.label : activity].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     /// "1 agent", "3 agents".
@@ -611,6 +621,8 @@ struct TaskListRow: View {
     /// What its line says before what the task is doing: the Board's project, a project's
     /// branch.
     let context: String
+    /// Whether the request its waiting session asks shows as a card above the list.
+    let asked: Bool
     let toggle: () -> Void
     /// The open task as the row was made, which its highlight follows: the binding's value is
     /// the same for the row before and after a change, so it cannot tell them apart.
@@ -620,12 +632,13 @@ struct TaskListRow: View {
     @Environment(\.pages) private var pages
     @Environment(\.sessionPath) private var path
 
-    init(tree: TaskTree, fleet: Fleet, selection: Binding<SessionKey?>?, context: String,
+    init(tree: TaskTree, fleet: Fleet, selection: Binding<SessionKey?>?, context: String, asked: Bool = false,
          toggle: @escaping () -> Void) {
         self.tree = tree
         self.fleet = fleet
         self.selection = selection
         self.context = context
+        self.asked = asked
         self.toggle = toggle
         // The open session's row is the copy the lists show of it.
         opened = selection?.wrappedValue.map { fleet.listed($0) }
@@ -635,7 +648,7 @@ struct TaskListRow: View {
         let archived = tree.lead.state == .archived
         let current = cursor == tree.id
         let open = tree.agentCount > 0 && UnfoldedTasks(unfolded).contains(tree.id)
-        TaskRow(tree: tree, fleet: fleet, selection: selection, context: context, current: current,
+        TaskRow(tree: tree, fleet: fleet, selection: selection, context: context, asked: asked, current: current,
                 unfolded: open, unfold: unfold, toggle: toggle)
             .taskListRow(highlighted: current || opened == tree.id)
             #if os(iOS)
@@ -687,7 +700,7 @@ struct TaskListRow: View {
 extension TaskListRow: Equatable {
     nonisolated static func == (a: Self, b: Self) -> Bool {
         MainActor.assumeIsolated {
-            a.tree == b.tree && a.context == b.context && a.fleet === b.fleet && a.opened == b.opened
+            a.tree == b.tree && a.context == b.context && a.asked == b.asked && a.fleet === b.fleet && a.opened == b.opened
         }
     }
 }
@@ -701,6 +714,7 @@ private struct TaskRow: View {
     let fleet: Fleet
     let selection: Binding<SessionKey?>?
     let context: String
+    let asked: Bool
     /// Whether it is the Mac's keyboard row.
     let current: Bool
     let unfolded: Bool
@@ -711,7 +725,7 @@ private struct TaskRow: View {
 
     var body: some View {
         let state = tree.state
-        let line = tree.line(context: context)
+        let line = tree.line(context: context, asked: asked)
         HStack(alignment: .top, spacing: 10) {
             TaskGlyph(state: state).padding(.top, 1).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
