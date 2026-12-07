@@ -90,6 +90,12 @@ final class FleetJoin {
             case .added, .checking, .ready, .signingIn, .signedIn: false
             }
         }
+
+        /// Whether only someone else can fix it, so trying again now cannot help: a machine
+        /// whose owners have yet to add you.
+        var waitsOnSomeoneElse: Bool {
+            if case .unknownPerson = self { true } else { false }
+        }
     }
 
     struct Row: Identifiable, Equatable {
@@ -239,7 +245,8 @@ final class FleetJoin {
             return "Another device of yours shared these. Each one lets you in with your passkey."
         }
         let needs = left.count
-        if needs == 0 { return "Signed in as you." }
+        // Done: the title and every row say so already.
+        if needs == 0 { return "" }
         return "\(needs == 1 ? "One needs" : "\(needs.spelled) need") you. Fix \(needs == 1 ? "it" : "them") here, or come back to \(needs == 1 ? "it" : "them") later."
     }
 
@@ -247,11 +254,8 @@ final class FleetJoin {
     func hint(biometry: String) -> String {
         if running { return "Signed in to \(signedIn) of \(toJoin)…" }
         if rows.contains(where: { $0.state == .checking }) { return "Reaching each machine first…" }
-        if ready > 0 {
-            let asks = ready > 1 ? "\(biometry) asks once for each machine it can reach." : ""
-            let wait = left.isEmpty ? "" : " \(Self.list(left)) can wait."
-            return (asks + wait).trimmingCharacters(in: .whitespaces)
-        }
+        // A machine that can't be reached says so in its own row.
+        if ready > 0 { return ready > 1 ? "\(biometry) asks once for each machine it can reach." : "" }
         if started && !left.isEmpty { return "Left to do: \(Self.list(left)). Scan the code again to finish." }
         return ""
     }
@@ -300,11 +304,12 @@ extension FleetJoin.Row {
                 ? "Turn Tailscale on, then try again."
                 : "Join the network it is on, or turn on Tailscale, then try again."
         case .otherPasskey:
-            "Try again and pick that passkey. Then add this one from it, if you want both."
+            "Try again and pick that passkey."
         case .unknownPerson(let owners):
+            // The status names the first owner; the fix adds only what it doesn't say.
             owners.isEmpty
-                ? "You are not on this machine yet. Ask its owner to invite you, or run `herder claim` on it."
-                : "You are not on this machine yet. Owners: \(ListFormatter.localizedString(byJoining: owners))."
+                ? "If it is yours, run `herder claim` on it."
+                : owners.count == 1 ? "" : "Its other owners: \(ListFormatter.localizedString(byJoining: Array(owners.dropFirst())))."
         case .notVerified:
             "Your password manager signed without \(biometry), and machines need it. Try again and confirm with \(biometry)."
         case .added, .checking, .ready, .signingIn, .signedIn, .failed: ""
@@ -453,14 +458,10 @@ struct AddDeviceButtons: View {
     var body: some View {
         Spacer()
         if let link {
-            Button {
+            ActionButton(title: copied ? "Copied" : "Copy Link", style: .secondary) {
                 Clipboard.string = fleetLinkToString(link: link)
                 copied = true
-            } label: {
-                Text(copied ? "Copied" : "Copy Link").frame(maxWidth: .infinity)
             }
-            .buttonStyle(.secondary)
-            .controlSize(.large)
             .frame(maxWidth: 140)
             .task(id: copied) {
                 guard copied else { return }
@@ -468,9 +469,7 @@ struct AddDeviceButtons: View {
                 copied = false
             }
         }
-        Button { dismiss() } label: { Text("Done").frame(maxWidth: .infinity) }
-            .buttonStyle(.primary)
-            .controlSize(.large)
+        ActionButton(title: "Done", style: .primary) { dismiss() }
             .frame(maxWidth: 120)
             .keyboardShortcut(.defaultAction)
     }
@@ -558,10 +557,8 @@ struct JoinFleetButtons: View {
         }
     }
 
-    private func close(_ title: String, style: HerderButtonStyle) -> some View {
-        Button { dismiss() } label: { Text(title).frame(maxWidth: .infinity) }
-            .buttonStyle(style)
-            .controlSize(.large)
+    private func close(_ title: String, style: ActionButton.Style) -> some View {
+        ActionButton(title: title, style: style) { dismiss() }
     }
 }
 
@@ -586,7 +583,7 @@ private struct JoinRow: View {
                     Text(LocalizedStringKey(row.fix(biometry: biometry))).font(Theme.meta).foregroundStyle(Theme.tertiary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                if row.state.needsYou {
+                if row.state.needsYou && !row.state.waitsOnSomeoneElse {
                     Button("Try Again") { Task { await retry() } }
                         .buttonStyle(.secondary)
                         .controlSize(.small)
@@ -623,7 +620,7 @@ func joinRowLine(_ status: String, address: String) -> String {
 
 /// How joining a machine went, as one mark shared by joining from an invite and from another
 /// device's code: ✓ green once on it, a spinner while working, a hollow circle while it waits,
-/// a filled one once reached, ! amber when it needs you, ✕ red for an unexplained failure.
+/// a filled one once reached, an amber ⚠ when it needs you, ✕ red for an unexplained failure.
 struct JoinMark: View {
     enum Kind { case done, waiting, working, ready, needsYou, failed }
     let state: Kind
@@ -635,7 +632,7 @@ struct JoinMark: View {
             case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.success)
             case .waiting: Image(systemName: "circle.dashed").foregroundStyle(Theme.tertiary)
             case .ready: Image(systemName: "circle.fill").foregroundStyle(Theme.success).imageScale(.small)
-            case .needsYou: Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Theme.attention)
+            case .needsYou: Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.attention)
             case .failed: Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.failure)
             }
         }

@@ -298,9 +298,7 @@ struct JoinInviteButtons: View {
     var body: some View {
         if join.pending > 0 {
             if join.started {
-                Button { dismiss() } label: { Text("Later").frame(maxWidth: .infinity) }
-                    .buttonStyle(.secondary)
-                    .controlSize(.large)
+                ActionButton(title: "Later", style: .secondary) { dismiss() }
                     .frame(maxWidth: 120)
                     .disabled(join.running)
             }
@@ -310,9 +308,7 @@ struct JoinInviteButtons: View {
                 .keyboardShortcut(.defaultAction)
                 .accessibilityIdentifier("invite-join")
         } else {
-            Button { dismiss() } label: { Text("Start Using herder").frame(maxWidth: .infinity) }
-                .buttonStyle(.primary)
-                .controlSize(.large)
+            ActionButton(title: "Start Using herder", style: .primary) { dismiss() }
                 .frame(maxWidth: 220)
                 .keyboardShortcut(.defaultAction)
         }
