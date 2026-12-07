@@ -378,19 +378,26 @@ struct AddMachineView: View {
     var backup: BackupOffer?
     var error: String?
     var actions = Actions()
-    /// The sheet's height on the Mac.
-    var height: CGFloat = 660
+    /// The sheet's height on the Mac; by default each step's, so it fits what the step shows.
+    var height: CGFloat?
 
     #if os(iOS)
     private static let sheetTitle = "Add a Machine"
-    private static let installHint = ""
     #else
     private static let sheetTitle = "Add a machine"
-    private static let installHint = "Machines on Tailscale need Tailscale on this Mac too."
     #endif
 
+    /// Each step's height on the Mac: the content scrolls past it.
+    private var stepHeight: CGFloat {
+        switch step {
+        case .install: source == .kubernetes ? 500 : hubs.isEmpty ? 480 : 580
+        case .approve: 500
+        case .done: 520
+        }
+    }
+
     var body: some View {
-        SheetScaffold(title: title, subtitle: subtitle, height: height, hint: hint) {
+        SheetScaffold(title: title, subtitle: subtitle, height: height ?? stepHeight, hint: hint) {
             FlowProgress(steps: MachineSource.steps, current: step.index)
             switch step {
             case .install: install
@@ -425,7 +432,7 @@ struct AddMachineView: View {
 
     private var hint: String {
         switch step {
-        case .install: Self.installHint
+        case .install: ""
         case .approve(.machine): "You become its owner."
         case .approve(.hub): "It lets you in if you own it."
         case .done: ""
@@ -439,8 +446,18 @@ struct AddMachineView: View {
     @ViewBuilder private var install: some View {
         SourcePicker(source: $source)
         #if os(macOS)
-        NumberedStep(number: 1, title: source.runOn) { command }
-        NumberedStep(number: 2, title: "Copy the link it prints") { watchField }
+        // Plain headings, not numbered: the steps above already count.
+        VStack(alignment: .leading, spacing: Space.p8) {
+            Text(source.runOn).font(Theme.label).foregroundStyle(Theme.text)
+            command
+            if source != .kubernetes {
+                note("Only reachable over Tailscale? Turn Tailscale on here first.", symbol: "network")
+            }
+        }
+        VStack(alignment: .leading, spacing: Space.p8) {
+            Text("Then copy the link it prints").font(Theme.label).foregroundStyle(Theme.text)
+            watchField
+        }
         #else
         VStack(alignment: .leading, spacing: Space.p8) {
             Text(source.runOn).font(Theme.body).foregroundStyle(Theme.secondary)
@@ -500,7 +517,7 @@ struct AddMachineView: View {
     /// The hubs your machines back up to that this device has not signed in to: a hub is
     /// added as a machine is, and one that knows you already lets you in with your passkey.
     private var hubList: some View {
-        SettingsList(title: "Or a hub your machines use") {
+        SettingsList(title: "Or sign in to a hub you use") {
             ForEach(Array(hubs.enumerated()), id: \.element.id) { index, hub in
                 if index > 0 { RowDivider() }
                 SettingRow(label: hub.name, hint: hub.backsUp) {
@@ -585,15 +602,16 @@ struct AddMachineView: View {
     private func deviceRow(_ device: Directory.Device) -> some View {
         HStack(spacing: Space.p12) {
             Group {
+                // One glyph family: done, not yet, not needed.
                 if device.current {
-                    Image(systemName: "checkmark").font(Theme.title).foregroundStyle(Theme.success)
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.success)
                 } else if device.kind == .terminal {
-                    Text("–").font(Theme.body).foregroundStyle(Theme.tertiary)
+                    Image(systemName: "minus.circle").foregroundStyle(Theme.tertiary)
                 } else {
-                    Circle().strokeBorder(Theme.waiting, style: StrokeStyle(lineWidth: 1.5, dash: [2.5, 2.5]))
-                        .frame(width: 16, height: 16)
+                    Image(systemName: "circle.dashed").foregroundStyle(Theme.secondary)
                 }
             }
+            .font(Theme.title)
             .frame(width: 22)
             VStack(alignment: .leading, spacing: Space.p2) {
                 Text(device.title).font(Theme.label).foregroundStyle(Theme.text)
@@ -613,7 +631,7 @@ struct AddMachineView: View {
     static func coverage(_ device: Directory.Device) -> String {
         if device.current { return "Signed in" }
         if device.kind == .terminal { return "Not needed" }
-        return "Not on it yet: Add a Device brings it over"
+        return "Not on it yet"
     }
 
     // MARK: Footer
@@ -639,7 +657,7 @@ struct AddMachineView: View {
         case .approve(let target):
             gap
             if case .machine = target {
-                FlowButton(title: "Not Mine", action: actions.decline)
+                FlowButton(title: "Not Mine", danger: true, action: actions.decline)
                     .accessibilityIdentifier("decline")
             }
             FlowButton(title: approveTitle(target), symbol: Biometry.name == "Face ID" ? "faceid" : "touchid", forward: true, run: actions.approve)
@@ -649,7 +667,7 @@ struct AddMachineView: View {
         case .done:
             gap
             if let startSession = actions.startSession {
-                FlowButton(title: "Start a Session on It", action: startSession)
+                FlowButton(title: "Start a Session", action: startSession)
             }
             FlowButton(title: "Done", forward: true, action: actions.finish)
                 .keyboardShortcut(.defaultAction)
@@ -685,9 +703,7 @@ private struct SourcePicker: View {
         }
         .pickerStyle(.segmented)
         .labelsHidden()
-        #if os(macOS)
-        .frame(maxWidth: 420)
-        #endif
+        .frame(maxWidth: .infinity)
     }
 }
 
@@ -697,24 +713,29 @@ private struct TargetCard: View {
     let target: AddMachineTarget
 
     var body: some View {
-        HStack(spacing: Space.p12) {
-            FlowMark(symbol: symbol)
-            VStack(alignment: .leading, spacing: Space.p2) {
-                Text(target.name).font(Theme.title).foregroundStyle(Theme.text)
-                    .accessibilityIdentifier("pair-grant")
-                Text(detail).font(Theme.monoSmall).foregroundStyle(Theme.tertiary).lineLimit(2)
+        VStack(spacing: Space.p12) {
+            HStack(spacing: Space.p12) {
+                FlowMark(symbol: symbol)
+                VStack(alignment: .leading, spacing: Space.p2) {
+                    Text(target.name).font(Theme.title).foregroundStyle(Theme.text)
+                        .accessibilityIdentifier("pair-grant")
+                    Text(detail).font(Theme.monoSmall).foregroundStyle(Theme.tertiary).lineLimit(2)
+                }
+                Spacer(minLength: 0)
             }
-            Spacer(minLength: Space.p8)
+            // The code to compare, large and centred, as every approval shows it.
             if case .machine(let request) = target {
-                VStack(alignment: .trailing, spacing: Space.p2) {
-                    Text("Terminal shows").font(Theme.meta).foregroundStyle(Theme.tertiary)
+                RowDivider()
+                VStack(spacing: Space.p4) {
+                    Text("Its terminal shows").font(Theme.meta).foregroundStyle(Theme.secondary)
                     Text(request.spokenCode)
-                        .font(Theme.mono.weight(.bold))
-                        .tracking(1)
+                        .font(.system(.title2, design: .monospaced).weight(.semibold))
+                        .tracking(2)
                         .foregroundStyle(Theme.text)
+                        .textSelection(.enabled)
                         .accessibilityIdentifier("approval-code")
                 }
-                .fixedSize()
+                .frame(maxWidth: .infinity)
             }
         }
         .padding(Space.p12)
@@ -776,6 +797,8 @@ private struct FlowButton: View {
     var symbol: String?
     var forward = false
     var plain = false
+    /// Refuses, such as Not Mine: `.danger`.
+    var danger = false
     var action: () -> Void = {}
     var run: (() async -> Void)?
     @State private var running = false
@@ -801,7 +824,7 @@ private struct FlowButton: View {
             .frame(maxWidth: .infinity)
             #endif
         }
-        .buttonStyle(HerderButtonStyle(forward ? .primary : plain ? .ghost : .secondary))
+        .buttonStyle(HerderButtonStyle(forward ? .primary : danger ? .danger : plain ? .ghost : .secondary))
         #if os(iOS)
         .controlSize(.large)
         #endif
