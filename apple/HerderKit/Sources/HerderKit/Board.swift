@@ -297,6 +297,9 @@ private struct NeedsYou: View {
             .padding(.horizontal, margin)
             .padding(.bottom, 4)
             .background(.ground)
+            // For the UI tests: the tasks it covers as they scroll under it can't be tapped.
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("needs-you")
         }
     }
 }
