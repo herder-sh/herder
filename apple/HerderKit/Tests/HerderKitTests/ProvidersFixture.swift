@@ -123,6 +123,26 @@ enum ProvidersFixture {
         ]
     }
 
+    /// A fleet of long names: an email of 40-odd characters as a hub login and as a machine
+    /// login, a long display label, and machines whose names run long.
+    static func longNameMachines(now: Date = .now) -> [Machine] {
+        let resets = ISO8601DateFormatter().string(from: now.addingTimeInterval(3 * 3_600))
+        let windows = [UsageWindow(window: "five_hour", usedPercent: 74, resetsAt: resets),
+                       UsageWindow(window: "seven_day", usedPercent: 31, resetsAt: resets)]
+        let email = "maximilian.vandenberg-oppenheimer@longcompanyname.example.com"
+        let mine = Account(accountId: "claude", provider: "claude", label: "Platform engineering on-call rotation",
+                           configDir: nil, email: email, usage: windows)
+        let hubLogin = Account(accountId: "hub-max", provider: "claude", label: email, configDir: nil, email: email,
+                               usage: windows, endpoint: "http://10.0.0.5:8317", keySecret: AccountDraft.hubKeySecret,
+                               hubLogin: "claude-\(email).json")
+        let host = { (id: HostId) in FleetHost(hostId: id, hostName: id, online: true, lastSeen: now.ISO8601Format()) }
+        return [
+            machine("a", name: "build-server-eu-west-production-01", sessions: [], accounts: [mine, hubLogin]),
+            machine("b", name: "maximilians-macbook-pro-16-inch", sessions: [], accounts: [mine, hubLogin]),
+            machine("hub", name: "headquarters-hub-frankfurt", sessions: [], hosts: [host("a"), host("b")]),
+        ]
+    }
+
     /// The Providers page over `tidyMachines`.
     static func tidyOverview(now: Date = .now) -> ProvidersOverview {
         let machines = tidyMachines(now: now)

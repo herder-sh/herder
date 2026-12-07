@@ -270,11 +270,15 @@ struct AddAccountSheet: View {
         let hubs = fleet.machines.reduce(into: [HostId: String]()) { $0[$1.hostId] = fleet.hubLogins(on: $1.hostId) }
         return AccountTarget.all(fleet.machines, provider: draft.provider, hubs: hubs, usesHub: draft.usesHub)
     }
-    /// The ticked machines it can be added on now, in the list's order.
-    private var chosen: [HostId] { targets.filter { $0.problem == nil && ticked.contains($0.hostId) }.map(\.hostId) }
+    private var chosen: [HostId] { Self.chosen(targets, ticked: ticked, failures: failures) }
+
+    /// The ticked machines it can be added on now, in the list's order: not one that refused it.
+    static func chosen(_ targets: [AccountTarget], ticked: Set<HostId>, failures: [HostId: String]) -> [HostId] {
+        targets.filter { $0.problem == nil && failures[$0.hostId] == nil && ticked.contains($0.hostId) }.map(\.hostId)
+    }
 
     var body: some View {
-        SheetScaffold(title: "Add Account", height: 600, hint: Self.hint(draft)) {
+        SheetScaffold(title: "Add Account", height: Self.height(draft, machines: targets.count), hint: Self.hint(draft)) {
             AddAccountForm(draft: $draft, ticked: $ticked, showsConfigDir: $showsConfigDir, targets: targets,
                            installing: { fleet.activity.phase(JobKey(hostId: $0, kind: .install(draft.provider))) != .ended },
                            install: { fleet.install(draft.provider, on: $0) }, failures: failures)
@@ -312,8 +316,8 @@ struct AddAccountSheet: View {
         Task {
             failures = await fleet.addEndpointAccount(draft, on: hostIds)
             sending = false
-            // The machines that took it are done; those that refused stay ticked to try again.
-            ticked = ticked.filter { failures[$0] != nil || !hostIds.contains($0) }
+            // The machines that took it are done; those that refused say why, and can't be ticked.
+            ticked.subtract(hostIds)
             if failures.isEmpty { dismiss() }
         }
     }
@@ -326,7 +330,15 @@ struct AddAccountSheet: View {
     static func hint(_ draft: AccountDraft) -> String {
         if draft.usesHub { return "Each machine uses its own key from the hub." }
         return draft.usesEndpoint ? "herder never shows the key again."
-            : "Logins run in Activity; this sheet closes."
+            : "Each machine opens the provider’s own sign-in."
+    }
+
+    /// The sheet's height on the Mac, to hug its form: the fields the kind asks for and a row
+    /// for each machine.
+    static func height(_ draft: AccountDraft, machines: Int) -> CGFloat {
+        let fields: CGFloat = draft.usesEndpoint ? 250 : draft.usesHub ? 90 : 70
+        let kind: CGFloat = AccountDraft.supportsEndpoint(draft.provider) ? 70 : 0
+        return 330 + kind + fields + CGFloat(max(machines, 1)) * Theme.rowHeight
     }
 }
 
@@ -345,17 +357,25 @@ struct AddAccountForm: View {
 
     var body: some View {
         FormField(label: "Provider") {
-            FlowLayout(spacing: Space.p8) {
-                ForEach(Self.providers, id: \.self) { provider in
-                    ProviderTile(provider: provider, selected: provider == draft.provider) { draft.provider = provider }
-                }
+            Picker("Provider", selection: $draft.provider) {
+                ForEach(Self.providers, id: \.self) { Text(ModelCatalog.providerName($0)).tag($0) }
             }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .fixedSize()
+            .accessibilityIdentifier("account-provider")
         }
         // An endpoint's key is the owner's to enter: a member sees no key field.
         if AccountDraft.supportsEndpoint(draft.provider) && targets.contains(where: \.owner) {
             FormField(label: "Sign in with") {
-                ChoiceChips(options: Self.kinds(hub: targets.contains { $0.owner && $0.hub != nil }),
-                            selection: $draft.kind)
+                Picker("Sign in with", selection: $draft.kind) {
+                    ForEach(Self.kinds(hub: targets.contains { $0.owner && $0.hub != nil }), id: \.value) {
+                        Text($0.label).tag($0.value)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
                 .accessibilityIdentifier("account-kind")
             }
         }
@@ -399,6 +419,11 @@ struct AddAccountForm: View {
         }
     }
 
+    /// "endpoint accounts are not supported" as a sentence: "Endpoint accounts are not supported".
+    nonisolated static func sentence(_ text: String) -> String {
+        text.prefix(1).uppercased() + text.dropFirst()
+    }
+
     /// The ways to sign in: the hub's logins only when a machine reaches them.
     static func kinds(hub: Bool) -> [(value: AccountDraft.Kind, label: String, detail: String)] {
         var kinds: [(value: AccountDraft.Kind, label: String, detail: String)] = [
@@ -410,7 +435,9 @@ struct AddAccountForm: View {
     }
 
     private func machineRow(_ target: AccountTarget) -> some View {
-        let on = target.problem == nil && ticked.contains(target.hostId)
+        // A machine that refused it reads as one it can't be added on: unticked, its reason dimmed.
+        let problem = target.problem ?? failures[target.hostId].map(Self.sentence)
+        let on = problem == nil && ticked.contains(target.hostId)
         return HStack(spacing: Space.p8) {
             Button {
                 if ticked.contains(target.hostId) { ticked.remove(target.hostId) } else { ticked.insert(target.hostId) }
@@ -418,19 +445,17 @@ struct AddAccountForm: View {
                 HStack(spacing: Space.p8) {
                     Image(systemName: on ? "checkmark.square.fill" : "square")
                         .foregroundStyle(on ? Theme.text : Theme.tertiary)
-                    Text(target.name).font(Theme.label).foregroundStyle(target.problem == nil ? Theme.text : Theme.tertiary)
-                    if let problem = target.problem {
+                    Text(target.name).font(Theme.label).foregroundStyle(problem == nil ? Theme.text : Theme.tertiary)
+                    if let problem {
                         Text(problem).font(Theme.meta).foregroundStyle(Theme.tertiary)
-                    } else if let failure = failures[target.hostId] {
-                        Text(failure).font(Theme.meta).foregroundStyle(Theme.failure)
-                            .lineLimit(2).truncationMode(.tail)
+                            .lineLimit(2).fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: Space.p8)
                 }
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .disabled(target.problem != nil)
+            .disabled(problem != nil)
             .accessibilityIdentifier("account-machine-\(target.name)")
             if target.installable {
                 if installing(target.hostId) {
@@ -445,26 +470,3 @@ struct AddAccountForm: View {
     }
 }
 
-/// A provider to pick, as a tile with its mark.
-private struct ProviderTile: View {
-    let provider: Provider
-    let selected: Bool
-    let pick: () -> Void
-
-    var body: some View {
-        Button(action: pick) {
-            HStack(spacing: Space.p6) {
-                ProviderMark(provider: provider, size: 15)
-                Text(ModelCatalog.providerName(provider)).font(Theme.label)
-            }
-            .foregroundStyle(Theme.text)
-            .padding(.horizontal, Space.p12)
-            .frame(minHeight: ControlHeight.lg)
-            .selectionFill(in: .rect(cornerRadius: Radius.lg), selected: selected)
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("provider-\(provider)")
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-}
