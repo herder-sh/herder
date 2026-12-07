@@ -89,8 +89,8 @@ extension Fleet {
     nonisolated static let caughtUpLagMs: UInt64 = 60_000
 }
 
-/// A machine's Backup section: the hub it backs up to and how far that got, its Back up
-/// switch, and stopping; or the ways to get a hub to back up to.
+/// A machine's Backup section: the hub it is linked to and how far that got, its Back up
+/// switch, and unlinking; or the ways to get a hub to back up to.
 /// It shows where the machine last said it backs up while it asks again.
 // screen: backup
 struct BackupSection: View {
@@ -98,62 +98,78 @@ struct BackupSection: View {
     let machine: Machine
     @Binding var sheet: AppSheet?
     @State private var working = false
-    @State private var confirming: DestructiveAction?
+    @State private var removal: DestructiveAction?
     @State private var error: String?
-    @State private var saves = Autosave()
 
     var body: some View {
         let link = fleet.backupLinks[machine.hostId]
-        SettingsList(title: "Backup") {
-            switch link {
-            case nil:
-                SettingRow(label: "Backs up to") { ProgressView().controlSize(.small) }
-            case .hub:
-                SettingRow(label: "This machine is a hub") { EmptyView() }
-            case .linked(let hub):
-                linked(hub)
-            case .nowhere:
-                SettingRow(label: "Not backed up", hint: "Its sessions live only on \(machine.name)") { EmptyView() }
-                HubChoices(fleet: fleet, machine: machine, sheet: $sheet, use: "Back Up Here", working: working) { hub in
-                    run { try await fleet.link(machine, to: hub, backup: true, secrets: true) }
+        VStack(alignment: .leading, spacing: Space.p8) {
+            // A state with nothing to do about it is the group's caption, not a row.
+            SettingsList(title: "Backup", caption: link.map(caption) ?? "") {
+                switch link {
+                case nil:
+                    SettingRow(label: "Backup") { ProgressView().controlSize(.small) }
+                case .hub:
+                    EmptyRow(text: "Other machines back up to this hub")
+                case .linked(let hub):
+                    linked(hub)
+                case .nowhere:
+                    HubChoices(fleet: fleet, machine: machine, sheet: $sheet, use: "Back Up Here", working: working) { hub in
+                        run { try await fleet.link(machine, to: hub, backup: true, secrets: true) }
+                    }
                 }
             }
-            if let error {
-                RowDivider()
-                Text(error).font(.footnote).foregroundStyle(Theme.failure)
-                    .padding(.horizontal, 14).frame(minHeight: 36)
-            }
+            if let error { Callout(.danger, title: "Couldn’t change the backup", message: error) }
         }
         .task(id: machine.hostId) { await refresh() }
-        .destructiveConfirmation($confirming)
+        .destructiveConfirmation($removal)
     }
 
-    /// The hub, how far it got with this machine, the Back up switch, and Stop. The paired
+    /// What the group's rows leave unsaid: that a machine linked to no hub is not backed up.
+    private func caption(_ link: BackupLink) -> String {
+        if case .nowhere = link { return "Not backed up: its sessions live only on \(machine.name)." }
+        return ""
+    }
+
+    /// The hub, how far it got with this machine, Unlink, and the Back up switch. The paired
     /// hub reports how far it got; one not paired here, nothing.
     @ViewBuilder private func linked(_ hub: LinkedHub) -> some View {
         let paired = fleet.pairedHub(hub)
         // How far it got moves with every event the hub takes in: `liveMachines`.
         let replication = fleet.liveMachines.first { $0.hostId == paired?.hostId }?.hub?.hosts
             .first { $0.hostId == machine.hostId }
-        let name = paired?.name ?? "a hub not paired with this device"
-        SettingRow(label: hub.backup ? "Backs up to \(name)" : "Not backed up",
-                   hint: hub.backup ? Fleet.freshness(replication, now: .now) : "Linked to \(name) for secrets only") {
-            PillButton(title: "Unlink…") { confirming = unlinking(hub, from: name) }.disabled(working)
+        SettingRow(label: paired.map { "Linked to \($0.name)" } ?? "Linked to a hub",
+                   hint: paired == nil ? "That hub isn’t on this device" : hub.backup
+                       ? Fleet.freshness(replication, now: .now) : "Used for secrets only") {
+            Button("Unlink…") { removal = unlinking(from: hub, named: paired?.name) }
+                .buttonStyle(.danger)
+                .controlSize(.small)
+                .disabled(working)
+                .accessibilityIdentifier("hub-unlink")
         }
         RowDivider()
         HubLinkSwitch(fleet: fleet, hostId: machine.hostId, hub: hub, key: \.backup, label: "Back up sessions",
-                        hint: "Every session is replicated to the hub")
+                      hint: "Copies every session to the hub")
             .disabled(working)
     }
 
-    /// What unlinking the machine from `hub`, shown as `name`, asks first.
-    private func unlinking(_ hub: LinkedHub, from name: String) -> DestructiveAction {
-        DestructiveAction(verb: "Unlink", object: "hub", identity: name, scope: .machine(machine.name),
-                          consequences: ["\(machine.name) no longer backs up there nor fetches secrets from it.",
-                                         "What the hub already holds stays there."],
-                          recovery: "Link it again from here.") {
-            run { try await fleet.stopBackingUp(machine.hostId, from: hub) }
-            return nil
+    /// Unlinking the machine from `hub`: it stops backing up there and fetching secrets from it.
+    func unlinking(from hub: LinkedHub, named name: String?) -> DestructiveAction {
+        let hubName = name ?? "its hub"
+        var lost: [String] = []
+        if hub.backup { lost.append("\(machine.name) stops backing up its sessions to \(hubName).") }
+        if hub.secrets { lost.append("Sessions on \(machine.name) stop getting secrets from \(hubName).") }
+        return DestructiveAction(
+            verb: "Unlink", object: "hub", identity: hubName, scope: .machine(machine.name),
+            consequences: lost,
+            recovery: "Link it again here. What \(hubName) already holds stays there.") {
+            do {
+                try await fleet.stopBackingUp(machine.hostId, from: hub)
+                await refresh()
+                return nil
+            } catch {
+                return describe(error)
+            }
         }
     }
 
@@ -212,8 +228,9 @@ struct HubLinkSwitch: View {
 }
 
 /// The ways to give a machine linked to no hub one: each connected hub this device owns,
-/// with `use` linking to it, or pairing one; and running a hub on the machine itself with
-/// `herder hub install`, then pairing it.
+/// with `use` linking to it, adding a hub you have, and running one on the machine itself
+/// with `herder hub install`. The first hub you own is the primary action; with none,
+/// running one.
 struct HubChoices: View {
     let fleet: Fleet
     let machine: Machine
@@ -226,55 +243,62 @@ struct HubChoices: View {
 
     var body: some View {
         let hubs = fleet.backupHubs(for: machine.hostId)
-        ForEach(hubs, id: \.hostId) { hub in
-            RowDivider()
+        // Hairlines go between rows only: the group draws its own edges.
+        ForEach(Array(hubs.enumerated()), id: \.element.hostId) { index, hub in
+            if index > 0 { RowDivider() }
             SettingRow(label: hub.name, hint: "A hub you own") {
-                PillButton(title: use, prominent: true) { link(hub) }.disabled(working)
+                Button(use) { link(hub) }
+                    .buttonStyle(HerderButtonStyle(index == 0 ? .primary : .secondary))
+                    .controlSize(.small)
+                    .disabled(working)
             }
         }
         if hubs.isEmpty {
-            RowDivider()
             SettingRow(label: "Use a hub you have", hint: "Add it to your fleet as its owner") {
-                PillButton(title: "Add Hub…") { sheet = .addMachine(.hasHerder) }
+                addHub
             }
         }
         RowDivider()
-        runHub
+        runHub(primary: hubs.isEmpty)
+    }
+
+    private var addHub: some View {
+        Button("Add Hub…") { sheet = .addMachine(.hasHerder) }.buttonStyle(.secondary).controlSize(.small)
     }
 
     /// Running a hub on the machine as an Activity job: its step while it runs; the command
     /// to run there by hand when its herder cannot do it. One installed there by hand is
     /// claimed with `herder claim` there, then used as any hub you own.
-    @ViewBuilder private var runHub: some View {
+    @ViewBuilder private func runHub(primary: Bool) -> some View {
         let key = JobKey(hostId: machine.hostId, kind: .hub)
         let progress = fleet.activity[key] == nil ? nil : fleet.progress(key)
         if fleet.backupLinks[machine.hostId] == .nowhere(localHub: true) && progress == nil {
             SettingRow(label: "A hub is installed on \(machine.name)",
-                       hint: "Run \(MachineSource.claimCommand) there to own it, then use it here") {
-                PillButton(title: "Add Hub…") { sheet = .addMachine(.hasHerder) }
+                       hint: "Run \(MachineSource.claimCommand) there to own it, then add it") {
+                addHub
             }
         } else {
             SettingRow(label: "Run a hub on \(machine.name)",
                        hint: progress.map { $0.detail(machine: machine.name, before: nil) }
-                           ?? "It runs next to the daemon, and you approve it as its owner") {
+                           ?? "It runs beside herder there, and you own it") {
                 if let progress, !progress.finished {
                     JobBadge(progress: progress)
                 } else {
-                    PillButton(title: "Run a Hub on This Machine", prominent: true) {
-                        fleet.setUpHub(on: machine.hostId)
-                    }
-                    .disabled(working)
-                    .accessibilityIdentifier("run-hub")
+                    Button("Run Hub Here") { fleet.setUpHub(on: machine.hostId) }
+                        .buttonStyle(HerderButtonStyle(primary ? .primary : .secondary))
+                        .controlSize(.small)
+                        .disabled(working)
+                        .accessibilityIdentifier("run-hub")
                 }
             }
         }
         if progress == .needsNewerHerder {
             HubInstallCommand()
                 .padding(.horizontal, Theme.cellPadding)
-                .padding(.bottom, 10)
+                .padding(.bottom, Space.p12)
             RowDivider()
             SettingRow(label: "Then add the hub to your fleet", hint: "With the link it prints") {
-                PillButton(title: "Add Hub…") { sheet = .addMachine(.hasHerder) }
+                addHub
             }
         }
     }
@@ -284,14 +308,17 @@ struct HubChoices: View {
 /// from here; it prints the link that makes you its owner.
 struct HubInstallCommand: View {
     var body: some View {
-        HStack(spacing: 8) {
-            TranscriptText(HubChoices.installCommand, style: .footnote, monospaced: true)
+        HStack(spacing: Space.p8) {
+            Text(HubChoices.installCommand).font(Theme.mono).foregroundStyle(Theme.text)
+                .textSelection(.enabled)
+                .lineLimit(1)
             Spacer(minLength: 0)
             IconButton(symbol: "doc.on.doc", help: "Copy") { Clipboard.string = HubChoices.installCommand }
+                .controlSize(.small)
         }
-        .padding(.leading, 10)
-        .padding(.trailing, 4)
-        .padding(.vertical, 4)
-        .background(Theme.raised, in: .rect(cornerRadius: 8))
+        .padding(.leading, Space.p12)
+        .padding(.trailing, Space.p4)
+        .frame(minHeight: ControlHeight.md)
+        .surface(radius: Radius.md, fill: Theme.raised)
     }
 }
