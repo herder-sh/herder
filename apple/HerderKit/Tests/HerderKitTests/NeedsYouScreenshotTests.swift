@@ -48,9 +48,9 @@ import Testing
             path: "~/Downloads/AuthKey_9WJ.p8", bytes: 257, fingerprint: "2bb80d53", set: "personal",
             name: "ASC_PRIVATE_KEY", description: "App Store Connect API key", deleteFileAfter: true)
         for (name, request) in [("command", command), ("question", question), ("store-secret", store)] {
-            try await shootAll(name) { RequestCard(request: request, fleet: fleet) }
+            try await shootAll(name) { RequestCard(request: request, fleet: fleet, open: { _ in }) }
         }
-        try await shootAll("command-compact") { RequestCard(request: command, fleet: fleet, compact: true) }
+        try await shootAll("command-compact") { RequestCard(request: command, fleet: fleet, open: { _ in }, compact: true) }
     }
 
     @Test func drawsTheQuestionRecords() async throws {
@@ -149,8 +149,8 @@ import Testing
             requestId: "a1", session: session,
             kind: .approval(summary: "Bash: git -C ~/code/herder-sh/herder/crates/herder-store push origin feature/streaming-audit-log-export"),
             since: .now, age: "1m ago")
-        try await shootAll("stress-command") { RequestCard(request: command, fleet: fleet) }
-        try await shootAll("stress-command-compact") { RequestCard(request: command, fleet: fleet, compact: true) }
+        try await shootAll("stress-command") { RequestCard(request: command, fleet: fleet, open: { _ in }) }
+        try await shootAll("stress-command-compact") { RequestCard(request: command, fleet: fleet, open: { _ in }, compact: true) }
         let approval = Approval(ApprovalRequest(kind: .machine, name: machine, code: "K7Q4PD",
                                                 fingerprint: ApprovalTests.fingerprint,
                                                 hosts: ["build-runner-eu-central-1.internal.example.com:7447"]),

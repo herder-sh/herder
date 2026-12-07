@@ -43,28 +43,24 @@ struct RequestCard: View {
                         reasonLines
                     }))
             } else if case .question(let text, let labels, let multiSelect) = request.kind {
-                marked {
-                    header
-                    if showsSession { sessionLink }
-                    questionAsk(QuestionText(text, choices: labels), multiSelect: multiSelect)
-                }
+                header
+                if showsSession { sessionLink }
+                questionAsk(QuestionText(text, choices: labels), multiSelect: multiSelect)
             } else {
-                marked {
-                    header
-                    if showsSession { sessionLink }
-                    // A long approval scrolls under the header rather than pushing it out of view.
-                    ViewThatFits(in: .vertical) {
-                        approval
-                        ScrollView { approval }.frame(maxHeight: 360)
-                    }
-                    // Outside the scroll, so short of room (the keyboard up under a pinned card)
-                    // the approval's text gives way and Allow and Deny stay.
-                    answerButtons(allow: request.secret == nil ? "Allow" : "Store") {
-                        if let secret = request.secret {
-                            await fleet.storeSecret(request, secret, in: storeSet ?? secret.set)
-                        } else {
-                            await fleet.answer(request, allow: true)
-                        }
+                header
+                if showsSession { sessionLink }
+                // A long approval scrolls under the header rather than pushing it out of view.
+                ViewThatFits(in: .vertical) {
+                    approval
+                    ScrollView { approval }.frame(maxHeight: 360)
+                }
+                // Outside the scroll, so short of room (the keyboard up under a pinned card) the
+                // approval's text gives way and Allow and Deny stay.
+                answerButtons(allow: request.secret == nil ? "Allow" : "Store") {
+                    if let secret = request.secret {
+                        await fleet.storeSecret(request, secret, in: storeSet ?? secret.set)
+                    } else {
+                        await fleet.answer(request, allow: true)
                     }
                 }
             }
@@ -150,24 +146,41 @@ struct RequestCard: View {
         }
     }
 
-    /// The command or text an approval is about, as the agent gave it, wrapped only at its spaces
-    /// so a path or branch never breaks after a slash. Its menu copies the command as given,
-    /// without the word joiners that hold it together on screen.
+    /// The command or text an approval is about, as the agent gave it, wrapped only at its spaces:
+    /// each word is laid out whole, with its space after it, so a path or branch never breaks
+    /// after a slash or a hyphen unless it is wider than the card. A very long text, a script,
+    /// wraps as text does. Its menu copies the command as given.
     private func command(_ text: String) -> some View {
-        Text(text.unbroken)
-            .font(Theme.mono)
-            .foregroundStyle(Theme.text)
-            .fixedSize(horizontal: false, vertical: true)
-            .contextMenu { Button("Copy Command") { Clipboard.string = text } }
-            .padding(Space.p8)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.raised, in: .rect(cornerRadius: Radius.md))
+        Group {
+            if text.count <= 600 {
+                let words = text.split(separator: " ", omittingEmptySubsequences: false)
+                FlowLayout(spacing: 0, lineSpacing: Space.p2) {
+                    ForEach(Array(words.enumerated()), id: \.offset) { index, word in
+                        Text(index < words.count - 1 ? word + " " : word)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            } else {
+                Text(text).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .font(Theme.mono)
+        .foregroundStyle(Theme.text)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(text)
+        .contextMenu { Button("Copy Command") { Clipboard.string = text } }
+        .padding(Space.p8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.raised, in: .rect(cornerRadius: Radius.md))
     }
 
-    /// What the card asks of the user, as a question: "Allow Bash?", "Store a secret?", or
-    /// "Question"; how many more wait after it, and how long it has waited.
+    /// What the card asks of the user, as a question, after its needs-you glyph: "Allow Bash?",
+    /// "Store a secret?", or "Question"; how many more wait after it, and how long it has waited.
     private var header: some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.p8) {
+            Image(systemName: request.isQuestion ? "questionmark.circle.fill" : "hand.raised.fill")
+                .foregroundStyle(Theme.attention)
+                .accessibilityHidden(true)
             Text(headline)
                 .font(Theme.heading)
                 .foregroundStyle(Theme.text)

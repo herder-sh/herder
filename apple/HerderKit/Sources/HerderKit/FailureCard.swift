@@ -265,7 +265,7 @@ struct FailureCardView: View {
             .disabled(signingIn)
             .help("Logs the account in again in Activity; the held messages send once it works")
         case .continueOn(let accountId, let label):
-            Button("Continue on \(label) Account") {
+            Button {
                 guard let account = fleet.machines.first(where: { $0.hostId == key.hostId })?
                     .accounts.first(where: { $0.accountId == accountId }) else { return }
                 let resend = card.kind == .limit ? failure.prompt : nil
@@ -274,6 +274,9 @@ struct FailureCardView: View {
                     // The switch drops the turn waiting for the reset; it runs on the new account.
                     if let resend, fleet.refusals[key] == nil { await fleet.submit(resend, to: key) }
                 }
+            } label: {
+                // A long label (an email) is cut in its middle, as an identifier is.
+                Text("Continue on \(label) Account").lineLimit(1).truncationMode(.middle)
             }
             .buttonStyle(.secondary)
             .help("Moves this session to the \(label) account")
