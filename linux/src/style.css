@@ -386,11 +386,6 @@ spinner.tool-status {
   font-weight: normal;
 }
 
-/* Pull requests: the number and state in the state's colour, the checks in theirs. */
-.pr-open { color: @herder_pr_open; }
-.pr-draft { color: @herder_pr_draft; }
-.pr-merged { color: @herder_pr_merged; }
-.pr-closed { color: @herder_pr_closed; }
 
 .pr-row {
   padding: 8px 4px 8px 12px;
@@ -414,7 +409,7 @@ spinner.tool-status {
   font-size: 11.5px;
 }
 
-/* A PR's state: a quiet outline capsule, as `ds-badge`; only its word takes the state's colour. */
+/* A PR's state: a quiet outline capsule; colour stays on the checks' marks. */
 .pr-state {
   font-size: 11px;
   padding: 0 6px;
