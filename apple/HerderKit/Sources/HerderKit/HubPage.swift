@@ -515,15 +515,16 @@ struct HubOverview: View {
             },
         ]
         if !compact {
-            columns += [
-                SortableColumn("Sessions", width: 80, alignment: .trailing, value: \.sessions) { host in
-                    Text("\(host.sessions)").font(Theme.body.monospacedDigit()).foregroundStyle(Theme.text)
-                },
-                SortableColumn("Busiest projects") { host in
+            columns.append(SortableColumn("Sessions", width: 80, alignment: .trailing, value: \.sessions) { host in
+                Text("\(host.sessions)").font(Theme.body.monospacedDigit()).foregroundStyle(Theme.text)
+            })
+            // An empty column says nothing: it shows once a machine has a project.
+            if hub.hosts.contains(where: { !$0.topProjects.isEmpty }) {
+                columns.append(SortableColumn("Busiest projects") { host in
                     Text(host.topProjects.map(\.name).joined(separator: ", "))
                         .font(Theme.meta).foregroundStyle(Theme.secondary).lineLimit(1)
-                },
-            ]
+                })
+            }
         }
         return columns
     }
