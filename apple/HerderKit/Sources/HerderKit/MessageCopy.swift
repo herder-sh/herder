@@ -2,13 +2,12 @@ import SwiftUI
 
 extension View {
     /// Copies `text`, the whole message. On a Mac a selection stops at the end of its prose, at a
-    /// code block or a table. There it shows Copy and Select Text beside the message on hover, and
+    /// code block or a table. There it shows Copy and Select Text under the message on hover, and
     /// Select Text shows the message in a text view that selects all of it; the menu of its text
     /// copies the whole message too. On a phone a long press selects a word of the message, to
     /// select any part of it, and the edit menu over it copies the whole message too.
-    /// They never take a row of their own under it: the room kept for a hover put a gap between
-    /// one message and the next twice the transcript's spacing. A bubble on the right has them to
-    /// its left; a reply, and a message `inside` a card, over its bottom corner.
+    /// `inside` a card, the buttons show over its bottom corner: under it, the room they keep
+    /// for the hover put a gap between one card and the next twice the transcript's spacing.
     func messageCopy(_ text: String, alignment: HorizontalAlignment = .leading, inside: Bool = false) -> some View {
         modifier(MessageCopy(text: text, alignment: alignment, inside: inside))
     }
@@ -24,18 +23,12 @@ private struct MessageCopy: ViewModifier {
     func body(content: Content) -> some View {
         #if os(macOS)
         Group {
-            if alignment == .trailing && !inside {
-                HStack(alignment: .bottom, spacing: Space.p4) {
-                    buttons.opacity(hovering ? 1 : 0)
-                    content
-                }
+            if inside {
+                content.overlay(alignment: .bottomTrailing) { buttons.padding(4) }
             } else {
-                // On its ground, over whatever the corner holds; past the prose's reading width
-                // on a wide column.
-                content.overlay(alignment: .bottomTrailing) {
-                    buttons.background(.ground, in: .rect(cornerRadius: Radius.sm))
-                        .padding(inside ? Space.p4 : 0)
-                        .opacity(hovering ? 1 : 0)
+                VStack(alignment: alignment, spacing: 0) {
+                    content
+                    buttons
                 }
             }
         }
@@ -57,9 +50,16 @@ private struct MessageCopy: ViewModifier {
     private var buttons: some View {
         HStack(spacing: 0) {
             CopyButton(text: text)
-            IconButton(symbol: "text.cursor", help: "Select Text") { selecting = true }
+            Button { selecting = true } label: {
+                Image(systemName: "text.cursor")
+                    .foregroundStyle(Theme.secondary)
+                    .frame(width: 30, height: 30)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .help("Select Text")
         }
-        .controlSize(.small)
+        .opacity(hovering ? 1 : 0)
     }
     #endif
 }

@@ -57,23 +57,27 @@ struct TranscriptBlockView: View {
                 if !files.isEmpty {
                     MessageFiles(files: files)
                 }
-                Group {
-                    if inline {
-                        MessageText(text: text, pictures: pictures) { await fleet.fetchAttachment($0, of: key) }
-                    } else {
-                        TranscriptText(string: MarkdownText.inline(text, ground: Theme.onBubbleCode, prs: prLinks, find: find),
-                                       color: Theme.onBubble)
+                // Where it is goes right under its bubble, above the copy actions' row: below
+                // them it read as the next message's.
+                VStack(alignment: .trailing, spacing: Space.p8) {
+                    Group {
+                        if inline {
+                            MessageText(text: text, pictures: pictures) { await fleet.fetchAttachment($0, of: key) }
+                        } else {
+                            TranscriptText(string: MarkdownText.inline(text, ground: Theme.onBubbleCode, prs: prLinks, find: find),
+                                           color: Theme.onBubble)
+                        }
+                    }
+                        .tint(Theme.link)
+                        .bubble(dimmed: outgoing != nil)
+                    if let outgoing {
+                        DeliveryLine(outgoing: outgoing, fleet: fleet, hostId: hostId) {
+                            fleet.discard(outgoing, from: key)
+                            Task { await fleet.submit(outgoing.text, to: key) }
+                        }
                     }
                 }
-                    .tint(Theme.link)
-                    .bubble(dimmed: outgoing != nil)
-                    .messageCopy(text, alignment: .trailing)
-                if let outgoing {
-                    DeliveryLine(outgoing: outgoing, fleet: fleet, hostId: hostId) {
-                        fleet.discard(outgoing, from: key)
-                        Task { await fleet.submit(outgoing.text, to: key) }
-                    }
-                }
+                .messageCopy(text, alignment: .trailing)
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
             .padding(.leading, Space.p48)
