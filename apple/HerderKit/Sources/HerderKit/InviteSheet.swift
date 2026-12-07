@@ -154,7 +154,7 @@ struct InviteForm: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            .frame(maxWidth: 260)
+            .fixedSize()
             .accessibilityIdentifier("invite-role")
         }
         SettingsList(title: "Machines", caption: "A machine you add later needs its own invite.") {
@@ -263,14 +263,10 @@ struct InviteLinkButtons: View {
     @State private var copied = false
 
     var body: some View {
-        Button {
+        ActionButton(title: copied ? "Copied" : "Copy Link", style: .secondary) {
             Clipboard.string = link
             copied = true
-        } label: {
-            Text(copied ? "Copied" : "Copy Link").frame(maxWidth: .infinity)
         }
-        .buttonStyle(.secondary)
-        .controlSize(.large)
         .frame(maxWidth: 150)
         .accessibilityIdentifier("invite-copy")
         .task(id: copied) {
@@ -281,10 +277,14 @@ struct InviteLinkButtons: View {
         if let url = URL(string: link) {
             ShareLink(item: url, subject: Text("Join me on herder")) {
                 Label("Share…", systemImage: "square.and.arrow.up")
+                    #if os(iOS)
                     .frame(maxWidth: .infinity)
+                    #endif
             }
             .buttonStyle(.primary)
+            #if os(iOS)
             .controlSize(.large)
+            #endif
             .frame(maxWidth: 150)
             .keyboardShortcut(.defaultAction)
             .accessibilityIdentifier("invite-share")

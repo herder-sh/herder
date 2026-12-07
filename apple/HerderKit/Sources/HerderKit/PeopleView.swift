@@ -88,7 +88,8 @@ struct PersonSheet: View {
 
     var body: some View {
         let devices = directory.devices(of: person)
-        DetailSheet(title: person.name, destructive: "Remove \(person.name)…", onDestructive: { confirming = removal(devices) }) {
+        DetailSheet(title: person.name, destructive: "Remove from \(Self.scope(directory).place)…",
+                    onDestructive: { confirming = removal(devices) }) {
             Text(Self.summary(directory, person))
                 .font(Theme.body).foregroundStyle(Theme.secondary)
             if let error {
@@ -238,7 +239,8 @@ struct PersonSheet: View {
         } accessories: {
             EmptyView()
         } menu: {
-            Button("Sign Out…", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
+            Button("Sign Out of \(device.paired.count == 1 ? "1 Machine" : "\(device.paired.count) Machines")…",
+                   systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
                 confirming = signOutConfirmation(device)
             }
         }
