@@ -26,6 +26,12 @@ xcodebuild build -quiet -skipPackagePluginValidation -project apple/herder.xcode
 app=$(find "$derived/Build/Products/Release-watchsimulator" -maxdepth 1 -name '*.app' | head -1)
 [ -d "$app" ] || { echo "no watch app built"; exit 1; }
 
+# Whether the app's process is alive: launchd lists it with a pid, not "-".
+running() {
+  xcrun simctl spawn "$watch" launchctl list 2>/dev/null |
+    awk -v bundle="UIKitApplication:$bundle" 'index($3, bundle) == 1 && $1 ~ /^[0-9]+$/ { found = 1 } END { exit !found }'
+}
+
 # Launches the app and fails if it is gone after ten seconds.
 launch() {
   local label=$1 since log
@@ -38,7 +44,9 @@ launch() {
   sleep 10
   echo "--- the app's log ($label)"
   xcrun simctl spawn "$watch" log show --last 1m --style compact --predicate 'process == "herder"' | tail -40 || true
-  if kill -0 "$console" 2>/dev/null; then
+  # The console can end while the app runs on: after pairing with an iPhone it did, with no
+  # crash report and the app's log going on. The app runs if launchd lists it with a pid.
+  if kill -0 "$console" 2>/dev/null || running; then
     kill "$console" 2>/dev/null || true
     xcrun simctl terminate "$watch" "$bundle" 2>/dev/null || true
     echo "the watch app runs ($label)"
