@@ -6,7 +6,7 @@ import SwiftUI
 struct SheetScaffold<Content: View, Footer: View>: View {
     let title: String
     var subtitle = ""
-    /// The sheet's height on the Mac.
+    /// The sheet's height on the Mac, at most: it shrinks to a smaller window, scrolling.
     var height: CGFloat = 620
     /// The sheet's one line of hint, beside its button.
     var hint = ""
@@ -53,7 +53,10 @@ struct SheetScaffold<Content: View, Footer: View>: View {
         .layer(.sheet)
         .interactiveDismissDisabled(busy)
         #if os(macOS)
-        .frame(width: 560, height: height)
+        // Its height, or less where the window has less room: the header and the footer's
+        // button stay, and the content between them scrolls.
+        .frame(width: 560)
+        .frame(minHeight: 240, idealHeight: height, maxHeight: height)
         #else
         // The sheet's own glass would show the screen behind it under the footer, by the home
         // indicator.

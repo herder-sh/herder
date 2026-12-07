@@ -104,6 +104,9 @@ import WebKit
             window.titleVisibility = .hidden
         }
         window.toolbarStyle = .unified
+        // The viewer restores its window's frame, kept under "artifact", as it joins the window:
+        // the last shot's would come back.
+        NSWindow.removeFrame(usingName: "artifact")
         window.contentView = host
         // WebKit paints only a window on a screen: this one goes behind every other.
         window.setFrameOrigin(NSScreen.main?.visibleFrame.origin ?? .zero)
@@ -129,8 +132,10 @@ import WebKit
               let target = shareable.windows.first(where: { $0.windowID == CGWindowID(window.windowNumber) })
         else { return nil }
         let config = SCStreamConfiguration()
-        config.width = Int(window.frame.width * 2)
-        config.height = Int(window.frame.height * 2)
+        // The window's own pixels: a 1x display (as CI's is) would otherwise draw the window at
+        // 1x in the corner of a 2x image, under pages drawn at 2x.
+        config.width = Int(window.frame.width * window.backingScaleFactor)
+        config.height = Int(window.frame.height * window.backingScaleFactor)
         config.showsCursor = false
         return try? await SCScreenshotManager.captureImage(
             contentFilter: SCContentFilter(desktopIndependentWindow: target), configuration: config)
