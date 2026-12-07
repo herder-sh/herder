@@ -84,10 +84,8 @@ struct ClaimButtons: View {
     }
 
     private func primary(_ title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) { Text(title).frame(maxWidth: .infinity) }
-            .buttonStyle(.primary)
-            .controlSize(.large)
-            .fixedSize()
+        ActionButton(title: title, style: .primary) { action() }
+            .frame(maxWidth: 260)
             .keyboardShortcut(.defaultAction)
     }
 
