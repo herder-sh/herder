@@ -1866,9 +1866,14 @@ fn a_bots_person_sheet_changes_their_switches_and_herder_user() {
         .emit_clicked();
     settle(Duration::from_millis(50));
     let ask = top_dialog(&window);
-    assert_eq!(ask.title(), "Remove person Alex from bot trash-can?");
+    assert_eq!(ask.title(), "Remove this person?");
     let texts = dialog_texts(&ask);
-    for wanted in ["U04ALEX002", "Can be undone", "Remove from bot trash-can"] {
+    for wanted in [
+        "Alex",
+        "U04ALEX002",
+        "Can be undone",
+        "Remove from bot trash-can",
+    ] {
         assert!(has(&texts, wanted), "{wanted} in {texts:?}");
     }
     assert!(sent.borrow().is_empty());
@@ -1945,7 +1950,9 @@ fn a_bots_instructions_and_memory_open_in_one_sheet() {
         .expect("Clear Memory…")
         .emit_clicked();
     settle(Duration::from_millis(50));
-    let texts = dialog_texts(&top_dialog(&window));
+    let ask = top_dialog(&window);
+    assert_eq!(ask.title(), "Delete this memory?");
+    let texts = dialog_texts(&ask);
     for wanted in [
         "This can’t be undone",
         "herder keeps no copy. The bot knows these facts again only if someone tells it.",

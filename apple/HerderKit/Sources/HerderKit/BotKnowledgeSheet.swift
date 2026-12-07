@@ -14,7 +14,7 @@ struct BotKnowledgeSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        SheetScaffold(title: "Instructions & memory", subtitle: "\(name) on \(machine)", height: 680,
+        SheetScaffold(title: "Instructions & memory", subtitle: "\(name) on \(machine)", height: knowledge.editable ? 680 : 480,
                       hint: knowledge.editable ? "People can also tell the bot to remember or forget things in chat." : "Only the machine’s owners change these.") {
             BotKnowledgeForm(knowledge: knowledge, name: name, machine: machine)
         } footer: {
@@ -37,7 +37,7 @@ struct BotKnowledgeSheet: View {
     private var clearing: DestructiveAction {
         let count = knowledge.list.count
         return DestructiveAction(
-            verb: "Delete", object: "the memory of bot", identity: name, scope: .machine(machine),
+            verb: "Delete", object: "memory", identity: name, scope: .machine(machine),
             consequences: [count == 1 ? "The 1 fact it remembers. Its instructions stay." : "All \(count) facts it remembers. Its instructions stay."],
             recovery: nil, irreversible: BotKnowledge.clearingLoss) {
             await knowledge.clear()
@@ -81,9 +81,12 @@ struct BotKnowledgeForm: View {
                     .controlSize(.small)
                 }
             } else {
-                TranscriptText(knowledge.saved.isEmpty ? "No instructions." : knowledge.saved, style: .subheadline,
-                               color: knowledge.saved.isEmpty ? Theme.tertiary : Theme.text)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                // Readers see the Markdown rendered, as the bot's sessions take it.
+                if knowledge.saved.isEmpty {
+                    Text("No instructions.").font(Theme.body).foregroundStyle(Theme.tertiary)
+                } else {
+                    MarkdownText(text: knowledge.saved).frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
         }
         memory

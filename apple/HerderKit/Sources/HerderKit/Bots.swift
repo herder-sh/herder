@@ -314,6 +314,16 @@ extension BotState {
         }
     }
 
+    /// What to do about it, in a few words, when anything; `fix` says why.
+    var action: String? {
+        switch self {
+        case .waitingForHub: "Check the hub"
+        case .tokenRejected: "Add the bot again with new tokens"
+        case .unsupported: "Update herder on this machine"
+        case .connecting, .connected, .unknown: nil
+        }
+    }
+
     /// What to do about it, when anything.
     var fix: String? {
         switch self {
@@ -599,7 +609,7 @@ enum BotRole: CaseIterable, Identifiable {
     /// `nil` otherwise.
     static func hint(_ people: [BotUser]) -> String? {
         guard !people.isEmpty, !people.contains(where: \.owner) else { return nil }
-        return "Anyone driving the bot can rebind its channels and change its memory. Make someone Owner."
+        return "Anyone driving the bot can rebind its channels and change its memory. Make someone an owner."
     }
 }
 
