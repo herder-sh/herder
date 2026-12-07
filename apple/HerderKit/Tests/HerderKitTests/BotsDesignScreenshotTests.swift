@@ -168,6 +168,8 @@ import Testing
         let root = content.frame(width: width, height: height, alignment: .topLeading)
             .layer(.canvas)
             .environment(\.colorScheme, scheme)
+            // The iPhone's width draws the iPhone's layout: no page index, sheets at full width.
+            .environment(\.touchLayout, width < 400)
         let host = NSHostingView(rootView: root)
         host.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
         host.frame = NSRect(x: 0, y: 0, width: width, height: height)
