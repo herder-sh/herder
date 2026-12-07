@@ -326,10 +326,11 @@ struct BoardView: View {
         let archived = lists.archivedToday(matching: query)
         let rows = sections.flatMap(\.trees) + (showsArchived ? archived : [])
         List {
+            // Only while a machine is not connected, on every device: the header's status keeps
+            // to the tasks.
+            ConnectionLine(machines: lists.machines.filter { !$0.hub }).taskListRow()
             #if os(iOS)
-            // On the phone; iPad's shell says it under the Board's title.
             if selection == nil {
-                ConnectionLine(machines: lists.machines).taskListRow()
                 // The phone shows no draft cards beside the Board, as the iPad and the Mac do.
                 ForEach(fleet.starting.filter { !$0.draft.isChat }) { StartingCard(start: $0, fleet: fleet).taskListRow() }
             }
@@ -790,15 +791,15 @@ private struct TaskRow: View {
         }
     }
 
-    /// "· ▸ 3 agents", which unfolds the task's agents under its row.
+    /// "· 3 agents ›", which unfolds the task's agents under its row, its chevron turning down.
     private func agents(after line: Bool) -> some View {
         Button(action: unfold) {
             HStack(spacing: 4) {
-                if line { Text("·") }
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 9, weight: .bold))
-                    .rotationEffect(.degrees(unfolded ? 90 : 0))
+                if line { Text("·").foregroundStyle(Theme.tertiary) }
                 Text(tree.agentsLabel)
+                Image(systemName: "chevron.right")
+                    .font(Theme.caption.weight(.semibold))
+                    .rotationEffect(.degrees(unfolded ? 90 : 0))
             }
             .font(Theme.body)
             .foregroundStyle(Theme.secondary)
@@ -917,6 +918,8 @@ private struct TaskListInsets: ViewModifier {
     func body(content: Content) -> some View {
         let inset = margin - listInset
         content
+            // Where a list draws a separator anyway, it ends where the row's content does.
+            .alignmentGuide(.listRowSeparatorTrailing) { $0[.trailing] }
             .listRowInsets(EdgeInsets(top: 0, leading: inset, bottom: 0, trailing: inset))
             .listRowSeparator(.hidden)
             .listRowBackground(

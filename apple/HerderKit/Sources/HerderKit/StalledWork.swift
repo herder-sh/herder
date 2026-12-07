@@ -39,8 +39,13 @@ struct StalledWork: View {
             Button { open(stalled.count == 1 ? first.hostId : nil) } label: {
                 Group {
                     if compact {
-                        ConnectionMark(state: first.connection)
-                            .frame(width: 38, height: 28)
+                        // The mark says what it is under it, as the rail has no room for the line.
+                        VStack(spacing: Space.p2) {
+                            ConnectionMark(state: first.connection)
+                            Text("Offline").font(Theme.caption).foregroundStyle(Theme.secondary)
+                        }
+                        .frame(width: 60)
+                        .padding(.vertical, Space.p4)
                     } else {
                         HStack(alignment: .firstTextBaseline, spacing: Space.p8) {
                             ConnectionMark(state: first.connection)

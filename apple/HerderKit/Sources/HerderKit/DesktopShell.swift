@@ -130,7 +130,10 @@ struct DesktopShell: View {
         case .chats:
             ListAndSession(fleet: fleet, session: $session, draft: $draft, typed: $typed, opened: opened,
                            newSession: { perform(.newSession) }) {
-                Pane(fleet: fleet, title: "Chats", switcher: switcher) {
+                Pane(fleet: fleet, title: "Chats",
+                     status: ProjectSessions.status(live: lists.chats, archived: lists.archivedChats),
+                     shortStatus: ProjectSessions.shortStatus(live: lists.chats, archived: lists.archivedChats),
+                     switcher: switcher) {
                     drafting(\.isChat) {
                         ProjectSessions(fleet: fleet, live: lists.chats, archived: lists.archivedChats,
                                         query: query, selection: $session)
@@ -253,16 +256,13 @@ struct DesktopShell: View {
 
     private var switcher: Switcher { Switcher(fleet: fleet, item: section, session: $session, order: order) }
 
-    /// How many tasks are open and how many of them work, then the machines while one is not
-    /// connected.
+    /// How many tasks are open and how many of them work. The machines say their own state
+    /// above the list, so the line keeps one shape and is never cut.
     private func boardStatus(_ lists: ShownLists) -> String {
         let tasks = lists.board()
         let working = tasks.filter { $0.state == .working }.count
         // "0 working" says nothing; the count shows only while something works.
-        let line = working > 0 ? "\(tasks.count) open · \(working) working" : "\(tasks.count) open"
-        let hosts = lists.machines.filter { !$0.hub }
-        let connected = hosts.filter(\.connected).count
-        return connected < hosts.count || hosts.isEmpty ? "\(line) · \(MachinesView.connections(lists.machines))" : line
+        return working > 0 ? "\(tasks.count) open · \(working) working" : "\(tasks.count) open"
     }
 }
 
@@ -576,7 +576,8 @@ struct Sidebar: View {
     private var search: some View {
         HStack(spacing: Space.p6) {
             Image(systemName: "magnifyingglass").foregroundStyle(Theme.tertiary)
-            TextField("Search", text: $query)
+            // The prompt in the tertiary colour, so it never reads as typed text.
+            TextField("Search", text: $query, prompt: Text("Search").foregroundStyle(Theme.tertiary))
                 .textFieldStyle(.plain)
                 .foregroundStyle(Theme.text)
                 .focused($searchFocused)
