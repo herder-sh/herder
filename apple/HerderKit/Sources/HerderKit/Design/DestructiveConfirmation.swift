@@ -167,7 +167,7 @@ struct DestructiveConfirmation: View {
             // Only the name's own width decides; the sentence wraps at its spaces in the rest.
             ZStack(alignment: alignment) {
                 Text(name.unbroken).font(Theme.body).hidden()
-                value(text.unbroken).frame(minWidth: 0, idealWidth: 0, maxWidth: .infinity, alignment: alignment)
+                value(text.unbroken).frame(minWidth: 0, idealWidth: 0, alignment: alignment)
             }
             value(text)
         }
