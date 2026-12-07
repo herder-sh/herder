@@ -85,21 +85,6 @@ pub(super) fn draw(
             .unwrap_or(0),
         compact,
         now,
-        chip: picks
-            .iter()
-            .filter_map(|pick| match pick {
-                Pick::Account(host_id, account_id) => {
-                    let machine = app.machines.iter().find(|m| m.host_id == *host_id)?;
-                    let account = machine
-                        .accounts
-                        .iter()
-                        .find(|a| a.account_id == *account_id)?;
-                    scope(app, machine, account).map(|tag| crate::ui::width(&tag) + 2)
-                }
-                Pick::Machine(_) => None,
-            })
-            .max()
-            .unwrap_or(0),
         count: picks
             .iter()
             .filter_map(|pick| match pick {
@@ -136,11 +121,18 @@ pub(super) fn draw(
         if hub_login && rows.is_empty() {
             // The hub's logins, once: they reach every machine on the hub.
             // Its words line up with the machines' names, past their connection dot.
-            let mut title = vec![Span::raw("  ")];
-            title.extend(ui.joined([
+            // As the apps' scope tag says it; where the glyph set has no middle dot, a comma.
+            let separator = if ui.glyphs.separator.contains('·') {
+                " · "
+            } else {
+                ", "
+            };
+            let title = vec![
+                Span::raw("  "),
                 Span::styled("Hub", ui.strong()),
+                Span::styled(separator, ui.muted()),
                 Span::styled("all machines", ui.secondary()),
-            ]));
+            ];
             rows.push(Row::item(Line::from(title)));
             of_row.push(None);
         }
@@ -316,23 +308,6 @@ fn sessions_label(app: &App, host_id: &HostId, account_id: &AccountId) -> String
     }
 }
 
-/// Where a machine's own login lives, as the apps' scope tag says it, when that tells it apart
-/// from another account with its provider and email: the machine's name. A hub's logins need
-/// none: their group says where they are.
-fn scope(app: &App, machine: &Machine, account: &Account) -> Option<String> {
-    if account.hub_login.is_some() {
-        return None;
-    }
-    let email = account.email.as_ref()?;
-    let alike = app
-        .machines
-        .iter()
-        .flat_map(|machine| &machine.accounts)
-        .filter(|other| other.provider == account.provider && other.email.as_ref() == Some(email))
-        .count();
-    (alike > 1).then(|| machine.name.clone())
-}
-
 /// The heading's status: how many accounts there are, and how many need signing in again.
 fn count(app: &App, picks: &[Pick]) -> String {
     // The rows count each hub login once, however many machines list it.
@@ -363,8 +338,6 @@ struct Columns {
     label: usize,
     resets: usize,
     compact: bool,
-    /// The widest scope chip, with its padding: the chips start in one column.
-    chip: usize,
     /// The widest session count.
     count: usize,
     /// When the screen is drawn, for the reset times.
@@ -393,33 +366,21 @@ fn account_row(
         Span::raw(" ".repeat(GAP)),
     ];
     left.extend(ui.joined(facts));
-    // Quiet badges, as the apps': used last, and where the account lives.
+    // A quiet badge, as the apps': used last. On the selected row it takes the screen's
+    // background, so it stays a badge on the highlight.
     if account.fallback {
+        let badge = badge::subtle(ui, "fallback", ui.theme.text_secondary);
         left.push(Span::raw(" ".repeat(GAP)));
-        left.push(badge::subtle(ui, "fallback", ui.theme.text_secondary));
-    }
-    // At the right, in two aligned columns: the scope chip, which a long label is cut to make
-    // room for so it always shows, and the session count. On the selected row the chip takes
-    // the screen's background, so it stays a chip on the highlight.
-    let mut right = Vec::new();
-    if columns.chip > 0 {
-        let chip = scope(app, machine, account).map(|tag| {
-            let chip = badge::subtle(ui, &tag, ui.theme.text_secondary);
-            if selected {
-                chip.patch_style(ratatui::style::Style::new().bg(ui.theme.background))
-            } else {
-                chip
-            }
+        left.push(if selected {
+            badge.patch_style(ratatui::style::Style::new().bg(ui.theme.background))
+        } else {
+            badge
         });
-        let used = chip.as_ref().map_or(0, Span::width);
-        right.extend(chip);
-        right.push(Span::raw(" ".repeat(columns.chip - used)));
     }
+    // At the right, the session count, right-aligned in its own column.
+    let mut right = Vec::new();
     if columns.count > 0 {
         let count = sessions_label(app, &machine.host_id, &account.account_id);
-        if !right.is_empty() {
-            right.push(Span::raw(" ".repeat(GAP)));
-        }
         right.push(Span::raw(
             " ".repeat(columns.count - crate::ui::width(&count)),
         ));

@@ -1589,11 +1589,24 @@ fn the_accounts_screen_marks_hub_logins_and_shows_their_usage() {
     // A quiet badge marks the fallback, and nothing says a login has reported no usage.
     assert_eq!(screen.matches(" fallback ").count(), 1, "{screen}");
     assert!(!screen.contains("no usage reported"), "{screen}");
+    // Selected, the badge keeps a ground of its own on the highlight.
+    press(&mut app, KeyCode::Char('j'));
+    let terminal = render(&mut app, 100, 20);
+    let buffer = terminal.backend().buffer();
+    let (x, y) = (0..20)
+        .flat_map(|y| (0..92).map(move |x| (x, y)))
+        .find(|&(x, y)| {
+            (0..8).all(|i| buffer[(x + i, y)].symbol() == &"fallback"[i as usize..=i as usize])
+        })
+        .unwrap_or_else(|| panic!("{screen}"));
+    let theme = app.ui().theme.clone();
+    assert_eq!(buffer[(x, y)].bg, theme.background, "{screen}");
+    assert_eq!(buffer[(x - 3, y)].bg, theme.background_element, "{screen}");
     insta::assert_snapshot!(render(&mut app, 100, 20).backend());
 }
 
 #[test]
-fn accounts_with_one_email_on_two_machines_name_their_machine() {
+fn accounts_with_one_email_sit_under_their_own_machine() {
     let mut app = fake::tree();
     let mut machines = app.machines.clone();
     let login = |id: &str, email: &str| herder_protocol::Account {
@@ -1610,64 +1623,21 @@ fn accounts_with_one_email_on_two_machines_name_their_machine() {
     app.update(Msg::Machines(machines));
     press(&mut app, KeyCode::Char('A'));
     let screen = render(&mut app, 100, 20).backend().to_string();
-    let rows: Vec<&str> = screen
-        .lines()
-        .filter(|row| row.contains("Ada  claude"))
-        .collect();
-    assert_eq!(rows.len(), 3, "{screen}");
-    // The two alike say which machine they are on; the one of its own needs no tag.
-    assert!(
-        rows[0].contains("ada-box") && rows[0].contains(" box "),
-        "{screen}"
-    );
-    assert!(
-        rows[1].contains("ops-box") && !rows[1].contains(" box "),
-        "{screen}"
-    );
-    assert!(rows[2].contains(" laptop "), "{screen}");
-    assert!(screen.contains("3 accounts"), "{screen}");
-    // The selected row's chip keeps a ground of its own on the highlight.
-    let terminal = render(&mut app, 100, 20);
-    let buffer = terminal.backend().buffer();
-    let (x, y) = (0..20)
-        .flat_map(|y| (0..100).map(move |x| (x, y)))
-        .find(|&(x, y)| {
-            buffer[(x, y)].symbol() == "b"
-                && buffer[(x + 1, y)].symbol() == "o"
-                && buffer[(x + 2, y)].symbol() == "x"
-                && buffer[(x + 3, y)].symbol() == " "
-                && x > 60
-        })
-        .unwrap_or_else(|| panic!("{screen}"));
-    let theme = app.ui().theme.clone();
-    assert_eq!(buffer[(x, y)].bg, theme.background, "{screen}");
-    assert_eq!(buffer[(x - 2, y)].bg, theme.background_element, "{screen}");
-}
-
-#[test]
-fn a_long_account_label_never_hides_its_scope_tag_on_a_phone() {
-    let mut app = fake::tree();
-    let mut machines = app.machines.clone();
-    let login = |id: &str| herder_protocol::Account {
-        email: Some("ada.lovelace@example.com".into()),
-        ..fake::account(id, "Ada Lovelace, analytical engine team, primary")
+    let rows: Vec<&str> = screen.lines().collect();
+    let at = |text: &str| {
+        rows.iter()
+            .position(|row| row.contains(text))
+            .unwrap_or_else(|| panic!("{screen}"))
     };
-    machines[0].accounts = vec![login("ada-box")];
-    let mut laptop = fake::machine("h2", "laptop", &[]);
-    laptop.accounts = vec![login("ada-laptop")];
-    machines.push(laptop);
-    app.update(Msg::Machines(machines));
-    press(&mut app, KeyCode::Char('A'));
-    let screen = render(&mut app, 45, 20).backend().to_string();
-    let rows: Vec<&str> = screen.lines().filter(|row| row.contains("Ada")).collect();
-    // The label is cut, the tag kept whole on the same row, the tags in one column.
-    assert_eq!(rows.len(), 2, "{screen}");
+    // Each under its machine's heading; the heading says where, so the row needs no tag.
     assert!(
-        rows[0].contains(" box ") && !rows[0].contains("primary"),
+        at("● box") < at("ada-box") && at("ada-box") < at("● laptop"),
         "{screen}"
     );
-    assert!(rows[1].contains(" laptop "), "{screen}");
-    assert_eq!(rows[0].find(" box "), rows[1].find(" laptop "), "{screen}");
+    assert!(at("● laptop") < at("ada-laptop"), "{screen}");
+    let pane = rows[at("ada-box")].split('│').nth(1).unwrap_or_default();
+    assert!(!pane.contains(" box "), "{screen}");
+    assert!(screen.contains("3 accounts"), "{screen}");
 }
 
 #[test]
@@ -2383,6 +2353,31 @@ fn the_composer_keeps_the_mode_whole_on_its_status_row() {
             // The bar starts with its mode badge: hints that do not fit are left out whole.
             assert!(rows[6].trim_start().starts_with("PROMPT"), "{rows:#?}");
         }
+    }
+}
+
+#[test]
+fn only_full_access_stands_out_on_the_status_row() {
+    use herder_protocol::PermissionMode;
+    for (mode, word, bold) in [
+        (PermissionMode::Ask, "ask", false),
+        (PermissionMode::FullAccess, "full access", true),
+    ] {
+        let mut app = fake::chat();
+        let session = app.sessions.get_mut(&fake::key("h1", "s2")).unwrap();
+        session.permission_mode = mode;
+        let terminal = render(&mut app, 100, 30);
+        let buffer = terminal.backend().buffer();
+        let rows = screen_rows(&terminal, 0);
+        let y = rows
+            .iter()
+            .position(|row| row.contains("working") && row.contains(word))
+            .unwrap_or_else(|| panic!("{rows:#?}"));
+        let x = rows[y][..rows[y].find(word).unwrap()].chars().count();
+        let cell = &buffer[(u16::try_from(x).unwrap(), u16::try_from(y).unwrap())];
+        assert_eq!(cell.modifier.contains(Modifier::BOLD), bold, "{rows:#?}");
+        let muted = app.ui().theme.text_muted;
+        assert_eq!(cell.fg == muted, !bold, "{rows:#?}");
     }
 }
 
