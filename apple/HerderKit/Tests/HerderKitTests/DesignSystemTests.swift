@@ -166,6 +166,13 @@ import Testing
         #expect(!email.contains("-\u{200B}"))
     }
 
+    /// What has to fit a line to stay whole is the text's longest word: the machine's name.
+    @Test func aNameIsTheTextsLongestWord() {
+        #expect(NameText.name(in: "Terminal on build-runner-eu-west-1") == "build-runner-eu-west-1")
+        #expect(NameText.name(in: "studio") == "studio")
+        #expect(NameText.name(in: "") == "")
+    }
+
     /// A disclosure row can lead with a mark from any file.
     @Test func aDisclosureRowTakesALeadingMark() {
         let row = DisclosureRow(title: "Tailscale", value: "Working", isExpanded: .constant(false)) {

@@ -161,8 +161,8 @@ menu); shorter inits leave out what a row doesn't use.
 - Layout, one anatomy for every row of a list: on the Mac the title and subtitle, then the
   accessories on the title's line; in the touch layout the title has the whole width and the
   accessories end the subtitle's line, the subtitle wrapping in its column. The title wraps to
-  a second line between its parts rather than cut (`String.unbroken`), so one identity reads
-  the same in every row; never middle-cut a name.
+  a second line between its parts rather than cut (`NameText`), so one identity reads the
+  same in every row; never middle-cut a name.
 - A signed-out or empty row keeps the columns of the others: put its action where its usage
   would be, its state in the same last column.
   Don't repeat in the subtitle what an accessory says ("Hub login" beside a hub `ScopeTag`).
@@ -190,7 +190,10 @@ chevron points right and turns down; on iOS it points down and turns up. Hover i
 A path, branch, host or email in running text or a row's title goes in as `value.unbroken`: a
 line breaks only after its "@", "." or "/" (an email only after its "@"), never at a hyphen
 ("trash-can-01") and never right after "~/": "Pushes \(branch.unbroken) from
-\(path.unbroken)". `DataRow` titles and the removal's facts do it themselves. A command wraps
+\(path.unbroken)". A label with a name in it, where a name longer than a line would
+otherwise be cut, is a `NameText`: the name moves whole to the next line, and breaks at its
+hyphens only when it is longer than a line. `DataRow` titles and the removal's facts do it
+themselves. A command wraps
 the same way in mono, never cut. Only for display, never for copied or typed text.
 
 ### Request card (`RequestCard.swift`)

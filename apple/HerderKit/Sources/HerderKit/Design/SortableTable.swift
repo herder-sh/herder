@@ -280,8 +280,9 @@ private extension View {
 /// accessories end the subtitle's line, in every row, the subtitle wrapping in its column; a
 /// tag never takes room from a name, and a list's rows share one anatomy.
 ///
-/// Wrapping: the title wraps to a second line between its parts, never at a hyphen, so an email
-/// is never cut while it fits on two lines; past them it cuts at its end (`titleTruncation`).
+/// Wrapping: the title is a `NameText`. It wraps to a second line between its parts, and a name
+/// in it moves whole to the next line; past two lines it cuts at its end (`titleTruncation`).
+/// Only a name longer than a whole line breaks at its hyphens, and takes the lines it needs.
 /// The subtitle cuts first. Accessories never wrap.
 struct DataRow<Leading: View, Accessories: View, Items: View>: View {
     let title: String
@@ -362,12 +363,10 @@ struct DataRow<Leading: View, Accessories: View, Items: View>: View {
         .contentShape(.rect)
     }
 
-    /// The name wraps to a second line between its parts (`String.unbroken`) rather than cut,
-    /// so one identity reads the same in every row; only past two lines does it cut.
+    /// The name wraps to a second line between its parts rather than cut, so one identity
+    /// reads the same in every row.
     private var titleText: some View {
-        Text(title.unbroken).font(Theme.label).foregroundStyle(Theme.text)
-            .lineLimit(2).truncationMode(titleTruncation)
-            .fixedSize(horizontal: false, vertical: true)
+        NameText(text: title, font: Theme.label, lineLimit: 2).truncationMode(titleTruncation)
     }
 
     private var subtitleText: some View {
