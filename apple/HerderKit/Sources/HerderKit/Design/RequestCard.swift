@@ -518,3 +518,61 @@ extension PendingRequest {
         return (String(summary[..<colon.lowerBound]), detail.isEmpty ? nil : detail)
     }
 }
+
+/// A request card's first line: its glyph in the attention colour, what it is ("Approval
+/// needed", "Question") in plain text, where a batch is, then its age. `RequestCard` draws it,
+/// and the design gallery with fixture data.
+struct RequestCardHeader: View {
+    let question: Bool
+    var step: (number: Int, of: Int)?
+    var more = 0
+    let age: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: question ? "questionmark.bubble.fill" : "hand.raised.fill")
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(Theme.attention)
+            Text(question ? "Question" : "Approval needed")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.text)
+            if let step {
+                StepDots(number: step.number, of: step.of)
+            } else if more > 0 {
+                Text("+\(more) more").font(.caption.weight(.semibold)).foregroundStyle(Theme.secondary)
+            }
+            Spacer()
+            Text(age).font(.caption).foregroundStyle(Theme.tertiary)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .layoutPriority(1)
+    }
+}
+
+/// A request card's answers (Deny, then Allow): full width on iOS, at the trailing edge on the
+/// Mac. Laid out before the card's text, so short of room the text gives way and the answers
+/// stay inside the card.
+struct RequestAnswers<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        HStack(spacing: 10) {
+            #if os(macOS)
+            Spacer(minLength: 0)
+            #endif
+            content
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .layoutPriority(1)
+    }
+}
+
+extension View {
+    /// A request card's group: padded, on the card colour with a plain border; what it asks is
+    /// in its glyph and title, never a coloured border.
+    func requestCard() -> some View {
+        padding(14)
+            .background(.card, in: .rect(cornerRadius: Radius.lg))
+            .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
+    }
+}
