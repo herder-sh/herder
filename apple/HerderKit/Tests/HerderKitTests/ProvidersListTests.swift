@@ -170,11 +170,11 @@ struct ProvidersListTests {
         #expect(target.removal(of: sam, through: quiet) == nil)
         var asked: [String] = []
         let removals = ProviderAccountRow.removals(target) { row in
-            asked.append(row.flatMap { target.removal(of: sam, row: $0, through: quiet)?.title } ?? "")
+            asked.append(row.flatMap { target.removal(of: sam, row: $0, through: quiet)?.confirmTitle } ?? "")
         }
         #expect(removals.map(\.title) == ["Remove from studio-mac…", "Remove from trash-can-01…", "Remove from draugelis…"])
         removals[1].action()
-        #expect(asked == ["Remove Claude login sam@example.com from trash-can-01?"])
+        #expect(asked == ["Remove from trash-can-01"])
         let hub = try login(machines) { $0.hubLogin == "claude-sam@example.com.json" }
         let hubTarget = try #require(LoginTarget(hub, machines: machines))
         #expect(ProviderAccountRow.removals(hubTarget) { _ in }.map(\.title) == ["Delete Hub Login…"])
