@@ -172,9 +172,11 @@ struct PersonSheet: View {
 
     /// Takes them off every machine the sheet covers.
     func removal(_ devices: [Directory.Device]) -> DestructiveAction {
-        var consequences = ["They can no longer open sessions there."]
+        let place = Self.scope(directory).place
+        var consequences = ["\(person.name) loses access to \(place)."]
         if !devices.isEmpty {
-            consequences.append(devices.count == 1 ? "Their device is signed out there." : "Their \(devices.count) devices are signed out there.")
+            consequences.append(devices.count == 1 ? "Their device is signed out of \(place)."
+                : "Their \(devices.count) devices are signed out of \(place).")
         }
         return DestructiveAction(verb: "Remove", object: "person", identity: person.name, detail: Self.namesake(directory, person),
                                  scope: Self.scope(directory), consequences: consequences,
@@ -192,8 +194,8 @@ struct PersonSheet: View {
             ? .allMachines : .machine(Directory.list(names))
         return DestructiveAction(verb: "Sign out", object: "device", identity: "\(person.name)’s \(device.title)",
                                  detail: Self.namesake(device, among: directory.devices(of: person)), scope: scope, preposition: "of",
-                                 consequences: ["Sessions open on it stop updating there."],
-                                 recovery: "\(person.name) signs in on it again with their passkey.") {
+                                 consequences: ["Sessions open on it stop updating until \(person.name) signs in again."],
+                                 recovery: "\(person.name) signs in on it with their passkey.") {
             signOut(device)
             return nil
         }
