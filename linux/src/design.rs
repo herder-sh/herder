@@ -226,7 +226,7 @@ impl Scope {
 
     fn icon(&self) -> &'static str {
         match self {
-            Scope::Hub(_) => "network-server-symbolic",
+            Scope::Hub(_) => "herder-hub-symbolic",
             Scope::AllMachines => "view-grid-symbolic",
             Scope::Machine(_) => "computer-symbolic",
             Scope::Device => "video-display-symbolic",
@@ -288,6 +288,53 @@ pub fn mark(icon: Option<&str>, initial: &str) -> gtk::Widget {
     tile.set_size_request(32, 32);
     tile.set_valign(gtk::Align::Center);
     tile
+}
+
+/// A provider's logo in its brand colour on a row's round tile, as the Mac's `ProviderMark`;
+/// the provider's initial where herder has no logo.
+pub fn provider_mark(provider: &str) -> gtk::Widget {
+    let logo = crate::provider_logos::PATHS
+        .iter()
+        .find(|(name, _)| *name == provider)
+        .zip(crate::theme::provider_colour(provider))
+        .and_then(|((_, path), colour)| logo_texture(path, colour, 17));
+    let Some(texture) = logo else {
+        return mark(
+            None,
+            &provider
+                .chars()
+                .next()
+                .unwrap_or('?')
+                .to_uppercase()
+                .to_string(),
+        );
+    };
+    let tile = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    tile.add_css_class("ds-mark");
+    tile.set_size_request(32, 32);
+    tile.set_valign(gtk::Align::Center);
+    let image = gtk::Image::from_paintable(Some(&texture));
+    image.set_pixel_size(17);
+    image.set_hexpand(true);
+    image.set_halign(gtk::Align::Center);
+    tile.append(&image);
+    // The image centres in the tile, which keeps to its size in the row.
+    tile.set_hexpand(false);
+    tile.upcast()
+}
+
+/// A 24×24 `path` filled with `colour`, drawn at twice `size` for a sharp mark on HiDPI.
+fn logo_texture(path: &str, colour: &str, size: i32) -> Option<gtk::gdk::Texture> {
+    let svg = format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><path fill=\"{colour}\" d=\"{path}\"/></svg>"
+    );
+    let loader = gtk::gdk_pixbuf::PixbufLoader::with_type("svg").ok()?;
+    loader.set_size(size * 2, size * 2);
+    loader.write(svg.as_bytes()).ok()?;
+    loader.close().ok()?;
+    loader
+        .pixbuf()
+        .map(|pixbuf| gtk::gdk::Texture::for_pixbuf(&pixbuf))
 }
 
 /// A row of a group: the title, a second line, a leading mark and trailing widgets, as
@@ -654,7 +701,7 @@ fn window(
         ("Sessions", "utilities-terminal-symbolic"),
         ("Machines", "computer-symbolic"),
         ("Providers", "system-users-symbolic"),
-        ("Hub", "network-server-symbolic"),
+        ("Hub", "herder-hub-symbolic"),
         ("Bots", "chat-message-new-symbolic"),
     ] {
         let line = row(10);
@@ -696,13 +743,14 @@ enum Standing {
 
 /// A row of the gallery's Providers; `parent` wires its menu to open the real dialog.
 fn account(
-    (email, kind, initial): (&str, &str, &str),
+    (email, kind, provider): (&str, &str, &str),
     scope: Scope,
     standing: Standing,
     cli: &str,
     interactive: bool,
 ) -> adw::ActionRow {
     let mut suffixes: Vec<gtk::Widget> = vec![scope_tag(&scope).upcast()];
+    let signed_out = matches!(standing, Standing::SignedOut);
     match standing {
         Standing::Using(percent, word, tone) => {
             suffixes.push(usage(percent).upcast());
@@ -710,12 +758,9 @@ fn account(
             state.set_size_request(76, -1);
             suffixes.push(state.upcast());
         }
-        // The action in the usage's place, and the state in the same last column as the
-        // other rows'.
+        // The state in the same last column as the other rows'; signing in again is in the
+        // row's menu and the callout over the list, so the name keeps the row's width.
         Standing::SignedOut => {
-            let again = button("Sign In Again…", Kind::Secondary);
-            again.set_valign(gtk::Align::Center);
-            suffixes.push(again.upcast());
             let state = status("Signed out", Tone::Warning);
             state.set_size_request(76, -1);
             suffixes.push(state.upcast());
@@ -732,11 +777,16 @@ fn account(
         });
         (remove, open)
     });
-    suffixes.push(row_menu(&["Rename…", "Copy Email"], opener).upcast());
+    let items: &[&str] = if signed_out {
+        &["Sign In Again…", "Rename…", "Copy Email"]
+    } else {
+        &["Rename…", "Copy Email"]
+    };
+    suffixes.push(row_menu(items, opener).upcast());
     data_row(
         email,
         &format!("{kind} · CLI {cli}"),
-        &mark(None, initial),
+        &provider_mark(provider),
         &suffixes,
         false,
     )
@@ -751,23 +801,31 @@ fn providers(interactive: bool) -> gtk::Widget {
         )
         .build();
     page.add(&intro);
+    let signed_out = adw::PreferencesGroup::new();
+    signed_out.add(&callout(
+        Tone::Warning,
+        "sam@example.com is signed out",
+        "Sessions skip it until someone signs in to Claude again.",
+        &[button("Sign In Again…", Kind::Secondary)],
+    ));
+    page.add(&signed_out);
     let claude = group("Claude", Some(&button("Add…", Kind::Secondary)));
     claude.add(&account(
-        ("ops@example.com", "Hub login", "C"),
+        ("ops@example.com", "Hub login", "claude"),
         Scope::Hub("studio".to_owned()),
         Standing::Using(42, "In use", Tone::Success),
         "2.1.310",
         interactive,
     ));
     claude.add(&account(
-        ("ops@example.com", "Machine login", "C"),
+        ("ops@example.com", "Machine login", "claude"),
         Scope::Machine("trash-can-01".to_owned()),
         Standing::Using(7, "Fallback", Tone::Neutral),
         "2.1.304",
         interactive,
     ));
     claude.add(&account(
-        ("sam@example.com", "Hub login", "C"),
+        ("sam@example.com", "Hub login", "claude"),
         Scope::Hub("studio".to_owned()),
         Standing::SignedOut,
         "2.1.310",
@@ -776,7 +834,7 @@ fn providers(interactive: bool) -> gtk::Widget {
     page.add(&claude);
     let codex = group("Codex", Some(&button("Add…", Kind::Secondary)));
     codex.add(&account(
-        ("dev@example.com", "Machine login", "X"),
+        ("dev@example.com", "Machine login", "codex"),
         Scope::Machine("studio-mac".to_owned()),
         Standing::Using(86, "Ready", Tone::Success),
         "0.48.0",
@@ -1060,6 +1118,26 @@ mod tests {
 
     /// The removal's button waits with a readable red label, and turns solid red only once
     /// the name matches.
+    /// A provider herder has a logo of shows it, not its initial; the hub has a glyph of its
+    /// own, not a machine's.
+    #[gtk::test]
+    fn a_provider_shows_its_logo_and_the_hub_its_own_glyph() {
+        adw::init().expect("libadwaita initializes");
+        crate::theme::load();
+        let logo = provider_mark("claude");
+        assert!(
+            logo.first_child()
+                .is_some_and(|child| child.is::<gtk::Image>())
+        );
+        assert!(provider_mark("unknown").is::<gtk::Label>());
+        assert_eq!(
+            Scope::Hub("studio".to_owned()).icon(),
+            "herder-hub-symbolic"
+        );
+        let display = gtk::gdk::Display::default().expect("a display");
+        assert!(gtk::IconTheme::for_display(&display).has_icon("herder-hub-symbolic"));
+    }
+
     #[gtk::test]
     fn the_removal_turns_solid_once_its_name_is_typed() {
         adw::init().expect("libadwaita initializes");

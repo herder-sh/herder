@@ -89,6 +89,33 @@ pub const TILES: &[&str] = &[
     "#6a5acd", "#2f8f83", "#b5653a", "#3d7fc1", "#a8508f", "#7a8a35",
 ];
 
+/// Each provider's brand colour, dark then light (`Theme.providers`), tuned to read on both;
+/// the monochrome brands get a neutral of their own so they still tell apart.
+const PROVIDERS: &[(&str, &str, &str)] = &[
+    ("claude", "#d97757", "#c15f3c"),
+    ("codex", "#10a37f", "#0d8a6b"),
+    ("gemini", "#5b9bf0", "#2f6fd6"),
+    ("cursor", "#edecec", "#26251e"),
+    ("grok", "#b8bec8", "#4a4f57"),
+    ("opencode", "#cfcecd", "#3a3a3a"),
+];
+
+/// A provider's brand colour in the current style, if it has one.
+pub fn provider_colour(provider: &str) -> Option<&'static str> {
+    let dark = adw::StyleManager::default().is_dark();
+    PROVIDERS
+        .iter()
+        .find(|(name, _, _)| *name == provider)
+        .map(|(_, dark_value, light_value)| if dark { *dark_value } else { *light_value })
+}
+
+/// herder's own symbolic icons, for what Adwaita has no icon of: the hub's three connected
+/// nodes, as the Mac's `point.3.filled.connected.trianglepath.dotted`.
+const ICONS: &[(&str, &str)] = &[(
+    "herder-hub-symbolic",
+    include_str!("icons/herder-hub-symbolic.svg"),
+)];
+
 /// The splash wordmark's bands, top to bottom, as the site's gradient stops fall.
 pub const WORDMARK: [u32; 5] = [0xBB9AF7, 0x7AA2F7, 0x7DCFFF, 0x9ECE6A, 0xE0AF68];
 
@@ -100,6 +127,7 @@ pub fn load() {
     let Some(display) = gdk::Display::default() else {
         return;
     };
+    install_icons(&display);
     let rules = gtk::CssProvider::new();
     rules.load_from_string(RULES);
     gtk::style_context_add_provider_for_display(
@@ -118,6 +146,19 @@ pub fn load() {
     style.set_color_scheme(adw::ColorScheme::ForceDark);
     tokens.load_from_string(&css(style.is_dark()));
     style.connect_dark_notify(move |style| tokens.load_from_string(&css(style.is_dark())));
+}
+
+/// Puts [`ICONS`] where the icon theme finds them by name, recoloured as Adwaita's symbolic
+/// icons are. The theme reads icons from directories only, so they go to herder's cache.
+fn install_icons(display: &gdk::Display) {
+    let dir = gtk::glib::user_cache_dir().join("herder").join("icons");
+    let written = std::fs::create_dir_all(&dir).is_ok()
+        && ICONS
+            .iter()
+            .all(|(name, svg)| std::fs::write(dir.join(format!("{name}.svg")), svg).is_ok());
+    if written {
+        gtk::IconTheme::for_display(display).add_search_path(&dir);
+    }
 }
 
 /// The tokens of one style as CSS colours, then libadwaita's stock surfaces and text, then
