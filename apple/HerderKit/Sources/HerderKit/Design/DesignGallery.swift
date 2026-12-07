@@ -266,11 +266,21 @@ struct DesignGallery: View {
             .padding(.horizontal, Theme.cellPadding)
             .frame(minHeight: Theme.rowHeight)
             .surface()
-            Callout(tone: .warning, title: "Allow git push to origin?",
-                    message: "Pushes the branch \(branch.unbroken) from \(path.unbroken) on \(machineName.unbroken).") {
-                Button("Allow") {}.buttonStyle(.primary)
-                Button("Deny") {}.buttonStyle(.secondary)
+            // The approval as the app's request card draws it, with fixture data.
+            VStack(alignment: .leading, spacing: 12) {
+                RequestCardHeader(question: false, age: "2 min")
+                VStack(alignment: .leading, spacing: Space.p4) {
+                    Text("Allow git push to origin?").font(Theme.title).foregroundStyle(Theme.text)
+                    Text("Pushes the branch \(branch.unbroken) from \(path.unbroken) on \(machineName.unbroken).")
+                        .font(Theme.body).foregroundStyle(Theme.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                RequestAnswers {
+                    ActionButton(title: "Deny", style: .secondary) {}
+                    ActionButton(title: "Allow", style: .primary) {}
+                }
             }
+            .requestCard()
             Spacer(minLength: Space.p8)
             VStack(alignment: .leading, spacing: Space.p12) {
                 Text("Reply to claude…").font(Theme.body).foregroundStyle(Theme.tertiary)

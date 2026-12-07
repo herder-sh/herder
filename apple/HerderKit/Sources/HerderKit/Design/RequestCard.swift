@@ -53,10 +53,7 @@ struct RequestCard: View {
                 }
                 // Outside the scroll, so short of room (the keyboard up under a pinned card) the
                 // approval's text gives way and Allow and Deny stay, inside the card's border.
-                HStack(spacing: 10) {
-                    #if os(macOS)
-                    Spacer(minLength: 0)
-                    #endif
+                RequestAnswers {
                     ActionButton(title: "Deny", style: .secondary) { await fleet.answer(request, allow: false) }
                     ActionButton(title: "Allow", style: .primary) {
                         if let secret = request.secret {
@@ -66,17 +63,12 @@ struct RequestCard: View {
                         }
                     }
                 }
-                .fixedSize(horizontal: false, vertical: true)
-                .layoutPriority(1)
             }
             if let refusal = fleet.refusals[request.session.key] {
                 Text(refusal).font(.footnote).foregroundStyle(Theme.failure)
             }
         }
-        .padding(14)
-        // A plain group: what it asks is in its glyph and title, not a coloured border.
-        .background(.card, in: .rect(cornerRadius: Radius.lg))
-        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
+        .requestCard()
         // The next question of a batch starts with nothing ticked.
         .onChange(of: request.requestId) {
             answering = false
@@ -108,35 +100,16 @@ struct RequestCard: View {
                 .font(.footnote)
                 .foregroundStyle(Theme.secondary)
             }
-            HStack(spacing: 10) {
-                #if os(macOS)
-                Spacer(minLength: 0)
-                #endif
+            RequestAnswers {
                 ActionButton(title: "Deny", style: .secondary) { await fleet.answer(request, allow: false) }
                 ActionButton(title: "Allow", style: .primary) { await fleet.answer(request, allow: true) }
             }
-            .fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private var header: some View {
-        HStack(spacing: 8) {
-            Image(systemName: request.isQuestion ? "questionmark.bubble.fill" : "hand.raised.fill")
-                .font(.subheadline.weight(.bold))
-                .foregroundStyle(Theme.attention)
-            Text(request.isQuestion ? "Question" : "Approval needed")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.text)
-            if let step = request.step {
-                StepDots(number: step.number, of: step.of)
-            } else if request.more > 0 {
-                Text("+\(request.more) more").font(.caption.weight(.semibold)).foregroundStyle(Theme.secondary)
-            }
-            Spacer()
-            Text(request.age).font(.caption).foregroundStyle(Theme.tertiary)
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .layoutPriority(1)
+        RequestCardHeader(question: request.isQuestion, step: request.step.map { (number: $0.number, of: $0.of) },
+                          more: request.more, age: request.age)
     }
 
     /// What an approval asks; its Allow and Deny are under it, outside its scroll.
@@ -460,5 +433,63 @@ extension PendingRequest {
         guard let colon = summary.range(of: ": ") else { return (summary, nil) }
         let detail = summary[colon.upperBound...].trimmingCharacters(in: .whitespaces)
         return (String(summary[..<colon.lowerBound]), detail.isEmpty ? nil : detail)
+    }
+}
+
+/// A request card's first line: its glyph in the attention colour, what it is ("Approval
+/// needed", "Question") in plain text, where a batch is, then its age. `RequestCard` draws it,
+/// and the design gallery with fixture data.
+struct RequestCardHeader: View {
+    let question: Bool
+    var step: (number: Int, of: Int)?
+    var more = 0
+    let age: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: question ? "questionmark.bubble.fill" : "hand.raised.fill")
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(Theme.attention)
+            Text(question ? "Question" : "Approval needed")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.text)
+            if let step {
+                StepDots(number: step.number, of: step.of)
+            } else if more > 0 {
+                Text("+\(more) more").font(.caption.weight(.semibold)).foregroundStyle(Theme.secondary)
+            }
+            Spacer()
+            Text(age).font(.caption).foregroundStyle(Theme.tertiary)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .layoutPriority(1)
+    }
+}
+
+/// A request card's answers (Deny, then Allow): full width on iOS, at the trailing edge on the
+/// Mac. Laid out before the card's text, so short of room the text gives way and the answers
+/// stay inside the card.
+struct RequestAnswers<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        HStack(spacing: 10) {
+            #if os(macOS)
+            Spacer(minLength: 0)
+            #endif
+            content
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .layoutPriority(1)
+    }
+}
+
+extension View {
+    /// A request card's group: padded, on the card colour with a plain border; what it asks is
+    /// in its glyph and title, never a coloured border.
+    func requestCard() -> some View {
+        padding(14)
+            .background(.card, in: .rect(cornerRadius: Radius.lg))
+            .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
     }
 }

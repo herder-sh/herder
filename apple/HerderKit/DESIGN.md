@@ -10,8 +10,9 @@ at a Mac's and an iPhone's width (`design-gallery-{mac,iphone}-{light,dark}.png`
 `design-gallery-stress-{mac,iphone}-{light,dark}.png`. Check a change against the stress shots
 at 1:1, not the page's thumbnail.
 
-The look is the Mac's own, as System Settings and Raycast draw it: a plain window, grouped rows
-in rounded boxes one step off it, hairline separators, the system font at 13 pt, the system
+The look is the Mac's own, as System Settings and Raycast draw it: grouped rows in rounded
+boxes on the window, white on a grouped grey (#F2F2F7) in light and lighter on a near-black
+window (#161616) in dark, hairline separators, the system font at 13 pt, the system
 blue only on the one default action, links and focus, and colour otherwise only as a small dot
 or glyph beside a word.
 
@@ -52,7 +53,7 @@ Every role has a light and a dark value (`Color(light:dark:)`). No view uses a l
 
 | Role | Tokens | Use |
 |---|---|---|
-| Surfaces | `canvas` (the window) < `pane` (sidebar, list pane) < `card` (a group of rows); `sheet` < `cardInSheet` | Paint the layer with `.layer(_:)` / `.ground`, a group with `.card` or `surface()`. |
+| Surfaces | `canvas` (the window) < `pane` (sidebar, list pane) < `card` (a group of rows); `sheet` < `cardInSheet` | Grouped, as iOS and macOS draw it: white groups on grey in light (`canvas` #F2F2F7, `card` #FFFFFF), lighter groups on near-black in dark (`canvas` #161616, `card` #262626). Paint the layer with `.layer(_:)` / `.ground`, a group with `.card` or `surface()`. |
 | Fills | `raised`, `hover`, `control`, `field` | A selected row, a badge's ground, a code block; a row under the pointer (every list alike); a push button's face; a text field's ground. |
 | Borders | `stroke`, `strokeStrong` | 1 pt. `stroke` for groups and the separators between rows; `strokeStrong` for push buttons, fields and badges. |
 | Text | `text`, `secondary`, `tertiary` | Titles and values; descriptions, a row's second line, values beside labels; meta, hints, column titles. |
@@ -182,6 +183,13 @@ line breaks only after its "@", "." or "/" (an email only after its "@"), never 
 ("trash-can-01") and never right after "~/": "Pushes \(branch.unbroken) from
 \(path.unbroken)". `DataRow` titles and the removal's facts do it themselves. A command wraps
 the same way in mono, never cut. Only for display, never for copied or typed text.
+
+### Request card (`RequestCard.swift`)
+`RequestCard(request:fleet:)` answers an approval or a question in place. Its parts draw any
+card of the kind, with fixture data in the gallery: `RequestCardHeader(question:step:more:age:)`
+(the glyph in `attention`, the kind in plain text), `RequestAnswers { Deny; Allow }` (full
+width on iOS, at the trailing edge on the Mac, laid out first so they stay inside the card),
+and `.requestCard()` (the plain group: no coloured border).
 
 ### EmptyState and Callout (`Callout.swift`)
 `EmptyState(symbol:title:message:action:)`: what would be here, how it gets here, one action.

@@ -18,22 +18,23 @@ import AppKit
 /// a light and a dark value.
 enum Theme {
     // MARK: Surfaces, lowest first. Views paint the layer they are on with `.ground` and a card
-    // on it with `.card` (`Layer`), rather than these.
+    // on it with `.card` (`Layer`), rather than these. Grouped as iOS and macOS draw it: white
+    // groups on a grey window in light, lighter groups on a near-black one in dark.
 
     /// The window: under a page, a session and the empty detail pane.
-    static let canvas = Color(light: 0xFFFFFF, dark: 0x1E1E1E)
+    static let canvas = Color(light: 0xF2F2F7, dark: 0x161616)
     /// The sidebar and a list pane, one step from the window beside them.
-    static let pane = Color(light: 0xF0F0F0, dark: 0x232323)
+    static let pane = Color(light: 0xE8E8ED, dark: 0x1C1C1C)
     /// A group of rows, a table's box, the composer: on the window or a pane.
-    static let card = Color(light: 0xF7F7F7, dark: 0x282828)
+    static let card = Color(light: 0xFFFFFF, dark: 0x262626)
     /// A sheet and a popover.
-    static let sheet = Color(light: 0xF6F6F6, dark: 0x2A2A2A)
+    static let sheet = Color(light: 0xF2F2F7, dark: 0x2A2A2A)
     /// A group of rows inside a sheet.
     static let cardInSheet = Color(light: 0xFFFFFF, dark: 0x313131)
     /// A neutral fill above any group: a selected row, a badge's ground, a code block.
-    static let raised = Color(light: 0xE8E8E8, dark: 0x3A3A3A)
+    static let raised = Color(light: 0xE5E5EA, dark: 0x3A3A3A)
     /// A row under the pointer, in every list and table alike.
-    static let hover = Color(light: 0xEFEFEF, dark: 0x2F2F2F)
+    static let hover = Color(light: 0xF2F2F7, dark: 0x2F2F2F)
     /// A push button's face: a secondary button, a bordered icon button.
     static let control = Color(light: 0xFFFFFF, dark: 0x3A3A3A)
     /// A text field's ground.
@@ -42,7 +43,7 @@ enum Theme {
     // MARK: Borders. One point wide, always.
 
     /// A group's edge and the separators between its rows; where two equal layers meet.
-    static let stroke = Color(light: 0xE6E6E6, dark: 0x363636)
+    static let stroke = Color(light: 0xE5E5EA, dark: 0x363636)
     /// A border that must read on its own: a push button's, a text field's.
     static let strokeStrong = Color(light: 0xD4D4D4, dark: 0x474747)
 
