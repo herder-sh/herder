@@ -336,11 +336,11 @@ struct PRLine: View {
                     .foregroundStyle(pr.state.color)
                     .frame(width: 14)
                 Text(verbatim: "#\(pr.number)").font(Theme.body.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(pr.state.color)
+                    .foregroundStyle(Theme.secondary)
                 Text(pr.title).font(Theme.body).foregroundStyle(pr.state.rank == 0 ? Theme.text : Theme.secondary)
                     .lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: Space.p6)
-                Text(pr.state.word).font(Theme.meta).foregroundStyle(pr.state.color)
+                Text(pr.state.word).font(Theme.meta).foregroundStyle(Theme.secondary)
                 ci.font(Theme.caption).frame(width: 14)
             }
             .padding(.horizontal, Space.p8)
