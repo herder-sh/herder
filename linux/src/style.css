@@ -1202,9 +1202,13 @@ button.agent-card {
 
 .agent-box.pending-result {
   border-style: dashed;
+}
+
 /* The launch splash, on the window's own ground. */
 .splash {
   background-color: @window_bg_color;
+}
+
 /* The `$` skill mentions offered above the prompt, the first one Return picks. */
 .skill-picker {
   background: none;
@@ -1265,4 +1269,60 @@ button.agent-card {
 
 .folder-list row.picked {
   background-color: alpha(currentColor, 0.08);
+}
+
+/* ---- The design system (DS.1, apple/HerderKit/DESIGN.md), built by design.rs. ----
+   libadwaita's own widgets and classes do the work: boxed lists (AdwPreferencesGroup,
+   AdwActionRow, .boxed-list), .suggested-action for the one default action,
+   .destructive-action, .flat, .card, .heading, .title-4, .dim-label, .monospace, .numeric.
+   These rules cover only what libadwaita has no class for. */
+
+/* The removal's button while it waits for the name: insensitive, its red (`.error`) label
+   still readable. Once the name matches it is libadwaita's `.destructive-action`. */
+button.ds-waiting:disabled { filter: none; opacity: 1; }
+
+/* A fact: a quiet grey outline pill; a tone colours only its icon. */
+/* A fact beside a row's name: an icon and secondary text, no pill. */
+.ds-badge {
+  font-size: 11px;
+  min-height: 18px;
+  color: @herder_text_secondary;
+}
+.ds-badge image { -gtk-icon-size: 11px; color: @herder_text_secondary; }
+image.info { color: @herder_primary; }
+image.success { color: @herder_success; }
+image.warning { color: @herder_attention; }
+image.danger { color: @herder_danger; }
+
+/* A state: a dot and a word. */
+.ds-dot { min-width: 7px; min-height: 7px; border-radius: 4px; background-color: @herder_text_muted; }
+.ds-dot.info { background-color: @herder_primary; }
+.ds-dot.success { background-color: @herder_success; }
+.ds-dot.warning { background-color: @herder_attention; }
+.ds-dot.danger { background-color: @herder_danger; }
+.ds-status { font-size: 12px; color: @herder_text_secondary; }
+
+/* A usage meter: neutral, amber from 70%, red from 90%. */
+.ds-track { background-color: @herder_raised; border-radius: 2px; }
+.ds-fill { background-color: @herder_text_secondary; border-radius: 2px; }
+.ds-fill.high { background-color: @herder_attention; }
+.ds-fill.full { background-color: @herder_error; }
+
+/* A row's leading mark: a glyph or an initial on a round neutral tile. */
+.ds-mark { border-radius: 16px; background-color: @herder_raised; color: @herder_text_secondary; }
+.ds-initial { font-weight: 700; font-size: 13px; }
+
+/* A callout and a tool run: cards padded as a row is. */
+.ds-callout, .ds-tool { padding: 12px; }
+
+/* The user's message, and the composer under a session. */
+.ds-bubble { background-color: @herder_bubble; border-radius: 14px; padding: 8px 12px; }
+.ds-composer { padding: 12px; border-radius: 14px; }
+
+/* A dialog drawn in place, as AdwDialog draws itself, over its dimmed window. */
+.ds-scrim { background-color: alpha(black, 0.35); }
+.ds-dialog {
+  background-color: @herder_sheet;
+  border-radius: 14px;
+  box-shadow: 0 8px 32px alpha(black, 0.3), 0 0 0 1px alpha(black, 0.12);
 }

@@ -39,7 +39,7 @@ struct ApprovalSheet: View {
         .presentationDetents([.medium, .large])
         .presentationBackground(Theme.sheet)
         #endif
-        .preferredColorScheme(.dark)
+        .forcedColorScheme()
         .onChange(of: approval.state) { if approval.state == .declined { dismiss() } }
     }
 
@@ -71,7 +71,7 @@ struct ApprovalSheet: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 10)
         .padding(.horizontal, 12)
-        .background(.card, in: .rect(cornerRadius: Theme.corner))
+        .background(.card, in: .rect(cornerRadius: Radius.lg))
         .padding(.vertical, 12)
         if case .failed(let why) = approval.state {
             Text(why).font(.footnote).foregroundStyle(Theme.danger).padding(.bottom, 8)
@@ -80,7 +80,7 @@ struct ApprovalSheet: View {
             .disabled(approval.state == .signing)
             .keyboardShortcut(.defaultAction)
             .accessibilityIdentifier("approve")
-        WideButton(title: request.kind == .login ? "Not me" : "Not mine", tint: Theme.danger) {
+        WideButton(title: request.kind == .login ? "Not me" : "Not mine", danger: true) {
             approval.decline()
         }
         .padding(.top, 8)
@@ -115,9 +115,9 @@ struct ApprovalSheet: View {
     @ViewBuilder private var approved: some View {
         Image(systemName: "face.smiling")
             .font(.system(size: 26))
-            .foregroundStyle(Theme.action)
+            .foregroundStyle(Theme.accent)
             .frame(width: 58, height: 58)
-            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Theme.action, lineWidth: 2.5))
+            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Theme.accent, lineWidth: 2.5))
             .frame(maxWidth: .infinity)
             .padding(.top, 4)
             .padding(.bottom, 10)
@@ -141,7 +141,7 @@ struct ApprovalSheet: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.vertical, 10)
                 .padding(.horizontal, 12)
-                .background(.card, in: .rect(cornerRadius: Theme.corner))
+                .background(.card, in: .rect(cornerRadius: Radius.lg))
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)

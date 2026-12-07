@@ -377,7 +377,7 @@ struct MachinesView: View {
             Button("Add a hub…") { sheet = .addMachine(.kubernetes) }
                 .buttonStyle(.plain)
                 .font(.footnote.weight(.medium))
-                .foregroundStyle(Theme.action)
+                .foregroundStyle(Theme.accent)
                 .hitTarget()
                 .accessibilityIdentifier("add-hub")
         }
@@ -426,9 +426,9 @@ private struct HubCard: View {
             HStack(spacing: 12) {
                 Image(systemName: "point.3.connected.trianglepath.dotted")
                     .font(.body)
-                    .foregroundStyle(Theme.action)
+                    .foregroundStyle(Theme.accent)
                     .frame(width: 32, height: 32)
-                    .background(Theme.action.opacity(0.16), in: .rect(cornerRadius: 8))
+                    .background(Theme.accent.opacity(0.16), in: .rect(cornerRadius: 8))
                 VStack(alignment: .leading, spacing: 3) {
                     Text(hub.name).font(Theme.body.weight(.semibold)).foregroundStyle(Theme.text).lineLimit(1)
                     HStack(spacing: 6) {
@@ -459,8 +459,8 @@ private struct HubCard: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.card, in: .rect(cornerRadius: Theme.corner))
-        .overlay(RoundedRectangle(cornerRadius: Theme.corner).strokeBorder(Theme.stroke.opacity(0.6)))
+        .background(.card, in: .rect(cornerRadius: Radius.lg))
+        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke.opacity(0.6)))
         .contentShape(.rect)
     }
 
@@ -506,8 +506,8 @@ private struct MachineCard: View {
             .padding(.horizontal, Theme.cellPadding)
             .padding(.vertical, 9)
             .frame(maxWidth: .infinity, minHeight: Theme.tallRowHeight, alignment: .leading)
-            .background(.card, in: .rect(cornerRadius: Theme.corner))
-            .overlay(RoundedRectangle(cornerRadius: Theme.corner).strokeBorder(Theme.stroke.opacity(0.6)))
+            .background(.card, in: .rect(cornerRadius: Radius.lg))
+            .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke.opacity(0.6)))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)

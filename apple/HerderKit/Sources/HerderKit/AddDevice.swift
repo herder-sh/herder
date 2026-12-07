@@ -592,7 +592,7 @@ private struct ForwardButton: View {
                 .lineLimit(1)
                 .frame(maxWidth: .infinity)
                 .frame(height: 48)
-                .background(Theme.action, in: .capsule)
+                .background(Theme.accent, in: .capsule)
                 .opacity(enabled && !running ? 1 : 0.45)
                 .contentShape(.capsule)
         }
@@ -610,9 +610,9 @@ private struct PasskeyCard: View {
         HStack(spacing: 12) {
             Image(systemName: "key.fill")
                 .font(.body)
-                .foregroundStyle(Theme.action)
+                .foregroundStyle(Theme.accent)
                 .frame(width: 40, height: 40)
-                .background(Theme.action.opacity(0.16), in: .rect(cornerRadius: 10))
+                .background(Theme.accent.opacity(0.16), in: .rect(cornerRadius: 10))
             VStack(alignment: .leading, spacing: 2) {
                 Text(person.name)
                     .font(Theme.body.weight(.semibold)).foregroundStyle(Theme.text)
@@ -623,7 +623,7 @@ private struct PasskeyCard: View {
             Spacer(minLength: 0)
         }
         .padding(Theme.cellPadding)
-        .background(.card, in: .rect(cornerRadius: Theme.corner))
+        .background(.card, in: .rect(cornerRadius: Radius.lg))
         .accessibilityElement(children: .combine)
     }
 }
@@ -683,7 +683,7 @@ private struct JoinGlyph: View {
         case .ready:
             Circle().fill(Theme.success).frame(width: 9, height: 9)
         case .unreachable, .otherPasskey, .unknownPerson, .notVerified:
-            Text("!").font(.body.weight(.black)).foregroundStyle(Theme.accent)
+            Text("!").font(.body.weight(.black)).foregroundStyle(Theme.attention)
         case .failed:
             Image(systemName: "xmark").font(.body.weight(.heavy)).foregroundStyle(Theme.failure)
         }

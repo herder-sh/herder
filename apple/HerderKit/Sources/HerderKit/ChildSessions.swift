@@ -58,7 +58,7 @@ struct ChildrenCard: View {
                     Text(ChildProgress.summary(progress))
                         .font(.caption)
                         .foregroundStyle(progress.contains(.running) ? Theme.running
-                                         : progress.contains(.needsYou) ? Theme.accent
+                                         : progress.contains(.needsYou) ? Theme.attention
                                          : progress.contains(.failed) ? Theme.failure : Theme.tertiary)
                         .lineLimit(1)
                 }
@@ -75,11 +75,11 @@ struct ChildrenCard: View {
                 }
             }
             .padding(4)
-            .overlay(RoundedRectangle(cornerRadius: Theme.corner - 2).strokeBorder(Theme.stroke.opacity(0.7)))
+            .overlay(RoundedRectangle(cornerRadius: Radius.lg - 2).strokeBorder(Theme.stroke.opacity(0.7)))
             .padding([.horizontal, .bottom], 6)
         }
-        .background(.card, in: .rect(cornerRadius: Theme.corner))
-        .overlay(RoundedRectangle(cornerRadius: Theme.corner).strokeBorder(Theme.stroke))
+        .background(.card, in: .rect(cornerRadius: Radius.lg))
+        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
     }
 }
 
@@ -384,8 +384,8 @@ private struct ReportCard: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.card, in: .rect(cornerRadius: Theme.corner))
-        .overlay(RoundedRectangle(cornerRadius: Theme.corner).strokeBorder(Theme.stroke))
+        .background(.card, in: .rect(cornerRadius: Radius.lg))
+        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
         .messageCopy(report.summary)
     }
 
@@ -586,7 +586,7 @@ extension ChildProgress {
     var color: Color {
         switch self {
         case .running: Theme.running
-        case .needsYou: Theme.accent
+        case .needsYou: Theme.attention
         case .done: Theme.success
         case .failed: Theme.failure
         case .waiting, .idle, .archived, .moved: Theme.secondary

@@ -301,7 +301,7 @@ struct MachinePage: View {
                 if account.fallback { Badge(text: "Fallback") }
                 Spacer(minLength: 8)
                 if account.needsLogin != nil {
-                    Text("Signed out").font(.caption.weight(.semibold)).foregroundStyle(Theme.accent)
+                    Text("Signed out").font(.caption.weight(.semibold)).foregroundStyle(Theme.attention)
                 } else if let tightest = login?.tightest {
                     HeadroomMeter(window: tightest.window).frame(width: 72)
                     Text("\(Int(tightest.window.percentLeft.rounded()))% \(tightest.label.lowercased()) left")
@@ -455,7 +455,7 @@ struct MachinePage: View {
             }
         }
         .padding(12)
-        .background(.card, in: .rect(cornerRadius: Theme.corner))
+        .background(.card, in: .rect(cornerRadius: Radius.lg))
     }
 
     /// The machine's addresses in order, each movable, removable and one to connect through now, and
@@ -513,7 +513,7 @@ struct MachinePage: View {
                 Button(title) { signIn(through: address) }
                     .font(.caption)
                     .buttonStyle(.plain)
-                    .foregroundStyle(Theme.accent)
+                    .foregroundStyle(Theme.attention)
                     .padding(.leading, 17)
                     .help("Sign in to the login proxy in front of this tunnel, such as Cloudflare Access")
                     .accessibilityIdentifier("front-door-sign-in")

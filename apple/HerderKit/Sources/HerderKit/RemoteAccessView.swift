@@ -157,8 +157,8 @@ struct RemoteAccessCard: View {
             .padding(.horizontal, Theme.cellPadding)
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity, minHeight: Theme.tallRowHeight, alignment: .leading)
-            .background(.card, in: .rect(cornerRadius: Theme.corner))
-            .overlay(RoundedRectangle(cornerRadius: Theme.corner).strokeBorder(Theme.stroke.opacity(0.6)))
+            .background(.card, in: .rect(cornerRadius: Radius.lg))
+            .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke.opacity(0.6)))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -555,7 +555,7 @@ struct RouteCard<Facts: View>: View {
             withAnimation(.easeInOut(duration: 0.2)) { showsSteps.toggle() }
         } label: {
             HStack {
-                Text("How to set it up").font(.subheadline.weight(.medium)).foregroundStyle(Theme.action)
+                Text("How to set it up").font(.subheadline.weight(.medium)).foregroundStyle(Theme.accent)
                 Spacer(minLength: 8)
                 Image(systemName: showsSteps ? "chevron.up" : "chevron.down")
                     .font(.caption.weight(.semibold)).foregroundStyle(Theme.tertiary)
@@ -729,7 +729,7 @@ private struct RouteTile: View {
     private var tint: Color {
         switch state {
         case .working: Theme.success
-        case .wontWork: Theme.accent
+        case .wontWork: Theme.attention
         case .unseen, .notSetUp, .idle: Theme.tertiary
         }
     }
@@ -763,7 +763,7 @@ struct RouteMark: View {
             case .idle:
                 Circle().fill(Theme.tertiary).frame(width: 8, height: 8)
             case .wontWork:
-                Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 9)).foregroundStyle(Theme.accent)
+                Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 9)).foregroundStyle(Theme.attention)
             }
         }
         .accessibilityHidden(true)

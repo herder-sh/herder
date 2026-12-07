@@ -371,8 +371,8 @@ struct AddAccountForm: View {
                     machineRow(target)
                 }
             }
-            .background(.card, in: .rect(cornerRadius: Theme.corner))
-            .overlay(RoundedRectangle(cornerRadius: Theme.corner).strokeBorder(Theme.stroke.opacity(0.6)))
+            .background(.card, in: .rect(cornerRadius: Radius.lg))
+            .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke.opacity(0.6)))
         }
         Field(label: "Label") {
             InputBox(placeholder: ModelCatalog.providerName(draft.provider), text: $draft.label)
@@ -469,7 +469,7 @@ private struct ProviderTile: View {
             .foregroundStyle(Theme.text)
             .padding(.horizontal, 12)
             .frame(minHeight: 40)
-            .primaryFill(in: .rect(cornerRadius: Theme.corner), on: selected)
+            .selectionFill(in: .rect(cornerRadius: Radius.lg), selected: selected)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)

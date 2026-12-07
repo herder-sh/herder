@@ -230,7 +230,7 @@ struct HubPage: View {
             .font(.footnote)
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.card, in: .rect(cornerRadius: Theme.corner))
+            .background(.card, in: .rect(cornerRadius: Radius.lg))
         }
     }
 
@@ -374,7 +374,7 @@ private struct SecretRow: View {
                 .accessibilityIdentifier("secret-delete-\(secret.set)-\(secret.name)")
         }
         .padding(10)
-        .background(.card, in: .rect(cornerRadius: Theme.corner))
+        .background(.card, in: .rect(cornerRadius: Radius.lg))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("secret-\(secret.set)-\(secret.name)")
     }
@@ -442,8 +442,8 @@ private struct SecretEditorSheet: View {
         }
         .padding(.horizontal, 12)
         .frame(maxWidth: .infinity, minHeight: 44)
-        .background(.card, in: .rect(cornerRadius: Theme.corner))
-        .overlay(RoundedRectangle(cornerRadius: Theme.corner).strokeBorder(Theme.stroke))
+        .background(.card, in: .rect(cornerRadius: Radius.lg))
+        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
         .accessibilityIdentifier("secret-file")
     }
 
@@ -459,8 +459,8 @@ private struct SecretEditorSheet: View {
             #endif
             .padding(12)
             .frame(minHeight: 44)
-            .background(.card, in: .rect(cornerRadius: Theme.corner))
-            .overlay(RoundedRectangle(cornerRadius: Theme.corner).strokeBorder(Theme.stroke))
+            .background(.card, in: .rect(cornerRadius: Radius.lg))
+            .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
             .accessibilityIdentifier("secret-value")
     }
 }
@@ -548,7 +548,7 @@ private struct FreshnessCell: View {
     var body: some View {
         HStack(spacing: 6) {
             if let why = host.freshness.why(host: host.name, now: now) {
-                Chip(text: host.freshness.label(now: now), tint: Theme.accent)
+                Chip(text: host.freshness.label(now: now), tint: Theme.attention)
                 Button("Why?") { explaining.toggle() }
                     .buttonStyle(.plain)
                     .font(Theme.meta)

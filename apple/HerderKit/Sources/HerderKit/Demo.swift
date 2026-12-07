@@ -35,7 +35,7 @@ struct DemoBanner: View {
             Button("Leave demo", action: leave)
                 .buttonStyle(.plain)
                 .font(Theme.title)
-                .foregroundStyle(Theme.action)
+                .foregroundStyle(Theme.accent)
                 .accessibilityIdentifier("leave-demo")
         }
         .frame(maxWidth: .infinity)

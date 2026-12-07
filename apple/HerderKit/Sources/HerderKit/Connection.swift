@@ -124,13 +124,13 @@ struct SignalLabel: View {
             HStack(spacing: 4) {
                 switch signal {
                 case .slow:
-                    Image(systemName: "tortoise.fill").font(.caption2).foregroundStyle(Theme.accent)
+                    Image(systemName: "tortoise.fill").font(.caption2).foregroundStyle(Theme.attention)
                 case .connecting:
                     ReachMark(reach: .connecting)
                 default:
                     ReachMark(reach: .offline)
                 }
-                Text(word).foregroundStyle(signal == .slow ? Theme.accent : Theme.secondary)
+                Text(word).foregroundStyle(signal == .slow ? Theme.attention : Theme.secondary)
             }
             .fixedSize()
             .accessibilityElement(children: .combine)

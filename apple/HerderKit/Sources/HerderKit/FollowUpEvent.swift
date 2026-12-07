@@ -41,7 +41,7 @@ extension FollowUp {
         switch reason {
         case .ciFailed, .conflicting, .changesRequested: Theme.failure
         case .ciPassed: Theme.success
-        case .stalled: Theme.accent
+        case .stalled: Theme.attention
         case .unknown: Theme.secondary
         }
     }

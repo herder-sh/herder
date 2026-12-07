@@ -1913,3 +1913,34 @@ fn destructive_screenshots() {
     }
     dialog("linux-delete-skill-typed.png");
 }
+
+/// The design system's gallery, in dark and light:
+/// `cargo test -p herder-gtk design_gallery_screenshots -- --ignored` writes them to
+/// `docs/screenshots/ds-1/`.
+#[gtk::test]
+#[ignore = "writes the PR's screenshots; needs a display"]
+fn design_gallery_screenshots() {
+    adw::init().expect("libadwaita initializes");
+    crate::theme::load();
+    if let Some(settings) = gtk::Settings::default() {
+        settings.set_gtk_enable_animations(false);
+    }
+    let dir = out_dir("ds-1");
+    for (scheme, name) in [
+        (adw::ColorScheme::ForceDark, "dark"),
+        (adw::ColorScheme::ForceLight, "light"),
+    ] {
+        adw::StyleManager::default().set_color_scheme(scheme);
+        for (screen, widget, height) in crate::design::screens(false) {
+            let window = adw::Window::builder()
+                .default_width(1100)
+                .default_height(height)
+                .content(&widget)
+                .build();
+            window.present();
+            settle(Duration::from_millis(1500));
+            capture(&widget, &dir.join(format!("linux-{screen}-{name}.png")));
+            window.close();
+        }
+    }
+}

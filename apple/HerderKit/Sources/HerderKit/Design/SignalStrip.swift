@@ -6,7 +6,7 @@ enum Urgency {
 
     var color: Color {
         switch self {
-        case .needsYou: Theme.accent
+        case .needsYou: Theme.attention
         case .failing: Theme.failure
         case .running: Theme.running
         case .done: Theme.success
@@ -49,15 +49,19 @@ struct SignalStrip: View {
         let selected = filter == signal.id
         let tint = signal.urgency.color
         return Button { filter = Self.toggled(filter, signal.id) } label: {
-            Text("\(signal.count) \(signal.label)")
-                .font(Theme.meta.weight(.medium).monospacedDigit())
-                .foregroundStyle(tint)
-                .lineLimit(1)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
-                .background(tint.opacity(selected ? 0.28 : 0.12), in: .capsule)
-                .overlay(Capsule().strokeBorder(tint.opacity(selected ? 0.9 : 0.35)))
-                .hitTarget()
+            // A filter as the Mac draws one: a dot in its state's colour and plain text, the
+            // chosen one on a neutral selection, never a tinted pill.
+            HStack(spacing: Space.p4) {
+                Circle().fill(tint).frame(width: 6, height: 6)
+                Text("\(signal.count) \(signal.label)")
+                    .font(Theme.meta.weight(selected ? .semibold : .regular).monospacedDigit())
+                    .foregroundStyle(selected ? Theme.text : Theme.secondary)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, Space.p6)
+            .padding(.vertical, 3)
+            .background(selected ? Theme.raised : .clear, in: .rect(cornerRadius: Radius.sm))
+            .hitTarget()
         }
         .buttonStyle(.plain)
         .help(selected ? "Show all" : "Show only \(signal.label)")

@@ -65,8 +65,25 @@ install -Dm644 linux/data/icons/hicolor/scalable/apps/sh.herder.Herder.svg \
 
 ## Test
 
-The window tests need a display: CI runs them under `xvfb-run`. Locally, run
-`gtk4-broadwayd :7` and `GDK_BACKEND=broadway BROADWAY_DISPLAY=:7 cargo test -p herder-gtk`.
-One drives a full turn against a real daemon with the fake adapter.
+The window tests need a display: CI runs them under `xvfb-run`. Locally, use broadway:
+
+```sh
+gtk4-broadwayd :23 & B=$!    # GTK 4's daemon; `broadwayd` is GTK 3's and never draws
+GDK_BACKEND=broadway BROADWAY_DISPLAY=:23 cargo test -p herder-gtk
+kill $B                      # only yours: `pkill` would stop other sessions' daemons too
+```
+
+Pick a display number no other session uses. Set `GDK_BACKEND` explicitly, as a desktop session presets it to Wayland. No browser needs to
+be attached and `GSK_RENDERER` stays unset: a screenshot test presents its widget in a window,
+lets it settle for about a second, then `screenshots::capture` asks for frames until one comes
+(`design_gallery_screenshots` is the pattern, light and dark through
+`adw::StyleManager::set_color_scheme`). One test drives a full turn against a real daemon with
+the fake adapter.
 `cargo test -p herder-gtk screenshots -- --ignored` renders the demo fleet into
-`docs/screenshots/p8-8/`.
+`docs/screenshots/p8-8/`; `design_gallery_screenshots` renders the design system's gallery
+(`herder-gtk --design-gallery`) into `docs/screenshots/ds-1/`.
+
+Broadway crashes (`decode_nodes: assertion failed (node != NULL)`) when an `adw::Dialog` that
+opens on a `gtk::Entry` is presented: `confirm_destructive` with typing, and the import forms.
+Render the dialog's content inline in a window of its own instead (`design::confirmation`, as the
+gallery does). The crash also comes now and then after expander or scroll changes; run again.

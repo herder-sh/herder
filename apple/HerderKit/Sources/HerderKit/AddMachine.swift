@@ -476,8 +476,8 @@ struct AddMachineView: View {
             }
             .padding(.horizontal, 12)
             .frame(minHeight: 44)
-            .background(.card, in: .rect(cornerRadius: Theme.corner))
-            .overlay(RoundedRectangle(cornerRadius: Theme.corner).strokeBorder(Theme.stroke))
+            .background(.card, in: .rect(cornerRadius: Radius.lg))
+            .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
             if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && link == nil { notALink }
         }
     }
@@ -534,7 +534,7 @@ struct AddMachineView: View {
                     Button("New to herder? Create a passkey") { newName = Fleet.deviceUserName }
                         .font(.footnote)
                         .buttonStyle(.plain)
-                        .foregroundStyle(Theme.action)
+                        .foregroundStyle(Theme.accent)
                 }
             }
         }
@@ -557,7 +557,7 @@ struct AddMachineView: View {
         Button("I have a herder passkey") { newName = nil }
             .font(.footnote)
             .buttonStyle(.plain)
-            .foregroundStyle(Theme.action)
+            .foregroundStyle(Theme.accent)
     }
 
     // MARK: Done
@@ -585,7 +585,7 @@ struct AddMachineView: View {
         HStack(spacing: 12) {
             Group {
                 if device.current {
-                    Image(systemName: "checkmark").font(.subheadline.weight(.heavy)).foregroundStyle(Theme.switchOn)
+                    Image(systemName: "checkmark").font(.subheadline.weight(.heavy)).foregroundStyle(Theme.success)
                 } else if device.kind == .terminal {
                     Text("–").font(.subheadline).foregroundStyle(Theme.tertiary)
                 } else {
@@ -719,8 +719,8 @@ private struct CommandBox: View {
         }
         .padding(.leading, 14)
         .padding(.trailing, 6)
-        .background(.ground, in: .rect(cornerRadius: Theme.corner))
-        .overlay(RoundedRectangle(cornerRadius: Theme.corner).strokeBorder(Theme.stroke))
+        .background(.ground, in: .rect(cornerRadius: Radius.lg))
+        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
     }
 }
 
@@ -755,8 +755,8 @@ private struct TargetCard: View {
             }
         }
         .padding(12)
-        .background(.card, in: .rect(cornerRadius: Theme.corner))
-        .overlay(RoundedRectangle(cornerRadius: Theme.corner).strokeBorder(Theme.stroke))
+        .background(.card, in: .rect(cornerRadius: Radius.lg))
+        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
     }
 
     private var symbol: String {
@@ -782,9 +782,9 @@ private struct ApproverCard: View {
         HStack(spacing: 12) {
             Image(systemName: "key.fill")
                 .font(.body)
-                .foregroundStyle(Theme.action)
+                .foregroundStyle(Theme.accent)
                 .frame(width: 36, height: 36)
-                .background(Theme.action.opacity(0.15), in: .circle)
+                .background(Theme.accent.opacity(0.15), in: .circle)
             VStack(alignment: .leading, spacing: 2) {
                 Text(approver.name).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text)
                     .accessibilityIdentifier("approver-name")
@@ -793,8 +793,8 @@ private struct ApproverCard: View {
             Spacer(minLength: 0)
         }
         .padding(12)
-        .background(.card, in: .rect(cornerRadius: Theme.corner))
-        .overlay(RoundedRectangle(cornerRadius: Theme.corner).strokeBorder(Theme.stroke))
+        .background(.card, in: .rect(cornerRadius: Radius.lg))
+        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
     }
 }
 
@@ -829,14 +829,14 @@ private struct FlowButton: View {
                 Text(title)
             }
             .font(.body.weight(.semibold))
-            .foregroundStyle(forward ? .white : plain ? Theme.action : Theme.text)
+            .foregroundStyle(forward ? .white : plain ? Theme.accent : Theme.text)
             .padding(.horizontal, 16)
             #if os(iOS)
             .frame(maxWidth: .infinity, minHeight: plain ? 40 : 52)
-            .background(forward ? Theme.action : plain ? .clear : Theme.raised, in: .capsule)
+            .background(forward ? Theme.accent : plain ? .clear : Theme.raised, in: .capsule)
             #else
             .frame(minHeight: 34)
-            .background(forward ? Theme.action : plain ? .clear : Theme.raised, in: .rect(cornerRadius: 8))
+            .background(forward ? Theme.accent : plain ? .clear : Theme.raised, in: .rect(cornerRadius: 8))
             #endif
             .opacity(enabled ? 1 : 0.45)
             .contentShape(.rect)

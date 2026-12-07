@@ -119,7 +119,7 @@ struct TurnLimitRow: View {
                    help: "Agent turns this machine runs at the same time; more turns use more CPU and memory. The rest wait for a free slot. \(load.usage).",
                    saved: setter.error.map { .failed($0) } ?? (value != load.max ? .saving : nil)) {
             if load.waiting > 0 {
-                Text("\(load.waiting) waiting").font(.caption.monospacedDigit()).foregroundStyle(Theme.accent)
+                Text("\(load.waiting) waiting").font(.caption.monospacedDigit()).foregroundStyle(Theme.attention)
             }
             Text("\(value)")
                 .font(.title3.weight(.semibold).monospacedDigit())

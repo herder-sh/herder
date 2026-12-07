@@ -101,7 +101,7 @@ struct ClaimSheet: View {
         .presentationDetents([.large])
         .presentationBackground(Theme.sheet)
         #endif
-        .preferredColorScheme(.dark)
+        .forcedColorScheme()
         .onChange(of: fleet?.machines.map(\.herderVersion), initial: true) {
             if let fleet { claim.refresh(fleet.machines) }
         }
@@ -109,7 +109,7 @@ struct ClaimSheet: View {
 
     private var banner: some View {
         HStack(spacing: 12) {
-            Image(systemName: "key.fill").font(.title3).foregroundStyle(Theme.action)
+            Image(systemName: "key.fill").font(.title3).foregroundStyle(Theme.accent)
             VStack(alignment: .leading, spacing: 2) {
                 Text(claim.plan.headline).font(Theme.body.weight(.medium)).foregroundStyle(Theme.text)
                 Text(claim.plan.detail).font(.caption).foregroundStyle(Theme.secondary)
@@ -118,9 +118,9 @@ struct ClaimSheet: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
-        .background(Theme.action.opacity(0.12), in: .rect(cornerRadius: Theme.corner))
-        .background(Theme.card, in: .rect(cornerRadius: Theme.corner))
-        .overlay(RoundedRectangle(cornerRadius: Theme.corner).strokeBorder(Theme.action.opacity(0.4)))
+        .background(Theme.accent.opacity(0.12), in: .rect(cornerRadius: Radius.lg))
+        .background(Theme.card, in: .rect(cornerRadius: Radius.lg))
+        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.accent.opacity(0.4)))
         .padding(.bottom, 6)
     }
 
@@ -134,7 +134,7 @@ struct ClaimSheet: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(machine.name).font(Theme.body.weight(.medium)).foregroundStyle(Theme.text)
                 Text(Self.line(machine, row)).font(.caption)
-                    .foregroundStyle(row.failed ? Theme.danger : row == .outdated(updating: false) ? Theme.accent : Theme.secondary)
+                    .foregroundStyle(row.failed ? Theme.danger : row == .outdated(updating: false) ? Theme.attention : Theme.secondary)
                     .lineLimit(1)
             }
             Spacer(minLength: 8)
@@ -150,9 +150,9 @@ struct ClaimSheet: View {
                     .disabled(updating)
                     .accessibilityIdentifier("update-\(machine.name)")
                 }
-            case .ready: Pill(text: "✓ ready", tint: Theme.switchOn)
+            case .ready: Pill(text: "✓ ready", tint: Theme.success)
             case .claiming: ProgressView().controlSize(.small)
-            case .claimed: Pill(text: "✓ yours", tint: Theme.switchOn)
+            case .claimed: Pill(text: "✓ yours", tint: Theme.success)
             case .failed: Pill(text: "✕ failed", tint: Theme.danger)
             }
         }

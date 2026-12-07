@@ -32,54 +32,68 @@ struct SortableColumn<Row> {
     /// Its fixed width; nil shares out the room the fixed ones leave.
     var width: CGFloat?
     var alignment: Alignment = .leading
+    /// Where its text is cut when it does not fit: at the end for names and prose, in the
+    /// middle for ids, paths and emails, so both ends stay.
+    var truncation = Text.TruncationMode.tail
     let less: ((Row, Row) -> Bool)?
     let cell: (Row) -> AnyView
 
     init<Value: Comparable, Cell: View>(
         _ title: String, width: CGFloat? = nil, alignment: Alignment = .leading,
+        truncation: Text.TruncationMode = .tail,
         value: @escaping (Row) -> Value, @ViewBuilder cell: @escaping (Row) -> Cell
     ) {
-        self.init(title, width: width, alignment: alignment, less: { value($0) < value($1) }, cell: cell)
+        self.init(title, width: width, alignment: alignment, truncation: truncation,
+                  less: { value($0) < value($1) }, cell: cell)
     }
 
     /// Sorts text as Finder does: case-insensitive, numbers by value.
     init<Cell: View>(
         _ title: String, width: CGFloat? = nil, alignment: Alignment = .leading,
+        truncation: Text.TruncationMode = .tail,
         value: @escaping (Row) -> String, @ViewBuilder cell: @escaping (Row) -> Cell
     ) {
-        self.init(title, width: width, alignment: alignment,
+        self.init(title, width: width, alignment: alignment, truncation: truncation,
                   less: { value($0).localizedStandardCompare(value($1)) == .orderedAscending }, cell: cell)
     }
 
     /// A column that does not sort.
     init<Cell: View>(
         _ title: String, width: CGFloat? = nil, alignment: Alignment = .leading,
-        @ViewBuilder cell: @escaping (Row) -> Cell
+        truncation: Text.TruncationMode = .tail, @ViewBuilder cell: @escaping (Row) -> Cell
     ) {
-        self.init(title, width: width, alignment: alignment, less: nil, cell: cell)
+        self.init(title, width: width, alignment: alignment, truncation: truncation, less: nil, cell: cell)
     }
 
     private init<Cell: View>(
-        _ title: String, width: CGFloat?, alignment: Alignment, less: ((Row, Row) -> Bool)?,
-        cell: @escaping (Row) -> Cell
+        _ title: String, width: CGFloat?, alignment: Alignment, truncation: Text.TruncationMode,
+        less: ((Row, Row) -> Bool)?, cell: @escaping (Row) -> Cell
     ) {
         self.title = title
         self.width = width
         self.alignment = alignment
+        self.truncation = truncation
         self.less = less
         self.cell = { AnyView(cell($0)) }
     }
 }
 
-/// A collection as a table: a header whose columns sort on a click, with an arrow on the sorted
-/// one, then rows split by hairlines, its first column on the page's content edge. Each device
-/// keeps each table's sort, under its `id`. `open` makes a row a button that opens its object,
-/// identified as "<id>.<row's id>".
+/// A collection as a table, for anything over about four items of one kind: a header whose
+/// columns sort on a click, with an arrow on the sorted one, then rows split by hairlines, its
+/// first column on the page's content edge. Each device keeps each table's sort, under its
+/// `id`. `open` makes a row a button that opens its object, identified as "<id>.<row's id>";
+/// `menu` gives each row a trailing `MoreMenu` of its other actions. A row lights up under the
+/// pointer when it does either.
+///
+/// Truncation: every cell is one line. Names cut at their end; give id, path and email columns
+/// `truncation: .middle`. Numbers align `.trailing` with `monospacedDigit()`. A table narrower
+/// than its columns scrolls sideways rather than squeezing them.
 struct SortableTable<Row: Identifiable>: View {
     let id: String
     let rows: [Row]
     let columns: [SortableColumn<Row>]
     var open: ((Row) -> Void)?
+    var menu: ((Row) -> AnyView)?
     private let initial: TableSort
     @AppStorage private var stored: String
     @State private var hovered: Row.ID?
@@ -93,6 +107,15 @@ struct SortableTable<Row: Identifiable>: View {
         self.initial = initial
         _stored = AppStorage(wrappedValue: initial.stored, "table.\(id).sort")
     }
+
+    init<Items: View>(_ id: String, rows: [Row], sortedBy initial: TableSort, columns: [SortableColumn<Row>],
+                      open: ((Row) -> Void)? = nil, @ViewBuilder menu: @escaping (Row) -> Items) {
+        self.init(id, rows: rows, sortedBy: initial, columns: columns, open: open)
+        self.menu = { row in AnyView(MoreMenu(help: "Actions") { menu(row) }) }
+    }
+
+    /// The width of the trailing menu column.
+    static var menuWidth: CGFloat { ControlHeight.sm }
 
     private var sort: TableSort {
         TableSort(stored: stored).flatMap { sort in
@@ -109,7 +132,7 @@ struct SortableTable<Row: Identifiable>: View {
     }
 
     var body: some View {
-        let minimum = Self.minimumWidth(columns)
+        let minimum = Self.minimumWidth(columns) + (menu == nil ? 0 : Self.menuWidth + Theme.cellPadding)
         // Narrower than its columns, as on an iPhone, the table scrolls sideways rather than
         // squeezing its name column away and pushing the page past the screen's edges.
         ViewThatFits(in: .horizontal) {
@@ -160,40 +183,53 @@ struct SortableTable<Row: Identifiable>: View {
                         Text(column.title)
                     }
                 }
-                .font(Theme.meta.weight(.medium))
+                .font(Theme.caption)
                 .foregroundStyle(sorted ? Theme.secondary : Theme.tertiary)
                 .lineLimit(1)
                 .cell(column)
             }
+            if menu != nil { Color.clear.frame(width: Self.menuWidth, height: 1) }
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, Space.p8)
         .overlay(alignment: .bottom) { Hairline() }
     }
 
-    @ViewBuilder private func line(_ row: Row) -> some View {
+    private func line(_ row: Row) -> some View {
         let cells = HStack(spacing: Theme.cellPadding) {
             ForEach(columns.indices, id: \.self) { index in
-                columns[index].cell(row).cell(columns[index])
+                columns[index].cell(row)
+                    .lineLimit(1)
+                    .truncationMode(columns[index].truncation)
+                    .cell(columns[index])
+            }
+        }
+        .contentShape(.rect)
+        // The menu sits beside the row's button, not in it, so each takes its own clicks.
+        return HStack(spacing: Theme.cellPadding) {
+            if let open {
+                Button { open(row) } label: { cells }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("\(id).\(row.id)")
+            } else {
+                cells
+            }
+            if let menu {
+                menu(row).controlSize(.small).frame(width: Self.menuWidth)
             }
         }
         .font(Theme.body)
         .foregroundStyle(Theme.text)
-        .padding(.vertical, 8)
+        .padding(.vertical, Space.p8)
         .frame(minHeight: Theme.rowHeight)
-        // Only a row that opens something lights up under the pointer; the fill reaches past
+        // Only a row that does something lights up under the pointer; the fill reaches past
         // the content edge, which stays on the page's.
-        .background((open != nil && hovered == row.id ? Theme.raised : .clear).padding(.horizontal, -Theme.cellPadding / 2))
+        .background(
+            ((open != nil || menu != nil) && hovered == row.id ? Theme.hover : .clear)
+                .clipShape(.rect(cornerRadius: Radius.sm))
+                .padding(.horizontal, -Theme.cellPadding / 2))
         .overlay(alignment: .bottom) { Hairline() }
-        .contentShape(.rect)
         .onHover { inside in
             if inside { hovered = row.id } else if hovered == row.id { hovered = nil }
-        }
-        if let open {
-            Button { open(row) } label: { cells }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("\(id).\(row.id)")
-        } else {
-            cells
         }
     }
 }
@@ -231,4 +267,136 @@ private extension View {
     .frame(width: 620)
     .padding()
     .background(Theme.canvas)
+}
+
+/// One object as a row, for a short list of objects of mixed kinds or with more to say than a
+/// table's cells (accounts, logins, devices): a leading mark, the title with one line of
+/// subtitle, trailing `accessories` (badges, a `ScopeTag`, a time), then a `MoreMenu` of its
+/// actions, or a chevron when the whole row opens its object. Rows go in a `SettingsGroup`,
+/// split by `RowDivider`s.
+///
+/// Layout: on the Mac, the title and subtitle, then the accessories on the same line. In the
+/// touch layout (`touchLayout`, an iPhone's width) the title has the row's whole width and the
+/// accessories end the subtitle's line, in every row, the subtitle wrapping in its column; a
+/// tag never takes room from a name, and a list's rows share one anatomy.
+///
+/// Wrapping: the title wraps to a second line between its parts, never at a hyphen, so an email
+/// is never cut while it fits on two lines; past them it cuts at its end (`titleTruncation`).
+/// The subtitle cuts first. Accessories never wrap.
+struct DataRow<Leading: View, Accessories: View, Items: View>: View {
+    let title: String
+    var subtitle = ""
+    var titleTruncation = Text.TruncationMode.tail
+    var open: (() -> Void)?
+    @ViewBuilder var leading: Leading
+    @ViewBuilder var accessories: Accessories
+    @ViewBuilder var menu: Items
+    @State private var hovered = false
+    @Environment(\.touchLayout) private var touch
+
+    init(title: String, subtitle: String = "", titleTruncation: Text.TruncationMode = .tail,
+         open: (() -> Void)? = nil, @ViewBuilder leading: () -> Leading,
+         @ViewBuilder accessories: () -> Accessories, @ViewBuilder menu: () -> Items) {
+        self.title = title
+        self.subtitle = subtitle
+        self.titleTruncation = titleTruncation
+        self.open = open
+        self.leading = leading()
+        self.accessories = accessories()
+        self.menu = menu()
+    }
+
+    var body: some View {
+        HStack(spacing: Space.p12) {
+            if let open {
+                Button(action: open) { main }.buttonStyle(.plain)
+            } else {
+                main
+            }
+            if Items.self != EmptyView.self {
+                MoreMenu(help: "Actions for \(title)") { menu }.controlSize(.small)
+            }
+        }
+        .padding(.horizontal, Theme.cellPadding)
+        .padding(.vertical, Space.p8)
+        .frame(minHeight: twoLines ? Theme.tallRowHeight : Theme.rowHeight)
+        .background(hovered && (open != nil || Items.self != EmptyView.self) ? Theme.hover : .clear)
+        .onHover { hovered = $0 }
+        .animation(Motion.quick, value: hovered)
+    }
+
+    private var hasAccessories: Bool { Accessories.self != EmptyView.self }
+    private var twoLines: Bool { !subtitle.isEmpty || (touch && hasAccessories) }
+
+    private var main: some View {
+        HStack(spacing: Space.p12) {
+            leading
+            if touch {
+                // One anatomy for every row of a list: the title, then the subtitle with the
+                // accessories at its line's end; the subtitle wraps in its column rather than
+                // move them.
+                VStack(alignment: .leading, spacing: Space.p2) {
+                    titleText
+                    if twoLines {
+                        HStack(alignment: .firstTextBaseline, spacing: Space.p8) {
+                            subtitleText
+                            Spacer(minLength: Space.p8)
+                            HStack(spacing: Space.p6) { accessories }.fixedSize()
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                VStack(alignment: .leading, spacing: Space.p2) {
+                    titleText
+                    if !subtitle.isEmpty { subtitleText }
+                }
+                .layoutPriority(1)
+                Spacer(minLength: Space.p8)
+                HStack(spacing: Space.p6) { accessories }.fixedSize()
+            }
+            if open != nil && Items.self == EmptyView.self {
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Theme.tertiary)
+            }
+        }
+        .contentShape(.rect)
+    }
+
+    /// The name wraps to a second line between its parts (`String.unbroken`) rather than cut,
+    /// so one identity reads the same in every row; only past two lines does it cut.
+    private var titleText: some View {
+        Text(title.unbroken).font(Theme.label).foregroundStyle(Theme.text)
+            .lineLimit(2).truncationMode(titleTruncation)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var subtitleText: some View {
+        Text(subtitle).font(Theme.meta).foregroundStyle(Theme.secondary)
+            .lineLimit(touch ? 2 : 1)
+            .fixedSize(horizontal: false, vertical: touch)
+    }
+}
+
+extension DataRow where Items == EmptyView {
+    init(title: String, subtitle: String = "", titleTruncation: Text.TruncationMode = .tail,
+         open: (() -> Void)? = nil, @ViewBuilder leading: () -> Leading, @ViewBuilder accessories: () -> Accessories) {
+        self.init(title: title, subtitle: subtitle, titleTruncation: titleTruncation, open: open,
+                  leading: leading, accessories: accessories, menu: { EmptyView() })
+    }
+}
+
+extension DataRow where Leading == EmptyView {
+    init(title: String, subtitle: String = "", titleTruncation: Text.TruncationMode = .tail,
+         open: (() -> Void)? = nil, @ViewBuilder accessories: () -> Accessories, @ViewBuilder menu: () -> Items) {
+        self.init(title: title, subtitle: subtitle, titleTruncation: titleTruncation, open: open,
+                  leading: { EmptyView() }, accessories: accessories, menu: menu)
+    }
+}
+
+extension DataRow where Leading == EmptyView, Items == EmptyView {
+    init(title: String, subtitle: String = "", titleTruncation: Text.TruncationMode = .tail,
+         open: (() -> Void)? = nil, @ViewBuilder accessories: () -> Accessories) {
+        self.init(title: title, subtitle: subtitle, titleTruncation: titleTruncation, open: open,
+                  leading: { EmptyView() }, accessories: accessories, menu: { EmptyView() })
+    }
 }

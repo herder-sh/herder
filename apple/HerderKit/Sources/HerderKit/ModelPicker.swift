@@ -530,7 +530,7 @@ struct UsageMeter: View {
         Capsule().fill(Theme.stroke)
             .frame(width: 28, height: 4)
             .overlay(alignment: .leading) {
-                Capsule().fill(percent >= 90 ? Theme.failure : percent >= 70 ? Theme.accent : Theme.secondary)
+                Capsule().fill(percent >= 90 ? Theme.failure : percent >= 70 ? Theme.attention : Theme.secondary)
                     .frame(width: 28 * min(max(percent, 0), 100) / 100)
             }
     }

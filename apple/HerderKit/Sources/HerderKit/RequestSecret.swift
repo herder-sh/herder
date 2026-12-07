@@ -127,7 +127,7 @@ struct SecretRequestAsk: View {
         HStack(spacing: 8) {
             Image(systemName: "key.fill")
                 .font(.subheadline.weight(.bold))
-                .foregroundStyle(Theme.accent)
+                .foregroundStyle(Theme.attention)
             Text(secret.name)
                 .font(.system(.subheadline, design: .monospaced).weight(.semibold))
                 .foregroundStyle(Theme.text)
@@ -185,7 +185,7 @@ struct SecretRequestAsk: View {
             if Self.replaces(secret, set: chosen, held: held) {
                 Label("Replaces its value", systemImage: "exclamationmark.triangle.fill")
                     .font(.caption.weight(.medium))
-                    .foregroundStyle(Theme.accent)
+                    .foregroundStyle(Theme.attention)
                     .lineLimit(1)
                     .help("\(chosen) already holds \(secret.name): storing replaces its value.")
                     .accessibilityLabel("\(chosen) already holds \(secret.name): storing replaces its value.")
@@ -237,9 +237,9 @@ struct SecretRequestAsk: View {
                     Task { @MainActor in value = SecretInput(text: text) }
                 }
                 .labelStyle(.titleAndIcon)
-                .buttonBorderShape(.roundedRectangle(radius: Theme.corner))
+                .buttonBorderShape(.roundedRectangle(radius: Radius.lg))
                 .controlSize(.large)
-                .tint(Theme.accent)
+                .tint(Theme.attention)
                 .accessibilityIdentifier("request-secret-paste")
             } else {
                 ActionButton(title: "Store", style: .primary) { await store() }
@@ -306,8 +306,8 @@ struct SecretRequestAsk: View {
         }
         .padding(.horizontal, 12)
         .frame(maxWidth: .infinity, minHeight: 48)
-        .background(Theme.canvas, in: .rect(cornerRadius: Theme.corner))
-        .overlay(RoundedRectangle(cornerRadius: Theme.corner).strokeBorder(value.isEmpty ? Theme.accent : Theme.stroke))
+        .background(Theme.canvas, in: .rect(cornerRadius: Radius.lg))
+        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(value.isEmpty ? Theme.attention : Theme.stroke))
         // The sheet is there to take the value: it opens on the field.
         .onAppear { if inSheetView { focused = true } }
     }

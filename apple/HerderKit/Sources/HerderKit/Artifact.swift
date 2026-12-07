@@ -229,9 +229,9 @@ struct ArtifactBlock: View {
             }
             footer
         }
-        .background(.card, in: .rect(cornerRadius: Theme.corner))
-        .clipShape(.rect(cornerRadius: Theme.corner))
-        .overlay(RoundedRectangle(cornerRadius: Theme.corner).strokeBorder(Theme.stroke))
+        .background(.card, in: .rect(cornerRadius: Radius.lg))
+        .clipShape(.rect(cornerRadius: Radius.lg))
+        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
         .task { await fleet.fetchAttachment(artifact.attachment.attachmentId, of: key) }
         #if os(iOS)
         .fullScreenCover(isPresented: $viewing) { ArtifactViewer(fleet: fleet, key: key, start: artifact.id) }
@@ -259,7 +259,7 @@ struct ArtifactBlock: View {
             case .video:
                 ArtifactVideo(artifact: artifact, data: data)
                     .frame(height: 280)
-                    .clipShape(.rect(cornerRadius: Theme.corner))
+                    .clipShape(.rect(cornerRadius: Radius.lg))
                     .padding(8)
             case .page:
                 // A picture of the page, not a page to use: swipes scroll the thread, a click opens it.

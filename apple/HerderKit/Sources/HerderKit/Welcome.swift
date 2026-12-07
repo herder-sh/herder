@@ -381,8 +381,8 @@ struct WelcomeScreen: View {
                 .onSubmit { flow.confirmName() }
                 .padding(.horizontal, 14)
                 .frame(minHeight: 50)
-                .background(.card, in: .rect(cornerRadius: Theme.corner))
-                .overlay(RoundedRectangle(cornerRadius: Theme.corner).strokeBorder(Theme.stroke))
+                .background(.card, in: .rect(cornerRadius: Radius.lg))
+                .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
                 .accessibilityIdentifier("welcome-name")
                 .onAppear { naming = true }
             WelcomeNote(symbol: "key", text: Text("Your passkey is saved under this name. herder makes it when you approve your first machine, and uses the same one everywhere after."))
@@ -412,7 +412,7 @@ struct WelcomeScreen: View {
                     SummaryRow(title: install.title, summary: install.detail, open: { flow.install = install }) {
                         Image(systemName: install.symbol).foregroundStyle(Theme.secondary).frame(width: 22)
                     } accessory: {
-                        Image(systemName: "checkmark").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.action)
+                        Image(systemName: "checkmark").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.accent)
                             .opacity(install == flow.install ? 1 : 0)
                     }
                     .accessibilityAddTraits(install == flow.install ? .isSelected : [])
@@ -621,7 +621,7 @@ struct WelcomeProgress: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 ForEach(Self.steps.indices, id: \.self) { index in
-                    Capsule().fill(index <= step ? Theme.action : Theme.raised).frame(height: 4)
+                    Capsule().fill(index <= step ? Theme.accent : Theme.raised).frame(height: 4)
                 }
             }
             if step < Self.steps.count {
@@ -684,7 +684,7 @@ struct WelcomeButton: View {
 
     private var background: Color {
         switch kind {
-        case .forward: Theme.action
+        case .forward: Theme.accent
         case .secondary: Theme.raised
         case .plain: .clear
         }
@@ -706,7 +706,7 @@ struct WelcomeChoice: View {
                     .font(.title3.weight(.semibold))
                     .foregroundStyle(highlighted ? .white : Theme.text)
                     .frame(width: 44, height: 44)
-                    .background(highlighted ? Theme.action : Theme.raised, in: .rect(cornerRadius: 12))
+                    .background(highlighted ? Theme.accent : Theme.raised, in: .rect(cornerRadius: 12))
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title).font(.body.weight(.semibold)).foregroundStyle(Theme.text)
                     Text(detail).font(.footnote).foregroundStyle(Theme.tertiary)
@@ -719,7 +719,7 @@ struct WelcomeChoice: View {
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(.card, in: .rect(cornerRadius: 16))
-            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(highlighted ? Theme.action.opacity(0.6) : Theme.stroke))
+            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(highlighted ? Theme.accent.opacity(0.6) : Theme.stroke))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -772,8 +772,8 @@ struct WelcomeCommand: View {
         }
         .padding(.leading, 14)
         .padding(.trailing, 6)
-        .background(.card, in: .rect(cornerRadius: Theme.corner))
-        .overlay(RoundedRectangle(cornerRadius: Theme.corner).strokeBorder(Theme.stroke))
+        .background(.card, in: .rect(cornerRadius: Radius.lg))
+        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
     }
 }
 
@@ -804,8 +804,8 @@ struct WelcomeMachineCard: View {
             }
         }
         .padding(12)
-        .background(.card, in: .rect(cornerRadius: Theme.corner))
-        .overlay(RoundedRectangle(cornerRadius: Theme.corner).strokeBorder(Theme.stroke))
+        .background(.card, in: .rect(cornerRadius: Radius.lg))
+        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
     }
 }
 
@@ -817,9 +817,9 @@ struct WelcomePasskeyCard: View {
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: "key.fill")
-                .foregroundStyle(Theme.action)
+                .foregroundStyle(Theme.accent)
                 .frame(width: 36, height: 36)
-                .background(Theme.action.opacity(0.16), in: .rect(cornerRadius: 9))
+                .background(Theme.accent.opacity(0.16), in: .rect(cornerRadius: 9))
             VStack(alignment: .leading, spacing: 2) {
                 Text(name).font(.body.weight(.semibold)).foregroundStyle(Theme.text).lineLimit(1)
                 Text(detail).font(.footnote).foregroundStyle(Theme.tertiary)
@@ -828,8 +828,8 @@ struct WelcomePasskeyCard: View {
             Spacer(minLength: 0)
         }
         .padding(12)
-        .background(.card, in: .rect(cornerRadius: Theme.corner))
-        .overlay(RoundedRectangle(cornerRadius: Theme.corner).strokeBorder(Theme.stroke))
+        .background(.card, in: .rect(cornerRadius: Radius.lg))
+        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
         .accessibilityElement(children: .combine)
     }
 }

@@ -128,12 +128,11 @@ struct ProvidersListTests {
             return .providerLogins(logins: [])
         }
         let asked = try #require(LoginTarget(hub, machines: machines)?.removal(of: hub, through: changes))
-        #expect(asked.title == "Delete hub login sam.security@example.com from hub home-hub?")
+        #expect(asked.title == "Delete this hub login?")
         #expect(asked.detail == "Sam Secutity")
         #expect(asked.scope == .hub("home-hub"))
         #expect(asked.scope.reach == "every machine on hub home-hub")
-        #expect(asked.irreversible
-                == "The sign-in is deleted. To use sam.security@example.com again, someone has to sign in to Claude again.")
+        #expect(asked.irreversible == "The sign-in is deleted. Someone has to sign in to Claude again to use it.")
         #expect(asked.consequences == ["Sessions on it move to the hub’s other Claude logins."])
         #expect(asked.recovery == nil)
         #expect(asked.confirmTitle == "Delete from hub home-hub")
@@ -153,7 +152,7 @@ struct ProvidersListTests {
         let machines = ProvidersFixture.tidyMachines(now: now)
         let own = try login(machines) { $0.title == "sam.security@example.com" && !$0.throughHub }
         let asked = try #require(LoginTarget(own, machines: machines)?.removal(of: own, through: quiet))
-        #expect(asked.title == "Remove Claude login sam.security@example.com from trash-can-01?")
+        #expect(asked.title == "Remove this Claude login?")
         #expect(asked.scope == .machine("trash-can-01"))
         #expect(asked.scope.reach == "only trash-can-01")
         #expect(asked.consequences == ["Other machines and the hub are not changed."])

@@ -781,8 +781,8 @@ The new path:
    (Add a device) and Invite a teammate as rows.
 
 On the iPhone, Back is a chevron at the top and the buttons dock at the bottom: the forward one
-a 52 pt `Theme.action` capsule. On the Mac the step sits in a 520 pt column with Back bottom
-left and the forward button, filled `Theme.action`, bottom right. A machine added another way
+a 52 pt `Theme.accent` capsule. On the Mac the step sits in a 520 pt column with Back bottom
+left and the forward button, filled `Theme.accent`, bottom right. A machine added another way
 (an opened link, another device's code) ends Welcome, unless the new path is approving or done;
 forgetting the last machine brings it back. `WelcomeScreenshotTests` draws every step on the Mac
 and an iPhone (`welcome-<step>-<mac|iphone>.png`).
@@ -1099,73 +1099,20 @@ phone), `mac-new-session.png`, `ios-new-session.png`, `mac-machine-settings.png`
 
 ## 8. Design tokens (`Design/`)
 
-### 8.1 Colour (`Theme`)
+### 8.1–8.3 Tokens and components
 
-| token | dark | use |
-|---|---|---|
-| `background` | `#0A0A0A` | window, transcript |
-| `surface` | `#141414` | sidebar, cards, composer, sheets |
-| `raised` | `#1A1A1A` | chips, code blocks, secondary buttons, selection |
-| `stroke` | `#252525` | dividers, card borders |
-| `text` / `secondary` / `tertiary` | `#F7F7F7` / `#D1D1D1` / `#939393` | three text levels |
-| `primaryFill` / `primaryStroke` | `#26262B` / `#3D3D44` | the primary button: dark raised fill, lighter border |
-| `bubble` / `onBubble` | `#1A1A1A` / `#F7F7F7` | user messages, header buttons |
-| `accent` | `#E69F00` | needs you: approvals, questions (TUI `attention`), and nothing else |
-| `running` | `#5382EE` | running (TUI `warning`) |
-| `waiting` / `idle` | `#999999` / `#666666` | waiting for capacity / idle |
-| `failure` | `#D55E00` | error, closed PR, offline host |
-| `success` | `#009E73` | passing CI, open PR, done |
-| `merged` | `#CC79A7` | merged PR |
-| `child` | `#9D8CF0` | child sessions: banner, header edge, composer edge |
-
-Accent, failure, success and merged are the Okabe–Ito colours, distinguishable with colour
-blindness. No view uses a literal colour; new colours are added to `Theme` first.
-
-### 8.2 Type, shape, spacing
-
-- Type is the system font at Dynamic Type text styles (`.body`, `.subheadline`, `.footnote`,
-  `.caption`); monospace for code, branches and commands (`Theme.mono`, `Theme.monoSmall`).
-  Fixed point sizes only for glyphs and the draft's 30 pt question.
-- Corners: `Theme.corner` (10 pt) for cards and fields, 8–9 pt for buttons, 18 pt bubbles,
-  22 pt composer, capsules for chips and badges.
-- Spacing: one layout grid in `Theme` (P16.3). A page's header and content start
-  `Theme.margin` from its edges: 24 pt on the Mac, 16 pt on iOS, 16 pt in the 380 pt list
-  pane (`Theme.paneMargin`, which `ListAndSession` sets as the `pageMargin` in use). Page
-  content runs from the leading edge under the title (`pageColumn()`), at most 920 pt wide;
-  the page header is 52 pt high, the sidebar's top bar's height; a section heading's line is
-  32 pt; rows are 44 pt with one line and 52 pt with two (iOS rows grow from them); cells sit
-  `Theme.cellPadding` (14 pt) from their column's edge. 22 pt between groups; content columns
-  760 pt (transcript, Board) and 784 pt (composer).
-- The page header fits its pane: below 480 pt its actions are icons with their titles in
-  tooltips, and a status that does not fit beside the title takes the line under it, never
-  cut. Section headings (TODAY, ACCOUNTS) sit on the rows' content edge, never a full-width
-  band. The sidebar's icons share one column and its headings start where the labels do.
-
-### 8.3 Components
-
-| component | file | rule |
-|---|---|---|
-| `StatusGlyph` | `Design/StatusGlyph.swift` | the state set: running (pulsing blue dot), needs you (accent `!`), waiting (dashed ring), idle (ring), error (`✕`), archived (box), moved (`→`); same order and meaning as the TUI's §3.2 |
-| `PRBadge` | `Design/StatusGlyph.swift` | number coloured by PR state, CI mark, `!` for conflicts or changes requested |
-| `UsageBar` | `Design/StatusGlyph.swift` | neutral under 70%, accent from 70%, failure from 90%, as the TUI |
-| `SessionRow` | `Design/SessionRow.swift` | the one session row (§4.7) |
-| `RequestCard`, `ActionButton` | `Design/RequestCard.swift` | approvals and questions; 48 pt buttons |
-| `PageHeader`, `SignalStrip`, `SettingsList`, `SortableTable`, `RelativeTime` | `Design/` | the design system (§8.4) |
-| `SheetScaffold`, `Field`, `InputBox`, `ChoiceChips`, `DetailRow` | `Design/Sheet.swift` | every sheet and form |
-| `Card`, `Chip`, `SectionHeading` | `Design/Theme.swift` | surfaces and headings |
-| `ProjectIcon`, `ProviderLogo` | `Design/` | a project's tile; a provider's mark |
-| `Pane`, `PaneButton`, `IconButton`, `Sidebar` | `DesktopShell.swift` | the regular-width frame; `PaneButton(prominent:)` is a page's main action |
-| `HeaderButton`, `HeaderLabel`, `headerControl`, `HeaderMenuStyle`, `titleLine` | `Design/HeaderButton.swift` | every page, pane and session header's controls (§8.4) |
-| `SessionColumn` | `SessionView.swift` | the column the header, banner, transcript and composer share |
-| `FlowProgress` | `Design/FlowProgress.swift` | a guided flow's steps (Add a machine): numbered circles on the Mac, bars on the iPhone |
+The design system (DS.1) is specified in
+[`apple/HerderKit/DESIGN.md`](../apple/HerderKit/DESIGN.md): principles, colour roles for
+light and dark, the type, spacing, radius, height and motion scales, every component with its
+do and don't, and the checklist for moving a screen onto it. `DesignGallery` draws them all;
+`DesignGalleryScreenshotTests` renders it light and dark at a Mac's and an iPhone's width.
+`StatusGlyph`, `PRBadge`, `UsageBar`, `SessionRow`, `RequestCard`, `ProjectIcon`,
+`ProviderLogo`, `FlowProgress` and `SessionColumn` keep their rules below and in their files.
 
 ### 8.4 Design system (P14.2)
 
 The rules every screen follows from P14 on, and the component that carries each. A screen todo
-adopts them; nothing new is drawn by hand where a component exists. HerderKit's
-`DesignSystemScreenshotTests` draws them all on one sheet
-([`screenshots/p14-2/design-system.png`](screenshots/p14-2/design-system.png)); each has an
-Xcode preview in its file.
+adopts them; nothing new is drawn by hand where a component exists. `DesignGallery` draws them all (DESIGN.md).
 
 - **The header says what is true now** (`PageHeader`, which `Pane` draws). A title at the page
   size, a live status sentence built from the page's state ("9 open · 3 working"), then the
@@ -1196,8 +1143,8 @@ Xcode preview in its file.
   `SwitchRow` per switch with a sentence that says what it does, the destructive action bottom
   left and Done, in the action colour, bottom right. Its changes apply at once, as on the page.
   A group that grows ends in an `AddRow` ("+ Add person…"). Switches are the settings switch
-  (`.toggleStyle(.settings)`): `Theme.switchOn` green on, a clearly dark `Theme.switchOff`
-  track off. `Theme.action` blue is for primary sheet buttons, add rows and editable values;
+  (`.toggleStyle(.settings)`): `Theme.success` green on, a clearly dark `Theme.switchOff`
+  track off. `Theme.accent` blue is for primary sheet buttons, add rows and editable values;
   `Theme.danger` red for what removes or forgets, on its own page only; an `Avatar`'s fill
   comes from `Theme.avatars`, picked by FNV-1a of the person's id so it never changes.
 - **Collections are tables** (`SortableTable`). Anything over about four items of one kind.
@@ -1210,12 +1157,10 @@ Xcode preview in its file.
 - **Type scale** (`Theme.page`, `.title`, `.body`, `.meta`): 20 page · 14 section and row
   title · 13 body · 11.5 meta (times, counts, hints) on the Mac; on iOS the nearest Dynamic
   Type styles (title 2, headline, subheadline, footnote).
-- **One primary button style, never white** (`View.primaryFill(in:on:)`). The dark raised fill
-  (`Theme.primaryFill`) with a lighter border (`Theme.primaryStroke`) and semibold
-  `Theme.text`. `ActionButton(.primary)`, `PillButton(prominent:)`, `PaneButton(prominent:)`, the
-  send button, selected choice chips and selected header buttons all draw it. A page has one
-  primary action; the rest are `Theme.raised` secondary buttons.
-- **Amber means needs you** (`Theme.accent`), and nothing else uses it.
+- **One primary button style** (`HerderButtonStyle.primary`): the accent fill with white
+  text. A page has one primary action; the rest are `.secondary`, `.ghost` or in a `MoreMenu`.
+- **Amber means needs you** (`Theme.attention`), and warnings; blue (`Theme.accent`) means
+  clickable or selected.
 - **Every problem carries its fix.** Anything warning- or error-coloured has its action
   button beside it.
 
