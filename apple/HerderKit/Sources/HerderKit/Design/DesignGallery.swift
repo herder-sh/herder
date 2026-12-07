@@ -19,6 +19,7 @@ struct DesignGallery: View {
         stress ? "cargo test -p herder-store migration -- --test-threads 1 --nocapture" : "cargo test -p herder-store migration"
     }
     private var branch: String { stress ? "fix-migration-race-with-index-rebuild" : "fix-migration-race" }
+    private var hubName: String { stress ? "herder-hub-in-the-basement-rack" : "studio" }
     private var path: String { stress ? "~/code/herder-sh/herder/crates/herder-store" : "~/code/app" }
 
     var body: some View {
@@ -42,7 +43,7 @@ struct DesignGallery: View {
                 }
             }
             screen("Machines") {
-                GalleryWindow(title: "Machines", selected: "Machines", height: 540, compact: compact) {
+                GalleryWindow(title: "Machines", selected: "Machines", height: 720, compact: compact) {
                     // Every page adds the same way: a toolbar + on the iPhone, a labelled button
                     // on the Mac.
                     if compact {
@@ -127,13 +128,13 @@ struct DesignGallery: View {
                     mark("claude")
                 } accessories: {
                     // On the iPhone the tag says hub or machine; the subtitle says only its state.
-                    ScopeTag(.hub("studio"))
+                    ScopeTag(.hub(hubName))
                     if !compact {
                         usage(42)
                         status(.success, "In use")
                     }
                 } menu: {
-                    loginMenu(.hub("studio"))
+                    loginMenu(.hub(hubName))
                 }
                 RowDivider()
                 DataRow(title: email, subtitle: compact ? "Fallback" : "Machine login · CLI 2.1.304",
@@ -156,7 +157,7 @@ struct DesignGallery: View {
                     // Its columns stay where the other rows have them: the tag, the action in the
                     // usage's place, then the state. On the iPhone the action is the menu's first
                     // item, so the row's state keeps its room.
-                    ScopeTag(.hub("studio"))
+                    ScopeTag(.hub(hubName))
                     if !compact {
                         Button("Sign In Again…") {}.buttonStyle(.secondary).controlSize(.small)
                             .frame(width: Self.usageWidth, alignment: .trailing)
@@ -164,7 +165,7 @@ struct DesignGallery: View {
                     }
                 } menu: {
                     if compact { Button("Sign In Again…", systemImage: "person.badge.key") {} }
-                    loginMenu(.hub("studio"))
+                    loginMenu(.hub(hubName))
                 }
             }
             providerSection("Codex", count: 1) {
@@ -232,7 +233,7 @@ struct DesignGallery: View {
     private var hubRemoval: DestructiveAction {
         DestructiveAction(
             verb: "Remove", object: "Claude login", identity: email,
-            scope: .hub("studio"),
+            scope: .hub(hubName),
             consequences: ["Sessions using it move to the hub’s other logins."],
             recovery: nil,
             irreversible: "The sign-in is deleted. Someone has to sign in to Claude again to use it.") { nil }
@@ -302,7 +303,7 @@ struct DesignGallery: View {
 
     private var machines: some View {
         VStack(alignment: .leading, spacing: Space.p8) {
-            SectionHeader("Hub studio", count: 3).padding(.horizontal, Space.p4)
+            SectionHeader("Hub \(hubName)", count: 3).padding(.horizontal, Space.p4)
             SettingsGroup {
                 machine(machineName, compact ? "Linux · 4 sessions" : "Linux · herder 0.21.0 · 4 sessions", symbol: "server.rack", tone: .success, state: "Connected")
                 RowDivider()
@@ -318,6 +319,19 @@ struct DesignGallery: View {
                     KeyValueRow("Round trip", "38 ms")
                 }
                 .padding(Theme.cellPadding)
+            }
+            SectionHeader("Ways in").padding(.horizontal, Space.p4).padding(.top, Space.p12)
+            SettingsGroup {
+                DisclosureRow(title: "Tailscale", value: stress ? "Working through the relay in Frankfurt" : "Working",
+                              isExpanded: .constant(false)) {
+                    Image(systemName: "network").foregroundStyle(Theme.secondary)
+                } content: { EmptyView() }
+                RowDivider()
+                DisclosureRow(title: stress ? "Own VPN on the office WireGuard gateway" : "Own VPN",
+                              value: stress ? "Not set up on this machine yet" : "Not set up",
+                              isExpanded: .constant(false)) {
+                    Image(systemName: "lock.shield").foregroundStyle(Theme.secondary)
+                } content: { EmptyView() }
             }
         }
         .frame(maxWidth: Theme.settingsWidth)

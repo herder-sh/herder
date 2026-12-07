@@ -243,13 +243,22 @@ struct DestructiveConfirmation: View {
     private var confirmButton: some View {
         Button(role: .destructive) { perform() } label: {
             Group {
-                if running { ProgressView().controlSize(.small).tint(Theme.onAccent) } else { Text(action.confirmTitle) }
+                if running { ProgressView().controlSize(.small).tint(Theme.onAccent) } else { confirmLabel }
             }
             .frame(maxWidth: touch ? .infinity : nil)
         }
         .buttonStyle(.dangerSolid)
         .disabled(running || !action.confirms(typed))
         .accessibilityIdentifier("destructive-confirm")
+    }
+
+    /// The button names the scope when it fits on one line, and is only the verb when a long
+    /// name would cut it; the Where fact above names the scope in full either way.
+    private var confirmLabel: some View {
+        ViewThatFits(in: .horizontal) {
+            Text(action.confirmTitle)
+            Text(action.verb)
+        }
     }
 
     private func perform() {
