@@ -74,7 +74,7 @@ struct MachinePage: View {
     @State private var newAddress = ""
     @State private var addingAccount = false
     @State private var setup: ProvidersView.Setup?
-    @State private var confirmingForget = false
+    @State private var confirming: DestructiveAction?
     @State private var showingAddresses = false
     @State private var error: String?
     @State private var saves = Autosave()
@@ -132,7 +132,7 @@ struct MachinePage: View {
                 }
                 DangerZone {
                     SettingRow(label: "Forget this machine", hint: "Pair again to get it back") {
-                        DangerButton(title: "Forget…") { confirmingForget = true }
+                        DangerButton(title: "Forget…") { confirming = forgetting(machine.name) }
                     }
                 }
             } else {
@@ -146,15 +146,7 @@ struct MachinePage: View {
         }
         .onAppear { name = machine?.name ?? "" }
         .onChange(of: editingName) { if !editingName { rename() } }
-        .confirmationDialog("Forget \(machine?.name ?? "") on this device?", isPresented: $confirmingForget,
-                            titleVisibility: .visible) {
-            Button("Forget", role: .destructive) {
-                perform { try fleet.forget(hostId) }
-                pages.close()
-            }
-        } message: {
-            Text("Pair again to get it back.")
-        }
+        .destructiveConfirmation($confirming)
     }
 
     /// The connection in the title's chip, coloured by how it is, with the last round trip
@@ -571,6 +563,18 @@ struct MachinePage: View {
         var addresses = addresses
         addresses.swapAt(from, to)
         perform { try fleet.setAddresses(hostId, to: addresses) }
+    }
+
+    /// What forgetting the machine, `name`, on this device asks first.
+    private func forgetting(_ name: String) -> DestructiveAction {
+        DestructiveAction(
+            verb: "Forget", object: "machine", identity: name, scope: .device, preposition: "on",
+            consequences: ["The machine, its sessions and your other devices are not changed."],
+            recovery: "Pair this device with it again.") {
+            perform { try fleet.forget(hostId) }
+            pages.close()
+            return nil
+        }
     }
 
     private func perform(_ action: () throws -> Void) {

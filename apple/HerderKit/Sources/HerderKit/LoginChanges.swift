@@ -31,18 +31,36 @@ enum LoginTarget: Equatable {
     /// is, so has none shown.
     static func renamable(_ login: ProviderAccounts.Login) -> Bool { !login.isHubProxy }
 
-    /// What removing it asks first, the login shown as `title`; `row` is the machine chosen
-    /// when the login is on several.
-    func removalQuestion(title: String, row: AccountMachine? = nil) -> (title: String, message: String) {
+    /// What removing `login` asks first, carried out through `changes`; `row` is the machine
+    /// chosen when it is on several, nil until one is.
+    @MainActor func removal(of login: ProviderAccounts.Login, row: AccountMachine? = nil,
+                 through changes: LoginChanges) -> DestructiveAction? {
+        let provider = ModelCatalog.providerName(login.provider)
         switch self {
-        case .hubLogin:
-            return ("Remove \(title) from the hub?",
-                    "The hub’s CLIProxyAPI drops the login and its tokens. Sessions on it move to its other logins.")
+        case .hubLogin(_, let name):
+            return .hubLogin(login.email ?? name, label: login.subtitle ?? "", provider: provider,
+                             hub: login.hub?.name ?? "") { await changes.remove(self) }
         case .accounts(let rows):
-            if let row = row ?? (rows.count == 1 ? rows.first : nil) { return row.removalQuestion(title: title) }
-            return ("Remove \(title) from which machine?",
-                    "Archive its sessions there first. The login stays in its config directory, so adding it again finds it signed in.")
+            guard let row = row ?? (rows.count == 1 ? rows.first : nil) else { return nil }
+            return row.removal(login.title, label: login.subtitle ?? "", provider: provider) {
+                await changes.remove(self, row: row)
+            }
         }
+    }
+}
+
+extension DestructiveAction {
+    /// Deleting one of a hub's logins, by its email: it goes from the hub, so from every
+    /// machine that uses it, and its sign-in is gone for good.
+    static func hubLogin(_ email: String, label: String, provider: String, hub: String,
+                         perform: @escaping @MainActor () async -> String?) -> DestructiveAction {
+        DestructiveAction(
+            verb: "Delete", object: "hub login", identity: email,
+            detail: label.caseInsensitiveCompare(email) == .orderedSame ? "" : label,
+            scope: .hub(hub),
+            consequences: ["Sessions on it move to the hub’s other \(provider) logins."],
+            irreversible: "The sign-in is deleted. To use \(email) again, someone has to sign in to \(provider) again.",
+            perform: perform)
     }
 }
 

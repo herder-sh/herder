@@ -18,6 +18,7 @@ use herder_client_core::{
 };
 use herder_protocol::{Account, AccountId, HostId, Role, SessionStatus};
 
+use crate::destructive::{self, Removal, Scope};
 use crate::lists;
 
 /// What Hub and the machines' pages do to the profile; the app's client, a fake in tests.
@@ -260,7 +261,7 @@ impl Machines {
         about.add_css_class("meta");
         line.append(&about);
         if account.hub_login.is_some() {
-            let hub = gtk::Label::new(Some("hub"));
+            let hub = gtk::Label::new(Some("Hub · all machines"));
             hub.add_css_class("chip");
             line.append(&hub);
         }
@@ -274,41 +275,32 @@ impl Machines {
             let page = self.clone();
             let host_id = machine.host_id.clone();
             let machine = machine.name.clone();
-            let (account_id, label) = (account.account_id.clone(), account.label.clone());
+            let account = account.clone();
             remove.connect_clicked(move |button| {
-                page.remove_account(button, &host_id, &machine, &account_id, &label);
+                page.remove_account(button, &host_id, &machine, &account);
             });
             line.append(&remove);
         }
         line
     }
 
-    /// Asks before removing `account_id` from `host_id`: the daemon refuses while its
-    /// sessions are unarchived, and keeps its login.
+    /// Asks before removing `account` from `host_id`, the machine `machine`: the daemon
+    /// refuses while its sessions are unarchived, and keeps its login.
     fn remove_account(
         &self,
         anchor: &gtk::Button,
         host_id: &HostId,
         machine: &str,
-        account_id: &AccountId,
-        label: &str,
+        account: &Account,
     ) {
         let Some(remove) = self.state.borrow().remove_account.clone() else {
             return;
         };
-        let dialog = adw::AlertDialog::builder()
-            .heading(format!("Remove {label} from {machine}?"))
-            .body("Its sessions must be archived first. The login stays in its config dir.")
-            .default_response("cancel")
-            .close_response("cancel")
-            .build();
-        dialog.add_responses(&[("cancel", "Cancel"), ("remove", "Remove")]);
-        dialog.set_response_appearance("remove", adw::ResponseAppearance::Destructive);
-        let (host_id, account_id) = (host_id.clone(), account_id.clone());
-        dialog.connect_response(Some("remove"), move |_, _| {
+        let removal = account_removal(account, machine);
+        let (host_id, account_id) = (host_id.clone(), account.account_id.clone());
+        destructive::confirm(anchor, &removal, move || {
             remove(host_id.clone(), account_id.clone());
         });
-        dialog.present(Some(anchor));
     }
 
     fn act(&self, anchor: &gtk::Button, act: Act, host_id: &HostId, name: &str) {
@@ -343,24 +335,16 @@ impl Machines {
                 dialog.present(Some(anchor));
             }
             Act::Forget => {
-                let dialog = adw::AlertDialog::builder()
-                    .heading(format!("Forget {name}?"))
-                    .body(
-                        "This device stops showing the machine and drops its key there. Its \
-                         sessions keep running; add it again to see them.",
-                    )
-                    .default_response("cancel")
-                    .close_response("cancel")
-                    .build();
-                dialog.add_responses(&[("cancel", "Cancel"), ("forget", "Forget")]);
-                dialog.set_response_appearance("forget", adw::ResponseAppearance::Destructive);
+                let removal = Removal::new("Forget", "machine", name, Scope::Device)
+                    .on()
+                    .also("The machine and its sessions keep running; your other devices still show it.")
+                    .undo("Add it again to see it here.");
                 let host_id = host_id.clone();
-                dialog.connect_response(Some("forget"), move |_, _| {
+                destructive::confirm(anchor, &removal, move || {
                     if let Err(err) = ops.forget(host_id.clone()) {
                         glib::g_warning!("herder", "forgetting: {err}");
                     }
                 });
-                dialog.present(Some(anchor));
             }
         }
     }
@@ -572,6 +556,40 @@ fn connection_words(machine: &Machine) -> String {
         }
         (state, _) => lists::connection(state).to_owned(),
     }
+}
+
+/// What removing `account` from the machine `machine` asks: only that machine loses it.
+pub fn account_removal(account: &Account, machine: &str) -> Removal {
+    let provider = crate::draft::provider_name(&account.provider);
+    let identity = account.email.as_deref().unwrap_or(&account.label);
+    let detail = if account.label.eq_ignore_ascii_case(identity) {
+        ""
+    } else {
+        &account.label
+    };
+    let (object, recovery) = match (&account.endpoint, &account.key_secret) {
+        (None, _) => (
+            format!("{provider} login"),
+            format!("The sign-in stays on {machine}’s disk, so adding it again is instant."),
+        ),
+        (Some(_), Some(_)) => (
+            format!("{provider} endpoint"),
+            "Its key stays on the hub, so adding it again is instant.".to_owned(),
+        ),
+        (Some(_), None) => (
+            format!("{provider} endpoint"),
+            "Add it again with its endpoint and key.".to_owned(),
+        ),
+    };
+    Removal::new(
+        "Remove",
+        &object,
+        identity,
+        Scope::Machine(machine.to_owned()),
+    )
+    .detail(detail)
+    .also("Other machines and the hub are not changed.")
+    .undo(recovery)
 }
 
 #[cfg(test)]

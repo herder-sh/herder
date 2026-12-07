@@ -16,7 +16,7 @@ struct BotPage: View {
     @State private var users: People
     @State private var saves = Autosave()
     @State private var sheet: BotSheet?
-    @State private var confirmingRemove = false
+    @State private var confirming: DestructiveAction?
     @State private var error: String?
     @Environment(\.pages) private var pages
 
@@ -75,7 +75,7 @@ struct BotPage: View {
                     }
                     DangerZone {
                         SettingRow(label: "Remove this bot", hint: "Its tokens stay in the hub; linked sessions keep their threads") {
-                            DangerButton(title: "Remove…") { confirmingRemove = true }
+                            DangerButton(title: "Remove…") { confirming = removal(bot.name, on: machine?.name ?? hostId) }
                         }
                     }
                 } else {
@@ -97,7 +97,7 @@ struct BotPage: View {
                 switch sheet {
                 case .person(let id): personSheet(bot, id: id)
                 case .addPerson: AddPersonSheet(bot: bot) { user in change(user.externalUserId) { $0.allow.append(user) } }
-                case .knowledge: BotKnowledgeSheet(knowledge: knowledge, name: bot.name)
+                case .knowledge: BotKnowledgeSheet(knowledge: knowledge, name: bot.name, machine: machine?.name ?? "")
                 case .newThreads: newThreadsSheet(bot, machine: machine)
                 case .channel(let id): channelSheet(bot, id: id, machine: machine)
                 case .addChannel: AddChannelSheet(bot: bot, projects: machine?.projects ?? [], projectName: fleet.projectName) { binding in
@@ -106,19 +106,23 @@ struct BotPage: View {
                 }
             }
         }
-        .confirmationDialog("Remove \(bot?.name ?? botId)?", isPresented: $confirmingRemove, titleVisibility: .visible) {
-            Button("Remove", role: .destructive) {
-                Task {
-                    do {
-                        try await bots.remove(botId)
-                        pages.close()
-                    } catch {
-                        self.error = describe(error)
-                    }
-                }
+        .destructiveConfirmation($confirming)
+    }
+
+    /// What removing the bot `name` from the machine `machine` asks first.
+    private func removal(_ name: String, on machine: String) -> DestructiveAction {
+        let (bots, botId, pages) = (bots, botId, pages)
+        return DestructiveAction(
+            verb: "Remove", object: "bot", identity: name, scope: .machine(machine),
+            consequences: ["It disconnects from its chat now, and its settings are deleted."],
+            recovery: "Its tokens stay in the hub, so it can be added again.") {
+            do {
+                try await bots.remove(botId)
+                pages.close()
+                return nil
+            } catch {
+                return describe(error)
             }
-        } message: {
-            Text("It disconnects from its chat now.")
         }
     }
 

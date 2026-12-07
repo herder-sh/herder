@@ -53,7 +53,7 @@ struct SkillsPage: View {
     @Binding var sheet: AppSheet?
     var session: SessionKey?
     @State private var tab = SkillsTab.library
-    @State private var deleting: SkillLibrary.Skill?
+    @State private var deleting: DestructiveAction?
     @State private var repoURL = ""
     @State private var projectId: ProjectId?
 
@@ -75,14 +75,7 @@ struct SkillsPage: View {
             case .project: projectTab(projects)
             }
         }
-        .confirmationDialog("Delete \(deleting?.name ?? "")?", isPresented: Binding(
-            get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
-            Button("Delete", role: .destructive) {
-                if let deleting { run("Could not delete \(deleting.name)") { try await fleet.deleteSkill(deleting.name) } }
-            }
-        } message: {
-            Text("It is removed from the library on every machine.")
-        }
+        .destructiveConfirmation($deleting)
     }
 
     private func tabButton(_ value: SkillsTab, _ title: String, count: Int) -> some View {
@@ -158,7 +151,7 @@ struct SkillsPage: View {
             columns.append(SortableColumn("", width: 30, alignment: .trailing) { skill in
                 Menu {
                     Button("Edit", systemImage: "pencil") { sheet = .skill(.existing(skill.name, description: skill.description)) }
-                    Button("Delete", systemImage: "trash", role: .destructive) { deleting = skill }
+                    Button("Delete", systemImage: "trash", role: .destructive) { deleting = deletion(skill.name) }
                 } label: {
                     Image(systemName: "ellipsis").foregroundStyle(Theme.secondary).frame(width: 30, height: 24).hitTarget()
                 }
@@ -273,6 +266,16 @@ struct SkillsPage: View {
     }
 
     /// Runs a change of the library; a refusal shows as a toast headed `failure`.
+    /// What deleting the skill `name` from the library asks first.
+    private func deletion(_ name: String) -> DestructiveAction {
+        DestructiveAction(
+            verb: "Delete", object: "skill", identity: name, scope: .allMachines,
+            consequences: ["It goes from the library on every machine. Sessions no longer get it."]) {
+            run("Could not delete \(name)") { try await fleet.deleteSkill(name) }
+            return nil
+        }
+    }
+
     private func run(_ failure: String, _ action: @escaping () async throws -> Void) {
         Task {
             do { try await action() } catch { fleet.toast = .failure(failure, error) }

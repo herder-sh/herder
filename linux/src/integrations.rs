@@ -17,6 +17,7 @@ use herder_protocol::{
     HostId, PermissionMode, Provider, Role, SecretRef, SecretValue,
 };
 
+use crate::destructive::{Removal, Scope};
 use crate::hub::is_hub;
 use crate::session_view::Sender;
 
@@ -437,6 +438,16 @@ impl IntegrationsPage {
             glib::ControlFlow::Continue
         });
         this
+    }
+
+    /// The name of the machine `host_id`, or its id while it is not listed.
+    pub fn machine_name(&self, host_id: &HostId) -> String {
+        let state = self.state.borrow();
+        let machine = state
+            .machines
+            .iter()
+            .find(|machine| &machine.host_id == host_id);
+        machine.map_or_else(|| host_id.to_string(), |machine| machine.name.clone())
     }
 
     pub fn widget(&self) -> &adw::NavigationView {
@@ -1529,20 +1540,19 @@ impl BotPage {
             .build();
         button.add_css_class("destructive-action");
         let page = integrations.clone();
-        let (host, id, name) = (host_id.clone(), bot_id.clone(), bot.name.clone());
+        let (host, id) = (host_id.clone(), bot_id.clone());
+        let removal = Removal::new(
+            "Remove",
+            "bot",
+            &bot.name,
+            Scope::Machine(machine.name.clone()),
+        )
+        .also("It disconnects from its chat now, and its settings are deleted.")
+        .undo("Its tokens stay in the hub, so it can be added again.");
         button.connect_clicked(move |button| {
-            let dialog = adw::AlertDialog::builder()
-                .heading(format!("Remove {name}?"))
-                .body("It disconnects from its chat now.")
-                .default_response("cancel")
-                .close_response("cancel")
-                .build();
-            dialog.add_responses(&[("cancel", "Cancel"), ("remove", "Remove")]);
-            dialog.set_response_appearance("remove", adw::ResponseAppearance::Destructive);
             let page = page.clone();
             let (host, id) = (host.clone(), id.clone());
-            dialog.connect_response(Some("remove"), move |_, _| page.remove(&host, &id));
-            dialog.present(Some(button));
+            crate::destructive::confirm(button, &removal, move || page.remove(&host, &id));
         });
         remove.add_suffix(&button);
         danger.add(&remove);

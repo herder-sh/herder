@@ -187,12 +187,15 @@ struct AccountPageTests {
         #expect(await missing.remove { _, _ in Issue.record("sent"); return .applied } == nil)
     }
 
-    @Test func itAsksFirstAndSaysTheLoginStays() throws {
+    @Test func itAsksFirstAndSaysOnlyThatMachineAndTheSignInStays() throws {
         let row = try #require(try rows(machines()).first)
-        let question = row.removalQuestion(title: "work")
-        #expect(question.title == "Remove work from work-mbp?")
-        #expect(question.message.hasPrefix("Archive its sessions there first."))
-        #expect(question.message.contains("stays in its config directory"))
+        let asked = row.removal("work", label: "Work", provider: "Claude") { nil }
+        #expect(asked.title == "Remove Claude login work from work-mbp?")
+        #expect(asked.detail == "")
+        #expect(asked.scope == .machine("work-mbp"))
+        #expect(asked.recovery == "The sign-in stays on work-mbp’s disk, so adding it again is instant.")
+        #expect(asked.confirmTitle == "Remove from work-mbp")
+        #expect(!asked.needsTyping)
     }
 
     @Test func onlyAnOwnerMayRemoveAnAccount() throws {

@@ -8,7 +8,9 @@ import SwiftUI
 struct BotKnowledgeSheet: View {
     let knowledge: BotKnowledge
     let name: String
-    @State private var confirmingClear = false
+    /// The machine the bot runs on, by name.
+    var machine = ""
+    @State private var confirming: DestructiveAction?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -18,7 +20,7 @@ struct BotKnowledgeSheet: View {
         } footer: {
             Spacer()
             if knowledge.editable {
-                DangerButton(title: "Clear memory…") { confirmingClear = true }
+                DangerButton(title: "Clear memory…") { confirming = clearing() }
                     .disabled(knowledge.list.isEmpty)
                     .accessibilityIdentifier("bot-clear-memory")
             }
@@ -27,10 +29,18 @@ struct BotKnowledgeSheet: View {
                 .keyboardShortcut(.defaultAction)
         }
         .task { await knowledge.reload() }
-        .confirmationDialog("Clear what \(name) remembers?", isPresented: $confirmingClear, titleVisibility: .visible) {
-            Button("Clear memory", role: .destructive) { Task { await knowledge.clear() } }
-        } message: {
-            Text("Its instructions stay. New conversations start knowing nothing else.")
+        .destructiveConfirmation($confirming)
+    }
+    /// What clearing the bot's memory asks first.
+    private func clearing() -> DestructiveAction {
+        let knowledge = knowledge
+        return DestructiveAction(
+            verb: "Clear", object: "the memory of", identity: name,
+            scope: .machine(machine.isEmpty ? "its machine" : machine), preposition: "on",
+            consequences: ["What it learned is deleted. Its instructions stay.",
+                           "New conversations start knowing nothing else."]) {
+            await knowledge.clear()
+            return nil
         }
     }
 }

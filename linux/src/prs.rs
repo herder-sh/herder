@@ -13,6 +13,7 @@ use adw::prelude::*;
 use gtk::gio;
 use herder_protocol::{CiStatus, Mergeable, PrState, PullRequest, ReviewStatus};
 
+use crate::destructive::{Removal, Scope};
 use crate::transcript::{hbox, line_label, vbox};
 
 /// Unlinks the PR with this number from its session.
@@ -247,23 +248,15 @@ pub fn strip(prs: &[PullRequest], compact: bool, unlink: Option<Unlink>) -> gtk:
 
 /// Asks before unlinking PR `number`, as the TUI's confirm does for destructive actions.
 fn confirm_unlink(parent: &impl IsA<gtk::Widget>, number: u64, unlink: Unlink) {
-    let dialog = adw::AlertDialog::builder()
-        .heading(format!("Unlink #{number}?"))
-        .body(
-            "herder stops tracking this pull request for the session. \
-             It can be linked again by its number.",
-        )
-        .close_response("cancel")
-        .default_response("cancel")
-        .build();
-    dialog.add_responses(&[("cancel", "Cancel"), ("unlink", "Unlink")]);
-    dialog.set_response_appearance("unlink", adw::ResponseAppearance::Destructive);
-    dialog.connect_response(None, move |_, response| {
-        if response == "unlink" {
-            unlink(number);
-        }
-    });
-    dialog.present(Some(parent));
+    let removal = Removal::new(
+        "Unlink",
+        "pull request",
+        &format!("#{number}"),
+        Scope::Session(String::new()),
+    )
+    .also("herder stops tracking it for the session. The pull request itself is not changed.")
+    .undo("Link it again by its number.");
+    crate::destructive::confirm(parent, &removal, move || unlink(number));
 }
 
 /// Asks for a PR to link, by its number or link, and links it.

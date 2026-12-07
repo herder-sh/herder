@@ -32,7 +32,7 @@ struct McpServersSection: View {
     let fleet: Fleet
     @State private var lists: McpServerLists?
     @State private var sheet: McpSheet?
-    @State private var removing: McpServerTable.Row?
+    @State private var removing: DestructiveAction?
     @State private var error: String?
 
     var body: some View {
@@ -73,15 +73,7 @@ struct McpServersSection: View {
         .sheet(item: $sheet) { sheet in
             if let lists { McpSheetView(fleet: fleet, lists: lists, sheet: sheet) }
         }
-        .confirmationDialog("Remove \(removing?.name ?? "")?",
-                            isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
-                            titleVisibility: .visible, presenting: removing) { row in
-            Button("Remove", role: .destructive) {
-                change(row) { servers, _ in servers.filter { $0.name != row.name } }
-            }
-        } message: { row in
-            Text("Sessions on \(row.places.map(\.machine).joined(separator: ", ")) lose it from their agent’s next start.")
-        }
+        .destructiveConfirmation($removing)
     }
 
     private func servers(_ table: McpServerTable, _ editable: Set<HostId>, compact: Bool) -> some View {
@@ -192,7 +184,7 @@ struct McpServersSection: View {
                 }
             }
             Divider()
-            Button("Remove…", systemImage: "trash", role: .destructive) { removing = row }
+            Button("Remove…", systemImage: "trash", role: .destructive) { removing = removal(row) }
         } label: {
             Image(systemName: "ellipsis").font(.callout.weight(.semibold)).foregroundStyle(Theme.secondary)
                 .frame(width: 28, height: 28).contentShape(.rect)
@@ -237,6 +229,19 @@ struct McpServersSection: View {
     }
 
     /// Changes the servers on each machine that has `row`'s server and this device can change.
+    /// What removing `row`'s server from every machine it is on asks first.
+    private func removal(_ row: McpServerTable.Row) -> DestructiveAction {
+        let machines = row.places.map(\.machine)
+        let scope: Scope = machines.count == 1 ? .machine(machines[0]) : .allMachines
+        return DestructiveAction(
+            verb: "Remove", object: "MCP server", identity: row.name, scope: scope,
+            consequences: ["Sessions on \(Directory.list(machines)) lose it from their agent’s next start."],
+            recovery: "Add it again with its settings.") {
+            change(row) { servers, _ in servers.filter { $0.name != row.name } }
+            return nil
+        }
+    }
+
     private func change(_ row: McpServerTable.Row,
                         _ body: @escaping ([McpServerSettings], HostId) -> [McpServerSettings]) {
         guard let lists else { return }
@@ -311,7 +316,7 @@ struct McpMachineServers: View {
     let lists: McpServerLists
     let machine: Machine
     @Binding var sheet: McpSheet?
-    @State private var removing: McpServerSettings?
+    @State private var removing: DestructiveAction?
     @State private var error: String?
 
     private var owner: Bool { machine.role == .owner }
@@ -328,15 +333,7 @@ struct McpMachineServers: View {
         .task(id: owner && connected) {
             if owner && connected { await lists.reload(machine.hostId) }
         }
-        .confirmationDialog("Remove \(removing?.name ?? "") from \(machine.name)?",
-                            isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
-                            titleVisibility: .visible, presenting: removing) { server in
-            Button("Remove", role: .destructive) {
-                change { $0.filter { $0.name != server.name } }
-            }
-        } message: { _ in
-            Text("Sessions there lose it from their agent’s next start.")
-        }
+        .destructiveConfirmation($removing)
     }
 
     @ViewBuilder private var content: some View {
@@ -422,7 +419,7 @@ struct McpMachineServers: View {
                 }
             }
             Divider()
-            Button("Remove…", systemImage: "trash", role: .destructive) { removing = server }
+            Button("Remove…", systemImage: "trash", role: .destructive) { removing = removal(server) }
         } label: {
             Image(systemName: "ellipsis").font(.callout.weight(.semibold)).foregroundStyle(Theme.secondary)
                 .frame(width: 28, height: 28).contentShape(.rect)
@@ -437,6 +434,17 @@ struct McpMachineServers: View {
 
     private func projectName(_ project: ProjectId) -> String {
         machine.projects.first { $0.projectId == project }?.name ?? project
+    }
+
+    /// What removing `server` from this machine asks first.
+    private func removal(_ server: McpServerSettings) -> DestructiveAction {
+        DestructiveAction(
+            verb: "Remove", object: "MCP server", identity: server.name, scope: .machine(machine.name),
+            consequences: ["Sessions on \(machine.name) lose it from their agent’s next start. Other machines keep theirs."],
+            recovery: "Add it again with its settings.") {
+            change { $0.filter { $0.name != server.name } }
+            return nil
+        }
     }
 
     private func change(_ body: @escaping ([McpServerSettings]) -> [McpServerSettings]) {

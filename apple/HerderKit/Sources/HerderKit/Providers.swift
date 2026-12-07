@@ -355,13 +355,13 @@ struct ProvidersView: View {
     /// The login being renamed from the list, and the label typed for it.
     @State private var renaming: Change?
     @State private var label = ""
-    /// The login asked about removing from the list.
-    @State private var removing: Change?
-    /// Why the last rename or removal from the list was refused.
+    /// The removal of a login asked about from the list.
+    @State private var removing: DestructiveAction?
+    /// Why the last rename from the list was refused.
     @State private var changeError: String?
     private let period = UsagePeriod.week
 
-    /// A login renamed or removed from the list, and what that changes.
+    /// A login renamed from the list, and what that changes.
     struct Change: Identifiable {
         let login: ProviderAccounts.Login
         let target: LoginTarget
@@ -429,24 +429,7 @@ struct ProvidersView: View {
             Text(change.target.onHub ? "On every host of the hub. Leave it empty to go back to its email."
                  : "On every machine you own.")
         }
-        .confirmationDialog(removing.map { question($0).title } ?? "", isPresented: Binding(
-            get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible,
-                            presenting: removing) { change in
-            switch change.target {
-            case .hubLogin:
-                Button("Remove Login", role: .destructive) { remove(change) }
-            case .accounts(let rows) where rows.count == 1:
-                Button("Remove Account", role: .destructive) { remove(change) }
-                    .disabled(!rows[0].place.connected)
-            case .accounts(let rows):
-                ForEach(rows) { row in
-                    Button("Remove from \(row.place.name)", role: .destructive) { remove(change, row: row) }
-                        .disabled(!row.place.connected)
-                }
-            }
-        } message: { change in
-            Text(question(change).message)
-        }
+        .destructiveConfirmation($removing)
     }
 
     /// The page's sections, a List on iPhone so each account row swipes, stacked in a scroll
@@ -498,18 +481,12 @@ struct ProvidersView: View {
                 label = login.subtitle ?? (login.email == nil ? login.account.label : "")
                 renaming = Change(login: login, target: target)
             },
-            remove: { login, target in removing = Change(login: login, target: target) }))
+            remove: { login, target, row in
+                removing = target.removal(of: login, row: row, through: LoginChanges(fleet: fleet))
+            }))
         HerderVersionsSection(fleet: fleet).padding(.top, 28)
         if !fleet.mcpMachines.isEmpty { McpServersSection(fleet: fleet).padding(.top, 28) }
         if let report, !report.models.isEmpty { models(report.models).padding(.top, 28) }
-    }
-
-    private func question(_ change: Change) -> (title: String, message: String) {
-        change.target.removalQuestion(title: change.login.title)
-    }
-
-    private func remove(_ change: Change, row: AccountMachine? = nil) {
-        Task { changeError = await LoginChanges(fleet: fleet).remove(change.target, row: row) }
     }
 
     /// The week's tokens and dollars per model, folded away until asked for.
@@ -567,7 +544,8 @@ struct ProvidersPage: View {
         /// What the user may rename and remove of a login; nil where they own none of it.
         var target: (ProviderAccounts.Login) -> LoginTarget? = { _ in nil }
         var rename: (ProviderAccounts.Login, LoginTarget) -> Void = { _, _ in }
-        var remove: (ProviderAccounts.Login, LoginTarget) -> Void = { _, _ in }
+        /// Asks before removing a login; from the given machine, when it is on several.
+        var remove: (ProviderAccounts.Login, LoginTarget, AccountMachine?) -> Void = { _, _, _ in }
     }
 
     let overview: ProvidersOverview
@@ -638,13 +616,13 @@ struct ProvidersPage: View {
 
     private func row(_ login: ProviderAccounts.Login) -> some View {
         var rename: (() -> Void)?
-        var remove: (() -> Void)?
+        var removals: [ProviderAccountRow.Removal] = []
         if let target = actions.target(login) {
-            remove = { actions.remove(login, target) }
+            removals = ProviderAccountRow.removals(target) { actions.remove(login, target, $0) }
             if LoginTarget.renamable(login) { rename = { actions.rename(login, target) } }
         }
         return ProviderAccountRow(login: login, usage: report?.logins[login.id], reported: report != nil,
-                                open: { actions.open(login) }, rename: rename, remove: remove)
+                                open: { actions.open(login) }, rename: rename, removals: removals)
     }
 
     // MARK: Needs you
@@ -775,8 +753,24 @@ struct ProviderAccountRow: View {
     let reported: Bool
     let open: () -> Void
     var rename: (() -> Void)?
-    var remove: (() -> Void)?
+    /// What its menu removes, each named for where from: one of the hub's logins from the hub,
+    /// a machine's login from one machine.
+    var removals: [Removal] = []
     @State private var hovered = false
+
+    struct Removal {
+        let title: String
+        let action: () -> Void
+    }
+
+    /// The removals `target` offers, each asking first through `ask` with the machine it is from:
+    /// "Delete Hub Login…", or "Remove from trash-can-01…" for each machine.
+    static func removals(_ target: LoginTarget, ask: @escaping (AccountMachine?) -> Void) -> [Removal] {
+        switch target {
+        case .hubLogin: [Removal(title: "Delete Hub Login…") { ask(nil) }]
+        case .accounts(let rows): rows.map { row in Removal(title: "Remove from \(row.place.name)…") { ask(row) } }
+        }
+    }
 
     var body: some View {
         Button(action: open) {
@@ -797,15 +791,20 @@ struct ProviderAccountRow: View {
         .contextMenu {
             Button("Open", systemImage: "arrow.right.circle", action: open)
             if let rename { Button("Rename…", systemImage: "pencil", action: rename) }
-            if let remove {
-                Divider()
-                Button("Remove…", systemImage: "trash", role: .destructive, action: remove)
+            if !removals.isEmpty { Divider() }
+            ForEach(removals, id: \.title) { removal in
+                Button(removal.title, systemImage: "trash", role: .destructive, action: removal.action)
             }
         }
         #if os(iOS)
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             // No destructive role: the row stays until the user confirms and the machines drop it.
-            if let remove { Button("Remove", systemImage: "trash", action: remove).tint(Theme.danger) }
+            // On several machines, its page asks which.
+            if let removal = removals.first {
+                Button(login.hubLogin != nil ? "Delete" : "Remove", systemImage: "trash",
+                       action: removals.count == 1 ? removal.action : open)
+                    .tint(Theme.danger)
+            }
             if let rename { Button("Rename", systemImage: "pencil", action: rename).tint(Theme.secondary) }
         }
         #endif
@@ -863,6 +862,8 @@ struct ProviderAccountRow: View {
             if subtitle, let label = login.subtitle {
                 Text(label).foregroundStyle(Theme.tertiary).lineLimit(1).truncationMode(.tail)
             }
+            // Where it lives, at a glance: a hub login is the hub's, for every machine on it.
+            if login.hubLogin != nil { Badge(text: "Hub · all machines") }
             if login.endpoint != nil && !login.isHubProxy { Badge(text: "Endpoint") }
             if !login.fallbackOn.isEmpty { Badge(text: "Fallback") }
         }

@@ -17,6 +17,7 @@ use herder_protocol::{
     Timestamp,
 };
 
+use crate::destructive::{Removal, Scope};
 use crate::session_view::Sender;
 
 /// Shows a refusal over the window.
@@ -1103,16 +1104,11 @@ impl SkillsPage {
     }
 
     fn confirm_delete(&self, parent: &gtk::Button, name: &str) {
-        let dialog = adw::AlertDialog::builder()
-            .heading(format!("Delete {name}?"))
-            .body("It is removed from the library on every machine.")
-            .build();
-        dialog.add_responses(&[("cancel", "Cancel"), ("delete", "Delete")]);
-        dialog.set_response_appearance("delete", adw::ResponseAppearance::Destructive);
-        dialog.set_close_response("cancel");
+        let removal = Removal::new("Delete", "skill", name, Scope::AllMachines)
+            .also("It goes from the library on every machine. Sessions no longer get it.");
         let page = self.clone();
         let name = name.to_owned();
-        dialog.connect_response(Some("delete"), move |_, _| {
+        crate::destructive::confirm(parent, &removal, move || {
             let write = page.write(CommandBody::DeleteSkill { name: name.clone() });
             let page = page.clone();
             let name = name.clone();
@@ -1122,7 +1118,6 @@ impl SkillsPage {
                 }
             });
         });
-        dialog.present(Some(parent));
     }
 
     /// Writes a skill's `SKILL.md`: a new one, or one of the library's by name and description.

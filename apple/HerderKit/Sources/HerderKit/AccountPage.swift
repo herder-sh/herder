@@ -33,12 +33,24 @@ struct AccountMachine: Equatable, Identifiable {
         return account.hubLogin == nil && place.owner
     }
 
-    /// What removing the row's account asks first.
-    func removalQuestion(title: String) -> (title: String, message: String) {
-        let message = account?.endpoint == nil
-            ? "Archive its sessions there first. The login stays in its config directory, so adding it again finds it signed in."
-            : "Archive its sessions there first. \(place.name) forgets its endpoint and key."
-        return ("Remove \(title) from \(place.name)?", message)
+    /// What removing the row's account, the `provider` login `identity`, asks first: it goes
+    /// from this machine alone, and what stays behind.
+    @MainActor func removal(_ identity: String, label: String, provider: String,
+                 perform: @escaping @MainActor () async -> String?) -> DestructiveAction {
+        let machine = place.name
+        let recovery = if account?.endpoint == nil {
+            "The sign-in stays on \(machine)’s disk, so adding it again is instant."
+        } else if account?.keySecret != nil {
+            "Its key stays on the hub, so adding it again is instant."
+        } else {
+            "Add it again with its endpoint and key."
+        }
+        var consequences = ["Other machines and the hub are not changed."]
+        if account?.endpoint != nil { consequences.insert("\(machine) forgets the endpoint and its key.", at: 0) }
+        return DestructiveAction(
+            verb: "Remove", object: account?.endpoint == nil ? "\(provider) login" : "\(provider) endpoint",
+            identity: identity, detail: label.caseInsensitiveCompare(identity) == .orderedSame ? "" : label,
+            scope: .machine(machine), consequences: consequences, recovery: recovery, perform: perform)
     }
 
     /// Removes the row's account from its machine. Nil once removed; else the daemon's refusal,
@@ -130,8 +142,7 @@ struct AccountPage: View {
     @State private var editingDirectory: AccountMachine?
     @State private var directory = ""
     @State private var error: String?
-    @State private var removing: AccountMachine?
-    @State private var removeError: String?
+    @State private var removing: DestructiveAction?
     @State private var saves = Autosave()
     @FocusState private var editingLabel: Bool
     private let period = UsagePeriod.week
@@ -145,7 +156,7 @@ struct AccountPage: View {
         let rows = login.map { AccountMachine.rows($0, machines: fleet.machines, summaries: fleet.lists.machines) } ?? []
         DetailPage(title: login?.title ?? "Account",
                    chip: rows.contains { if case .signedOut = $0.state { true } else { false } }
-                       ? StatusChip(text: "Signed out", urgency: .needsYou) : nil,
+                       ? StatusChip(text: "Signed out", urgency: .needsYou) : login.flatMap(Self.scope).map { StatusChip(text: $0) },
                    status: login.map(status) ?? "") {
             if let login { ProviderMark(provider: login.provider, size: 28) }
         } actions: {
@@ -158,7 +169,7 @@ struct AccountPage: View {
                 usage(login).detailSection(period.title)
                 machines(login, rows: rows).detailSection("Machines")
                 settings(login, rows: rows).detailSection("Settings")
-                dangerZone(rows)
+                dangerZone(login, rows: rows)
                 AboutSection {
                     DetailRow(label: "Provider", value: ModelCatalog.providerName(login.provider))
                     DetailRow(label: "Endpoint", value: url, mono: true)
@@ -184,7 +195,7 @@ struct AccountPage: View {
                 usage(login).detailSection(period.title)
                 machines(login, rows: rows).detailSection("Machines")
                 settings(login, rows: rows).detailSection("Settings")
-                dangerZone(rows)
+                dangerZone(login, rows: rows)
                 AboutSection {
                     DetailRow(label: "Provider", value: ModelCatalog.providerName(login.provider))
                     if let email = login.email { DetailRow(label: "Email", value: email) }
@@ -218,13 +229,7 @@ struct AccountPage: View {
         } message: {
             Text("Leave it empty for the provider’s default login. Archive every session on the machine first.")
         }
-        .confirmationDialog(removing.map { $0.removalQuestion(title: login?.title ?? "the account").title } ?? "",
-                            isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
-                            titleVisibility: .visible, presenting: removing) { row in
-            Button("Remove Account", role: .destructive) { Task { await remove(row, of: rows) } }
-        } message: { row in
-            Text(row.removalQuestion(title: login?.title ?? "the account").message)
-        }
+        .destructiveConfirmation($removing)
     }
 
     /// The fields as the login has them.
@@ -248,6 +253,13 @@ struct AccountPage: View {
         let kind = login.hubLogin != nil ? "hub login" : login.endpoint == nil || login.isHubProxy ? nil : "endpoint"
         let parts: [String?] = [ModelCatalog.providerName(login.provider), login.subtitle, kind, on, rotation]
         return parts.compactMap(\.self).joined(separator: " · ")
+    }
+
+    /// Where a hub login lives, beside its title, in the words of its scope everywhere:
+    /// "Hub · all machines". A machine's own login has none, as its Machines table says where
+    /// it is.
+    nonisolated static func scope(_ login: ProviderAccounts.Login) -> String? {
+        login.hubLogin == nil ? nil : "Hub · all machines"
     }
 
     // MARK: Hub login
@@ -614,7 +626,7 @@ struct AccountPage: View {
 
     /// Removing the login's account from a machine the user owns, once its sessions there are
     /// archived. A hub login has none: it leaves on the hub's Logins page.
-    @ViewBuilder private func dangerZone(_ rows: [AccountMachine]) -> some View {
+    @ViewBuilder private func dangerZone(_ login: ProviderAccounts.Login, rows: [AccountMachine]) -> some View {
         let removable = rows.filter(\.removable)
         if !removable.isEmpty {
             DangerZone {
@@ -622,13 +634,13 @@ struct AccountPage: View {
                            hint: removable.count == 1 ? "From \(removable[0].place.name); its config directory stays"
                                : "From one machine; its config directory stays") {
                     if removable.count == 1 {
-                        DangerButton(title: "Remove Account…") { removing = removable[0] }
+                        DangerButton(title: "Remove Account…") { ask(removable[0], login, rows: rows) }
                             .disabled(!removable[0].place.connected)
                             .accessibilityIdentifier("account-remove")
                     } else {
                         Menu {
                             ForEach(removable) { row in
-                                Button(row.place.name) { removing = row }.disabled(!row.place.connected)
+                                Button(row.place.name) { ask(row, login, rows: rows) }.disabled(!row.place.connected)
                             }
                         } label: {
                             Text("Remove Account…")
@@ -643,27 +655,22 @@ struct AccountPage: View {
                         .accessibilityIdentifier("account-remove")
                     }
                 }
-                if let removeError {
-                    RowDivider()
-                    Label(removeError, systemImage: "exclamationmark.triangle")
-                        .font(.footnote).foregroundStyle(Theme.failure)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .accessibilityIdentifier("account-remove-error")
-                }
             }
         }
     }
 
     // MARK: Actions
 
-    /// Removes the row's account; once it was the login's last, leaves for Providers.
-    private func remove(_ row: AccountMachine, of rows: [AccountMachine]) async {
+    /// Asks before removing the row's account; once it was the login's last, leaves for
+    /// Providers.
+    private func ask(_ row: AccountMachine, _ login: ProviderAccounts.Login, rows: [AccountMachine]) {
         let client = fleet.client
-        removeError = await row.remove { try await client.send(hostId: $0, command: $1) }
-        if removeError == nil && rows.filter({ $0.account != nil }).count == 1 { pages.close() }
+        let pages = pages
+        removing = row.removal(login.title, label: login.subtitle ?? "", provider: ModelCatalog.providerName(login.provider)) {
+            let refused = await row.remove { try await client.send(hostId: $0, command: $1) }
+            if refused == nil && rows.filter({ $0.account != nil }).count == 1 { pages.close() }
+            return refused
+        }
     }
 
     private func setUp(_ login: ProviderAccounts.Login, on place: ProviderAccounts.Place) {

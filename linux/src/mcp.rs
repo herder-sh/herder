@@ -17,6 +17,7 @@ use herder_protocol::{
 };
 use serde_json::Value;
 
+use crate::destructive::{Removal, Scope};
 use crate::session_view::Sender;
 
 /// How a CLI reaches an MCP server, as the form picks it.
@@ -889,22 +890,16 @@ impl McpServers {
         remove.add_css_class("destructive-action");
         remove.connect_clicked(move |_| {
             pop.popdown();
-            let dialog = adw::AlertDialog::builder()
-                .heading(format!("Remove {name} from {machine_name}?"))
-                .body("Sessions there lose it from their agent’s next start.")
-                .default_response("cancel")
-                .close_response("cancel")
-                .build();
-            dialog.add_responses(&[("cancel", "Cancel"), ("remove", "Remove")]);
-            dialog.set_response_appearance("remove", adw::ResponseAppearance::Destructive);
+            let removal = Removal::new("Remove", "MCP server", &name, Scope::Machine(machine_name.clone()))
+                .also(format!("Sessions on {machine_name} lose it from their agent’s next start. Other machines keep theirs."))
+                .undo("Add it again with its settings.");
             let (this, host_id, name) = (this.clone(), host_id.clone(), name.clone());
-            dialog.connect_response(Some("remove"), move |_, _| {
+            crate::destructive::confirm(&anchor, &removal, move || {
                 let name = name.clone();
                 this.change_here(&host_id, move |servers| {
                     servers.into_iter().filter(|s| s.name != name).collect()
                 });
             });
-            dialog.present(Some(&anchor));
         });
         button
     }

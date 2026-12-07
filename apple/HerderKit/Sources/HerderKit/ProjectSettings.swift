@@ -12,7 +12,7 @@ struct ProjectSettingsPage: View {
     @State private var hostId: HostId?
     /// The machines a clone is running on.
     @State private var cloning: Set<HostId> = []
-    @State private var removing: ProjectReach.Clone?
+    @State private var removing: DestructiveAction?
     @State private var error: String?
     @Environment(\.pages) private var pages
 
@@ -49,13 +49,7 @@ struct ProjectSettingsPage: View {
                 addingMachine = false
             }, existingProjectId: projectId)
         }
-        .confirmationDialog("Remove \(group?.name ?? "the project") from \(removing?.name ?? "")?",
-                            isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
-                            titleVisibility: .visible, presenting: removing) { clone in
-            Button("Remove", role: .destructive) { Task { await remove(from: clone.hostId) } }
-        } message: { _ in
-            Text("Its clones stay on disk. Archived sessions keep their history.")
-        }
+        .destructiveConfirmation($removing)
         // Removed from its last machine: nothing is left to set.
         .onChange(of: machines.isEmpty) { if machines.isEmpty { pages.close() } }
     }
@@ -150,7 +144,7 @@ struct ProjectSettingsPage: View {
                     ForEach(clones) { clone in
                         Button(clone.live == 0 ? clone.name
                                : "\(clone.name) · archive its \(clone.live) live session\(clone.live == 1 ? "" : "s") first") {
-                            removing = clone
+                            removing = removal(from: clone)
                         }
                         .disabled(!clone.owner || clone.live > 0)
                     }
@@ -166,6 +160,18 @@ struct ProjectSettingsPage: View {
                 .fixedSize()
                 .disabled(!clones.contains { $0.owner })
             }
+        }
+    }
+
+    /// What removing the project from `clone`'s machine asks first.
+    private func removal(from clone: ProjectReach.Clone) -> DestructiveAction {
+        let name = fleet.lists.projects.first { $0.id == projectId }?.name ?? "the project"
+        return DestructiveAction(
+            verb: "Remove", object: "project", identity: name, scope: .machine(clone.name),
+            consequences: ["Its clones stay on disk. Archived sessions keep their history."],
+            recovery: "Add the project to \(clone.name) again.") {
+            await remove(from: clone.hostId)
+            return nil
         }
     }
 

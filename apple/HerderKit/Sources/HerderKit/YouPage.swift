@@ -122,6 +122,12 @@ struct You: Equatable {
         count == 1 ? "1 machine" : "\(count) machines"
     }
 
+    /// What tells `passkey` from another in the same manager: "Id 7Q2F…K9F9 · added Oct 3".
+    nonisolated static func detail(_ passkey: Passkey) -> String {
+        (["Id \(short(passkey.id))"] + [passkey.addedAt.map { "added \($0.formatted(.dateTime.month(.abbreviated).day()))" }]
+            .compactMap(\.self)).joined(separator: " · ")
+    }
+
     /// "7Q2F…K9F9": a credential id, short.
     nonisolated static func short(_ credentialId: String) -> String {
         credentialId.count <= 10 ? credentialId : "\(credentialId.prefix(4))…\(credentialId.suffix(4))"
@@ -335,7 +341,7 @@ struct YouPage: View {
     @Binding var sheet: AppSheet?
     @State private var people: FleetPeople
     @State private var shown: YouSheet?
-    @State private var signingOut: Directory.Device?
+    @State private var signingOut: DestructiveAction?
     @State private var error: String?
     @Environment(\.signPasskey) private var sign
     @Environment(\.pages) private var pages
@@ -359,7 +365,7 @@ struct YouPage: View {
                     YouSections(you: you,
                                 open: { shown = .passkey($0.id) },
                                 addPasskey: { shown = .add },
-                                signOut: { signingOut = $0 },
+                                signOut: { signingOut = signOutAction($0, machines: machines) },
                                 addDevice: fleet.canShare ? { sheet = .addDevice } : nil,
                                 recovery: { pages.open(.recovery) })
                 } else if people.failures.isEmpty {
@@ -391,22 +397,25 @@ struct YouPage: View {
                 }
             }
         }
-        .confirmationDialog("Sign out \(signingOut.map(YouSections.name) ?? "this device")?",
-                            isPresented: Binding(get: { signingOut != nil }, set: { if !$0 { signingOut = nil } }),
-                            titleVisibility: .visible, presenting: signingOut) { device in
-            Button("Sign Out", role: .destructive) {
-                error = nil
-                Task {
-                    do {
-                        try await people.signOut(device, machines: machines, sign: sign)
-                    } catch where isCancelled(error) {
-                    } catch {
-                        self.error = describe(error)
-                    }
-                }
+        .destructiveConfirmation($signingOut)
+    }
+
+    /// What signing `device` out of `machines` asks first.
+    private func signOutAction(_ device: Directory.Device, machines: [Machine]) -> DestructiveAction {
+        let (people, sign) = (people, sign)
+        return DestructiveAction(
+            verb: "Sign out", object: "device", identity: YouSections.name(device),
+            detail: YouSections.detail(device), scope: .allMachines,
+            consequences: ["Every machine you are on forgets it."],
+            recovery: "It can sign in again with your passkey.") {
+            error = nil
+            do {
+                try await people.signOut(device, machines: machines, sign: sign)
+            } catch where isCancelled(error) {
+            } catch {
+                return describe(error)
             }
-        } message: { _ in
-            Text("Every machine forgets it. It can sign in again only with your passkey.")
+            return nil
         }
     }
 }
@@ -513,6 +522,12 @@ struct YouSections: View {
     }
 
     /// "Mac", "iPhone", "Terminal on trash-can-01".
+    /// What tells `device` from another of its kind: "Id herder-ios · last seen 2 hours ago".
+    nonisolated static func detail(_ device: Directory.Device) -> String {
+        (["Id \(device.id)"] + [device.lastSeen.map { "last seen \($0.formatted(.relative(presentation: .named, unitsStyle: .wide)))" }]
+            .compactMap(\.self)).joined(separator: " · ")
+    }
+
     static func name(_ device: Directory.Device) -> String {
         switch device.kind {
         case .mac: "Mac"
@@ -620,18 +635,24 @@ struct PasskeySheet: View {
     let you: You
     let passkey: You.Passkey
     let sign: PasskeySigner
-    @State private var confirming = false
+    @State private var confirming: DestructiveAction?
     @State private var removing = false
     @State private var error: String?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        PasskeyDetails(you: you, passkey: passkey, removing: removing, error: error) { confirming = true }
-            .confirmationDialog("Remove this passkey?", isPresented: $confirming, titleVisibility: .visible) {
-                Button("Remove Passkey", role: .destructive) { remove() }
-            } message: {
-                Text(you.afterRemoving(passkey))
-            }
+        PasskeyDetails(you: you, passkey: passkey, removing: removing, error: error) { confirming = removal() }
+            .destructiveConfirmation($confirming)
+    }
+
+    /// What removing the passkey asks first.
+    private func removal() -> DestructiveAction {
+        DestructiveAction(
+            verb: "Remove", object: "passkey", identity: passkey.store ?? "passkey",
+            detail: You.detail(passkey), scope: .allMachines, consequences: [you.afterRemoving(passkey)]) {
+            remove()
+            return nil
+        }
     }
 
     private func remove() {

@@ -521,8 +521,11 @@ fn the_sessions_prs_list_over_the_transcript_open_link_and_unlink() {
         .visible_dialog()
         .and_downcast::<adw::AlertDialog>()
         .expect("the confirmation");
-    assert_eq!(dialog.heading().as_deref(), Some("Unlink #12?"));
-    dialog.emit_by_name::<()>("response", &[&"unlink"]);
+    assert_eq!(
+        dialog.heading().as_deref(),
+        Some("Unlink pull request #12 from this session?")
+    );
+    dialog.emit_by_name::<()>("response", &[&crate::destructive::CONFIRM]);
     dialog.force_close();
 
     // The session's menu links another by its link.
@@ -596,7 +599,13 @@ fn an_owner_removes_an_account_after_confirming_and_sees_a_refusal() {
     // What the page's sections asked the machine for.
     sent.borrow_mut().clear();
     let texts = window.hub_texts();
-    for wanted in ["Accounts", "Claude (work)", "codex", "Claude (hub)", "hub"] {
+    for wanted in [
+        "Accounts",
+        "Claude (work)",
+        "codex",
+        "Claude (hub)",
+        "Hub · all machines",
+    ] {
         assert!(
             texts.iter().any(|text| text == wanted),
             "{wanted} in {texts:?}"
@@ -610,12 +619,16 @@ fn an_owner_removes_an_account_after_confirming_and_sees_a_refusal() {
     removes[2].emit_clicked();
     settle(Duration::from_millis(50));
     let texts = window.window_texts();
-    assert!(has(&texts, "Remove Codex from box?"), "{texts:?}");
     assert!(
-        has(
-            &texts,
-            "Its sessions must be archived first. The login stays in its config dir."
-        ),
+        has(&texts, "Remove Codex login Codex from box?"),
+        "{texts:?}"
+    );
+    assert!(
+        texts
+            .iter()
+            .any(|text| text.starts_with("Reaches only box.")
+                && text
+                    .contains("The sign-in stays on box’s disk, so adding it again is instant.")),
         "{texts:?}"
     );
     window.respond("cancel");
@@ -624,7 +637,7 @@ fn an_owner_removes_an_account_after_confirming_and_sees_a_refusal() {
 
     removes[2].emit_clicked();
     settle(Duration::from_millis(50));
-    window.respond("remove");
+    window.respond(crate::destructive::CONFIRM);
     settle(Duration::from_millis(50));
     assert_eq!(
         *sent.borrow(),
@@ -640,7 +653,7 @@ fn an_owner_removes_an_account_after_confirming_and_sees_a_refusal() {
     }));
     removes[2].emit_clicked();
     settle(Duration::from_millis(50));
-    window.respond("remove");
+    window.respond(crate::destructive::CONFIRM);
     until("the refusal", || has(&window.window_texts(), refusal));
 
     // A member sees the accounts but cannot remove them.
@@ -1590,9 +1603,21 @@ fn skills_lists_the_library_and_its_switches_and_writes_through_the_sheets() {
         .find(|b| b.tooltip_text().as_deref() == Some("Delete deploy"))
         .expect("Delete deploy")
         .emit_clicked();
-    assert!(has(&window.window_texts(), "Delete deploy?"));
+    assert!(has(
+        &window.window_texts(),
+        "Delete skill deploy from all your machines?"
+    ));
+    // It cannot be undone and reaches every machine: its name is typed first.
+    let mut dialogs: Vec<adw::AlertDialog> = Vec::new();
+    crate::window::find_all_for_test(window.root().upcast_ref(), &mut dialogs);
+    let dialog = dialogs.last().expect("the confirmation").clone();
+    assert!(!dialog.is_response_enabled(crate::destructive::CONFIRM));
+    let mut entries: Vec<gtk::Entry> = Vec::new();
+    crate::window::find_all_for_test(dialog.upcast_ref(), &mut entries);
+    entries[0].set_text("deploy");
+    assert!(dialog.is_response_enabled(crate::destructive::CONFIRM));
     sent.borrow_mut().clear();
-    window.respond("delete");
+    window.respond(crate::destructive::CONFIRM);
     until("the delete is sent", || !sent.borrow().is_empty());
     assert_eq!(
         sent.borrow()[0],

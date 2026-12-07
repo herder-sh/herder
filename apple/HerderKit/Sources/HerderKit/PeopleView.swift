@@ -91,12 +91,12 @@ struct PersonSheet: View {
     /// Folds them into you, when they are really you.
     let itsMe: () -> Void
     @State private var perMachine = false
-    @State private var removing = false
+    @State private var removing: DestructiveAction?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         let devices = directory.devices(of: person)
-        DetailSheet(title: person.name, destructive: "Remove \(person.name)…", onDestructive: { removing = true }) {
+        DetailSheet(title: person.name, destructive: "Remove \(person.name)…", onDestructive: { removing = removal() }) {
             Text(Self.summary(directory, person))
                 .font(.subheadline).foregroundStyle(Theme.secondary)
             if let error {
@@ -137,14 +137,18 @@ struct PersonSheet: View {
                     .contentShape(.rect)
             }
         }
-        .confirmationDialog("Remove \(person.name) from all your machines?", isPresented: $removing,
-                            titleVisibility: .visible) {
-            Button("Remove \(person.name)", role: .destructive) {
-                setRole(nil, nil)
-                dismiss()
-            }
-        } message: {
-            Text("They can no longer use any machine you own, and their devices are signed out of them.")
+        .destructiveConfirmation($removing)
+    }
+
+    /// What removing the person from every machine you own asks first.
+    private func removal() -> DestructiveAction {
+        DestructiveAction(
+            verb: "Remove", object: "person", identity: person.name, scope: .allMachines,
+            consequences: ["They can no longer use any machine you own, and their devices are signed out."],
+            recovery: "Invite them again.") {
+            setRole(nil, nil)
+            dismiss()
+            return nil
         }
     }
 

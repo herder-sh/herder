@@ -24,6 +24,7 @@ use crate::action::Action;
 use crate::app::{App, Effect};
 use crate::backup::Known;
 use crate::compose::Origin;
+use crate::removal::Removal;
 
 /// The secrets screen, over the fleet.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -96,6 +97,9 @@ pub enum Dialog {
     Delete {
         /// What to delete.
         pick: Pick,
+        /// What the user typed to confirm: a secret's value is gone for good once deleted,
+        /// so its name is typed first.
+        typed: String,
         /// The delete is on its way.
         sending: bool,
         /// Why it failed.
@@ -273,6 +277,18 @@ pub fn for_key(key: KeyEvent, secrets: &Secrets) -> Option<Action> {
             KeyCode::Enter | KeyCode::Char(' ') => Input::Submit,
             KeyCode::Char('k') | KeyCode::Up => Input::Up,
             KeyCode::Char('j') | KeyCode::Down => Input::Down,
+            _ => return None,
+        },
+        // A secret's name is typed before it goes: keys type, Enter deletes.
+        Some(Dialog::Delete {
+            pick: Pick::Secret { .. },
+            ..
+        }) => match key.code {
+            KeyCode::Esc => Input::Close,
+            KeyCode::Enter => Input::Submit,
+            KeyCode::Backspace => Input::Backspace,
+            KeyCode::Char('u') if ctrl => Input::Clear,
+            KeyCode::Char(c) if !ctrl => Input::Char(c),
             _ => return None,
         },
         Some(Dialog::Delete { .. }) => match key.code {
@@ -636,6 +652,7 @@ impl Secrets {
                 if let Some(pick) = pick {
                     self.dialog = Some(Dialog::Delete {
                         pick,
+                        typed: String::new(),
                         sending: false,
                         error: None,
                     });
@@ -771,13 +788,40 @@ fn dialog_input(
             };
             (Some(dialog), Ok(effects))
         }
-        Dialog::Delete { pick, .. } => {
-            if input != Input::Submit {
+        Dialog::Delete {
+            pick,
+            mut typed,
+            error,
+            ..
+        } => {
+            let removal = removal(&pick, &secrets.hub, machine);
+            let error = match input {
+                Input::Char(c) if removal.typed.is_some() => {
+                    typed.push(c);
+                    None
+                }
+                Input::Backspace => {
+                    typed.pop();
+                    None
+                }
+                Input::Clear => {
+                    typed.clear();
+                    None
+                }
+                Input::Submit if !removal.confirmed(&typed) => Some(format!(
+                    "type {} to delete it",
+                    removal.typed.unwrap_or_default()
+                )),
+                Input::Submit => None,
+                _ => error,
+            };
+            if input != Input::Submit || error.is_some() {
                 return (
                     Some(Dialog::Delete {
                         pick,
+                        typed,
                         sending: false,
-                        error: None,
+                        error,
                     }),
                     Ok(Vec::new()),
                 );
@@ -801,11 +845,21 @@ fn dialog_input(
             };
             let dialog = Dialog::Delete {
                 pick,
+                typed,
                 sending: true,
                 error: None,
             };
             (Some(dialog), Ok(vec![change(hub, command, done)]))
         }
+    }
+}
+
+/// What deleting `pick` from the hub `hub` says, the hub named as `machine` lists it.
+pub fn removal(pick: &Pick, hub: &HostId, machine: Option<&Machine>) -> Removal {
+    let name = machine.map_or_else(|| hub.to_string(), |machine| machine.name.clone());
+    match pick {
+        Pick::Set(set) => Removal::secret_set(set, &name),
+        Pick::Secret { set, name: secret } => Removal::secret(set, secret, &name),
     }
 }
 
@@ -1131,11 +1185,20 @@ mod tests {
         press(&mut app, KeyCode::Char('j'));
         press(&mut app, KeyCode::Char('j'));
         press(&mut app, KeyCode::Char('d'));
-        // n keeps it.
-        assert_eq!(press(&mut app, KeyCode::Char('n')), []);
+        // Esc keeps it.
+        assert_eq!(press(&mut app, KeyCode::Esc), []);
         assert_eq!(screen(&app).dialog, None);
+        // A secret's value is gone for good: y types, and Enter waits for its name.
         press(&mut app, KeyCode::Char('d'));
-        let effects = press(&mut app, KeyCode::Char('y'));
+        assert_eq!(press(&mut app, KeyCode::Char('y')), []);
+        assert_eq!(press(&mut app, KeyCode::Enter), []);
+        assert!(matches!(
+            &screen(&app).dialog,
+            Some(Dialog::Delete { error: Some(why), sending: false, .. }) if why == "type DB_URL to delete it"
+        ));
+        press(&mut app, KeyCode::Backspace);
+        typed(&mut app, "DB_URL");
+        let effects = press(&mut app, KeyCode::Enter);
         assert_eq!(
             commands(&effects),
             [CommandBody::DeleteSecret {
