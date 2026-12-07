@@ -69,7 +69,8 @@ struct DetailPage<Leading: View, Actions: View, Content: View>: View {
         #if os(iOS)
         sizeClass == .regular && sections.count >= Self.indexedFrom
         #else
-        sections.count >= Self.indexedFrom
+        // A test drawing the iPhone's page on the Mac sets `touchLayout`: no index, as there.
+        !touch && sections.count >= Self.indexedFrom
         #endif
     }
 
