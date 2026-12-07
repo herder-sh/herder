@@ -2983,6 +2983,10 @@ fn an_artifact_is_a_card_whose_viewer_steps_through_them_and_zooms() {
     );
     assert_eq!(viewer.buttons(), (true, false, false));
     assert_eq!(fetched(), 2, "the viewer fetches none again");
+    // Save As is Shift+Ctrl+S, as GNOME has it; Ctrl+S is Save.
+    let keys = viewer.shortcut_keys();
+    assert!(keys.iter().any(|k| k == "<Shift><Control>s"), "{keys:?}");
+    assert!(!keys.iter().any(|k| k == "<Control>s"), "{keys:?}");
     viewer.dialog().close();
     settle(Duration::from_millis(100));
     assert!(view.viewer().is_none());
