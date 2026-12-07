@@ -110,7 +110,11 @@ struct ActivityTests {
             == "OpenCode on trash-can-01 failed")
         let login = JobKey(hostId: "box", kind: .add("claude-ops"))
         #expect(login.title(machine: "box", provider: "claude", progress: .running, updating: false)
-            == "Sign in to Claude · claude-ops on box")
+            == "Sign in to Claude on box")
+        #expect(login.identity == "claude-ops")
+        #expect(JobKey(hostId: "box", kind: .relogin("work")).title(machine: "box", provider: "claude", progress: .signedIn,
+                                                                     updating: false) == "Signed in to Claude again on box")
+        #expect(JobKey(hostId: "box", kind: .install("claude")).identity == nil)
         let aws = JobKey(hostId: "box", kind: .awsSignIn(profile: "prod"))
         #expect(aws.title(machine: "box", provider: "", progress: .signedIn, updating: false) == "Signed in to AWS prod on box")
         #expect(JobProgress.updated(from: "2.1.303", to: "2.1.310").detail(machine: "box", before: "2.1.303")

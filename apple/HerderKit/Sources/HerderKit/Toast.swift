@@ -42,12 +42,13 @@ struct ToastView: View {
             Image(systemName: toast.failed ? Tone.danger.symbol : Tone.success.symbol)
                 .foregroundStyle(toast.failed ? Theme.failure : Theme.success)
             VStack(alignment: .leading, spacing: Space.p2) {
-                Text(toast.text).font(Theme.label).foregroundStyle(Theme.text)
+                Text(toast.text).font(Theme.label).foregroundStyle(Theme.text).lineLimit(1)
+                // Wraps rather than cuts the reason; Details has the rest of the chain.
                 if let cause = toast.cause {
-                    Text(cause).font(Theme.meta).foregroundStyle(Theme.secondary)
+                    Text(cause).font(Theme.meta).foregroundStyle(Theme.secondary).lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .lineLimit(1)
             HStack(spacing: Space.p4) {
                 if let key = toast.undo {
                     Button("Undo") { Task { await fleet.undoArchive(key) } }

@@ -397,12 +397,14 @@ extension JobKey {
         case (.install, .upToDate): return "\(name) on \(machine) is up to date"
         case (.install, .failed): return "\(name) on \(machine) failed"
         case (.install, _): return updating ? "Update \(name) on \(machine)" : "Install \(name) on \(machine)"
-        case (.add(let id), .added): return "Added \(name) · \(id) on \(machine)"
-        case (.add(let id), .failed): return "Sign-in to \(name) · \(id) on \(machine) failed"
-        case (.add(let id), _): return "Sign in to \(name) · \(id) on \(machine)"
-        case (.relogin(let id), .signedIn): return "Signed \(id) in again on \(machine)"
-        case (.relogin(let id), .failed): return "Logging \(id) in again on \(machine) failed"
-        case (.relogin(let id), _): return "Log \(id) in again on \(machine)"
+        // The account goes under the title (`identity`), whole: a long email cut here would
+        // hide which account it is.
+        case (.add, .added): return "Added \(name) on \(machine)"
+        case (.add, .failed): return "Sign-in to \(name) on \(machine) failed"
+        case (.add, _): return "Sign in to \(name) on \(machine)"
+        case (.relogin, .signedIn): return "Signed in to \(name) again on \(machine)"
+        case (.relogin, .failed): return "Signing in to \(name) again on \(machine) failed"
+        case (.relogin, _): return "Sign in to \(name) again on \(machine)"
         case (.awsSignIn(let profile), .signedIn): return "Signed in to AWS \(profile) on \(machine)"
         case (.awsSignIn(let profile), .failed): return "AWS sign-in to \(profile) on \(machine) failed"
         case (.awsSignIn(let profile), _): return "AWS sign-in to \(profile) on \(machine)"
@@ -413,6 +415,16 @@ extension JobKey {
         case (.updateHerder, .upToDate): return "herder on \(machine) is up to date"
         case (.updateHerder, .failed): return "Updating herder on \(machine) failed"
         case (.updateHerder, _): return "Update herder on \(machine)"
+        }
+    }
+}
+
+extension JobKey {
+    /// The account a login is for, shown whole under the job's title; `nil` for other jobs.
+    var identity: String? {
+        switch kind {
+        case .add(let id), .relogin(let id): id
+        case .install, .awsSignIn, .hub, .updateHerder: nil
         }
     }
 }

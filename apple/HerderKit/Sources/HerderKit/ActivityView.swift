@@ -216,17 +216,18 @@ struct ActivityRow: View {
     var fix: () -> Void = {}
     @Environment(\.openURL) private var openURL
 
-    /// The step or outcome, and when it ended once it has.
+    /// The account a login is for, first so it is never the part cut; then the step or
+    /// outcome, and when it ended once it has.
     private var subtitle: String {
-        guard item.progress.finished, !item.progress.failed, let ended = item.ended else { return item.text.detail }
-        return "\(item.text.detail) · \(RelativeTime.text(ended))"
+        var parts = [item.key.identity, item.text.detail].compactMap { $0 }
+        if item.progress.finished, !item.progress.failed, let ended = item.ended { parts.append(RelativeTime.text(ended)) }
+        return parts.joined(separator: " · ")
     }
 
     var body: some View {
         let progress = item.progress
         let text = item.text
-        // Cut in the middle, so a long account keeps the machine at the end in view.
-        DataRow(title: text.title, subtitle: subtitle, titleTruncation: .middle, open: open) {
+        DataRow(title: text.title, subtitle: subtitle, open: open) {
             JobGlyph(progress: progress)
         } accessories: {
             if !text.warnings.isEmpty {
@@ -252,7 +253,7 @@ struct ActivityRow: View {
             EmptyView()
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("\(text.title), \(progress.label)")
+        .accessibilityLabel([text.title, item.key.identity, progress.label].compactMap { $0 }.joined(separator: ", "))
         .accessibilityIdentifier(item.key.accessibilityId(machine: text.machine))
     }
 }
@@ -287,6 +288,10 @@ struct ActivityDetail: View {
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: Space.p8)
                     JobBadge(progress: progress)
+                }
+                if let identity = key.identity {
+                    Text(identity).font(Theme.body).foregroundStyle(Theme.text).textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 if !progress.failed {
                     Text(text.detail).font(Theme.body).foregroundStyle(Theme.secondary)
