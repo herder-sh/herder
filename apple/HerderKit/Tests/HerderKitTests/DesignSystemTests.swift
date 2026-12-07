@@ -197,7 +197,7 @@ import Testing
     @Test func aBotsScopeNamesTheBotAndItsMachine() {
         let kim = DestructiveAction(verb: "Remove", object: "person", identity: "Kim",
                                     scope: .bot("trash-can", machine: "studio"), recovery: "Add them again.") { nil }
-        #expect(kim.title == "Remove person Kim from bot trash-can?")
+        #expect(kim.title == "Remove this person?")
         #expect(kim.confirmTitle == "Remove from bot trash-can")
         #expect(!kim.needsTyping)
         #expect(Scope.bot("trash-can", machine: "studio").tag == "trash-can on studio")

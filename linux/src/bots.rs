@@ -240,9 +240,7 @@ pub fn person_sheet(
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
     let pick = adw::ComboRow::builder()
         .title("herder user")
-        .subtitle(glib::markup_escape_text(&format!(
-            "Agents run herder commands for {name}’s prompts with this user’s role"
-        )))
+        .subtitle("Agents act for them with this user’s role")
         .subtitle_lines(0)
         .model(&gtk::StringList::new(&names))
         .selected(u32::from(user.user_id.is_some()))
@@ -578,7 +576,7 @@ impl KnowledgeSheet {
             };
             let removal = DestructiveAction {
                 verb: "Delete".to_owned(),
-                object: "the memory of bot".to_owned(),
+                object: "memory".to_owned(),
                 identity: name.clone(),
                 detail: String::new(),
                 scope: Scope::Machine(machine.clone()),
