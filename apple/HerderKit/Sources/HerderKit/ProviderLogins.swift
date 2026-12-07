@@ -334,7 +334,8 @@ struct ProviderLoginsSection: View {
         VStack(alignment: .leading, spacing: Space.p12) {
             SectionHeader(title: "Logins", count: logins.logins.isEmpty ? nil : logins.logins.count) {
                 HStack(spacing: Space.p8) {
-                    if compact { ScopeTag(.hub(hub)) }
+                    // Every login here has the hub's scope: said once, over them all.
+                    ScopeTag(.hub(hub))
                     if owner && !logins.logins.isEmpty {
                         Button("Add Login", systemImage: "plus", action: add)
                             .buttonStyle(.primary)
@@ -398,7 +399,6 @@ struct ProviderLoginsSection: View {
                     .help(login.message ?? "")
             }
             if logins.changing.contains(login.name) { ProgressView().controlSize(.small) }
-            if !compact { ScopeTag(.hub(hub)) }
         } menu: {
             menu(login)
         }
@@ -435,7 +435,7 @@ struct AddProviderLoginSheet: View {
 
     var body: some View {
         SheetScaffold(title: adder.again == nil ? "Add a Login" : "Sign In Again",
-                      subtitle: subtitle, height: 480,
+                      subtitle: subtitle, height: adder.started == nil ? 320 : 480,
                       hint: adder.started == nil ? "" : "The sign-in link works for 5 minutes.") {
             if adder.started == nil, adder.again == nil {
                 FormField(label: "Provider") {

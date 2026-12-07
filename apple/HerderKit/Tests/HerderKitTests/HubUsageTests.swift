@@ -71,10 +71,10 @@ func sampleHubUsage() -> (totals: [HubUsageTotal], failovers: [HubFailoverTotal]
         #expect(work.days.map(\.id) == ["2026-11-26", "2026-11-25"])
         #expect(work.days.map(\.name) == ["Thu 26 Nov", "Wed 25 Nov"])
         #expect(work.days[0].amount.turns == 48)
-        #expect(HubUsageReport.limits(work) == "3 limit hits · 2 failovers off it")
+        #expect(HubUsageReport.limits(work) == "3 limit hits · 2 sessions moved to other logins")
         let codex = report.logins[1]
         #expect(codex.amount.estimated && UsageReport.dollars(codex.amount) == "≈ $3.40")
-        #expect(HubUsageReport.limits(codex) == "2 onto it")
+        #expect(HubUsageReport.limits(codex) == "Fallback · 2 sessions moved here from other logins")
         // A login the hub no longer holds goes by its pin; one with nothing used reads empty.
         #expect(report.logins[2].login == nil && report.logins[2].title == "gone")
         #expect(report.logins[3].amount.turns == 0 && report.logins[3].days.isEmpty)

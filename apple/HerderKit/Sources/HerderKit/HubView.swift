@@ -57,8 +57,8 @@ extension HubProblem {
             let account = login.email ?? login.account.label
             found.append(HubProblem(
                 id: "signed-out.\(signedOut.id)", symbol: "person.crop.circle.badge.exclamationmark",
-                title: "\(ModelCatalog.providerName(login.provider)) · \(account) is signed out on \(signedOut.place.name)",
-                detail: "Sessions there can’t use it until it signs in again.",
+                title: "\(ModelCatalog.providerName(login.provider)) · \(account) is signed out",
+                detail: "Sessions on \(signedOut.place.name) can’t use this login until someone signs in again.",
                 action: "Sign In…", fix: .signIn(loginId: login.id)))
         }
         let behind = HerderVersionsSection.behind(machines).filter { $0.machine.herderVersion != nil }
@@ -296,9 +296,10 @@ struct NeedsYouCard: View {
 
     private var text: some View {
         VStack(alignment: .leading, spacing: Space.p2) {
-            Text(problem.title).font(Theme.label).foregroundStyle(Theme.text)
+            // Names such as "trash-can-01" stay whole when the line wraps.
+            Text(problem.title.unbroken).font(Theme.label).foregroundStyle(Theme.text)
                 .fixedSize(horizontal: false, vertical: true)
-            Text(problem.detail).font(Theme.meta).foregroundStyle(Theme.secondary)
+            Text(problem.detail.unbroken).font(Theme.meta).foregroundStyle(Theme.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }

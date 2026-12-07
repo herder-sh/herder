@@ -95,15 +95,20 @@ struct HubUsageReport: Equatable {
         return show.string(from: date)
     }
 
-    /// "3 limit hits · 1 failover": what stood out about `login`; nil when nothing did.
+    /// "Fallback · 3 limit hits · 2 sessions moved to other logins": what stood out about
+    /// `login`; nil when nothing did.
     static func limits(_ login: Login) -> String? {
         var parts: [String] = []
+        if login.login?.fallback == true { parts.append("Fallback") }
         if login.limitHits > 0 { parts.append("\(login.limitHits) limit hit\(login.limitHits == 1 ? "" : "s")") }
-        let moved = login.failoversOut
-        if moved > 0 { parts.append("\(moved) failover\(moved == 1 ? "" : "s") off it") }
-        if login.failoversIn > 0 { parts.append("\(login.failoversIn) onto it") }
+        let out = login.failoversOut
+        if out > 0 { parts.append("\(sessions(out)) moved to other logins") }
+        let into = login.failoversIn
+        if into > 0 { parts.append("\(sessions(into)) moved here from other logins") }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
+
+    private static func sessions(_ count: UInt64) -> String { "\(count) session\(count == 1 ? "" : "s")" }
 }
 
 /// A hub's answer to what its logins used over a period, asked again when the period changes.
@@ -268,15 +273,19 @@ private struct HubUsageRow: View {
                             .rotationEffect(.degrees(open ? 90 : 0))
                             .frame(width: Self.chevronWidth)
                     }
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: Space.p16) {
-                            limits(windows)
-                            note
-                            Spacer(minLength: 0)
-                        }
-                        VStack(alignment: .leading, spacing: Space.p4) {
-                            limits(windows)
-                            note
+                    // One anatomy for every row of the list: the list, not the row, picks it.
+                    Group {
+                        if compact {
+                            VStack(alignment: .leading, spacing: Space.p4) {
+                                limits(windows)
+                                note
+                            }
+                        } else {
+                            HStack(spacing: Space.p16) {
+                                limits(windows)
+                                note
+                                Spacer(minLength: 0)
+                            }
                         }
                     }
                     .font(Theme.meta)
@@ -293,12 +302,11 @@ private struct HubUsageRow: View {
     }
 
     private var title: some View {
-        HStack(spacing: Space.p6) {
-            Text(login.login == nil ? "Removed login" : login.title)
-                .font(Theme.label).foregroundStyle(login.login == nil ? Theme.secondary : Theme.text)
-                .lineLimit(1).truncationMode(.middle)
-            if login.login?.fallback == true { Badge("Fallback") }
-        }
+        // A long name wraps between its parts rather than being cut to "ad…com".
+        Text(login.login == nil ? "Removed login" : login.title.unbroken)
+            .font(Theme.label).foregroundStyle(login.login == nil ? Theme.secondary : Theme.text)
+            .lineLimit(2).truncationMode(.middle)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private func amount(_ amount: UsageAmount) -> some View {
@@ -323,7 +331,7 @@ private struct HubUsageRow: View {
 
     @ViewBuilder private var note: some View {
         if let limits = HubUsageReport.limits(login) {
-            Text(limits).foregroundStyle(Theme.tertiary).lineLimit(1)
+            Text(limits).foregroundStyle(Theme.tertiary).fixedSize(horizontal: false, vertical: true)
         }
     }
 
