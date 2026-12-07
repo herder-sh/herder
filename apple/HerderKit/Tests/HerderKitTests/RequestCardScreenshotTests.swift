@@ -29,17 +29,12 @@ import AppKit
             requestId: "q1", session: session,
             kind: .question(text: text, choices: ["WebKit (Recommended)", "Firefox", "Mobile Safari"], multiSelect: true),
             since: .now, age: "2m ago")
-        let card = RequestCard(request: request, fleet: fleet, answersInComposer: true)
-            .frame(width: 460)
-            .padding(20)
-            .background(Theme.canvas)
-            .environment(\.colorScheme, .dark)
-        let renderer = ImageRenderer(content: card)
-        renderer.scale = 2
-        let image = try #require(renderer.nsImage)
-        #expect(image.size.width >= 460)
-        let tiff = try #require(image.tiffRepresentation)
-        let png = try #require(NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]))
+        // In a hosting view, not an ImageRenderer, which draws the question's text view (an
+        // AppKit view) as a placeholder.
+        let host = try hosted(RequestCard(request: request, fleet: fleet, answersInComposer: true),
+                              width: 460, height: nil)
+        #expect(host.bounds.width >= 460)
+        let png = try snapshot(host)
         Attachment.record(png, named: "multi-select-card.png")
         if let dir = ProcessInfo.processInfo.environment["HERDER_SCREENSHOT_DIR"] {
             try png.write(to: URL(fileURLWithPath: dir).appendingPathComponent("multi-select-card.png"))
@@ -265,7 +260,8 @@ import AppKit
                 .frame(width: width)
                 .frame(height: height, alignment: .bottom)
                 .padding(20)
-                .background(Theme.canvas))
+                .background(Theme.canvas)
+                .environment(\.touchLayout, width < 400))
     }
 
     /// `view` as the app's dark appearance shows it, in a window of its own size; `key`, that
