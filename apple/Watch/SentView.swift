@@ -49,6 +49,16 @@ struct SentView: View {
             .padding(.horizontal, 4)
         }
         .navigationTitle(title)
+        .toolbar {
+            if notSent {
+                ToolbarItemGroup(placement: .bottomBar) {
+                    Spacer()
+                    Button("Try again", systemImage: "arrow.clockwise") { Task { await send() } }
+                        .labelStyle(.titleAndIcon)
+                    Spacer()
+                }
+            }
+        }
         .task {
             guard progress == .sending else { return }
             if link.replies[id] == nil { await link.open(id) }
@@ -82,18 +92,19 @@ struct SentView: View {
             Text(reason)
                 .font(.footnote)
                 .foregroundStyle(Palette.secondary)
-            retry
         case .unavailable:
             Text("Not sent: your iPhone did not answer.")
                 .font(.footnote)
                 .foregroundStyle(Palette.secondary)
-            retry
         }
     }
 
-    private var retry: some View {
-        Button("Try again") { Task { await send() } }
-            .padding(.top, 10)
+    /// Whether it did not go: Try Again then takes Reply's place at the bottom.
+    private var notSent: Bool {
+        switch progress {
+        case .failed, .unavailable: true
+        case .sending, .sent: false
+        }
     }
 
     private func send() async {
