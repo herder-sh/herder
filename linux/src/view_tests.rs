@@ -1581,10 +1581,15 @@ fn skills_lists_the_library_and_its_switches_and_writes_through_the_sheets() {
     sent.borrow_mut().clear();
     replace.emit_clicked();
     let confirmation: adw::Dialog = top_dialog(&window);
+    assert_eq!(confirmation.title(), "Replace this skill?");
+    // Its red button names where the skill is replaced.
+    let mut buttons: Vec<gtk::Button> = Vec::new();
+    crate::window::find_all_for_test(confirmation.upcast_ref(), &mut buttons);
     assert!(
-        confirmation.title().starts_with("Replace skill deploy on "),
-        "{}",
-        confirmation.title()
+        buttons
+            .iter()
+            .any(|b| b.label().as_deref() == Some("Replace on all your machines")),
+        "no Replace on all your machines"
     );
     assert!(sent.borrow().is_empty());
     confirmation.close();
@@ -1636,10 +1641,7 @@ fn skills_lists_the_library_and_its_switches_and_writes_through_the_sheets() {
         .emit_clicked();
     // It names the skill and every machine, and, as it reaches all of them, wants the name typed.
     let confirmation: adw::Dialog = top_dialog(&window);
-    assert_eq!(
-        confirmation.title(),
-        "Delete skill deploy from all your machines?"
-    );
+    assert_eq!(confirmation.title(), "Delete this skill?");
     let mut buttons: Vec<gtk::Button> = Vec::new();
     crate::window::find_all_for_test(confirmation.upcast_ref(), &mut buttons);
     let delete = buttons
