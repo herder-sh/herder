@@ -103,7 +103,7 @@ import Testing
             for scheme in Self.schemes {
                 let logins = FakeLoginsHub().model()
                 await logins.reload()
-                let removal = logins.removal(logins.logins[0], hub: "home-hub", hosts: ["work-mbp", "trash-can-01"])
+                let removal = HubPage.removal(of: logins.logins[0], hub: "home-hub") { nil }
                 try await shoot(DestructiveConfirmation(action: removal), width: min(device.width, 480), height: 760,
                                 scheme: scheme, named: "hubds-remove-login-\(device.name)")
             }
@@ -143,8 +143,7 @@ import Testing
             fake.logins = Self.longLogins
             let logins = fake.model()
             await logins.reload()
-            let removal = logins.removal(logins.logins[0], hub: "a-hub-with-a-rather-long-name",
-                                         hosts: ["work-macbook-pro-16", "trash-can-01", "build-server-eu-west"])
+            let removal = HubPage.removal(of: logins.logins[0], hub: "a-hub-with-a-rather-long-name") { nil }
             try await shoot(DestructiveConfirmation(action: removal), width: 393, height: 900, scheme: scheme,
                             named: "hubds-long-remove-login-iphone")
         }

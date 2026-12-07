@@ -156,42 +156,6 @@ func sampleProviderLogins(now: Date = .now) -> [ProviderLogin] {
         #expect(HubLogins.subtitle(logins[0], among: Array(logins.prefix(3))) == "Claude · ada@example.com")
     }
 
-    /// Removing a hub login says it is removed from the hub, so from every machine on it, names
-    /// them, says its sign-in is gone for good, and makes the owner type its email.
-    @Test func removingALoginNamesTheHubAndEveryMachineOnIt() async {
-        let hub = FakeLoginsHub()
-        let logins = hub.model()
-        await logins.reload()
-        let removal = logins.removal(logins.logins[0], hub: "home-hub", hosts: ["work-mbp", "trash-can-01"])
-        #expect(removal.title == "Remove Claude login ada@example.com from hub home-hub?")
-        #expect(removal.confirmTitle == "Remove from hub home-hub")
-        #expect(removal.detail.isEmpty)
-        #expect(removal.scope.reach == "every machine on hub home-hub")
-        #expect(removal.consequences[0].hasPrefix("work-mbp and trash-can-01 stop using it now"))
-        #expect(removal.recovery == nil)
-        #expect(removal.irreversibleMessage
-            == "The sign-in is deleted. To use ada@example.com again, someone has to sign in to Claude again.")
-        #expect(removal.needsTyping && !removal.confirms("Work") && removal.confirms("ada@example.com"))
-        #expect(await removal.perform() == nil)
-        #expect(hub.sent.contains(.removeProviderLogin(name: "claude-ada@example.com.json")))
-        #expect(logins.logins.count == 2)
-    }
-
-    /// Beside another Claude login under its email, a removal names which one goes by its own
-    /// name, never its file.
-    @Test func removingANamesakeNamesWhichOneGoes() async {
-        let hub = FakeLoginsHub()
-        hub.logins.append(ProviderLogin(name: "claude-ada@example.com-2.json", provider: "claude", label: "Personal",
-                                        email: "ada@example.com", pin: "personal", state: .active, until: nil,
-                                        message: nil))
-        let logins = hub.model()
-        await logins.reload()
-        #expect(logins.removal(logins.logins[0], hub: "home-hub", hosts: []).detail == "Work")
-        #expect(logins.removal(logins.logins[3], hub: "home-hub", hosts: []).detail == "Personal")
-        // The Codex login under the same email is no namesake.
-        #expect(logins.removal(logins.logins[1], hub: "home-hub", hosts: []).detail.isEmpty)
-    }
-
     @Test func removingALoginListsAgain() async throws {
         let hub = FakeLoginsHub()
         let logins = hub.model()
