@@ -104,6 +104,8 @@ struct SecretsTests {
 
         #expect(await editor.save() == false)
         #expect(editor.error == refusal)
+        // The hub's refusal is about no one field.
+        #expect(editor.errorPart == nil)
         #expect(editor.value.isEmpty)
         #expect(editor.name == "API_KEY")
     }
@@ -116,15 +118,42 @@ struct SecretsTests {
         editor.value.text = "v"
         #expect(await editor.save() == false)
         #expect(editor.error?.hasPrefix("A secret's name") == true)
+        #expect(editor.errorPart == .name)
         editor.name = "OK"
         editor.description = ""
         #expect(await editor.save() == false)
         #expect(editor.error?.hasPrefix("Say what the secret is for") == true)
+        #expect(editor.errorPart == .description)
         editor.description = "something"
         editor.value = SecretInput()
         #expect(await editor.save() == false)
         #expect(editor.error == "Enter the value.")
+        #expect(editor.errorPart == .value)
         #expect(hub.changes.isEmpty)
+    }
+
+    @Test func aFetchSaysWhichMachineAndSessionOrPurpose() {
+        let hosts = [FleetHost(hostId: "h-mbp", hostName: "work-mbp", online: true, lastSeen: "")]
+        func access(_ host: HostId, session: String?, purpose: String?) -> SecretAccess {
+            SecretAccess(id: 1, at: "2026-12-06T10:00:00Z", hostId: host, sessionId: session, purpose: purpose,
+                         set: "prod", name: "API_KEY")
+        }
+        #expect(HubSecretsTab.fetcher(access("h-mbp", session: "01JD8ZK3", purpose: nil), hosts: hosts)
+            == "work-mbp · session 01JD8ZK3")
+        #expect(HubSecretsTab.fetcher(access("h-mbp", session: nil, purpose: "mcp:stripe"), hosts: hosts)
+            == "work-mbp · for mcp:stripe")
+        // A machine the hub no longer lists, by its id.
+        #expect(HubSecretsTab.fetcher(access("h-gone", session: nil, purpose: nil), hosts: hosts) == "h-gone")
+    }
+
+    /// The hub deletes only an empty set, so deleting one loses its grants and no value.
+    @Test func deletingASetLosesOnlyItsGrants() {
+        let tab = HubSecretsTab(secrets: HubSecrets(hub: "h-hub") { _ in .applied }, hub: nil)
+        let asked = tab.deletion(of: SecretSet(name: "staging", hosts: [], hostUse: []))
+        #expect(asked.title == "Delete this set?")
+        #expect(asked.irreversible == nil)
+        #expect(asked.recovery == "Create it again and choose its machines again.")
+        #expect(asked.consequences.isEmpty)
     }
 
     @Test func theValueNeverShowsInADescriptionOrADump() {
@@ -194,9 +223,9 @@ struct SecretsTests {
         let secret = SecretStoreRequest(
             path: "~/Downloads/AuthKey_9WJ.p8", bytes: 257, fingerprint: "2bb80d53", set: "personal",
             name: "ASC_PRIVATE_KEY", description: "App Store Connect API key", deleteFileAfter: true)
-        #expect(SecretStoreAsk.question(secret, set: "personal", hub: "herder-hub-0")
-            == "Store ~/Downloads/AuthKey_9WJ.p8 (257 B) as ASC_PRIVATE_KEY in personal on herder-hub-0?")
-        #expect(SecretStoreAsk.detail(secret) == "Fingerprint 2bb80d53 · the file is deleted once the hub stored it")
+        #expect(SecretStoreAsk.question(secret, hub: "herder-hub-0") == "Store ASC_PRIVATE_KEY on herder-hub-0?")
+        #expect(SecretStoreAsk.question(secret, hub: nil) == "Store ASC_PRIVATE_KEY on its hub?")
+        #expect(SecretStoreAsk.size(secret.bytes) == "257 B")
     }
 
     @Test func aRequestSecretCardAsksForTheValueAndWarnsOfAReplace() {

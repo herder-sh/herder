@@ -2084,3 +2084,42 @@ fn error_toast_screenshots() {
         window.root().close();
     }
 }
+
+/// Unlinking a machine from its hub, as the machine page asks it, dark and light:
+/// `cargo test -p herder-gtk unlink_screenshots -- --ignored` writes them to
+/// `docs/screenshots/ds-15/`.
+#[gtk::test]
+#[ignore = "writes the PR's screenshots; needs a display"]
+fn unlink_screenshots() {
+    adw::init().expect("libadwaita initializes");
+    crate::theme::load();
+    if let Some(settings) = gtk::Settings::default() {
+        settings.set_gtk_enable_animations(false);
+    }
+    let dir = out_dir("ds-15");
+    let linked = herder_protocol::LinkedHub {
+        address: "10.0.0.9:7447".to_owned(),
+        fingerprint: "ab12cd34".to_owned(),
+        backup: true,
+        secrets: true,
+        cliproxyapi: None,
+    };
+    for (scheme, name) in [
+        (adw::ColorScheme::ForceDark, "dark"),
+        (adw::ColorScheme::ForceLight, "light"),
+    ] {
+        adw::StyleManager::default().set_color_scheme(scheme);
+        let action = crate::machine_page::unlinking("devbox", &linked, Some("home-hub"));
+        let view = crate::design::confirmation(&action);
+        let (_, height, _, _) = view.root.measure(gtk::Orientation::Vertical, 480);
+        let window = adw::Window::builder()
+            .default_width(480)
+            .default_height(height)
+            .content(&view.root)
+            .build();
+        window.present();
+        settle(Duration::from_millis(1000));
+        capture(&window, &dir.join(format!("linux-unlink-{name}.png")));
+        window.close();
+    }
+}

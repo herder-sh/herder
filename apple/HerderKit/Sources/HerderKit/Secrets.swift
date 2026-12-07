@@ -166,7 +166,14 @@ final class SecretEditor {
     /// for a typed one.
     private(set) var file: String?
     private(set) var error: String?
+    /// The field `error` is about, when it is about one; nil for the hub's refusal.
+    private(set) var errorPart: Part?
     private(set) var sending = false
+
+    /// A field of the form.
+    enum Part {
+        case name, description, value
+    }
 
     /// A new secret in `set`.
     init(secrets: HubSecrets, set: String) {
@@ -192,8 +199,10 @@ final class SecretEditor {
             value = try SecretInput(contentsOf: url)
             file = url.lastPathComponent
             error = nil
+            errorPart = nil
         } catch {
             self.error = describe(error)
+            errorPart = .value
         }
     }
 
@@ -203,19 +212,19 @@ final class SecretEditor {
         file = nil
     }
 
-    /// What is wrong with the form, or `nil` when it can be sent.
-    var problem: String? {
+    /// What is wrong with the form and in which field, or `nil` when it can be sent.
+    var problem: (part: Part, message: String)? {
         let description = description.trimmingCharacters(in: .whitespacesAndNewlines)
         if !HubSecrets.isValidSecretName(name.trimmingCharacters(in: .whitespaces)) {
-            return "A secret's name is an environment variable's: A-Z, 0-9 and _, such as API_KEY."
+            return (.name, "A secret's name is an environment variable's: A-Z, 0-9 and _, such as API_KEY.")
         }
-        if description.isEmpty { return "Say what the secret is for: agents read it to pick one." }
+        if description.isEmpty { return (.description, "Say what the secret is for: agents read it to pick one.") }
         if description.count > 200 || description.contains(where: \.isNewline) {
-            return "The description is one line of at most 200 characters."
+            return (.description, "The description is one line of at most 200 characters.")
         }
-        if value.isEmpty { return "Enter the value." }
+        if value.isEmpty { return (.value, "Enter the value.") }
         if value.text.utf8.count > 64 * 1024 || value.text.contains("\0") {
-            return "The value is longer than 64 KiB, or holds a NUL."
+            return (.value, "The value is longer than 64 KiB, or holds a NUL.")
         }
         return nil
     }
@@ -223,8 +232,9 @@ final class SecretEditor {
     /// Sends the secret; whether the hub kept it. The value is cleared first either way.
     func save() async -> Bool {
         if let problem {
-            error = problem
-            if !value.isEmpty && problem.hasPrefix("The value") { clearFile() }
+            error = problem.message
+            errorPart = problem.part
+            if !value.isEmpty && problem.part == .value { clearFile() }
             return false
         }
         let command = CommandBody.putSecret(
@@ -232,6 +242,7 @@ final class SecretEditor {
             description: description.trimmingCharacters(in: .whitespacesAndNewlines), value: value.text, assertion: nil)
         clearFile()
         error = nil
+        errorPart = nil
         sending = true
         defer { sending = false }
         do {
@@ -239,6 +250,7 @@ final class SecretEditor {
             return true
         } catch {
             self.error = describe(error)
+            errorPart = nil
             return false
         }
     }
