@@ -29,7 +29,8 @@ import Testing
             }
             .padding(Theme.paneMargin)
             .frame(width: width)
-            .background(Theme.pane)
+            // The session view's ground, as it draws the transcript.
+            .background(.ground)
             .environment(\.transcriptExpanded, .constant(expanded))
             .environment(\.colorScheme, scheme)
             try await shoot(view, width: width, dark: scheme == .dark,
