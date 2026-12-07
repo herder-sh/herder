@@ -14,28 +14,28 @@ import Testing
 /// `machine-public-addresses.png`, and the proxy headers sheet as `address-headers.png`.
 @MainActor struct MachinePageScreenshotTests {
     @Test func drawsTheOwnersPage() async throws {
-        let fleet = try sampleFleet()
-        fleet.backupLinks["trash-can-01"] = .linked(LinkedHub(address: "10.0.0.9:7447", fingerprint: "ab12",
+        let fleet = try await sampleFleet()
+        fleet.backupLinks["devbox"] = .linked(LinkedHub(address: "10.0.0.9:7447", fingerprint: "ab12",
                                                                 backup: true, secrets: true))
-        try await shoot(MachinePage(fleet: fleet, hostId: "trash-can-01", sheet: .constant(nil)),
+        try await shoot(MachinePage(fleet: fleet, hostId: "devbox", sheet: .constant(nil)),
                         crumbs: ["Hub", "trash-can-01"], height: 2500, named: "machine-owner")
     }
 
     @Test func drawsAnUnlinkedPage() async throws {
-        let fleet = try sampleFleet()
-        fleet.backupLinks["work-mbp"] = .nowhere(localHub: false)
-        try await shoot(MachinePage(fleet: fleet, hostId: "work-mbp", sheet: .constant(nil)),
+        let fleet = try await sampleFleet()
+        fleet.backupLinks["studio"] = .nowhere(localHub: false)
+        try await shoot(MachinePage(fleet: fleet, hostId: "studio", sheet: .constant(nil)),
                         crumbs: ["Hub", "work-mbp"], height: 2300, named: "machine-unlinked")
     }
 
     @Test func drawsAMembersPage() async throws {
-        try await shoot(MachinePage(fleet: try sampleFleet(), hostId: "team-box", sheet: .constant(nil)), crumbs: ["Hub", "team-box"],
+        try await shoot(MachinePage(fleet: try await sampleFleet(), hostId: "laptop", sheet: .constant(nil)), crumbs: ["Hub", "team-box"],
                         height: 1500, named: "machine-member")
     }
 
     @Test func drawsThePublicAddresses() async throws {
-        let fleet = try sampleFleet()
-        let machine = try #require(fleet.machines.first { $0.hostId == "trash-can-01" })
+        let fleet = try await sampleFleet()
+        let machine = try #require(fleet.machines.first { $0.hostId == "devbox" })
         let section = PublicAddressesSection(fleet: fleet, machine: machine,
                                              addresses: ["home.example.net:7447", "wss://hub.example.com"])
             .padding(24)
@@ -59,9 +59,9 @@ import Testing
     }
 
     @Test func drawsTheProxyHeadersSheet() async throws {
-        let target = HeaderTarget(hostId: "trash-can-01", address: "wss://hub.example.com",
+        let target = HeaderTarget(hostId: "devbox", address: "wss://hub.example.com",
                                   names: ["cf-access-client-id", "cf-access-client-secret"])
-        let sheet = AddressHeadersSheet(fleet: try sampleFleet(), target: target)
+        let sheet = AddressHeadersSheet(fleet: try await sampleFleet(), target: target)
             .background(Theme.canvas)
             .environment(\.colorScheme, .dark)
         let host = NSHostingView(rootView: sheet)
@@ -115,10 +115,13 @@ import Testing
         }
     }
 
-    private func sampleFleet() throws -> Fleet {
-        guard case .opened(let fleet) = Profile.open(at: temporaryProfile(), client: "test") else {
-            throw CancellationError()
-        }
+    private func sampleFleet() async throws -> Fleet {
+        // The demo's client answers what its machines recorded (settings, bots, the hub link),
+        // so the machines here take its host ids and their sections show data, never "No
+        // paired machine" under a header that says Connected.
+        let fleet = try Fleet.demo()
+        // The demo's own first lists arrive first, so they do not replace these machines.
+        try await Task.sleep(for: .milliseconds(300))
         let reset = Date.now.addingTimeInterval(3 * 3600).formatted(.iso8601)
         func account(_ id: String, _ provider: Provider, _ label: String, used: Double = 0,
                      fallback: Bool = false, needsLogin: String? = nil) -> Account {
@@ -134,7 +137,7 @@ import Testing
                                       memoryAvailableBytes: 9 << 30, pressure: nil, runningTurns: 2, maxTurns: 4,
                                       waitingTurns: 0, constraint: nil)
         let signedOut = Date.now.addingTimeInterval(-14 * 60).formatted(.iso8601)
-        var owned = machine("trash-can-01", name: "trash-can-01", sessions: ["01A", "01B", "01C"],
+        var owned = machine("devbox", name: "trash-can-01", sessions: ["01A", "01B", "01C"],
                             accounts: [account("claude-work", "claude", "work", used: 82),
                                        account("claude-ops", "claude", "ops", fallback: true, needsLogin: signedOut),
                                        account("codex", "codex", "Pro", used: 9)],
@@ -149,23 +152,23 @@ import Testing
         owned.fingerprint = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
         owned.quality.lastRttMs = 38
         owned.resources = resources
-        var laptop = machine("work-mbp", name: "work-mbp", sessions: [],
+        var laptop = machine("studio", name: "work-mbp", sessions: [],
                              accounts: [account("claude-work", "claude", "work", used: 82),
                                         account("cursor", "cursor", "Cursor")],
                              providers: [cli("claude", "2.1.310 (Claude Code)"), cli("codex", "codex-cli 0.51.2")])
         laptop.resources = resources
-        var member = machine("team-box", name: "team-box", sessions: ["01D"],
+        var member = machine("laptop", name: "team-box", sessions: ["01D"],
                              accounts: [account("claude-team", "claude", "team", used: 40)],
                              providers: [cli("claude", "2.1.303 (Claude Code)", latest: "2.1.310")], role: .member)
         member.resources = resources
         member.quality.lastRttMs = 61
         member.addresses = ["team-box.tailnet.ts.net:7447"]
-        var hub = machine("herder-hub-0", name: "herder-hub-0", sessions: [],
-                            hosts: [FleetHost(hostId: "trash-can-01", hostName: "trash-can-01", online: true,
+        var hub = machine("hub", name: "herder-hub-0", sessions: [],
+                            hosts: [FleetHost(hostId: "devbox", hostName: "trash-can-01", online: true,
                                               lastSeen: Date.now.formatted(.iso8601))])
         hub.fingerprint = "ab12"
         hub.hub = HubStatus(sessions: 40, events: 9000, storageBytes: 1 << 26, hosts: [
-            HostReplication(hostId: "trash-can-01", sessions: 40, events: 9000,
+            HostReplication(hostId: "devbox", sessions: 40, events: 9000,
                             lastEventAt: Date.now.addingTimeInterval(-180).formatted(.iso8601), lagMs: 300),
         ])
         fleet.setMachinesForTesting([owned, laptop, member, hub])
