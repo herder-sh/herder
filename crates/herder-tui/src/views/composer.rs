@@ -244,7 +244,13 @@ fn chips(app: &App, width: u16) -> Vec<Line<'static>> {
 /// way first, then the model; the mode, what the agent may do, stays whole.
 fn meta(app: &App, session: &Session, width: u16) -> Line<'static> {
     let ui = app.ui();
-    let mode = Span::styled(mode_label(session.permission_mode), ui.text());
+    // Muted with the rest, unless the agent may do anything: then it stands out.
+    let mode_style = if session.permission_mode == herder_protocol::PermissionMode::FullAccess {
+        ui.strong()
+    } else {
+        ui.muted()
+    };
+    let mode = Span::styled(mode_label(session.permission_mode), mode_style);
     let model =
         (!session.model.is_empty()).then(|| Span::styled(session.model.clone(), ui.muted()));
     let provider = session
