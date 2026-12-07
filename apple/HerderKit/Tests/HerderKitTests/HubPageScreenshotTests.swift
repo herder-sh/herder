@@ -84,8 +84,10 @@ import Testing
                 fleet.setMachinesForTesting(machines)
                 let people = FleetPeople { hostId, _ in .people(people: HubScreenshotTests.people[hostId] ?? []) }
                 await people.reload(machines)
-                let view = HubView(fleet: fleet, people: people, sheet: .constant(nil),
-                                   showsSections: device.name == "iphone")
+                // On iPhone, Hub sits in a navigation stack, which its Skills and Providers links need.
+                let view = NavigationStack {
+                    HubView(fleet: fleet, people: people, sheet: .constant(nil), showsSections: device.name == "iphone")
+                }
                 try await shoot(view, width: device.width, height: device.width > 500 ? 1300 : 1700, scheme: scheme,
                                 named: "hubds-hub-\(device.name)")
             }
@@ -153,7 +155,7 @@ import Testing
         for scheme in Self.schemes {
             let adder = LoginAdder(logins: FakeLoginsHub().model())
             await adder.start()
-            try await shoot(AddProviderLoginSheet(adder: adder, hub: "home-hub"), width: 560, height: 480, scheme: scheme,
+            try await shoot(AddProviderLoginSheet(adder: adder, hub: "home-hub"), width: 560, height: 380, scheme: scheme,
                             named: "hubds-add-login-mac")
         }
     }
