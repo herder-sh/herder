@@ -83,7 +83,13 @@ extension Toast {
     /// Why a failure failed, its first cause, on the toast's second line; Details has the rest.
     var cause: String? {
         guard failed, let detail else { return nil }
-        return chainLines(detail).split(separator: "\n").first.map(String.init)
+        return causes.first
+    }
+
+    /// The error's causes, outermost first, each as a sentence starts: "Cannot write the file".
+    var causes: [String] {
+        guard let detail else { return [] }
+        return chainLines(detail).split(separator: "\n").map { $0.prefix(1).uppercased() + $0.dropFirst() }
     }
 }
 
@@ -94,11 +100,11 @@ struct ToastDetails: View {
     @Environment(\.dismiss) private var dismiss
 
     private var message: String {
-        [toast.text, toast.detail.map(chainLines)].compactMap { $0 }.joined(separator: "\n\n")
+        ([toast.text] + toast.causes).joined(separator: "\n")
     }
 
     private var cause: some View {
-        Text(toast.detail.map(chainLines) ?? "No more detail.")
+        Text(toast.causes.isEmpty ? "No more detail." : toast.causes.joined(separator: "\n"))
             .font(Theme.body).foregroundStyle(Theme.secondary).textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(Space.p16)
