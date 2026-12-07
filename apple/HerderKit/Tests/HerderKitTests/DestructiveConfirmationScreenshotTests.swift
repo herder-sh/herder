@@ -24,7 +24,7 @@ import Testing
         let view = NSHostingView(rootView: DestructiveConfirmation(action: action, typed: typed)
             .environment(\.colorScheme, .dark))
         view.frame = CGRect(origin: .zero, size: view.fittingSize)
-        #expect(view.frame.width == 440)
+        #expect(view.frame.width == 460)
         let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.appearance = NSAppearance(named: .darkAqua)
         window.contentView = view
