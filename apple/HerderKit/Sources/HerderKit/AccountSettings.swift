@@ -338,7 +338,7 @@ struct AddAccountSheet: View {
     static func height(_ draft: AccountDraft, machines: Int) -> CGFloat {
         let fields: CGFloat = draft.usesEndpoint ? 205 : draft.usesHub ? 60 : 70
         let kind: CGFloat = AccountDraft.supportsEndpoint(draft.provider) ? 70 : 0
-        return 260 + kind + fields + CGFloat(max(machines, 1)) * Theme.rowHeight
+        return 290 + kind + fields + CGFloat(max(machines, 1)) * Theme.rowHeight
     }
 }
 
