@@ -1,6 +1,5 @@
 ---
 source: crates/herder-tui/src/views/tests.rs
-assertion_line: 1421
 expression: "render(&mut app, width, height).backend()"
 ---
 " herder        inbox 0 « │  chat   tasks 2   prs   term                                             "
@@ -29,7 +28,7 @@ expression: "render(&mut app, width, height).backend()"
 "                         │  ╭───────────────────────────────────────────────────────────────────╮   "
 "                         │  │   Write a prompt…                                                 │   "
 "                         │  │                                                                   │   "
-" ─────────────────────── │  ╰────────────────────────────────────── claude · claude-opus · ask ─╯   "
-" + new            ≡ menu │    ⠋ working · 1m 12s                             claude-main 5h 38%     "
+" ─────────────────────── │  ╰───────────────────────────────────────────────────────────────────╯   "
+" + new            ≡ menu │    ⠋ working · 1m 12s          claude-opus · ask  claude-main 5h 38%     "
 "─────────────────────────┴───────────────────────────────────────────────────────────────────────── "
 "  PROMPT   enter send  alt+enter newline  / commands  @ mention  ctrl+x ? help               ● box  "

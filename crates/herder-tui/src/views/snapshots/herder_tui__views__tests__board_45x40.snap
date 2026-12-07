@@ -3,7 +3,7 @@ source: crates/herder-tui/src/views/tests.rs
 expression: terminal.backend()
 ---
 " board 9                    < back  | switch "
-" ! 1 need you  * 1 running          |    !   "
+" ! 1 needs you  * 1 running         |    !   "
 "                                             "
 "  ! needs you app - ask-port                 "
 "> x CI failed #21 app - health               "

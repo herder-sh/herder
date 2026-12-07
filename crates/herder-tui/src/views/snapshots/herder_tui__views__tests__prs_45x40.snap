@@ -3,7 +3,7 @@ source: crates/herder-tui/src/views/tests.rs
 expression: terminal.backend()
 ---
 " prs 3                      < back  | switch "
-" ! 1 need you  x 1  * 1             |    !   "
+" ! 1 needs you  x 1  * 1            |    !   "
 "                                             "
 " ! app - api                            box  "
 "> #7  open    Add a health endpoint          "

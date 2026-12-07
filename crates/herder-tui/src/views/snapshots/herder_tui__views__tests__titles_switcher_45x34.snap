@@ -3,7 +3,7 @@ source: crates/herder-tui/src/views/tests.rs
 expression: "render(&mut app, 45, 34).backend()"
 ---
 " switch                             close x  "
-" ! 1 need you  * 3 running  v 1 done         "
+" ! 1 needs you  * 3 running  v 1 done        "
 "                                             "
 " attention                                   "
 "  ! API reference page - app            box  "

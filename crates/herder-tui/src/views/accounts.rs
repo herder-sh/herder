@@ -19,7 +19,7 @@
 //! Removing an account asks first, in a dialog over the view.
 
 use herder_client_core::{Machine, provider_hints};
-use herder_protocol::{Account, HostId, SessionStatus, Timestamp, UsageWindow};
+use herder_protocol::{Account, AccountId, HostId, SessionStatus, Timestamp, UsageWindow};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
@@ -51,9 +51,17 @@ pub(super) fn draw(
     let ui = app.ui();
     let compact = app.width < super::NARROW;
     super::clear(frame, area, ui);
-    let area = super::heading(frame, area, ui, "accounts", &count(app), "", compact);
-
     let picks = account_screen::rows(&app.machines);
+    let area = super::heading(
+        frame,
+        area,
+        ui,
+        "accounts",
+        &count(app, &picks),
+        "",
+        compact,
+    );
+
     let selected = screen.selected(&picks);
     // Past the pointer and the body's indent, and the right inset.
     let width = area.width.saturating_sub(5);
@@ -76,6 +84,32 @@ pub(super) fn draw(
             .max()
             .unwrap_or(0),
         compact,
+        now,
+        chip: picks
+            .iter()
+            .filter_map(|pick| match pick {
+                Pick::Account(host_id, account_id) => {
+                    let machine = app.machines.iter().find(|m| m.host_id == *host_id)?;
+                    let account = machine
+                        .accounts
+                        .iter()
+                        .find(|a| a.account_id == *account_id)?;
+                    scope(app, machine, account).map(|tag| crate::ui::width(&tag) + 2)
+                }
+                Pick::Machine(_) => None,
+            })
+            .max()
+            .unwrap_or(0),
+        count: picks
+            .iter()
+            .filter_map(|pick| match pick {
+                Pick::Account(host_id, account_id) => {
+                    Some(crate::ui::width(&sessions_label(app, host_id, account_id)))
+                }
+                Pick::Machine(_) => None,
+            })
+            .max()
+            .unwrap_or(0),
     };
     let mut rows = Vec::new();
     // The pick of each row; gaps have none.
@@ -91,6 +125,24 @@ pub(super) fn draw(
             && let Some(previous) = app.machines.iter().find(|m| m.host_id == host_id)
         {
             push_hints(ui, previous, &app.machines, &mut rows, &mut of_row);
+        }
+        let hub_login = match pick {
+            Pick::Account(_, account_id) => machine
+                .accounts
+                .iter()
+                .any(|a| a.account_id == *account_id && a.hub_login.is_some()),
+            Pick::Machine(_) => false,
+        };
+        if hub_login && rows.is_empty() {
+            // The hub's logins, once: they reach every machine on the hub.
+            // Its words line up with the machines' names, past their connection dot.
+            let mut title = vec![Span::raw("  ")];
+            title.extend(ui.joined([
+                Span::styled("Hub", ui.strong()),
+                Span::styled("all machines", ui.secondary()),
+            ]));
+            rows.push(Row::item(Line::from(title)));
+            of_row.push(None);
         }
         let row = match pick {
             Pick::Machine(_) => {
@@ -109,7 +161,8 @@ pub(super) fn draw(
                 else {
                     continue;
                 };
-                account_row(app, ui, machine, account, width, now, columns)
+                let selected = selected == Some(at);
+                account_row(app, ui, machine, account, width, columns, selected)
             }
         };
         if selected == Some(at) {
@@ -229,18 +282,46 @@ fn machine_row(ui: Ui, machine: &Machine) -> Row<'static> {
         right.push(Span::styled("sessions pinned", ui.muted()));
     }
     let mut row = Row::item(left).right(Line::from(ui.joined(right)));
+    // A machine on a hub has the hub's logins, listed above, even with none of its own.
     if machine.accounts.is_empty() {
         row = row.body(vec![Line::styled("no accounts: n adds one", ui.muted())]);
+    } else if machine
+        .accounts
+        .iter()
+        .all(|account| account.hub_login.is_some())
+    {
+        row = row.body(vec![Line::styled("no accounts of its own", ui.muted())]);
     }
     row
 }
 
-/// Where `account` lives, as the apps' scope tag says it, when that tells it apart: a hub's
-/// login reaches every machine on the hub, so it always says so; a machine's own login names
-/// the machine when another account has its provider and email.
+/// How many sessions use an account, as `3 sessions`; empty for none. A hub login's are
+/// counted on every machine, as it reaches them all.
+fn sessions_label(app: &App, host_id: &HostId, account_id: &AccountId) -> String {
+    let hub_login = account_screen::find(&app.machines, host_id, account_id)
+        .is_some_and(|account| account.hub_login.is_some());
+    let n = app
+        .sessions
+        .iter()
+        .filter(|(key, session)| {
+            (hub_login || key.host_id == *host_id)
+                && session.account_id.as_ref() == Some(account_id)
+                && session.status != SessionStatus::Archived
+        })
+        .count();
+    match n {
+        0 => String::new(),
+        1 => "1 session".to_owned(),
+        n => format!("{n} sessions"),
+    }
+}
+
+/// Where a machine's own login lives, as the apps' scope tag says it, when that tells it apart
+/// from another account with its provider and email: the machine's name. A hub's logins need
+/// none: their group says where they are.
 fn scope(app: &App, machine: &Machine, account: &Account) -> Option<String> {
     if account.hub_login.is_some() {
-        return Some("Hub · all machines".to_owned());
+        return None;
     }
     let email = account.email.as_ref()?;
     let alike = app
@@ -253,10 +334,20 @@ fn scope(app: &App, machine: &Machine, account: &Account) -> Option<String> {
 }
 
 /// The heading's status: how many accounts there are, and how many need signing in again.
-fn count(app: &App) -> String {
-    let accounts = app.machines.iter().flat_map(|machine| &machine.accounts);
-    let total = accounts.clone().count();
+fn count(app: &App, picks: &[Pick]) -> String {
+    // The rows count each hub login once, however many machines list it.
+    let accounts: Vec<&Account> = picks
+        .iter()
+        .filter_map(|pick| match pick {
+            Pick::Account(host_id, account_id) => {
+                account_screen::find(&app.machines, host_id, account_id)
+            }
+            Pick::Machine(_) => None,
+        })
+        .collect();
+    let total = accounts.len();
     let signed_out = accounts
+        .iter()
         .filter(|account| account.needs_login.is_some())
         .count();
     let mut text = format!("{total} account{}", if total == 1 { "" } else { "s" });
@@ -266,12 +357,18 @@ fn count(app: &App) -> String {
     text
 }
 
-/// The widths the usage windows share, and whether they are drawn on a phone.
+/// The columns the rows share, whether they are drawn on a phone, and when.
 #[derive(Clone, Copy)]
 struct Columns {
     label: usize,
     resets: usize,
     compact: bool,
+    /// The widest scope chip, with its padding: the chips start in one column.
+    chip: usize,
+    /// The widest session count.
+    count: usize,
+    /// When the screen is drawn, for the reset times.
+    now: Timestamp,
 }
 
 fn account_row(
@@ -280,18 +377,9 @@ fn account_row(
     machine: &Machine,
     account: &Account,
     width: u16,
-    now: Timestamp,
     columns: Columns,
+    selected: bool,
 ) -> Row<'static> {
-    let sessions = app
-        .sessions
-        .iter()
-        .filter(|(key, session)| {
-            key.host_id == machine.host_id
-                && session.account_id.as_ref() == Some(&account.account_id)
-                && session.status != SessionStatus::Archived
-        })
-        .count();
     let mut facts = vec![Span::styled(
         account.provider.as_str().to_owned(),
         ui.muted(),
@@ -310,21 +398,31 @@ fn account_row(
         left.push(Span::raw(" ".repeat(GAP)));
         left.push(badge::subtle(ui, "fallback", ui.theme.text_secondary));
     }
-    // The scope tag sits at the right, which a long label is cut to make room for, so it
-    // always shows.
+    // At the right, in two aligned columns: the scope chip, which a long label is cut to make
+    // room for so it always shows, and the session count. On the selected row the chip takes
+    // the screen's background, so it stays a chip on the highlight.
     let mut right = Vec::new();
-    if let Some(tag) = scope(app, machine, account) {
-        right.push(badge::subtle(ui, &tag, ui.theme.text_secondary));
+    if columns.chip > 0 {
+        let chip = scope(app, machine, account).map(|tag| {
+            let chip = badge::subtle(ui, &tag, ui.theme.text_secondary);
+            if selected {
+                chip.patch_style(ratatui::style::Style::new().bg(ui.theme.background))
+            } else {
+                chip
+            }
+        });
+        let used = chip.as_ref().map_or(0, Span::width);
+        right.extend(chip);
+        right.push(Span::raw(" ".repeat(columns.chip - used)));
     }
-    let count = match sessions {
-        0 => String::new(),
-        1 => "1 session".to_owned(),
-        n => format!("{n} sessions"),
-    };
-    if !count.is_empty() {
+    if columns.count > 0 {
+        let count = sessions_label(app, &machine.host_id, &account.account_id);
         if !right.is_empty() {
             right.push(Span::raw(" ".repeat(GAP)));
         }
+        right.push(Span::raw(
+            " ".repeat(columns.count - crate::ui::width(&count)),
+        ));
         right.push(Span::styled(count, ui.muted()));
     }
     let mut body = Vec::new();
@@ -343,7 +441,7 @@ fn account_row(
     }
     if hub_login || account.endpoint.is_none() {
         for window in &account.usage {
-            body.extend(window_lines(ui, window, columns, width, now));
+            body.extend(window_lines(ui, window, columns, width, columns.now));
         }
     }
     Row::item(Line::from(left))

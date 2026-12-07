@@ -1,6 +1,5 @@
 ---
 source: crates/herder-tui/src/views/tests.rs
-assertion_line: 983
 expression: terminal.backend()
 ---
 " herder        inbox 0 « │  chat   tasks 2   prs   term                                                              │ ◌ api                           waiting  "
@@ -39,7 +38,7 @@ expression: terminal.backend()
 "                         │  ╭─────────────────────────────────────────────────────────────────────────────────────╮  │                                          "
 "                         │  │   Write a prompt…                                                                   │  │                                          "
 "                         │  │                                                                                     │  │                                          "
-" ─────────────────────── │  ╰──────────────────────────────────────────────────────── claude · claude-opus · ask ─╯  │                                          "
-" + new            ≡ menu │                                                                            claude-main    │                                          "
+" ─────────────────────── │  ╰─────────────────────────────────────────────────────────────────────────────────────╯  │                                          "
+" + new            ≡ menu │                                                claude · claude-opus · ask  claude-main    │                                          "
 "─────────────────────────┴───────────────────────────────────────────────────────────────────────────────────────────┴───────────────────────────────────────── "
 "  PROMPT   enter send  alt+enter newline  / commands  @ mention  esc navigate  ctrl+x leader  ctrl+x ? help                                              ● box  "

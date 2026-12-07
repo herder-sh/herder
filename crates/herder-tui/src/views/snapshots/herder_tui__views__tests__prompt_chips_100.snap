@@ -1,6 +1,5 @@
 ---
 source: crates/herder-tui/src/views/tests.rs
-assertion_line: 644
 expression: terminal.backend()
 ---
 " herder        inbox 0 « │                                                                          "
@@ -19,7 +18,7 @@ expression: terminal.backend()
 "  ● write the tests      │  │                                                                   │   "
 "                         │  │ why does the sidebar overlap here?                                │   "
 "                         │  │                                                                   │   "
-" ─────────────────────── │  ╰────────────────────────────────────── claude · claude-opus · ask ─╯   "
-" + new            ≡ menu │                                                          claude-main     "
+" ─────────────────────── │  ╰───────────────────────────────────────────────────────────────────╯   "
+" + new            ≡ menu │                              claude · claude-opus · ask  claude-main     "
 "─────────────────────────┴───────────────────────────────────────────────────────────────────────── "
 "  PROMPT   enter send  alt+enter newline  / commands  @ mention  ctrl+x ? help               ● box  "

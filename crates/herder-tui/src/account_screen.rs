@@ -58,20 +58,31 @@ impl Pick {
     }
 }
 
-/// Every row: each machine, then its accounts in the daemon's order.
+/// Every row: the hub's logins once, as every machine on the hub lists them (each at the
+/// first machine that does), then each machine and its own accounts in the daemon's order.
 pub fn rows(machines: &[Machine]) -> Vec<Pick> {
-    machines
-        .iter()
-        .flat_map(|machine| {
-            let host_id = &machine.host_id;
-            std::iter::once(Pick::Machine(host_id.clone())).chain(
-                machine
-                    .accounts
-                    .iter()
-                    .map(|account| Pick::Account(host_id.clone(), account.account_id.clone())),
-            )
-        })
-        .collect()
+    let mut seen = std::collections::HashSet::new();
+    let hub = machines.iter().flat_map(|machine| {
+        machine
+            .accounts
+            .iter()
+            .filter(|account| account.hub_login.is_some())
+            .filter(|account| seen.insert(account.account_id.clone()))
+            .map(|account| Pick::Account(machine.host_id.clone(), account.account_id.clone()))
+            .collect::<Vec<_>>()
+    });
+    let hub: Vec<Pick> = hub.collect();
+    let own = machines.iter().flat_map(|machine| {
+        let host_id = &machine.host_id;
+        std::iter::once(Pick::Machine(host_id.clone())).chain(
+            machine
+                .accounts
+                .iter()
+                .filter(|account| account.hub_login.is_none())
+                .map(|account| Pick::Account(host_id.clone(), account.account_id.clone())),
+        )
+    });
+    hub.into_iter().chain(own).collect()
 }
 
 impl AccountScreen {

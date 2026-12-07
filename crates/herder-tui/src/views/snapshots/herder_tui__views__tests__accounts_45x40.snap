@@ -3,7 +3,7 @@ source: crates/herder-tui/src/views/tests.rs
 expression: terminal.backend()
 ---
 " accounts                            < back  "
-" ! 1 need you  x 1  * 1  x laptop offline    "
+" ! 1 needs you  x 1  * 1  x laptop offline   "
 "                                             "
 "  * box                     sessions pinned  "
 ">   Main  claude                 4 sessions  "

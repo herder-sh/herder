@@ -29,6 +29,6 @@ expression: terminal.backend()
 "                         │                                                                          "
 "                         │                                                                          "
 " ─────────────────────── │  laptop is offline · F fork                                              "
-" + new            ≡ menu │                                                          claude-main     "
+" + new            ≡ menu │                              claude · claude-opus · ask  claude-main     "
 "─────────────────────────┴───────────────────────────────────────────────────────────────────────── "
 " esc close                                                                                   ● hub  "

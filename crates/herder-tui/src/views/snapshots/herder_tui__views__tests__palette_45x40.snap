@@ -1,10 +1,9 @@
 ---
 source: crates/herder-tui/src/views/tests.rs
-assertion_line: 973
 expression: terminal.backend()
 ---
 " herder                              < back  "
-" ! 1 need you  x 1 error  * 1 running        "
+" ! 1 needs you  x 1 error  * 1 running       "
 "                                             "
 "                                             "
 "                                             "
@@ -40,6 +39,6 @@ expression: terminal.backend()
 " +----------------------------------------+  "
 " |   Write a prompt...                    |  "
 " |                                        |  "
-" +----------- claude - claude-opus - ask -+  "
-"   | working - 0s             claude-main    "
+" +----------------------------------------+  "
+"   | working - 0s        ask  claude-main    "
 " > ok   esc close                            "

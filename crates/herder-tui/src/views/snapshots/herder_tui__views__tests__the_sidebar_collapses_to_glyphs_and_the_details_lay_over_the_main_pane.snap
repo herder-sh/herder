@@ -1,6 +1,5 @@
 ---
 source: crates/herder-tui/src/views/tests.rs
-assertion_line: 341
 expression: "render(&mut app, 100, 30).backend()"
 ---
 " » │  chat   tasks 2   prs 1   term                      │ ● api                           running  "
@@ -30,6 +29,6 @@ expression: "render(&mut app, 100, 30).backend()"
 "   │  │ Write a prompt…                                  │                                          "
 "   │  │                                                  │                                          "
 "   │  ╰──────────────────────────────────────────────────│                                          "
-"   │    ⠋ working · 0s                                   │                                          "
+"   │    ⠋ working · 0s                           claude ·│                                          "
 "───┴─────────────────────────────────────────────────────┴───────────────────────────────────────── "
 "  NAVIGATE   ◉ 1 waiting  j/k move  enter open  n new  v group  z fold  ? help         ● box  ● m2  "

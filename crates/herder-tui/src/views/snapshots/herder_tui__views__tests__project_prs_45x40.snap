@@ -3,7 +3,7 @@ source: crates/herder-tui/src/views/tests.rs
 expression: terminal.backend()
 ---
 " prs 3                      < back  | switch "
-" ! 1 need you  * 3 running          |    !   "
+" ! 1 needs you  * 3 running         |    !   "
 "                                             "
 " app                                         "
 "> #12  draft   Cache the health checks       "
