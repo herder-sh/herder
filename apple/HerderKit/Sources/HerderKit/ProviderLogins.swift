@@ -200,34 +200,6 @@ final class HubLogins {
         }
     }
 
-    /// The removal of `login` from the hub named `hub`, which `hosts` use: what is lost, and on
-    /// which machines. It cannot be undone: its sign-in goes, and only signing in again brings
-    /// the account back. Beside a login of its provider and email, its own name tells it apart.
-    func removal(_ login: ProviderLogin, hub: String, hosts: [String]) -> DestructiveAction {
-        let provider = ModelCatalog.providerName(login.provider)
-        let machines = hosts.isEmpty ? "Every machine on \(Scope.hub(hub).place)" : Directory.list(hosts)
-        let identity = login.email ?? Self.title(login)
-        let namesake = logins.contains {
-            $0.name != login.name && $0.provider == login.provider && $0.email == login.email
-        }
-        let account = login.email ?? "this account"
-        return DestructiveAction(
-            verb: "Remove", object: "\(provider) login", identity: identity,
-            detail: namesake && Self.title(login) != identity ? Self.title(login) : "",
-            scope: .hub(hub),
-            consequences: [
-                "\(machines) \(hosts.count == 1 ? "stops" : "stop") using it now; sessions on it move to the hub’s other \(provider) logins.",
-            ],
-            recovery: nil,
-            irreversible: "The sign-in is deleted. To use \(account) again, someone has to sign in to \(provider) again.") {
-            do {
-                try await self.remove(login)
-                return nil
-            } catch {
-                return describe(error)
-            }
-        }
-    }
 }
 
 
@@ -283,7 +255,7 @@ final class LoginAdder {
 
 /// The hub's provider logins: each one a row with its provider, email and state, tagged as the
 /// hub's, so shared by every machine on it; Add Login; and for owners a ⋯ menu per login with
-/// Rename, Use Only as Fallback, Sign In Again and Remove from the hub.
+/// Rename, Use Only as Fallback, Sign In Again and Delete from the hub.
 // screen: hub-logins
 struct ProviderLoginsSection: View {
     let logins: HubLogins
@@ -418,7 +390,7 @@ struct ProviderLoginsSection: View {
             .accessibilityIdentifier("provider-login-fallback-\(login.name)")
         Button("Sign In Again…", systemImage: "arrow.clockwise") { signInAgain(login) }
         Divider()
-        Button("Remove from \(Scope.hub(hub).place)…", systemImage: "trash", role: .destructive) { remove(login) }
+        Button("Delete from \(Scope.hub(hub).place)…", systemImage: "trash", role: .destructive) { remove(login) }
             .accessibilityIdentifier("provider-login-remove-\(login.name)")
     }
 }
