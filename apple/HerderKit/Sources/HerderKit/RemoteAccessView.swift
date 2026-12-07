@@ -232,7 +232,7 @@ enum WayIn: Hashable, CaseIterable {
             return state == .wontWork ? "\(host) · doesn’t reach it" : host
         case .tailscale:
             guard !access.tailscale.isEmpty else { return "Not set up" }
-            let on = access.tailscale.count == 1 ? "On 1 machine" : "On \(access.tailscale.count) machines"
+            let on = access.tailscale.count == 1 ? "1 machine" : "\(access.tailscale.count) machines"
             let answering = access.tailscale.filter(\.answering).count
             return answering == 0 ? on : "\(on) · \(answering) answering"
         case .vpnApp:
@@ -250,7 +250,9 @@ enum WayIn: Hashable, CaseIterable {
             guard options.tunnel != nil || options.relay != nil else { return "Not set up" }
             return switch state {
             case .working: "Working"
-            case .wontWork: "Failed"
+            case .wontWork:
+                options.tunnelState == .working ? "Relay failed"
+                    : options.relayState == .working ? "Tunnel failed" : "Failed"
             default: "Setting up…"
             }
         case .frontDoor:
@@ -377,6 +379,8 @@ private struct WayInDetail: View {
                 SetupSteps(options: SetupOption.steps(way, access))
             }
         }
+        // Under the row's title, past its mark: one leading edge for all it holds.
+        .padding(.leading, RouteMark.width + Space.p12)
     }
 
     @ViewBuilder private var facts: some View {
@@ -390,7 +394,7 @@ private struct WayInDetail: View {
                         KeyValueRow("Address", address, mono: true, copyable: true)
                         KeyValueRow("Check", access.checked)
                         if AddressHeaders.takesHeaders(address) {
-                            KeyValueRow("Proxy headers", AddressHeaders.summary(hub.frontDoor) ?? "None")
+                            KeyValueRow("Proxy headers", (AddressHeaders.summary(hub.frontDoor) ?? "None").unbroken)
                         }
                     }
                 }
@@ -511,10 +515,12 @@ struct SetupOption: Hashable, Identifiable {
     /// Your own WireGuard server's config, imported once.
     static func ownVpn(_ access: FleetReach) -> [SetupOption] {
         let subnets = access.homeSubnets.isEmpty ? "" : " (`\(access.homeSubnets.joined(separator: ", "))`)"
+        // The button as it reads above the steps.
+        let importLabel = access.options.imported.isEmpty ? "Import WireGuard Config…" : "Import Another…"
         #if os(iOS)
-        let bring = "Tap **Import WireGuard Config…**, then **Scan QR Code…** and point it at the code your server shows, or choose its `.conf` file."
+        let bring = "Tap **\(importLabel)**, then **Scan QR Code…** and point it at the code your server shows, or choose its `.conf` file."
         #else
-        let bring = "Click **Import WireGuard Config…**, then **Choose File…** for its `.conf`, or paste the config’s text."
+        let bring = "Click **\(importLabel)**, then **Choose File…** for its `.conf`, or paste the config’s text."
         #endif
         return [
             SetupOption(title: "Import your WireGuard server’s config", steps: [
@@ -593,7 +599,7 @@ struct SetupOption: Hashable, Identifiable {
 
 /// How to set a way in up, folded under a quiet link until asked for: each option's name and
 /// its numbered steps, commands in monospace.
-private struct SetupSteps: View {
+struct SetupSteps: View {
     let options: [SetupOption]
     @State private var shown = false
 
@@ -625,7 +631,7 @@ private struct SetupSteps: View {
                                         Text("\(index + 1).").font(Theme.meta.monospacedDigit())
                                             .foregroundStyle(Theme.tertiary)
                                             .frame(width: 16, alignment: .trailing)
-                                        Text(LocalizedStringKey(step)).font(Theme.body).foregroundStyle(Theme.secondary)
+                                        Text(LocalizedStringKey(Self.unbrokenCode(step))).font(Theme.body).foregroundStyle(Theme.secondary)
                                             .fixedSize(horizontal: false, vertical: true)
                                     }
                                 }
@@ -636,6 +642,16 @@ private struct SetupSteps: View {
                 }
             }
         }
+    }
+}
+
+extension SetupSteps {
+    /// `step` with each `code` span unbroken, so a command or a path wraps only at its spaces
+    /// and after its "/" or ".", never at a hyphen inside it.
+    static func unbrokenCode(_ step: String) -> String {
+        let parts = step.split(separator: "`", omittingEmptySubsequences: false)
+        return parts.enumerated().map { index, part in index.isMultiple(of: 2) ? String(part) : String(part).unbroken }
+            .joined(separator: "`")
     }
 }
 
@@ -662,7 +678,10 @@ struct RouteMark: View {
             }
         }
         .frame(width: 8, height: 8)
-        .frame(width: 12)
+        .frame(width: Self.width)
         .accessibilityHidden(true)
     }
+
+    /// The width the mark takes in a row.
+    static let width: CGFloat = 12
 }

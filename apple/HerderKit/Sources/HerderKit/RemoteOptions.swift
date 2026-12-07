@@ -246,12 +246,13 @@ struct MachineRoutes: Equatable, Identifiable {
         signal = ConnectionSignal(machine)
     }
 
-    /// The row's line: "Tailscale · 38 ms", "Offline", "Pinned to Home network".
+    /// The row's line: "Tailscale · 38 ms", "Offline", "Offline · pinned to Home network".
     var line: String {
         let said = [route ?? signal.word ?? "Offline", roundTripMs.map { "\($0) ms" }].compactMap(\.self)
             .joined(separator: " · ")
         guard let pinned = entries.first(where: { $0.choice == .pinned }) else { return said }
-        return pinned.inUse ? "\(said) · pinned" : "\(said) · pinned to \(pinned.name)"
+        // Pinned and in use, the route already reads; opened, its menu says "Only this".
+        return pinned.inUse ? said : "\(said) · pinned to \(pinned.name)"
     }
 
     /// What a route's choice says beside it.

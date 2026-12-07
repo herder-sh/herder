@@ -426,10 +426,16 @@ impl Status {
     pub fn said(&self) -> String {
         match self.state {
             State::Working => self.host(),
-            State::WontWork => format!(
-                "Failed: {}",
-                self.error.as_deref().unwrap_or("Cloudflare refused it")
-            ),
+            State::WontWork => {
+                let message = self.error.as_deref().unwrap_or("Cloudflare refused it");
+                let mut chars = message.chars();
+                let first: String = chars
+                    .next()
+                    .into_iter()
+                    .flat_map(char::to_uppercase)
+                    .collect();
+                format!("Failed: {first}{}", chars.as_str())
+            }
             _ => format!("Setting up {}…", self.host()),
         }
     }
@@ -984,10 +990,11 @@ impl Reach {
             .map(|u| u.name.clone())
             .collect();
         if !carried.is_empty() {
-            return format!("Working · carries {}", joined(&carried));
+            // Working: the row's mark and the way's value say so; the line says where it goes.
+            return format!("Carries {}", joined(&carried));
         }
         if tunnel.up {
-            return "Working · up now".to_owned();
+            return tunnel.endpoint.clone();
         }
         if let Some(used) = self.tryable(tunnel)
             && let Some(instead) = &used.instead
@@ -1227,7 +1234,8 @@ impl MachineRoutes {
             .find(|e| e.choice == RouteChoice::Pinned)
         {
             None => said,
-            Some(pinned) if pinned.in_use => format!("{said} · pinned"),
+            // Pinned and in use, the route already reads; opened, its menu says "Only this".
+            Some(pinned) if pinned.in_use => said,
             Some(pinned) => format!("{said} · pinned to {}", pinned.name),
         }
     }
@@ -1357,9 +1365,9 @@ impl Way {
                     return "Not set up".to_owned();
                 }
                 let on = if count == 1 {
-                    "On 1 machine".to_owned()
+                    "1 machine".to_owned()
                 } else {
-                    format!("On {count} machines")
+                    format!("{count} machines")
                 };
                 match reach.tailscale.iter().filter(|m| m.answering).count() {
                     0 => on,
@@ -1398,6 +1406,8 @@ impl Way {
             }
             Self::Cloudflare => match state {
                 State::Working => "Working",
+                State::WontWork if options.tunnel_state() == State::Working => "Relay failed",
+                State::WontWork if options.relay_state() == State::Working => "Tunnel failed",
                 State::WontWork => "Failed",
                 _ => "Setting up…",
             }
@@ -1525,7 +1535,7 @@ mod tests {
             Some("Sends cf-access-client-id, cf-access-client-secret")
         );
         assert_eq!(reach.hub.relays, ["work-mbp"]);
-        assert_eq!(Way::Tailscale.value(&reach), "On 2 machines · 1 answering");
+        assert_eq!(Way::Tailscale.value(&reach), "2 machines · 1 answering");
         assert_eq!(Way::PublicAddress.value(&reach), "hub.example.com");
         assert!(
             reach
@@ -1536,7 +1546,7 @@ mod tests {
             .iter()
             .map(|m| MachineRoutes::new(m, &fleet))
             .collect();
-        assert_eq!(routes[1].line(), "Through herder-hub-0 · 12 ms · pinned");
+        assert_eq!(routes[1].line(), "Through herder-hub-0 · 12 ms");
         assert_eq!(routes[2].line(), "Tailscale · 38 ms");
     }
 
@@ -1674,6 +1684,10 @@ mod tests {
             reach.tryable(tunnel).map(|u| u.address),
             Some("wg://home/192.168.1.5:7447".to_owned())
         );
+        // Up, its line says where it goes: the mark and the way's value say it works.
+        let mut up = reach.clone();
+        up.options.tunnels[0].up = true;
+        assert_eq!(up.status(&up.options.tunnels[0]), "home.example.net:51821");
     }
 
     #[test]
@@ -1764,6 +1778,24 @@ mod tests {
         assert_eq!(Way::HubWireGuard.state(&on), State::NotSetUp);
         assert!(Way::HubWireGuard.set_up(&on));
         assert_eq!(Way::Cloudflare.value(&reach), "Not set up");
+        // The tunnel up and the relay failed: the value names the one that failed, and the
+        // relay's reason reads as a sentence.
+        let mut half = reach.clone();
+        half.options.tunnel = Some(Status {
+            url: "wss://hub.example.com".to_owned(),
+            state: State::Working,
+            error: None,
+        });
+        half.options.relay = Some(Status {
+            url: String::new(),
+            state: State::WontWork,
+            error: Some("the token lacks Workers Scripts edit".to_owned()),
+        });
+        assert_eq!(Way::Cloudflare.value(&half), "Relay failed");
+        assert_eq!(
+            half.options.relay.as_ref().map(Status::said).as_deref(),
+            Some("Failed: The token lacks Workers Scripts edit")
+        );
     }
 
     #[test]

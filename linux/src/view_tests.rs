@@ -859,7 +859,7 @@ fn hub_hangs_each_hubs_machines_under_it_with_its_remote_access() {
         "Use on this device",
         "home.example.net:51900",
         "hub.example.com",
-        "Turn Off…",
+        "Turn Off on Hub…",
         "Change…",
     ] {
         assert!(has(&texts, wanted), "{wanted} in {texts:?}");
@@ -2104,14 +2104,14 @@ fn remote_access_reads_the_fleets_reach_and_changes_its_routes() {
     for wanted in [
         summary,
         "Machines",
-        "Through herder-hub-0 · 12 ms · pinned",
+        "Through herder-hub-0 · 12 ms",
         "Tailscale · 38 ms",
         "Local network · 61 ms",
         "Ways in",
         "Public address",
         "hub.example.com",
         "Tailscale",
-        "On 2 machines · 1 answering",
+        "2 machines · 1 answering",
         "VPN app",
         "Your WireGuard",
         "1 config · up now",
@@ -2201,14 +2201,14 @@ fn remote_access_reads_the_fleets_reach_and_changes_its_routes() {
     let buttons: Vec<gtk::Button> = all_in(&window);
     buttons
         .iter()
-        .find(|b| b.label().as_deref() == Some("Turn Off…"))
-        .expect("Turn Off…")
+        .find(|b| b.label().as_deref() == Some("Turn Off on Hub…"))
+        .expect("Turn Off on Hub…")
         .emit_clicked();
     settle(Duration::from_millis(50));
     let texts = window.window_texts();
     for wanted in [
-        "Turn off Hub WireGuard home.example.net:51900 on hub herder-hub-0?",
-        "every machine on hub herder-hub-0",
+        "Turn off this Hub WireGuard?",
+        "Every machine on hub herder-hub-0",
         "This can’t be undone",
         "The hub’s WireGuard keys and every device’s pairing are deleted. Turned on again, it has \
          new keys, and each device turns on Use on this device again.",
@@ -2266,7 +2266,7 @@ fn proxy_headers_are_typed_as_name_value_lines() {
         "Headers",
         "One per line, as Name: value. Sends cf-access-client-id, cf-access-client-secret now; \
          saving replaces them. Kept on this device only, never sent to the machine.",
-        "Remove…",
+        "Remove Headers…",
     ] {
         assert!(has(&texts, wanted), "{wanted} in {texts:?}");
     }
