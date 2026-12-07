@@ -263,33 +263,37 @@ private struct HubUsageRow: View {
         VStack(alignment: .leading, spacing: Space.p12) {
             Button(action: toggle) {
                 VStack(alignment: .leading, spacing: Space.p6) {
-                    HStack(spacing: Space.p12) {
+                    // One anatomy for every row of the list: the list, not the row, picks it. On
+                    // an iPhone the name has the row's width, so an email breaks only at its
+                    // "@", and the cost goes under the column's title, beside the limits.
+                    HStack(alignment: compact ? .top : .center, spacing: Space.p12) {
                         ProviderMark(provider: login.provider, size: 16).frame(width: 20)
                         title
                         Spacer(minLength: Space.p8)
-                        amount(login.amount)
-                        Image(systemName: "chevron.right")
-                            .font(.caption2.weight(.semibold)).foregroundStyle(Theme.tertiary)
-                            .rotationEffect(.degrees(open ? 90 : 0))
-                            .frame(width: Self.chevronWidth)
+                        if !compact { amount(login.amount) }
+                        chevron
                     }
-                    // One anatomy for every row of the list: the list, not the row, picks it.
-                    Group {
-                        if compact {
+                    if compact {
+                        HStack(alignment: .firstTextBaseline, spacing: Space.p8) {
                             VStack(alignment: .leading, spacing: Space.p4) {
                                 limits(windows)
                                 note
                             }
-                        } else {
-                            HStack(spacing: Space.p16) {
-                                limits(windows)
-                                note
-                                Spacer(minLength: 0)
-                            }
+                            .font(Theme.meta)
+                            Spacer(minLength: 0)
+                            amount(login.amount)
                         }
+                        .padding(.leading, 32)
+                        .padding(.trailing, Self.chevronWidth + Space.p12)
+                    } else {
+                        HStack(spacing: Space.p16) {
+                            limits(windows)
+                            note
+                            Spacer(minLength: 0)
+                        }
+                        .font(Theme.meta)
+                        .padding(.leading, 32)
                     }
-                    .font(Theme.meta)
-                    .padding(.leading, 32)
                 }
                 .contentShape(.rect)
             }
@@ -299,6 +303,13 @@ private struct HubUsageRow: View {
         }
         .padding(.horizontal, Theme.cellPadding)
         .padding(.vertical, Space.p12)
+    }
+
+    private var chevron: some View {
+        Image(systemName: "chevron.right")
+            .font(.caption2.weight(.semibold)).foregroundStyle(Theme.tertiary)
+            .rotationEffect(.degrees(open ? 90 : 0))
+            .frame(width: Self.chevronWidth)
     }
 
     private var title: some View {
