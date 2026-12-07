@@ -48,6 +48,20 @@ struct SecretStoreAsk: View {
     @State private var sets: [String] = []
     @State private var problem: String?
 
+    init(fleet: Fleet, hostId: HostId, secret: SecretStoreRequest, picked: Binding<String?>) {
+        self.fleet = fleet
+        self.hostId = hostId
+        self.secret = secret
+        _picked = picked
+    }
+
+    /// The ask with `hub` and its `sets` already known, for previews and tests.
+    init(fleet: Fleet, hostId: HostId, secret: SecretStoreRequest, picked: Binding<String?>, hub: Machine, sets: [String]) {
+        self.init(fleet: fleet, hostId: hostId, secret: secret, picked: picked)
+        _hub = State(initialValue: hub)
+        _sets = State(initialValue: sets)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: Space.p12) {
             VStack(alignment: .leading, spacing: Space.p4) {
@@ -89,6 +103,7 @@ struct SecretStoreAsk: View {
     }
 
     private func load() async {
+        guard hub == nil else { return }
         do {
             let hub = try await fleet.ownedHub(of: hostId)
             self.hub = hub
