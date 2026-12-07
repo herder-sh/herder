@@ -135,8 +135,16 @@ struct SheetPreview<Content: View, Footer: View>: View {
     @ViewBuilder var footer: Footer
 
     var body: some View {
+        // The Mac's sheet as tall as the frame it is drawn in: a taller one would be centred
+        // in it, its title and buttons cut off.
+        GeometryReader { frame in
+            sheet(height: frame.size.height)
+        }
+    }
+
+    private func sheet(height: CGFloat) -> some View {
         ViewThatFits(in: .horizontal) {
-            SheetScaffold(title: title, subtitle: subtitle, height: 1000, hint: hint) {
+            SheetScaffold(title: title, subtitle: subtitle, height: height, hint: hint) {
                 content
             } footer: {
                 footer
