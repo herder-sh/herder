@@ -207,9 +207,10 @@ struct HubUsageSection: View {
 
     private func rows(_ report: HubUsageReport, compact: Bool) -> some View {
         SettingsGroup {
-            columnTitles(compact: compact)
-            ForEach(report.logins) { login in
-                RowDivider()
+            // On an iPhone each row says its cost under its name, so no column needs a title.
+            if !compact { columnTitles }
+            ForEach(Array(report.logins.enumerated()), id: \.element.id) { index, login in
+                if index > 0 || !compact { RowDivider() }
                 HubUsageRow(login: login, open: open.contains(login.pin), compact: compact) {
                     withAnimation(Motion.standard) {
                         if open.contains(login.pin) { open.remove(login.pin) } else { open.insert(login.pin) }
@@ -220,11 +221,11 @@ struct HubUsageSection: View {
     }
 
     /// The amounts' column titles, over the rows.
-    private func columnTitles(compact: Bool) -> some View {
+    private var columnTitles: some View {
         HStack(spacing: Space.p12) {
             Text("Login")
             Spacer(minLength: Space.p8)
-            if !compact { Text("Tokens").frame(width: HubUsageRow.tokensWidth, alignment: .trailing) }
+            Text("Tokens").frame(width: HubUsageRow.tokensWidth, alignment: .trailing)
             Text("Cost").frame(width: HubUsageRow.costWidth, alignment: .trailing)
             Color.clear.frame(width: HubUsageRow.chevronWidth)
         }
@@ -250,7 +251,7 @@ struct HubUsageSection: View {
 private struct HubUsageRow: View {
     let login: HubUsageReport.Login
     let open: Bool
-    /// Shows the cost alone, without the tokens.
+    /// The iPhone's anatomy: the name the whole width, the cost under it, no tokens.
     let compact: Bool
     let toggle: () -> Void
     static let tokensWidth: CGFloat = 60
@@ -263,9 +264,9 @@ private struct HubUsageRow: View {
         VStack(alignment: .leading, spacing: Space.p12) {
             Button(action: toggle) {
                 VStack(alignment: .leading, spacing: Space.p6) {
-                    // One anatomy for every row of the list: the list, not the row, picks it. On
-                    // an iPhone the name has the row's width, so an email breaks only at its
-                    // "@", and the cost goes under the column's title, beside the limits.
+                    // One anatomy for every row of the list: the list, not the row, picks it.
+                    // On an iPhone the name has the row's width, so an email breaks only at its
+                    // "@", and the cost goes under it; on the Mac tokens and cost are columns.
                     HStack(alignment: compact ? .top : .center, spacing: Space.p12) {
                         ProviderMark(provider: login.provider, size: 16).frame(width: 20)
                         title
@@ -273,27 +274,17 @@ private struct HubUsageRow: View {
                         if !compact { amount(login.amount) }
                         chevron
                     }
-                    if compact {
-                        HStack(alignment: .firstTextBaseline, spacing: Space.p8) {
-                            VStack(alignment: .leading, spacing: Space.p4) {
-                                limits(windows)
-                                note
-                            }
-                            .font(Theme.meta)
-                            Spacer(minLength: 0)
-                            amount(login.amount)
+                    VStack(alignment: .leading, spacing: Space.p4) {
+                        if compact {
+                            Text(login.amount.turns == 0 ? "Nothing used" : UsageReport.dollars(login.amount))
+                                .font(Theme.body.monospacedDigit())
+                                .foregroundStyle(login.amount.turns == 0 ? Theme.secondary : Theme.text)
                         }
-                        .padding(.leading, 32)
-                        .padding(.trailing, Self.chevronWidth + Space.p12)
-                    } else {
-                        HStack(spacing: Space.p16) {
-                            limits(windows)
-                            note
-                            Spacer(minLength: 0)
-                        }
-                        .font(Theme.meta)
-                        .padding(.leading, 32)
+                        limits(windows)
+                        note
                     }
+                    .font(Theme.meta)
+                    .padding(.leading, 32)
                 }
                 .contentShape(.rect)
             }
@@ -321,10 +312,8 @@ private struct HubUsageRow: View {
 
     private func amount(_ amount: UsageAmount) -> some View {
         HStack(spacing: Space.p12) {
-            if !compact {
-                Text(amount.turns == 0 ? "—" : UsageReport.tokens(amount.tokens)).foregroundStyle(Theme.secondary)
-                    .frame(width: Self.tokensWidth, alignment: .trailing)
-            }
+            Text(amount.turns == 0 ? "—" : UsageReport.tokens(amount.tokens)).foregroundStyle(Theme.secondary)
+                .frame(width: Self.tokensWidth, alignment: .trailing)
             Text(amount.turns == 0 ? "—" : UsageReport.dollars(amount)).foregroundStyle(Theme.text)
                 .frame(width: Self.costWidth, alignment: .trailing)
         }
