@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; media-src data:; img-src data:; frame-src data:; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Focus Timer · herder</title>
+  <link rel="stylesheet" href="viewer.css">
+  <script src="viewer.js" defer></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="masthead-inner"><strong>herder<span>.</span></strong><span>Artifacts</span></div>
+  </header>
+  <main>
+    <div class="heading">
+      <div>
+        <h1>Focus Timer</h1>
+        <p>A timer for focused work and short breaks.</p>
+      </div>
+      <label class="version">Version <select id="version"></select></label>
+    </div>
+    <section class="viewer" aria-label="Artifact viewer">
+      <div class="toolbar">
+        <div class="views" role="group" aria-label="Artifact view">
+          <button type="button" id="preview-button" aria-pressed="true" aria-controls="preview">Preview</button>
+          <button type="button" id="code-button" aria-pressed="false" aria-controls="source">Code</button>
+        </div>
+        <a id="download" download="focus-timer.html">Download HTML</a>
+      </div>
+      <div id="preview"></div>
+      <pre id="source" tabindex="0" aria-label="Read-only HTML source" hidden><code></code></pre>
+      <footer><span id="filename" aria-live="polite"></span><span>HTML</span></footer>
+    </section>
+  </main>
+</body>
+</html>
