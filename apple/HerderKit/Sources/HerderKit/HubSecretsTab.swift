@@ -122,9 +122,10 @@ struct HubSecretsTab: View {
                 case .loaded(let entries):
                     ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
                         if index > 0 { RowDivider() }
-                        DataRow(title: entry.name, subtitle: Self.fetcher(entry, hosts: hub?.hosts ?? []),
+                        // The set leads the subtitle, not the trailing edge: a long one there
+                        // squeezes who fetched it to a few letters on an iPhone.
+                        DataRow(title: entry.name, subtitle: "\(entry.set) · \(Self.fetcher(entry, hosts: hub?.hosts ?? []))",
                                 titleTruncation: .middle) {
-                            Text(entry.set).font(Theme.meta).foregroundStyle(Theme.tertiary)
                             Text(Self.ago(entry.at)).font(Theme.meta.monospacedDigit()).foregroundStyle(Theme.tertiary)
                         }
                     }
