@@ -36,7 +36,7 @@ import Testing
     @Test(arguments: ["light", "dark"])
     func drawsTheBoardAtTheIPhonesWidth(appearance: String) async throws {
         let fleet = try await sampleFleet()
-        try await shoot(BoardView(fleet: fleet, query: "").background(.ground), collapsed: true,
+        try await shoot(NavigationStack { BoardView(fleet: fleet, query: "").background(.ground) }, collapsed: true,
                         size: CGSize(width: 393, height: 640), appearance: appearance, named: "shell-board-iphone")
     }
 
@@ -50,7 +50,7 @@ import Testing
     @Test(arguments: ["light", "dark"])
     func drawsLongNamesAtTheIPhonesWidth(appearance: String) async throws {
         let fleet = try await sampleFleet(long: true)
-        try await shoot(BoardView(fleet: fleet, query: "").background(.ground), collapsed: true,
+        try await shoot(NavigationStack { BoardView(fleet: fleet, query: "").background(.ground) }, collapsed: true,
                         size: CGSize(width: 393, height: 640), appearance: appearance, named: "shell-long-iphone")
     }
 

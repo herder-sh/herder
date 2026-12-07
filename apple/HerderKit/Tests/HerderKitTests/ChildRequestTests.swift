@@ -96,16 +96,24 @@ struct ChildRequestTests {
         #expect(said.body == "cargo test --workspace")
     }
 
-    @Test func theCompactCardSaysTheToolAndKeepsTheCommandForDetails() throws {
+    @Test func theCompactCardSaysWhatTheApprovalWantsToDo() throws {
         let requests = Self.tree().requests
-        let ask = try #require(requests.first { $0.requestId == "a" }?.plainAsk)
-        #expect(ask.tool == "cargo test --workspace")
-        #expect(ask.detail == nil)
-        var bash = try #require(requests.first { $0.requestId == "a" })
-        bash = PendingRequest(requestId: "b", session: bash.session, kind: .approval(summary: "Bash: cargo test -p herder"),
-                              since: bash.since, age: bash.age)
-        #expect(bash.plainAsk?.tool == "Bash")
-        #expect(bash.plainAsk?.detail == "cargo test -p herder")
+        let first = try #require(requests.first { $0.requestId == "a" })
+        // The fixture's summary names no tool: it is said as it is.
+        #expect(first.plainAsk?.ask == .approve("cargo test --workspace"))
+        func ask(_ summary: String) -> (ask: PlainAsk, detail: String?)? {
+            PendingRequest(requestId: "b", session: first.session, kind: .approval(summary: summary),
+                           since: first.since, age: first.age).plainAsk
+        }
+        // Claude's shell tool and Codex's command both read "wants to run <command>".
+        #expect(ask("Bash: cargo test -p herder")?.ask == .run("cargo test -p herder"))
+        #expect(ask("Bash: cargo test -p herder")?.detail == nil)
+        #expect(ask("Run npm install")?.ask == .run("npm install"))
+        #expect(ask("Run npm install: it needs the network")?.detail == "it needs the network")
+        // Another tool goes by its name, its argument behind Details.
+        #expect(ask("WebFetch: https://example.com")?.ask == .use("WebFetch"))
+        #expect(ask("WebFetch: https://example.com")?.detail == "https://example.com")
+        #expect(ask("Edit files")?.ask == .approve("Edit files"))
         // A question asks more than one line can.
         #expect(requests.first { $0.requestId == "q" }?.plainAsk == nil)
     }
