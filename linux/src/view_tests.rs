@@ -1182,8 +1182,8 @@ fn a_machine_page_shows_its_sections_and_sends_their_changes() {
         "Backup",
         "Back up sessions",
         "Secrets",
-        "Secrets from home-hub",
-        "Fetch secrets",
+        "Linked to home-hub",
+        "Fetch secrets from home-hub",
         "Public addresses",
         "home.example.net:7447",
         "Connection",
@@ -1199,9 +1199,9 @@ fn a_machine_page_shows_its_sections_and_sends_their_changes() {
     ] {
         assert!(has(&texts, wanted), "{wanted} in {texts:?}");
     }
-    // Backs up to the hub this device pairs with, by its fingerprint.
+    // Linked to the hub this device pairs with, by its fingerprint.
     assert!(
-        texts.iter().any(|t| t.starts_with("Backs up to ")),
+        texts.iter().any(|t| t.starts_with("Linked to ")),
         "{texts:?}"
     );
 
@@ -2484,28 +2484,25 @@ fn allowing_a_store_secret_puts_the_machines_value_on_the_hub() {
     let (window, sent) = secret_asked(false);
     let view = window.session_view();
     until("the hub's name", || {
-        has(
-            &view.request_texts(),
-            "Store ~/Downloads/AuthKey_X.p8 (257 B) as ASC_PRIVATE_KEY in homelab on hub-0?",
-        )
+        has(&view.request_texts(), "Store ASC_PRIVATE_KEY on hub-0?")
     });
     let texts = view.request_texts();
     for wanted in [
         "△ approval",
         "store_secret",
         "App Store Connect API key",
+        "From",
+        "~/Downloads/AuthKey_X.p8 · 257 B",
         "Set",
-        "Fingerprint 1a2b3c4d · the file is deleted once the hub stored it",
+        "Deleted once stored",
+        "Fingerprint",
+        "1a2b3c4d",
         "Allow",
         "Deny",
     ] {
         assert!(has(&texts, wanted), "{wanted} in {texts:?}");
     }
     view.pick_secret_set("personal");
-    assert!(has(
-        &view.request_texts(),
-        "Store ~/Downloads/AuthKey_X.p8 (257 B) as ASC_PRIVATE_KEY in personal on hub-0?"
-    ));
     view.click("Allow");
     until("the value is stored", || {
         sent.borrow()

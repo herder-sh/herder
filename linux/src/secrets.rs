@@ -275,25 +275,18 @@ pub fn choices(asked: &str, sets: &[String]) -> Vec<String> {
     }
 }
 
-/// "Store ~/Downloads/AuthKey_X.p8 (257 B) as ASC_PRIVATE_KEY in personal on hub-0?"
-pub fn question(secret: &SecretStoreRequest, set: &str, hub: Option<&str>) -> String {
-    format!(
-        "Store {} ({}) as {} in {set} on {}?",
-        secret.path,
-        crate::images::size(secret.bytes),
-        secret.name,
-        hub.unwrap_or("its hub")
-    )
+/// "Store ASC_PRIVATE_KEY on hub-0?"
+pub fn question(secret: &SecretStoreRequest, hub: Option<&str>) -> String {
+    format!("Store {} on {}?", secret.name, hub.unwrap_or("its hub"))
 }
 
-/// The value's fingerprint, and what happens to the file.
-pub fn detail(secret: &SecretStoreRequest) -> String {
-    let file = if secret.delete_file_after {
-        "the file is deleted once the hub stored it"
+/// What happens to the file once the hub has the value.
+pub fn file_after(secret: &SecretStoreRequest) -> &'static str {
+    if secret.delete_file_after {
+        "Deleted once stored"
     } else {
-        "the file stays"
-    };
-    format!("Fingerprint {} · {file}", secret.fingerprint)
+        "Stays where it is"
+    }
 }
 
 /// An agent's one-line hint, as the card shows it: what the value is, then where to get it as
@@ -829,36 +822,54 @@ pub fn request_card(
     card
 }
 
-/// What an agent's `store_secret` asks, inside its approval card, and Allow's action: stores
-/// the value in the set picked, showing why it could not under the ask.
+/// What an agent's `store_secret` asks, inside its approval card, and Allow's action: "Store
+/// ASC_PRIVATE_KEY on hub-0?", what it is for, then the facts: the file it comes from, the set
+/// it goes in (the hub's sets to pick another from), what happens to the file, and the value's
+/// fingerprint. Allow stores the value in the set picked, showing why it could not under the
+/// ask.
 // screen: secret-store
 pub fn store_ask(asked: Asked, secret: SecretStoreRequest) -> (gtk::Box, Rc<dyn Fn()>) {
-    let ask = vbox(8);
-    let question_label = wrapped(&question(&secret, &secret.set, None), true);
-    ask.append(&question_label);
+    let ask = vbox(12);
+    let head = vbox(4);
+    let question_label = wrapped(&question(&secret, None), false);
+    question_label.add_css_class("heading");
+    head.append(&question_label);
     if !secret.description.is_empty() {
         let description = wrapped(&secret.description, false);
         description.add_css_class("dim-label");
-        ask.append(&description);
+        head.append(&description);
     }
-    let picker = gtk::DropDown::from_strings(&[secret.set.as_str()]);
-    let set_row = hbox(8);
-    set_row.append(
-        &gtk::Label::builder()
-            .label("Set")
+    ask.append(&head);
+    let from = format!("{} · {}", secret.path, crate::images::size(secret.bytes));
+    // The facts, each a row with its value dim at its end, as libadwaita lists them; the Set
+    // row holds the picker.
+    let facts = gtk::ListBox::builder()
+        .selection_mode(gtk::SelectionMode::None)
+        .css_classes(["boxed-list"])
+        .build();
+    let fact = |title: &str, value: &str, mono: bool| {
+        let row = adw::ActionRow::builder().title(title).build();
+        let value = gtk::Label::builder()
+            .label(value)
+            .ellipsize(gtk::pango::EllipsizeMode::Middle)
+            .selectable(true)
             .css_classes(["dim-label"])
-            .build(),
-    );
-    set_row.append(&picker);
-    ask.append(&set_row);
-    ask.append(
-        &gtk::Label::builder()
-            .label(detail(&secret))
-            .xalign(0.0)
-            .wrap(true)
-            .css_classes(["dim-label", "caption"])
-            .build(),
-    );
+            .build();
+        if mono {
+            value.add_css_class("monospace");
+        }
+        row.add_suffix(&value);
+        row
+    };
+    facts.append(&fact("From", &from, true));
+    let picker = gtk::DropDown::from_strings(&[secret.set.as_str()]);
+    picker.set_valign(gtk::Align::Center);
+    let set_row = adw::ActionRow::builder().title("Set").build();
+    set_row.add_suffix(&picker);
+    facts.append(&set_row);
+    facts.append(&fact("The file", file_after(&secret), false));
+    facts.append(&fact("Fingerprint", &secret.fingerprint, true));
+    ask.append(&facts);
     let problem_line = problem_label();
     ask.append(&problem_line);
 
@@ -872,21 +883,10 @@ pub fn store_ask(asked: Asked, secret: SecretStoreRequest) -> (gtk::Box, Rc<dyn 
         }
     };
     let redraw_question = {
-        let (secret, hub_name, question_label, chosen) = (
-            secret.clone(),
-            Rc::clone(&hub_name),
-            question_label.clone(),
-            chosen.clone(),
-        );
-        move || {
-            let set = chosen().unwrap_or_else(|| secret.set.clone());
-            question_label.set_label(&question(&secret, &set, hub_name.borrow().as_deref()));
-        }
+        let (secret, hub_name, question_label) =
+            (secret.clone(), Rc::clone(&hub_name), question_label.clone());
+        move || question_label.set_label(&question(&secret, hub_name.borrow().as_deref()))
     };
-    {
-        let redraw = redraw_question.clone();
-        picker.connect_selected_notify(move |_| redraw());
-    }
     {
         let (asked, secret, picker, problem_line) = (
             asked.clone(),
@@ -1033,16 +1033,10 @@ mod tests {
             delete_file_after: true,
         };
         assert_eq!(
-            question(&secret, "personal", Some("hub-0")),
-            "Store ~/Downloads/AuthKey_X.p8 (257 B) as ASC_PRIVATE_KEY in personal on hub-0?"
+            question(&secret, Some("hub-0")),
+            "Store ASC_PRIVATE_KEY on hub-0?"
         );
-        assert_eq!(
-            question(&secret, "personal", None),
-            "Store ~/Downloads/AuthKey_X.p8 (257 B) as ASC_PRIVATE_KEY in personal on its hub?"
-        );
-        assert_eq!(
-            detail(&secret),
-            "Fingerprint 1a2b3c4d · the file is deleted once the hub stored it"
-        );
+        assert_eq!(question(&secret, None), "Store ASC_PRIVATE_KEY on its hub?");
+        assert_eq!(file_after(&secret), "Deleted once stored");
     }
 }
