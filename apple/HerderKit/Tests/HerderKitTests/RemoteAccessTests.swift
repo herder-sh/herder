@@ -22,6 +22,18 @@ func interface(_ name: String, _ address: String, _ netmask: String = "255.255.2
 @MainActor struct RemoteAccessTests {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
 
+    /// The import step names the button as it reads above it, and a command in a step keeps
+    /// its hyphens unbroken.
+    @Test func theStepsNameTheButtonShownAndKeepCommandsWhole() {
+        let none = FleetReach(machines: [], now: now)
+        let one = FleetReach(machines: [], options: RemoteOptions(tunnels: [homeTunnel()]), now: now)
+        #expect(SetupOption.ownVpn(none)[0].steps[1].contains("**Import WireGuard Config…**"))
+        #expect(SetupOption.ownVpn(one)[0].steps[1].contains("**Import Another…**"))
+        let step = SetupSteps.unbrokenCode("Run `herder-hub install` then **Set Up…**")
+        #expect(step == "Run `\("herder-hub install".unbroken)` then **Set Up…**")
+        #expect(step.contains("herder\u{2060}-\u{2060}hub"))
+    }
+
     /// With nothing set up, every way in says so in a word, and the summary that it is reached
     /// only at home.
     @Test func nothingSetUpIsQuiet() {
@@ -124,7 +136,7 @@ func interface(_ name: String, _ address: String, _ netmask: String = "255.255.2
         let access = FleetReach(machines: machines, now: now)
         #expect(access.tailscale.map(\.name) == ["trash-can-01", "work-mbp"])
         #expect(access.tailscaleState == .working)
-        #expect(WayIn.tailscale.value(access) == "On 2 machines · 1 answering")
+        #expect(WayIn.tailscale.value(access) == "2 machines · 1 answering")
         #expect(access.tailscale.map(access.label) == ["Answers on it now", "Has a Tailscale address"])
         let seen = FleetReach(machines: machines, seen: ["tailscale:h-mbp": now.addingTimeInterval(-3 * 86400)], now: now)
         #expect(seen.label(seen.tailscale[1]) == "Answered 3d ago")
