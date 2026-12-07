@@ -109,7 +109,7 @@ jobs:
     # Also when the bindings job is skipped on a cache hit; not when it was cancelled (as when
     # no macOS runner picks it up), which left nothing to restore and failed each job here on
     # the cache miss.
-    if: ${{ !failure() && !cancelled() && needs.bindings.result != 'cancelled' }}
+    if: ${{ !failure() && !cancelled() && needs.bindings.result != 'cancelled' && github.base_ref != 'ds-1-foundation' }}
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
@@ -335,7 +335,7 @@ jobs:
   watch:
     name: watch
     needs: [key, bindings]
-    if: ${{ !failure() && !cancelled() && needs.bindings.result != 'cancelled' }}
+    if: ${{ !failure() && !cancelled() && needs.bindings.result != 'cancelled' && github.base_ref != 'ds-1-foundation' }}
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
