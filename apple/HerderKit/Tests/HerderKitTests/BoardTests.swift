@@ -430,6 +430,20 @@ struct BoardTests {
         #expect(TaskTree(lead: lead, children: [child, child]).agentsLabel == "2 agents")
     }
 
+    @Test func aRowWaitingOnARequestShownAboveSaysOnlyThatItWaits() {
+        let lead = SessionSummary(
+            key: SessionKey(hostId: "h", sessionId: "01A"), title: "Upgrade date-fns", project: "web", branch: "",
+            machine: "m", state: .needsYou, activity: "Run npm install", age: "")
+        let tree = TaskTree(lead: lead, children: [])
+        #expect(tree.waiting?.key == lead.key)
+        // The card above the Board says what it asks; the row doesn't again.
+        #expect(tree.line(context: "web", asked: true) == "web · Waiting for you")
+        // Where no card shows it, as in a project's list, the row says it.
+        #expect(tree.line(context: "web") == "web · Run npm install")
+        #expect(TaskTree(lead: SessionSummary(key: lead.key, title: "t", project: "", branch: "", machine: "m",
+                                              state: .running, activity: "", age: ""), children: []).waiting == nil)
+    }
+
     @Test func unfoldedTasksAreRememberedOneALine() {
         let a = SessionKey(hostId: "h", sessionId: "01A")
         let b = SessionKey(hostId: "h2", sessionId: "01A")
