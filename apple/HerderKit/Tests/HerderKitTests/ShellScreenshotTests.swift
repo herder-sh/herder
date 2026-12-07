@@ -74,9 +74,9 @@ import Testing
     private func shoot(_ view: some View, collapsed: Bool, size: CGSize, appearance: String,
                        named name: String) async throws {
         // A store of its own: other suites set the sidebar's key in the standard one as they run.
-        let name = "shell-screenshots-\(UUID().uuidString)"
-        let store = try #require(UserDefaults(suiteName: name))
-        defer { store.removePersistentDomain(forName: name) }
+        let suite = "shell-screenshots-\(UUID().uuidString)"
+        let store = try #require(UserDefaults(suiteName: suite))
+        defer { store.removePersistentDomain(forName: suite) }
         store.set(collapsed, forKey: "sidebarCollapsed")
         let dark = appearance == "dark"
         let host = NSHostingView(rootView: view.defaultAppStorage(store)
