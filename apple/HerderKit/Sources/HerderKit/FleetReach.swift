@@ -216,13 +216,15 @@ struct FleetReach: Equatable {
     /// What it keys an imported WireGuard config by, before its id.
     static let tunnelKey = "wg:"
 
-    /// An imported config's status, saying why when no connection uses it: "Working · carries
-    /// work-mbp", "Not used: work-mbp is connected through Tailscale", "Idle · last used 2h ago".
+    /// An imported config's line under its name: where it goes while up, what it carries
+    /// ("Carries work-mbp"), else why no connection uses it ("Not used: work-mbp is connected
+    /// through Tailscale", "Idle · last used 2h ago").
     func status(_ tunnel: RemoteOptions.Tunnel) -> String {
         let uses = tunnelUses[tunnel.id] ?? []
         let carried = uses.filter(\.carried).map(\.name)
-        if !carried.isEmpty { return "Working · carries \(Self.joined(carried))" }
-        if tunnel.up { return "Working · up now" }
+        // Working: the row's mark and the way's value say so; the line says where it goes.
+        if !carried.isEmpty { return "Carries \(Self.joined(carried))" }
+        if tunnel.up { return tunnel.endpoint }
         if let use = tryable(tunnel), let instead = use.instead {
             return "Not used: \(use.name) is connected through \(instead)"
         }

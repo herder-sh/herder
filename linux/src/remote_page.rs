@@ -194,9 +194,15 @@ fn own_vpn_steps(reach: &Reach) -> Vec<SetupOption> {
             "On your WireGuard server, add a client for this device: on a UniFi gateway, \
              **Settings › VPN › VPN Server**; on any other, the peer config it exports."
                 .to_owned(),
-            "Click **Import WireGuard Config…**, then **Choose File…** for its `.conf`, or \
-             paste the config’s text."
-                .to_owned(),
+            // The button as it reads above the steps.
+            format!(
+                "Click **{}**, then **Choose File…** for its `.conf`, or paste the config’s text.",
+                if reach.options.imported().is_empty() {
+                    "Import WireGuard Config…"
+                } else {
+                    "Import Another…"
+                }
+            ),
             format!(
                 "That’s all: when your machines’ home addresses{subnets} don’t answer directly, \
                  herder reaches them through it. Only herder’s connections use it, so another \
@@ -1227,7 +1233,7 @@ impl RemotePage {
             }
             let mut row = vec![change];
             if on {
-                let off = design::button("Turn Off…", Kind::Danger);
+                let off = design::button("Turn Off on Hub…", Kind::Danger);
                 let removal = turning_off(options, name);
                 let (page, hub, settings) =
                     (self.clone(), hub.clone(), options.with_wireguard(None));
@@ -1327,7 +1333,7 @@ impl RemotePage {
             }
             let mut row = vec![change];
             if let Some(settings) = set_up {
-                let remove = design::button("Remove…", Kind::Danger);
+                let remove = design::button("Remove from Hub…", Kind::Danger);
                 let removal = DestructiveAction {
                     verb: "Remove".to_owned(),
                     object: "Cloudflare".to_owned(),
@@ -1716,7 +1722,7 @@ pub fn address_headers_dialog(
     };
     let message = label("", &["error", "caption"]);
     message.set_visible(false);
-    let remove = design::button("Remove…", Kind::Danger);
+    let remove = design::button("Remove Headers…", Kind::Danger);
     let mut fields: Vec<gtk::Widget> = vec![
         field("Headers", &help, &text).upcast(),
         message.clone().upcast(),
@@ -1789,5 +1795,35 @@ mod tests {
         );
         // Stars inside code stay.
         assert_eq!(markup("`**x**`"), "<tt>**x**</tt>");
+    }
+
+    /// The steps name the import button as it reads above them.
+    #[test]
+    fn the_import_step_names_the_button_shown() {
+        let reach = |tunnels| {
+            Reach::new(
+                &[],
+                None,
+                &std::collections::HashMap::new(),
+                &[],
+                &Sightings::default(),
+                Options {
+                    tunnels,
+                    ..Options::default()
+                },
+                "2026-12-01T12:00:00Z".parse().expect("a time"),
+            )
+        };
+        let import = |reach: &Reach| own_vpn_steps(reach)[0].steps[1].clone();
+        assert!(import(&reach(Vec::new())).starts_with("Click **Import WireGuard Config…**"));
+        let tunnel = Tunnel {
+            id: "home".to_owned(),
+            name: "Home router".to_owned(),
+            endpoint: "home.example.net:51821".to_owned(),
+            allowed_ips: vec!["192.168.1.0/24".to_owned()],
+            up: false,
+            hub: None,
+        };
+        assert!(import(&reach(vec![tunnel])).starts_with("Click **Import Another…**"));
     }
 }
