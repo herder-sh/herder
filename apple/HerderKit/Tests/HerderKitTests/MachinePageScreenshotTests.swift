@@ -15,7 +15,7 @@ import Testing
 @MainActor struct MachinePageScreenshotTests {
     @Test func drawsTheOwnersPage() async throws {
         let fleet = try await sampleFleet()
-        fleet.backupLinks["devbox"] = .linked(LinkedHub(address: "10.0.0.9:7447", fingerprint: "ab12",
+        fleet.backupLinks["devbox"] = .linked(LinkedHub(address: Self.hubAddress, fingerprint: Self.hubFingerprint,
                                                                 backup: true, secrets: true))
         try await shoot(MachinePage(fleet: fleet, hostId: "devbox", sheet: .constant(nil)),
                         crumbs: ["Hub", "trash-can-01"], height: 2500, named: "machine-owner")
@@ -115,6 +115,10 @@ import Testing
         }
     }
 
+    /// The demo hub that the demo's devbox says it backs up to, so its link names herder-hub-0.
+    private static let hubAddress = "127.0.0.1:58783"
+    private static let hubFingerprint = "f02a698e794670f15a30ac68114d92de21d77ef25e0a8453cee18ff27f92edd7"
+
     private func sampleFleet() async throws -> Fleet {
         // The demo's client answers what its machines recorded (settings, bots, the hub link),
         // so the machines here take its host ids and their sections show data, never "No
@@ -166,7 +170,9 @@ import Testing
         var hub = machine("hub", name: "herder-hub-0", sessions: [],
                             hosts: [FleetHost(hostId: "devbox", hostName: "trash-can-01", online: true,
                                               lastSeen: Date.now.formatted(.iso8601))])
-        hub.fingerprint = "ab12"
+        hub.fingerprint = Self.hubFingerprint
+        hub.addresses = [Self.hubAddress]
+        hub.address = Self.hubAddress
         hub.hub = HubStatus(sessions: 40, events: 9000, storageBytes: 1 << 26, hosts: [
             HostReplication(hostId: "devbox", sessions: 40, events: 9000,
                             lastEventAt: Date.now.addingTimeInterval(-180).formatted(.iso8601), lagMs: 300),
