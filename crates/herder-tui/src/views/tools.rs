@@ -864,13 +864,7 @@ fn split_rows(b: &Builder, lines: &[Diff]) -> Vec<Row> {
 /// on the user, or how many tool calls it made.
 pub(super) fn child_now(ui: Ui, child: &Session) -> Vec<Span<'static>> {
     if child.needs_user() {
-        return vec![
-            Span::styled(
-                ui.glyphs.state(crate::ui::state::State::NeedsYou),
-                Style::new().fg(ui.theme.attention),
-            ),
-            Span::styled(" needs you", Style::new().fg(ui.theme.attention)),
-        ];
+        return crate::ui::state::labelled(ui, crate::ui::state::State::NeedsYou).spans;
     }
     let mut calls = child.entries.iter().filter_map(|entry| match entry {
         Entry::Item(Item {
