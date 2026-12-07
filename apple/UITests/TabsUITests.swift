@@ -14,6 +14,6 @@ final class TabsUITests: XCTestCase {
         // An empty scroll view is as narrow as its content, which wrapped this word by word.
         XCTAssertGreaterThan(note.frame.width, app.windows.firstMatch.frame.width / 2,
                              "the empty state is squeezed into a narrow column")
-        XCTAssertFalse(app.staticTexts["No sessions match."].exists)
+        XCTAssertFalse(app.staticTexts["No sessions yet"].exists)
     }
 }
