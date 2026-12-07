@@ -161,7 +161,7 @@ struct DestructiveConfirmation: View {
     /// name moves whole to the next line when it fits on one, and breaks at its hyphens only
     /// when it is longer than a line.
     private func sentence(_ text: String) -> some View {
-        let name = text.split(separator: " ").max { $0.count < $1.count }.map(String.init) ?? ""
+        let name = text.components(separatedBy: " ").max { $0.count < $1.count } ?? ""
         let alignment: Alignment = touch ? .leading : .trailing
         return ViewThatFits(in: .horizontal) {
             // Only the name's own width decides; the sentence wraps at its spaces in the rest.
