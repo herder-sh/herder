@@ -854,11 +854,11 @@ impl Sections {
             &hub,
             crate::destructive::Scope::Machine(name.to_owned()),
         )
-            .also(format!(
-                "{name} no longer backs up there nor fetches secrets from it."
-            ))
-            .also("What the hub already holds stays there.")
-            .undo("Link it again from here.");
+        .also(format!(
+            "{name} no longer backs up there nor fetches secrets from it."
+        ))
+        .also("What the hub already holds stays there.")
+        .undo("Link it again from here.");
         let this = self.clone();
         let (host_id, linked) = (host_id.clone(), linked.clone());
         crate::destructive::confirm(anchor, &removal, move || {
