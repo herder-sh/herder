@@ -86,6 +86,8 @@ private struct SessionPane: View {
                 // Its jumps (the rail, Find, the arrow to the end) go unanimated: an animated one lands by
                 // estimated heights, and with a row resizing as it lands, on rows the stack never
                 // draws, blank until the reader scrolls.
+                // In the session's column, so a user's message ends on the composer's right edge.
+                SessionColumnLayout {
                 LazyVStack(alignment: .leading, spacing: Space.p16) {
                     if fleet.loadingEarlier(key) {
                         HStack(spacing: Space.p8) {
@@ -101,7 +103,8 @@ private struct SessionPane: View {
                             Text("Loading messages").font(Theme.meta).foregroundStyle(Theme.tertiary)
                         }
                         .frame(maxWidth: .infinity).padding(Space.p40)
-                    } else if blocks.isEmpty && model?.status != .waitingForCapacity {
+                    } else if blocks.isEmpty && model?.status != .waitingForCapacity && !asks(model, summary) {
+                        // Not while a request waits below: the session has started, it asks.
                         EmptyState(symbol: "text.bubble", title: "No messages yet",
                                    message: "Send a message below to start.")
                     }
@@ -124,9 +127,8 @@ private struct SessionPane: View {
                     Color.clear.frame(height: 1).id(TranscriptEnd.id)
                 }
                 .scrollTargetLayout()
-                .frame(maxWidth: SessionColumn.transcript)
-                .frame(maxWidth: .infinity)
-                .padding([.horizontal, .top], SessionColumn.transcriptMargin)
+                }
+                .padding(.top, SessionColumn.transcriptMargin)
                 .coordinateSpace(.named(TranscriptPlace.space))
             }
             .scrollDismissesKeyboard(.interactively)
@@ -265,10 +267,15 @@ private struct SessionPane: View {
                         NeedsSignInChip()
                         if !detail.isEmpty { Text(detail).foregroundStyle(Theme.tertiary).lineLimit(1) }
                     } else {
-                        (Text(model?.stateLabel ?? "")
-                            .foregroundStyle(model?.state == .needsYou ? Theme.attention : Theme.secondary)
-                         + Text(detail.isEmpty ? "" : " · " + detail).foregroundStyle(Theme.tertiary))
-                            .lineLimit(1)
+                        // Whole, else without the machine, else the state alone: never cut, so
+                        // "Catching up…" beside it is the line's only ellipsis.
+                        ViewThatFits(in: .horizontal) {
+                            stateLine(model, detail)
+                            if let project = summary?.project, !project.isEmpty, detail != project {
+                                stateLine(model, project)
+                            }
+                            stateLine(model, "")
+                        }
                     }
                     if let machine = fleet.machines.first(where: { $0.hostId == key.hostId }) {
                         SignalLabel(signal: ConnectionSignal(machine))
@@ -283,6 +290,14 @@ private struct SessionPane: View {
             .accessibilityIdentifier("session-connection")
             .connectionCard(isPresented: $showsConnection, fleet: fleet, hostId: key.hostId, pages: pages)
         }
+    }
+
+    /// The session's state, then `detail` after a dot.
+    private func stateLine(_ model: SessionModel?, _ detail: String) -> some View {
+        (Text(model?.stateLabel ?? "")
+            .foregroundStyle(model?.state == .needsYou ? Theme.attention : Theme.secondary)
+         + Text(detail.isEmpty ? "" : " · " + detail).foregroundStyle(Theme.tertiary))
+            .lineLimit(1)
     }
 
     /// The header's buttons, icons with their tooltips: the PRs, the terminal, find, the
@@ -482,6 +497,11 @@ private struct SessionPane: View {
     }
 
     /// The oldest approval, else the oldest question, on any route, as the TUI pins them.
+    /// Whether a request, the session's own or one of its agents', waits above the composer.
+    private func asks(_ model: SessionModel?, _ summary: SessionSummary?) -> Bool {
+        model.flatMap { pinned($0, summary) } != nil || !fleet.lists.requests(under: key).isEmpty
+    }
+
     private func pinned(_ model: SessionModel, _ summary: SessionSummary?) -> PendingRequest? {
         summary.flatMap { model.pinned($0, userOnly: false) }
     }
