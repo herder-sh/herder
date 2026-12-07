@@ -106,7 +106,7 @@ struct ShortcutsTests {
         }
         let tip = try #require(tips(host).first)
         #expect(tip.toolTip == "Dictate, on this device (⇧⌘D)")
-        #expect(tip.bounds.width >= 30 && tip.bounds.height >= 30)
+        #expect(tip.bounds.width >= ControlHeight.md && tip.bounds.height >= ControlHeight.md)
         // It never takes the click from the button in front of it.
         #expect(tip.hitTest(CGPoint(x: 15, y: 15)) == nil)
     }
