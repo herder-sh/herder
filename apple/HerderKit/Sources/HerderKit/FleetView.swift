@@ -756,7 +756,7 @@ struct ChatsView: View {
                 switch shown {
                 case .bots:
                     BotSessions(fleet: fleet, groups: lists.bots, query: query)
-                // With no chats it says so, rather than the list's "No sessions match."
+                // With no chats it says so, rather than the list's "No sessions yet".
                 case .mine where empty:
                     EmptyState(symbol: Switcher.chatSymbol, title: "No chats yet",
                                message: "A chat is a session about no project: ask anything.")

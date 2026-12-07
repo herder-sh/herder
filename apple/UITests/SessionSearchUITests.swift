@@ -1,6 +1,6 @@
 import XCTest
 
-/// Searches the Board on iPhone, against the fake daemons of `FakeFleetUITests`: `fake-host-1` has a
+/// Searches Sessions on iPhone, against the fake daemons of `FakeFleetUITests`: `fake-host-1` has a
 /// session waiting on an approval.
 final class SessionSearchUITests: XCTestCase {
     @MainActor
@@ -14,7 +14,8 @@ final class SessionSearchUITests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 15))
         field.tap()
         field.typeText("no such task")
-        XCTAssertTrue(app.staticTexts["No tasks match."].waitForExistence(timeout: 5))
+        let none = app.staticTexts["No tasks match “no such task”"]
+        XCTAssertTrue(none.waitForExistence(timeout: 5))
         let task = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Waiting for you, '"))
         XCTAssertEqual(task.count, 0)
 
@@ -22,6 +23,6 @@ final class SessionSearchUITests: XCTestCase {
         field.buttons["Clear text"].tap()
         field.typeText("fake-host-1")
         XCTAssertTrue(task.firstMatch.waitForExistence(timeout: 5))
-        XCTAssertFalse(app.staticTexts["No tasks match."].exists)
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'No tasks match'")).firstMatch.exists)
     }
 }
