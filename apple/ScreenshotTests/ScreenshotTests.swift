@@ -904,14 +904,18 @@ final class ScreenshotTests: XCTestCase {
 
     /// Whether the Board lists `row`; when it does not, records `what` as missed. The iPhone's
     /// list holds only the rows near the screen, so the walk scrolls to find one further off: down
-    /// first, then back up. A row it holds under the navigation bar or the tab bar counts as
-    /// hittable, yet a tap on it goes to the bar: the walk scrolls that one out from under it.
+    /// first, then back up. A row it holds under the navigation bar, the requests pinned over the
+    /// Board or the tab bar counts as hittable, yet a tap on it goes to them: the walk scrolls that
+    /// one out from under it.
     private func listed(_ row: XCUIElement, _ what: String) -> Bool {
         #if os(iOS)
         for step in 0..<10 {
             let middle = row.waitForExistence(timeout: 3) ? row.frame.midY : nil
             let bar = app.navigationBars.firstMatch, tabs = app.tabBars.firstMatch
-            let top = bar.exists ? bar.frame.maxY : 0, bottom = tabs.exists ? tabs.frame.minY : .infinity
+            // The requests pinned over the list cover its top as the bar does.
+            let pinned = app.descendants(matching: .any)["needs-you"].firstMatch
+            let top = max(bar.exists ? bar.frame.maxY : 0, pinned.exists ? pinned.frame.maxY : 0)
+            let bottom = tabs.exists ? tabs.frame.minY : .infinity
             if let middle, middle > top, middle < bottom { break }
             let down = middle.map { $0 > bottom } ?? (step < 4)
             if down { app.swipeUp(velocity: .slow) } else { app.swipeDown(velocity: .slow) }
