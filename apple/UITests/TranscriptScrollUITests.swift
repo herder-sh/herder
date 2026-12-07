@@ -112,7 +112,7 @@ final class TranscriptScrollUITests: XCTestCase {
         app.launchEnvironment["HERDER_FAKE_FLEET"] = link
         app.launchEnvironment["HERDER_FAKE_PASSKEY"] = passkey
         app.launch()
-        XCTAssertTrue(app.tabBars.buttons["Board"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.tabBars.buttons["Sessions"].waitForExistence(timeout: 30))
         let session = app.buttons.matching(NSPredicate(format: "label CONTAINS 'A long coordinator,'")).firstMatch
         XCTAssertTrue(session.waitForExistence(timeout: 30))
         session.tap()
