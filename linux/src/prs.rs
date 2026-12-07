@@ -44,13 +44,13 @@ pub fn ordered(prs: &[PullRequest]) -> Vec<PullRequest> {
     prs
 }
 
-/// A state's word and style class.
-pub fn state(state: PrState) -> (&'static str, &'static str) {
+/// A state's word.
+pub fn state(state: PrState) -> &'static str {
     match state {
-        PrState::Open => ("open", "pr-open"),
-        PrState::Draft => ("draft", "pr-draft"),
-        PrState::Merged => ("merged", "pr-merged"),
-        PrState::Closed => ("closed", "pr-closed"),
+        PrState::Open => "open",
+        PrState::Draft => "draft",
+        PrState::Merged => "merged",
+        PrState::Closed => "closed",
     }
 }
 
@@ -94,11 +94,11 @@ pub enum Size {
 /// One PR as a list row. Activating it opens the PR in the browser.
 // screen: pull-requests
 pub fn row(pr: &PullRequest, size: Size, unlink: Option<Unlink>) -> gtk::ListBoxRow {
-    let (word, class) = state(pr.state);
+    let word = state(pr.state);
     let number = gtk::Label::builder()
         .label(format!("#{}", pr.number))
         .valign(gtk::Align::Start)
-        .css_classes(["pr-number", class])
+        .css_classes(["pr-number"])
         .build();
     let title = line_label(&pr.title);
     title.set_hexpand(true);
@@ -138,16 +138,26 @@ pub fn row(pr: &PullRequest, size: Size, unlink: Option<Unlink>) -> gtk::ListBox
         &gtk::Label::builder()
             .label(word)
             .valign(gtk::Align::Center)
-            .css_classes(["pr-state", class])
+            .css_classes(["pr-state"])
             .build(),
     );
+    // Each check's mark in its colour, its word dim beside it.
     for (text, class) in checks(pr) {
-        meta.append(
+        let (mark, word) = text.split_once(' ').unwrap_or((text, ""));
+        let check = hbox(3);
+        check.append(
             &gtk::Label::builder()
-                .label(text)
+                .label(mark)
                 .css_classes(["pr-check", class])
                 .build(),
         );
+        check.append(
+            &gtk::Label::builder()
+                .label(word)
+                .css_classes(["dim-label"])
+                .build(),
+        );
+        meta.append(&check);
     }
     if let Some(branch) = pr.head_branch.as_deref().filter(|_| size == Size::Full) {
         let branch = line_label(branch);
