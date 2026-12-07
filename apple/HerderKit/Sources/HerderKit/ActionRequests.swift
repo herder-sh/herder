@@ -22,13 +22,18 @@ struct ActionRequest: Identifiable, Equatable {
 
     /// "the TUI · herder 0.17.0": the device asking, by its client.
     var asker: String {
-        let parts = request.client.split(separator: "/", maxSplits: 1).map(String.init)
-        let device = switch parts.first {
+        let version = request.client.split(separator: "/", maxSplits: 1).dropFirst().map { "herder \($0)" }
+        return ([device] + version).joined(separator: " · ")
+    }
+
+    /// "the TUI": the device asking, without its version.
+    var device: String {
+        let client = request.client.split(separator: "/", maxSplits: 1).first.map(String.init) ?? request.client
+        return switch client {
         case "herder-tui": "the TUI"
         case "herder-cli": "the herder CLI"
-        default: parts.first ?? request.client
+        default: client
         }
-        return ([device] + parts.dropFirst().map { "herder \($0)" }).joined(separator: " · ")
     }
 
     var expires: Date? { Timestamp.date(request.expiresAt) }
@@ -78,7 +83,10 @@ final class ActionApproval {
             try await settle(approve)
             state = .settled
         } catch {
-            state = .failed(describe(error))
+            // Closing the Face ID prompt is no failure: the request waits to be approved again.
+            // It comes back through the client core as FaceID's "Face ID was cancelled".
+            let why = describe(error)
+            state = isCancelled(error) || why.hasSuffix(" was cancelled") ? .asking : .failed(why)
         }
     }
 }
@@ -104,7 +112,7 @@ struct ActionRequestSheet: View {
                     .accessibilityLabel(request.title)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("action-request-title")
-                Text("Approving lets it do this once, and nothing else.")
+                Text("Approving lets \(request.device) do this once, and nothing else.")
                     .font(Theme.body).foregroundStyle(Theme.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }

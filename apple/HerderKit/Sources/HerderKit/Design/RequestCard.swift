@@ -13,8 +13,8 @@ struct RequestCard: View {
     /// The session's composer below the card takes the user's own answer, so the card has no
     /// field of its own.
     var answersInComposer = false
-    /// One plain line for an approval, saying which session wants to use what, with the
-    /// command behind Details: where requests other sessions ask are listed.
+    /// One plain line for an approval, saying which session wants to use what, over the
+    /// command: where requests other sessions ask are listed.
     var compact = false
     @State private var answer = ""
     /// The choices ticked on a multi-select question, sent together with Submit.
@@ -88,7 +88,9 @@ struct RequestCard: View {
     private func compactApproval(_ ask: (tool: String, detail: String?)) -> some View {
         VStack(alignment: .leading, spacing: Space.p8) {
             SessionButton(key: request.session.key, open: open) {
-                Text("\(Text(request.session.title).fontWeight(.semibold)) wants to use \(ask.tool)")
+                Text(ask.detail == nil
+                     ? "\(Text(request.session.title).fontWeight(.semibold)) asks"
+                     : "\(Text(request.session.title).fontWeight(.semibold)) wants to use \(ask.tool)")
                     .font(Theme.body)
                     .foregroundStyle(Theme.text)
                     .multilineTextAlignment(.leading)
@@ -96,13 +98,8 @@ struct RequestCard: View {
                     .contentShape(.rect)
             }
             .accessibilityHint("Opens the session")
-            if let detail = ask.detail {
-                DisclosureGroup("Details") {
-                    command(detail).padding(.top, Space.p6)
-                }
-                .font(Theme.meta)
-                .foregroundStyle(Theme.secondary)
-            }
+            // What it would run, whole: what is approved is never behind a disclosure.
+            command(ask.detail ?? ask.tool)
             answerButtons(allow: "Allow") { await fleet.answer(request, allow: true) }
         }
     }
@@ -120,18 +117,27 @@ struct RequestCard: View {
         }
     }
 
-    /// The answer that lets the agent go on, then Deny, as a callout's push buttons; both wait
-    /// while either answer is on its way, so a second tap sends nothing the machine refuses.
+    /// Deny, then the answer that lets the agent go on: regular push buttons at the card's
+    /// trailing edge on the Mac, the default one last; two equal halves on a touch screen. Both
+    /// wait while either answer is on its way, so a second tap sends nothing the machine refuses.
     private func answerButtons(allow: String, _ approve: @escaping () async -> Void) -> some View {
         HStack(spacing: Space.p8) {
+            if !touch { Spacer(minLength: 0) }
+            Button { settle { await fleet.answer(request, allow: false) } } label: {
+                Text("Deny").frame(maxWidth: touch ? .infinity : nil)
+            }
+            .buttonStyle(.secondary)
             Button { settle(approve) } label: {
-                if settling { ProgressView().controlSize(.small).tint(Theme.onAccent) } else { Text(allow) }
+                Group {
+                    if settling { ProgressView().controlSize(.small).tint(Theme.onAccent) } else { Text(allow) }
+                }
+                .frame(maxWidth: touch ? .infinity : nil)
             }
             .buttonStyle(.primary)
-            Button("Deny") { settle { await fleet.answer(request, allow: false) } }
-                .buttonStyle(.secondary)
         }
-        .controlSize(touch ? .regular : .small)
+        .controlSize(.regular)
+        .fixedSize(horizontal: false, vertical: true)
+        .layoutPriority(1)
         .padding(.top, Space.p4)
         .disabled(settling)
     }
@@ -225,12 +231,21 @@ struct RequestCard: View {
             }
             Group {
                 if multiSelect, !question.choices.isEmpty {
-                    ActionButton(title: "Submit", style: .primary) {
-                        if let answer = picks.answer { await fleet.answer(request, with: answer) }
+                    HStack {
+                        if !touch { Spacer(minLength: 0) }
+                        Button {
+                            guard let answer = picks.answer else { return }
+                            settle { await fleet.answer(request, with: answer) }
+                        } label: {
+                            Group {
+                                if settling { ProgressView().controlSize(.small).tint(Theme.onAccent) } else { Text("Submit") }
+                            }
+                            .frame(maxWidth: touch ? .infinity : nil)
+                        }
+                        .buttonStyle(.primary)
+                        .disabled(picks.answer == nil || settling)
+                        .accessibilityIdentifier("submit-choices")
                     }
-                    .disabled(picks.answer == nil)
-                    .opacity(picks.answer == nil ? 0.5 : 1)
-                    .accessibilityIdentifier("submit-choices")
                 }
                 if !answersInComposer {
                     answerField

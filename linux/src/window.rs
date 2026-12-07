@@ -1456,15 +1456,15 @@ impl MainWindow {
                 let buttons = gtk::Box::builder()
                     .orientation(gtk::Orientation::Horizontal)
                     .spacing(8)
-                    .halign(gtk::Align::Start)
+                    .halign(gtk::Align::End)
                     .build();
                 // A secret is stored from the session's card, which takes the value.
                 let decisions: &[_] = if *secret {
                     &[("Deny", ApprovalDecision::Deny, "deny")]
                 } else {
                     &[
-                        ("Allow", ApprovalDecision::Allow, "allow"),
                         ("Deny", ApprovalDecision::Deny, "deny"),
+                        ("Allow", ApprovalDecision::Allow, "allow"),
                     ]
                 };
                 for &(label, decision, class) in decisions {
@@ -1519,6 +1519,7 @@ impl MainWindow {
                 if choices.is_empty() || *multi_select {
                     let answer = crate::design::button("Answer…", crate::design::Kind::Primary);
                     answer.add_css_class("allow");
+                    answer.set_halign(gtk::Align::End);
                     let window = self.clone();
                     let key = request.key.clone();
                     answer.connect_clicked(move |_| window.open(&key));

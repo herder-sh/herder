@@ -80,6 +80,7 @@ import Testing
             sheet.clipShape(.rect(cornerRadius: 22)).padding(.horizontal, 8).padding(.bottom, 8)
         }
         .frame(width: Self.phone.width, height: Self.phone.height)
+        .environment(\.touchLayout, true)
     }
 
     private func shoot(_ content: some View, width: Double, layer: Layer = .sheet, named name: String) async throws {
