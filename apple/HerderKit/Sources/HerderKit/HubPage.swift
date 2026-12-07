@@ -147,11 +147,13 @@ struct HubPage: View {
         .destructiveConfirmation($confirming)
     }
 
-    /// What deleting one of the hub's logins asks first, the same as from the Providers list.
-    static func removal(of login: ProviderLogin, hub: String,
+    /// What deleting one of the hub's logins asks first, the same as from the Providers list,
+    /// naming it as the list of `among` does, never by its file.
+    static func removal(of login: ProviderLogin, among: [ProviderLogin] = [], hub: String,
                         perform: @escaping @MainActor () async -> String?) -> DestructiveAction {
-        .hubLogin(login.email ?? login.label ?? login.name, label: login.label ?? "",
-                  provider: ModelCatalog.providerName(login.provider), hub: hub, perform: perform)
+        let name = HubLogins.title(login, among: among)
+        return .hubLogin(login.email ?? name, label: name,
+                         provider: ModelCatalog.providerName(login.provider), hub: hub, perform: perform)
     }
 
     /// The sets, each with its secrets, and a field that creates one.
@@ -254,7 +256,7 @@ struct HubPage: View {
 
     /// What deleting `login` from the hub named `hub` asks first.
     private func removal(of login: ProviderLogin, hub: String) -> DestructiveAction {
-        Self.removal(of: login, hub: hub) { await attempt { try await logins.remove(login) } }
+        Self.removal(of: login, among: logins.logins, hub: hub) { await attempt { try await logins.remove(login) } }
     }
 
     /// Asks before deleting a set or a secret from the hub `machine`.
