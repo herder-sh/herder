@@ -147,7 +147,7 @@ struct HubLoginAccountsTests {
                                          versions: ProviderVersions(machines: machines), installs: [:])
         let page = ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                ProvidersPage(overview: overview, report: nil, actions: ProvidersPage.Actions(
+                ProvidersPage(overview: overview, actions: ProvidersPage.Actions(
                     open: { _ in }, signIn: { _ in }, retry: { _ in }, fix: { _ in }, install: { _ in }, setUp: {},
                     addAccount: {}))
             }
