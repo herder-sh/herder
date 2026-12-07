@@ -80,6 +80,16 @@ enum ModelCatalog {
         return "Claude \(parts[1].capitalized) \(version.joined(separator: "."))"
     }
 
+    /// A model's name beside its provider's logo, as the composer shows it: without the
+    /// provider's name it would repeat ("Opus 5.5", "Default").
+    static func shortName(_ id: String, provider: Provider?) -> String {
+        let full = name(id, provider: provider)
+        let prefix = providerName(provider ?? "") + " "
+        guard full.hasPrefix(prefix), full.count > prefix.count else { return full }
+        let rest = full.dropFirst(prefix.count)
+        return rest.prefix(1).uppercased() + rest.dropFirst()
+    }
+
     /// A provider's name as people write it.
     static func providerName(_ provider: Provider) -> String {
         switch provider {

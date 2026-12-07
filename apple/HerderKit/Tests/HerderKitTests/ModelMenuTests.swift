@@ -51,6 +51,11 @@ struct ModelCatalogTests {
         #expect(ModelCatalog.name("claude-sonnet-4-5-20250929-preview", provider: "claude")
             == "claude-sonnet-4-5-20250929-preview")
         #expect(ModelCatalog.name("", provider: "opencode") == "OpenCode default")
+        // Beside the provider's logo the composer leaves the provider's name out.
+        #expect(ModelCatalog.shortName("claude-opus-5-5", provider: "claude") == "Opus 5.5")
+        #expect(ModelCatalog.shortName("", provider: "claude") == "Default")
+        #expect(ModelCatalog.shortName("gpt-6-luna", provider: "codex") == "GPT-6 Luna")
+        #expect(ModelCatalog.shortName("custom-1", provider: "codex") == "custom-1")
     }
 
     @Test func cursorOffersNamedModelsNotOnlyTheDefault() {
