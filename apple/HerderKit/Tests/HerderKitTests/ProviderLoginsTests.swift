@@ -137,23 +137,31 @@ func sampleProviderLogins(now: Date = .now) -> [ProviderLogin] {
 
     @Test func aSignedOutLoginIsCalledOutAboveTheList() {
         let logins = sampleProviderLogins()
-        let one = HubLogins.signedOutNotice([logins[2]], hub: "hub home-hub")
-        #expect(one.title == "claude-old.json is signed out")
+        let one = HubLogins.signedOutNotice([logins[2]], among: logins, hub: "hub home-hub")
+        #expect(one.title == "Claude login (no email) is signed out")
         #expect(one.message == "Sessions on it fail on every machine on hub home-hub until you sign in again.")
-        let two = HubLogins.signedOutNotice([logins[0], logins[2]], hub: "hub home-hub")
+        let two = HubLogins.signedOutNotice([logins[0], logins[2]], among: logins, hub: "hub home-hub")
         #expect(two.title == "2 logins are signed out")
     }
 
-    /// Two logins that read the same, as two left under one email were, each show the proxy's
-    /// file under it, so they never look alike.
-    @Test func loginsThatReadTheSameShowWhichFileEachIs() {
+    /// Two logins that read the same, as two left under one email were, are told apart by
+    /// their place, never by the proxy's file: the later one is "Work (2)".
+    @Test func loginsThatReadTheSameAreNumberedNeverNamedByFile() {
         var logins = sampleProviderLogins()
-        logins.append(ProviderLogin(name: "claude-ada@example.com-2.json", provider: "claude", label: "Work",
-                                    email: "ada@example.com", pin: "work-2", state: .active, until: nil, message: nil))
-        #expect(HubLogins.subtitle(logins[0], among: logins) == "Claude · ada@example.com · claude-ada@example.com.json")
-        #expect(HubLogins.subtitle(logins[3], among: logins) == "Claude · ada@example.com · claude-ada@example.com-2.json")
-        // Alone, it needs no file.
-        #expect(HubLogins.subtitle(logins[0], among: Array(logins.prefix(3))) == "Claude · ada@example.com")
+        logins.insert(ProviderLogin(name: "claude-ada@example.com-2.json", provider: "claude", label: "Work",
+                                    email: "ada@example.com", pin: "work-2", state: .active, until: nil, message: nil),
+                      at: 0)
+        #expect(HubLogins.title(logins[1], among: logins) == "Work")
+        #expect(HubLogins.title(logins[0], among: logins) == "Work (2)")
+        #expect(logins.allSatisfy { !HubLogins.subtitle($0, among: logins).contains(".json") })
+        #expect(HubLogins.subtitle(logins[0], among: logins) == "Claude · ada@example.com")
+        // Alone, it is plain "Work"; a login with no name or email says which provider it is.
+        #expect(HubLogins.title(logins[1], among: Array(logins.dropFirst())) == "Work")
+        #expect(HubLogins.title(logins[3], among: logins) == "Claude login (no email)")
+        // Its removal names it the same way.
+        let removal = HubPage.removal(of: logins[0], among: logins, hub: "home-hub") { nil }
+        #expect(removal.detail == "Work (2)")
+        #expect(HubPage.removal(of: logins[3], among: logins, hub: "home-hub") { nil }.detail.isEmpty)
     }
 
     @Test func removingALoginListsAgain() async throws {

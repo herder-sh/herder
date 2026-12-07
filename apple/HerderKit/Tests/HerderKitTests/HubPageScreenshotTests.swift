@@ -106,7 +106,7 @@ import Testing
                 let logins = FakeLoginsHub().model()
                 await logins.reload()
                 let removal = HubPage.removal(of: logins.logins[0], hub: "home-hub") { nil }
-                try await shoot(DestructiveConfirmation(action: removal), width: min(device.width, 480), height: 760,
+                try await shoot(DestructiveConfirmation(action: removal), width: device.width > 500 ? 480 : device.width, height: 760,
                                 scheme: scheme, named: "hubds-remove-login-\(device.name)")
             }
         }
@@ -162,9 +162,12 @@ import Testing
 
     private func shoot(_ content: some View, width: CGFloat, height: CGFloat, scheme: ColorScheme,
                        named name: String) async throws {
+        // At an iPhone's width, the touch layout the iPhone app takes, as the gallery draws it.
         let root = content.frame(width: width, height: height, alignment: .topLeading)
             .layer(.canvas)
             .environment(\.colorScheme, scheme)
+            .environment(\.touchLayout, width < 500)
+            .environment(\.forcedColorScheme, nil)
         let host = NSHostingView(rootView: root)
         host.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
         host.frame = NSRect(x: 0, y: 0, width: width, height: height)

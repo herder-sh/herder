@@ -40,7 +40,7 @@ struct HubUsageReport: Equatable {
     init(totals: [HubUsageTotal], failovers: [HubFailoverTotal], logins: [ProviderLogin], hostNames: [HostId: String]) {
         var rows: [String: Login] = [:]
         for login in logins {
-            rows[login.pin] = Login(pin: login.pin, provider: login.provider, title: login.label ?? login.name, login: login)
+            rows[login.pin] = Login(pin: login.pin, provider: login.provider, title: HubLogins.title(login, among: logins), login: login)
         }
         var machines: [String: [String: Part]] = [:]
         var models: [String: [String: Part]] = [:]
