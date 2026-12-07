@@ -50,9 +50,11 @@ struct SummaryRow<Leading: View, Accessory: View>: View {
                     VStack(alignment: .leading, spacing: 2) {
                         // On a phone a name beside an accessory wraps between its parts, as a
                         // `DataRow`'s does, rather than cut.
-                        Text(touch ? title.unbroken : title).font(Theme.label).foregroundStyle(Theme.text)
-                            .lineLimit(touch ? 2 : 1)
-                            .fixedSize(horizontal: false, vertical: touch)
+                        if touch {
+                            NameText(text: title, font: Theme.label, lineLimit: 2)
+                        } else {
+                            Text(title).font(Theme.label).foregroundStyle(Theme.text).lineLimit(1)
+                        }
                         if case .failed(let error) = saved {
                             Text(error).font(Theme.meta).foregroundStyle(Theme.failure).lineLimit(2)
                         } else if !summary.isEmpty {
@@ -251,13 +253,21 @@ struct DetailSheet<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(title).font(.title3.weight(.bold)).foregroundStyle(Theme.text).lineLimit(1)
+            // On a phone the id goes under the title, which wraps, so a long name is never cut.
+            let header = touch ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+                : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+            header {
+                if touch {
+                    NameText(text: title, font: .title3.weight(.bold))
+                } else {
+                    Text(title).font(.title3.weight(.bold)).foregroundStyle(Theme.text).lineLimit(1)
+                }
                 if !id.isEmpty {
                     Text(id).font(Theme.monoSmall).foregroundStyle(Theme.tertiary).textSelection(.enabled)
                 }
-                Spacer(minLength: 0)
+                if !touch { Spacer(minLength: 0) }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 20)
             .padding(.top, 20)
             .padding(.bottom, 14)

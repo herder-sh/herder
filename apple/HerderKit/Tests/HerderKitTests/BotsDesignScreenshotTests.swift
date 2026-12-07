@@ -39,10 +39,10 @@ import Testing
             for scheme in Self.schemes {
                 let (fleet, bots) = try sample(allow: people, name: "customer-support-escalations-bot",
                                                machineName: "build-server-eu-west-2")
-                try await shoot(BotPage(fleet: fleet, bots: bots, botId: "trash-can"), width: device.width,
+                try await shoot(BotPage(fleet: fleet, bots: bots, botId: "customer-support-escalations-bot"), width: device.width,
                                 height: 1400, scheme: scheme, named: "botsds-page-long-\(device.name)")
                 await bots.reload()
-                let bot = try #require(bots.bot("trash-can"))
+                let bot = try #require(bots.bot("customer-support-escalations-bot"))
                 try await shoot(DestructiveConfirmation(action: BotPage.removal(of: bot, machine: "build-server-eu-west-2") { nil }),
                                 width: min(device.width, 480), height: 680, scheme: scheme,
                                 named: "botsds-remove-long-\(device.name)")
@@ -190,7 +190,7 @@ import Testing
         }
     }
 
-    /// `studio` with the projects `api` and `web` and a Claude account, running `trash-can`:
+    /// `studio` with the projects `api` and `web` and a Claude account, running the bot `name`, `trash-can` unless said:
     /// by default Sam approves, Kim drives, Alex only DMs it, and `#web` works on `web`.
     private func sample(allow: [BotUser]? = nil, state: BotState = .connected, name: String = "trash-can",
                         machineName: String = "studio") throws -> (Fleet, MachineBots) {
@@ -206,8 +206,8 @@ import Testing
         ])
         fleet.setMachinesForTesting([studio])
         let bot = Bot(
-            botId: "trash-can", kind: .slack, name: name,
-            token: "bot-trash-can/BOT_TOKEN", appToken: "bot-trash-can/APP_TOKEN",
+            botId: name, kind: .slack, name: name,
+            token: "bot-\(name)/BOT_TOKEN", appToken: "bot-\(name)/APP_TOKEN",
             allow: allow ?? [
                 BotUser(externalUserId: "U04SAM0001", displayName: "Sam", dm: true, channels: true, approve: true, notify: false,
                         owner: true),

@@ -175,10 +175,18 @@ struct BotsTests {
     }
 
     @Test func removingABotSaysItsSettingsAreLostForGood() {
-        let removal = BotPage.removal(of: Self.bot("trash-can"), machine: "studio") { nil }
+        var bot = Self.bot("bot-01", allow: [
+            BotUser(externalUserId: "U04SAM0001", displayName: "Sam", dm: true, channels: true, approve: true, notify: false),
+        ])
+        bot.name = "trash-can"
+        bot.channelBindings = [ChannelBinding(channelId: "C04WEB0001", projectId: "web")]
+        let removal = BotPage.removal(of: bot, machine: "studio") { nil }
         #expect(removal.title == "Remove this Slack bot?")
         #expect(removal.needsTyping)
         #expect(removal.irreversibleMessage == BotPage.removalLoss)
+        // Its id is internal: the dialog names it by name alone.
+        #expect(removal.detail == "")
+        #expect(removal.consequences[1] == "Its settings: its 1 person, 1 channel, and its defaults for new threads.")
     }
 
     @Test func thePrimaryButtonNamesTheBot() {

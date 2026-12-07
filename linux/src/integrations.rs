@@ -1306,8 +1306,8 @@ pub(crate) fn bot_removal(bot: &Bot, machine: &str) -> crate::design::Destructiv
     }
     match channels {
         0 => {}
-        1 => settings.push("1 channel project".to_owned()),
-        n => settings.push(format!("{n} channel projects")),
+        1 => settings.push("1 channel".to_owned()),
+        n => settings.push(format!("{n} channels")),
     }
     if bot.instructions.is_some() {
         settings.push("its instructions".to_owned());
@@ -1315,7 +1315,8 @@ pub(crate) fn bot_removal(bot: &Bot, machine: &str) -> crate::design::Destructiv
     settings.push("its defaults for new threads".to_owned());
     let settings = match settings.split_last() {
         Some((last, [])) => last.clone(),
-        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+        Some((last, [first])) => format!("{first} and {last}"),
+        Some((last, rest)) => format!("{}, and {last}", rest.join(", ")),
         None => String::new(),
     };
     let kind = kind_label(bot.kind);
@@ -1323,11 +1324,7 @@ pub(crate) fn bot_removal(bot: &Bot, machine: &str) -> crate::design::Destructiv
         verb: "Remove".to_owned(),
         object: format!("{kind} bot"),
         identity: bot.name.clone(),
-        detail: if bot.bot_id.as_str() == bot.name {
-            String::new()
-        } else {
-            bot.bot_id.to_string()
-        },
+        detail: String::new(),
         scope: crate::design::Scope::Machine(machine.to_owned()),
         preposition: "from".to_owned(),
         consequences: vec![
@@ -1917,9 +1914,21 @@ mod tests {
             token: "xoxb-1".to_owned(),
             app_token: "xapp-1".to_owned(),
         };
-        let removal = bot_removal(&setup.bot().expect("a bot"), "studio");
+        let mut bot = setup.bot().expect("a bot");
+        bot.bot_id = BotId::new("bot-01");
+        bot.channel_bindings.push(herder_protocol::ChannelBinding {
+            channel_id: "C04WEB0001".to_owned(),
+            project_id: herder_protocol::ProjectId::new("web"),
+        });
+        let removal = bot_removal(&bot, "studio");
         assert_eq!(removal.title(), "Remove this Slack bot?");
         assert_eq!(removal.irreversible_message(), BOT_REMOVAL_LOSS);
+        // Its id is internal: the dialog names it by name alone.
+        assert_eq!(removal.detail, "");
+        assert_eq!(
+            removal.consequences[1],
+            "Its settings: 1 channel and its defaults for new threads."
+        );
     }
 
     #[test]

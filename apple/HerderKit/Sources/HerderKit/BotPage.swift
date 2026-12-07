@@ -133,13 +133,12 @@ struct BotPage: View {
         let channels = bot.channelBindings.count
         let settings = [
             bot.allow.isEmpty ? nil : "its \(people(bot.allow.count))",
-            channels == 0 ? nil : channels == 1 ? "1 channel project" : "\(channels) channel projects",
+            channels == 0 ? nil : channels == 1 ? "1 channel" : "\(channels) channels",
             bot.instructions == nil ? nil : "its instructions",
             "its defaults for new threads",
         ].compactMap(\.self)
         return DestructiveAction(
-            verb: "Remove", object: "\(bot.kind.label) bot", identity: bot.name,
-            detail: bot.botId == bot.name ? "" : bot.botId, scope: .machine(machine),
+            verb: "Remove", object: "\(bot.kind.label) bot", identity: bot.name, scope: .machine(machine),
             consequences: [
                 "It stops answering in \(bot.kind.label) now.",
                 "Its settings: \(ListFormatter.localizedString(byJoining: settings)).",
