@@ -299,7 +299,9 @@ import AppKit
             }
             return machine
         })
+        // As the iPhone lays it out (DESIGN.md): its width and its touch layout.
         try await shoot(MachinesView(fleet: fleet, sheet: .constant(nil)).padding(16)
+            .environment(\.touchLayout, true)
             .frame(width: 393, height: 520, alignment: .top), named: "machines-narrow.png", height: 520, width: 393)
         let empty = try self.fleet()
         empty.setMachinesForTesting([])
