@@ -572,7 +572,7 @@ impl Viewer {
         }
         let browser = header_button("web-browser-symbolic", "Open in browser");
         let copy = header_button("edit-copy-symbolic", "Copy link");
-        let save = header_button("document-save-as-symbolic", "Save as (Ctrl+S)");
+        let save = header_button("document-save-as-symbolic", "Save as (Shift+Ctrl+S)");
         let title = adw::WindowTitle::new("Artifact", "");
         let header = adw::HeaderBar::builder().title_widget(&title).build();
         header.pack_start(&previous);
@@ -672,7 +672,7 @@ impl Viewer {
             Rc::new(|v| v.zoom(Zoom::larger(v.scale()))),
         );
         bind(
-            "<Control>s",
+            "<Shift><Control>s",
             Rc::new(|v| {
                 if let Some(artifact) = v.artifact() {
                     save_as(v.save.upcast_ref(), &artifact, &v.hooks);
@@ -803,6 +803,19 @@ impl Viewer {
     #[cfg(test)]
     pub fn percent(&self) -> String {
         self.percent.label().unwrap_or_default().to_string()
+    }
+
+    /// The keys of the dialog's shortcuts, as GTK writes them.
+    #[cfg(test)]
+    pub fn shortcut_keys(&self) -> Vec<String> {
+        self.dialog
+            .observe_controllers()
+            .iter::<glib::Object>()
+            .filter_map(|c| c.ok()?.downcast::<gtk::ShortcutController>().ok())
+            .flat_map(|c| c.iter::<glib::Object>().collect::<Vec<_>>())
+            .filter_map(|s| s.ok()?.downcast::<gtk::Shortcut>().ok())
+            .filter_map(|s| Some(s.trigger()?.to_str().to_string()))
+            .collect()
     }
 
     /// The title and buttons, for the artifact shown.
