@@ -98,14 +98,14 @@ struct Wordmark: View {
 
     /// The band a row is in, as the site's gradient stops fall.
     private static func band(_ y: CGFloat) -> Color {
-        let rgb: UInt32 = switch y {
-        case ..<40: 0xBB9AF7
-        case ..<60: 0x7AA2F7
-        case ..<90: 0x7DCFFF
-        case ..<110: 0x9ECE6A
-        default: 0xE0AF68
+        let index = switch y {
+        case ..<40: 0
+        case ..<60: 1
+        case ..<90: 2
+        case ..<110: 3
+        default: 4
         }
-        return Color(light: rgb, dark: rgb)
+        return Theme.wordmark[index]
     }
 
     /// Each pixel run: its left edge, row and width, from the site's wordmark path.

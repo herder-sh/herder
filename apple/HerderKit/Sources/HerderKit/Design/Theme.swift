@@ -109,7 +109,32 @@ enum Theme {
     static let switchOff = Color(light: 0xE3E3E3, dark: 0x3A3A3A)
     /// The fills of a person's initials (`Avatar`), white on each in both appearances.
     static let avatars: [Color] = [0x6A5ACD, 0x2F8F83, 0xB5653A, 0x3D7FC1, 0xA8508F, 0x7A8A35]
-        .map { Color(light: $0, dark: $0) }
+        .map { Color(rgb: $0) }
+    /// A project's tile and initial when it has no background of its own (`ProjectIcon`): the
+    /// dark palette's status hues, and greys in light mode.
+    static let projectTints: [Color] = [
+        Color(light: 0x3D3D3B, dark: 0x56B4E9),
+        Color(light: 0x5A5A58, dark: 0x009E73),
+        Color(light: 0x2E7D7A, dark: 0xE69F00),
+        Color(light: 0x4A4A48, dark: 0xD55E00),
+        Color(light: 0x6A6A68, dark: 0xCC79A7),
+        Color(light: 0x2B2B2A, dark: 0xF0E442),
+        Color(light: 0x52524F, dark: 0x0072B2),
+    ]
+    /// An initial on a light background its project chose, in both appearances.
+    static let onLightTile = Color(rgb: 0x1A1A1A)
+    /// Each provider's brand colour (`ProviderMark`), tuned to read on both themes; the
+    /// monochrome brands get a neutral of their own so they still tell apart.
+    static let providers: [String: Color] = [
+        "claude": Color(light: 0xC15F3C, dark: 0xD97757),
+        "codex": Color(light: 0x0D8A6B, dark: 0x10A37F),
+        "gemini": Color(light: 0x2F6FD6, dark: 0x5B9BF0),
+        "cursor": Color(light: 0x26251E, dark: 0xEDECEC),
+        "grok": Color(light: 0x4A4F57, dark: 0xB8BEC8),
+        "opencode": Color(light: 0x3A3A3A, dark: 0xCFCECD),
+    ]
+    /// The splash wordmark's bands, top to bottom, as the site's gradient stops fall.
+    static let wordmark: [Color] = [0xBB9AF7, 0x7AA2F7, 0x7DCFFF, 0x9ECE6A, 0xE0AF68].map { Color(rgb: $0) }
 
     // MARK: Type. The Mac uses the scale's point sizes; iOS the Dynamic Type styles nearest them.
 
@@ -396,6 +421,12 @@ extension Color {
             NSColor(rgb: appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light)
         })
         #endif
+    }
+
+    /// One colour in both appearances: for a colour that comes from data, such as the
+    /// background a project chose. Screens never pass it a literal; a role does.
+    init(rgb: UInt32) {
+        self.init(light: rgb, dark: rgb)
     }
 }
 

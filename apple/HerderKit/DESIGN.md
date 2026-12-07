@@ -51,6 +51,14 @@ that is not here, add it here first, with its doc comment and a gallery sample, 
 
 Every role has a light and a dark value (`Color(light:dark:)`). No view uses a literal colour.
 
+Screens use only these roles: no `Color(red:)`, `Color(light:dark:)`, hex literal or
+`.orange`-style system colour outside `Theme.swift`, so that custom themes can later restyle
+every screen from one place. A colour no role covers is added here first. A colour that comes
+from data, such as a project's chosen background, goes through `Color(rgb:)`.
+`scripts/colours.py` fails CI on a new hard-coded colour in the Apple, Linux and TUI sources;
+the few files that still have some are in `scripts/colours-baseline.txt`, whose counts only go
+down.
+
 | Role | Tokens | Use |
 |---|---|---|
 | Surfaces | `canvas` (the window) < `pane` (sidebar, list pane) < `card` (a group of rows); `sheet` < `cardInSheet` | Grouped, as iOS and macOS draw it: white groups on grey in light (`canvas` #F2F2F7, `card` #FFFFFF), lighter groups on near-black in dark (`canvas` #161616, `card` #262626). Paint the layer with `.layer(_:)` / `.ground`, a group with `.card` or `surface()`. |

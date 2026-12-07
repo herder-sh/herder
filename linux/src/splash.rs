@@ -234,13 +234,13 @@ impl Splash {
 
 /// The colour of the band row `y` is in, as the site's gradient stops fall.
 fn band(y: u16) -> (f64, f64, f64) {
-    let rgb: u32 = match y {
-        0..40 => 0xBB9AF7,
-        40..60 => 0x7AA2F7,
-        60..90 => 0x7DCFFF,
-        90..110 => 0x9ECE6A,
-        _ => 0xE0AF68,
-    };
+    let rgb = crate::theme::WORDMARK[match y {
+        0..40 => 0,
+        40..60 => 1,
+        60..90 => 2,
+        90..110 => 3,
+        _ => 4,
+    }];
     let channel = |shift: u32| f64::from((rgb >> shift) & 0xFF) / 255.0;
     (channel(16), channel(8), channel(0))
 }

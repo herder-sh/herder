@@ -84,10 +84,13 @@ const STOCK: &[(&str, &str, &str)] = &[
     ("popover_fg_color", "#ffffff", "alpha(#000006, 0.8)"),
 ];
 
-/// The project tiles' fills, white initials on each (`Theme.avatars`).
+/// The project tiles' fills, white initials on each (`Theme.avatars`), as `.tile-<n>`.
 pub const TILES: &[&str] = &[
     "#6a5acd", "#2f8f83", "#b5653a", "#3d7fc1", "#a8508f", "#7a8a35",
 ];
+
+/// The splash wordmark's bands, top to bottom, as the site's gradient stops fall.
+pub const WORDMARK: [u32; 5] = [0xBB9AF7, 0x7AA2F7, 0x7DCFFF, 0x9ECE6A, 0xE0AF68];
 
 /// The rules, in the tokens' names.
 const RULES: &str = include_str!("style.css");
@@ -117,7 +120,8 @@ pub fn load() {
     style.connect_dark_notify(move |style| tokens.load_from_string(&css(style.is_dark())));
 }
 
-/// The tokens of one style as CSS colours, then libadwaita's stock surfaces and text.
+/// The tokens of one style as CSS colours, then libadwaita's stock surfaces and text, then
+/// the tiles' fills.
 pub fn css(dark: bool) -> String {
     let pick = |dark_value, light_value| if dark { dark_value } else { light_value };
     let tokens = TOKENS.iter().map(|(name, dark_value, light_value)| {
@@ -129,7 +133,11 @@ pub fn css(dark: bool) -> String {
     let stock = STOCK.iter().map(|(name, dark_value, light_value)| {
         format!("@define-color {name} {};\n", pick(dark_value, light_value))
     });
-    tokens.chain(stock).collect()
+    let tiles = TILES
+        .iter()
+        .enumerate()
+        .map(|(n, fill)| format!(".tile-{n} {{ background-color: {fill}; }}\n"));
+    tokens.chain(stock).chain(tiles).collect()
 }
 
 #[cfg(test)]
@@ -155,6 +163,10 @@ mod tests {
         assert!(css(true).contains("herder_canvas #222226"));
         assert!(css(true).contains("@define-color window_bg_color #222226;"));
         assert!(css(false).contains("herder_canvas #fafafb"));
+        for dark in [true, false] {
+            assert!(css(dark).contains(".tile-0 { background-color: #6a5acd; }"));
+            assert!(css(dark).contains(".tile-5 { background-color: #7a8a35; }"));
+        }
         // Every token the rules use is defined.
         for word in RULES.split(|c: char| !(c.is_alphanumeric() || c == '_')) {
             if let Some(name) = word.strip_prefix("herder_") {

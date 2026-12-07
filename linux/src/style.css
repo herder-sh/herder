@@ -630,13 +630,6 @@ button.section-toggle .section-heading {
   border-radius: 4px;
 }
 
-.tile-0 { background-color: #6a5acd; }
-.tile-1 { background-color: #2f8f83; }
-.tile-2 { background-color: #b5653a; }
-.tile-3 { background-color: #3d7fc1; }
-.tile-4 { background-color: #a8508f; }
-.tile-5 { background-color: #7a8a35; }
-
 .machines-footer {
   margin: 6px 8px 10px 8px;
   padding: 6px 10px;

@@ -21,18 +21,9 @@ struct ProviderMark: View {
         .foregroundStyle(Self.color(provider))
     }
 
-    /// A provider's brand colour, tuned to read on both themes; the monochrome brands get a
-    /// neutral of their own so they still tell apart.
+    /// A provider's brand colour (`Theme.providers`), else a neutral.
     static func color(_ provider: Provider) -> Color {
-        switch provider {
-        case "claude": Color(light: 0xC15F3C, dark: 0xD97757)
-        case "codex": Color(light: 0x0D8A6B, dark: 0x10A37F)
-        case "gemini": Color(light: 0x2F6FD6, dark: 0x5B9BF0)
-        case "cursor": Color(light: 0x26251E, dark: 0xEDECEC)
-        case "grok": Color(light: 0x4A4F57, dark: 0xB8BEC8)
-        case "opencode": Color(light: 0x3A3A3A, dark: 0xCFCECD)
-        default: Theme.secondary
-        }
+        Theme.providers[provider] ?? Theme.secondary
     }
 }
 

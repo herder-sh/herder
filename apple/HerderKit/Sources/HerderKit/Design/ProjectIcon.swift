@@ -59,9 +59,9 @@ struct ProjectIcon: View {
             } else if let projectId, let rgb = image?.background.flatMap(Self.rgb) {
                 Text(Self.initial(name ?? projectId))
                     .font(.system(size: size * 0.56, weight: .bold, design: .rounded))
-                    .foregroundStyle(Self.isLight(rgb) ? Color(light: 0x1A1A1A, dark: 0x1A1A1A) : .white)
+                    .foregroundStyle(Self.isLight(rgb) ? Theme.onLightTile : .white)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color(light: rgb, dark: rgb))
+                    .background(Color(rgb: rgb))
             } else if let projectId {
                 let tint = Self.tint(projectId)
                 Text(Self.initial(name ?? projectId))
@@ -83,16 +83,8 @@ struct ProjectIcon: View {
         .accessibilityHidden(true)
     }
 
-    /// The tile colours: the dark palette's status hues, and greys in light mode.
-    static let tints: [Color] = [
-        Color(light: 0x3D3D3B, dark: 0x56B4E9),
-        Color(light: 0x5A5A58, dark: 0x009E73),
-        Color(light: 0x2E7D7A, dark: 0xE69F00),
-        Color(light: 0x4A4A48, dark: 0xD55E00),
-        Color(light: 0x6A6A68, dark: 0xCC79A7),
-        Color(light: 0x2B2B2A, dark: 0xF0E442),
-        Color(light: 0x52524F, dark: 0x0072B2),
-    ]
+    /// The tile colours (`Theme.projectTints`).
+    static let tints = Theme.projectTints
 
     /// Which tint a project gets: from an FNV-1a hash of its id, so it is the same on every
     /// launch and device (Swift's own hashes change per launch).
@@ -116,7 +108,7 @@ struct ProjectIcon: View {
     /// The colour `#rrggbb` names, if it is one.
     static func colour(_ hex: String) -> Color? {
         guard let rgb = rgb(hex) else { return nil }
-        return Color(light: rgb, dark: rgb)
+        return Color(rgb: rgb)
     }
 
     /// The `0xrrggbb` of `#rrggbb`, if it is one.

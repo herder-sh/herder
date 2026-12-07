@@ -1,0 +1,13 @@
+# The hard-coded colours each file still has, as `path:count`: scripts/colours.py fails when a
+# file goes over its count or a file not listed here gets one. Only lower these numbers: move
+# the file's colours into its app's tokens and set its count to what is left.
+apple/HerderKit/Sources/HerderKit/Inspector.swift:2
+apple/HerderKit/Sources/HerderKit/Integrations.swift:12
+apple/HerderKit/Sources/HerderKit/Mermaid.swift:13
+apple/HerderKit/Sources/HerderKit/ProjectSettings.swift:4
+apple/HerderKit/Sources/HerderKit/Providers.swift:4
+apple/Watch/Demo.swift:1
+apple/WatchWidgets/NeedsYouViews.swift:3
+linux/src/integrations.rs:1
+linux/src/project_settings.rs:4
+linux/src/style.css:18

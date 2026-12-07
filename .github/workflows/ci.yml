@@ -25,6 +25,10 @@ jobs:
       # Every screen of the apps is on Linux too, or names the todo that brings it there
       # (AGENTS.md, "Apps").
       - run: python3 scripts/screens.py
+      # Screens take colours only from the design tokens, so a theme can restyle them all
+      # (apple/HerderKit/DESIGN.md, "Colour roles"); the baseline only goes down.
+      - run: python3 scripts/colours.py --self-test
+      - run: python3 scripts/colours.py
       - name: Install toolchain from rust-toolchain.toml
         run: rustup show active-toolchain || rustup toolchain install
       # The Linux app (linux/) builds on GTK 4 and libadwaita, and its window tests need a
