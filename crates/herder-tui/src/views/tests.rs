@@ -1634,8 +1634,11 @@ fn the_accounts_screen_marks_hub_logins_and_shows_their_usage() {
     assert!(screen.contains("Session"), "{screen}");
     assert!(screen.contains("42%"), "{screen}");
     assert!(!screen.contains("endpoint"), "{screen}");
-    // Each hub login says where it lives, as the apps' scope tag does.
-    assert_eq!(screen.matches("Hub · all machines").count(), 2, "{screen}");
+    // The hub's logins sit once, in their own group above the machines.
+    assert_eq!(screen.matches("Hub · all machines").count(), 1, "{screen}");
+    let hub = screen.find("Hub · all machines").unwrap();
+    assert!(hub < screen.find("Work").unwrap(), "{screen}");
+    assert_eq!(screen.matches("Work ").count(), 1, "{screen}");
     assert!(screen.contains("fallback"), "{screen}");
     // A quiet badge marks the fallback, and nothing says a login has reported no usage.
     assert_eq!(screen.matches(" fallback ").count(), 1, "{screen}");
@@ -1677,30 +1680,48 @@ fn accounts_with_one_email_on_two_machines_name_their_machine() {
     );
     assert!(rows[2].contains(" laptop "), "{screen}");
     assert!(screen.contains("3 accounts"), "{screen}");
+    // The selected row's chip keeps a ground of its own on the highlight.
+    let terminal = render(&mut app, 100, 20);
+    let buffer = terminal.backend().buffer();
+    let (x, y) = (0..20)
+        .flat_map(|y| (0..100).map(move |x| (x, y)))
+        .find(|&(x, y)| {
+            buffer[(x, y)].symbol() == "b"
+                && buffer[(x + 1, y)].symbol() == "o"
+                && buffer[(x + 2, y)].symbol() == "x"
+                && buffer[(x + 3, y)].symbol() == " "
+                && x > 60
+        })
+        .unwrap_or_else(|| panic!("{screen}"));
+    let theme = app.ui().theme.clone();
+    assert_eq!(buffer[(x, y)].bg, theme.background, "{screen}");
+    assert_eq!(buffer[(x - 2, y)].bg, theme.background_element, "{screen}");
 }
 
 #[test]
 fn a_long_account_label_never_hides_its_scope_tag_on_a_phone() {
     let mut app = fake::tree();
     let mut machines = app.machines.clone();
-    machines[0].accounts = vec![herder_protocol::Account {
-        email: Some("ada.lovelace.analytical-engine@example.com".into()),
-        ..fake::hub_login_account(
-            "work",
-            "claude-ada.json",
-            "Ada Lovelace, analytical engine team, primary",
-        )
-    }];
+    let login = |id: &str| herder_protocol::Account {
+        email: Some("ada.lovelace@example.com".into()),
+        ..fake::account(id, "Ada Lovelace, analytical engine team, primary")
+    };
+    machines[0].accounts = vec![login("ada-box")];
+    let mut laptop = fake::machine("h2", "laptop", &[]);
+    laptop.accounts = vec![login("ada-laptop")];
+    machines.push(laptop);
     app.update(Msg::Machines(machines));
     press(&mut app, KeyCode::Char('A'));
     let screen = render(&mut app, 45, 20).backend().to_string();
-    let row = screen
-        .lines()
-        .find(|row| row.contains("Ada"))
-        .unwrap_or_else(|| panic!("{screen}"));
-    // The label is cut, the tag kept whole on the same row.
-    assert!(row.contains("Hub - all machines"), "{screen}");
-    assert!(!row.contains("primary"), "{screen}");
+    let rows: Vec<&str> = screen.lines().filter(|row| row.contains("Ada")).collect();
+    // The label is cut, the tag kept whole on the same row, the tags in one column.
+    assert_eq!(rows.len(), 2, "{screen}");
+    assert!(
+        rows[0].contains(" box ") && !rows[0].contains("primary"),
+        "{screen}"
+    );
+    assert!(rows[1].contains(" laptop "), "{screen}");
+    assert_eq!(rows[0].find(" box "), rows[1].find(" laptop "), "{screen}");
 }
 
 #[test]
@@ -2389,7 +2410,7 @@ fn screen_rows(terminal: &Terminal<TestBackend>, from: u16) -> Vec<String> {
 }
 
 #[test]
-fn the_composer_keeps_the_mode_whole_in_its_border() {
+fn the_composer_keeps_the_mode_whole_on_its_status_row() {
     for (width, height) in [(60, 30), (100, 30), (160, 40)] {
         let mut app = fake::chat();
         let session = app.sessions.get_mut(&fake::key("h1", "s2")).unwrap();
@@ -2399,18 +2420,20 @@ fn the_composer_keeps_the_mode_whole_in_its_border() {
         // The prompt box, the status row, the rule and the bar.
         let rows = screen_rows(&terminal, height - 7);
         insta::assert_snapshot!(format!("composer_{width}"), rows.join("\n"));
-        // The placeholder, a blank text row, the bottom border with the meta, then the
-        // status row.
+        // The placeholder, a blank text row, the bottom border, then one status row with the
+        // turn, the meta and the usage, the usage last.
         let prompt = rows
             .iter()
             .position(|row| row.contains("Write a prompt"))
             .unwrap();
-        assert!(rows[prompt + 2].contains("full access"), "{rows:#?}");
-        assert!(rows[prompt + 3].contains("working"), "{rows:#?}");
+        let status = &rows[prompt + 3];
+        assert!(status.contains("working"), "{rows:#?}");
+        assert!(status.contains("full access"), "{rows:#?}");
         if width >= super::NARROW {
-            // The account sits by its usage, not in the prompt.
-            assert!(!rows[prompt + 2].contains("claude-main"), "{rows:#?}");
-            assert!(rows[prompt + 3].contains("claude-main 5h 38%"), "{rows:#?}");
+            assert!(
+                status.contains("full access  claude-main 5h 38%"),
+                "{rows:#?}"
+            );
             // The bar starts with its mode badge: hints that do not fit are left out whole.
             assert!(rows[6].trim_start().starts_with("PROMPT"), "{rows:#?}");
         }
@@ -2429,12 +2452,11 @@ fn a_long_model_gives_way_to_the_permission_mode() {
         .iter()
         .position(|row| row.contains("Write a prompt"))
         .unwrap();
-    let meta = &rows[prompt + 2];
-    assert!(meta.contains("claude-opus-5-5-"), "{rows:#?}");
-    assert!(
-        meta.trim_end().ends_with("... - full access -+"),
-        "{rows:#?}"
-    );
+    // On the status row the model gives way, and the mode and the usage stay whole.
+    let status = &rows[prompt + 3];
+    assert!(status.contains("full access  5h 38%"), "{rows:#?}");
+    // No stub of a model name: whole or not at all.
+    assert!(!status.contains("claude"), "{rows:#?}");
 }
 
 /// Where the open transcript's rows are kept: the same while nothing rebuilds them.
@@ -2667,14 +2689,14 @@ fn the_prompt_box_reads_as_an_input() {
                 );
                 let blank = (left..left + 20).all(|x| buffer[(x, y - 2)].symbol() == " ");
                 assert!(blank, "{screen}");
-                // Two text rows at least, then the bottom border with the meta at its right.
+                // Two text rows at least, then a plain bottom border.
                 let bottom = &rows[text + 2];
                 assert!(bottom.contains('╰') || bottom.contains('+'), "{screen}");
-                assert!(bottom.contains("claude-opus"), "{screen}");
-                assert!(!rows[text + 1].contains("claude-opus"), "{screen}");
-                // The status row under the box, not in it.
+                assert!(!bottom.contains("claude-opus"), "{screen}");
+                // One status row under the box: the turn, then the meta and the usage.
                 let status = &rows[text + 3];
                 assert_eq!(status.contains("working"), running, "{screen}");
+                assert!(status.contains("claude-opus"), "{screen}");
                 assert!(status.contains("38%"), "{screen}");
             }
         }

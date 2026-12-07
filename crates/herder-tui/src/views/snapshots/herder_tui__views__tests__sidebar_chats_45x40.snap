@@ -3,7 +3,7 @@ source: crates/herder-tui/src/views/tests.rs
 expression: terminal.backend()
 ---
 " switch                                      "
-" ! 1 need you  * 3 running                   "
+" ! 1 needs you  * 3 running                  "
 "                                             "
 " attention                                   "
 "  ! DevOps Q3 plan                   server  "

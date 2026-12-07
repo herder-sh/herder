@@ -3,7 +3,7 @@ source: crates/herder-tui/src/views/tests.rs
 expression: terminal.backend()
 ---
 " fleet                               < back  "
-" ! 1 need you  x 1 error  * 1 running        "
+" ! 1 needs you  x 1 error  * 1 running       "
 "                                             "
 "> * box  owner                               "
 "    abab...abab - 0 accounts - 4 sessions    "

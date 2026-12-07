@@ -216,15 +216,15 @@ fn session_title(app: &App, ui: Ui) -> Line<'static> {
 /// state keeps its label.
 fn summary(app: &App, ui: Ui, room: u16) -> Line<'static> {
     let states = app.summary();
-    let offline: Vec<Span<'static>> = app
+    let offline: Vec<[Span<'static>; 2]> = app
         .machines
         .iter()
         .filter(|m| matches!(m.connection, ConnectionState::Disconnected { .. }))
         .map(|m| {
-            Span::styled(
-                format!("{} {} offline", ui.glyphs.disconnected, m.name),
-                ui.failure(),
-            )
+            [
+                Span::styled(ui.glyphs.disconnected, ui.failure()),
+                Span::styled(format!(" {} offline", m.name), ui.secondary()),
+            ]
         })
         .collect();
     if states.is_empty() && offline.is_empty() {
@@ -234,6 +234,7 @@ fn summary(app: &App, ui: Ui, room: u16) -> Line<'static> {
         let mut spans = Vec::new();
         for (at, (state, n)) in states.iter().enumerate() {
             let label = match state {
+                State::NeedsYou if *n == 1 => " needs you",
                 State::NeedsYou => " need you",
                 _ if at >= labelled => "",
                 other => match other {
@@ -246,16 +247,15 @@ fn summary(app: &App, ui: Ui, room: u16) -> Line<'static> {
             if !spans.is_empty() {
                 spans.push(Span::raw("  "));
             }
-            spans.push(Span::styled(
-                format!("{} {n}{label}", ui.glyphs.state(*state)),
-                state::style(ui, *state),
-            ));
+            // The mark in the state's colour, the words neutral.
+            spans.push(state::dot(ui, *state));
+            spans.push(Span::styled(format!(" {n}{label}"), ui.secondary()));
         }
         for part in &offline {
             if !spans.is_empty() {
                 spans.push(Span::raw("  "));
             }
-            spans.push(part.clone());
+            spans.extend(part.iter().cloned());
         }
         Line::from(spans)
     };

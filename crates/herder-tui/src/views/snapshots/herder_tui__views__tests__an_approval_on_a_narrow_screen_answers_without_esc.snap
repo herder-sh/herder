@@ -1,10 +1,9 @@
 ---
 source: crates/herder-tui/src/views/tests.rs
-assertion_line: 1071
 expression: "render(&mut app, 45, 40).backend()"
 ---
 " ! api - app - box             1/4  | switch "
-" ! 1 need you  x 1  * 1             |    !   "
+" ! 1 needs you  x 1  * 1            |    !   "
 "                                             "
 "                                             "
 "                                             "
@@ -41,5 +40,5 @@ expression: "render(&mut app, 45, 40).backend()"
 " | Bash: rm -rf target                       "
 " |                                           "
 " |  allow    deny         y allow - n deny   "
-"   | working - 0s             claude-main    "
+"   | working - 0s        ask  claude-main    "
 " y allow   n deny   > send   esc done        "

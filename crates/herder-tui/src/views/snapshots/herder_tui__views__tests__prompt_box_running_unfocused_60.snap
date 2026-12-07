@@ -1,10 +1,9 @@
 ---
 source: crates/herder-tui/src/views/tests.rs
-assertion_line: 2097
 expression: terminal.backend()
 ---
 " ! api - app - box                            1/4  | switch "
-" ! 1 need you  x 1 error  * 1 running              |    !   "
+" ! 1 needs you  x 1 error  * 1 running             |    !   "
 "                                                            "
 "      ` $ cargo test -p api health                          "
 "                                                            "
@@ -24,6 +23,6 @@ expression: terminal.backend()
 " +-------------------------------------------------------+  "
 " | Write a prompt...                                     |  "
 " |                                                       |  "
-" +-------------------------- claude - claude-opus - ask -+  "
-"   | working - 1m 12s                             5h 38%    "
+" +-------------------------------------------------------+  "
+"   | working - 1m 12s          claude-opus - ask  5h 38%    "
 " i write   < back   ^c stop   s switch   t term             "

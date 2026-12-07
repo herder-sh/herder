@@ -1,6 +1,5 @@
 ---
 source: crates/herder-tui/src/views/tests.rs
-assertion_line: 983
 expression: terminal.backend()
 ---
 " herder        inbox 0 « │  chat   tasks 1   prs   term                                             "
@@ -29,7 +28,7 @@ expression: terminal.backend()
 "                         │  ╭───────────────────────────────────────────────────────────────────╮   "
 "                         │  │   Write a prompt…                                                 │   "
 "                         │  │                                                                   │   "
-" ─────────────────────── │  ╰────────────────────────────── claude · claude-opus · full access ─╯   "
+" ─────────────────────── │  ╰───────────────────────────────────────────────────────────────────╯   "
 " + new            ≡ menu │    ✗ model opus-9 is not available on claude-main                        "
 "─────────────────────────┴───────────────────────────────────────────────────────────────────────── "
 "  PROMPT   enter send  alt+enter newline  / commands  @ mention  ctrl+x ? help               ● box  "

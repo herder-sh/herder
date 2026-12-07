@@ -1,6 +1,5 @@
 ---
 source: crates/herder-tui/src/views/tests.rs
-assertion_line: 2291
 expression: terminal.backend()
 ---
 " herder        inbox 0 « │  chat   tasks 2   prs   term                                                                                            │ ◉ api                         needs you  "
@@ -39,7 +38,7 @@ expression: terminal.backend()
 "                         │  ╭───────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮  │                                          "
 "                         │  │   Write a prompt…                                                                                                 │  │                                          "
 "                         │  │                                                                                                                   │  │                                          "
-" ─────────────────────── │  ╰────────────────────────────────────────────────────────────────────────────────────── claude · claude-opus · ask ─╯  │                                          "
-" + new            ≡ menu │    ⠋ working · 1m 12s                                                     Fable team weekly plan (eu-central) 5h 38%    │                                          "
+" ─────────────────────── │  ╰───────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯  │                                          "
+" + new            ≡ menu │    ⠋ working · 1m 12s                         claude · claude-opus · ask  Fable team weekly plan (eu-central) 5h 38%    │                                          "
 "─────────────────────────┴─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┴───────────────────────────────────────── "
 "  PROMPT   enter send  alt+enter newline  / commands  @ mention  esc navigate  ctrl+c stop  ctrl+x leader  ctrl+x ? help                                      ● fable-workstation-eu-central  "

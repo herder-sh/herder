@@ -1,6 +1,5 @@
 ---
 source: crates/herder-tui/src/views/tests.rs
-assertion_line: 727
 expression: "render(&mut app, 100, 12).backend()"
 ---
 " herd┌ commands ─────────────────────────────────────────────────────────────────────── esc ┐       "
@@ -11,7 +10,7 @@ expression: "render(&mut app, 100, 12).backend()"
 " ────│                                                                                      │       "
 " atte│  ✗ unknown mode yolo                                                                 │───╮   "
 "  ◉ a│                                                                                      │   │   "
-" ────│  enter run  tab complete  esc close                                                  │k ─╯   "
+" ────│  enter run  tab complete  esc close                                                  │───╯   "
 " + ne│                                                                                      │in     "
 "─────└──────────────────────────────────────────────────────────────────────────────────────┘────── "
 " esc close                                                                                   ● box  "

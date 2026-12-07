@@ -1,6 +1,5 @@
 ---
 source: crates/herder-tui/src/views/tests.rs
-assertion_line: 973
 expression: terminal.backend()
 ---
 " herder        inbox 0 « │  chat   tasks 2   prs   term                      │ ◉ api                         needs you  "
@@ -39,7 +38,7 @@ expression: terminal.backend()
 "                         │  ╭─────────────────────────────────────────────╮  │                                          "
 "                         │  │ Write a prompt…                             │  │                                          "
 "                         │  │                                             │  │                                          "
-" ─────────────────────── │  ╰──────────────── claude · claude-opus · ask ─╯  │                                          "
-" + new            ≡ menu │                                    claude-main    │                                          "
+" ─────────────────────── │  ╰─────────────────────────────────────────────╯  │                                          "
+" + new            ≡ menu │        claude · claude-opus · ask  claude-main    │                                          "
 "─────────────────────────┴───────────────────────────────────────────────────┴───────────────────────────────────────── "
 "  NAVIGATE   i write  j/k scroll  [ ] items  e expand  c copy  esc sidebar  s switch  p prs  ? help              ● box  "

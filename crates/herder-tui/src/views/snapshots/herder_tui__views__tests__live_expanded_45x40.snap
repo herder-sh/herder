@@ -1,10 +1,9 @@
 ---
 source: crates/herder-tui/src/views/tests.rs
-assertion_line: 983
 expression: terminal.backend()
 ---
 " * Fix the flaky reconnect...  3/7  | switch "
-" ! 1 need you  * 2 running          |    !   "
+" ! 1 needs you  * 2 running         |    !   "
 "                                             "
 "    * Grep "reconnect" in crates (4...  1s   "
 "                                             "
@@ -40,6 +39,6 @@ expression: terminal.backend()
 " +----------------------------------------+  "
 " | Write a prompt...                      |  "
 " |                                        |  "
-" +--- claude - claude-opus - full access -+  "
+" +----------------------------------------+  "
 "   x model opus-9 is not available on ...    "
 " i write   < back   ^c stop   s switch       "
