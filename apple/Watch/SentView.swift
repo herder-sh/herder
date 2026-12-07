@@ -84,7 +84,7 @@ struct SentView: View {
                 .foregroundStyle(Palette.secondary)
             retry
         case .unavailable:
-            Text("Not sent: your iPhone did not answer. Open herder on it, and try again.")
+            Text("Not sent: your iPhone did not answer.")
                 .font(.footnote)
                 .foregroundStyle(Palette.secondary)
             retry

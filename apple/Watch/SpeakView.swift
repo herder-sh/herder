@@ -103,12 +103,20 @@ struct SpeakView: View {
         Button {
             Task { await listen() }
         } label: {
-            Waveform(levels: recorder.levels, live: step == .listening)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding(.horizontal, 12)
-                .frame(height: 44)
-                .contentShape(.capsule)
-                .glassEffect(.regular, in: .capsule)
+            Group {
+                if step == .listening || step == .transcribing {
+                    Waveform(levels: recorder.levels, live: step == .listening)
+                } else {
+                    Image(systemName: "mic.fill")
+                        .font(.system(size: 19, weight: .semibold))
+                        .foregroundStyle(Palette.text)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.horizontal, 12)
+            .frame(height: 44)
+            .contentShape(.capsule)
+            .glassEffect(.regular, in: .capsule)
         }
         .buttonStyle(.plain)
         .disabled(step == .starting || step == .listening || step == .transcribing)

@@ -78,8 +78,9 @@ struct WorkingLine: View {
 /// Waiting for the iPhone, which may first have to wake herder and reach your machines.
 struct Loading: View {
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 8) {
             ProgressView()
+                .frame(height: 36)
             Text("Reaching your iPhone")
                 .font(.footnote)
                 .foregroundStyle(Palette.tertiary)
