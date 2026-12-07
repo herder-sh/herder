@@ -176,6 +176,23 @@ final class TranscriptScrollTests {
         #expect(scroll.top == top)
     }
 
+    /// A wheel's first tick moves the view before its scroll phase says so: a moment after the
+    /// transcript went to its end, as it does with each block a session streams, that move was
+    /// taken as the jump landing, and the view went back to the end.
+    @Test func aWheelUpJustAfterTheTranscriptWentToItsEndMovesAsFarAsScrolled() async throws {
+        load()
+        let scroll = try await open()
+        let height = scroll.height
+        fleet.applyForTesting(SessionUpdate(events: [
+            script.event(.turnStarted(turnId: "n1")),
+            script.event(.itemAdded(item: Item(agentMessage: nil, parentCallId: nil, id: "m", turnId: "n1",
+                                               body: .assistantMessage(text: String(repeating: "word ", count: 200))))),
+        ], streaming: []), to: script.key)
+        await Self.wait { scroll.height > height && scroll.atEnd }
+        await Self.wheel(scroll, 600)
+        #expect(abs(scroll.fromEnd - 600) <= 1, "\(scroll.position)\n\(transcriptLog())")
+    }
+
     /// Drawing a page more each time the reader neared the top of what was drawn put them back
     /// at the top of it, which drew another: one scroll up went all the way to the start.
     @Test func scrollingUpMovesAsFarAsScrolled() async throws {
@@ -640,10 +657,17 @@ final class TranscriptScrollTests {
         for _ in 0..<abs(points) / 50 {
             let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
                                 wheel1: Int32(points.signum() * 50), wheel2: 0, wheel3: 0)
-            if let event = event.flatMap(NSEvent.init(cgEvent:)) { scroll.scrollWheel(with: event) }
+            if let event = event.flatMap(NSEvent.init(cgEvent:)) { send(event, to: scroll) }
             await spin(0.016)
         }
         await settle(scroll)
+    }
+
+    /// Sends a scroll-wheel event to the view as the app gets it: through the scroll monitor
+    /// the app sees each wheel by, which an event sent straight to the view skips.
+    private static func send(_ event: NSEvent, to scroll: NSScrollView) {
+        Fleet.lastScroll = .now
+        scroll.scrollWheel(with: event)
     }
 
     /// Flicks as a trackpad does, a frame at a time: fingers moving 60 points a frame, then slowing
@@ -660,7 +684,7 @@ final class TranscriptScrollTests {
             event.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
             event.setIntegerValueField(.scrollWheelEventScrollPhase, value: Int64(phase.rawValue))
             guard let ns = NSEvent(cgEvent: event) else { return }
-            scroll.scrollWheel(with: ns)
+            send(ns, to: scroll)
             sent += CGFloat(delta)
             await spin(0.008)
             count += 1
