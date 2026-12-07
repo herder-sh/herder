@@ -44,6 +44,12 @@ struct ModelCatalogTests {
     @Test func namesFallBackToTheId() {
         #expect(ModelCatalog.name("gpt-6-luna", provider: "codex") == "GPT-6 Luna")
         #expect(ModelCatalog.name("custom-1", provider: "codex") == "custom-1")
+        // A Claude model the catalog has dropped still reads as a name, not its id.
+        #expect(ModelCatalog.name("claude-opus-4-5", provider: "claude") == "Claude Opus 4.5")
+        #expect(ModelCatalog.name("claude-sonnet-4-5-20250929", provider: "claude") == "Claude Sonnet 4.5")
+        #expect(ModelCatalog.name("claude-opus-4", provider: "claude") == "Claude Opus 4")
+        #expect(ModelCatalog.name("claude-sonnet-4-5-20250929-preview", provider: "claude")
+            == "claude-sonnet-4-5-20250929-preview")
         #expect(ModelCatalog.name("", provider: "opencode") == "OpenCode default")
     }
 

@@ -101,11 +101,9 @@ struct ComposerBox<Footer: View>: View {
                     .padding(.bottom, Space.p4)
                     .frame(maxWidth: .infinity, alignment: .topLeading)
                 #endif
-                // The permission menu drops its label before the row runs wider than the box.
-                ViewThatFits(in: .horizontal) {
-                    toolbar(labels: true)
-                    toolbar(labels: false)
-                }
+                // The permission menu keeps its label on every width; the model's name truncates
+                // instead.
+                toolbar
                 .padding(.horizontal, Space.p8)
                 .padding(.bottom, Space.p8)
             }
@@ -132,11 +130,10 @@ struct ComposerBox<Footer: View>: View {
                 // One line on a phone too: what does not fit truncates rather than wrapping.
                 .lineLimit(compact ? 1 : nil)
                 .padding(.horizontal, compact ? Space.p12 : Space.p16)
-                .padding(.top, Space.p8)
+                .padding(.vertical, Space.p8)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         #if os(iOS)
-        // On the box, not the toolbar: `ViewThatFits` holds two of those.
         .photosPicker(isPresented: $pickingPhotos, selection: $picked, matching: .images,
                       preferredItemEncoding: .compatible)
         .onChange(of: picked) {
@@ -187,7 +184,7 @@ struct ComposerBox<Footer: View>: View {
     /// Attach, the model and permission menus, dictation and send, inside the box's bottom edge.
     /// Attach leads the row and the mic sits by Send, on its far side, so a thumb reaching for
     /// one does not land on the other.
-    private func toolbar(labels: Bool) -> some View {
+    private var toolbar: some View {
         HStack(spacing: 4) {
             attachControl.composerControl("attach")
             ModelPicker(groups: models, current: current, sections: settings, choose: choose)
@@ -199,7 +196,7 @@ struct ComposerBox<Footer: View>: View {
                     }
                 }
             } label: {
-                MenuLabel(symbol: mode == .fullAccess ? "lock.open" : "lock", text: mode?.label ?? "Permissions", showsText: labels)
+                MenuLabel(symbol: mode == .fullAccess ? "lock.open" : "lock", text: mode?.label ?? "Permissions")
             }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
             Spacer(minLength: Space.p8)
@@ -410,15 +407,12 @@ struct ComposerBox<Footer: View>: View {
 struct MenuLabel: View {
     let symbol: String
     let text: String
-    /// Off where the row has no room for the text; it stays the accessibility label.
-    var showsText = true
-
     @State private var hovering = false
 
     var body: some View {
         HStack(spacing: Space.p6) {
             Image(systemName: symbol).imageScale(.small)
-            if showsText { Text(text).lineLimit(1) }
+            Text(text).lineLimit(1)
             Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(Theme.tertiary)
         }
         .composerMenuLabel(active: hovering)

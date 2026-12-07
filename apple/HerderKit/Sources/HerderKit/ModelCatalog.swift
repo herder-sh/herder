@@ -58,10 +58,26 @@ enum ModelCatalog {
         }
     }
 
-    /// A model's name for the menu: the catalog's, else its id.
+    /// A model's name for the menu: the catalog's, else a Claude model's name read from its id
+    /// ("claude-opus-4-5" is "Claude Opus 4.5"), else its id.
     static func name(_ id: String, provider: Provider?) -> String {
         if id.isEmpty { return "\(providerName(provider ?? "")) default" }
-        return models(provider ?? "").first { $0.id == id }?.name ?? id
+        return models(provider ?? "").first { $0.id == id }?.name ?? claudeName(id) ?? id
+    }
+
+    /// "claude-<family>-<major>[-<minor>][-<date>]" as people write it, as the catalog names
+    /// the current ones; nil for any other id.
+    private static func claudeName(_ id: String) -> String? {
+        var parts = id.split(separator: "-").map(String.init)
+        guard parts.count >= 3, parts[0] == "claude", ["opus", "sonnet", "haiku", "fable"].contains(parts[1]) else {
+            return nil
+        }
+        if let last = parts.last, last.count == 8, last.allSatisfy(\.isNumber) { parts.removeLast() }
+        let version = parts.dropFirst(2)
+        guard (1...2).contains(version.count), version.allSatisfy({ !$0.isEmpty && $0.allSatisfy(\.isNumber) }) else {
+            return nil
+        }
+        return "Claude \(parts[1].capitalized) \(version.joined(separator: "."))"
     }
 
     /// A provider's name as people write it.
