@@ -91,8 +91,8 @@ enum Demo {
     /// The microphone's levels on the listening screen: a voice mid-sentence.
     static var speakLevels: [Float]? {
         guard screen == "listening" else { return nil }
-        return [0.08, 0.12, 0.3, 0.55, 0.42, 0.7, 0.86, 0.6, 0.38, 0.5, 0.74, 0.92, 0.66, 0.45, 0.3, 0.52,
-                0.68, 0.4, 0.22, 0.34, 0.18, 0.1]
+        return [0.08, 0.3, 0.55, 0.42, 0.7, 0.86, 0.6, 0.38, 0.5, 0.74, 0.92, 0.66, 0.45, 0.3, 0.52, 0.4, 0.22,
+                0.1]
     }
 }
 

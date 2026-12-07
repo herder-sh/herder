@@ -31,17 +31,36 @@ struct SpeakView: View {
 
     var body: some View {
         NavigationStack {
-            content
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color.black)
-                .navigationTitle(title)
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel", systemImage: "xmark", role: .cancel) { dismiss() }
-                    }
-                    ToolbarItemGroup(placement: .bottomBar) { actions }
+            VStack(alignment: .leading, spacing: 4) {
+                Text("To \(title)")
+                    .font(.footnote)
+                    .foregroundStyle(Palette.tertiary)
+                    .lineLimit(1)
+                ScrollView { words }
+                    .scrollBounceBehavior(.basedOnSize)
+                HStack(spacing: 8) {
+                    pill
+                    primary
                 }
+            }
+            .padding(.horizontal, 4)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(Color.black)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel", systemImage: "xmark", role: .cancel) { dismiss() }
+                }
+                // For when speaking will not do.
+                ToolbarItem(placement: .topBarTrailing) {
+                    TextFieldLink(prompt: Text("To \(title)")) {
+                        Label("Keyboard", systemImage: "keyboard")
+                            .labelStyle(.iconOnly)
+                    } onSubmit: { typed in
+                        let typed = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !typed.isEmpty { send(typed) }
+                    }
+                }
+            }
         }
         .task {
             if step == .starting { await listen() }
@@ -57,76 +76,57 @@ struct SpeakView: View {
         }
     }
 
-    @ViewBuilder private var content: some View {
-        switch step {
-        case .starting:
-            ProgressView()
-        case .listening, .transcribing:
-            VStack(spacing: 14) {
-                Waveform(levels: recorder.levels, live: step == .listening)
-                    .frame(height: 46)
-                if step == .listening {
-                    Text("Listening")
-                        .font(.headline)
-                        .foregroundStyle(Palette.secondary)
-                } else {
-                    HStack(spacing: 6) {
-                        ProgressView()
-                            .frame(width: 18, height: 18)
-                        Text("Transcribing")
-                            .font(.headline)
-                            .foregroundStyle(Palette.secondary)
-                    }
-                }
-            }
-            .padding(.horizontal, 8)
-        case .heard(let words):
-            ScrollView {
+    /// What it heard, large; until then, what it is doing.
+    @ViewBuilder private var words: some View {
+        Group {
+            switch step {
+            case .starting, .listening:
+                Text("Listening…")
+                    .foregroundStyle(Palette.tertiary)
+            case .transcribing:
+                Text("Transcribing…")
+                    .foregroundStyle(Palette.tertiary)
+            case .heard(let words):
                 Text(words)
-                    .font(.title3.weight(.medium))
                     .foregroundStyle(Palette.text)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 4)
+            case .failed(let reason):
+                Text(reason)
+                    .foregroundStyle(Palette.secondary)
             }
-        case .failed(let reason):
-            Text(reason)
-                .font(.body)
-                .foregroundStyle(Palette.secondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 6)
         }
+        .font(.title3.weight(.medium))
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// The keyboard on the left; on the right, the one thing to do next.
-    @ViewBuilder private var actions: some View {
-        TextFieldLink(prompt: Text("To \(title)")) {
-            Label("Keyboard", systemImage: "keyboard")
-                .labelStyle(.iconOnly)
-        } onSubmit: { typed in
-            let typed = typed.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !typed.isEmpty { send(typed) }
+    /// The microphone's levels in a glass pill; once it has stopped listening, a tap says it again.
+    private var pill: some View {
+        Button {
+            Task { await listen() }
+        } label: {
+            Waveform(levels: recorder.levels, live: step == .listening)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.horizontal, 12)
+                .frame(height: 44)
+                .contentShape(.capsule)
+                .glassEffect(.regular, in: .capsule)
         }
-        Spacer()
+        .buttonStyle(.plain)
+        .disabled(step == .starting || step == .listening || step == .transcribing)
+        .accessibilityLabel(step == .listening ? "Listening" : "Say It Again")
+    }
+
+    /// The white round button: Done while it listens, then Send.
+    @ViewBuilder private var primary: some View {
         switch step {
         case .starting, .transcribing:
-            EmptyView()
+            ProgressView()
+                .frame(width: 44, height: 44)
         case .listening:
-            Button("Done", systemImage: "checkmark") { Task { await transcribe() } }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderedProminent)
-                .tint(Palette.running)
+            RoundButton(title: "Done", systemImage: "checkmark") { Task { await transcribe() } }
         case .heard(let words):
-            Button("Again", systemImage: "mic.fill") { Task { await listen() } }
-                .labelStyle(.iconOnly)
-            Button("Send", systemImage: "arrow.up") { send(words) }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderedProminent)
-                .tint(Palette.running)
+            RoundButton(title: "Send", systemImage: "arrow.up") { send(words) }
         case .failed:
-            Button("Try Again", systemImage: "mic.fill") { Task { await listen() } }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderedProminent)
-                .tint(Palette.running)
+            RoundButton(title: "Try Again", systemImage: "mic.fill") { Task { await listen() } }
         }
     }
 
@@ -156,17 +156,36 @@ struct SpeakView: View {
     }
 }
 
+/// A white round button with a black glyph: the one thing to do next.
+struct RoundButton: View {
+    let title: String
+    let systemImage: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 19, weight: .bold))
+                .foregroundStyle(.black)
+                .frame(width: 44, height: 44)
+                .background(.white, in: .circle)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+    }
+}
+
 /// How loud the last moments were, as bars; still once it stops listening.
 struct Waveform: View {
     let levels: [Float]
     let live: Bool
 
     var body: some View {
-        HStack(alignment: .center, spacing: 3) {
+        HStack(alignment: .center, spacing: 2.5) {
             ForEach(Array(levels.enumerated()), id: \.offset) { _, level in
                 Capsule()
                     .fill(live ? Palette.text : Palette.tertiary)
-                    .frame(width: 4, height: 4 + 42 * CGFloat(level))
+                    .frame(width: 3, height: 3 + 23 * CGFloat(level))
             }
         }
         .animation(.linear(duration: 0.07), value: levels)

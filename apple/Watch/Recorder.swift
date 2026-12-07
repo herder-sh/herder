@@ -13,7 +13,7 @@ final class Recorder {
     @ObservationIgnored private var metering: Task<Void, Never>?
 
     /// How many moments `levels` holds.
-    nonisolated static let moments = 22
+    nonisolated static let moments = 18
     /// The longest reply it records.
     nonisolated static let longest: TimeInterval = 60
     /// Where it records to.
