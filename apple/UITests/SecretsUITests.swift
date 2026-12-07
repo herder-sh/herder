@@ -2,8 +2,8 @@ import XCTest
 
 /// Manages a hub's secrets: against the fake hub (`fake_daemon --hub` prints its link; pass
 /// it to `xcodebuild test` as `TEST_RUNNER_HERDER_HUB_LINK`), whose hosts are `devbox` and
-/// `laptop`, opens its page from Hub and its Secrets tab, adds a set, adds a secret to it and grants the set
-/// to a host, then goes back to Hub.
+/// `laptop`, opens its page from Hub and its Secrets tab, adds a set with New Set, adds a secret
+/// to it and grants the set to a host, then goes back to Hub.
 final class SecretsUITests: XCTestCase {
     @MainActor
     func testAddingASetAndASecretAndGrantingIt() throws {
@@ -20,9 +20,12 @@ final class SecretsUITests: XCTestCase {
         XCTAssertTrue(secrets.waitForExistence(timeout: 15), "the hub's page has no Secrets tab")
         secrets.tap()
 
-        // A set, named in the field under the sets.
+        // A set, named in the New Set sheet.
+        let newSet = app.buttons["secret-set-new"].firstMatch
+        XCTAssertTrue(newSet.waitForExistence(timeout: 15), "the hub's page did not list its sets")
+        newSet.tap()
         let name = app.textFields["secret-set-name"]
-        XCTAssertTrue(name.waitForExistence(timeout: 15), "the hub's page did not list its sets")
+        XCTAssertTrue(name.waitForExistence(timeout: 10), "New Set did not ask for a name")
         let set = "ci-\(Int.random(in: 1000...9999))"
         enter(set, into: name)
         app.buttons["secret-set-create"].tap()
@@ -38,17 +41,17 @@ final class SecretsUITests: XCTestCase {
         let value = app.secureTextFields["secret-value"]
         XCTAssertTrue(value.exists, "the value is not typed into a secure field")
         // A secure field can drop what is typed before it has taken focus, and Save is enabled
-        // either way: the sheet then refuses it with "Enter the value." Type it again and save
+        // either way: the sheet then says "Enter the value." under it. Type it again and save
         // until the sheet takes it.
         let save = app.buttons["secret-save"]
-        let refused = app.staticTexts["secret-error"]
+        let refused = app.staticTexts["Enter the value."]
         let secret = app.descendants(matching: .any)["secret-\(set)-NPM_TOKEN"].firstMatch
         for _ in 1...3 {
             value.tap()
             value.typeText("npm_s3cr3t")
             save.tap()
             if secret.waitForExistence(timeout: 10) || !refused.exists { break }
-            XCTAssertEqual(refused.label, "Enter the value.", "the sheet refused the secret")
+            XCTAssertFalse(app.staticTexts["secret-error"].exists, "the hub refused the secret")
         }
         XCTAssertTrue(secret.waitForExistence(timeout: 10), "the secret did not show in its set")
         XCTAssertTrue(app.staticTexts["Publishes packages to npm"].exists)
