@@ -363,7 +363,7 @@ struct ProviderLoginsSection: View {
     }
 
     private func row(_ login: ProviderLogin, among list: [ProviderLogin], compact: Bool) -> some View {
-        DataRow(title: HubLogins.title(login), subtitle: HubLogins.subtitle(login, among: list), titleTruncation: .middle) {
+        DataRow(title: HubLogins.title(login), subtitle: HubLogins.subtitle(login, among: list)) {
             ProviderMark(provider: login.provider, size: 16).frame(width: 20)
         } accessories: {
             if let tone = HubLogins.stateTone(login.state) {
@@ -407,7 +407,7 @@ struct AddProviderLoginSheet: View {
 
     var body: some View {
         SheetScaffold(title: adder.again == nil ? "Add a Login" : "Sign In Again",
-                      subtitle: subtitle, height: adder.started == nil ? 320 : 480,
+                      subtitle: subtitle, height: adder.started == nil ? 320 : 380,
                       hint: adder.started == nil ? "" : "The sign-in link works for 5 minutes.") {
             if adder.started == nil, adder.again == nil {
                 FormField(label: "Provider") {

@@ -302,10 +302,9 @@ private struct HubUsageRow: View {
     }
 
     private var title: some View {
-        // A long name wraps between its parts rather than being cut to "ad…com".
+        // A long name wraps between its parts, never cut: "ad…com" names no one.
         Text(login.login == nil ? "Removed login" : login.title.unbroken)
             .font(Theme.label).foregroundStyle(login.login == nil ? Theme.secondary : Theme.text)
-            .lineLimit(2).truncationMode(.middle)
             .fixedSize(horizontal: false, vertical: true)
     }
 
