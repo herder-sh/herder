@@ -74,7 +74,7 @@ struct BotRow: View {
     var body: some View {
         Button(action: open) {
             HStack(spacing: 12) {
-                BotMark(kind: bot.kind)
+                IntegrationLogo(integration: Integration.of(bot.kind), size: 28)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(bot.name).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text).lineLimit(1)
                     Text([bot.kind.label, machine, bot.allow.count == 1 ? "1 person" : "\(bot.allow.count) people",
@@ -94,22 +94,6 @@ struct BotRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("bot-\(bot.botId)")
-    }
-}
-
-/// A chat's mark: its initial on a neutral tile.
-struct BotMark: View {
-    let kind: BotKind
-    var size: CGFloat = 28
-
-    var body: some View {
-        Text(kind.label.prefix(1))
-            .font(.system(size: size * 0.5, weight: .bold, design: .rounded))
-            .foregroundStyle(Theme.secondary)
-            .frame(width: size, height: size)
-            .background(Theme.raised, in: .rect(cornerRadius: size * 0.28))
-            .overlay(RoundedRectangle(cornerRadius: size * 0.28).strokeBorder(Theme.stroke))
-            .accessibilityHidden(true)
     }
 }
 
