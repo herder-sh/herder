@@ -13,6 +13,8 @@ import Testing
 @MainActor struct InviteScreenshotTests {
     nonisolated static let widths = [(560.0, "mac"), (390.0, "iphone")]
     private let now = Timestamp.date("2026-10-26T09:00:00Z")!
+    /// What asks for the passkey at `width`: the iPhone's Face ID, the Mac's Touch ID.
+    private func biometry(_ width: Double) -> String { width < 500 ? "Face ID" : "Touch ID" }
     private let sign: PasskeySigner = { _ in throw HerderError.Local(detail: "unused") }
 
     nonisolated static let names = ["devbox", "nas", "build-01", "studio", "mac-mini-in-the-upstairs-office"]
@@ -39,7 +41,7 @@ import Testing
     func drawsTheInviteForm(width: Double, platform: String) throws {
         let maker = maker()
         try shoot(SheetPreview(title: InviteSheetView.title, subtitle: InviteSheetView.subtitle,
-                                hint: "Face ID asks once for each machine.") {
+                                hint: "\(biometry(width)) asks once for each machine.") {
             InviteForm(maker: maker)
         } footer: {
             Spacer()
@@ -76,11 +78,11 @@ import Testing
     @Test(arguments: widths)
     func drawsJoiningFromAnInvite(width: Double, platform: String) throws {
         let join = join()
-        try shoot(SheetPreview(title: join.title, subtitle: join.subtitle, hint: join.hint(biometry: "Face ID")) {
+        try shoot(SheetPreview(title: join.title, subtitle: join.subtitle, hint: join.hint(biometry: biometry(width))) {
             JoinInviteContent(join: join)
         } footer: {
             Spacer()
-            JoinInviteButtons(join: join, biometry: "Face ID")
+            JoinInviteButtons(join: join, biometry: biometry(width))
         }, width: width, height: 860, named: "invite-join-\(platform).png")
     }
 
@@ -88,11 +90,11 @@ import Testing
     func drawsHowJoiningWent(width: Double, platform: String) async throws {
         let join = join()
         await join.run()
-        try shoot(SheetPreview(title: join.title, subtitle: "", hint: join.hint(biometry: "Face ID")) {
+        try shoot(SheetPreview(title: join.title, subtitle: "", hint: join.hint(biometry: biometry(width))) {
             JoinInviteContent(join: join)
         } footer: {
             Spacer()
-            JoinInviteButtons(join: join, biometry: "Face ID")
+            JoinInviteButtons(join: join, biometry: biometry(width))
         }, width: width, height: 620, named: "invite-joined-\(platform).png")
     }
 
