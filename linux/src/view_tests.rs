@@ -606,7 +606,6 @@ fn an_owner_removes_an_account_after_confirming_and_sees_a_refusal() {
             .collect()
     };
     let texts = plain(window.hub_texts());
-    // The hub's login is tagged as the hub's, so it never reads as this machine's.
     for wanted in [
         "Accounts",
         "Claude (work)",
@@ -622,42 +621,31 @@ fn an_owner_removes_an_account_after_confirming_and_sees_a_refusal() {
     // The hub's login has no remove: it is removed on the hub.
     let removes = window.machines_buttons("Remove Account…");
     assert_eq!(removes.len(), 3);
-    // The confirmation's button: Cancel, or the red one that names the machine again.
-    let press = |label: &str| {
-        let buttons: Vec<gtk::Button> = all_in(&window);
-        buttons
-            .iter()
-            .rev()
-            .find(|button| button.label().as_deref() == Some(label))
-            .unwrap_or_else(|| panic!("no {label} button"))
-            .emit_clicked();
-        settle(Duration::from_millis(50));
-    };
 
     // Cancelling sends nothing.
     removes[2].emit_clicked();
     settle(Duration::from_millis(50));
     let texts = plain(window.window_texts());
-    // It names the account, the one machine it is removed from, and how to get it back.
-    for wanted in ["Remove this account?", "Codex", "Only box"] {
-        assert!(
-            texts.iter().any(|text| text == wanted),
-            "{wanted} in {texts:?}"
-        );
-    }
     assert!(
-        has(
-            &texts,
-            "Its login stays in its config directory, so adding the account again brings it back."
-        ),
+        has(&texts, "Remove Codex login Codex from box?"),
         "{texts:?}"
     );
-    press("Cancel");
+    assert!(
+        texts
+            .iter()
+            .any(|text| text.starts_with("Reaches only box.")
+                && text
+                    .contains("The sign-in stays on box’s disk, so adding it again is instant.")),
+        "{texts:?}"
+    );
+    window.respond("cancel");
+    settle(Duration::from_millis(50));
     assert!(sent.borrow().is_empty());
 
     removes[2].emit_clicked();
     settle(Duration::from_millis(50));
-    press("Remove from box");
+    window.respond(crate::destructive::CONFIRM);
+    settle(Duration::from_millis(50));
     assert_eq!(
         *sent.borrow(),
         [CommandBody::RemoveAccount {
@@ -672,10 +660,8 @@ fn an_owner_removes_an_account_after_confirming_and_sees_a_refusal() {
     }));
     removes[2].emit_clicked();
     settle(Duration::from_millis(50));
-    press("Remove from box");
-    until("the refusal", || {
-        has(&plain(window.window_texts()), refusal)
-    });
+    window.respond(crate::destructive::CONFIRM);
+    until("the refusal", || has(&window.window_texts(), refusal));
 
     // A member sees the accounts but cannot remove them.
     fleet[0].role = Some(herder_protocol::Role::Member);
