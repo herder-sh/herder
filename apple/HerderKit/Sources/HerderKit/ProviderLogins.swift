@@ -371,7 +371,8 @@ struct ProviderLoginsSection: View {
     }
 
     private func row(_ login: ProviderLogin, among list: [ProviderLogin], compact: Bool) -> some View {
-        DataRow(title: HubLogins.title(login, among: list), subtitle: HubLogins.subtitle(login, among: list)) {
+        // The subtitle holds an email: it breaks after its "@", never inside "platform-engineering".
+        DataRow(title: HubLogins.title(login, among: list), subtitle: HubLogins.subtitle(login, among: list).unbroken) {
             ProviderMark(provider: login.provider, size: 16).frame(width: 20)
         } accessories: {
             if let tone = HubLogins.stateTone(login.state) {
