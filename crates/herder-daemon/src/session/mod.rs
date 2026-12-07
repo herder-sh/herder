@@ -571,11 +571,14 @@ impl Inner {
     /// Every account, with `usage`, as clients see them.
     fn account_list(&self, usage: &crate::usage::Known) -> Vec<Account> {
         let needs_login = self.limits.logins().borrow().clone();
+        // The accounts first, then the hub's logins: the order the hub's listing writes them
+        // in. The other order deadlocks with it.
+        let accounts = self.accounts_lock();
         let hub_logins = self
             .hub_logins
             .read()
             .unwrap_or_else(PoisonError::into_inner);
-        crate::accounts::list(&self.accounts_lock(), usage, &needs_login, &hub_logins)
+        crate::accounts::list(&accounts, usage, &needs_login, &hub_logins)
     }
 
     /// Notes that `account_id` hit its limit just now; failover passes it over until it resets.
