@@ -299,7 +299,7 @@ final class PasskeyAdding {
         guard started else {
             return "herder adds it to your \(You.machines(rows.count)). \(biometry) asks for each one."
         }
-        if running { return "Added to \(added) of \(rows.count)… You can close this; it carries on." }
+        if running { return "Added to \(added) of \(rows.count) so far. You can close this; it carries on." }
         if pending == 0 { return "Added to all \(rows.count)." }
         return "Added to \(added) of \(rows.count). Try again once the rest can be reached."
     }
@@ -677,7 +677,6 @@ struct PasskeyDetails: View {
                     destructive: you.passkeys.count > 1 ? (removing ? "Removing…" : "Remove Passkey…") : "",
                     onDestructive: { if !removing { remove() } }) {
             KeyValueList(keyWidth: 96) {
-                KeyValueRow("Kept in", passkey.store ?? "Not known")
                 KeyValueRow("Added", passkey.addedAt?.formatted(.dateTime.month(.abbreviated).day().year()) ?? "—")
                 KeyValueRow("Credential", passkey.id, mono: true, copyable: true)
             }
@@ -748,7 +747,8 @@ struct AddPasskeyView: View {
 
     var body: some View {
         SheetScaffold(title: "Add a Passkey", subtitle: "Keep a second passkey, so losing one never locks you out.",
-                      height: 560, hint: adding.summary(biometry: biometry)) {
+                      // Two choices need about half the room the machines' list does.
+                      height: adding.started ? 560 : 340, hint: adding.summary(biometry: biometry)) {
             if adding.started {
                 SettingsGroup {
                     ForEach(Array(adding.rows.enumerated()), id: \.element.id) { index, row in
@@ -772,13 +772,13 @@ struct AddPasskeyView: View {
                     .buttonStyle(.primary)
                     .keyboardShortcut(.defaultAction)
                     .accessibilityIdentifier("create-passkey")
-            } else if adding.pending > 0 {
+            } else if adding.pending > 0 && !adding.running {
                 Button("Done") { dismiss() }.buttonStyle(.secondary)
-                Button(adding.running ? "Adding…" : "Try Again") { Task { await adding.run() } }
+                Button("Try Again") { Task { await adding.run() } }
                     .buttonStyle(.primary)
-                    .disabled(adding.running)
                     .keyboardShortcut(.defaultAction)
             } else {
+                // While it runs, closing is the one thing to do: the adding carries on.
                 Button("Done") { dismiss() }
                     .buttonStyle(.primary)
                     .keyboardShortcut(.defaultAction)
@@ -809,7 +809,7 @@ private struct PlaceChoice: View {
                     .font(.title3).foregroundStyle(picked ? Theme.text : Theme.tertiary)
             }
             .padding(Theme.cellPadding)
-            .surface(fill: Theme.cardInSheet, border: picked ? Theme.strokeStrong : Theme.stroke)
+            .surface(fill: Theme.cardInSheet, border: Theme.stroke)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -849,8 +849,7 @@ private struct AddingRow: View {
 
     private var tint: Color {
         switch row.state {
-        case .added: Theme.success
-        case .failed: Theme.secondary
+        case .added, .failed: Theme.secondary
         case .waiting, .adding: Theme.tertiary
         }
     }
@@ -914,10 +913,10 @@ struct RecoveryView: View {
                              detail: "Sign it out from any other: You › Devices. It can’t use your machines after that.")
                 RowDivider()
                 RecoveryCase(symbol: "key", title: "Lost every device",
-                             detail: "Your passkey is synced. On a new device choose **I already use herder › I have no other device**, then run `herder claim` on any machine and scan it.")
+                             detail: "Your passkey is synced. On a new device choose **I already use herder › I have no other device**, then run `herder\u{00A0}claim` on any machine and scan it.")
                 RowDivider()
                 RecoveryCase(symbol: "apple.terminal", title: "Lost your passkeys too",
-                             detail: "Anyone with a shell on a machine can run `herder claim` to become its owner. Do it on each, then remove the old you.")
+                             detail: "Anyone with a shell on a machine can run `herder\u{00A0}claim` to become its owner. Do it on each, then remove the old you.")
             }
         }
     }
