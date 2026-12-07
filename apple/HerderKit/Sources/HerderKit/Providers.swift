@@ -692,6 +692,7 @@ struct ProviderAccountRow: View {
     /// What its menu removes, each named for where from: one of the hub's logins from the hub,
     /// a machine's login from one machine.
     var removals: [Removal] = []
+    @Environment(\.touchLayout) private var touch
 
     struct Removal {
         let title: String
@@ -715,7 +716,8 @@ struct ProviderAccountRow: View {
         } accessories: {
             if !login.signedOutEverywhere, let tightest = login.tightest {
                 HStack(spacing: Space.p6) {
-                    HeadroomMeter(window: tightest.window, height: 4).frame(width: 44)
+                    // On iPhone the subtitle says where the login works; the bar would cut it.
+                    if !touch { HeadroomMeter(window: tightest.window, height: 4).frame(width: 44) }
                     Text("\(Int(tightest.window.percentLeft.rounded()))%").font(Theme.meta.monospacedDigit())
                         .foregroundStyle(tightest.window.headroom == .plenty ? Theme.secondary : tightest.window.headroom.color)
                         .frame(width: 32, alignment: .trailing)
@@ -723,7 +725,7 @@ struct ProviderAccountRow: View {
                 .help("\(tightest.label) window: \(Int(tightest.window.percentLeft.rounded()))% left")
             }
             let state = Self.state(login)
-            Badge(state.text, tone: state.tone, dot: true).frame(minWidth: 72, alignment: .leading)
+            Badge(state.text, tone: state.tone, dot: true).frame(minWidth: touch ? nil : 72, alignment: .leading)
         } menu: {
             menuItems
         }
