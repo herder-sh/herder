@@ -207,7 +207,7 @@ private struct SamplePage: View {
                 }
                 .detailSection("Capacity")
                 SettingsList(title: "Connection") {
-                    SettingRow(label: "Name on this device", saved: .failed("The machine is offline")) {
+                    SettingRow(label: "Name on this device", saved: .failed("Couldn’t save: that name is taken")) {
                         Text("trash-can-01").foregroundStyle(Theme.secondary)
                     }
                 }
