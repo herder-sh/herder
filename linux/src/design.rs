@@ -380,6 +380,9 @@ pub fn data_row(
         second.set_ellipsize(pango::EllipsizeMode::End);
         text.append(&second);
     }
+    // The row is read by its name, as one with a title of its own would be.
+    row.upcast_ref::<gtk::Widget>()
+        .update_property(&[gtk::accessible::Property::Label(title)]);
     // Each prefix goes before the last one added, so the mark comes after the text here.
     row.add_prefix(&text);
     row.add_prefix(prefix);
