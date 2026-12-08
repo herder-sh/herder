@@ -90,8 +90,10 @@ struct FailureCard: Equatable {
         let provider = failure.provider.map(ModelCatalog.providerName) ?? "The provider"
         let account = context.accounts.first { $0.accountId == failure.accountId }
         let name = account.map { $0.label.isEmpty ? $0.accountId : $0.label } ?? failure.accountId ?? "its"
-        let other = Self.alternative(to: failure.accountId, provider: failure.provider, in: context.accounts)
-            .map { Action.continueOn($0.accountId, label: $0.label.isEmpty ? $0.accountId : $0.label) }
+        let alternative = Self.alternative(to: failure.accountId, provider: failure.provider, in: context.accounts)
+        let other = alternative.map { Action.continueOn($0.accountId, label: $0.label.isEmpty ? $0.accountId : $0.label) }
+        // The other account by name, in the message, which wraps: its button only says "Switch account".
+        let otherName = alternative.map { $0.label.isEmpty ? $0.accountId : $0.label }
         switch failure.error.class {
         case .auth:
             kind = .auth
@@ -101,23 +103,27 @@ struct FailureCard: Equatable {
             case 1: "Your message is held. It sends as soon as the account works again."
             default: "Your \(context.held) messages are held. They send as soon as the account works again."
             }
-            message = context.canSignIn ? held : held + " Ask the machine’s owner to sign it in again."
+            let switchTo = otherName.map { " Or continue on \($0) now." } ?? ""
+            message = held + switchTo + (context.canSignIn ? "" : " Ask the machine’s owner to sign it in again.")
             actions = (context.canSignIn ? [.signIn] : []) + [other, .details].compactMap { $0 }
         case .limitReached:
             kind = .limit
             title = "\(provider) usage limit reached on the \(name) account"
             if let at = context.retryAt, context.status == .waitingForCapacity {
-                message = "It resets at \(Self.time(at)). Your message sends then, or continue on another account now."
+                message = "It resets at \(Self.time(at)). Your message sends then"
+                    + (otherName.map { ", or continue on \($0) now." } ?? ".")
                 actions = [.wait(until: at), other, .details].compactMap { $0 }
             } else {
                 let reset = TurnFailure.summary(failure.error).components(separatedBy: " · ").dropFirst().first
-                message = reset.map { "It \($0)." } ?? "It resets later; the provider did not say when."
+                message = (reset.map { "It \($0)." } ?? "It resets later; the provider did not say when.")
+                    + (otherName.map { " Or continue on \($0) now." } ?? "")
                 actions = [failure.prompt == nil ? nil : .retry, other, .details].compactMap { $0 }
             }
         case .unreachable:
             kind = .problem
             title = "The \(name) account’s endpoint could not be reached"
-            message = "Check that the server it points at is running and reachable from \(context.machine), or continue on another account."
+            message = "Check that the server it points at is running and reachable from \(context.machine)"
+                + (otherName.map { ", or continue on \($0)." } ?? ".")
             actions = [failure.prompt == nil ? nil : .retry, other, .details].compactMap { $0 }
         case .transient, .fatal:
             kind = .problem
@@ -222,7 +228,9 @@ struct FailureCardView: View {
                                 .accessibilityLabel("\(failure.count) times")
                         }
                     }
-                    Text(card.message).font(Theme.body).foregroundStyle(Theme.secondary)
+                    // Names (an account's email, a machine) stay whole; the lines wrap at spaces.
+                    Text(card.message.unbroken).font(Theme.body).foregroundStyle(Theme.secondary)
+                        .accessibilityLabel(card.message)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -287,12 +295,8 @@ struct FailureCardView: View {
                     if let resend, fleet.refusals[key] == nil { await fleet.submit(resend, to: key) }
                 }
             } label: {
-                // The account whole, as an identifier is: the label wraps at its spaces instead.
-                Text("Continue on the \(label.unbroken) account")
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: touch ? .infinity : nil)
-                    .accessibilityLabel("Continue on the \(label) account")
+                // The message names the account whole; a push button holds one short line.
+                wide("Switch account")
             }
             .buttonStyle(.secondary)
             .help("Moves this session to the \(label) account")

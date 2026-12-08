@@ -2735,9 +2735,9 @@ fn a_usage_limit_is_a_card_offering_a_retry_and_another_account_until_closed() {
     let texts = view.transcript_texts();
     for wanted in [
         "Claude usage limit reached on the Claude (work) account",
-        "It resets 5:20pm (Europe/Vilnius).",
+        "It resets 5:20pm (Europe/Vilnius). Or continue on Claude (personal) now.",
         "Retry",
-        "Continue on the Claude (personal) account",
+        "Switch account",
         "Details",
     ] {
         assert!(has(&texts, wanted), "{wanted} in {texts:?}");
@@ -2749,7 +2749,7 @@ fn a_usage_limit_is_a_card_offering_a_retry_and_another_account_until_closed() {
             CommandBody::SendPrompt { text, .. } if text == "Good. Now document the endpoint in the README."
         ))
     });
-    view.click_in_transcript("Continue on the Claude (personal) account");
+    view.click_in_transcript("Switch account");
     until("the switch", || {
         sent.borrow().iter().any(|c| {
             matches!(

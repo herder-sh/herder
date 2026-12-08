@@ -274,6 +274,11 @@ impl Card {
                 };
                 Action::ContinueOn(a.account_id.clone(), label)
             });
+        // The other account by name, in the message, which wraps: its button says "Switch account".
+        let other_name = other.as_ref().map(|action| match action {
+            Action::ContinueOn(_, label) => label.clone(),
+            _ => String::new(),
+        });
         let retry = failure.prompt.as_ref().map(|_| Action::Retry);
         let summary = summary(failure.class, &failure.message);
         let (limit, problem, title, message, actions) = match failure.class {
@@ -281,8 +286,16 @@ impl Card {
                 false,
                 false,
                 format!("{provider} signed out the {name} account on {}", cx.machine),
-                "Messages you send now wait until the account works again. Ask the machine’s owner to sign it in again.".to_owned(),
-                [other, Some(Action::Details)].into_iter().flatten().collect(),
+                format!(
+                    "Messages you send now wait until the account works again.{} Ask the machine’s owner to sign it in again.",
+                    other_name
+                        .as_ref()
+                        .map_or(String::new(), |name| format!(" Or continue on {name} now."))
+                ),
+                [other, Some(Action::Details)]
+                    .into_iter()
+                    .flatten()
+                    .collect(),
             ),
             ErrorClass::LimitReached => {
                 let title = format!("{provider} usage limit reached on the {name} account");
@@ -292,8 +305,11 @@ impl Card {
                         false,
                         title,
                         format!(
-                            "It resets at {}. Your message sends then, or continue on another account now.",
-                            time(at)
+                            "It resets at {}. Your message sends then{}",
+                            time(at),
+                            other_name.as_ref().map_or(".".to_owned(), |name| format!(
+                                ", or continue on {name} now."
+                            ))
                         ),
                         [Some(Action::Wait(at)), other, Some(Action::Details)]
                             .into_iter()
@@ -307,8 +323,13 @@ impl Card {
                         summary.split(" · ").nth(1).map_or_else(
                             || "It resets later; the provider did not say when.".to_owned(),
                             |reset| format!("It {reset}."),
-                        ),
-                        [retry, other, Some(Action::Details)].into_iter().flatten().collect(),
+                        ) + &other_name
+                            .as_ref()
+                            .map_or(String::new(), |name| format!(" Or continue on {name} now.")),
+                        [retry, other, Some(Action::Details)]
+                            .into_iter()
+                            .flatten()
+                            .collect(),
                     ),
                 }
             }
@@ -317,10 +338,16 @@ impl Card {
                 true,
                 format!("The {name} account’s endpoint could not be reached"),
                 format!(
-                    "Check that the server it points at is running and reachable from {}, or continue on another account.",
-                    cx.machine
+                    "Check that the server it points at is running and reachable from {}{}",
+                    cx.machine,
+                    other_name
+                        .as_ref()
+                        .map_or(".".to_owned(), |name| format!(", or continue on {name}."))
                 ),
-                [retry, other, Some(Action::Details)].into_iter().flatten().collect(),
+                [retry, other, Some(Action::Details)]
+                    .into_iter()
+                    .flatten()
+                    .collect(),
             ),
             ErrorClass::Transient | ErrorClass::Fatal => (
                 false,
@@ -330,8 +357,13 @@ impl Card {
                 } else {
                     "The turn failed".to_owned()
                 },
-                summary.split_once(". ").map_or(summary.clone(), |(first, _)| format!("{first}.")),
-                [retry, Some(Action::Details)].into_iter().flatten().collect(),
+                summary
+                    .split_once(". ")
+                    .map_or(summary.clone(), |(first, _)| format!("{first}.")),
+                [retry, Some(Action::Details)]
+                    .into_iter()
+                    .flatten()
+                    .collect(),
             ),
         };
         Self {
@@ -426,7 +458,7 @@ pub fn card(failure: &Failure, card: &Card, ask: Rc<dyn Fn(Asked)>) -> gtk::Box 
         .build();
     for (at, action) in card.actions.iter().enumerate() {
         let (label, prominent) = match action {
-            Action::ContinueOn(_, label) => (format!("Continue on the {label} account"), false),
+            Action::ContinueOn(..) => ("Switch account".to_owned(), false),
             Action::Wait(_) => ("Wait".to_owned(), true),
             Action::Retry => ("Retry".to_owned(), true),
             Action::Details => ("Details".to_owned(), false),
@@ -555,7 +587,7 @@ mod tests {
         };
         let card = Card::new(&failure, &cx);
         assert_eq!(card.title, "Claude usage limit reached on the work account");
-        assert_eq!(card.message, "It resets 5pm.");
+        assert_eq!(card.message, "It resets 5pm. Or continue on spare now.");
         assert_eq!(
             card.actions,
             [
