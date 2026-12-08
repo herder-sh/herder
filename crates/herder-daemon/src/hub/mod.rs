@@ -50,6 +50,7 @@ mod host_secrets;
 pub mod install;
 mod link;
 pub mod pin;
+mod preview;
 mod push;
 mod relay;
 pub mod remote_access;
