@@ -211,6 +211,14 @@ enum WayIn: Hashable, CaseIterable {
         }
     }
 
+    /// The state its row's mark shows. Hub WireGuard that is on and used here reads as on, a
+    /// green dot like the other ways in; the dashed ring stays for a check still running.
+    func mark(_ access: FleetReach) -> FleetReach.State {
+        let state = state(access)
+        if self == .hubWireGuard, state == .unseen, access.options.pending == nil { return .working }
+        return state
+    }
+
     /// Whether the hub runs it, so it needs one and reads from the hub's answer.
     var needsHub: Bool { [.publicAddress, .hubWireGuard, .cloudflare, .frontDoor].contains(self) }
 
@@ -345,7 +353,7 @@ struct RemoteAccessView: View {
                         if index > 0 { RowDivider() }
                         DisclosureRow(title: way.name, value: way.value(access),
                                       isExpanded: Binding(get: { open == way }, set: { open = $0 ? way : nil })) {
-                            RouteMark(state: way.state(access))
+                            RouteMark(state: way.mark(access))
                         } content: {
                             WayInDetail(way: way, access: access, actions: actions, importing: $importing,
                                         openMachine: openMachine)

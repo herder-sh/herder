@@ -373,7 +373,7 @@ struct HubWireGuardFacts: View {
                 } else {
                     HStack(spacing: Space.p8) {
                         Button("Change…") { edit() }.buttonStyle(.secondary)
-                        Button("Turn Off on Hub…") { turnOff() }
+                        Button("Turn off on hub…") { turnOff() }
                             .buttonStyle(.danger)
                             .accessibilityIdentifier("remote-access-hub-wireguard-off")
                     }
@@ -494,7 +494,7 @@ struct CloudflareFacts: View {
                             .buttonStyle(.secondary)
                             .accessibilityIdentifier("remote-access-cloudflare-set-up")
                         if options.cloudflare != nil {
-                            Button("Remove from Hub…") { remove() }
+                            Button("Remove from hub…") { remove() }
                                 .buttonStyle(.danger)
                                 .accessibilityIdentifier("remote-access-cloudflare-remove")
                         }

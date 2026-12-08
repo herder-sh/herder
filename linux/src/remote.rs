@@ -1326,6 +1326,17 @@ impl Way {
         }
     }
 
+    /// The state its row's mark shows. Hub WireGuard that is on and used here reads as on, a
+    /// green dot like the other ways in; the dashed ring stays for a check still running.
+    pub fn mark(self, reach: &Reach) -> State {
+        let state = self.state(reach);
+        if self == Self::HubWireGuard && state == State::Unseen && reach.options.pending().is_none()
+        {
+            return State::Working;
+        }
+        state
+    }
+
     /// Whether it is set up anywhere: its state says so, or the hub runs its WireGuard and
     /// only this device has yet to use it.
     pub fn set_up(self, reach: &Reach) -> bool {
@@ -1777,6 +1788,13 @@ mod tests {
         on.options.hub_wireguard = Some("home.example.net:51820".to_owned());
         assert_eq!(Way::HubWireGuard.state(&on), State::NotSetUp);
         assert!(Way::HubWireGuard.set_up(&on));
+        // On and used here, its mark is the green dot of a way that works, though no tunnel
+        // has been seen up yet; the dashed ring is left for the hub's answer still coming.
+        on.options.enrolled = true;
+        assert_eq!(Way::HubWireGuard.state(&on), State::Unseen);
+        assert_eq!(Way::HubWireGuard.mark(&on), State::Working);
+        on.options.answered = false;
+        assert_eq!(Way::HubWireGuard.mark(&on), State::Unseen);
         assert_eq!(Way::Cloudflare.value(&reach), "Not set up");
         // The tunnel up and the relay failed: the value names the one that failed, and the
         // relay's reason reads as a sentence.

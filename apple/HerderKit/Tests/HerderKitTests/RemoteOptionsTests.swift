@@ -64,6 +64,13 @@ func homeTunnel(up: Bool = false) -> RemoteOptions.Tunnel {
         #expect(options.hubWireGuardState == .unseen)
         let access = FleetReach(machines: remoteFleet(now: now), options: options, now: now)
         #expect(WayIn.hubWireGuard.value(access) == "On")
+        // On and used here, its mark is the green dot of a way that works; the dashed ring is
+        // left for the hub's answer still coming.
+        #expect(WayIn.hubWireGuard.mark(access) == .working)
+        var asking = options
+        asking.answered = false
+        #expect(WayIn.hubWireGuard.mark(FleetReach(machines: remoteFleet(now: now), options: asking, now: now))
+            == .unseen)
         #expect(options.tunnelState == .working && options.relayState == .wontWork)
         // One failed, so the card says so first.
         #expect(options.cloudflareState == .wontWork)
