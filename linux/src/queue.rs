@@ -11,6 +11,7 @@ use gtk::{gdk, gio, glib};
 use herder_client_core::Machine;
 use herder_protocol::{CommandBody, PromptId, QueuedPrompt};
 
+use crate::design::{self, Kind};
 use crate::lists::SessionKey;
 use crate::session_view::Sender;
 use crate::transcript::{hbox, vbox};
@@ -65,6 +66,8 @@ struct State {
 pub struct QueueTray {
     frame: gtk::Box,
     heading: gtk::Label,
+    /// How many messages wait, after the heading.
+    count: gtk::Label,
     merge: gtk::Button,
     list: gtk::ListBox,
     scroller: gtk::ScrolledWindow,
@@ -77,22 +80,25 @@ const ROW: i32 = 38;
 
 impl QueueTray {
     pub fn new() -> Self {
+        // The design system's section header: a title and the count of what it holds.
         let heading = gtk::Label::builder()
             .xalign(0.0)
+            .css_classes(["heading"])
+            .build();
+        let count = gtk::Label::builder()
+            .xalign(0.0)
             .hexpand(true)
-            .css_classes(["dim-label", "caption"])
+            .css_classes(["dim-label", "numeric"])
             .build();
-        let merge = gtk::Button::builder()
-            .label("Merge into one")
-            .tooltip_text("Merge your queued messages into one, so they run as one turn")
-            .css_classes(["pill-small"])
-            .build();
+        let merge = design::button("Merge into One", Kind::Ghost);
+        merge.set_tooltip_text(Some(
+            "Merge your queued messages into one, so they run as one turn",
+        ));
+        merge.set_valign(gtk::Align::Center);
         let top = hbox(6);
         top.add_css_class("queue-heading");
-        let clock = gtk::Image::from_icon_name("alarm-symbolic");
-        clock.add_css_class("dim-label");
-        top.append(&clock);
         top.append(&heading);
+        top.append(&count);
         top.append(&merge);
         let list = gtk::ListBox::builder()
             .selection_mode(gtk::SelectionMode::None)
@@ -103,6 +109,7 @@ impl QueueTray {
             .child(&list)
             .build();
         let frame = vbox(0);
+        frame.add_css_class("card");
         frame.add_css_class("queue-tray");
         frame.set_overflow(gtk::Overflow::Hidden);
         frame.append(&top);
@@ -113,6 +120,7 @@ impl QueueTray {
         let this = Self {
             frame,
             heading,
+            count,
             merge,
             list,
             scroller,
@@ -305,10 +313,11 @@ impl QueueTray {
         let state = self.state.borrow();
         self.frame.set_visible(!state.queue.is_empty());
         self.heading.set_label(if state.running {
-            "Queued · runs when this turn ends"
+            "Runs after this turn"
         } else {
-            "Queued · runs in this order"
+            "Queued"
         });
+        self.count.set_label(&state.queue.len().to_string());
         let merging = mergeable(&state.queue);
         self.merge.set_visible(!merging.is_empty());
         self.list.remove_all();
@@ -406,21 +415,15 @@ impl QueueTray {
                 row.append(&label);
             }
         }
-        let send = gtk::Button::builder()
-            .child(&icon_label("go-up-symbolic", "Send Now"))
-            .tooltip_text("Stop the running turn and run this message next")
-            .css_classes(["pill-small"])
-            .action_name("queue.send-now")
-            .action_target(&(at as u32).to_variant())
-            .build();
-        let remove = gtk::Button::builder()
-            .icon_name("window-close-symbolic")
-            .tooltip_text("Remove from the queue")
-            .css_classes(["circular", "flat"])
-            .valign(gtk::Align::Center)
-            .action_name("queue.remove")
-            .action_target(&(at as u32).to_variant())
-            .build();
+        let send = design::button("Send Now", Kind::Secondary);
+        send.set_tooltip_text(Some("Stop the running turn and run this message next"));
+        send.set_valign(gtk::Align::Center);
+        send.set_action_name(Some("queue.send-now"));
+        send.set_action_target_value(Some(&(at as u32).to_variant()));
+        let remove = design::icon_button("window-close-symbolic", "Remove from Queue");
+        remove.set_valign(gtk::Align::Center);
+        remove.set_action_name(Some("queue.remove"));
+        remove.set_action_target_value(Some(&(at as u32).to_variant()));
         let buttons = hbox(6);
         buttons.append(&send);
         buttons.append(&remove);

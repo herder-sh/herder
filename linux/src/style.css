@@ -267,17 +267,6 @@ button.tool-header label.tool-label {
   font-family: monospace;
 }
 
-.composer {
-  background-color: @card_bg_color;
-  border: 1px solid alpha(currentColor, 0.12);
-  border-radius: 12px;
-  padding: 6px;
-}
-
-.composer:focus-within {
-  border-color: alpha(@herder_primary, 0.8);
-}
-
 .composer textview,
 .composer textview > text {
   background: none;
@@ -289,9 +278,28 @@ button.tool-header label.tool-label {
   color: @herder_text_muted;
 }
 
+/* Its menus' labels: quiet text that lights while hovered or open. */
 .composer menubutton.control > button {
-  padding: 2px 8px;
-  min-height: 28px;
+  padding: 0 8px;
+  min-height: 32px;
+  border-radius: 6px;
+  background: none;
+  box-shadow: none;
+  font-size: 13px;
+  font-weight: 500;
+  color: @herder_text_secondary;
+}
+
+.composer menubutton.control > button:hover,
+.composer menubutton.control > button:checked {
+  background-color: @herder_raised;
+  color: @herder_text;
+}
+
+.composer button.circular {
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0;
 }
 
 .read-only {
@@ -305,14 +313,15 @@ button.tool-header label.tool-label {
 }
 
 .picker-heading {
-  font-size: 0.85em;
-  font-weight: bold;
+  font-size: 11px;
+  font-weight: 500;
   color: @herder_text_muted;
-  padding: 9px 12px 3px 12px;
+  padding: 8px 12px 4px 12px;
 }
 
 .picker row {
   padding: 6px 12px;
+  border-radius: 6px;
 }
 
 .usage {
@@ -978,14 +987,18 @@ statuspage.compact > scrolledwindow > viewport > box {
 .link-small.accent { color: @accent_color; }
 /* The queue over the composer: its messages in the order they run. */
 .queue-tray {
-  background-color: @card_bg_color;
-  border: 1px solid alpha(currentColor, 0.1);
-  border-radius: 14px;
   margin-bottom: 8px;
 }
 
+/* Its rows' buttons, small enough for the row. */
+.queued-row button {
+  min-height: 24px;
+  padding: 0 8px;
+}
+
 .queue-heading {
-  padding: 8px 14px;
+  padding: 4px 8px 4px 12px;
+  min-height: 24px;
 }
 
 .queue-list {
@@ -993,11 +1006,11 @@ statuspage.compact > scrolledwindow > viewport > box {
 }
 
 .queue-list > row {
-  border-top: 1px solid alpha(currentColor, 0.06);
+  border-top: 1px solid @herder_stroke;
 }
 
 .queued-row {
-  padding: 0 10px 0 14px;
+  padding: 0 8px 0 12px;
 }
 
 button.pill-small {

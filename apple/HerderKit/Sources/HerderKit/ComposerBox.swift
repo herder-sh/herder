@@ -65,10 +65,10 @@ struct ComposerBox<Footer: View>: View {
                     Rectangle().fill(Theme.stroke).frame(height: 1)
                 } else if SkillMention.query(in: text) == "" && skills.isEmpty {
                     // A bare `$` with nothing to pick says why, rather than nothing at all.
-                    Label("No skills here yet. Add some under Skills.", systemImage: "book.closed")
-                        .font(.footnote).foregroundStyle(Theme.tertiary)
+                    Label("No skills yet. Add them under Skills.", systemImage: "book.closed")
+                        .font(Theme.meta).foregroundStyle(Theme.tertiary)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 16).padding(.vertical, 10)
+                        .padding(.horizontal, Space.p16).padding(.vertical, Space.p12)
                         .accessibilityIdentifier("skill-picker-empty")
                     Rectangle().fill(Theme.stroke).frame(height: 1)
                 }
@@ -81,9 +81,9 @@ struct ComposerBox<Footer: View>: View {
                     .overlay(alignment: .topLeading) {
                         if text.isEmpty { Text(placeholder).foregroundStyle(Theme.tertiary).allowsHitTesting(false) }
                     }
-                    .padding(.horizontal, 18)
-                    .padding(.top, 16)
-                    .padding(.bottom, 8)
+                    .padding(.horizontal, Space.p16)
+                    .padding(.top, Space.p12)
+                    .padding(.bottom, Space.p4)
                 #else
                 if !images.isEmpty { AttachmentStrip(images: images, remove: remove) }
                 let mentioned = SkillMention.mentioned(in: text, skills: skills)
@@ -96,22 +96,18 @@ struct ComposerBox<Footer: View>: View {
                     .overlay(alignment: .topLeading) {
                         if text.isEmpty { Text(placeholder).foregroundStyle(Theme.tertiary).allowsHitTesting(false) }
                     }
-                    .padding(.horizontal, compact ? 14 : 18)
-                    .padding(.top, compact ? 12 : 16)
-                    .padding(.bottom, 8)
+                    .padding(.horizontal, compact ? Space.p12 : Space.p16)
+                    .padding(.top, Space.p12)
+                    .padding(.bottom, Space.p4)
                     .frame(maxWidth: .infinity, alignment: .topLeading)
                 #endif
-                // The permission menu drops its label before the row runs wider than the box.
-                ViewThatFits(in: .horizontal) {
-                    toolbar(labels: true)
-                    toolbar(labels: false)
-                }
-                .padding(.horizontal, 10)
-                .padding(.bottom, 10)
+                // The permission menu keeps its label on every width; the model's name truncates
+                // instead.
+                toolbar
+                .padding(.horizontal, Space.p8)
+                .padding(.bottom, Space.p8)
             }
-            .background(.card, in: .rect(cornerRadius: 22))
-            .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(
-                tint.map { $0.opacity(isFocused ? 0.7 : 0.4) } ?? (isFocused ? Theme.secondary.opacity(0.5) : Theme.stroke)))
+            .surface(radius: Radius.xl, border: edge)
             .contentShape(.rect)
             .onTapGesture { focus() }
             .onDrop(of: [.fileURL, .image], isTargeted: nil) { providers in
@@ -127,20 +123,17 @@ struct ComposerBox<Footer: View>: View {
                 }
                 return true
             }
-            HStack(spacing: compact ? 10 : 14) { footer }
-                .font(.footnote)
+            // Where it runs, as plain text under the box, lined up with the prompt's text.
+            HStack(spacing: compact ? Space.p12 : Space.p16) { footer }
+                .font(Theme.meta)
                 .foregroundStyle(Theme.tertiary)
                 // One line on a phone too: what does not fit truncates rather than wrapping.
                 .lineLimit(compact ? 1 : nil)
-                .padding(.horizontal, compact ? 12 : 16)
-                .padding(.vertical, 8)
+                .padding(.horizontal, compact ? Space.p12 : Space.p16)
+                .padding(.vertical, Space.p8)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Theme.card.opacity(0.6),
-                            in: UnevenRoundedRectangle(bottomLeadingRadius: 14, bottomTrailingRadius: 14))
-                .padding(.horizontal, compact ? 12 : 18)
         }
         #if os(iOS)
-        // On the box, not the toolbar: `ViewThatFits` holds two of those.
         .photosPicker(isPresented: $pickingPhotos, selection: $picked, matching: .images,
                       preferredItemEncoding: .compatible)
         .onChange(of: picked) {
@@ -191,12 +184,11 @@ struct ComposerBox<Footer: View>: View {
     /// Attach, the model and permission menus, dictation and send, inside the box's bottom edge.
     /// Attach leads the row and the mic sits by Send, on its far side, so a thumb reaching for
     /// one does not land on the other.
-    private func toolbar(labels: Bool) -> some View {
+    private var toolbar: some View {
         HStack(spacing: 4) {
             attachControl.composerControl("attach")
             ModelPicker(groups: models, current: current, sections: settings, choose: choose)
                 .composerControl("model")
-            Divider().frame(height: 16).overlay(Theme.stroke)
             Menu {
                 ForEach([PermissionMode.readOnly, .ask, .autoEdit, .fullAccess], id: \.self) { option in
                     Button { setMode(option) } label: {
@@ -204,14 +196,16 @@ struct ComposerBox<Footer: View>: View {
                     }
                 }
             } label: {
-                MenuLabel(symbol: mode == .fullAccess ? "lock.open" : "lock", text: mode?.label ?? "Permissions", showsText: labels)
+                MenuLabel(symbol: mode == .fullAccess ? "lock.open" : "lock", text: mode?.label ?? "Permissions")
             }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-            Spacer()
+            Spacer(minLength: Space.p8)
             if let problem = imageError ?? dictation.error {
-                Text(problem).font(.caption).foregroundStyle(Theme.failure).lineLimit(2)
+                Label(problem, systemImage: "exclamationmark.triangle.fill")
+                    .font(Theme.meta).foregroundStyle(Theme.failure).lineLimit(2)
             } else if dictation.downloading {
-                Text("Downloading the speech model…").font(.caption).foregroundStyle(Theme.secondary)
+                Label { Text("Downloading the speech model…") } icon: { ProgressView().controlSize(.mini) }
+                    .font(Theme.meta).foregroundStyle(Theme.tertiary).lineLimit(1)
             }
             DictationButton(listening: dictation.listening, action: toggleDictation).composerControl("dictate")
             if running && nothingToSend {
@@ -219,7 +213,6 @@ struct ComposerBox<Footer: View>: View {
             } else {
                 CircleButton(symbol: "arrow.up", help: "Send", shortcut: .send, action: submit)
                     .disabled(nothingToSend)
-                    .opacity(nothingToSend ? 0.35 : 1)
                     .keyboardShortcut(.send)
                     .composerControl("send")
             }
@@ -231,7 +224,7 @@ struct ComposerBox<Footer: View>: View {
     @ViewBuilder private var attachControl: some View {
         #if os(macOS)
         Button(action: attach) { attachLabel }
-            .buttonStyle(.plain)
+            .buttonStyle(IconButtonStyle())
             .help("Attach files and images (or paste or drop them)")
             .accessibilityLabel("Attach")
             .accessibilityIdentifier("attach")
@@ -249,7 +242,7 @@ struct ComposerBox<Footer: View>: View {
         } label: {
             attachLabel
         }
-        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+        .menuStyle(.button).buttonStyle(IconButtonStyle()).menuIndicator(.hidden)
         .accessibilityLabel("Attach")
         .accessibilityIdentifier("attach")
         #endif
@@ -258,9 +251,13 @@ struct ComposerBox<Footer: View>: View {
     private var isFocused: Bool { editing }
 
     private var attachLabel: some View {
-        SwiftUI.Image(systemName: "plus").font(.body.weight(.semibold))
-            .foregroundStyle(Theme.secondary).frame(width: 30, height: 30).contentShape(.rect)
-            .hitTarget()
+        SwiftUI.Image(systemName: "plus")
+    }
+
+    /// The box's border: the child session's colour when it has one, stronger while typing.
+    private var edge: Color {
+        if let tint { return tint.opacity(isFocused ? 0.7 : 0.4) }
+        return isFocused ? Theme.strokeStrong : Theme.stroke
     }
 
     /// A phone's width: the box and its footer sit closer to the edges.
@@ -410,21 +407,32 @@ struct ComposerBox<Footer: View>: View {
 struct MenuLabel: View {
     let symbol: String
     let text: String
-    /// Off where the row has no room for the text; it stays the accessibility label.
-    var showsText = true
+    @State private var hovering = false
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Space.p6) {
             Image(systemName: symbol).imageScale(.small)
-            if showsText { Text(text).lineLimit(1) }
-            Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
+            Text(text).lineLimit(1)
+            Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(Theme.tertiary)
         }
-        .font(.subheadline.weight(.medium))
-        .foregroundStyle(Theme.secondary)
-        .padding(.horizontal, 8)
-        .frame(height: 32)
-        .hitTarget()
+        .composerMenuLabel(active: hovering)
+        .onHover { hovering = $0 }
         .accessibilityLabel(text)
+    }
+}
+
+extension View {
+    /// The look of a menu's label in the composer's bottom row (`MenuLabel`, `ModelPicker`):
+    /// quiet text that lights while hovered or open.
+    func composerMenuLabel(active: Bool) -> some View {
+        font(Theme.label)
+            .foregroundStyle(active ? Theme.text : Theme.secondary)
+            .padding(.horizontal, Space.p8)
+            .frame(height: ControlHeight.md)
+            .background(active ? Theme.hover : .clear, in: .rect(cornerRadius: Radius.sm))
+            .contentShape(.rect)
+            .animation(Motion.quick, value: active)
+            .hitTarget()
     }
 }
 
@@ -433,18 +441,23 @@ struct MenuLabel: View {
 struct DictationButton: View {
     let listening: Bool
     let action: () -> Void
+    @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
+            // `IconButton`'s look; listening holds its hover fill and pulses.
             SwiftUI.Image(systemName: listening ? "mic.fill" : "mic")
-                .font(.callout.weight(.semibold))
-                .foregroundStyle(listening ? Theme.attention : Theme.secondary)
-                .frame(width: 30, height: 30)
-                .background(listening ? Theme.attention.opacity(0.18) : .clear, in: .circle)
+                .font(.callout.weight(.medium))
+                .foregroundStyle(listening || hovering ? Theme.text : Theme.secondary)
                 .symbolEffect(.pulse, isActive: listening)
+                .frame(width: ControlHeight.md, height: ControlHeight.md)
+                .background(listening ? Theme.raised : hovering ? Theme.hover : .clear,
+                            in: .rect(cornerRadius: Radius.sm))
+                .animation(Motion.quick, value: hovering)
                 .hitTarget()
         }
         .buttonStyle(.plain)
+        .onHover { hovering = $0 }
         // Its key is the menu bar's Dictate (`HerderCommands`).
         .help(listening ? "Stop dictating" : "Dictate, on this device", shortcut: .dictate)
         .accessibilityLabel(listening ? "Stop dictating" : "Dictate")
@@ -461,11 +474,12 @@ struct FooterItem<Items: View>: View {
         Menu {
             items
         } label: {
-            HStack(spacing: 5) {
+            HStack(spacing: Space.p4) {
                 Image(systemName: symbol)
                 Text(text).lineLimit(1)
                 Image(systemName: "chevron.down").font(.caption2)
             }
+            .contentShape(.rect)
             .hitTarget()
         }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
@@ -474,21 +488,23 @@ struct FooterItem<Items: View>: View {
     }
 }
 
-/// A round send/stop button in the primary style.
+/// A round send/stop button in the primary style; a quiet grey while it is disabled.
 struct CircleButton: View {
     let symbol: String
     let help: String
     /// The shortcut its tooltip names.
     var shortcut: Shortcut?
     let action: () -> Void
+    @Environment(\.isEnabled) private var enabled
 
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.callout.weight(.bold))
-                .foregroundStyle(Theme.onAccent)
-                .frame(width: 34, height: 34)
-                .primaryFill(in: .circle)
+                .foregroundStyle(enabled ? Theme.onAccent : Theme.tertiary)
+                .frame(width: ControlHeight.md, height: ControlHeight.md)
+                .primaryFill(in: .circle, on: enabled)
+                .animation(Motion.quick, value: enabled)
                 .hitTarget()
         }
         .buttonStyle(.plain)

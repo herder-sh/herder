@@ -101,20 +101,19 @@ struct SkillPicker: View {
     let choose: (SessionSkill) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: Space.p2) {
             ForEach(Array(skills.enumerated()), id: \.element) { index, skill in
                 Button { choose(skill) } label: {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        SwiftUI.Image(systemName: "book.closed").imageScale(.small).foregroundStyle(Theme.secondary)
-                        Text("$\(skill.name)").font(Theme.mono.weight(.semibold)).foregroundStyle(Theme.text)
+                    HStack(alignment: .firstTextBaseline, spacing: Space.p8) {
+                        Text("$\(skill.name)").font(Theme.mono.weight(.medium)).foregroundStyle(Theme.text)
                             .lineLimit(1).layoutPriority(1)
-                        Text(skill.description).font(.caption).foregroundStyle(Theme.secondary).lineLimit(1)
-                        Spacer(minLength: 8)
-                        Text(skill.sourceLabel).font(.caption2.weight(.medium)).foregroundStyle(Theme.tertiary)
+                        Text(skill.description).font(Theme.meta).foregroundStyle(Theme.tertiary).lineLimit(1)
+                        Spacer(minLength: Space.p8)
+                        Text(skill.sourceLabel).font(Theme.caption).foregroundStyle(Theme.tertiary)
                     }
-                    .padding(.horizontal, 10)
-                    .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
-                    .background(index == 0 ? Theme.raised : .clear, in: .rect(cornerRadius: 8))
+                    .padding(.horizontal, Space.p8)
+                    .frame(maxWidth: .infinity, minHeight: ControlHeight.md, alignment: .leading)
+                    .background(index == 0 ? Theme.hover : .clear, in: .rect(cornerRadius: Radius.sm))
                     .contentShape(.rect)
                     .hitTarget()
                 }
@@ -122,7 +121,7 @@ struct SkillPicker: View {
                 .accessibilityIdentifier("skill-option-\(skill.name)")
             }
         }
-        .padding(6)
+        .padding(Space.p4)
         // A container of its own: without it the identifier replaces each option's.
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("skill-picker")
@@ -137,12 +136,12 @@ struct SkillStrip: View {
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
+            HStack(spacing: Space.p8) {
                 ForEach(skills, id: \.self) { skill in
-                    HStack(spacing: 6) {
+                    HStack(spacing: Space.p6) {
                         SwiftUI.Image(systemName: "book.closed").imageScale(.small).foregroundStyle(Theme.secondary)
-                        Text("$\(skill.name)").font(Theme.monoSmall.weight(.semibold)).foregroundStyle(Theme.text)
-                        Text(skill.description).font(.caption).foregroundStyle(Theme.tertiary).lineLimit(1)
+                        Text("$\(skill.name)").font(Theme.monoSmall.weight(.medium)).foregroundStyle(Theme.text)
+                        Text(skill.description).font(Theme.meta).foregroundStyle(Theme.tertiary).lineLimit(1)
                             .frame(maxWidth: 220, alignment: .leading)
                         Button { remove(skill) } label: {
                             SwiftUI.Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.tertiary)
@@ -150,16 +149,15 @@ struct SkillStrip: View {
                         .buttonStyle(.plain)
                         .accessibilityLabel("Remove \(skill.name)")
                     }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(Theme.raised, in: .rect(cornerRadius: 6))
-                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.stroke))
+                    .padding(.horizontal, Space.p8)
+                    .frame(minHeight: ControlHeight.sm)
+                    .surface(radius: Radius.sm, fill: Theme.raised)
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("skill-chip-\(skill.name)")
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 12)
+            .padding(.horizontal, Space.p16)
+            .padding(.top, Space.p12)
         }
     }
 }
