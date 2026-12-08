@@ -2930,16 +2930,21 @@ fn an_artifact_is_a_card_whose_viewer_steps_through_them_and_zooms() {
         "Inspector stats after the change",
         "PNG · 96 KB · Public link",
         "Test run",
-        "LOG · 170 B · Private",
+        "LOG · 170 B · No public link",
         "Open",
-        "Download",
-        "Copy link",
-        "Open in browser",
     ] {
         assert!(has(&texts, wanted), "{wanted} in {texts:?}");
     }
-    // The private log has no link to copy.
-    assert_eq!(texts.iter().filter(|t| *t == "Copy link").count(), 1);
+    // Open is each card's one button; the rest are in its menu, and the private log has no
+    // link to copy.
+    assert!(!has(&texts, "Download"), "Download in {texts:?}");
+    assert_eq!(
+        view.transcript_menus(),
+        [
+            vec!["Download", "Copy Link", "Open in Browser"],
+            vec!["Download", "Open in Browser"],
+        ]
+    );
     // Each is fetched once, the log's first lines shown on its card.
     until("the log's lines", || {
         has(&view.transcript_texts(), "test api::health ... ok")
@@ -2978,6 +2983,10 @@ fn an_artifact_is_a_card_whose_viewer_steps_through_them_and_zooms() {
     );
     assert_eq!(viewer.buttons(), (true, false, false));
     assert_eq!(fetched(), 2, "the viewer fetches none again");
+    // Save As is Shift+Ctrl+S, as GNOME has it; Ctrl+S is Save.
+    let keys = viewer.shortcut_keys();
+    assert!(keys.iter().any(|k| k == "<Shift><Control>s"), "{keys:?}");
+    assert!(!keys.iter().any(|k| k == "<Control>s"), "{keys:?}");
     viewer.dialog().close();
     settle(Duration::from_millis(100));
     assert!(view.viewer().is_none());

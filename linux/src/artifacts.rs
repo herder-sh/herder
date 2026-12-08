@@ -1,6 +1,6 @@
 //! What an agent published with herder's `publish` tool to show its work, as the Mac's
-//! `Artifact`: a card in the thread with its title, type and size and Open, Download, Copy
-//! link and Open in browser; Open shows it in the viewer, the Mac's `ArtifactViewer`.
+//! `Artifact`: a card in the thread with its title, type and size, Open, and Download, Copy
+//! Link and Open in Browser in its menu; Open shows it in the viewer, the Mac's `ArtifactViewer`.
 //!
 //! The viewer shows pictures (fitting, zoomed with Ctrl+plus, Ctrl+minus, Ctrl+0 for actual
 //! size and Ctrl+9 to fit), recordings and text. Pages and PDFs open in the browser: the app
@@ -90,7 +90,7 @@ impl Artifact {
         let reach = if self.link(now).is_some() {
             "Public link"
         } else if self.url.is_none() {
-            "Private"
+            "No public link"
         } else {
             "Link expired"
         };
@@ -291,20 +291,6 @@ fn save_as(widget: &gtk::Widget, artifact: &Artifact, hooks: &Hooks) {
     });
 }
 
-/// A labelled flat button, as the card's actions are.
-fn action(icon: &str, label: &str, tooltip: &str) -> gtk::Button {
-    gtk::Button::builder()
-        .child(
-            &adw::ButtonContent::builder()
-                .icon_name(icon)
-                .label(label)
-                .build(),
-        )
-        .tooltip_text(tooltip)
-        .css_classes(["flat", "artifact-action"])
-        .build()
-}
-
 /// The artifact as a card in the thread: a picture of it, then its title, type and size with
 /// its actions. The picture opens the viewer too.
 pub fn card(artifact: &Artifact, hooks: &Hooks) -> gtk::Box {
@@ -312,8 +298,10 @@ pub fn card(artifact: &Artifact, hooks: &Hooks) -> gtk::Box {
     frame.add_css_class("artifact-card");
     let kind = artifact.kind();
     let id = artifact.attachment.attachment_id.clone();
-    let open_button = action("view-fullscreen-symbolic", "Open", "Open in the viewer");
-    let download_button = action("folder-download-symbolic", "Download", "Save to Downloads");
+    let open_button = crate::design::button("Open", crate::design::Kind::Secondary);
+    open_button.set_tooltip_text(Some("Open in the viewer"));
+    let actions = gio::SimpleActionGroup::new();
+    let download_action = gio::SimpleAction::new("download", None);
     if matches!(kind, Kind::Image | Kind::Text) {
         let thumbnail = hbox(0);
         thumbnail.add_css_class("artifact-thumbnail");
@@ -333,29 +321,34 @@ pub fn card(artifact: &Artifact, hooks: &Hooks) -> gtk::Box {
             }
         });
     }
-    // Open and Download wait for the bytes.
+    // Open, Download and opening the file without a link wait for the bytes.
+    let now = Timestamp::now();
+    let browse_action = gio::SimpleAction::new("browse", None);
     let ready = hooks.store.get(&id).is_some_and(|data| data.is_ok());
     open_button.set_sensitive(ready);
-    download_button.set_sensitive(ready);
+    download_action.set_enabled(ready);
+    let linked = artifact.link(now).is_some();
+    browse_action.set_enabled(ready || linked);
     if !ready {
-        let (open_button, download_button) = (open_button.downgrade(), download_button.downgrade());
+        let open_button = open_button.downgrade();
+        let (download_action, browse_action) = (download_action.clone(), browse_action.clone());
         hooks.store.load(&id, move |data| {
-            for button in [&open_button, &download_button] {
-                if let Some(button) = button.upgrade() {
-                    button.set_sensitive(data.is_ok());
-                }
+            if let Some(button) = open_button.upgrade() {
+                button.set_sensitive(data.is_ok());
             }
+            download_action.set_enabled(data.is_ok());
+            browse_action.set_enabled(linked || data.is_ok());
         });
     }
 
-    let now = Timestamp::now();
-    let heading = hbox(10);
-    heading.add_css_class("artifact-heading");
+    let footer = hbox(12);
+    footer.add_css_class("artifact-footer");
     let icon = gtk::Image::from_icon_name(artifact.icon());
     icon.add_css_class("dim-label");
     icon.set_valign(gtk::Align::Start);
-    heading.append(&icon);
-    let texts = vbox(1);
+    footer.append(&icon);
+    let texts = vbox(2);
+    texts.set_hexpand(true);
     texts.append(
         &gtk::Label::builder()
             .label(&artifact.title)
@@ -372,45 +365,49 @@ pub fn card(artifact: &Artifact, hooks: &Hooks) -> gtk::Box {
             .css_classes(["caption", "dim-label"])
             .build(),
     );
-    heading.append(&texts);
-    frame.append(&heading);
+    footer.append(&texts);
 
-    let buttons = hbox(4);
-    buttons.add_css_class("artifact-actions");
+    // Open is the card's one action; the rest wait in its menu.
     let open = Rc::clone(&hooks.open);
     let opened = id.clone();
     open_button.connect_clicked(move |_| open(opened.clone()));
-    buttons.append(&open_button);
+    footer.append(&open_button);
+    let menu = gio::Menu::new();
+    menu.append(Some("Download"), Some("artifact.download"));
     let (shown, saver) = (artifact.clone(), hooks.clone());
-    download_button.connect_clicked(move |_| download(&shown, &saver));
-    buttons.append(&download_button);
-    if let Some(link) = artifact.link(now) {
-        let copy = action("edit-copy-symbolic", "Copy link", "Copy the public link");
-        let shown = artifact.clone();
-        copy.connect_clicked(move |button| {
-            copy_link(button.upcast_ref(), &shown);
-            if let Some(content) = button.child().and_downcast::<adw::ButtonContent>() {
-                content.set_label("Copied");
-                content.set_icon_name("object-select-symbolic");
+    download_action.connect_activate(move |_, _| download(&shown, &saver));
+    actions.add_action(&download_action);
+    if linked {
+        menu.append(Some("Copy Link"), Some("artifact.copy-link"));
+        let copy = gio::SimpleAction::new("copy-link", None);
+        let (shown, card, toast) = (artifact.clone(), frame.downgrade(), Rc::clone(&hooks.toast));
+        copy.connect_activate(move |_, _| {
+            if let Some(card) = card.upgrade() {
+                copy_link(card.upcast_ref(), &shown);
+                toast("Link copied".to_owned());
             }
         });
-        buttons.append(&copy);
-        let browser = action("web-browser-symbolic", "Open in browser", link);
-        let (shown, hooks) = (artifact.clone(), hooks.clone());
-        browser.connect_clicked(move |button| browse(button.upcast_ref(), &shown, &hooks));
-        buttons.append(&browser);
-    } else {
-        let browser = action(
-            "web-browser-symbolic",
-            "Open in browser",
-            "Open a copy of the file",
-        );
-        browser.set_sensitive(ready);
-        let (shown, hooks) = (artifact.clone(), hooks.clone());
-        browser.connect_clicked(move |button| browse(button.upcast_ref(), &shown, &hooks));
-        buttons.append(&browser);
+        actions.add_action(&copy);
     }
-    frame.append(&buttons);
+    menu.append(Some("Open in Browser"), Some("artifact.browse"));
+    let (shown, card, hooks) = (artifact.clone(), frame.downgrade(), hooks.clone());
+    browse_action.connect_activate(move |_, _| {
+        if let Some(card) = card.upgrade() {
+            browse(card.upcast_ref(), &shown, &hooks);
+        }
+    });
+    actions.add_action(&browse_action);
+    frame.insert_action_group("artifact", Some(&actions));
+    footer.append(
+        &gtk::MenuButton::builder()
+            .icon_name("view-more-symbolic")
+            .menu_model(&menu)
+            .valign(gtk::Align::Center)
+            .tooltip_text(format!("More for {}", artifact.title))
+            .css_classes(["flat"])
+            .build(),
+    );
+    frame.append(&footer);
     frame
 }
 
@@ -575,7 +572,7 @@ impl Viewer {
         }
         let browser = header_button("web-browser-symbolic", "Open in browser");
         let copy = header_button("edit-copy-symbolic", "Copy link");
-        let save = header_button("document-save-as-symbolic", "Save as (Ctrl+S)");
+        let save = header_button("document-save-as-symbolic", "Save as (Shift+Ctrl+S)");
         let title = adw::WindowTitle::new("Artifact", "");
         let header = adw::HeaderBar::builder().title_widget(&title).build();
         header.pack_start(&previous);
@@ -675,7 +672,7 @@ impl Viewer {
             Rc::new(|v| v.zoom(Zoom::larger(v.scale()))),
         );
         bind(
-            "<Control>s",
+            "<Shift><Control>s",
             Rc::new(|v| {
                 if let Some(artifact) = v.artifact() {
                     save_as(v.save.upcast_ref(), &artifact, &v.hooks);
@@ -806,6 +803,19 @@ impl Viewer {
     #[cfg(test)]
     pub fn percent(&self) -> String {
         self.percent.label().unwrap_or_default().to_string()
+    }
+
+    /// The keys of the dialog's shortcuts, as GTK writes them.
+    #[cfg(test)]
+    pub fn shortcut_keys(&self) -> Vec<String> {
+        self.dialog
+            .observe_controllers()
+            .iter::<glib::Object>()
+            .filter_map(|c| c.ok()?.downcast::<gtk::ShortcutController>().ok())
+            .flat_map(|c| c.iter::<glib::Object>().collect::<Vec<_>>())
+            .filter_map(|s| s.ok()?.downcast::<gtk::Shortcut>().ok())
+            .filter_map(|s| Some(s.trigger()?.to_str().to_string()))
+            .collect()
     }
 
     /// The title and buttons, for the artifact shown.
@@ -990,7 +1000,7 @@ mod tests {
         assert_eq!(artifact("a.zip", None, None).kind(), Kind::File);
         assert_eq!(
             artifact("a.zip", None, None).meta(now),
-            "ZIP · 24 KB · Private"
+            "ZIP · 24 KB · No public link"
         );
         let expired = artifact("a.pdf", Some("https://x/a"), Some(500));
         assert_eq!(expired.link(now), None);
