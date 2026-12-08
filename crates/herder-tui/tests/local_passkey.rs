@@ -485,4 +485,21 @@ async fn a_terminal_signs_a_browser_in_to_its_hub() {
     let session = set_cookie(&claimed, "__Host-herder-session").to_owned();
     let page = http(web, &get(format!("__Host-herder-session={session}"))).await;
     assert!(page.contains("as sam."), "{page}");
+
+    // The terminal lists it, and signs it out.
+    let op = |op| passkey::person_op(&client, &prompted, &host_id, op);
+    let (listed, _) = op(PersonOp::Browsers).await.unwrap();
+    assert!(
+        listed.starts_with("1 Firefox on Linux (sam, since "),
+        "{listed}"
+    );
+    assert!(op(PersonOp::SignOutBrowser(2)).await.is_err());
+    let (said, _) = op(PersonOp::SignOutBrowser(1)).await.unwrap();
+    assert_eq!(said, "signed Firefox on Linux out");
+    assert_eq!(
+        op(PersonOp::Browsers).await.unwrap().0,
+        "no browser is signed in"
+    );
+    let page = http(web, &get(format!("__Host-herder-session={session}"))).await;
+    assert!(page.contains("action='/sign-in'"), "{page}");
 }

@@ -75,6 +75,11 @@ pub const COMMANDS: &[Command] = &[
     ),
     command("refuse", "", "refuse what a terminal of yours asks"),
     command("browser", "<code>", "sign in the browser showing this code"),
+    command(
+        "browsers",
+        "[out <n>]",
+        "browsers signed in to a hub, or sign one out",
+    ),
     command("invite", "owner|member", "invite someone to a machine"),
     command("people", "", "who is on a machine"),
     command("role", "<name> <role>", "make someone an owner or a member"),
@@ -532,6 +537,19 @@ impl App {
                 let op = PersonOp::ApproveBrowser((*code).to_owned());
                 Ok(vec![person(self.person_host(target)?, op)])
             }
+            ("browsers", []) => Ok(vec![person(self.person_host(target)?, PersonOp::Browsers)]),
+            ("browsers", ["out", n]) => {
+                let n = n
+                    .parse()
+                    .ok()
+                    .filter(|n| *n > 0)
+                    .ok_or("usage: /browsers out <n>, n from /browsers")?;
+                Ok(vec![person(
+                    self.person_host(target)?,
+                    PersonOp::SignOutBrowser(n),
+                )])
+            }
+            ("browsers", _) => Err("usage: /browsers [out <n>]".to_owned()),
             ("refuse", []) => {
                 let (host_id, request_id) = self.asked()?;
                 Ok(vec![person(host_id, PersonOp::RefuseAction(request_id))])
@@ -664,6 +682,13 @@ mod tests {
             run("/browser M5H8-DF2Q"),
             Ok(person(PersonOp::ApproveBrowser("M5H8-DF2Q".into())))
         );
+        assert_eq!(run("/browsers"), Ok(person(PersonOp::Browsers)));
+        assert_eq!(
+            run("/browsers out 2"),
+            Ok(person(PersonOp::SignOutBrowser(2)))
+        );
+        assert!(run("/browsers out 0").is_err());
+        assert!(run("/browsers away").is_err());
         assert_eq!(
             run("/invite owner"),
             Ok(person(PersonOp::Invite(Role::Owner)))

@@ -47,7 +47,9 @@ fn group_of(command: &Command) -> &'static str {
     match command.name {
         "inbox" | "board" | "prs" | "accounts" | "fleet" => "go to",
         "add" | "reconnect" => "machines",
-        "approve" | "browser" | "refuse" | "invite" | "people" | "role" | "remove" => "people",
+        "approve" | "browser" | "browsers" | "refuse" | "invite" | "people" | "role" | "remove" => {
+            "people"
+        }
         "thinking" | "details" | "glyphs" | "mouse" | "group" => "display",
         "help" | "quit" => "herder",
         _ => "session",

@@ -549,6 +549,10 @@ pub enum PersonOp {
     /// Approve the browser on a hub's web hostname that shows this code: it signs in as
     /// the person.
     ApproveBrowser(String),
+    /// List the browsers signed in to a hub: the person's own, or every one for an owner.
+    Browsers,
+    /// Sign out the browser numbered so in that list.
+    SignOutBrowser(usize),
     /// Approve what a device of the person without a passkey asks to do.
     ApproveAction(String),
     /// Refuse it.
@@ -609,6 +613,41 @@ pub async fn person_op(
             })
             .await?;
             applied(format!("signed that browser in to {hostname} as you"))
+        }
+        PersonOp::Browsers => {
+            let sessions = browser_sessions(client, host_id).await?;
+            if sessions.is_empty() {
+                return applied("no browser is signed in".to_owned());
+            }
+            let people = people(client, host_id).await?;
+            let listed: Vec<String> = sessions
+                .iter()
+                .enumerate()
+                .map(|(index, session)| {
+                    let who = people
+                        .iter()
+                        .find(|person| person.person_id == session.person_id)
+                        .map_or("someone gone", |person| person.name.as_str());
+                    format!(
+                        "{} {} ({who}, since {})",
+                        index + 1,
+                        session.client,
+                        session.created_at.strftime("%-d %b")
+                    )
+                })
+                .collect();
+            applied(listed.join(", "))
+        }
+        PersonOp::SignOutBrowser(n) => {
+            let sessions = browser_sessions(client, host_id).await?;
+            let Some(session) = n.checked_sub(1).and_then(|index| sessions.get(index)) else {
+                bail!("no browser {n}; /browsers lists {}", sessions.len());
+            };
+            send(CommandBody::RevokeBrowserSession {
+                session_id: session.session_id.clone(),
+            })
+            .await?;
+            applied(format!("signed {} out", session.client))
         }
         PersonOp::ApproveAction(request_id) => {
             // The client asks the authenticator, which is `passkey`.
@@ -691,6 +730,24 @@ pub async fn person_op(
             .await?;
             applied(format!("removed {name} and their devices"))
         }
+    }
+}
+
+/// The browsers signed in to the hub that the person sees, oldest first, as `/browsers`
+/// numbers them.
+async fn browser_sessions(
+    client: &Client,
+    host_id: &HostId,
+) -> Result<Vec<herder_protocol::BrowserSession>> {
+    match client
+        .send(host_id.clone(), CommandBody::ListBrowserSessions)
+        .await?
+    {
+        CommandResult::BrowserSessions { mut sessions } => {
+            sessions.sort_by_key(|session| session.created_at);
+            Ok(sessions)
+        }
+        other => bail!("the hub answered the browser list with {other:?}"),
     }
 }
 
