@@ -50,6 +50,8 @@ struct ChildSessionTests {
         #expect(preview("# Done") == "Done")
         #expect(preview("\n#1922 is still a draft.\nMore.") == "#1922 is still a draft.")
         #expect(preview("Tests pass.") == "Tests pass.")
+        // The inspector's moment for a report reads the same line.
+        #expect(ChildReport.preview("## Backoff\n\nRetries fire at a fixed 5 s.") == "Retries fire at a fixed 5 s.")
     }
 
     @Test func aReportShowsWhereTheChildStandsNotThatItsTurnEnded() {
