@@ -1,7 +1,9 @@
 //! Preview documents for the artifact formats the web viewer can render.
 //!
 //! Every preview runs in an opaque-origin sandbox with network access blocked by CSP, so it
-//! cannot use a signed-in viewer's authority or reach the hub or any other origin. React
+//! cannot use a signed-in viewer's authority or reach the hub or any other origin. CSP does
+//! not cover WebRTC: Markdown and SVG run no scripts, and HTML and React get a guard script
+//! first, which is defense in depth only. React
 //! previews carry their bundled libraries inline: a sandboxed frame has an opaque origin, so
 //! Chromium does not reuse cached hub assets across loads and an asset route saves nothing.
 //! See `docs/artifact-previews.md` for the artifact contract.
@@ -10,13 +12,14 @@
 /// the viewer.
 pub(super) const SCRIPTED_CSP: &str = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; form-action 'none'; base-uri 'none'";
 
-/// Markdown may carry raw HTML; it renders without scripts and with no network.
+/// Markdown and SVG render without scripts, so nothing in them can reach WebRTC either.
 pub(super) const STATIC_CSP: &str = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; media-src data:; font-src data:; form-action 'none'; base-uri 'none'";
 
 const REACT: &str = include_str!("../../vendor/preview/react.production.min.js");
 const REACT_DOM: &str = include_str!("../../vendor/preview/react-dom.production.min.js");
 const SUCRASE: &str = include_str!("../../vendor/preview/sucrase.min.js");
 const REACT_BOOT: &str = include_str!("preview/react.js");
+const GUARD: &str = include_str!("preview/guard.js");
 const MARKDOWN_STYLE: &str = include_str!("preview/markdown.css");
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,11 +60,11 @@ pub(super) fn render(format: Format, title: &str, bytes: Vec<u8>) -> Preview {
         Format::Html => Preview {
             content_type: "text/html; charset=utf-8",
             csp: SCRIPTED_CSP,
-            body: bytes,
+            body: guarded(bytes),
         },
         Format::Svg => Preview {
             content_type: "image/svg+xml",
-            csp: SCRIPTED_CSP,
+            csp: STATIC_CSP,
             body: bytes,
         },
         Format::Markdown => {
@@ -101,12 +104,35 @@ pub(super) fn render(format: Format, title: &str, bytes: Vec<u8>) -> Preview {
                     title,
                     "",
                     &format!(
-                        "<div id=\"root\"></div><script type=\"application/json\" id=\"herder-artifact\">{artifact}</script><script>{REACT}</script><script>{REACT_DOM}</script><script>{SUCRASE}</script><script>{REACT_BOOT}</script>"
+                        "<script>{GUARD}</script><div id=\"root\"></div><script type=\"application/json\" id=\"herder-artifact\">{artifact}</script><script>{REACT}</script><script>{REACT_DOM}</script><script>{SUCRASE}</script><script>{REACT_BOOT}</script>"
                     ),
                 ),
             }
         }
     }
+}
+
+/// `html` with the guard script placed first, after any doctype so the document keeps its mode.
+fn guarded(mut html: Vec<u8>) -> Vec<u8> {
+    let mut start = if html.starts_with(b"\xEF\xBB\xBF") {
+        3
+    } else {
+        0
+    };
+    start += html[start..]
+        .iter()
+        .take_while(|byte| byte.is_ascii_whitespace())
+        .count();
+    if html[start..]
+        .get(..9)
+        .is_some_and(|tag| tag.eq_ignore_ascii_case(b"<!doctype"))
+        && let Some(end) = html[start..].iter().position(|&byte| byte == b'>')
+    {
+        start += end + 1;
+    }
+    let script = format!("<script>{GUARD}</script>");
+    html.splice(start..start, script.into_bytes());
+    html
 }
 
 fn document(title: &str, head: &str, body: &str) -> Vec<u8> {
@@ -141,7 +167,7 @@ mod tests {
 
     #[test]
     fn inlined_code_cannot_end_its_script_element() {
-        for code in [REACT, REACT_DOM, SUCRASE, REACT_BOOT] {
+        for code in [REACT, REACT_DOM, SUCRASE, REACT_BOOT, GUARD] {
             let code = code.to_ascii_lowercase();
             assert!(!code.contains("</script") && !code.contains("<!--"));
         }
@@ -151,8 +177,30 @@ mod tests {
             b"export default () => <p>{'</script><script>alert(1)</script>'}</p>".to_vec(),
         );
         let body = String::from_utf8(preview.body).unwrap();
-        assert_eq!(body.matches("</script>").count(), 5);
+        assert_eq!(body.matches("</script>").count(), 6);
+        assert!(body.contains(&format!("<body><script>{GUARD}</script>")));
         assert!(body.contains(r"\u003c/script>\u003cscript>alert(1)\u003c/script>"));
+    }
+
+    #[test]
+    fn the_guard_runs_before_any_html_script_and_keeps_the_doctype() {
+        let guard = format!("<script>{GUARD}</script>");
+        for (html, expected) in [
+            (
+                "<!DOCTYPE html><script>x()</script>".to_owned(),
+                format!("<!DOCTYPE html>{guard}<script>x()</script>"),
+            ),
+            (
+                "\u{feff}\n <!doctype html>\n<p>".to_owned(),
+                format!("\u{feff}\n <!doctype html>{guard}\n<p>"),
+            ),
+            ("<p>hi".to_owned(), format!("{guard}<p>hi")),
+            ("".to_owned(), guard.clone()),
+            ("<!doc".to_owned(), format!("{guard}<!doc")),
+        ] {
+            let preview = render(Format::Html, "Page", html.into_bytes());
+            assert_eq!(String::from_utf8(preview.body).unwrap(), expected);
+        }
     }
 
     #[test]

@@ -9,7 +9,7 @@ sandboxed frame with **no network access**, so it never acts as the person viewi
 | --- | --- | --- |
 | HTML | `.html`, `.htm` | The page itself, with its scripts |
 | Markdown | `.md`, `.markdown` | Rendered on the hub, without scripts |
-| SVG | `.svg` | The image, with any scripts sandboxed |
+| SVG | `.svg` | The image; scripts in it never run |
 | React | `.jsx`, `.tsx` | Bundled React 18 and a JSX transform |
 
 Everything else shows its source and offers a download.
