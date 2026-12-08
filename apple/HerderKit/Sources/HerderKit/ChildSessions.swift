@@ -46,26 +46,20 @@ struct ChildrenCard: View {
     var body: some View {
         let progress = progress
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 10) {
-                HStack(spacing: -6) {
-                    ForEach(children.prefix(3), id: \.sessionId) { child in
-                        ChildAvatar(session: fleet.session(key(child)), size: 22, showsState: false)
-                    }
-                }
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(children.count == 1 ? "Spawned 1 agent" : "Spawned \(children.count) agents")
-                        .font(.footnote.weight(.semibold)).foregroundStyle(Theme.text)
-                    Text(ChildProgress.summary(progress))
-                        .font(.caption)
-                        .foregroundStyle(progress.contains(.running) ? Theme.running
-                                         : progress.contains(.needsYou) ? Theme.attention
-                                         : progress.contains(.failed) ? Theme.failure : Theme.tertiary)
-                        .lineLimit(1)
-                }
+            HStack(spacing: Space.p8) {
+                Text(children.count == 1 ? "Started 1 agent" : "Started \(children.count) agents")
+                    .font(Theme.title).foregroundStyle(Theme.text)
+                Text(ChildProgress.summary(progress))
+                    .font(Theme.meta)
+                    .foregroundStyle(progress.contains(.running) ? Theme.running
+                                     : progress.contains(.needsYou) ? Theme.attention
+                                     : progress.contains(.failed) ? Theme.failure : Theme.tertiary)
+                    .lineLimit(1)
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 9)
+            .padding(.horizontal, Space.p12)
+            .frame(minHeight: Theme.sectionHeight + Space.p4)
+            Rectangle().fill(Theme.stroke).frame(height: 1)
             VStack(spacing: 0) {
                 ForEach(children, id: \.sessionId) { child in
                     SessionButton(key: key(child), open: open) {
@@ -74,12 +68,9 @@ struct ChildrenCard: View {
                     .accessibilityLabel("Open child session: \(fleet.session(key(child))?.title ?? child.task)")
                 }
             }
-            .padding(4)
-            .overlay(RoundedRectangle(cornerRadius: Radius.lg - 2).strokeBorder(Theme.stroke.opacity(0.7)))
-            .padding([.horizontal, .bottom], 6)
+            .padding(Space.p4)
         }
-        .background(.card, in: .rect(cornerRadius: Radius.lg))
-        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
+        .surface()
     }
 }
 
@@ -96,18 +87,18 @@ private struct ChildRow: View {
         // A failed child says why; an idle one, the last thing it said.
         let activity = progress == .failed ? session?.failure.map(firstLine) ?? "" : session?.activity ?? ""
         let detail = activity == progress.label || activity == "Idle" ? "" : activity
-        HStack(spacing: 10) {
+        HStack(spacing: Space.p12) {
             ChildAvatar(session: session, size: 26)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(title).font(.footnote.weight(.semibold)).foregroundStyle(Theme.text).lineLimit(1)
+            VStack(alignment: .leading, spacing: Space.p2) {
+                HStack(alignment: .firstTextBaseline, spacing: Space.p6) {
+                    Text(title).font(Theme.title).foregroundStyle(Theme.text).lineLimit(2)
                     if let session {
                         Text(ModelCatalog.name(session.model ?? "", provider: session.provider))
-                            .font(.caption).foregroundStyle(Theme.tertiary).lineLimit(1)
+                            .font(Theme.meta).foregroundStyle(Theme.tertiary).lineLimit(1)
                             .layoutPriority(-1)
                     }
                 }
-                HStack(spacing: 5) {
+                HStack(spacing: Space.p4) {
                     Text(progress.label).foregroundStyle(progress.color).fixedSize()
                     if !detail.isEmpty {
                         Text("·").foregroundStyle(Theme.tertiary)
@@ -115,15 +106,15 @@ private struct ChildRow: View {
                             .lineLimit(1).truncationMode(.tail)
                     }
                 }
-                .font(.caption)
+                .font(Theme.meta)
             }
-            Spacer(minLength: 8)
+            Spacer(minLength: Space.p8)
             if let session { RunTime(session: session) }
-            Image(systemName: "chevron.right").font(.caption2.weight(.bold)).foregroundStyle(Theme.tertiary)
+            Image(systemName: "chevron.right").font(Theme.caption).foregroundStyle(Theme.tertiary)
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 7)
-        .background(hovering ? Theme.raised : .clear, in: .rect(cornerRadius: 7))
+        .padding(.horizontal, Space.p8)
+        .padding(.vertical, Space.p8)
+        .background(hovering ? Theme.hover : .clear, in: .rect(cornerRadius: Radius.sm))
         .contentShape(.rect)
         .onHover { hovering = $0 }
         .help(child.task)
@@ -179,7 +170,7 @@ private struct RunTime: View {
                 text(at: .now)
             }
         }
-        .font(.caption.monospaced())
+        .font(Theme.meta.monospacedDigit())
         .foregroundStyle(Theme.tertiary)
     }
 
@@ -206,7 +197,7 @@ struct ChildReportCard: View {
     var body: some View {
         if superseded {
             let shown = opened.wrappedValue.contains(id)
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: Space.p8) {
                 EarlierReportLine(report: report, child: fleet.session(key), shown: shown) {
                     if shown { opened.wrappedValue.remove(id) } else { opened.wrappedValue.insert(id) }
                 }
@@ -239,11 +230,11 @@ struct EarlierReports: View {
         let shown = opened.wrappedValue.contains(id)
         let children = reports.reduce(into: [SessionId]()) { if !$0.contains($1.sessionId) { $0.append($1.sessionId) } }
         let titles = children.map { fleet.session(key($0))?.title ?? "Session …\($0.suffix(6))" }.joined(separator: ", ")
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: Space.p16) {
             Button {
                 if shown { opened.wrappedValue.remove(id) } else { opened.wrappedValue.insert(id) }
             } label: {
-                HStack(spacing: 6) {
+                HStack(spacing: Space.p6) {
                     HStack(spacing: -6) {
                         ForEach(children.prefix(3), id: \.self) { child in
                             ChildAvatar(session: fleet.session(key(child)), size: 18, showsState: false)
@@ -253,11 +244,11 @@ struct EarlierReports: View {
                     Text("·").foregroundStyle(Theme.tertiary)
                     Text(titles).foregroundStyle(Theme.secondary).lineLimit(1).truncationMode(.tail)
                     Image(systemName: "chevron.right")
-                        .font(.caption2.weight(.semibold))
+                        .font(Theme.caption)
                         .foregroundStyle(Theme.tertiary)
                         .rotationEffect(.degrees(shown ? 90 : 0))
                 }
-                .font(.footnote)
+                .font(Theme.meta)
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
@@ -265,16 +256,16 @@ struct EarlierReports: View {
             .accessibilityLabel("\(reports.count) earlier reports from \(titles)")
             .accessibilityValue(shown ? "Expanded" : "Collapsed")
             if shown {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: Space.p16) {
                     ForEach(reports, id: \.id) { report in
                         ChildReportCard(report: report, superseded: true,
                                         id: TranscriptBlock.report(report, superseded: true).id,
                                         fleet: fleet, hostId: hostId, open: open)
                     }
                 }
-                .padding(.leading, 12)
+                .padding(.leading, Space.p12)
                 .overlay(alignment: .leading) { Rectangle().fill(Theme.stroke).frame(width: 2) }
-                .padding(.leading, 8)
+                .padding(.leading, Space.p8)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -294,7 +285,7 @@ private struct EarlierReportLine: View {
     var body: some View {
         let title = child?.title ?? "Session …\(report.sessionId.suffix(6))"
         Button(action: toggle) {
-            HStack(spacing: 6) {
+            HStack(spacing: Space.p6) {
                 ChildAvatar(session: child, size: 18, showsState: false)
                 Text("Earlier report").foregroundStyle(Theme.secondary).fixedSize()
                 Text("·").foregroundStyle(Theme.tertiary)
@@ -302,11 +293,11 @@ private struct EarlierReportLine: View {
                 Text("·").foregroundStyle(Theme.tertiary)
                 Text(report.preview).foregroundStyle(Theme.tertiary).lineLimit(1).truncationMode(.tail)
                 Image(systemName: "chevron.right")
-                    .font(.caption2.weight(.semibold))
+                    .font(Theme.caption)
                     .foregroundStyle(Theme.tertiary)
                     .rotationEffect(.degrees(shown ? 90 : 0))
             }
-            .font(.footnote)
+            .font(Theme.meta)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -336,31 +327,31 @@ private struct ReportCard: View {
         let overflows = height > folded + 24
         let title = child?.title ?? "Session …\(report.sessionId.suffix(6))"
         let status = ReportStatus(progress: child?.progress, prs: child?.prs ?? [], end: child?.turnEnds[report.turnId])
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Space.p12) {
             SessionButton(key: key, open: open) {
-                HStack(spacing: 8) {
+                HStack(spacing: Space.p8) {
                     ChildAvatar(session: child, size: 24)
                     // The status follows the title, or goes under it where a phone has no room.
                     ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 8) {
+                        HStack(spacing: Space.p8) {
                             titleText(title).fixedSize()
                             ReportStatusLine(status: status)
                         }
-                        VStack(alignment: .leading, spacing: 2) {
+                        VStack(alignment: .leading, spacing: Space.p2) {
                             titleText(title)
                             ReportStatusLine(status: status)
                         }
                     }
-                    Spacer(minLength: 8)
+                    Spacer(minLength: Space.p8)
                     Image(systemName: "chevron.right")
-                        .font(.caption2.weight(.bold))
+                        .font(Theme.caption)
                         .foregroundStyle(hovering ? Theme.secondary : Theme.tertiary)
                 }
-                .padding(.horizontal, 6)
-                .padding(.vertical, 4)
-                .background(hovering ? Theme.raised : .clear, in: .rect(cornerRadius: 7))
-                .padding(.horizontal, -6)
-                .padding(.vertical, -4)
+                .padding(.horizontal, Space.p6)
+                .padding(.vertical, Space.p4)
+                .background(hovering ? Theme.hover : .clear, in: .rect(cornerRadius: Radius.sm))
+                .padding(.horizontal, -Space.p6)
+                .padding(.vertical, -Space.p4)
                 .contentShape(.rect)
                 .onHover { hovering = $0 }
             }
@@ -381,28 +372,24 @@ private struct ReportCard: View {
                                    startPoint: .top, endPoint: .bottom)
                 }
             if overflows {
-                Button {
-                    withAnimation(.easeInOut(duration: 0.15)) {
+                Button(expanded ? "Show less" : "Show more", systemImage: expanded ? "chevron.up" : "chevron.down") {
+                    withAnimation(Motion.standard) {
                         if expanded { opened.wrappedValue.remove(moreId) } else { opened.wrappedValue.insert(moreId) }
                     }
-                } label: {
-                    Label(expanded ? "Show less" : "Show more", systemImage: expanded ? "chevron.up" : "chevron.down")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Theme.secondary)
-                        .contentShape(.rect)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.ghost)
+                .controlSize(.small)
+                .padding(.leading, -Space.p8)
             }
         }
-        .padding(14)
+        .padding(Space.p16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.card, in: .rect(cornerRadius: Radius.lg))
-        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
+        .surface()
         .messageCopy(report.summary, inside: true)
     }
 
     private func titleText(_ title: String) -> some View {
-        Text(title).fontWeight(.semibold).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.middle)
+        Text(title).fontWeight(.semibold).foregroundStyle(Theme.text).lineLimit(2)
     }
 }
 
@@ -412,15 +399,9 @@ private struct ReportStatusLine: View {
     let status: ReportStatus
 
     var body: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: Space.p4) {
             if let ending = status.ending {
-                let color = ending == .failed ? Theme.failure : Theme.secondary
-                Text(ending == .failed ? "Failed" : "Interrupted")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(color)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2)
-                    .background(color.opacity(0.14), in: .capsule)
+                Badge(ending == .failed ? "Failed" : "Interrupted", tone: ending == .failed ? .danger : .neutral)
             }
             if let word = status.stateWord, let progress = status.progress {
                 Text(word).foregroundStyle(progress == .idle || progress == .done ? Theme.secondary : progress.color)
@@ -430,7 +411,7 @@ private struct ReportStatusLine: View {
                 Text(text).foregroundStyle(status.prAlarm ? Theme.failure : pr.state.color)
             }
         }
-        .font(.caption)
+        .font(Theme.meta)
         .lineLimit(1)
         .fixedSize()
     }
@@ -535,7 +516,7 @@ struct ChildBanner: View {
         let name = fleet.session(parent)?.title ?? "Session …\(parent.sessionId.suffix(6))"
         // In the session's column, so Back sits over the header's title.
         SessionColumnLayout {
-            HStack(spacing: 10) {
+            HStack(spacing: Space.p8) {
                 if listed {
                     Group {
                         if let open {
@@ -552,34 +533,28 @@ struct ChildBanner: View {
                     .help("Back to \(name)", shortcut: .back)
                     .accessibilityLabel("Back to parent session \(name)")
                 }
-                HStack(spacing: 5) {
-                    Image(systemName: "arrow.turn.down.right").foregroundStyle(Theme.child)
-                    Text("Agent of").foregroundStyle(Theme.child)
-                    Text(name).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.middle)
-                    if !listed {
-                        Text("· not listed").foregroundStyle(Theme.tertiary).fixedSize()
-                    }
+                HStack(alignment: .firstTextBaseline, spacing: Space.p4) {
+                    Text("Agent of").foregroundStyle(Theme.tertiary)
+                    Text(name).foregroundStyle(Theme.secondary).lineLimit(2)
                 }
                 .accessibilityElement(children: .combine)
                 Spacer(minLength: 0)
             }
-            .frame(minHeight: 38)
+            .frame(minHeight: Theme.sectionHeight + Space.p8)
         }
-        .font(.caption.weight(.semibold))
-        .background(Theme.child.opacity(0.09))
-        .overlay(alignment: .bottom) { Rectangle().fill(Theme.child.opacity(0.22)).frame(height: 1) }
+        .font(Theme.meta)
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.stroke).frame(height: 1) }
     }
 
     private var back: some View {
-        HStack(spacing: 3) {
-            Image(systemName: "chevron.left").font(.caption2.weight(.bold))
-            Text("Back")
-        }
-        .foregroundStyle(Theme.text)
-        .padding(.horizontal, 8)
-        .frame(height: 24)
-        .background(Theme.child.opacity(0.16), in: .rect(cornerRadius: 6))
-        .contentShape(.rect)
+        Label("Back", systemImage: "chevron.left")
+            .labelStyle(.titleAndIcon)
+            .font(Theme.label)
+            .foregroundStyle(Theme.text)
+            .padding(.horizontal, Space.p8)
+            .frame(height: ControlHeight.sm)
+            .surface(radius: Radius.sm, fill: Theme.raised)
+            .contentShape(.rect)
     }
 }
 

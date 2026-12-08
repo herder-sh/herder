@@ -108,16 +108,15 @@ private struct CheckpointCard: View {
     let checkpoint: Checkpoints.Checkpoint
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(checkpoint.prompt).font(.callout.weight(.semibold)).foregroundStyle(Theme.text).lineLimit(1)
+        VStack(alignment: .leading, spacing: Space.p4) {
+            Text(checkpoint.prompt).font(Theme.title).foregroundStyle(Theme.text).lineLimit(1)
             if let reply = checkpoint.reply {
-                Text(MarkdownText.inline(reply)).font(.callout).foregroundStyle(Theme.tertiary).lineLimit(3)
+                Text(MarkdownText.inline(reply)).font(Theme.body).foregroundStyle(Theme.secondary).lineLimit(3)
             }
         }
-        .padding(14)
+        .padding(Space.p12)
         .frame(width: 340, alignment: .leading)
-        .background(Theme.sheet, in: .rect(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Theme.stroke))
-        .shadow(color: .black.opacity(0.25), radius: 12, y: 4)
+        .surface(radius: Radius.xl, fill: Theme.sheet)
+        .floating()
     }
 }

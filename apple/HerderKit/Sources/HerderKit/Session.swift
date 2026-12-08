@@ -739,7 +739,7 @@ struct SessionModel {
         case .waiting: return "Waiting for a free slot"
         case .error: return failure.map { "Turn failed: \(firstLine($0))" } ?? "Error"
         case .archived: return "Archived"
-        case .moved: return "Moved to another host"
+        case .moved: return "Moved to another machine"
         case .needsYou where status == .needsLogin:
             return "\(provider.map(ModelCatalog.providerName) ?? "The") account needs sign-in"
         case .needsYou: return "Needs you"

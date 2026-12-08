@@ -1818,6 +1818,10 @@ fn session_extras_screenshots() {
     if let Some(settings) = gtk::Settings::default() {
         settings.set_gtk_enable_animations(false);
     }
+    // Dark, as the app draws; `HERDER_SCREENSHOT_SCHEME=light` draws them light instead.
+    if std::env::var("HERDER_SCREENSHOT_SCHEME").as_deref() == Ok("light") {
+        adw::StyleManager::default().set_color_scheme(adw::ColorScheme::ForceLight);
+    }
     let dir = out_dir("linux-session-extras");
     let key = SessionKey {
         host_id: herder_protocol::HostId::new("h1"),
