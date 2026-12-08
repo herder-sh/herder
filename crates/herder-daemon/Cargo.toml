@@ -36,6 +36,7 @@ portable-pty.workspace = true
 pulldown-cmark.workspace = true
 rcgen.workspace = true
 regex.workspace = true
+qrcode.workspace = true
 ring.workspace = true
 rusqlite.workspace = true
 rustls.workspace = true

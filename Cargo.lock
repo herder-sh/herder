@@ -2575,6 +2575,7 @@ dependencies = [
  "portable-pty",
  "proptest",
  "pulldown-cmark",
+ "qrcode",
  "rcgen",
  "regex",
  "ring",

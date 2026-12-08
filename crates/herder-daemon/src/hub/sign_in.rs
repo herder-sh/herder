@@ -151,16 +151,20 @@ impl SignIn {
         match self.browsers.claim(claim, now) {
             Ok(Claim::Waiting { code, expires_at }) => {
                 let minutes = (expires_at.duration_since(now).as_secs() + 59) / 60;
+                let link = link(&self.hostname, &code);
                 page(
                     StatusCode::OK,
                     "Approve this browser",
                     &format!(
-                        "<p>In the herder app, choose Approve a browser and enter this code. \
-                         In the TUI, type /browser and the code.</p>\
-                         <p class='code'>{}</p>\
-                         <p class='quiet'>{} · ends in {minutes} min</p>",
+                        "<p>Scan this with the herder app, or choose Approve a Browser there \
+                         and enter the code. In the TUI, type /browser and the code.</p>\
+                         {}<p class='code'>{}</p>\
+                         <p class='quiet'>{} · ends in {minutes} min · \
+                         <a href='{}'>Open in herder</a></p>",
+                        qr(&link),
                         escape(&code),
                         escape(&self.hostname),
+                        escape(&link),
                     ),
                     true,
                 )
@@ -279,7 +283,9 @@ main{{width:min(100%,360px);padding:28px;background:var(--card);border:1px solid
 .mark{{display:block;width:32px;height:32px;margin-bottom:16px;overflow:hidden;border-radius:6px}}
 .mark svg{{display:block;width:100%;height:100%}}
 h1{{font-size:17px;font-weight:600;margin:0 0 8px}} p{{margin:0 0 12px}}
-.code{{font:600 28px/1.2 ui-monospace,monospace;letter-spacing:.06em;margin:20px 0}}
+.code{{font:600 28px/1.2 ui-monospace,monospace;letter-spacing:.06em;margin:16px 0}}
+.qr{{display:block;width:168px;height:168px;margin:20px 0 0;border-radius:6px}}
+a{{color:var(--accent)}}
 .quiet{{color:var(--secondary);font-size:13px;margin:0}}
 form{{margin:20px 0 0}}
 button{{font:inherit;font-weight:500;width:100%;min-height:36px;border:0;border-radius:6px;background:var(--accent);color:#fff;cursor:pointer}}
@@ -308,6 +314,38 @@ button{{font:inherit;font-weight:500;width:100%;min-height:36px;border:0;border-
     );
     headers.insert("Referrer-Policy", HeaderValue::from_static("no-referrer"));
     response
+}
+
+/// The `herder://browser` link the apps approve a request by, as its QR code or a tap opens.
+fn link(hostname: &str, code: &str) -> String {
+    let query = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("host", hostname)
+        .append_pair("code", code)
+        .finish();
+    format!("herder://browser?{query}")
+}
+
+/// `text` as a QR code in inline SVG, or nothing for text too long for one.
+fn qr(text: &str) -> String {
+    let Ok(code) = qrcode::QrCode::new(text.as_bytes()) else {
+        return String::new();
+    };
+    let width = code.width();
+    let mut path = String::new();
+    for (index, color) in code.to_colors().into_iter().enumerate() {
+        if color == qrcode::Color::Dark {
+            let (x, y) = (index % width, index / width);
+            path.push_str(&format!("M{x} {y}h1v1h-1z"));
+        }
+    }
+    // A quiet zone of four modules, as scanners expect.
+    let side = width + 8;
+    format!(
+        "<svg class='qr' role='img' aria-label='QR code of the sign-in link' \
+         viewBox='-4 -4 {side} {side}' shape-rendering='crispEdges'>\
+         <rect x='-4' y='-4' width='{side}' height='{side}' fill='#fff'/>\
+         <path fill='#000' d='{path}'/></svg>"
+    )
 }
 
 /// A browser named from its user agent, e.g. `Safari on macOS`, for the person approving it.
@@ -484,6 +522,7 @@ mod tests {
         assert!(html.contains("http-equiv='refresh'"));
         assert!(html.contains("hub.example.test"));
         assert!(!html.contains(&claim), "the page shows the claim secret");
+        assert!(html.contains("<svg class='qr'"));
         let code = html
             .split("<p class='code'>")
             .nth(1)
@@ -603,6 +642,14 @@ mod tests {
         assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
         let response = send(&hub, Method::GET, "/sign-out", &[]);
         assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
+    }
+
+    #[test]
+    fn the_link_names_the_hostname_and_code() {
+        assert_eq!(
+            link("hub.example.test", "M5H8-DF2Q"),
+            "herder://browser?host=hub.example.test&code=M5H8-DF2Q"
+        );
     }
 
     #[test]
