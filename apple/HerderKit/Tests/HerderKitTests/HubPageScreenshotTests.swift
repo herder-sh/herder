@@ -48,7 +48,7 @@ import Testing
         return fleet
     }
 
-    @Test(arguments: [HubPage.Tab.overview, .secrets, .logins, .usage])
+    @Test(arguments: [HubPage.Tab.overview, .secrets, .logins, .usage, .artifacts])
     func drawsEachTab(_ tab: HubPage.Tab) async throws {
         for device in Self.devices {
             for scheme in Self.schemes {
@@ -59,9 +59,15 @@ import Testing
                 await logins.reload()
                 let usage = FakeUsageHub().model()
                 await usage.reload()
+                // Web artifacts on a bucket, with a check that found the keys refused.
+                let fakeWeb = FakeWebArtifactsHub()
+                let web = fakeWeb.model()
+                await web.reload()
+                await web.runCheck(fakeWeb.settings)
                 let page = HubPage(fleet: try fleet(), hub: "h-hub", tab: tab, secrets: secrets(), logins: logins,
-                                   usage: usage)
-                try await shoot(page, width: device.width, height: device.width > 500 ? 760 : 1200, scheme: scheme,
+                                   usage: usage, web: web)
+                let tall: CGFloat = tab == .artifacts ? 1.6 : 1.0
+                try await shoot(page, width: device.width, height: (device.width > 500 ? 760 : 1200) * tall, scheme: scheme,
                                 named: "hubds-\(tab)-\(device.name)")
             }
         }

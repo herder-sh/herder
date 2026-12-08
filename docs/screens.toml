@@ -273,6 +273,12 @@ apple = "HubSecretsTab"
 linux = { todo = "P26.46" }
 
 [[screen]]
+id = "hub-web-artifacts"
+name = "A hub's Artifacts tab: its web artifact links, storage, check and what it publishes"
+apple = "HubWebArtifactsTab"
+linux = { todo = "P26.46" }
+
+[[screen]]
 id = "machine-page"
 name = "Machine page"
 apple = "MachinePage"

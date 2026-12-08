@@ -4,7 +4,7 @@ import SwiftUI
 /// A hub's page: how current its copy of each host is, with their sessions, and who is on it;
 /// for its owners a Secrets tab (`HubSecretsTab`). A Logins tab lists the provider logins in the
 /// CLIProxyAPI next to the hub, and adds and removes them; a Usage tab what each of them was
-/// used for on every machine.
+/// used for on every machine; an Artifacts tab its web artifact links (`HubWebArtifactsTab`).
 // screen: hub-page
 struct HubPage: View {
     let fleet: Fleet
@@ -14,12 +14,13 @@ struct HubPage: View {
     @State private var secrets: HubSecrets
     @State private var logins: HubLogins
     @State private var usage: HubUsage
+    @State private var web: HubWebArtifacts
     @State private var adding: LoginAdder?
     /// The removal or deletion being asked about.
     @State private var confirming: DestructiveAction?
 
     enum Tab: Hashable {
-        case overview, secrets, logins, usage
+        case overview, secrets, logins, usage, artifacts
     }
 
     init(fleet: Fleet, hub: HostId, tab: Tab = .overview) {
@@ -29,17 +30,20 @@ struct HubPage: View {
         _secrets = State(initialValue: HubSecrets(fleet: fleet, hub: hub))
         _logins = State(initialValue: HubLogins(fleet: fleet, hub: hub))
         _usage = State(initialValue: HubUsage(fleet: fleet, hub: hub))
+        _web = State(initialValue: HubWebArtifacts(fleet: fleet, hub: hub))
     }
 
-    /// The page with `secrets`, `logins` and `usage` in place of the hub's, for previews and
-    /// tests.
-    init(fleet: Fleet, hub: HostId, tab: Tab, secrets: HubSecrets, logins: HubLogins, usage: HubUsage? = nil) {
+    /// The page with `secrets`, `logins`, `usage` and `web` in place of the hub's, for previews
+    /// and tests.
+    init(fleet: Fleet, hub: HostId, tab: Tab, secrets: HubSecrets, logins: HubLogins, usage: HubUsage? = nil,
+         web: HubWebArtifacts? = nil) {
         self.fleet = fleet
         self.hub = hub
         _tab = State(initialValue: tab)
         _secrets = State(initialValue: secrets)
         _logins = State(initialValue: logins)
         _usage = State(initialValue: usage ?? HubUsage(fleet: fleet, hub: hub))
+        _web = State(initialValue: web ?? HubWebArtifacts(fleet: fleet, hub: hub))
     }
 
     var body: some View {
@@ -60,6 +64,8 @@ struct HubPage: View {
                         await usage.reload()
                     }
                 }
+            } else if tab == .artifacts {
+                IconButton(symbol: "arrow.clockwise", help: "Reload") { Task { await web.reload() } }
             }
             IconButton(symbol: "gearshape", help: "Machine Settings") { pages.open(.machine(hub)) }
         } content: {
@@ -69,6 +75,7 @@ struct HubPage: View {
                     Text("Secrets").tag(Tab.secrets)
                     Text("Logins").tag(Tab.logins)
                     Text("Usage").tag(Tab.usage)
+                    Text("Artifacts").tag(Tab.artifacts)
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
@@ -83,6 +90,8 @@ struct HubPage: View {
             } else if owned && tab == .usage {
                 HubUsageSection(usage: usage, logins: logins, hub: name,
                                 hostNames: Dictionary((machine?.hosts ?? []).map { ($0.hostId, $0.hostName) }) { a, _ in a })
+            } else if owned && tab == .artifacts {
+                HubWebArtifactsTab(artifacts: web, hub: name)
             } else if owned && tab == .secrets {
                 HubSecretsTab(secrets: secrets, hub: machine)
             } else if let stats {
@@ -102,6 +111,7 @@ struct HubPage: View {
             switch tab {
             case .secrets: await secrets.reload()
             case .logins, .usage: await logins.reload()
+            case .artifacts: await web.reload()
             case .overview: break
             }
         }
