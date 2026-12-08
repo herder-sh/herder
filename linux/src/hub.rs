@@ -265,7 +265,8 @@ impl HubPage {
                 content
             })
             .build();
-        add.add_css_class("header-action");
+        // Hub's one default action, as on the Mac and iPhone.
+        add.add_css_class("suggested-action");
         let header = adw::HeaderBar::builder().show_title(false).build();
         header.pack_start(&titles);
         header.pack_end(&add);

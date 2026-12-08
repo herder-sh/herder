@@ -40,7 +40,7 @@ struct HubUsageReport: Equatable {
     init(totals: [HubUsageTotal], failovers: [HubFailoverTotal], logins: [ProviderLogin], hostNames: [HostId: String]) {
         var rows: [String: Login] = [:]
         for login in logins {
-            rows[login.pin] = Login(pin: login.pin, provider: login.provider, title: login.label ?? login.name, login: login)
+            rows[login.pin] = Login(pin: login.pin, provider: login.provider, title: HubLogins.title(login, among: logins), login: login)
         }
         var machines: [String: [String: Part]] = [:]
         var models: [String: [String: Part]] = [:]
@@ -95,15 +95,20 @@ struct HubUsageReport: Equatable {
         return show.string(from: date)
     }
 
-    /// "3 limit hits · 1 failover": what stood out about `login`; nil when nothing did.
+    /// "Fallback · 3 limit hits · 2 sessions moved to other logins": what stood out about
+    /// `login`; nil when nothing did.
     static func limits(_ login: Login) -> String? {
         var parts: [String] = []
+        if login.login?.fallback == true { parts.append("Fallback") }
         if login.limitHits > 0 { parts.append("\(login.limitHits) limit hit\(login.limitHits == 1 ? "" : "s")") }
-        let moved = login.failoversOut
-        if moved > 0 { parts.append("\(moved) failover\(moved == 1 ? "" : "s") off it") }
-        if login.failoversIn > 0 { parts.append("\(login.failoversIn) onto it") }
+        let out = login.failoversOut
+        if out > 0 { parts.append("\(sessions(out)) moved to other logins") }
+        let into = login.failoversIn
+        if into > 0 { parts.append("\(sessions(into)) moved here from other logins") }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
+
+    private static func sessions(_ count: UInt64) -> String { "\(count) session\(count == 1 ? "" : "s")" }
 }
 
 /// A hub's answer to what its logins used over a period, asked again when the period changes.
@@ -151,83 +156,92 @@ final class HubUsage {
 struct HubUsageSection: View {
     @Bindable var usage: HubUsage
     let logins: HubLogins
+    /// The hub's name.
+    var hub = ""
     let hostNames: [HostId: String]
     /// The logins opened to their machines, models and days, by pin.
     @State private var open: Set<String>
 
-    init(usage: HubUsage, logins: HubLogins, hostNames: [HostId: String], open: Set<String> = []) {
+    init(usage: HubUsage, logins: HubLogins, hub: String = "", hostNames: [HostId: String], open: Set<String> = []) {
         _usage = Bindable(usage)
         self.logins = logins
+        self.hub = hub
         self.hostNames = hostNames
         _open = State(initialValue: open)
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 4) {
-                    heading
-                    Spacer(minLength: 12)
-                    periods
+        VStack(alignment: .leading, spacing: Space.p12) {
+            SectionHeader(title: "Usage by login") {
+                ValueMenu(title: "Period", selection: $usage.period, label: Self.name(usage.period)) {
+                    ForEach(HubUsage.periods, id: \.self) { Text(Self.name($0)).tag($0) }
                 }
-                VStack(alignment: .leading, spacing: 10) {
-                    heading
-                    periods
-                }
+                .accessibilityIdentifier("hub-usage-period")
             }
             switch (usage.answer, logins.list) {
             case (.failed(let why), _), (_, .failed(let why)):
-                Text(why).font(.subheadline).foregroundStyle(Theme.failure)
-                    .fixedSize(horizontal: false, vertical: true)
+                Callout(.danger, title: "Couldn’t add up the hub’s usage", message: why)
                     .accessibilityIdentifier("hub-usage-error")
             case (.loaded(let answer), .loaded(let list)):
                 let report = HubUsageReport(totals: answer.totals, failovers: answer.failovers, logins: list,
                                             hostNames: hostNames)
                 if report.logins.isEmpty {
-                    Text("No logins yet. Add one on the Logins tab, and what sessions use on it adds up here.")
-                        .font(.subheadline).foregroundStyle(Theme.tertiary)
+                    EmptyState(symbol: "chart.bar", title: "No logins yet",
+                               message: "Add one on the Logins tab, and what sessions on every machine use on it adds up here.")
+                        .surface()
                 } else {
-                    VStack(spacing: 0) {
-                        ForEach(Array(report.logins.enumerated()), id: \.element.id) { index, login in
-                            if index > 0 { RowDivider() }
-                            HubUsageRow(login: login, open: open.contains(login.pin)) {
-                                if open.contains(login.pin) { open.remove(login.pin) } else { open.insert(login.pin) }
-                            }
-                        }
+                    // Where the rows do not fit, as on an iPhone, they show the cost alone.
+                    ViewThatFits(in: .horizontal) {
+                        rows(report, compact: false)
+                        rows(report, compact: true)
                     }
-                    .background(.card, in: .rect(cornerRadius: Radius.lg))
-                    .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
+                    Text("Cost is what the tokens would cost at the provider’s API prices; ≈ marks an estimate.")
+                        .font(Theme.meta).foregroundStyle(Theme.tertiary)
                 }
             default:
-                ProgressView().frame(maxWidth: .infinity)
+                ProgressView().frame(maxWidth: .infinity).padding(.vertical, Space.p24)
             }
         }
         .task(id: usage.period) { await usage.reload() }
     }
 
-    private var heading: some View {
-        HStack(spacing: 4) {
-            SectionHeading(title: "Usage by login")
-            InfoButton(text: "What sessions on every machine used on each of this hub's logins, added up on the hub from the sessions they back up to it. Dollars are what the tokens cost at the provider's API prices. The limits are each login's own, as the provider last reported them.")
+    private func rows(_ report: HubUsageReport, compact: Bool) -> some View {
+        SettingsGroup {
+            // On an iPhone each row says its cost under its name, so no column needs a title.
+            if !compact { columnTitles }
+            ForEach(Array(report.logins.enumerated()), id: \.element.id) { index, login in
+                if index > 0 || !compact { RowDivider() }
+                HubUsageRow(login: login, open: open.contains(login.pin), compact: compact) {
+                    withAnimation(Motion.standard) {
+                        if open.contains(login.pin) { open.remove(login.pin) } else { open.insert(login.pin) }
+                    }
+                }
+            }
         }
     }
 
-    private var periods: some View {
-        Picker("Period", selection: $usage.period) {
-            ForEach(HubUsage.periods, id: \.self) { Text(Self.short($0)).tag($0) }
+    /// The amounts' column titles, over the rows.
+    private var columnTitles: some View {
+        HStack(spacing: Space.p12) {
+            Text("Login")
+            Spacer(minLength: Space.p8)
+            Text("Tokens").frame(width: HubUsageRow.tokensWidth, alignment: .trailing)
+            Text("Cost").frame(width: HubUsageRow.costWidth, alignment: .trailing)
+            Color.clear.frame(width: HubUsageRow.chevronWidth)
         }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .fixedSize()
-        .accessibilityIdentifier("hub-usage-period")
+        .font(Theme.caption)
+        .foregroundStyle(Theme.tertiary)
+        .padding(.horizontal, Theme.cellPadding)
+        .padding(.vertical, Space.p8)
     }
 
-    static func short(_ period: UsagePeriod) -> String {
+    /// "Last 7 days".
+    static func name(_ period: UsagePeriod) -> String {
         switch period {
-        case .day: "24 h"
-        case .week: "7 d"
-        case .thirtyDays: "30 d"
-        case .month: "Month"
+        case .day: "Last 24 hours"
+        case .week: "Last 7 days"
+        case .thirtyDays: "Last 30 days"
+        case .month: "This month"
         }
     }
 }
@@ -237,36 +251,40 @@ struct HubUsageSection: View {
 private struct HubUsageRow: View {
     let login: HubUsageReport.Login
     let open: Bool
+    /// The iPhone's anatomy: the name the whole width, the cost under it, no tokens.
+    let compact: Bool
     let toggle: () -> Void
+    static let tokensWidth: CGFloat = 60
+    static let costWidth: CGFloat = 68
+    static let chevronWidth: CGFloat = 12
 
     var body: some View {
         let windows: (session: WindowLeft?, weekly: WindowLeft?) =
             login.login.map { HubLogins.windows($0) } ?? (session: nil, weekly: nil)
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Space.p12) {
             Button(action: toggle) {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 10) {
-                        ProviderMark(provider: login.provider, size: 14).frame(width: 16)
+                VStack(alignment: .leading, spacing: Space.p6) {
+                    // One anatomy for every row of the list: the list, not the row, picks it.
+                    // On an iPhone the name has the row's width, so an email breaks only at its
+                    // "@", and the cost goes under it; on the Mac tokens and cost are columns.
+                    HStack(alignment: compact ? .top : .center, spacing: Space.p12) {
+                        ProviderMark(provider: login.provider, size: 16).frame(width: 20)
                         title
-                        Spacer(minLength: 8)
-                        amount(login.amount)
-                        Image(systemName: open ? "chevron.down" : "chevron.right")
-                            .font(.caption2.weight(.semibold)).foregroundStyle(Theme.tertiary)
-                            .frame(width: 10)
+                        Spacer(minLength: Space.p8)
+                        if !compact { amount(login.amount) }
+                        chevron
                     }
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 16) {
-                            limits(windows)
-                            note
-                            Spacer(minLength: 0)
+                    VStack(alignment: .leading, spacing: Space.p4) {
+                        if compact {
+                            Text(login.amount.turns == 0 ? "Nothing used" : UsageReport.dollars(login.amount))
+                                .font(Theme.body.monospacedDigit())
+                                .foregroundStyle(login.amount.turns == 0 ? Theme.secondary : Theme.text)
                         }
-                        VStack(alignment: .leading, spacing: 6) {
-                            limits(windows)
-                            note
-                        }
+                        limits(windows)
+                        note
                     }
-                    .font(.caption)
-                    .padding(.leading, 26)
+                    .font(Theme.meta)
+                    .padding(.leading, 32)
                 }
                 .contentShape(.rect)
             }
@@ -274,31 +292,32 @@ private struct HubUsageRow: View {
             .accessibilityIdentifier("hub-usage-\(login.pin)")
             if open { parts }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.horizontal, Theme.cellPadding)
+        .padding(.vertical, Space.p12)
+    }
+
+    private var chevron: some View {
+        Image(systemName: "chevron.right")
+            .font(.caption2.weight(.semibold)).foregroundStyle(Theme.tertiary)
+            .rotationEffect(.degrees(open ? 90 : 0))
+            .frame(width: Self.chevronWidth)
     }
 
     private var title: some View {
-        HStack(spacing: 6) {
-            Text(login.title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text)
-                .lineLimit(1).truncationMode(.middle)
-            if login.login?.fallback == true { Badge(text: "Fallback") }
-            if login.login == nil { Badge(text: "Removed") }
-        }
+        // A long name wraps between its parts, never cut: "ad…com" names no one.
+        Text(login.login == nil ? "Removed login" : login.title.unbroken)
+            .font(Theme.label).foregroundStyle(login.login == nil ? Theme.secondary : Theme.text)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private func amount(_ amount: UsageAmount) -> some View {
-        HStack(spacing: 10) {
-            if amount.turns == 0 {
-                Text("—").foregroundStyle(Theme.tertiary)
-            } else {
-                Text(UsageReport.tokens(amount.tokens)).foregroundStyle(Theme.secondary)
-                    .frame(minWidth: 56, alignment: .trailing)
-                Text(UsageReport.dollars(amount)).foregroundStyle(Theme.text)
-                    .frame(minWidth: 64, alignment: .trailing)
-            }
+        HStack(spacing: Space.p12) {
+            Text(amount.turns == 0 ? "—" : UsageReport.tokens(amount.tokens)).foregroundStyle(Theme.secondary)
+                .frame(width: Self.tokensWidth, alignment: .trailing)
+            Text(amount.turns == 0 ? "—" : UsageReport.dollars(amount)).foregroundStyle(Theme.text)
+                .frame(width: Self.costWidth, alignment: .trailing)
         }
-        .font(.caption.monospacedDigit())
+        .font(Theme.body.monospacedDigit())
     }
 
     @ViewBuilder private func limits(_ windows: (session: WindowLeft?, weekly: WindowLeft?)) -> some View {
@@ -311,17 +330,17 @@ private struct HubUsageRow: View {
 
     @ViewBuilder private var note: some View {
         if let limits = HubUsageReport.limits(login) {
-            Text(limits).foregroundStyle(Theme.tertiary).lineLimit(1)
+            Text(limits).foregroundStyle(Theme.tertiary).fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private func limit(_ name: String, _ window: WindowLeft) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Space.p6) {
             Text(name).foregroundStyle(Theme.secondary)
-            UsageBar(percent: window.percentUsed).frame(width: ProvidersColumns.bar)
+            HeadroomMeter(window: window).frame(width: ProvidersColumns.bar)
             Text("\(Int(window.percentLeft.rounded()))% left").monospacedDigit().foregroundStyle(Theme.text)
             if !window.resets.isEmpty {
-                Text("· \(window.resets)").foregroundStyle(Theme.tertiary)
+                Text("· resets in \(window.resets)").foregroundStyle(Theme.tertiary)
             }
         }
         .lineLimit(1)
@@ -332,36 +351,37 @@ private struct HubUsageRow: View {
     /// Machines, models and days side by side where they fit, else one under another.
     private var parts: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(alignment: .top, spacing: 24) {
+            HStack(alignment: .top, spacing: Space.p24) {
                 list("Machines", login.machines)
                 list("Models", login.models)
                 list("Days", login.days)
             }
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: Space.p12) {
                 list("Machines", login.machines)
                 list("Models", login.models)
                 list("Days", login.days)
             }
         }
-        .padding(.leading, 26)
-        .padding(.bottom, 4)
+        .padding(.leading, 32)
+        .padding(.bottom, Space.p4)
     }
 
     private func list(_ title: String, _ parts: [HubUsageReport.Part]) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.caption.weight(.semibold)).foregroundStyle(Theme.secondary)
+        VStack(alignment: .leading, spacing: Space.p6) {
+            Text(title).font(Theme.caption).foregroundStyle(Theme.tertiary)
             if parts.isEmpty {
-                Text("None in this period").font(.caption).foregroundStyle(Theme.tertiary)
+                Text("None in this period").font(Theme.meta).foregroundStyle(Theme.tertiary)
             }
             ForEach(parts) { part in
-                HStack(spacing: 10) {
+                HStack(spacing: Space.p12) {
                     Text(part.name).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.middle)
                         .frame(minWidth: 120, maxWidth: 220, alignment: .leading)
                     Text(UsageReport.tokens(part.amount.tokens)).foregroundStyle(Theme.secondary)
-                        .frame(width: 56, alignment: .trailing)
-                    Text(UsageReport.dollars(part.amount)).frame(width: 64, alignment: .trailing)
+                        .frame(width: Self.tokensWidth, alignment: .trailing)
+                    Text(UsageReport.dollars(part.amount)).foregroundStyle(Theme.text)
+                        .frame(width: Self.costWidth, alignment: .trailing)
                 }
-                .font(.caption.monospacedDigit())
+                .font(Theme.meta.monospacedDigit())
             }
         }
         .frame(maxWidth: 360, alignment: .leading)

@@ -74,6 +74,7 @@ struct HubPage: View {
         let machine = fleet.liveMachines.first { $0.hostId == hub }
         let stats = machine.flatMap { HubStats(machine: $0, sessions: fleet.sessions) }
         let owned = stats?.owned == true
+        let name = machine?.name ?? ""
         // The status sentence leads with the connection, so no chip repeats it.
         DetailPage(title: machine?.name ?? "Hub", status: stats?.status ?? "") {
             if tab == .secrets {
@@ -103,15 +104,12 @@ struct HubPage: View {
                 .accessibilityIdentifier("hub-tabs")
             }
             if owned && tab == .logins {
-                ProviderLoginsSection(logins: logins, owner: owned, add: { adding = LoginAdder(logins: logins) },
+                ProviderLoginsSection(logins: logins, hub: name, owner: owned,
+                                      add: { adding = LoginAdder(logins: logins) },
                                       signInAgain: { adding = LoginAdder(logins: logins, again: $0) },
-                                      remove: { confirming = removal(of: $0, hub: machine?.name ?? "") })
-                if let error {
-                    Text(error).font(.footnote).foregroundStyle(Theme.failure)
-                        .accessibilityIdentifier("provider-logins-change-error")
-                }
+                                      remove: { confirming = removal(of: $0, hub: name) })
             } else if owned && tab == .usage {
-                HubUsageSection(usage: usage, logins: logins,
+                HubUsageSection(usage: usage, logins: logins, hub: name,
                                 hostNames: Dictionary((machine?.hosts ?? []).map { ($0.hostId, $0.hostName) }) { a, _ in a })
             } else if owned && tab == .secrets {
                 VStack(alignment: .leading, spacing: 18) { sets(machine) }
@@ -141,7 +139,7 @@ struct HubPage: View {
             }
         }
         .sheet(item: Binding(get: { adding.map(AdderItem.init) }, set: { if $0 == nil { adding = nil } })) { item in
-            AddProviderLoginSheet(adder: item.adder)
+            AddProviderLoginSheet(adder: item.adder, hub: name)
         }
         .sheet(item: Binding(get: { editor.map(EditorItem.init) }, set: { if $0 == nil { editor = nil } })) { item in
             SecretEditorSheet(editor: item.editor)
@@ -149,11 +147,13 @@ struct HubPage: View {
         .destructiveConfirmation($confirming)
     }
 
-    /// What deleting one of the hub's logins asks first, the same as from the Providers list.
-    static func removal(of login: ProviderLogin, hub: String,
+    /// What deleting one of the hub's logins asks first, the same as from the Providers list,
+    /// naming it as the list of `among` does, never by its file.
+    static func removal(of login: ProviderLogin, among: [ProviderLogin] = [], hub: String,
                         perform: @escaping @MainActor () async -> String?) -> DestructiveAction {
-        .hubLogin(login.email ?? login.label ?? login.name, label: login.label ?? "",
-                  provider: ModelCatalog.providerName(login.provider), hub: hub, perform: perform)
+        let name = HubLogins.title(login, among: among)
+        return .hubLogin(login.email ?? name, label: name,
+                         provider: ModelCatalog.providerName(login.provider), hub: hub, perform: perform)
     }
 
     /// The sets, each with its secrets, and a field that creates one.
@@ -256,7 +256,7 @@ struct HubPage: View {
 
     /// What deleting `login` from the hub named `hub` asks first.
     private func removal(of login: ProviderLogin, hub: String) -> DestructiveAction {
-        Self.removal(of: login, hub: hub) { await attempt { try await logins.remove(login) } }
+        Self.removal(of: login, among: logins.logins, hub: hub) { await attempt { try await logins.remove(login) } }
     }
 
     /// Asks before deleting a set or a secret from the hub `machine`.
@@ -465,8 +465,8 @@ private struct SecretEditorSheet: View {
     }
 }
 
-/// A hub's overview: its sessions and size as quiet chips, then a row per host with how
-/// current the hub's copy of it is.
+/// A hub's overview: a row per machine that backs up to it, with how current the hub's copy
+/// of it is, and the hub's sessions and size above them.
 struct HubOverview: View {
     let fleet: Fleet
     let hub: HubStats
@@ -475,24 +475,24 @@ struct HubOverview: View {
     #endif
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            FlowLayout(spacing: 6) {
-                Chip(text: hub.sessions == 1 ? "1 session" : "\(hub.sessions) sessions")
+        VStack(alignment: .leading, spacing: Space.p8) {
+            SectionHeader(title: "Machines", count: hub.hosts.count) {
+                Text(summary).font(Theme.meta.monospacedDigit()).foregroundStyle(Theme.tertiary)
                     .help(Self.breakdown(hub.byState))
-                if hub.count(.idle) > 0 { Chip(text: "\(hub.count(.idle)) idle") }
-                if hub.count(.archived) > 0 { Chip(text: "\(hub.count(.archived)) archived") }
-                if let size = hub.size { Chip(text: size) }
             }
-            VStack(alignment: .leading, spacing: 8) {
-                SectionHeading(title: "Hosts", count: hub.hosts.count)
-                if hub.hosts.isEmpty {
-                    Text("No host backs up to this hub yet. Link one from its machine's Backup settings.")
-                        .font(.subheadline).foregroundStyle(Theme.tertiary)
-                } else {
-                    SortableTable("hub.hosts", rows: hub.hosts, sortedBy: TableSort(column: "Host"), columns: columns)
-                }
+            if hub.hosts.isEmpty {
+                EmptyState(symbol: "externaldrive", title: "No machine backs up here yet",
+                           message: "Turn on Backup on a machine’s page to keep its sessions on this hub.")
+                    .surface()
+            } else {
+                SortableTable("hub.hosts", rows: hub.hosts, sortedBy: TableSort(column: "Machine"), columns: columns)
             }
         }
+    }
+
+    /// "7 sessions · 245 MB".
+    private var summary: String {
+        [hub.sessions == 1 ? "1 session" : "\(hub.sessions) sessions", hub.size].compactMap(\.self).joined(separator: " · ")
     }
 
     private var compact: Bool {
@@ -506,31 +506,32 @@ struct HubOverview: View {
     private var columns: [SortableColumn<HubStats.Host>] {
         let now = hub.now
         var columns: [SortableColumn<HubStats.Host>] = [
-            SortableColumn("Host", value: \.name) { host in
-                HStack(spacing: 6) {
-                    Circle().fill(host.online ? Theme.success : Theme.failure).frame(width: 6, height: 6)
-                    Text(host.name).fontWeight(.semibold).lineLimit(1)
+            SortableColumn("Machine", value: \.name) { host in
+                HStack(spacing: Space.p8) {
+                    Text(host.name).font(Theme.label).foregroundStyle(Theme.text).lineLimit(1)
+                    if !host.online { Badge("Offline", tone: .neutral, dot: true) }
                 }
             },
-            SortableColumn("Freshness", width: compact ? nil : 220, value: { $0.freshness.behind(now: now) }) { host in
+            SortableColumn("Backed up", width: compact ? nil : 220, value: { $0.freshness.behind(now: now) }) { host in
                 FreshnessCell(host: host, now: now)
             },
         ]
         if !compact {
-            columns += [
-                SortableColumn("Sessions", width: 70, alignment: .trailing, value: \.sessions) { host in
-                    Text("\(host.sessions)").monospacedDigit()
-                },
-                SortableColumn("Top projects") { host in
-                    Text(host.topProjects.map { "\($0.name) \($0.sessions)" }.joined(separator: " · "))
+            columns.append(SortableColumn("Sessions", width: 80, alignment: .trailing, value: \.sessions) { host in
+                Text("\(host.sessions)").font(Theme.body.monospacedDigit()).foregroundStyle(Theme.text)
+            })
+            // An empty column says nothing: it shows once a machine has a project.
+            if hub.hosts.contains(where: { !$0.topProjects.isEmpty }) {
+                columns.append(SortableColumn("Busiest projects") { host in
+                    Text(host.topProjects.map(\.name).joined(separator: ", "))
                         .font(Theme.meta).foregroundStyle(Theme.secondary).lineLimit(1)
-                },
-            ]
+                })
+            }
         }
         return columns
     }
 
-    /// "3 running · 1 needs you · 49 idle": the sessions' states, on hover over their chip.
+    /// "3 running · 1 needs you · 49 idle": the sessions' states, on hover over their count.
     nonisolated static func breakdown(_ byState: [SessionState: Int]) -> String {
         let order: [SessionState] = [.running, .needsYou, .waiting, .idle, .done, .error, .moved, .archived]
         return order.compactMap { state in byState[state].map { "\($0) \(state.label.lowercased())" } }
@@ -538,21 +539,20 @@ struct HubOverview: View {
     }
 }
 
-/// How current the hub's copy of a host is: "✓ caught up" with its last batch, or "6 h
-/// behind" with a "Why?" that explains it.
+/// How current the hub's copy of a machine is: "Caught up" with its last batch, or "6 h behind"
+/// with a "Why?" that explains it.
 private struct FreshnessCell: View {
     let host: HubStats.Host
     let now: Date
     @State private var explaining = false
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Space.p6) {
             if let why = host.freshness.why(host: host.name, now: now) {
-                Chip(text: host.freshness.label(now: now), tint: Theme.attention)
+                Badge(host.freshness.label(now: now), tone: .warning, dot: true)
                 Button("Why?") { explaining.toggle() }
-                    .buttonStyle(.plain)
-                    .font(Theme.meta)
-                    .foregroundStyle(Theme.link)
+                    .buttonStyle(.ghost)
+                    .controlSize(.small)
                     .accessibilityIdentifier("freshness-why-\(host.id)")
                     .popover(isPresented: $explaining) {
                         Text(why)
@@ -560,11 +560,11 @@ private struct FreshnessCell: View {
                             .foregroundStyle(Theme.text)
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(width: 300, alignment: .leading)
-                            .padding(14)
+                            .padding(Space.p16)
                             .presentationCompactAdaptation(.popover)
                     }
             } else {
-                Chip(text: host.freshness.label(now: now), tint: Theme.success)
+                Badge(host.freshness.label(now: now), tone: .success, dot: true)
                 if let last = host.lastBatch ?? { if case .caughtUp(let last) = host.freshness { last } else { nil } }() {
                     RelativeTime(date: last).font(Theme.meta).foregroundStyle(Theme.tertiary).lineLimit(1)
                 }
