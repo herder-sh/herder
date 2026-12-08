@@ -318,7 +318,11 @@ private struct ReportCard: View {
     @Environment(\.transcriptExpanded) private var opened
     @State private var height: CGFloat = 0
     @State private var hovering = false
+    @Environment(\.minimumHitSize) private var hitSize
     private let folded: CGFloat = 132
+    /// What Show more adds under a folded report: the stack's spacing and the small button,
+    /// padded out to the platform's hit area.
+    private var more: CGFloat { Space.p12 + max(ControlHeight.sm, hitSize) }
 
     private var moreId: String { "\(id)-more" }
 
@@ -364,7 +368,7 @@ private struct ReportCard: View {
                 // Before it is measured, no taller than a folded report with its Show more: drawn
                 // in full first and folded a moment later, each report a lazy stack drew moved
                 // the rows under it by hundreds of points, as the reader scrolled up to it.
-                .frame(maxHeight: expanded ? nil : overflows ? folded : height == 0 ? folded + 24 : nil, alignment: .top)
+                .frame(maxHeight: expanded ? nil : overflows ? folded : height == 0 ? folded + more : nil, alignment: .top)
                 .clipped()
                 .mask {
                     LinearGradient(stops: [.init(color: .black, location: 0.7),
