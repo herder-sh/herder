@@ -712,8 +712,11 @@ private struct FollowsEnd: ViewModifier {
                 var next = state.follow(from: old, follows: follows)
                 // A move up and away from the end, a moment after the transcript moved itself, is
                 // that move landing on the stack's guess of its height, not the reader leaving:
-                // taken as theirs, a session opened short of its end and stayed there.
-                if follows && !next.follows, let movedAt, ContinuousClock.now - movedAt < .milliseconds(500) {
+                // taken as theirs, a session opened short of its end and stayed there. Unless a
+                // wheel moved it: its first tick moves the view before its phase says so, and
+                // was undone whenever the view had just gone to the end, as it does while a
+                // session streams.
+                if follows && !next.follows, !wheeled, let movedAt, ContinuousClock.now - movedAt < .milliseconds(500) {
                     next = TranscriptScrollState.Follow(follows: true, move: .toEnd)
                 }
                 follows = next.follows
