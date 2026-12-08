@@ -45,6 +45,7 @@ pub mod cliproxyapi;
 pub mod cloudflare;
 mod cloudflare_relay;
 mod conn;
+pub(crate) mod edits;
 mod fleet;
 mod host_secrets;
 pub mod install;
@@ -133,6 +134,8 @@ struct Shared {
     /// Pushes notifications about what hosts replicate.
     pusher: push::Pusher,
     artifacts: OnceLock<Arc<artifacts::Artifacts>>,
+    /// Artifact edit requests, routed to the requesters' hosts; set with `artifacts`.
+    edits: OnceLock<Arc<edits::Edits>>,
 }
 
 impl Shared {
@@ -216,8 +219,25 @@ impl Server {
                 cloudflare_relay,
                 pusher,
                 artifacts: OnceLock::new(),
+                edits: OnceLock::new(),
             }),
         }
+    }
+
+    /// Serves published artifacts from `artifacts`, and keeps their edit requests in `root`;
+    /// once per server.
+    fn use_artifacts(
+        &self,
+        artifacts: Arc<artifacts::Artifacts>,
+        root: &std::path::Path,
+    ) -> Result<Arc<edits::Edits>> {
+        let edits = Arc::new(edits::Edits::open(root, Arc::clone(&artifacts))?);
+        anyhow::ensure!(
+            self.shared.artifacts.set(artifacts).is_ok()
+                && self.shared.edits.set(Arc::clone(&edits)).is_ok(),
+            "artifact store already set"
+        );
+        Ok(edits)
     }
 
     /// Answers clients' settings commands with `settings`; once per server.
@@ -452,10 +472,7 @@ async fn serve_with(
         })
         .transpose()?;
     if let Some(artifacts) = &artifacts {
-        anyhow::ensure!(
-            server.shared.artifacts.set(Arc::clone(artifacts)).is_ok(),
-            "artifact store already set"
-        );
+        server.use_artifacts(Arc::clone(artifacts), data_dir.root())?;
         tokio::spawn(Arc::clone(artifacts).retain(shutdown.clone()));
     }
     if let Some(url) = &config.cliproxyapi {
@@ -775,6 +792,351 @@ mod tests {
         }
     }
 
+    /// A fake host on a replication connection to a hub, speaking raw messages.
+    struct FakeHost {
+        ws: client::Ws,
+    }
+
+    impl FakeHost {
+        /// Connects as `host` with the device key in `dir`, pairing with `code` the first
+        /// time, and reads the hub's hello.
+        async fn connect(
+            addr: std::net::SocketAddr,
+            fingerprint: &str,
+            dir: &std::path::Path,
+            host: &str,
+            code: Option<String>,
+        ) -> Self {
+            use futures_util::SinkExt;
+            let device = Replicator::device_key(dir).unwrap();
+            let config =
+                crate::config::HubConfig::new(addr.to_string(), fingerprint.to_owned(), code);
+            let connector = tokio_rustls::TlsConnector::from(Arc::new(
+                herder_client_core::auth::client_config(fingerprint, &device).unwrap(),
+            ));
+            let route = route::HubRoute::new(dir.to_path_buf());
+            let mut ws = client::dial(&config, &connector, &route).await.unwrap();
+            let hello = herder_protocol::HostMessage::Hello(herder_protocol::HostHello {
+                replication_version: herder_protocol::REPLICATION_VERSION,
+                host_id: HostId::new(host),
+                host_name: host.to_owned(),
+                build: "test".into(),
+                pairing_code: config.pairing_code.clone(),
+                attachments_cap: None,
+                relay: false,
+                cloudflare_relay: false,
+                wireguard_key: None,
+            });
+            ws.send(tokio_tungstenite::tungstenite::Message::text(
+                serde_json::to_string(&hello).unwrap(),
+            ))
+            .await
+            .unwrap();
+            let mut fake = Self { ws };
+            let herder_protocol::HubMessage::Hello(hello) = fake.next().await else {
+                panic!("the hub did not say hello");
+            };
+            assert!(hello.artifact_publication);
+            fake
+        }
+
+        async fn say(&mut self, message: herder_protocol::HostMessage) {
+            use futures_util::SinkExt;
+            self.ws
+                .send(tokio_tungstenite::tungstenite::Message::text(
+                    serde_json::to_string(&message).unwrap(),
+                ))
+                .await
+                .unwrap();
+        }
+
+        async fn next(&mut self) -> herder_protocol::HubMessage {
+            use futures_util::StreamExt;
+            loop {
+                let frame = tokio::time::timeout(Duration::from_secs(10), self.ws.next())
+                    .await
+                    .expect("the hub said nothing")
+                    .expect("the hub hung up")
+                    .unwrap();
+                if let tokio_tungstenite::tungstenite::Message::Text(text) = frame {
+                    return serde_json::from_str(&text).unwrap();
+                }
+            }
+        }
+
+        /// Announces the session `session` as this host's.
+        async fn session(&mut self, session: &herder_protocol::SessionId) {
+            self.say(herder_protocol::HostMessage::Session(
+                herder_protocol::SessionSummary {
+                    session_id: session.clone(),
+                    project_id: herder_protocol::ProjectId::new("chat"),
+                    chat: true,
+                    repo: "/chats".into(),
+                    branch: None,
+                    status: herder_protocol::SessionStatus::Running,
+                    prs: Vec::new(),
+                    parent: None,
+                    parent_host: None,
+                    task: None,
+                    title: None,
+                    head_seq: 0,
+                    updated_at: herder_protocol::Timestamp::now(),
+                    origin: None,
+                },
+            ))
+            .await;
+        }
+
+        /// Publishes `html` for `edit` from `session` after `base`; the hub's answer.
+        async fn publish(
+            &mut self,
+            request_id: u64,
+            edit: &herder_protocol::ArtifactEditId,
+            artifact: &herder_protocol::ArtifactId,
+            base: &herder_protocol::ArtifactVersionId,
+            session: &herder_protocol::SessionId,
+            html: &str,
+        ) -> (
+            herder_protocol::ArtifactVersionId,
+            herder_protocol::HubMessage,
+        ) {
+            let version_id =
+                herder_protocol::ArtifactVersionId::new(ulid::Ulid::generate().to_string());
+            self.say(herder_protocol::HostMessage::PublishArtifact {
+                request_id,
+                version: herder_protocol::ArtifactVersion {
+                    artifact_id: artifact.clone(),
+                    version_id: version_id.clone(),
+                    base_version_id: Some(base.clone()),
+                },
+                title: "Report".into(),
+                file: herder_protocol::AttachmentData {
+                    session_id: session.clone(),
+                    attachment: herder_protocol::Attachment {
+                        attachment_id: herder_protocol::AttachmentId::new(
+                            ulid::Ulid::generate().to_string(),
+                        ),
+                        media_type: herder_protocol::FILE_MEDIA_TYPE.into(),
+                        size: html.len() as u64,
+                        name: Some("report.html".into()),
+                    },
+                    data: herder_protocol::Bytes(html.as_bytes().to_vec()),
+                },
+                edit: Some(edit.clone()),
+            })
+            .await;
+            (version_id, self.next().await)
+        }
+    }
+
+    #[tokio::test]
+    async fn edit_requests_reach_the_requesters_host_and_only_one_racing_edit_lands() {
+        use herder_protocol::{
+            ArtifactEditStatus, ArtifactId, ArtifactPublishRefusal, ArtifactVersion,
+            ArtifactVersionId, HostMessage, HubMessage, PersonId, SessionId,
+        };
+
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        std::fs::create_dir(root.join("db")).unwrap();
+        std::fs::create_dir(root.join("tls")).unwrap();
+        let tls = Tls::load_or_create(&root.join("tls"), "hub").unwrap();
+        let fingerprint = tls.fingerprint().to_owned();
+        let auth = Arc::new(Auth::open(root).unwrap());
+        let code = |host: &str| Some(auth.mint_host(host, auth::PAIRING_TTL).unwrap().code);
+        let (laptop_code, desktop_code) = (code("laptop"), code("desktop"));
+        let hub = Server::new(
+            tls,
+            Arc::clone(&auth),
+            HubStore::open(root.join("db/hub.db")).unwrap(),
+            Host {
+                id: HostId::new("hub"),
+                name: "hub".into(),
+            },
+            LIVENESS_TIMEOUT,
+            Retention::default(),
+            None,
+        );
+        let artifacts = Arc::new(
+            artifacts::Artifacts::open(
+                root,
+                Arc::new(object_store::memory::InMemory::new()),
+                url::Url::parse("https://web.example.com").unwrap(),
+                None,
+            )
+            .unwrap(),
+        );
+        let edits = hub.use_artifacts(Arc::clone(&artifacts), root).unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let stop = CancellationToken::new();
+        let hub_task = tokio::spawn(hub.run_tunneled(vec![listener], None, stop.clone()));
+
+        // Someone else's host published the artifact.
+        let artifact = ArtifactId::new(ulid::Ulid::generate().to_string());
+        let first = ArtifactVersionId::new(ulid::Ulid::generate().to_string());
+        artifacts
+            .publish(
+                HostId::new("author-host"),
+                ArtifactVersion {
+                    artifact_id: artifact.clone(),
+                    version_id: first.clone(),
+                    base_version_id: None,
+                },
+                "Report".into(),
+                herder_protocol::AttachmentData {
+                    session_id: SessionId::new("author-session"),
+                    attachment: herder_protocol::Attachment {
+                        attachment_id: herder_protocol::AttachmentId::new("a"),
+                        media_type: herder_protocol::FILE_MEDIA_TYPE.into(),
+                        size: 3,
+                        name: Some("report.html".into()),
+                    },
+                    data: herder_protocol::Bytes(b"one".to_vec()),
+                },
+                false,
+            )
+            .await
+            .unwrap();
+        let alice = PersonId::new("alice");
+        let (laptop_dir, desktop_dir) = (root.join("laptop"), root.join("desktop"));
+        std::fs::create_dir_all(&laptop_dir).unwrap();
+        std::fs::create_dir_all(&desktop_dir).unwrap();
+
+        // Alice owns the laptop; the desktop is Bob's. Her request goes to the laptop only.
+        let mut laptop =
+            FakeHost::connect(addr, &fingerprint, &laptop_dir, "laptop", laptop_code).await;
+        laptop
+            .say(HostMessage::ArtifactEditors {
+                people: vec![alice.clone()],
+            })
+            .await;
+        let mut desktop =
+            FakeHost::connect(addr, &fingerprint, &desktop_dir, "desktop", desktop_code).await;
+        desktop
+            .say(HostMessage::ArtifactEditors {
+                people: vec![PersonId::new("bob")],
+            })
+            .await;
+        let laptop_id = HostId::new("laptop");
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while edits.hosts(&alice).first().map(|host| &host.host_id) != Some(&laptop_id) {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        let darker = edits
+            .request(&alice, &artifact, &first, None, "Make it darker")
+            .await
+            .unwrap();
+        let HubMessage::EditArtifact(sent) = laptop.next().await else {
+            panic!("the laptop got no edit");
+        };
+        assert_eq!(sent.edit_id, darker.edit_id);
+        assert_eq!(sent.person_id, alice);
+        assert_eq!(sent.file.data.0, b"one");
+        assert_eq!(sent.request, "Make it darker");
+
+        // A second edit from the same base, asked for while the laptop is away, waits for it
+        // and comes with the first again, which never finished.
+        drop(laptop);
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while edits.hosts(&alice)[0].online {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        let bolder = edits
+            .request(&alice, &artifact, &first, None, "Make it bolder")
+            .await
+            .unwrap();
+        let mut laptop = FakeHost::connect(addr, &fingerprint, &laptop_dir, "laptop", None).await;
+        laptop
+            .say(HostMessage::ArtifactEditors {
+                people: vec![alice.clone()],
+            })
+            .await;
+        let mut resent = Vec::new();
+        for _ in 0..2 {
+            let HubMessage::EditArtifact(edit) = laptop.next().await else {
+                panic!("the laptop got no edit");
+            };
+            resent.push(edit.edit_id);
+        }
+        resent.sort();
+        let mut expected = vec![darker.edit_id.clone(), bolder.edit_id.clone()];
+        expected.sort();
+        assert_eq!(resent, expected);
+
+        // Both run; the first to publish advances the head, the other is stale.
+        let (one, two) = (SessionId::new("editing-1"), SessionId::new("editing-2"));
+        for (edit, session) in [(&darker, &one), (&bolder, &two)] {
+            laptop.session(session).await;
+            laptop
+                .say(HostMessage::ArtifactEditStatus {
+                    edit_id: edit.edit_id.clone(),
+                    status: ArtifactEditStatus::Started {
+                        session_id: session.clone(),
+                    },
+                })
+                .await;
+        }
+        // Bob's host cannot publish for Alice's edit, even from a session of its own.
+        let stray = SessionId::new("stray");
+        desktop.session(&stray).await;
+        let (_, refused) = desktop
+            .publish(1, &darker.edit_id, &artifact, &first, &stray, "x")
+            .await;
+        assert_eq!(
+            refused,
+            HubMessage::ArtifactPublishRefused {
+                request_id: 1,
+                reason: ArtifactPublishRefusal::Forbidden
+            }
+        );
+        let (won, published) = laptop
+            .publish(2, &darker.edit_id, &artifact, &first, &one, "dark")
+            .await;
+        assert!(matches!(
+            published,
+            HubMessage::ArtifactPublished { request_id: 2, .. }
+        ));
+        let (_, lost) = laptop
+            .publish(3, &bolder.edit_id, &artifact, &first, &two, "bold")
+            .await;
+        assert_eq!(
+            lost,
+            HubMessage::ArtifactPublishRefused {
+                request_id: 3,
+                reason: ArtifactPublishRefusal::Conflict
+            }
+        );
+        assert_eq!(artifacts.head(&artifact).await.unwrap(), Some(won.clone()));
+        let listed = edits.list(&alice, &artifact);
+        assert_eq!(listed[0].published, vec![won]);
+        assert_eq!(listed[1].outcome, Some(edits::Outcome::Stale));
+        laptop
+            .say(HostMessage::ArtifactEditStatus {
+                edit_id: darker.edit_id.clone(),
+                status: ArtifactEditStatus::Finished {
+                    reply: Some("Darker now".into()),
+                },
+            })
+            .await;
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while edits.list(&alice, &artifact)[0].open() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+
+        stop.cancel();
+        hub_task.await.unwrap();
+    }
+
     #[tokio::test]
     async fn publish_uses_the_paired_hub_and_the_link_survives_host_shutdown() {
         use herder_protocol::{
@@ -822,7 +1184,7 @@ mod tests {
             )
             .unwrap(),
         );
-        assert!(hub.shared.artifacts.set(Arc::clone(&artifacts)).is_ok());
+        hub.use_artifacts(Arc::clone(&artifacts), root).unwrap();
         let hub_store = Arc::clone(&hub.shared.store);
         let web_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let web_address = web_listener.local_addr().unwrap();

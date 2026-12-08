@@ -93,6 +93,9 @@ pub(super) struct Content {
     pub(super) file: AttachmentData,
 }
 
+/// An artifact's versions, newest first, each with its title.
+pub(super) type History = Vec<(StoredArtifactVersion, String)>;
+
 pub(super) struct Artifacts {
     objects: Arc<dyn ObjectStore>,
     origin: url::Url,
@@ -118,12 +121,16 @@ impl Artifacts {
         })
     }
 
+    /// Commits `version` and returns its link. Only the session that published the head may
+    /// follow it, unless `by_edit`: the caller authorized the version by an edit request
+    /// ([`super::edits`]), and only the head check applies.
     pub(super) async fn publish(
         &self,
         host: HostId,
         version: ArtifactVersion,
         title: String,
         file: AttachmentData,
+        by_edit: bool,
     ) -> Result<String, Refusal> {
         if !valid_id(version.artifact_id.as_str())
             || !valid_id(version.version_id.as_str())
@@ -158,7 +165,7 @@ impl Artifacts {
         if !version.matches_head(head.as_ref().map(|head| &head.version.version_id)) {
             return Err(Refusal::Conflict);
         }
-        if let Some(head) = head {
+        if let Some(head) = head.filter(|_| !by_edit) {
             let previous = self
                 .read(&head.storage_ref)
                 .await
@@ -284,6 +291,48 @@ impl Artifacts {
             bail!("artifact {} has no bytes in storage", record.storage_ref);
         }
         Ok(None)
+    }
+
+    /// The version id of `artifact`'s head; `None` for an artifact the hub does not hold.
+    #[cfg_attr(not(test), expect(dead_code, reason = "the viewer's chat uses it"))]
+    pub(super) async fn head(&self, artifact: &ArtifactId) -> Result<Option<ArtifactVersionId>> {
+        let artifact = artifact.clone();
+        Ok(self
+            .timeline(move |store| store.artifact_head(&artifact))
+            .await?
+            .map(|record| record.version.version_id))
+    }
+
+    /// `base`'s content and `artifact`'s versions from `base` back, newest first, at most
+    /// `limit`, each with its title; `None` when the hub does not hold `base`.
+    pub(super) async fn history(
+        &self,
+        artifact: &ArtifactId,
+        base: &ArtifactVersionId,
+        limit: usize,
+    ) -> Result<Option<(Content, History)>> {
+        let (artifact, base) = (artifact.clone(), base.clone());
+        let records = self
+            .timeline(move |store| {
+                Ok(store
+                    .artifact_versions(&artifact)?
+                    .into_iter()
+                    .skip_while(|record| record.version.version_id != base)
+                    .take(limit)
+                    .collect::<Vec<_>>())
+            })
+            .await?;
+        let mut history = Vec::new();
+        let mut content = None;
+        for record in records {
+            // A version retention dropped meanwhile is left out.
+            let Some(read) = self.read(&record.storage_ref).await? else {
+                continue;
+            };
+            history.push((record, read.title.clone()));
+            content.get_or_insert(read);
+        }
+        Ok(content.map(|content| (content, history)))
     }
 
     /// Drops every version whose retention passed at `now`, other than a head, and then
@@ -421,6 +470,7 @@ mod tests {
                 version.clone(),
                 "Title".to_owned(),
                 file(session, text),
+                false,
             )
         };
         assert_eq!(publish(&first, &host, "s", "one").await, Ok(link.clone()));

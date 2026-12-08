@@ -407,6 +407,7 @@ mod tests {
                         },
                         data: FileBytes(html.as_bytes().to_vec()),
                     },
+                    false,
                 )
                 .await
                 .unwrap();
