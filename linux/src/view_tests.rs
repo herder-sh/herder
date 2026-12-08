@@ -2122,7 +2122,7 @@ fn remote_access_reads_the_fleets_reach_and_changes_its_routes() {
         assert!(has(&texts, wanted), "{wanted} in {texts:?}");
     }
     // Nothing reaches the fleet only when nothing is set up, so no import leads the page.
-    assert!(!has(&texts, "Import WireGuard Config…"));
+    assert!(!has(&texts, "Import WireGuard config…"));
     // The working ways come first, and each opens on its facts, one at a time.
     let ways: Vec<adw::ExpanderRow> = all_in(&window);
     let ways: Vec<adw::ExpanderRow> = ways
@@ -2266,7 +2266,7 @@ fn proxy_headers_are_typed_as_name_value_lines() {
         "Headers",
         "One per line, as Name: value. Sends cf-access-client-id, cf-access-client-secret now; \
          saving replaces them. Kept on this device only, never sent to the machine.",
-        "Remove Headers…",
+        "Remove headers…",
     ] {
         assert!(has(&texts, wanted), "{wanted} in {texts:?}");
     }

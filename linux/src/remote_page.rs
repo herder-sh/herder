@@ -198,7 +198,7 @@ fn own_vpn_steps(reach: &Reach) -> Vec<SetupOption> {
             format!(
                 "Click **{}**, then **Choose File…** for its `.conf`, or paste the config’s text.",
                 if reach.options.imported().is_empty() {
-                    "Import WireGuard Config…"
+                    "Import WireGuard config…"
                 } else {
                     "Import Another…"
                 }
@@ -677,7 +677,7 @@ impl RemotePage {
         status.append(&summary);
         // No way in is set up: the one thing to do is bring one.
         if !Way::ALL.iter().any(|way| way.set_up(reach)) {
-            let import = design::button("Import WireGuard Config…", Kind::Primary);
+            let import = design::button("Import WireGuard config…", Kind::Primary);
             import.set_valign(gtk::Align::Center);
             let page = self.clone();
             import.connect_clicked(move |button| page.import_config(button));
@@ -996,7 +996,7 @@ impl RemotePage {
         }
         let import = design::button(
             if imported.is_empty() {
-                "Import WireGuard Config…"
+                "Import WireGuard config…"
             } else {
                 "Import Another…"
             },
@@ -1722,7 +1722,7 @@ pub fn address_headers_dialog(
     };
     let message = label("", &["error", "caption"]);
     message.set_visible(false);
-    let remove = design::button("Remove Headers…", Kind::Danger);
+    let remove = design::button("Remove headers…", Kind::Danger);
     let mut fields: Vec<gtk::Widget> = vec![
         field("Headers", &help, &text).upcast(),
         message.clone().upcast(),
@@ -1815,7 +1815,7 @@ mod tests {
             )
         };
         let import = |reach: &Reach| own_vpn_steps(reach)[0].steps[1].clone();
-        assert!(import(&reach(Vec::new())).starts_with("Click **Import WireGuard Config…**"));
+        assert!(import(&reach(Vec::new())).starts_with("Click **Import WireGuard config…**"));
         let tunnel = Tunnel {
             id: "home".to_owned(),
             name: "Home router".to_owned(),

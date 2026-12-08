@@ -324,7 +324,7 @@ struct RemoteAccessView: View {
         DetailPage(title: title, status: access.summary) {
             // No way in is set up: the one thing to do is bring one.
             if !WayIn.allCases.contains(where: { $0.isSetUp(access) }) && !importing {
-                Button("Import WireGuard Config…") {
+                Button("Import WireGuard config…") {
                     withAnimation(Motion.standard) {
                         open = .ownVpn
                         importing = true
@@ -524,7 +524,7 @@ struct SetupOption: Hashable, Identifiable {
     static func ownVpn(_ access: FleetReach) -> [SetupOption] {
         let subnets = access.homeSubnets.isEmpty ? "" : " (`\(access.homeSubnets.joined(separator: ", "))`)"
         // The button as it reads above the steps.
-        let importLabel = access.options.imported.isEmpty ? "Import WireGuard Config…" : "Import Another…"
+        let importLabel = access.options.imported.isEmpty ? "Import WireGuard config…" : "Import Another…"
         #if os(iOS)
         let bring = "Tap **\(importLabel)**, then **Scan QR Code…** and point it at the code your server shows, or choose its `.conf` file."
         #else
