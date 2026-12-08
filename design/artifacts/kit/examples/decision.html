@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Where the hub keeps artifacts</title>
+<link rel="stylesheet" href="herder:kit">
+<style>
+  .options th:not(:first-child), .options td:not(:first-child) { width: 24%; }
+  .options tbody th { color: var(--text); font-size: var(--t-sm); white-space: normal; }
+  .options .pick { color: var(--text); }
+  .options td span.status + span { display: block; color: var(--text-2); font-size: var(--t-xs); margin-top: 2px; white-space: normal; }
+  .steps { margin: 0; padding-left: 1.2em; display: grid; gap: var(--s2); }
+  .steps li::marker { font-family: var(--mono); color: var(--text-3); font-size: var(--t-xs); }
+  @media (max-width: 720px) {
+    .options thead { display: none; }
+    .options tr { display: grid; grid-template-columns: 1fr; padding: var(--s3) 0; border-bottom: 1px solid var(--line); }
+    .options th, .options td { border: 0; padding: 2px 0; width: auto !important; }
+    .options tbody th { padding-bottom: var(--s2); }
+    .options td::before { content: attr(data-option); display: inline-block; width: 92px; color: var(--text-3); font-size: var(--t-xs); }
+    .options td span.status + span { margin-left: 92px; }
+  }
+</style>
+</head>
+<body>
+<main class="page narrow stack" style="--gap: 0">
+  <div class="stack" style="--gap: var(--s3)">
+    <p class="label">Decision · P32 web artifacts · 8 December</p>
+    <h1>Keep artifacts on the hub's disk by default; offer R2 for hubs that outgrow it</h1>
+    <p class="lede">Disk needs no account and no setup, and a year of a busy team's artifacts fits in under 4 GB. R2 is the one bucket worth supporting first: no egress fees, and S3's API, so plain S3 works through the same code.</p>
+  </div>
+
+  <section class="section">
+    <header><h2>Options against what we need</h2></header>
+    <table class="options">
+      <thead><tr><th>Need</th><th class="pick">Local disk · <span style="font-weight: 400">recommended</span></th><th>Cloudflare R2</th><th>Amazon S3</th></tr></thead>
+      <tbody>
+        <tr><th>Works on a fresh install</th>
+          <td data-option="Local disk"><span class="status" data-tone="success">Yes</span></td>
+          <td data-option="R2"><span class="status" data-tone="warning">Needs a bucket</span><span>and an API token</span></td>
+          <td data-option="S3"><span class="status" data-tone="warning">Needs a bucket</span><span>and IAM keys</span></td></tr>
+        <tr><th>Survives the hub's machine dying</th>
+          <td data-option="Local disk"><span class="status" data-tone="danger">No</span><span>only with backups</span></td>
+          <td data-option="R2"><span class="status" data-tone="success">Yes</span></td>
+          <td data-option="S3"><span class="status" data-tone="success">Yes</span></td></tr>
+        <tr><th>Cost for 4 GB, 50k views a month</th>
+          <td data-option="Local disk" class="mono">$0</td>
+          <td data-option="R2" class="mono">$0.08</td>
+          <td data-option="S3" class="mono">$0.47</td></tr>
+        <tr><th>Keeps files private to the hub</th>
+          <td data-option="Local disk"><span class="status" data-tone="success">Yes</span></td>
+          <td data-option="R2"><span class="status" data-tone="success">Yes</span><span>private bucket, hub proxies</span></td>
+          <td data-option="S3"><span class="status" data-tone="success">Yes</span><span>private bucket, hub proxies</span></td></tr>
+        <tr><th>Code to write</th>
+          <td data-option="Local disk"><span class="status" data-tone="success">Done</span><span>shipped in P32.4</span></td>
+          <td data-option="R2"><span class="status" data-tone="neutral">One client</span><span>covers S3 too</span></td>
+          <td data-option="S3"><span class="status" data-tone="neutral">Same client</span></td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="section">
+    <div class="callout" data-tone="warning">
+      <strong>What disk gives up</strong>
+      <p class="muted">A hub on one disk loses its artifacts with that disk. The hub's nightly backup already includes the artifact directory, so the fix is to say so in the storage settings, not to push everyone to a bucket.</p>
+    </div>
+  </section>
+
+  <section class="section">
+    <header><h2>Next</h2></header>
+    <ol class="steps">
+      <li>Show where artifacts are kept, and their size, on the hub's storage page.</li>
+      <li>Add an S3-compatible store, tested against R2 and MinIO.</li>
+      <li>Move existing artifacts when the owner switches stores, without changing any link.</li>
+    </ol>
+  </section>
+
+  <section class="section">
+    <details>
+      <summary>How the costs were worked out</summary>
+      <p class="small muted" style="margin-top: var(--s2)">4 GB stored and 50,000 reads of 80 KB each, at list prices, ignoring free tiers. R2: $0.015 per GB-month and $0.36 per million reads, with no egress fee. S3 Standard: $0.023 per GB-month, $0.40 per million reads and $0.09 per GB out.</p>
+    </details>
+  </section>
+</main>
+</body>
+</html>
