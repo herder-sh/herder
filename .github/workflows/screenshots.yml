@@ -28,7 +28,7 @@ env:
 jobs:
   screenshots:
     name: screenshots
-    runs-on: macos-latest
+    runs-on: ${{ vars.MAC_RUNNER != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.MAC_RUNNER) || 'macos-latest' }}
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7

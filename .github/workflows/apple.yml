@@ -7,6 +7,10 @@ name: apple
 # runner to find that out. The iOS and macOS jobs then run side by side on them. macOS runners
 # are few and shared by every PR, so the builds that only ship (the iOS device build and the
 # Release macOS app, uploaded as an artifact) run on main alone.
+#
+# The macOS jobs run on our own Mac when the repo variable MAC_RUNNER holds its labels as JSON,
+# e.g. ["self-hosted","macOS","ARM64"]; otherwise on GitHub's. Pull requests from forks always
+# run on GitHub's, so a contributor's code never runs on our machine.
 
 on:
   pull_request:
@@ -74,7 +78,7 @@ jobs:
     name: bindings
     needs: key
     if: needs.key.outputs.hit != 'true'
-    runs-on: macos-latest
+    runs-on: ${{ vars.MAC_RUNNER != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.MAC_RUNNER) || 'macos-latest' }}
     steps:
       - uses: actions/checkout@v7
       - name: Install the toolchain and the Apple targets
@@ -110,7 +114,7 @@ jobs:
     # no macOS runner picks it up), which left nothing to restore and failed each job here on
     # the cache miss.
     if: ${{ !failure() && !cancelled() && needs.bindings.result != 'cancelled' && github.base_ref != 'ds-1-foundation' }}
-    runs-on: macos-latest
+    runs-on: ${{ vars.MAC_RUNNER != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.MAC_RUNNER) || 'macos-latest' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
@@ -153,7 +157,7 @@ jobs:
     # Only on the build's products. `!failure()` holds for a build GitHub cancelled (no macOS
     # runner took it), and each shard then took a runner to fail on the missing artifact.
     if: ${{ !cancelled() && needs.ios-build.result == 'success' }}
-    runs-on: macos-latest
+    runs-on: ${{ vars.MAC_RUNNER != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.MAC_RUNNER) || 'macos-latest' }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -336,7 +340,7 @@ jobs:
     name: watch
     needs: [key, bindings]
     if: ${{ !failure() && !cancelled() && needs.bindings.result != 'cancelled' && github.base_ref != 'ds-1-foundation' }}
-    runs-on: macos-latest
+    runs-on: ${{ vars.MAC_RUNNER != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.MAC_RUNNER) || 'macos-latest' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
@@ -422,7 +426,7 @@ jobs:
     name: ios-device
     needs: [key, bindings]
     if: ${{ !failure() && !cancelled() && needs.bindings.result != 'cancelled' && github.event_name == 'push' }}
-    runs-on: macos-latest
+    runs-on: ${{ vars.MAC_RUNNER != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.MAC_RUNNER) || 'macos-latest' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
@@ -456,7 +460,7 @@ jobs:
     if: >-
       ${{ !failure() && !cancelled() && needs.bindings.result != 'cancelled' && (github.event_name != 'pull_request' ||
       contains(github.event.pull_request.labels.*.name, 'full-ci')) }}
-    runs-on: macos-latest
+    runs-on: ${{ vars.MAC_RUNNER != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.MAC_RUNNER) || 'macos-latest' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
@@ -514,7 +518,7 @@ jobs:
     # no macOS runner picks it up), which left nothing to restore and failed each job here on
     # the cache miss.
     if: ${{ !failure() && !cancelled() && needs.bindings.result != 'cancelled' }}
-    runs-on: macos-latest
+    runs-on: ${{ vars.MAC_RUNNER != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.MAC_RUNNER) || 'macos-latest' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
@@ -587,7 +591,7 @@ jobs:
     if: >-
       ${{ !failure() && !cancelled() && needs.bindings.result != 'cancelled' && (github.event_name != 'pull_request' ||
       contains(github.event.pull_request.labels.*.name, 'full-ci')) }}
-    runs-on: macos-latest
+    runs-on: ${{ vars.MAC_RUNNER != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.MAC_RUNNER) || 'macos-latest' }}
     strategy:
       fail-fast: false
       matrix:
