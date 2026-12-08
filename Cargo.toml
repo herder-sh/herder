@@ -46,7 +46,7 @@ hyper-util = { version = "0.1", features = ["client-legacy", "http1", "http2", "
 image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 insta = "1"
 jiff = { version = "1.0", features = ["serde"] }
-jsonschema = { version = "0.63", default-features = false }
+jsonschema = { version = "0.64", default-features = false }
 nix = { version = "0.32", features = ["fs", "hostname", "net", "poll", "signal"] }
 # Published artifacts on disk or S3-compatible storage. S3 signs with ring and sends through
 # herder's own hyper client, so neither aws-lc-rs nor reqwest is pulled in.
