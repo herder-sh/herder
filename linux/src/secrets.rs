@@ -829,7 +829,8 @@ pub fn request_card(
 pub fn store_ask(asked: Asked, secret: SecretStoreRequest) -> (gtk::Box, Rc<dyn Fn()>) {
     let ask = vbox(12);
     let head = vbox(4);
-    let question_label = wrapped(&question(&secret, None), false);
+    // A long UPPER_SNAKE name breaks at its words, never mid-word.
+    let question_label = wrapped(&crate::design::unbroken(&question(&secret, None)), false);
     question_label.add_css_class("heading");
     head.append(&question_label);
     if !secret.description.is_empty() {
@@ -883,7 +884,12 @@ pub fn store_ask(asked: Asked, secret: SecretStoreRequest) -> (gtk::Box, Rc<dyn 
     let redraw_question = {
         let (secret, hub_name, question_label) =
             (secret.clone(), Rc::clone(&hub_name), question_label.clone());
-        move || question_label.set_label(&question(&secret, hub_name.borrow().as_deref()))
+        move || {
+            question_label.set_label(&crate::design::unbroken(&question(
+                &secret,
+                hub_name.borrow().as_deref(),
+            )))
+        }
     };
     {
         let (asked, secret, picker, problem_line) = (

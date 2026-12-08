@@ -159,6 +159,9 @@ import Testing
         #expect(name.contains("1\u{2060}.\u{200B}example"))
         #expect(!name.contains("\u{200B}-"))
         #expect("~/code/app".breakable.hasPrefix("\u{2060}~\u{2060}\u{2060}/\u{2060}code"))
+        // An UPPER_SNAKE secret name splits at its words, not mid-word.
+        #expect("WEBHOOK_SIGNING_SECRET".breakable.contains("SIGNING\u{2060}_\u{200B}SECRET"))
+        #expect(!"WEBHOOK_SIGNING_SECRET".unbroken.contains("\u{200B}"))
     }
 
     /// What has to fit a line to stay whole is the text's longest word: the machine's name.

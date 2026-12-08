@@ -178,7 +178,12 @@ private struct SetSection: View {
     var body: some View {
         let inSet = secrets.secrets(in: set.name)
         VStack(alignment: .leading, spacing: Space.p8) {
-            SectionHeader(title: set.name, count: inSet.count) {
+            // As a SectionHeader, but a set's name wraps rather than cuts: it is a name people
+            // tell sets apart by.
+            HStack(alignment: .firstTextBaseline, spacing: Space.p6) {
+                NameText(text: set.name, font: Theme.title)
+                Text("\(inSet.count)").font(Theme.meta.monospacedDigit()).foregroundStyle(Theme.tertiary)
+                Spacer(minLength: Space.p8)
                 MoreMenu(help: "Actions for the set \(set.name)") {
                     Button("Add Secret…", systemImage: "plus", action: add)
                     Divider()
@@ -186,8 +191,11 @@ private struct SetSection: View {
                     Button("Delete Set…", systemImage: "trash", role: .destructive, action: deleteSet)
                         .disabled(!inSet.isEmpty)
                 }
+                .controlSize(.small)
                 .accessibilityIdentifier("secret-set-menu-\(set.name)")
             }
+            .accessibilityElement(children: .contain)
+            .accessibilityAddTraits(.isHeader)
             SettingsGroup {
                 ForEach(inSet, id: \.name) { secret in
                     SecretRow(secret: secret, replace: { replace(secret) }, delete: { delete(secret) })
