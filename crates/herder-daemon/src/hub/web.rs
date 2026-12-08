@@ -15,6 +15,7 @@ use tracing::{debug, info, warn};
 
 use super::artifacts::Artifacts;
 use super::chat::{Chat, MAX_FORM_BYTES};
+use super::preview::{self, Format};
 use super::sign_in::SignIn;
 use crate::config::HubWebConfig;
 
@@ -166,9 +167,6 @@ pub(super) const THEME: &str = r":root{
 /// The herder mark, as the web pages show it.
 pub(super) const MARK: &str = include_str!("../../../../site/favicon.svg");
 
-/// Serve preview bytes under a CSP sandbox even when someone opens the preview route directly.
-pub(super) const PREVIEW_CSP: &str = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; form-action 'none'; base-uri 'none'";
-
 async fn artifact_response(
     artifacts: &Artifacts,
     path: &str,
@@ -212,22 +210,18 @@ async fn artifact_response(
     } else {
         ("", "")
     };
-    let html = content.file.attachment.name.as_ref().is_some_and(|name| {
-        std::path::Path::new(name)
-            .extension()
-            .and_then(|ext| ext.to_str())
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("html") || ext.eq_ignore_ascii_case("htm"))
-    });
+    let format = Format::of(content.file.attachment.name.as_deref());
     let mut response = Response::builder()
         .header("X-Content-Type-Options", "nosniff")
         .header("Referrer-Policy", "no-referrer")
         .header(CACHE_CONTROL, "no-store");
     let bytes = match view {
-        Some("preview") if html => {
+        Some("preview") if let Some(format) = format => {
+            let preview = preview::render(format, &content.title, content.file.data.0);
             response = response
-                .header(CONTENT_TYPE, "text/html; charset=utf-8")
-                .header(CONTENT_SECURITY_POLICY, PREVIEW_CSP);
-            content.file.data.0
+                .header(CONTENT_TYPE, preview.content_type)
+                .header(CONTENT_SECURITY_POLICY, preview.csp);
+            preview.body
         }
         Some("download") => {
             response = response
@@ -252,7 +246,7 @@ async fn artifact_response(
                     "<li><a href='/a/{id}/v/{id_version}{keep}'{selected}>Version {number}</a></li>"
                 ));
             }
-            let is_preview = html && view != Some("code");
+            let is_preview = format.is_some() && view != Some("code");
             let panel = if is_preview {
                 format!(
                     "<iframe title='Artifact preview' sandbox='allow-scripts' src='{exact_url}?view=preview'></iframe>"
@@ -276,7 +270,7 @@ async fn artifact_response(
                 Some(_) => exact_url.clone(),
                 None => format!("/a/{id}"),
             };
-            let chat_link = match (chat, chat_open, is_preview || !html) {
+            let chat_link = match (chat, chat_open, is_preview || format.is_none()) {
                 (false, ..) => String::new(),
                 (true, true, true) => format!("<a href='{here}' aria-current='page'>Chat</a>"),
                 (true, true, false) => {
@@ -287,7 +281,7 @@ async fn artifact_response(
             };
             // On a phone the chat takes the preview's place, so no view shows as current.
             let body_class = if chat_open { " class='chat-open'" } else { "" };
-            let tabs = if html {
+            let tabs = if format.is_some() {
                 let (preview_current, code_current) = if is_preview {
                     (" aria-current='page'", "")
                 } else {
@@ -552,7 +546,7 @@ mod tests {
         let latest_source = request(addr, "GET", &format!("/a/{id}?view=code")).await;
         assert!(latest_source.contains("&lt;p&gt;Updated&lt;/p&gt;"));
         let exact = request(addr, "GET", &format!("/a/{id}/v/{first}?view=preview")).await;
-        assert!(exact.contains(PREVIEW_CSP));
+        assert!(exact.contains(preview::SCRIPTED_CSP));
         assert!(exact.contains("<script>document.body.textContent='Original'</script>"));
         let attachment = request(addr, "GET", &format!("/a/{id}/v/{first}?view=download")).await;
         assert!(attachment.contains("content-disposition: attachment"));
@@ -563,6 +557,154 @@ mod tests {
         );
         shutdown.cancel();
         task.await.unwrap();
+    }
+
+    async fn publish_file(artifacts: &Artifacts, name: &str, data: &[u8]) -> String {
+        use herder_protocol::{
+            ArtifactId, ArtifactVersion, ArtifactVersionId, Attachment, AttachmentData,
+            AttachmentId, Bytes as FileBytes, FILE_MEDIA_TYPE, HostId, SessionId,
+        };
+
+        let id = ArtifactId::new(ulid::Ulid::generate().to_string());
+        artifacts
+            .publish(
+                HostId::new("publisher"),
+                ArtifactVersion {
+                    artifact_id: id.clone(),
+                    version_id: ArtifactVersionId::new(ulid::Ulid::generate().to_string()),
+                    base_version_id: None,
+                },
+                name.to_owned(),
+                AttachmentData {
+                    session_id: SessionId::new("session"),
+                    attachment: Attachment {
+                        attachment_id: AttachmentId::new("attachment"),
+                        media_type: FILE_MEDIA_TYPE.to_owned(),
+                        size: data.len() as u64,
+                        name: Some(name.to_owned()),
+                    },
+                    data: FileBytes(data.to_vec()),
+                },
+                false,
+            )
+            .await
+            .unwrap();
+        format!("/a/{id}")
+    }
+
+    fn open_artifacts(root: &std::path::Path) -> Arc<Artifacts> {
+        std::fs::create_dir(root.join("db")).unwrap();
+        let origin = url::Url::parse("https://web.example.com").unwrap();
+        let storage =
+            super::super::artifact_storage::open(&crate::config::ArtifactStorage::Disk, root)
+                .unwrap();
+        Arc::new(Artifacts::open(root, storage, origin, None).unwrap())
+    }
+
+    #[tokio::test]
+    async fn each_format_previews_in_its_sandbox_and_others_show_source() {
+        let tmp = tempfile::tempdir().unwrap();
+        let artifacts = open_artifacts(tmp.path());
+        let cases = [
+            (
+                "notes.md",
+                "# Notes\n\n<b>raw</b>",
+                "text/html",
+                preview::STATIC_CSP,
+                "<h1>Notes</h1>",
+            ),
+            (
+                "logo.svg",
+                "<svg xmlns='http://www.w3.org/2000/svg'><circle r='4'/></svg>",
+                "image/svg+xml",
+                preview::SCRIPTED_CSP,
+                "<circle r='4'/>",
+            ),
+            (
+                "App.jsx",
+                "export default () => <p>Hi</p>",
+                "text/html",
+                preview::SCRIPTED_CSP,
+                "Sucrase",
+            ),
+            (
+                "App.tsx",
+                "export default (): JSX.Element => <p>Hi</p>",
+                "text/html",
+                preview::SCRIPTED_CSP,
+                r#""typescript":true"#,
+            ),
+        ];
+        let mut paths = Vec::new();
+        for (name, source, ..) in &cases {
+            paths.push(publish_file(&artifacts, name, source.as_bytes()).await);
+        }
+        paths.push(publish_file(&artifacts, "data.json", b"{\"a\":\"<b>\"}").await);
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let shutdown = CancellationToken::new();
+        let task = tokio::spawn(serve(
+            listener,
+            Some(artifacts),
+            None,
+            None,
+            shutdown.clone(),
+        ));
+        for ((name, _, content_type, csp, body), path) in cases.iter().zip(&paths) {
+            let viewer = request(addr, "GET", path).await;
+            assert!(viewer.contains("sandbox='allow-scripts'"), "{name}");
+            let preview = request(addr, "GET", &format!("{path}?view=preview")).await;
+            assert!(
+                preview.contains(&format!("content-type: {content_type}")),
+                "{name}"
+            );
+            assert!(
+                preview.contains(&format!("content-security-policy: {csp}\r\n")),
+                "{name}"
+            );
+            assert!(preview.contains(body), "{name}");
+        }
+        let json = &paths[4];
+        for view in ["", "?view=preview"] {
+            let page = request(addr, "GET", &format!("{json}{view}")).await;
+            assert!(!page.contains("<iframe"));
+            assert!(page.contains("{&quot;a&quot;:&quot;&lt;b&gt;&quot;}"));
+        }
+        shutdown.cancel();
+        task.await.unwrap();
+    }
+
+    /// Serves each file in `$PREVIEW_FIXTURES` as an artifact for the browser check in
+    /// `design/artifacts/previews/check.cjs`, until the process is killed.
+    #[tokio::test]
+    #[ignore = "run by the browser check"]
+    async fn serve_preview_fixtures() {
+        let directory = std::env::var("PREVIEW_FIXTURES").unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let artifacts = open_artifacts(tmp.path());
+        let mut paths = serde_json::Map::new();
+        for entry in std::fs::read_dir(directory).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_str().unwrap().to_owned();
+            let data = std::fs::read(&path).unwrap();
+            paths.insert(
+                name.clone(),
+                publish_file(&artifacts, &name, &data).await.into(),
+            );
+        }
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        println!(
+            "preview fixtures: {}",
+            serde_json::json!({ "origin": format!("http://{}", listener.local_addr().unwrap()), "paths": paths })
+        );
+        serve(
+            listener,
+            Some(artifacts),
+            None,
+            None,
+            CancellationToken::new(),
+        )
+        .await;
     }
 
     #[tokio::test]

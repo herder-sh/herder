@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 220" font-family="system-ui, sans-serif">
+  <title>How an artifact reaches a viewer</title>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0 10 5 0 10z" fill="#6e6e73"/>
+    </marker>
+  </defs>
+  <rect width="640" height="220" fill="#f6f7f9"/>
+  <g font-size="15" text-anchor="middle">
+    <rect x="30" y="70" width="150" height="80" rx="12" fill="#fff" stroke="#d4d4d4"/>
+    <text x="105" y="106" font-weight="600" fill="#1d1d1f">Agent</text>
+    <text x="105" y="128" font-size="13" fill="#6e6e73">publish</text>
+    <rect x="245" y="70" width="150" height="80" rx="12" fill="#e8f1fe" stroke="#007aff"/>
+    <text x="320" y="106" font-weight="600" fill="#1d1d1f">Hub</text>
+    <text x="320" y="128" font-size="13" fill="#6e6e73">versions on disk</text>
+    <rect x="460" y="70" width="150" height="80" rx="12" fill="#fff" stroke="#d4d4d4"/>
+    <text x="535" y="106" font-weight="600" fill="#1d1d1f">Viewer</text>
+    <text x="535" y="128" font-size="13" fill="#6e6e73">sandboxed preview</text>
+  </g>
+  <g stroke="#6e6e73" stroke-width="2" marker-end="url(#arrow)">
+    <line x1="184" y1="110" x2="239" y2="110"/>
+    <line x1="399" y1="110" x2="454" y2="110"/>
+  </g>
+</svg>
