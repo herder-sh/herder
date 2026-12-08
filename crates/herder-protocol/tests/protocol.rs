@@ -1473,6 +1473,7 @@ fn server_fixtures() -> Vec<ServerMessage> {
             command_id: CommandId::new("01J9COMMAND"),
             result: CommandResult::BrowserLoginRequest {
                 hostname: "hub.example.test".into(),
+                client: "Safari on macOS".into(),
                 expires_at: "2026-10-03T12:10:00Z".parse().unwrap(),
             },
         },
@@ -1483,7 +1484,9 @@ fn server_fixtures() -> Vec<ServerMessage> {
                     session_id: BrowserSessionId::new("01J9BROWSER"),
                     person_id: person_id(),
                     hostname: "hub.example.test".into(),
-                    expires_at: "2026-10-04T12:10:00Z".parse().unwrap(),
+                    client: "Safari on macOS".into(),
+                    created_at: "2026-10-03T12:05:00Z".parse().unwrap(),
+                    expires_at: "2026-11-02T12:05:00Z".parse().unwrap(),
                 }],
             },
         },

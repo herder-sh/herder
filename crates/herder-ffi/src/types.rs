@@ -1213,6 +1213,7 @@ pub enum CommandResult {
     },
     BrowserLoginRequest {
         hostname: String,
+        client: String,
         expires_at: Timestamp,
     },
     BrowserSessions {
@@ -1398,6 +1399,8 @@ pub struct BrowserSession {
     pub session_id: BrowserSessionId,
     pub person_id: PersonId,
     pub hostname: String,
+    pub client: String,
+    pub created_at: Timestamp,
     pub expires_at: Timestamp,
 }
 

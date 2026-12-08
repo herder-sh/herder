@@ -1358,6 +1358,15 @@
       "description": "Metadata for an active browser session. Its cookie and claim secret stay in the\nbrowser flow. A session is scoped to the exact web hostname of its issuing hub.",
       "type": "object",
       "properties": {
+        "client": {
+          "description": "The browser, as the hub reads its user agent when the sign-in started, e.g.\n`Safari on macOS`. Untrusted and for display only.",
+          "type": "string"
+        },
+        "created_at": {
+          "description": "When the browser claimed the session.",
+          "type": "string",
+          "format": "date-time"
+        },
         "expires_at": {
           "description": "When the session ceases to authorize browser requests.",
           "type": "string",
@@ -1380,6 +1389,8 @@
         "session_id",
         "person_id",
         "hostname",
+        "client",
+        "created_at",
         "expires_at"
       ]
     },
@@ -2037,6 +2048,10 @@
           "description": "The pending browser sign-in, answering `inspect_browser_login`.",
           "type": "object",
           "properties": {
+            "client": {
+              "description": "The browser asking, as the hub reads its user agent, e.g. `Safari on macOS`.\nUntrusted and for display only.",
+              "type": "string"
+            },
             "expires_at": {
               "description": "When the request can no longer be approved or claimed.",
               "type": "string",
@@ -2054,6 +2069,7 @@
           "required": [
             "type",
             "hostname",
+            "client",
             "expires_at"
           ]
         },

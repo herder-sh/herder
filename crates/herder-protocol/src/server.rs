@@ -36,6 +36,12 @@ pub struct BrowserSession {
     pub person_id: PersonId,
     /// The canonical web hostname, without scheme, port, or path.
     pub hostname: String,
+    /// The browser, as the hub reads its user agent when the sign-in started, e.g.
+    /// `Safari on macOS`. Untrusted and for display only.
+    pub client: String,
+    /// When the browser claimed the session.
+    #[schemars(with = "crate::TimestampSchema")]
+    pub created_at: Timestamp,
     /// When the session ceases to authorize browser requests.
     #[schemars(with = "crate::TimestampSchema")]
     pub expires_at: Timestamp,
@@ -820,6 +826,9 @@ pub enum CommandResult {
     BrowserLoginRequest {
         /// The hub's canonical web hostname, without scheme, port, or path.
         hostname: String,
+        /// The browser asking, as the hub reads its user agent, e.g. `Safari on macOS`.
+        /// Untrusted and for display only.
+        client: String,
         /// When the request can no longer be approved or claimed.
         #[schemars(with = "crate::TimestampSchema")]
         expires_at: Timestamp,
