@@ -407,9 +407,9 @@ struct ProvidersView: View {
             ActivityToolbarButton(fleet: fleet) { sheet = .activity }
             let updatable = overview.updatable
             if !updatable.isEmpty {
-                Button("Update All (\(updatable.count))", systemImage: "arrow.down.circle") { fleet.update(updatable) }
+                Button("Update all (\(updatable.count))", systemImage: "arrow.down.circle") { fleet.update(updatable) }
             }
-            Button("Add Account", systemImage: "plus") { sheet = .addAccount }
+            Button("Add account", systemImage: "plus") { sheet = .addAccount }
             #endif
         }
         .refreshable { await fleet.refreshUsage(over: period, force: true) }
@@ -678,7 +678,7 @@ struct ProvidersPage: View {
     private var empty: some View {
         EmptyState(symbol: "person.crop.circle.badge.plus", title: "No accounts yet",
                    message: "Add a Claude, Codex, Cursor or OpenCode login to run sessions on your machines.") {
-            Button("Add Account") { actions.addAccount() }.buttonStyle(.primary)
+            Button("Add account") { actions.addAccount() }.buttonStyle(.primary)
         }
     }
 }
@@ -696,6 +696,7 @@ struct ProviderAccountRow: View {
     /// a machine's login from one machine.
     var removals: [Removal] = []
     @Environment(\.touchLayout) private var touch
+    @State private var hovered = false
 
     struct Removal {
         let title: String
@@ -712,26 +713,19 @@ struct ProviderAccountRow: View {
     }
 
     var body: some View {
-        DataRow(title: login.title, subtitle: Self.subtitle(login), titleTruncation: .middle, open: open) {
-            ProviderMark(provider: login.provider, size: 15)
-                .frame(width: 28, height: 28)
-                .background(Theme.raised, in: .circle)
-        } accessories: {
-            if !login.signedOutEverywhere, let tightest = login.tightest {
-                HStack(spacing: Space.p6) {
-                    // On iPhone the subtitle says where the login works; the bar would cut it.
-                    if !touch { HeadroomMeter(window: tightest.window, height: 4).frame(width: 44) }
-                    Text("\(Int(tightest.window.percentLeft.rounded()))%").font(Theme.meta.monospacedDigit())
-                        .foregroundStyle(tightest.window.headroom == .plenty ? Theme.secondary : tightest.window.headroom.color)
-                        .frame(width: 32, alignment: .trailing)
-                }
-                .help("\(tightest.label) window: \(Int(tightest.window.percentLeft.rounded()))% left")
-            }
-            let state = Self.state(login)
-            Badge(state.text, tone: state.tone, dot: true).frame(minWidth: touch ? nil : 72, alignment: .leading)
-        } menu: {
-            menuItems
+        // DataRow's anatomy, with a scope line it can't draw: the scope's glyph, and every name
+        // in it whole, wrapping rather than cut, as this line is what tells two logins of one
+        // email apart.
+        HStack(spacing: Space.p12) {
+            Button(action: open) { main }.buttonStyle(.plain)
+            MoreMenu(help: "Actions for \(login.title)") { menuItems }.controlSize(.small)
         }
+        .padding(.horizontal, Theme.cellPadding)
+        .padding(.vertical, Space.p8)
+        .frame(minHeight: Theme.tallRowHeight)
+        .background(hovered ? Theme.hover : .clear)
+        .onHover { hovered = $0 }
+        .animation(Motion.quick, value: hovered)
         .contextMenu { menuItems }
         #if os(iOS)
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
@@ -746,6 +740,48 @@ struct ProviderAccountRow: View {
         }
         #endif
         .accessibilityIdentifier("providers.accounts.\(login.id)")
+    }
+
+    private var main: some View {
+        HStack(spacing: Space.p12) {
+            ProviderMark(provider: login.provider, size: 15)
+                .frame(width: 28, height: 28)
+                .background(Theme.raised, in: .circle)
+            VStack(alignment: .leading, spacing: Space.p2) {
+                NameText(text: login.title, font: Theme.label, lineLimit: 2).truncationMode(.middle)
+                HStack(alignment: .firstTextBaseline, spacing: Space.p4) {
+                    Image(systemName: Self.scope(login).symbol).imageScale(.small)
+                    NameText(text: Self.subtitle(login), font: Theme.meta, color: Theme.secondary)
+                }
+                .foregroundStyle(Theme.secondary)
+                // On iPhone the state takes its own line, so the scope line has the row's width.
+                if touch { HStack(spacing: Space.p8) { accessories }.padding(.top, Space.p2) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .layoutPriority(1)
+            if !touch { HStack(spacing: Space.p6) { accessories }.fixedSize() }
+        }
+        .contentShape(.rect)
+    }
+
+    /// What is left of its tightest window, and its state.
+    @ViewBuilder private var accessories: some View {
+        if !login.signedOutEverywhere, let tightest = login.tightest {
+            HStack(spacing: Space.p6) {
+                HeadroomMeter(window: tightest.window, height: 4).frame(width: 44)
+                Text("\(Int(tightest.window.percentLeft.rounded()))%").font(Theme.meta.monospacedDigit())
+                    .foregroundStyle(tightest.window.headroom == .plenty ? Theme.secondary : tightest.window.headroom.color)
+                    .frame(width: 32, alignment: touch ? .leading : .trailing)
+            }
+            .help("\(tightest.label) window: \(Int(tightest.window.percentLeft.rounded()))% left")
+        }
+        let state = Self.state(login)
+        Badge(state.text, tone: state.tone, dot: true).frame(minWidth: touch ? nil : 72, alignment: .leading)
+    }
+
+    /// Where it works, as the removal's Where row draws it: a hub's glyph or a machine's.
+    nonisolated static func scope(_ login: ProviderAccounts.Login) -> Scope {
+        login.throughHub ? .hub(login.hub?.name ?? "") : .machine(login.on.first?.name ?? "")
     }
 
     @ViewBuilder private var menuItems: some View {
@@ -882,7 +918,7 @@ struct VersionMatrix: View {
                     provider(row)
                     ForEach(row.cells) { cell in
                         HStack(spacing: Space.p8) {
-                            Text(cell.machine).font(Theme.body).foregroundStyle(Theme.secondary).lineLimit(1)
+                            NameText(text: cell.machine, color: Theme.secondary)
                             Spacer(minLength: Space.p8)
                             MatrixCell(cell: cell, job: overview.job(cell), act: act, retry: retry, fix: fixer(cell))
                         }

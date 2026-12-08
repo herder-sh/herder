@@ -172,7 +172,7 @@ struct AddEndpointPreview: View {
     }
 
     var body: some View {
-        SheetScaffold(title: "Add Account", height: AddAccountSheet.height(draft, machines: 4), hint: AddAccountSheet.hint(draft)) {
+        SheetScaffold(title: "Add account", height: AddAccountSheet.height(draft, machines: 4), hint: AddAccountSheet.hint(draft)) {
             AddAccountForm(draft: $draft, ticked: $ticked, showsConfigDir: $showsConfigDir, targets: targets,
                            installing: { _ in false }, install: { _ in }, failures: failures)
         } footer: {

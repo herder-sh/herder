@@ -278,7 +278,7 @@ struct AddAccountSheet: View {
     }
 
     var body: some View {
-        SheetScaffold(title: "Add Account", height: Self.height(draft, machines: targets.count), hint: Self.hint(draft)) {
+        SheetScaffold(title: "Add account", height: Self.height(draft, machines: targets.count), hint: Self.hint(draft)) {
             AddAccountForm(draft: $draft, ticked: $ticked, showsConfigDir: $showsConfigDir, targets: targets,
                            installing: { fleet.activity.phase(JobKey(hostId: $0, kind: .install(draft.provider))) != .ended },
                            install: { fleet.install(draft.provider, on: $0) }, failures: failures)

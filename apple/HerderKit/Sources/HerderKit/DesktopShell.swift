@@ -177,9 +177,9 @@ struct DesktopShell: View {
             } actions: {
                 let updatable = overview.updatable
                 if !updatable.isEmpty {
-                    PaneButton(title: "Update All (\(updatable.count))", symbol: "arrow.down.circle") { fleet.update(updatable) }
+                    PaneButton(title: "Update all (\(updatable.count))", symbol: "arrow.down.circle") { fleet.update(updatable) }
                 }
-                PaneButton(title: "Add Account", symbol: "plus", prominent: true) { sheet = .addAccount }
+                PaneButton(title: "Add account", symbol: "plus", prominent: true) { sheet = .addAccount }
             }
         case .hub:
             HubPane(fleet: fleet, people: people, sheet: $sheet, switcher: switcher)

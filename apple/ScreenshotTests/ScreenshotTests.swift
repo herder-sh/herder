@@ -656,7 +656,7 @@ final class ScreenshotTests: XCTestCase {
     /// Claude's shows the warning read out of its installer, then its terminal.
     private func updateAll() {
         guard section("Providers") else { return }
-        let update = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Update All ('")).firstMatch
+        let update = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] 'update all ('")).firstMatch
         guard wait(update, "Update All") else { return }
         press(update)
         guard openActivity() else { return }
@@ -846,7 +846,7 @@ final class ScreenshotTests: XCTestCase {
 
     /// Opens Add Account and picks `devbox` when it asks for a machine.
     private func openAddAccount() -> Bool {
-        let add = app.buttons.matching(NSPredicate(format: "label == 'Add Account'")).firstMatch
+        let add = app.buttons.matching(NSPredicate(format: "label ==[c] 'add account'")).firstMatch
         guard wait(add, "Add Account") else { return false }
         // A click that only closes an open popover leaves the sheet shut; press it again then.
         let sheet = app.descendants(matching: .any)["account-label"].firstMatch

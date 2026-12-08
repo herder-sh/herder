@@ -124,7 +124,7 @@ private struct AddAccountPreview: View {
     @State private var showsConfigDir = false
 
     var body: some View {
-        SheetScaffold(title: "Add Account", height: AddAccountSheet.height(draft, machines: 4), hint: AddAccountSheet.hint(draft)) {
+        SheetScaffold(title: "Add account", height: AddAccountSheet.height(draft, machines: 4), hint: AddAccountSheet.hint(draft)) {
             AddAccountForm(draft: $draft, ticked: $ticked, showsConfigDir: $showsConfigDir, targets: [
                 AccountTarget(hostId: "studio-mac", name: "studio-mac", problem: nil),
                 AccountTarget(hostId: "trash-can-01", name: "trash-can-01", problem: nil),
@@ -145,8 +145,10 @@ private struct ProvidersAreaPreview: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             PageHeader(title: "Providers", status: overview.status) {
-                PaneButton(title: "Update All (\(overview.updatable.count))", symbol: "arrow.down.circle") {}
-                PaneButton(title: "Add Account", symbol: "plus", prominent: true) {}
+                if !overview.updatable.isEmpty {
+                    PaneButton(title: "Update all (\(overview.updatable.count))", symbol: "arrow.down.circle") {}
+                }
+                PaneButton(title: "Add account", symbol: "plus", prominent: true) {}
             }
             VStack(alignment: .leading, spacing: 0) {
                 ProvidersPage(overview: overview, actions: ProvidersPage.Actions(

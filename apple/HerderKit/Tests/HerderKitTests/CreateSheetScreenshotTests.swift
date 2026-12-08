@@ -35,7 +35,7 @@ private struct AddAccountPreview: View {
     @State private var showsConfigDir = false
 
     var body: some View {
-        SheetScaffold(title: "Add Account", height: AddAccountSheet.height(draft, machines: 3), hint: AddAccountSheet.hint(draft)) {
+        SheetScaffold(title: "Add account", height: AddAccountSheet.height(draft, machines: 3), hint: AddAccountSheet.hint(draft)) {
             AddAccountForm(draft: $draft, ticked: $ticked, showsConfigDir: $showsConfigDir, targets: [
                 AccountTarget(hostId: "work-mbp", name: "work-mbp", problem: nil),
                 AccountTarget(hostId: "trash-can-01", name: "trash-can-01", problem: nil),
