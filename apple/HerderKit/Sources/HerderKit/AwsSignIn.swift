@@ -89,7 +89,7 @@ enum AwsSignInStatus: Equatable {
         case .refused(let reason): "Failed: \(reason)"
         case .noSuchProfile: "No such profile"
         case .unlisted(let problem): problem.label.prefix(1).uppercased() + problem.label.dropFirst()
-        case .notInstalled: "aws not installed"
+        case .notInstalled: "AWS CLI not installed"
         case .offline: "Offline"
         }
     }
@@ -147,32 +147,35 @@ struct AwsSignInSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        SheetScaffold(title: "AWS Sign-in", subtitle: "IAM Identity Center on the machines you own", height: 600) {
-            picker
-            Text("Each sign-in runs in Activity, where you approve its code in the browser. herder never sees the tokens the AWS CLI caches.")
-                .font(.footnote).foregroundStyle(Theme.tertiary)
+        SheetScaffold(title: "Sign in to AWS", subtitle: "IAM Identity Center, on the machines you own", height: 600,
+                      hint: "Each machine shows a code to approve in the browser, in Activity.") {
+            content
         } footer: {
             Spacer()
             let count = selected.count
-            ActionButton(title: "Sign in on \(count) machine\(count == 1 ? "" : "s")", style: .primary) { start() }
-                .frame(maxWidth: 220).disabled(!choices.contains { $0.name == picked } || count == 0)
+            Button("Sign in on \(count) machine\(count == 1 ? "" : "s")") { start() }
+                .buttonStyle(.primary)
+                .disabled(!choices.contains { $0.name == picked } || count == 0)
         }
         .task { await load() }
     }
 
     private var choices: [AwsProfile] { AwsSignIn.choices(profiles ?? [:]) }
 
-    @ViewBuilder private var picker: some View {
-        Field(label: "Profile", hint: "From ~/.aws/config on your machines. Identity Center profiles come first.") {
-            if profiles == nil {
-                ProgressView().frame(maxWidth: .infinity, alignment: .leading)
-            } else if choices.isEmpty {
-                Text(AwsSignIn.machines(fleet.machines).isEmpty
-                     ? "You own no machine here; signing in to AWS is the owner’s."
-                     : AwsListProblem.nothingToPick(Array(problems.values)))
-                    .foregroundStyle(Theme.secondary)
-                problemList
-            } else {
+    @ViewBuilder private var content: some View {
+        if profiles == nil {
+            HStack(spacing: Space.p8) {
+                ProgressView().controlSize(.small)
+                Text("Asking your machines for their profiles…").font(Theme.body).foregroundStyle(Theme.secondary)
+            }
+        } else if AwsSignIn.machines(fleet.machines).isEmpty {
+            Callout(.info, title: "Only an owner can sign a machine in to AWS",
+                    message: "You don’t own any of these machines.")
+        } else if choices.isEmpty {
+            Callout(.warning, title: AwsListProblem.nothingToPick(Array(problems.values)))
+            problemList
+        } else {
+            FormField(label: "Profile", help: "From ~/.aws/config on your machines. Identity Center profiles come first.") {
                 Picker("Profile", selection: $picked) {
                     ForEach(choices, id: \.name) { profile in
                         Text(profile.sso ? profile.name : "\(profile.name) · no Identity Center").tag(profile.name)
@@ -180,10 +183,10 @@ struct AwsSignInSheet: View {
                 }
                 .labelsHidden()
                 .pickerStyle(.menu)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize()
             }
+            machineList
         }
-        if !choices.isEmpty { machineList }
     }
 
     private var leftOut: [String: Set<HostId>] {
@@ -205,33 +208,27 @@ struct AwsSignInSheet: View {
 
     /// Every owned machine, on when the picked profile signs in there, and why not when it cannot.
     private var machineList: some View {
-        Field(label: "Machines",
-              hint: "A sign-in lands in the machine’s ~/.aws/sso/cache, where every session on it can use it.") {
-            VStack(spacing: 0) {
+        FormField(label: "Machines", help: "A sign-in lands in the machine’s ~/.aws/sso/cache, for every session on it.") {
+            SettingsGroup {
                 ForEach(Array(AwsSignIn.machines(fleet.machines).enumerated()), id: \.element.hostId) { index, machine in
                     if index > 0 { RowDivider() }
                     let blocker = AwsSignIn.blocker(machine, profile: picked, profiles: profiles ?? [:], problems: problems)
                     Toggle(isOn: Binding(get: { selected.contains(machine.hostId) },
                                          set: { leave(machine.hostId, out: !$0) })) {
-                        HStack(spacing: 10) {
-                            Image(systemName: "desktopcomputer").foregroundStyle(Theme.secondary)
-                            Text(machine.name).foregroundStyle(Theme.text)
-                            Spacer(minLength: 8)
+                        VStack(alignment: .leading, spacing: Space.p2) {
+                            Text(machine.name).font(Theme.body).foregroundStyle(Theme.text)
                             if let blocker {
-                                Text(blocker.label).font(.caption).foregroundStyle(Theme.secondary).lineLimit(1)
+                                Text(blocker.label).font(Theme.meta).foregroundStyle(Theme.tertiary).lineLimit(1)
                             }
                         }
                     }
-                    .toggleStyle(.switch)
+                    .toggleStyle(.settings)
                     .disabled(blocker != nil)
-                    .font(.subheadline)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .frame(minHeight: 44)
+                    .padding(.horizontal, Theme.cellPadding)
+                    .padding(.vertical, Space.p8)
+                    .frame(minHeight: Theme.rowHeight)
                 }
             }
-            .background(.card, in: .rect(cornerRadius: Radius.lg))
-            .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke.opacity(0.6)))
         }
     }
 
@@ -241,21 +238,26 @@ struct AwsSignInSheet: View {
             problems[machine.hostId].map { (hostId: machine.hostId, name: machine.name, problem: $0) }
         }
         if !unlisted.isEmpty {
-            VStack(alignment: .leading, spacing: 2) {
-                ForEach(unlisted, id: \.hostId) { item in
-                    HStack(spacing: 8) {
-                        Text("\(item.name): \(item.problem.label)")
+            SettingsGroup {
+                ForEach(Array(unlisted.enumerated()), id: \.element.hostId) { index, item in
+                    if index > 0 { RowDivider() }
+                    HStack(spacing: Space.p8) {
+                        VStack(alignment: .leading, spacing: Space.p2) {
+                            Text(item.name).font(Theme.body).foregroundStyle(Theme.text)
+                            Text(item.problem.label.prefix(1).uppercased() + item.problem.label.dropFirst())
+                                .font(Theme.meta).foregroundStyle(Theme.tertiary)
+                                .textSelection(.enabled)
+                        }
+                        Spacer(minLength: Space.p8)
                         if item.problem == .outdated {
-                            Spacer(minLength: 8)
                             HerderUpdateButton(fleet: fleet, hostId: item.hostId)
                         }
                     }
+                    .padding(.horizontal, Theme.cellPadding)
+                    .padding(.vertical, Space.p8)
+                    .frame(minHeight: Theme.rowHeight)
                 }
             }
-            .font(.footnote)
-            .foregroundStyle(Theme.tertiary)
-            .textSelection(.enabled)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 

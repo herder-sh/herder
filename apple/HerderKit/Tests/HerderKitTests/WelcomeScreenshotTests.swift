@@ -8,8 +8,8 @@ import Testing
 
 /// Draws each step of Welcome, the first launch of a device with no machines, as the Mac's
 /// window and an iPhone's screen show it: the choice, then the new path's name, machine,
-/// approve and done. With `HERDER_SCREENSHOT_DIR` set, also writes them there, as
-/// `welcome-<step>-<mac|iphone>.png`.
+/// approve and done, and approve and done again with long names, in light and dark. With `HERDER_SCREENSHOT_DIR` set, also writes them
+/// there, as `welcome-<step>-<mac|iphone>-<light|dark>.png`.
 @MainActor struct WelcomeScreenshotTests {
     nonisolated static let devices = ["mac", "iphone"]
 
@@ -42,6 +42,26 @@ import Testing
         try shoot(flow, device: device, named: "3-approve")
     }
 
+    /// A long machine name, address and person's name, to see what wraps and what truncates.
+    static let long = "herder://own?host=build-runner-eu-west-1.internal.example.com%3A7447&fp=\(String(repeating: "ab", count: 32))&code=ROS-734&name=build-runner-eu-west-1-gpu-large-07"
+
+    @Test(arguments: devices)
+    func drawsApprovingLongNames(device: String) throws {
+        let flow = WelcomeFlow(name: "Maximilian Alexander von Hohenberg-Schwarzenstein")
+        flow.step = .machine
+        flow.take(Self.long)
+        try shoot(flow, device: device, named: "3-approve-long")
+    }
+
+    @Test(arguments: devices)
+    func drawsDoneLongNames(device: String) async throws {
+        let flow = WelcomeFlow(name: "Maximilian Alexander von Hohenberg-Schwarzenstein")
+        flow.step = .machine
+        flow.take(Self.long)
+        await flow.approve { _, _ in "build-runner" }
+        try shoot(flow, device: device, named: "4-done-long")
+    }
+
     @Test(arguments: devices)
     func drawsDone(device: String) async throws {
         let flow = WelcomeFlow(name: "Tomas")
@@ -52,24 +72,30 @@ import Testing
     }
 
     private func shoot(_ flow: WelcomeFlow, device: String, named step: String) throws {
+        for scheme in [ColorScheme.light, .dark] {
+            try shoot(flow, device: device, scheme: scheme, named: step)
+        }
+    }
+
+    private func shoot(_ flow: WelcomeFlow, device: String, scheme: ColorScheme, named step: String) throws {
         let phone = device == "iphone"
         // The Mac's window at its smallest comfortable size; an iPhone 17 Pro's screen in points.
         let (width, height) = phone ? (402.0, 874.0) : (960.0, 680.0)
         let screen = WelcomeScreen(flow: flow, existing: {}, scan: phone ? {} : nil, paste: {}, approve: {},
                                    finish: { _ in }, biometry: phone ? "Face ID" : "Touch ID")
-            .environment(\.welcomeCompact, phone)
+            .environment(\.touchLayout, phone)
             .environment(\.welcomeDevice, phone ? "iPhone" : "Mac")
             .environment(\.exploreDemo, {})
-        let view = NSHostingView(rootView: screen.environment(\.colorScheme, .dark).frame(width: width, height: height))
+        let view = NSHostingView(rootView: screen.environment(\.colorScheme, scheme).environment(\.forcedColorScheme, nil).frame(width: width, height: height))
         view.frame = CGRect(x: 0, y: 0, width: width, height: height)
         let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
-        window.appearance = NSAppearance(named: .darkAqua)
+        window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
         window.contentView = view
         view.layoutSubtreeIfNeeded()
         let rep = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
         view.cacheDisplay(in: view.bounds, to: rep)
         let png = try #require(rep.representation(using: .png, properties: [:]))
-        let name = "welcome-\(step)-\(device).png"
+        let name = "welcome-\(step)-\(device)-\(scheme == .dark ? "dark" : "light").png"
         Attachment.record(png, named: name)
         if let dir = ProcessInfo.processInfo.environment["HERDER_SCREENSHOT_DIR"] {
             try png.write(to: URL(fileURLWithPath: dir).appendingPathComponent(name))

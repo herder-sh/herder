@@ -28,8 +28,8 @@ This is design only: no app code changes here.
    First, your name, used for the person and for the passkey’s label. Second, install on a
    machine: one command, with Kubernetes and “already runs herder” one tap away. On a Mac you
    can pick “This Mac”. Third, approve: scan or paste the code, see the machine’s name and the
-   matching code, and approve with **Create Passkey and Approve**. That takes one Face ID. The
-   last screen has one primary next step, Start a Session. **I already use herder** goes
+   matching code, and approve with **Create passkey and approve**. That takes one Face ID. The
+   last screen has one primary next step, Start a session. **I already use herder** goes
    straight to flow 2. An invite link skips the choice altogether (5.4).
 2. **Add a device, in one scan.** The giving device shows a large code and lists the machine
    names it shares, plus a line saying the code grants nothing by itself. The receiving device

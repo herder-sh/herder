@@ -131,8 +131,8 @@ impl Splash {
     pub fn new() -> Self {
         let rows = Rc::new(Cell::new(0));
         let area = gtk::DrawingArea::builder()
-            .content_width(260)
-            .content_height((260.0 * HEIGHT / WIDTH) as i32)
+            .content_width(240)
+            .content_height((240.0 * HEIGHT / WIDTH) as i32)
             .halign(gtk::Align::Center)
             .build();
         let drawn = Rc::clone(&rows);
@@ -159,11 +159,11 @@ impl Splash {
         let tagline = gtk::Label::builder()
             .label("Every coding agent. Every account. Every machine.")
             .opacity(0.0)
-            .css_classes(["mono", "dim-label"])
+            .css_classes(["caption", "dim-label"])
             .build();
         let column = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
-            .spacing(22)
+            .spacing(24)
             .valign(gtk::Align::Center)
             .halign(gtk::Align::Center)
             .build();
