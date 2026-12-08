@@ -46,8 +46,15 @@ fn open(name: &str) -> (MainWindow, Rc<RefCell<Vec<CommandBody>>>) {
     (window, sent)
 }
 
+/// Whether a text holds `wanted`, read as drawn: without the invisible marks that let a
+/// name break only between its parts (`design::unbroken`).
 fn has(texts: &[String], wanted: &str) -> bool {
-    texts.iter().any(|text| text.contains(wanted))
+    texts.iter().any(|text| {
+        text.chars()
+            .filter(|c| !matches!(c, '\u{2060}' | '\u{200B}'))
+            .collect::<String>()
+            .contains(wanted)
+    })
 }
 
 #[gtk::test]

@@ -489,9 +489,10 @@ extension String {
     /// line, use `NameText`, which falls back to `breakable`.
     var unbroken: String { joined(breakingAfter: ["@", "."], email: contains("@")) }
 
-    /// The string as an identifier too long to keep whole: a line may break after any "-", "@",
-    /// "." or "/", never before one, so a part never starts with its separator.
-    var breakable: String { joined(breakingAfter: ["-", "@", "."], email: false) }
+    /// The string as an identifier too long to keep whole: a line may break after any "-", "_",
+    /// "@", "." or "/", never before one, so a part never starts with its separator; an
+    /// UPPER_SNAKE secret name splits at its words.
+    var breakable: String { joined(breakingAfter: ["-", "_", "@", "."], email: false) }
 
     /// Joins every character that is not a letter, a digit or a space to its neighbours, and
     /// lets a line break after `breakingAfter` and after "/" (not after a leading "/" or "~/");
