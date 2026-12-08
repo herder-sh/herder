@@ -117,7 +117,7 @@ then solid red.
 `Button(…).buttonStyle(.primary | .secondary | .ghost | .danger | .dangerSolid)`, sized with
 `.controlSize(.small)` (sm) or the default (md), `.large` for full width (give the label
 `.frame(maxWidth: .infinity)`).
-- Do: one `.primary` per view; verbs in title case for actions ("Add Account"); "…" when it
+- Do: one `.primary` per view; verbs in sentence case for actions ("Add account"); "…" when it
   opens something that asks more.
 - Do: `.danger` to *open* a removal; `.dangerSolid` only inside `DestructiveConfirmation`.
 - Don't: colour a button by hand, or put two primaries side by side.
@@ -192,7 +192,7 @@ line breaks only after its "@", "." or "/" (an email only after its "@"), never 
 ("trash-can-01") and never right after "~/": "Pushes \(branch.unbroken) from
 \(path.unbroken)". A label with a name in it, where a name longer than a line would
 otherwise be cut, is a `NameText`: the name moves whole to the next line, and only when it
-is longer than a line breaks after a "-", "@", "." or "/" in it, never before one
+is longer than a line breaks after a "-", "_", "@", "." or "/" in it, never before one
 (`value.breakable`). So a name is never cut with "…" and never wraps ahead of its hyphen. `DataRow` titles and the removal's facts do it
 themselves. A command wraps
 the same way in mono, never cut. Only for display, never for copied or typed text.
@@ -221,14 +221,14 @@ replaces the help and turns the border red; focus rings in the accent.
 `PageHeader(title:status:shortStatus:state:icon:switcher:actions:)`. Title, live status, then
 the actions: `PaneButton`s (one `prominent`), `HeaderButton`s for icon controls. All controls
 are `HeaderControl.height`; below 480 pt they collapse to icons. On the iPhone every page adds
-with a toolbar `+`; the labelled button ("Add Machine") is the Mac's. In the touch layout a long
+with a toolbar `+`; the labelled button ("Add machine") is the Mac's. In the touch layout a long
 title wraps to a second line, no more, and the status goes under it, never beside a cut
 title. An object's page on the iPhone (a session) has its title inline in the navigation bar.
 
 ### Menus (`MoreMenu.swift`)
 `MoreMenu(help:) { items }`: the ⋯ of an object's other actions: open and edit first, copy,
 `Divider()`, then destructive items with `role: .destructive`, ending in "…", naming the scope
-when the object could live in more than one place ("Remove from Hub…").
+when the object could live in more than one place ("Remove from hub…").
 `ValueMenu(title:selection:label:) { Text(…).tag(…) }` for a filter, sort or period.
 
 ### DestructiveConfirmation (`DestructiveConfirmation.swift`)

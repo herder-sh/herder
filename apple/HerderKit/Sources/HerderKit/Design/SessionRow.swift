@@ -118,7 +118,7 @@ struct DraftCard: View {
                             .contentShape(.rect)
                     }
                     .buttonStyle(.plain)
-                    .help("Drop Draft")
+                    .help("Drop draft")
                     .accessibilityLabel("Drop draft")
                 }
                 Text("Not sent yet")
@@ -147,7 +147,7 @@ struct DraftCard: View {
         .accessibilityLabel(prompt.isEmpty ? "New session draft" : "Draft: \(prompt)")
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { select() }
-        .accessibilityAction(named: "Drop Draft") { drop() }
+        .accessibilityAction(named: "Drop draft") { drop() }
     }
 
     /// The draft's project, or the folder of its path.

@@ -9,6 +9,8 @@
 use adw::prelude::*;
 use gtk::{glib, pango};
 
+use crate::name_label::NameLabel;
+
 /// A button's role: one `Primary` per view (libadwaita's suggested action); `Danger` opens a
 /// removal ("Remove…"), a plain button with its label in libadwaita's `error` colour;
 /// `DangerSolid` carries it out (`.destructive-action`), inside [`confirm_destructive`] only.
@@ -103,14 +105,28 @@ fn label(text: &str, classes: &[&str]) -> gtk::Label {
 /// joiner goes on each side of every other character that is not a letter, a digit or a
 /// space, and a zero-width space after each break point. Only for display, never for text a
 /// user copies or types.
+/// Where a name may be longer than a line, use [`NameLabel`](crate::name_label::NameLabel),
+/// which falls back to [`breakable`].
 pub fn unbroken(text: &str) -> String {
-    let email = text.contains('@');
+    joined(text, &['@', '.'], text.contains('@'))
+}
+
+/// `text` as an identifier too long to keep whole: a line may break after any "-", "_", "@",
+/// "." or "/", never before one, so a part never starts with its separator.
+pub fn breakable(text: &str) -> String {
+    joined(text, &['-', '_', '@', '.'], false)
+}
+
+/// Joins every character that is not a letter, a digit or a space to its neighbours, and lets
+/// a line break after `breaks` and after "/" (not after a leading "/" or "~/"); in an `email`
+/// not after ".".
+fn joined(text: &str, breaks: &[char], email: bool) -> String {
     let mut out = String::new();
     let mut previous: Option<char> = None;
     for character in text.chars() {
         if character.is_alphanumeric() || character.is_whitespace() {
             out.push(character);
-        } else if matches!(character, '@' | '.' | '/')
+        } else if (breaks.contains(&character) || character == '/')
             && !(character == '/' && matches!(previous, None | Some('~')))
             && !(character == '.' && email)
         {
@@ -350,13 +366,25 @@ pub fn data_row(
     suffixes: &[gtk::Widget],
     opens: bool,
 ) -> adw::ActionRow {
-    let row = adw::ActionRow::builder()
-        .title(unbroken(title))
-        .subtitle(subtitle)
-        .use_markup(false)
-        .title_lines(2)
-        .subtitle_lines(1)
-        .build();
+    let row = adw::ActionRow::new();
+    // The title and subtitle of the row's own, with the title a NameLabel: a name moves whole
+    // to the next line, and breaks between its parts only when it is longer than a line.
+    let text = column(2);
+    text.set_hexpand(true);
+    text.set_valign(gtk::Align::Center);
+    text.set_margin_top(6);
+    text.set_margin_bottom(6);
+    text.append(&NameLabel::new(title, &["ds-row-title"]));
+    if !subtitle.is_empty() {
+        let second = label(subtitle, &["ds-row-subtitle"]);
+        second.set_ellipsize(pango::EllipsizeMode::End);
+        text.append(&second);
+    }
+    // The row is read by its name, as one with a title of its own would be.
+    row.upcast_ref::<gtk::Widget>()
+        .update_property(&[gtk::accessible::Property::Label(title)]);
+    // Each prefix goes before the last one added, so the mark comes after the text here.
+    row.add_prefix(&text);
     row.add_prefix(prefix);
     for suffix in suffixes {
         row.add_suffix(suffix);
@@ -546,16 +574,16 @@ pub fn confirmation(action: &DestructiveAction) -> Confirmation {
     facts.add_css_class("boxed-list");
     facts.set_selection_mode(gtk::SelectionMode::None);
     // What goes and where from, a fact each, each said once; every value drawn alike.
-    let name = wrapped(&unbroken(&action.identity), &[]);
+    let name = NameLabel::new(&action.identity, &[]);
     name.set_xalign(1.0);
-    name.set_justify(gtk::Justification::Right);
-    name.set_wrap_mode(pango::WrapMode::Word);
     // As wide as the name, up to 28 characters, so a short one never wraps.
     let chars = i32::try_from(action.identity.chars().count())
         .unwrap_or(28)
         .min(28);
-    name.set_width_chars(chars);
-    name.set_max_width_chars(28);
+    for label in name.labels() {
+        label.set_width_chars(chars);
+        label.set_max_width_chars(28);
+    }
     name.set_valign(gtk::Align::Center);
     let object = fact(&capitalized(&action.object), &name);
     if !action.detail.is_empty() {
@@ -567,7 +595,9 @@ pub fn confirmation(action: &DestructiveAction) -> Confirmation {
     let glyph = gtk::Image::from_icon_name(action.scope.icon());
     glyph.add_css_class("dim-label");
     place.append(&glyph);
-    place.append(&label(&capitalized(&action.scope.reach()), &[]));
+    let reach = NameLabel::new(&capitalized(&action.scope.reach()), &[]);
+    reach.set_xalign(1.0);
+    place.append(&reach);
     facts.append(&fact("Where", &place));
     root.append(&facts);
 
@@ -782,9 +812,9 @@ fn account(
         (remove, open)
     });
     let items: &[&str] = if signed_out {
-        &["Sign In Again…", "Rename…", "Copy Email"]
+        &["Sign in again…", "Rename…", "Copy email"]
     } else {
-        &["Rename…", "Copy Email"]
+        &["Rename…", "Copy email"]
     };
     suffixes.push(row_menu(items, opener).upcast());
     data_row(
@@ -810,7 +840,7 @@ fn providers(interactive: bool) -> gtk::Widget {
         Tone::Warning,
         "sam@example.com is signed out",
         "Sessions skip it until someone signs in to Claude again.",
-        &[button("Sign In Again…", Kind::Secondary)],
+        &[button("Sign in again…", Kind::Secondary)],
     ));
     page.add(&signed_out);
     let claude = group("Claude", Some(&button("Add…", Kind::Secondary)));
@@ -857,7 +887,7 @@ fn providers(interactive: bool) -> gtk::Widget {
         2,
         &[
             icon_button("view-refresh-symbolic", "Refresh usage").upcast(),
-            button("Add Account", Kind::Primary).upcast(),
+            button("Add account", Kind::Primary).upcast(),
         ],
         &page,
     )
@@ -1012,7 +1042,7 @@ fn machines() -> gtk::Widget {
     window(
         "Machines",
         1,
-        &[button("Add Machine", Kind::Primary).upcast()],
+        &[button("Add machine", Kind::Primary).upcast()],
         &page,
     )
     .upcast()
@@ -1021,19 +1051,50 @@ fn machines() -> gtk::Widget {
 /// The gallery's screens, each with its name and the height it is drawn at: Providers with
 /// a hub login and a machine login of one email, the hub login's removal, a session and its
 /// composer, Machines. `interactive` wires the rows' menus to open the real dialog.
-pub fn screens(interactive: bool) -> Vec<(&'static str, gtk::Widget, i32)> {
+pub fn screens(interactive: bool) -> Vec<(&'static str, gtk::Widget, i32, i32)> {
     vec![
-        ("providers", providers(interactive), 640),
-        ("removal", removal_screen(), 640),
-        ("session", session(), 640),
-        ("machines", machines(), 420),
+        ("providers", providers(interactive), 1100, 640),
+        ("removal", removal_screen(), 1100, 640),
+        ("session", session(), 1100, 640),
+        ("machines", machines(), 1100, 420),
+        ("names", long_names(), 560, 360),
     ]
+}
+
+/// Names longer than a narrow window's line, beside a short one: each moves whole to the next
+/// line when it fits there, and only one longer than a line breaks after a hyphen; none is cut.
+fn long_names() -> gtk::Widget {
+    let page = adw::PreferencesPage::new();
+    let names = group("Long names", None);
+    names.add(&data_row(
+        "terminal-on-build-runner-eu-west-1-very-long-hostname-for-nightly-ci",
+        "Linux · 1 session",
+        &mark(Some("network-server-symbolic"), ""),
+        &[status("Connected", Tone::Success).upcast()],
+        true,
+    ));
+    names.add(&data_row(
+        "platform-release-oncall-team@example.com",
+        "Hub login · CLI 2.1.310",
+        &provider_mark("claude"),
+        &[scope_tag(&Scope::Hub("studio".to_owned())).upcast()],
+        false,
+    ));
+    names.add(&data_row(
+        "trash-can-01",
+        "Linux · 4 sessions",
+        &mark(Some("network-server-symbolic"), ""),
+        &[status("Connected", Tone::Success).upcast()],
+        true,
+    ));
+    page.add(&names);
+    window("Machines", 1, &[], &page).upcast()
 }
 
 /// The screens one under another, as `herder-gtk --design-gallery` shows them.
 pub fn gallery_window(app: &adw::Application) -> adw::ApplicationWindow {
     let all = column(24);
-    for (_, screen, height) in screens(true) {
+    for (_, screen, _, height) in screens(true) {
         screen.set_size_request(-1, height);
         all.append(&screen);
     }
@@ -1122,6 +1183,43 @@ mod tests {
 
     /// The removal's button waits with a readable red label, and turns solid red only once
     /// the name matches.
+    /// A name too long to keep whole breaks after its separators, never before one.
+    #[test]
+    fn a_name_too_long_for_a_line_breaks_after_its_hyphens() {
+        let name = breakable("build-runner_eu-west-1.example.com");
+        let shown: String = name
+            .chars()
+            .filter(|c| !matches!(c, '\u{2060}' | '\u{200B}'))
+            .collect();
+        assert_eq!(shown, "build-runner_eu-west-1.example.com");
+        assert!(name.contains("build\u{2060}-\u{200B}runner"));
+        assert!(name.contains("runner\u{2060}_\u{200B}eu"));
+        assert!(name.contains("1\u{2060}.\u{200B}example"));
+        assert!(!name.contains("\u{200B}-"));
+        assert!(unbroken("build-runner").contains("build\u{2060}-\u{2060}runner"));
+    }
+
+    /// A name that fits keeps whole; one wider than the label breaks between its parts.
+    #[gtk::test]
+    fn a_name_label_keeps_a_name_whole_until_it_cannot_fit() {
+        adw::init().expect("libadwaita initializes");
+        let long = NameLabel::new(
+            "terminal-on-build-runner-eu-west-1-very-long-hostname-for-nightly-ci",
+            &[],
+        );
+        let (_, tall, ..) = long.measure(gtk::Orientation::Vertical, 2000);
+        long.size_allocate(&gtk::Allocation::new(0, 0, 2000, tall), -1);
+        assert!(long.shows_whole());
+        let (_, tall, ..) = long.measure(gtk::Orientation::Vertical, 120);
+        long.size_allocate(&gtk::Allocation::new(0, 0, 120, tall), -1);
+        assert!(!long.shows_whole());
+        let (narrowest, ..) = long.measure(gtk::Orientation::Horizontal, -1);
+        assert!(
+            narrowest < 120,
+            "it can go narrower than the name: {narrowest}"
+        );
+    }
+
     /// A provider herder has a logo of shows it, not its initial; the hub has a glyph of its
     /// own, not a machine's.
     #[gtk::test]

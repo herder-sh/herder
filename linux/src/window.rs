@@ -2389,15 +2389,24 @@ pub fn collect_labels_for_test(widget: &gtk::Widget, out: &mut Vec<String>) {
 
 #[cfg(test)]
 fn collect_labels(widget: &gtk::Widget, out: &mut Vec<String>) {
+    // As a person reads it: without the joiners and break points that keep a name whole
+    // (`design::unbroken`), and only the text a `NameLabel` shows, not its other way.
     if let Some(label) = widget.downcast_ref::<gtk::Label>()
         && label.is_visible()
         && !label.label().is_empty()
     {
-        out.push(label.label().to_string());
+        out.push(
+            label
+                .label()
+                .chars()
+                .filter(|c| !matches!(c, '\u{2060}' | '\u{200B}'))
+                .collect(),
+        );
     }
+    let name = widget.is::<crate::name_label::NameLabel>();
     let mut child = widget.first_child();
     while let Some(widget) = child {
-        if widget.is_visible() {
+        if widget.is_visible() && (!name || widget.is_child_visible()) {
             collect_labels(&widget, out);
         }
         child = widget.next_sibling();

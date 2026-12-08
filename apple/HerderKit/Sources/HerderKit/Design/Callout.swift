@@ -52,7 +52,7 @@ extension Callout where Actions == EmptyView {
 /// here, one sentence on how it gets here, and the one action that adds the first. It is where
 /// a page explains what it is for.
 ///
-/// Do: "No accounts yet" + "Add a Claude or Codex login to run sessions." + Add Account. Don't:
+/// Do: "No accounts yet" + "Add a Claude or Codex login to run sessions." + Add account. Don't:
 /// an illustration, a joke, or more than one button.
 struct EmptyState<Action: View>: View {
     let symbol: String
