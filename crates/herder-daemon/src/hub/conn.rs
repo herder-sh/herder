@@ -558,6 +558,7 @@ async fn receive(
                 version,
                 title,
                 file,
+                edit: _,
             }) => {
                 let result = if let Some(artifacts) = shared.artifacts.get().cloned() {
                     let owner = host.clone();
@@ -576,6 +577,10 @@ async fn receive(
                     Ok(url) => HubMessage::ArtifactPublished { request_id, url },
                     Err(reason) => HubMessage::ArtifactPublishRefused { request_id, reason },
                 }
+            }
+            // The hub sends no edit requests yet, so it has nothing to route them to.
+            Ok(HostMessage::ArtifactEditors { .. } | HostMessage::ArtifactEditStatus { .. }) => {
+                continue;
             }
             Ok(HostMessage::Unknown) => continue,
             Err(err) => return fail(ws, bad(&err)).await,

@@ -225,6 +225,20 @@
       ]
     },
     {
+      "description": "Run a person's artifact edit request in a fresh editing session on this host. Sent\nonly to a host whose [`HostMessage::ArtifactEditors`] names the person, and again on\neach reconnect until the host reports it finished or failed. The host answers with\n[`HostMessage::ArtifactEditStatus`]: for an edit id it already took, its current\nstatus rather than a second session; for a started edit it no longer knows, `failed`.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "edit_artifact"
+        }
+      },
+      "$ref": "#/$defs/ArtifactEdit",
+      "required": [
+        "type"
+      ]
+    },
+    {
       "description": "A client asked the hub for a stream to this host: open a relay connection to the\nhub for [`crate::RelayRoute::Stream`] with this `stream_id`. Sent only to a host\nwhose hello set `relay`. The hub waits a few seconds for it, then refuses the client;\na host that will not take the stream just does not answer.",
       "type": "object",
       "properties": {
@@ -273,6 +287,96 @@
     }
   ],
   "$defs": {
+    "ArtifactEdit": {
+      "description": "A person's request to edit an artifact, as the hub sends it to the host that runs it.\n\nThe host checks again that the person is one of its owners, then creates a chat session\nas them, on its own accounts, with the source in the session's folder, and asks the agent\nto publish the result with `publish`, which carries [`Self::edit_id`]. Nothing of the\nsessions that published earlier versions is included.",
+      "type": "object",
+      "properties": {
+        "artifact_id": {
+          "description": "The artifact to edit.",
+          "$ref": "#/$defs/ArtifactId"
+        },
+        "base_version_id": {
+          "description": "The version the edit starts from: the artifact's head when the person asked. The new\nversion names it as its base, so it is refused if another version landed first.",
+          "$ref": "#/$defs/ArtifactVersionId"
+        },
+        "edit_id": {
+          "description": "The request, unique on the hub.",
+          "$ref": "#/$defs/ArtifactEditId"
+        },
+        "file": {
+          "description": "The base version's source: its one entry file.",
+          "$ref": "#/$defs/PromptFile"
+        },
+        "person_id": {
+          "description": "Who asked; an owner or member of the hub.",
+          "$ref": "#/$defs/PersonId"
+        },
+        "request": {
+          "description": "What the person asked for, as they wrote it.",
+          "type": "string"
+        },
+        "title": {
+          "description": "The artifact's title, as the base version has it.",
+          "type": "string"
+        },
+        "versions": {
+          "description": "The artifact's timeline, newest first, the base version first; at most\n[`MAX_ARTIFACT_EDIT_VERSIONS`].",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ArtifactEditVersion"
+          }
+        }
+      },
+      "required": [
+        "edit_id",
+        "person_id",
+        "artifact_id",
+        "base_version_id",
+        "title",
+        "file",
+        "versions",
+        "request"
+      ]
+    },
+    "ArtifactEditId": {
+      "description": "Identifies a person's request to edit a web artifact, on its hub; a ULID string, opaque.",
+      "type": "string"
+    },
+    "ArtifactEditVersion": {
+      "description": "A version on an artifact's timeline, as an [`ArtifactEdit`] lists it for context.",
+      "type": "object",
+      "properties": {
+        "published_at": {
+          "description": "When the hub accepted it.",
+          "type": "string",
+          "format": "date-time"
+        },
+        "request": {
+          "description": "What the same person asked for when an edit of theirs produced this version; absent\nfor every other version, so no one else's conversation is copied.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "description": "Its title.",
+          "type": "string"
+        },
+        "version_id": {
+          "description": "The version.",
+          "$ref": "#/$defs/ArtifactVersionId"
+        }
+      },
+      "required": [
+        "version_id",
+        "title",
+        "published_at"
+      ]
+    },
+    "ArtifactId": {
+      "description": "Identifies a web artifact across all its versions; opaque to receivers.",
+      "type": "string"
+    },
     "ArtifactPublishRefusal": {
       "description": "Why the hub refused an artifact publication.",
       "oneOf": [
@@ -302,6 +406,15 @@
           "const": "unavailable"
         }
       ]
+    },
+    "ArtifactVersionId": {
+      "description": "Identifies an immutable version of a web artifact; opaque to receivers.",
+      "type": "string"
+    },
+    "Bytes": {
+      "description": "Raw bytes, encoded as a standard padded base64 string.",
+      "type": "string",
+      "contentEncoding": "base64"
     },
     "Cursor": {
       "description": "A position in a session's journal.",
@@ -413,6 +526,28 @@
         "replication_version",
         "build",
         "acked"
+      ]
+    },
+    "PersonId": {
+      "description": "Identifies a person across every daemon that knows them; a UUID string, opaque to receivers.",
+      "type": "string"
+    },
+    "PromptFile": {
+      "description": "A file of any type a client sends with a prompt, for the agent to read from the session's\nhost.",
+      "type": "object",
+      "properties": {
+        "data": {
+          "description": "The file's bytes: at most [`MAX_FILE_BYTES`].",
+          "$ref": "#/$defs/Bytes"
+        },
+        "name": {
+          "description": "The file's name, without any folder: at most [`MAX_FILE_NAME_BYTES`] bytes, neither\n`.` nor `..`, and without `/`, `\\` or control characters.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "data"
       ]
     },
     "Provider": {

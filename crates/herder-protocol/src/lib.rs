@@ -51,9 +51,9 @@ pub use event::{
     Mergeable, PrState, PullRequest, ReviewStatus, Route, SessionStatus, TitleSource, TurnError,
 };
 pub use ids::{
-    AccountId, ApprovalId, ArtifactId, ArtifactVersionId, AttachmentId, BotId, BrowserSessionId,
-    CommandId, DeviceId, FactId, HostId, ItemId, PersonId, PromptId, QuestionId, SessionId,
-    TerminalId, TurnId, UserId,
+    AccountId, ApprovalId, ArtifactEditId, ArtifactId, ArtifactVersionId, AttachmentId, BotId,
+    BrowserSessionId, CommandId, DeviceId, FactId, HostId, ItemId, PersonId, PromptId, QuestionId,
+    SessionId, TerminalId, TurnId, UserId,
 };
 pub use people::{
     AssertionResponse, LeftoverDecision, NewPerson, PASSKEY_CHALLENGE_SECS, PASSKEY_RP_ID,
@@ -70,9 +70,10 @@ pub use remote::{
     RouteState, RouteStatus, WireGuardEnrollment, WireGuardOffer, WireGuardSettings,
 };
 pub use replication::{
-    ArtifactPublishRefusal, AttachmentData, Batch, HostHello, HostMessage, HostSecretFetch,
-    HubHello, HubMessage, JournalRecord, MAX_BATCH_EVENTS, REPLICATION_VERSION, RawEventBody,
-    RejectReason, ReplicationError, ReplicationErrorCode, SecretFetch, SessionSummary,
+    ArtifactEdit, ArtifactEditStatus, ArtifactEditVersion, ArtifactPublishRefusal, AttachmentData,
+    Batch, HostHello, HostMessage, HostSecretFetch, HubHello, HubMessage, JournalRecord,
+    MAX_ARTIFACT_EDIT_VERSIONS, MAX_BATCH_EVENTS, REPLICATION_VERSION, RawEventBody, RejectReason,
+    ReplicationError, ReplicationErrorCode, SecretFetch, SessionSummary,
 };
 pub use resources::{Constraint, Container, ContainerState, HostResources, Pressure, SessionUsage};
 pub use secrets::{

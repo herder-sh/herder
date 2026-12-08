@@ -542,6 +542,7 @@ impl Link {
             version: upload.version,
             title: upload.title,
             file: upload.file,
+            edit: None,
         }
     }
 
@@ -608,6 +609,7 @@ impl Link {
             | HubMessage::RelayOpen { .. }
             | HubMessage::RelayGrant { .. }
             | HubMessage::Hello(_)
+            | HubMessage::EditArtifact(_)
             | HubMessage::Unknown => {}
         }
         Ok(())

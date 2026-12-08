@@ -4170,6 +4170,53 @@ fn host_fixtures() -> Vec<HostMessage> {
                 },
                 data: Bytes(b"abc".to_vec()),
             },
+            edit: None,
+        },
+        HostMessage::PublishArtifact {
+            request_id: 27,
+            version: ArtifactVersion {
+                artifact_id: ArtifactId::new("report"),
+                version_id: ArtifactVersionId::new("v3"),
+                base_version_id: Some(ArtifactVersionId::new("v2")),
+            },
+            title: "Report".into(),
+            file: AttachmentData {
+                session_id: SessionId::new("01J9EDITING"),
+                attachment: Attachment {
+                    attachment_id: AttachmentId::new("report-edit"),
+                    media_type: FILE_MEDIA_TYPE.into(),
+                    name: Some("report.html".into()),
+                    size: 3,
+                },
+                data: Bytes(b"abd".to_vec()),
+            },
+            edit: Some(ArtifactEditId::new("01J9EDIT")),
+        },
+        HostMessage::ArtifactEditors {
+            people: vec![person_id()],
+        },
+        HostMessage::ArtifactEditors { people: Vec::new() },
+        HostMessage::ArtifactEditStatus {
+            edit_id: ArtifactEditId::new("01J9EDIT"),
+            status: ArtifactEditStatus::Started {
+                session_id: SessionId::new("01J9EDITING"),
+            },
+        },
+        HostMessage::ArtifactEditStatus {
+            edit_id: ArtifactEditId::new("01J9EDIT"),
+            status: ArtifactEditStatus::Finished {
+                reply: Some("Made the header sticky.".into()),
+            },
+        },
+        HostMessage::ArtifactEditStatus {
+            edit_id: ArtifactEditId::new("01J9EDIT"),
+            status: ArtifactEditStatus::Finished { reply: None },
+        },
+        HostMessage::ArtifactEditStatus {
+            edit_id: ArtifactEditId::new("01J9EDIT"),
+            status: ArtifactEditStatus::Failed {
+                message: "no account can run this edit".into(),
+            },
         },
         HostMessage::ListSecrets { request_id: 7 },
         HostMessage::FetchSecrets(SecretFetch {
@@ -4326,6 +4373,32 @@ fn hub_fixtures() -> Vec<HubMessage> {
         after_seq,
     };
     let mut messages = vec![
+        HubMessage::EditArtifact(ArtifactEdit {
+            edit_id: ArtifactEditId::new("01J9EDIT"),
+            person_id: person_id(),
+            artifact_id: ArtifactId::new("report"),
+            base_version_id: ArtifactVersionId::new("v2"),
+            title: "Report".into(),
+            file: PromptFile {
+                name: "report.html".into(),
+                data: Bytes(b"abc".to_vec()),
+            },
+            versions: vec![
+                ArtifactEditVersion {
+                    version_id: ArtifactVersionId::new("v2"),
+                    title: "Report".into(),
+                    published_at: at(),
+                    request: Some("Use a darker header".into()),
+                },
+                ArtifactEditVersion {
+                    version_id: ArtifactVersionId::new("v1"),
+                    title: "Report draft".into(),
+                    published_at: at(),
+                    request: None,
+                },
+            ],
+            request: "Make the header sticky".into(),
+        }),
         HubMessage::ArtifactPublished {
             request_id: 21,
             url: "https://hub.example.com/a/report".into(),
@@ -5553,4 +5626,25 @@ fn web_artifact_versions_round_trip_and_require_the_expected_head() {
             message
         );
     }
+}
+
+#[test]
+fn artifact_edit_fields_stay_compatible() {
+    // A publication without an edit carries no `edit`, so older hubs read it unchanged.
+    let publication = host_fixtures()
+        .into_iter()
+        .find(|message| matches!(message, HostMessage::PublishArtifact { edit: None, .. }))
+        .unwrap();
+    let value = serde_json::to_value(&publication).unwrap();
+    assert!(value.get("edit").is_none());
+    // A build without the edit messages skips them rather than failing the connection.
+    let editors = json!({ "type": "artifact_editors", "people": [] });
+    assert_eq!(
+        serde_json::from_value::<HubMessage>(json!({ "type": "edit_artifact_v2" })).unwrap(),
+        HubMessage::Unknown
+    );
+    assert!(matches!(
+        serde_json::from_value::<HostMessage>(editors).unwrap(),
+        HostMessage::ArtifactEditors { people } if people.is_empty()
+    ));
 }

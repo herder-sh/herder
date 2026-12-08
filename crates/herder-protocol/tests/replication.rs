@@ -145,6 +145,7 @@ impl Host {
             | HubMessage::SecretsRefused { .. }
             | HubMessage::ArtifactPublished { .. }
             | HubMessage::ArtifactPublishRefused { .. }
+            | HubMessage::EditArtifact(_)
             | HubMessage::Unknown => Vec::new(),
         }
     }
@@ -267,6 +268,8 @@ impl Hub {
             | HostMessage::FetchSecrets(_)
             | HostMessage::FetchHostSecrets(_)
             | HostMessage::PublishArtifact { .. }
+            | HostMessage::ArtifactEditors { .. }
+            | HostMessage::ArtifactEditStatus { .. }
             | HostMessage::Unknown => Vec::new(),
         }
     }

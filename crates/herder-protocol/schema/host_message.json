@@ -63,6 +63,17 @@
       "description": "Publish an artifact from a session owned by the authenticated host.\n\nSend only when the hub advertises artifact publication. After a lost reply, retry with\nthe same version, session, title and file. The request ID need only be unique among\nrequests pending on this connection.",
       "type": "object",
       "properties": {
+        "edit": {
+          "description": "The edit request this publication answers, sent by the editing session the host\nstarted for it. The hub then authorizes the version by the edit instead of by the\nsession that published the head: the edit must be started on this host, by\n`file`'s session, for `version`'s artifact, and `version` must be based on the\nedit's base or on the version this edit published last. Absent for every other\npublication, which only the session that published the head may follow.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ArtifactEditId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "file": {
           "description": "Session, attachment metadata and bytes, subject to the artifact size limit.",
           "$ref": "#/$defs/AttachmentData"
@@ -92,6 +103,50 @@
         "version",
         "title",
         "file"
+      ]
+    },
+    {
+      "description": "The people who may have their artifact edit requests run on this host: the person ids\nof its owners. Sent after a hub hello that sets `artifact_publication`, by a host that\ntakes edits, and again whenever the list changes; replaces the last. The hub sends a\nperson's [`HubMessage::EditArtifact`] only to a host whose latest list names them.",
+      "type": "object",
+      "properties": {
+        "people": {
+          "description": "The owners, in any order; empty when the host takes no edits.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PersonId"
+          }
+        },
+        "type": {
+          "type": "string",
+          "const": "artifact_editors"
+        }
+      },
+      "required": [
+        "type",
+        "people"
+      ]
+    },
+    {
+      "description": "Progress of an edit request the hub sent with [`HubMessage::EditArtifact`].",
+      "type": "object",
+      "properties": {
+        "edit_id": {
+          "description": "The edit.",
+          "$ref": "#/$defs/ArtifactEditId"
+        },
+        "status": {
+          "description": "Where it is.",
+          "$ref": "#/$defs/ArtifactEditStatus"
+        },
+        "type": {
+          "type": "string",
+          "const": "artifact_edit_status"
+        }
+      },
+      "required": [
+        "type",
+        "edit_id",
+        "status"
       ]
     },
     {
@@ -144,6 +199,71 @@
     }
   ],
   "$defs": {
+    "ArtifactEditId": {
+      "description": "Identifies a person's request to edit a web artifact, on its hub; a ULID string, opaque.",
+      "type": "string"
+    },
+    "ArtifactEditStatus": {
+      "description": "Where an edit request stands on its host.",
+      "oneOf": [
+        {
+          "description": "The host took it and started its editing session.",
+          "type": "object",
+          "properties": {
+            "session_id": {
+              "description": "The editing session, which publishes the edit's versions.",
+              "$ref": "#/$defs/SessionId"
+            },
+            "state": {
+              "type": "string",
+              "const": "started"
+            }
+          },
+          "required": [
+            "state",
+            "session_id"
+          ]
+        },
+        {
+          "description": "The editing session's turn ended.",
+          "type": "object",
+          "properties": {
+            "reply": {
+              "description": "The agent's last message, for the person who asked only; absent when it wrote\nnone.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "state": {
+              "type": "string",
+              "const": "finished"
+            }
+          },
+          "required": [
+            "state"
+          ]
+        },
+        {
+          "description": "The host did not run it, or the session failed: the person is not one of its owners,\nno account can run it, or the host restarted during it.",
+          "type": "object",
+          "properties": {
+            "message": {
+              "description": "Why, for the person who asked.",
+              "type": "string"
+            },
+            "state": {
+              "type": "string",
+              "const": "failed"
+            }
+          },
+          "required": [
+            "state",
+            "message"
+          ]
+        }
+      ]
+    },
     "ArtifactId": {
       "description": "Identifies a web artifact across all its versions; opaque to receivers.",
       "type": "string"
@@ -495,6 +615,10 @@
           "const": "unknown"
         }
       ]
+    },
+    "PersonId": {
+      "description": "Identifies a person across every daemon that knows them; a UUID string, opaque to receivers.",
+      "type": "string"
     },
     "PrState": {
       "description": "Lifecycle state of a pull request.",

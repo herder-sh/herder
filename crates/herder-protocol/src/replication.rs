@@ -41,8 +41,9 @@
 //! with [`HubMessage::Rejected`].
 //!
 //! The hub never writes to a host's sessions: [`HubMessage`] carries no events and no
-//! commands, only acknowledgements, errors, answers to the host's secret requests and
-//! requests to open a relay stream, whose bytes the hub cannot read. Only durable journal events and the images
+//! commands, only acknowledgements, errors, answers to the host's secret requests, requests
+//! to open a relay stream, whose bytes the hub cannot read, and artifact edit requests, each
+//! of which the host runs in a new session of its own, if it takes it at all. Only durable journal events and the images
 //! they name are replicated; deltas, snapshots, terminals and resource usage never are.
 //!
 //! Events travel as stored ([`JournalRecord`]), with the body as raw JSON, so the hub keeps
@@ -61,6 +62,12 @@
 //! The stream's bytes never travel on this connection, so a long replay to a client cannot
 //! hold up replication, nor replication a client.
 //!
+//! It carries artifact publication and edits too. A host publishes an artifact a session made
+//! with [`HostMessage::PublishArtifact`]. A host tells the hub whose artifact edits it runs
+//! with [`HostMessage::ArtifactEditors`]; the hub sends it each such person's request as
+//! [`HubMessage::EditArtifact`], the host runs it in a fresh session and reports with
+//! [`HostMessage::ArtifactEditStatus`], and that session's publication names the edit.
+//!
 //! Evolution follows the same rules as the client protocol, under its own
 //! [`REPLICATION_VERSION`]; peers with different versions disconnect after the hellos.
 
@@ -71,9 +78,10 @@ use serde::{Deserialize, Deserializer, Serialize, de};
 use serde_json::{Map, Value};
 
 use crate::{
-    ArtifactVersion, Attachment, Bytes, Cursor, DeviceId, Event, EventBody, FetchedSecret, HostId,
-    ProjectId, PullRequest, SecretError, SecretInfo, SecretRef, Seq, SessionId, SessionStatus,
-    Timestamp, UserId,
+    ArtifactEditId, ArtifactId, ArtifactVersion, ArtifactVersionId, Attachment, Bytes, Cursor,
+    DeviceId, Event, EventBody, FetchedSecret, HostId, PersonId, ProjectId, PromptFile,
+    PullRequest, SecretError, SecretInfo, SecretRef, Seq, SessionId, SessionStatus, Timestamp,
+    UserId,
 };
 
 /// Replication protocol version, exchanged in both hellos; peers with different versions
@@ -110,6 +118,29 @@ pub enum HostMessage {
         title: String,
         /// Session, attachment metadata and bytes, subject to the artifact size limit.
         file: AttachmentData,
+        /// The edit request this publication answers, sent by the editing session the host
+        /// started for it. The hub then authorizes the version by the edit instead of by the
+        /// session that published the head: the edit must be started on this host, by
+        /// `file`'s session, for `version`'s artifact, and `version` must be based on the
+        /// edit's base or on the version this edit published last. Absent for every other
+        /// publication, which only the session that published the head may follow.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        edit: Option<ArtifactEditId>,
+    },
+    /// The people who may have their artifact edit requests run on this host: the person ids
+    /// of its owners. Sent after a hub hello that sets `artifact_publication`, by a host that
+    /// takes edits, and again whenever the list changes; replaces the last. The hub sends a
+    /// person's [`HubMessage::EditArtifact`] only to a host whose latest list names them.
+    ArtifactEditors {
+        /// The owners, in any order; empty when the host takes no edits.
+        people: Vec<PersonId>,
+    },
+    /// Progress of an edit request the hub sent with [`HubMessage::EditArtifact`].
+    ArtifactEditStatus {
+        /// The edit.
+        edit_id: ArtifactEditId,
+        /// Where it is.
+        status: ArtifactEditStatus,
     },
     /// List the secrets in the sets granted to this host, without values; answered with
     /// [`HubMessage::SecretList`].
@@ -433,6 +464,12 @@ pub enum HubMessage {
         /// The logins.
         logins: Vec<crate::ProviderLogin>,
     },
+    /// Run a person's artifact edit request in a fresh editing session on this host. Sent
+    /// only to a host whose [`HostMessage::ArtifactEditors`] names the person, and again on
+    /// each reconnect until the host reports it finished or failed. The host answers with
+    /// [`HostMessage::ArtifactEditStatus`]: for an edit id it already took, its current
+    /// status rather than a second session; for a started edit it no longer knows, `failed`.
+    EditArtifact(ArtifactEdit),
     /// A client asked the hub for a stream to this host: open a relay connection to the
     /// hub for [`crate::RelayRoute::Stream`] with this `stream_id`. Sent only to a host
     /// whose hello set `relay`. The hub waits a few seconds for it, then refuses the client;
@@ -501,6 +538,77 @@ pub struct HubHello {
     /// valid, absent otherwise, and then the host holds no enrollment.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wireguard: Option<crate::WireGuardEnrollment>,
+}
+
+/// A person's request to edit an artifact, as the hub sends it to the host that runs it.
+///
+/// The host checks again that the person is one of its owners, then creates a chat session
+/// as them, on its own accounts, with the source in the session's folder, and asks the agent
+/// to publish the result with `publish`, which carries [`Self::edit_id`]. Nothing of the
+/// sessions that published earlier versions is included.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ArtifactEdit {
+    /// The request, unique on the hub.
+    pub edit_id: ArtifactEditId,
+    /// Who asked; an owner or member of the hub.
+    pub person_id: PersonId,
+    /// The artifact to edit.
+    pub artifact_id: ArtifactId,
+    /// The version the edit starts from: the artifact's head when the person asked. The new
+    /// version names it as its base, so it is refused if another version landed first.
+    pub base_version_id: ArtifactVersionId,
+    /// The artifact's title, as the base version has it.
+    pub title: String,
+    /// The base version's source: its one entry file.
+    pub file: PromptFile,
+    /// The artifact's timeline, newest first, the base version first; at most
+    /// [`MAX_ARTIFACT_EDIT_VERSIONS`].
+    pub versions: Vec<ArtifactEditVersion>,
+    /// What the person asked for, as they wrote it.
+    pub request: String,
+}
+
+/// Most versions an [`ArtifactEdit`] lists.
+pub const MAX_ARTIFACT_EDIT_VERSIONS: usize = 20;
+
+/// A version on an artifact's timeline, as an [`ArtifactEdit`] lists it for context.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ArtifactEditVersion {
+    /// The version.
+    pub version_id: ArtifactVersionId,
+    /// Its title.
+    pub title: String,
+    /// When the hub accepted it.
+    #[schemars(with = "crate::TimestampSchema")]
+    pub published_at: Timestamp,
+    /// What the same person asked for when an edit of theirs produced this version; absent
+    /// for every other version, so no one else's conversation is copied.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request: Option<String>,
+}
+
+/// Where an edit request stands on its host.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum ArtifactEditStatus {
+    /// The host took it and started its editing session.
+    Started {
+        /// The editing session, which publishes the edit's versions.
+        session_id: SessionId,
+    },
+    /// The editing session's turn ended.
+    Finished {
+        /// The agent's last message, for the person who asked only; absent when it wrote
+        /// none.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reply: Option<String>,
+    },
+    /// The host did not run it, or the session failed: the person is not one of its owners,
+    /// no account can run it, or the host restarted during it.
+    Failed {
+        /// Why, for the person who asked.
+        message: String,
+    },
 }
 
 /// Why the hub refused an artifact publication.
