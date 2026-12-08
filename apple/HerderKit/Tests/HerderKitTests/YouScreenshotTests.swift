@@ -12,6 +12,15 @@ import Testing
 /// there as `you-*.png`.
 @MainActor struct YouScreenshotTests {
     private let now = Timestamp.date("2026-11-12T12:00:00Z")!
+    private static let browsers: [YouBrowser] = ([
+        ("01J9SAFARI", "Safari on macOS", "2026-11-10T09:00:00Z", nil),
+        ("01J9FIREFOX", "Firefox on Linux", "2026-11-12T10:00:00Z", "Sam"),
+    ] as [(String, String, String, String?)]).map { id, client, at, person in
+        YouBrowser(hostId: "hub", hub: "studio",
+                   session: BrowserSession(sessionId: id, personId: person ?? "me", hostname: "hub.example.test",
+                                           client: client, createdAt: at, expiresAt: "2026-12-12T10:00:00Z"),
+                   person: person)
+    }
     nonisolated static let widths = [("mac", 720.0), ("iphone", 390.0)]
 
     @Test(arguments: widths)
@@ -20,7 +29,7 @@ import Testing
         let page = VStack(alignment: .leading, spacing: 22) {
             YouHeader(you: you)
             YouSections(you: you, open: { _ in }, addPasskey: {}, signOut: { _ in }, addDevice: {}, approveBrowser: {},
-                        recovery: {})
+                        browsers: Self.browsers, recovery: {}, now: now)
         }
         .padding(.horizontal, Theme.margin)
         .padding(.bottom, 24)
