@@ -170,16 +170,13 @@ pub fn status(text: &str, tone: Tone) -> gtk::Box {
     chip
 }
 
-/// Where something lives, and so what a change to it reaches: a hub (every machine on it), one
-/// machine, or this device. A hub login and a machine login with one email each carry a [`scope_tag`].
+/// Where something lives, and so what a change to it reaches: a hub (every machine on it), each
+/// of the user's machines, one machine, or this device. A hub login and a machine login with one email each carry a [`scope_tag`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Scope {
     /// On a hub, so on every machine connected to it; its name, empty when not known.
     Hub(String),
     /// On each of the user's machines.
-    // Not built by the gallery: it is here for the screens that port Swift's `.allMachines`
-    // (DS.14's integrations), so they take it from the foundation.
-    #[allow(dead_code)]
     AllMachines,
     /// On one machine; its name.
     Machine(String),

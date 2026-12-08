@@ -24,6 +24,88 @@ extension Fleet {
     var mcpEditable: [Machine] { mcpMachines.filter { $0.role == .owner && $0.connection == .connected } }
 }
 
+/// The removals and copies both MCP lists offer, each stated in full before it runs.
+@MainActor struct McpChanges {
+    let fleet: Fleet
+    let lists: McpServerLists
+
+    /// Removing the server `server` from `machines`.
+    func removal(_ server: McpServerSettings, from machines: [Machine]) -> DestructiveAction {
+        let lost = switch server.transport {
+        case .stdio: "Its command, arguments, environment and secret names are deleted."
+        case .http, .sse: "Its URL and headers are deleted."
+        }
+        return DestructiveAction(
+            verb: "Remove", object: "MCP server", identity: server.name, scope: scope(machines),
+            consequences: ["Sessions there stop getting it the next time their agent starts."], recovery: nil,
+            irreversible: "\(lost) To use it there again, you have to add it again."
+        ) {
+            var failures: [String] = []
+            for machine in machines {
+                do {
+                    try await lists.change(on: machine.hostId) { $0.filter { $0.name != server.name } }
+                } catch {
+                    failures.append("\(machine.name): \(describe(error))")
+                    await lists.reload(machine.hostId)
+                }
+            }
+            return failures.isEmpty ? nil : failures.joined(separator: "\n")
+        }
+    }
+
+    /// Copying `server` from `source` to `machines`: nil when none of them has a server of its
+    /// name, so it copies now; else the replacement to confirm.
+    func copy(_ server: McpServerSettings, from source: String, to machines: [Machine]) -> DestructiveAction? {
+        let taken = machines.filter { lists.servers(on: $0.hostId)?.contains { $0.name == server.name } == true }
+        guard !taken.isEmpty else {
+            Task { await copyNow(server, to: machines) }
+            return nil
+        }
+        return DestructiveAction(
+            verb: "Replace", object: "MCP server", identity: server.name, scope: scope(taken), preposition: "on",
+            consequences: ["Its settings there are overwritten with \(source)'s."], recovery: nil,
+            irreversible: "Its old settings there are gone. To use them again, you have to enter them again."
+        ) {
+            await copyNow(server, to: machines)
+            return nil
+        }
+    }
+
+    private func copyNow(_ server: McpServerSettings, to machines: [Machine]) async {
+        let failures = await lists.add([server], to: machines.map(\.hostId))
+        if let failure = failures.first {
+            let name = machines.first { $0.hostId == failure.key }?.name ?? failure.key
+            fleet.toast = Toast(text: "Could not copy \(server.name) to \(name)", detail: failure.value, failed: true)
+        } else {
+            fleet.toast = Toast(text: "Copied \(server.name) to \(ListFormatter.localizedString(byJoining: machines.map(\.name)))")
+        }
+    }
+
+    /// Every machine when `machines` are all this device can change, else them by name.
+    private func scope(_ machines: [Machine]) -> Scope {
+        if machines.count > 1 && Set(machines.map(\.hostId)) == Set(fleet.mcpEditable.map(\.hostId)) { return .allMachines }
+        return .machine(ListFormatter.localizedString(byJoining: machines.map(\.name)))
+    }
+}
+
+/// The actions over an MCP list: Paste JSON, quiet, then Add Server.
+private struct McpAddButtons: View {
+    let disabled: Bool
+    let paste: () -> Void
+    let add: () -> Void
+
+    var body: some View {
+        HStack(spacing: Space.p6) {
+            Button("Paste JSON", action: paste).buttonStyle(.ghost)
+            Button("Add Server", systemImage: "plus", action: add).buttonStyle(.secondary)
+                .accessibilityLabel("Add MCP Server")
+        }
+        .controlSize(.small)
+        .fixedSize()
+        .disabled(disabled)
+    }
+}
+
 /// The MCP servers on the Providers page, as a table of every machine's, a row per name: the
 /// machines that have it, how it connects, and a switch that turns it on or off on all of them.
 /// Its header adds one to any or all of the machines, or imports a JSON snippet.
@@ -32,24 +114,31 @@ struct McpServersSection: View {
     let fleet: Fleet
     @State private var lists: McpServerLists?
     @State private var sheet: McpSheet?
-    @State private var removing: DestructiveAction?
+    @State private var confirming: DestructiveAction?
     @State private var error: String?
+
+    /// `lists` stands in for the machines' own, as the tests draw it.
+    init(fleet: Fleet, lists: McpServerLists? = nil) {
+        self.fleet = fleet
+        _lists = State(initialValue: lists)
+    }
 
     var body: some View {
         let machines = fleet.mcpMachines
         let editable = Set(fleet.mcpEditable.map(\.hostId))
-        ProvidersSection(title: "MCP servers", note: "every session on the machine gets them") {
-            PillButton(title: "Paste JSON", symbol: "doc.on.clipboard") { sheet = .importJSON(targets: editable) }
-                .disabled(editable.isEmpty)
-            PillButton(title: "Add", symbol: "plus") { sheet = .add(targets: editable) }
-                .disabled(editable.isEmpty)
-                .accessibilityLabel("Add MCP Server")
+        let table = lists.map { lists in
+            McpServerTable(machines.map { (hostId: $0.hostId, name: $0.name) }, servers: lists.servers(on:))
+        }
+        ProvidersSection(title: "MCP servers", count: table.flatMap { $0.rows.isEmpty ? nil : $0.rows.count }) {
+            McpAddButtons(disabled: editable.isEmpty) { sheet = .importJSON(targets: editable) } add: {
+                sheet = .add(targets: editable)
+            }
         } content: {
-            if let lists {
-                let table = McpServerTable(machines.map { (hostId: $0.hostId, name: $0.name) }, servers: lists.servers(on:))
+            if let lists, let table {
                 if table.rows.isEmpty {
                     if machines.contains(where: { lists.servers(on: $0.hostId) != nil }) {
-                        note("No MCP servers yet. Add one, or paste a client’s JSON.")
+                        EmptyState(symbol: "server.rack", title: "No MCP servers",
+                                   message: "Add one, or paste the JSON a server's README gives.")
                     }
                 } else {
                     ViewThatFits(in: .horizontal) {
@@ -57,11 +146,9 @@ struct McpServersSection: View {
                         servers(table, editable, compact: true)
                     }
                 }
-                ForEach(machines, id: \.hostId) { machine in state(machine, lists) }
+                states(machines, lists)
             }
-            if let error { note(error, failed: true) }
-            Text("Changes reach each session when its agent next starts; no restart needed.")
-                .font(.footnote).foregroundStyle(Theme.tertiary)
+            if let error { Callout(.danger, title: "Could not change the MCP servers", message: error) }
         }
         .task(id: editable) {
             let lists = lists ?? McpServerLists(fleet: fleet)
@@ -73,16 +160,16 @@ struct McpServersSection: View {
         .sheet(item: $sheet) { sheet in
             if let lists { McpSheetView(fleet: fleet, lists: lists, sheet: sheet) }
         }
-        .destructiveConfirmation($removing)
+        .destructiveConfirmation($confirming)
     }
 
     private func servers(_ table: McpServerTable, _ editable: Set<HostId>, compact: Bool) -> some View {
         SortableTable("providers.mcp", rows: table.rows, sortedBy: TableSort(column: "Server"),
-                      columns: columns(editable, compact: compact))
+                      columns: columns(editable, compact: compact), menu: { row in menu(row, editable) })
     }
 
-    /// Server, machines, transport and status, lined up with the accounts table's columns; a
-    /// narrow pane keeps the server and its switch.
+    /// Server, machines, what it runs and its switch; a narrow pane keeps the server and its
+    /// switch.
     private func columns(_ editable: Set<HostId>, compact: Bool) -> [SortableColumn<McpServerTable.Row>] {
         var all = [
             SortableColumn<McpServerTable.Row>("Server", value: \.name) { row in server(row, compact: compact) },
@@ -90,25 +177,18 @@ struct McpServersSection: View {
         if !compact {
             all += [
                 SortableColumn("Machines", width: ProvidersColumns.machines, value: \.machines) { row in
-                    Text(row.machines).foregroundStyle(Theme.secondary).lineLimit(1)
+                    Text(row.machines).font(Theme.body).foregroundStyle(Theme.secondary).lineLimit(1)
                         .help(row.places.map(\.machine).joined(separator: ", "))
                 },
-                SortableColumn("Transport", width: ProvidersColumns.wide, value: { McpKind($0.transport).title }) { row in
-                    HStack(spacing: 6) {
-                        Badge(text: McpKind(row.transport).title)
-                        Text(McpServers.target(row.transport)).font(Theme.monoSmall).foregroundStyle(Theme.tertiary)
-                            .lineLimit(1).truncationMode(.middle)
-                    }
-                    .help(McpServers.target(row.transport))
+                SortableColumn("Runs", width: ProvidersColumns.wide, truncation: .middle,
+                               value: { McpServers.target($0.transport) }) { row in
+                    McpTarget(transport: row.transport)
                 },
             ]
         }
-        all += [
-            SortableColumn("Status", width: compact ? 56 : ProvidersColumns.narrow, value: \.status) { row in
-                status(row, editable, compact: compact)
-            },
-            SortableColumn("", width: compact ? 28 : ProvidersColumns.last, alignment: .trailing) { row in menu(row, editable) },
-        ]
+        all.append(SortableColumn("On", width: compact ? 56 : ProvidersColumns.narrow, value: \.status) { row in
+            status(row, editable, compact: compact)
+        })
         return all
     }
 
@@ -117,17 +197,16 @@ struct McpServersSection: View {
     private func server(_ row: McpServerTable.Row, compact: Bool) -> some View {
         let place = row.places.first
         return Button { if let place { sheet = .edit(place.hostId, place.server) } } label: {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(row.name).font(Theme.body.weight(.semibold).monospaced())
-                        .foregroundStyle(row.enabled ? Theme.text : Theme.tertiary).lineLimit(1)
+            VStack(alignment: .leading, spacing: Space.p2) {
+                HStack(spacing: Space.p6) {
+                    Text(row.name).font(Theme.label).foregroundStyle(row.enabled ? Theme.text : Theme.tertiary).lineLimit(1)
                     if let project = place?.server.project {
-                        Label(projectName(project, on: place?.hostId), systemImage: "folder")
-                            .font(.caption2.weight(.semibold)).foregroundStyle(Theme.secondary).lineLimit(1)
+                        Badge(projectName(project, on: place?.hostId), symbol: "folder")
                     }
                 }
                 if compact {
-                    Text("\(McpKind(row.transport).title) · \(row.machines)").font(.caption).foregroundStyle(Theme.tertiary)
+                    Text("\(McpKind(row.transport).title) · \(row.machines)").font(Theme.meta)
+                        .foregroundStyle(Theme.secondary).lineLimit(1)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -141,9 +220,9 @@ struct McpServersSection: View {
     /// A switch that turns the server on or off on every machine that has it, and where it is
     /// off when only some have it off.
     private func status(_ row: McpServerTable.Row, _ editable: Set<HostId>, compact: Bool) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Space.p8) {
             Toggle("Enabled", isOn: Binding(get: { row.enabled }, set: { on in
-                change(row) { servers, _ in
+                change(row) { servers in
                     servers.map { $0.name == row.name ? McpServerSettings(
                         name: $0.name, enabled: on, project: $0.project, transport: $0.transport) : $0 }
                 }
@@ -154,74 +233,91 @@ struct McpServersSection: View {
             .disabled(!row.places.contains { editable.contains($0.hostId) })
             .accessibilityLabel("\(row.name) enabled")
             if !compact && row.partlyOff {
-                Text(row.status).font(.caption).foregroundStyle(Theme.tertiary).lineLimit(1)
-                    .help(row.status)
+                Text(row.status).font(Theme.meta).foregroundStyle(Theme.tertiary).lineLimit(1).help(row.status)
             }
         }
     }
 
-    private func menu(_ row: McpServerTable.Row, _ editable: Set<HostId>) -> some View {
+    /// Edit, copy to another machine, and remove from one or all, each naming its machine.
+    @ViewBuilder private func menu(_ row: McpServerTable.Row, _ editable: Set<HostId>) -> some View {
+        let places = row.places.filter { editable.contains($0.hostId) }
+        let owned = fleet.mcpEditable.filter { machine in places.contains { $0.hostId == machine.hostId } }
         let others = fleet.mcpEditable.filter { machine in !row.places.contains { $0.hostId == machine.hostId } }
-        return Menu {
-            if row.places.count == 1, let place = row.places.first {
-                Button("Edit…", systemImage: "pencil") { sheet = .edit(place.hostId, place.server) }
-            } else {
-                Menu("Edit on", systemImage: "pencil") {
-                    ForEach(row.places, id: \.hostId) { place in
-                        Button(place.machine) { sheet = .edit(place.hostId, place.server) }
-                    }
+        if places.count == 1, let place = places.first {
+            Button("Edit…", systemImage: "pencil") { sheet = .edit(place.hostId, place.server) }
+        } else if !places.isEmpty {
+            Menu("Edit on", systemImage: "pencil") {
+                ForEach(places, id: \.hostId) { place in
+                    Button(place.machine) { sheet = .edit(place.hostId, place.server) }
                 }
             }
-            if !others.isEmpty, let server = row.places.first?.server {
-                Menu("Copy to Machine", systemImage: "square.on.square") {
-                    ForEach(others, id: \.hostId) { other in
-                        Button(other.name) { copy(server, to: [other]) }
-                    }
-                    if others.count > 1 {
-                        Divider()
-                        Button("All Other Machines") { copy(server, to: others) }
-                    }
+        }
+        if let lists, !others.isEmpty, let place = places.first {
+            let changes = McpChanges(fleet: fleet, lists: lists)
+            Menu("Copy to Machine", systemImage: "square.on.square") {
+                ForEach(others, id: \.hostId) { other in
+                    Button(other.name) { confirming = changes.copy(place.server, from: place.machine, to: [other]) }
+                }
+                if others.count > 1 {
+                    Divider()
+                    Button("All Other Machines") { confirming = changes.copy(place.server, from: place.machine, to: others) }
                 }
             }
+        }
+        if let lists, let server = places.first?.server {
+            let changes = McpChanges(fleet: fleet, lists: lists)
             Divider()
-            Button("Remove…", systemImage: "trash", role: .destructive) { removing = removal(row) }
-        } label: {
-            Image(systemName: "ellipsis").font(.callout.weight(.semibold)).foregroundStyle(Theme.secondary)
-                .frame(width: 28, height: 28).contentShape(.rect)
-        }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .disabled(!row.places.contains { editable.contains($0.hostId) })
-        .accessibilityLabel("\(row.name) actions")
-    }
-
-    /// Why a machine's servers are not in the table: it is someone else's, not connected, still
-    /// answering, or failed to.
-    @ViewBuilder private func state(_ machine: Machine, _ lists: McpServerLists) -> some View {
-        if machine.role != .owner {
-            note("Only \(machine.name)’s owner can see and change its MCP servers.")
-        } else if machine.connection != .connected, lists.servers(on: machine.hostId) == nil {
-            note("\(machine.name) is not connected.")
-        } else {
-            switch lists.lists[machine.hostId] {
-            case nil, .asking?:
-                HStack(spacing: 8) {
-                    ProgressView().controlSize(.small)
-                    Text("Asking \(machine.name)…").font(.caption).foregroundStyle(Theme.tertiary)
+            if owned.count == 1, let machine = owned.first {
+                Button("Remove from \(machine.name)…", systemImage: "trash", role: .destructive) {
+                    confirming = changes.removal(server, from: [machine])
                 }
-            case .failed(let message)?:
-                note("\(machine.name): \(message)", failed: true)
-            case .loaded?:
-                EmptyView()
+            } else {
+                Menu("Remove from", systemImage: "trash") {
+                    ForEach(owned, id: \.hostId) { machine in
+                        Button("\(machine.name)…", role: .destructive) { confirming = changes.removal(server, from: [machine]) }
+                    }
+                    Divider()
+                    Button("All \(owned.count) Machines…", role: .destructive) {
+                        confirming = changes.removal(server, from: owned)
+                    }
+                }
             }
         }
     }
 
-    private func note(_ text: String, failed: Bool = false) -> some View {
-        Text(text).font(.caption).foregroundStyle(failed ? Theme.failure : Theme.tertiary)
-            .fixedSize(horizontal: false, vertical: true)
+    /// Why some machines' servers are not in the table, in one quiet line; one that failed to
+    /// answer says why, with a retry.
+    @ViewBuilder private func states(_ machines: [Machine], _ lists: McpServerLists) -> some View {
+        let asking = machines.filter { machine in
+            guard machine.role == .owner && machine.connection == .connected else { return false }
+            switch lists.lists[machine.hostId] {
+            case nil, .asking?: return true
+            default: return false
+            }
+        }
+        let unseen = machines.compactMap { machine -> String? in
+            if machine.role != .owner { return "\(machine.name) (only its owners see them)" }
+            if machine.connection != .connected, lists.servers(on: machine.hostId) == nil { return "\(machine.name) (offline)" }
+            return nil
+        }
+        if !asking.isEmpty {
+            HStack(spacing: Space.p8) {
+                ProgressView().controlSize(.small)
+                Text("Asking \(ListFormatter.localizedString(byJoining: asking.map(\.name)))…")
+                    .font(Theme.meta).foregroundStyle(Theme.tertiary)
+            }
+        }
+        if !unseen.isEmpty {
+            Text("Not shown: \(unseen.joined(separator: ", ")).").font(Theme.meta).foregroundStyle(Theme.tertiary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        ForEach(machines, id: \.hostId) { machine in
+            if case .failed(let message)? = lists.lists[machine.hostId] {
+                Callout(tone: .danger, title: "\(machine.name) didn't list its MCP servers", message: message) {
+                    Button("Try Again") { Task { await lists.reload(machine.hostId) } }.buttonStyle(.secondary)
+                }
+            }
+        }
     }
 
     private func projectName(_ project: ProjectId, on hostId: HostId?) -> String {
@@ -229,21 +325,7 @@ struct McpServersSection: View {
     }
 
     /// Changes the servers on each machine that has `row`'s server and this device can change.
-    /// What removing `row`'s server from every machine it is on asks first.
-    private func removal(_ row: McpServerTable.Row) -> DestructiveAction {
-        let machines = row.places.map(\.machine)
-        let scope: Scope = machines.count == 1 ? .machine(machines[0]) : .allMachines
-        return DestructiveAction(
-            verb: "Remove", object: "MCP server", identity: row.name, scope: scope,
-            consequences: ["Sessions on \(Directory.list(machines)) lose it from their agent’s next start."],
-            recovery: "Add it again with its settings.") {
-            change(row) { servers, _ in servers.filter { $0.name != row.name } }
-            return nil
-        }
-    }
-
-    private func change(_ row: McpServerTable.Row,
-                        _ body: @escaping ([McpServerSettings], HostId) -> [McpServerSettings]) {
+    private func change(_ row: McpServerTable.Row, _ body: @escaping ([McpServerSettings]) -> [McpServerSettings]) {
         guard let lists else { return }
         let editable = Set(fleet.mcpEditable.map(\.hostId))
         let hosts = row.places.map(\.hostId).filter(editable.contains)
@@ -251,7 +333,7 @@ struct McpServersSection: View {
             error = nil
             for hostId in hosts {
                 do {
-                    try await lists.change(on: hostId) { body($0, hostId) }
+                    try await lists.change(on: hostId, body)
                 } catch {
                     let name = fleet.machines.first { $0.hostId == hostId }?.name ?? hostId
                     self.error = "\(name): \(describe(error))"
@@ -260,19 +342,19 @@ struct McpServersSection: View {
             }
         }
     }
+}
 
-    private func copy(_ server: McpServerSettings, to machines: [Machine]) {
-        guard let lists else { return }
-        Task {
-            let failures = await lists.add([server], to: machines.map(\.hostId))
-            let names = machines.map(\.name).joined(separator: ", ")
-            if let failure = failures.first {
-                let name = machines.first { $0.hostId == failure.key }?.name ?? failure.key
-                fleet.toast = Toast(text: "Could not copy \(server.name) to \(name)", detail: failure.value, failed: true)
-            } else {
-                fleet.toast = Toast(text: "Copied \(server.name) to \(names)")
-            }
+/// What a server runs: its program and arguments, or its URL, after how it connects.
+private struct McpTarget: View {
+    let transport: McpTransport
+
+    var body: some View {
+        HStack(spacing: Space.p6) {
+            Text(McpKind(transport).title).font(Theme.meta).foregroundStyle(Theme.secondary).fixedSize()
+            Text(McpServers.target(transport)).font(Theme.monoSmall).foregroundStyle(Theme.tertiary)
+                .lineLimit(1).truncationMode(.middle)
         }
+        .help(McpServers.target(transport))
     }
 }
 
@@ -285,22 +367,18 @@ struct McpMachineSettings: View {
 
     var body: some View {
         let editable = machine.role == .owner && machine.connection == .connected
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                SectionHeading(title: "MCP servers")
-                Spacer()
+        VStack(alignment: .leading, spacing: Space.p8) {
+            SectionHeader(title: "MCP servers", count: lists?.servers(on: machine.hostId)?.count) {
                 if editable {
-                    PillButton(title: "Paste JSON", symbol: "doc.on.clipboard") {
-                        sheet = .importJSON(targets: [machine.hostId])
+                    McpAddButtons(disabled: false) { sheet = .importJSON(targets: [machine.hostId]) } add: {
+                        sheet = .add(targets: [machine.hostId])
                     }
-                    PillButton(title: "Add", symbol: "plus") { sheet = .add(targets: [machine.hostId]) }
-                        .accessibilityLabel("Add MCP Server")
                 }
             }
             if let lists {
-                McpMachineServers(fleet: fleet, lists: lists, machine: machine, sheet: $sheet)
-                    .background(.card, in: .rect(cornerRadius: Radius.lg))
-                    .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke.opacity(0.6)))
+                SettingsGroup {
+                    McpMachineServers(fleet: fleet, lists: lists, machine: machine, sheet: $sheet)
+                }
             }
         }
         .onAppear { if lists == nil { lists = McpServerLists(fleet: fleet) } }
@@ -316,7 +394,7 @@ struct McpMachineServers: View {
     let lists: McpServerLists
     let machine: Machine
     @Binding var sheet: McpSheet?
-    @State private var removing: DestructiveAction?
+    @State private var confirming: DestructiveAction?
     @State private var error: String?
 
     private var owner: Bool { machine.role == .owner }
@@ -326,30 +404,45 @@ struct McpMachineServers: View {
         VStack(alignment: .leading, spacing: 0) {
             content
             if let error {
-                Text(error).font(.footnote).foregroundStyle(Theme.failure)
-                    .padding(.horizontal, 14).padding(.bottom, 10)
+                Callout(.danger, title: "Could not change \(machine.name)'s MCP servers", message: error)
+                    .padding(Theme.cellPadding)
             }
         }
         .task(id: owner && connected) {
             if owner && connected { await lists.reload(machine.hostId) }
         }
-        .destructiveConfirmation($removing)
+        .destructiveConfirmation($confirming)
     }
 
     @ViewBuilder private var content: some View {
         if !owner {
-            note("Only the machine’s owner can see and change its MCP servers.")
+            note("Only \(machine.name)'s owners see its MCP servers.")
         } else if !connected, lists.servers(on: machine.hostId) == nil {
-            note("\(machine.name) is not connected.")
+            note("\(machine.name) is offline.")
         } else {
             switch lists.lists[machine.hostId] {
             case nil, .asking?:
-                HStack { ProgressView().controlSize(.small); Spacer() }.padding(.horizontal, 14).frame(minHeight: 44)
+                HStack { ProgressView().controlSize(.small); Spacer() }
+                    .padding(.horizontal, Theme.cellPadding).frame(minHeight: Theme.rowHeight)
             case .failed(let message)?:
-                note(message, failed: true)
+                // A row of the group, not a callout boxed inside it: the glyph, what failed and
+                // why, and the fix.
+                HStack(alignment: .firstTextBaseline, spacing: Space.p8) {
+                    Image(systemName: Tone.danger.symbol).foregroundStyle(Tone.danger.foreground)
+                    VStack(alignment: .leading, spacing: Space.p2) {
+                        Text("\(machine.name) didn't list its MCP servers").font(Theme.label).foregroundStyle(Theme.text)
+                        Text(message).font(Theme.meta).foregroundStyle(Theme.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: Space.p8)
+                    Button("Try Again") { Task { await lists.reload(machine.hostId) } }
+                        .buttonStyle(.secondary).controlSize(.small)
+                }
+                .padding(Theme.cellPadding)
             case .loaded(let servers)?:
                 if servers.isEmpty {
-                    note("No MCP servers yet.")
+                    EmptyState(symbol: "server.rack", title: "No MCP servers",
+                               message: "Every session on \(machine.name) gets the servers added here.")
                 }
                 ForEach(Array(servers.enumerated()), id: \.element.name) { index, server in
                     if index > 0 { RowDivider() }
@@ -359,36 +452,18 @@ struct McpMachineServers: View {
         }
     }
 
-    private func note(_ text: String, failed: Bool = false) -> some View {
-        Text(text).font(.subheadline).foregroundStyle(failed ? Theme.failure : Theme.tertiary)
-            .padding(.horizontal, 14).frame(minHeight: 44, alignment: .leading)
+    private func note(_ text: String) -> some View {
+        Text(text).font(Theme.body).foregroundStyle(Theme.tertiary)
+            .padding(.horizontal, Theme.cellPadding)
+            .frame(maxWidth: .infinity, minHeight: Theme.rowHeight, alignment: .leading)
     }
 
     private func row(_ server: McpServerSettings) -> some View {
-        HStack(alignment: .center, spacing: 12) {
-            Button { if connected { sheet = .edit(machine.hostId, server) } } label: {
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(server.name).font(.subheadline.weight(.semibold).monospaced())
-                            .foregroundStyle(server.enabled ? Theme.text : Theme.tertiary).lineLimit(1)
-                        Badge(text: McpKind(server.transport).title)
-                        if let project = server.project {
-                            Label(projectName(project), systemImage: "folder")
-                                .font(.caption2.weight(.semibold)).foregroundStyle(Theme.secondary)
-                                .lineLimit(1)
-                        }
-                        if !server.enabled { Text("Off").font(.caption).foregroundStyle(Theme.tertiary) }
-                    }
-                    Text(McpServers.target(server.transport)).font(Theme.monoSmall).foregroundStyle(Theme.tertiary)
-                        .lineLimit(1).truncationMode(.middle)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(.rect)
+        DataRow(title: server.name, subtitle: "\(McpKind(server.transport).title) · \(McpServers.target(server.transport))",
+                open: connected ? { sheet = .edit(machine.hostId, server) } : nil) {
+            if let project = server.project {
+                Badge(projectName(project), symbol: "folder")
             }
-            .buttonStyle(.plain)
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("mcp-server-\(server.name)")
-            menu(server)
             Toggle("Enabled", isOn: Binding(get: { server.enabled }, set: { on in
                 change { $0.map { $0.name == server.name ? McpServerSettings(
                     name: $0.name, enabled: on, project: $0.project, transport: $0.transport) : $0 } }
@@ -398,53 +473,37 @@ struct McpMachineServers: View {
             .controlSize(.small)
             .disabled(!connected)
             .accessibilityLabel("\(server.name) enabled")
+        } menu: {
+            menu(server)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .accessibilityIdentifier("mcp-server-\(server.name)")
     }
 
-    private func menu(_ server: McpServerSettings) -> some View {
+    @ViewBuilder private func menu(_ server: McpServerSettings) -> some View {
         let others = fleet.mcpEditable.filter { $0.hostId != machine.hostId }
-        return Menu {
-            Button("Edit…", systemImage: "pencil") { sheet = .edit(machine.hostId, server) }
-            if !others.isEmpty {
-                Menu("Copy to Machine", systemImage: "square.on.square") {
-                    ForEach(others, id: \.hostId) { other in
-                        Button(other.name) { copy(server, to: [other]) }
-                    }
-                    if others.count > 1 {
-                        Divider()
-                        Button("All Other Machines") { copy(server, to: others) }
-                    }
+        let changes = McpChanges(fleet: fleet, lists: lists)
+        Button("Edit…", systemImage: "pencil") { sheet = .edit(machine.hostId, server) }
+            .disabled(!connected)
+        if !others.isEmpty {
+            Menu("Copy to Machine", systemImage: "square.on.square") {
+                ForEach(others, id: \.hostId) { other in
+                    Button(other.name) { confirming = changes.copy(server, from: machine.name, to: [other]) }
+                }
+                if others.count > 1 {
+                    Divider()
+                    Button("All Other Machines") { confirming = changes.copy(server, from: machine.name, to: others) }
                 }
             }
-            Divider()
-            Button("Remove…", systemImage: "trash", role: .destructive) { removing = removal(server) }
-        } label: {
-            Image(systemName: "ellipsis").font(.callout.weight(.semibold)).foregroundStyle(Theme.secondary)
-                .frame(width: 28, height: 28).contentShape(.rect)
         }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .fixedSize()
+        Divider()
+        Button("Remove from \(machine.name)…", systemImage: "trash", role: .destructive) {
+            confirming = changes.removal(server, from: [machine])
+        }
         .disabled(!connected)
-        .accessibilityLabel("\(server.name) actions")
     }
 
     private func projectName(_ project: ProjectId) -> String {
         machine.projects.first { $0.projectId == project }?.name ?? project
-    }
-
-    /// What removing `server` from this machine asks first.
-    private func removal(_ server: McpServerSettings) -> DestructiveAction {
-        DestructiveAction(
-            verb: "Remove", object: "MCP server", identity: server.name, scope: .machine(machine.name),
-            consequences: ["Sessions on \(machine.name) lose it from their agent’s next start. Other machines keep theirs."],
-            recovery: "Add it again with its settings.") {
-            change { $0.filter { $0.name != server.name } }
-            return nil
-        }
     }
 
     private func change(_ body: @escaping ([McpServerSettings]) -> [McpServerSettings]) {
@@ -455,19 +514,6 @@ struct McpMachineServers: View {
             } catch {
                 self.error = describe(error)
                 await lists.reload(machine.hostId)
-            }
-        }
-    }
-
-    private func copy(_ server: McpServerSettings, to machines: [Machine]) {
-        Task {
-            let failures = await lists.add([server], to: machines.map(\.hostId))
-            let names = machines.map(\.name).joined(separator: ", ")
-            if let failure = failures.first {
-                let name = machines.first { $0.hostId == failure.key }?.name ?? failure.key
-                fleet.toast = Toast(text: "Could not copy \(server.name) to \(name)", detail: failure.value, failed: true)
-            } else {
-                fleet.toast = Toast(text: "Copied \(server.name) to \(names)")
             }
         }
     }
@@ -488,7 +534,8 @@ struct McpSheetView: View {
     }
 }
 
-/// Adds an MCP server to some of the machines, or edits one on its machine.
+/// Adds an MCP server to some of the machines, or edits one on its machine. Adding one named as a
+/// server a machine has says it replaces that one, and its button says so.
 struct McpServerSheet: View {
     let fleet: Fleet
     let lists: McpServerLists
@@ -524,28 +571,26 @@ struct McpServerSheet: View {
     var body: some View {
         let machineName = editing.flatMap { editing in fleet.machines.first { $0.hostId == editing.host }?.name }
         SheetScaffold(title: editing == nil ? "Add MCP Server" : "Edit \(editing?.server.name ?? "")",
-                      subtitle: machineName ?? "Every session on the machines gets it", height: 640,
-                      hint: "Values go to the machine’s daemon.toml as given; keep tokens in Hub secrets.") {
-            McpServerForm(draft: $draft, projects: projects)
+                      subtitle: machineName.map { "On \($0)" } ?? "Every session on the machines gets it", height: 680,
+                      hint: "Sessions get changes the next time their agent starts.") {
+            McpServerForm(draft: $draft, projects: projects, adding: editing == nil)
             if editing == nil {
-                Field(label: "Machines") { McpMachinePicker(machines: machines, selection: $targets) }
+                FormField(label: "Machines") { McpMachinePicker(machines: machines, selection: $targets) }
             }
             if !draft.name.isEmpty || editing != nil, let problem {
-                Label(problem, systemImage: "exclamationmark.circle").font(.footnote).foregroundStyle(Theme.failure)
+                Label(problem, systemImage: "exclamationmark.circle.fill").font(Theme.meta).foregroundStyle(Theme.danger)
             } else if !replacing.isEmpty {
-                Label("Replaces the server named \(draft.server.name) on \(replacing.joined(separator: ", ")).",
-                      systemImage: "arrow.triangle.2.circlepath")
-                    .font(.footnote).foregroundStyle(Theme.attention)
+                Callout(.warning, title: "Replaces \(draft.server.name) on \(ListFormatter.localizedString(byJoining: replacing))",
+                        message: "Its settings there are overwritten with these.")
             }
             if let error {
-                Label(error, systemImage: "xmark.octagon").font(.footnote).foregroundStyle(Theme.failure)
+                Callout(.danger, title: "Could not save \(draft.server.name)", message: error)
                     .accessibilityIdentifier("mcp-error")
             }
         } footer: {
             Spacer()
-            ActionButton(title: editing == nil ? (targets.count > 1 ? "Add to \(targets.count) Machines" : "Add Server")
-                         : "Save", style: .primary) { await save() }
-                .frame(maxWidth: 240)
+            ActionButton(title: saveTitle, style: .primary) { await save() }
+                .frame(maxWidth: 260)
                 .disabled(problem != nil)
         }
         .onAppear {
@@ -554,6 +599,12 @@ struct McpServerSheet: View {
             if let editing { draft = McpServerDraft(editing.server) }
         }
         .task { for host in targets where lists.servers(on: host) == nil { await lists.reload(host) } }
+    }
+
+    private var saveTitle: String {
+        if editing != nil { return "Save" }
+        if !replacing.isEmpty { return targets.count == 1 ? "Replace Server" : "Add and Replace" }
+        return targets.count > 1 ? "Add to \(targets.count) Machines" : "Add Server"
     }
 
     /// The projects of the machines it goes to, by id.
@@ -597,54 +648,57 @@ struct McpServerSheet: View {
     }
 }
 
-/// An MCP server's fields: its name, transport and the transport's own, its project, and
-/// whether it is on.
+/// An MCP server's fields: its name, how it connects and that way's own, its project, and,
+/// when editing, whether it is on.
 struct McpServerForm: View {
     @Binding var draft: McpServerDraft
     let projects: [Project]
+    /// A new server is on; only an edited one shows the switch.
+    var adding = false
 
     var body: some View {
-        Field(label: "Name") {
-            InputBox(placeholder: "github", text: $draft.name, mono: true)
+        FormField(label: "Name", help: "Letters, digits, - and _.") {
+            TextInput(placeholder: "github", text: $draft.name, mono: true)
                 .accessibilityIdentifier("mcp-name")
         }
-        Field(label: "Transport") {
-            ChoiceChips(options: [(McpKind.stdio, "stdio", "Runs a program"),
+        FormField(label: "Connects by") {
+            ChoiceChips(options: [(McpKind.stdio, "Command", "Runs a program"),
                                   (McpKind.http, "HTTP", "Streamable HTTP"),
-                                  (McpKind.sse, "SSE", "Older HTTP + events")],
+                                  (McpKind.sse, "SSE", "HTTP with events")],
                         selection: $draft.kind)
         }
         switch draft.kind {
         case .stdio:
-            Field(label: "Command") {
-                InputBox(placeholder: "npx, or a path on the machine", text: $draft.command, mono: true)
+            FormField(label: "Command", help: "A name on the machine's PATH, or a path.") {
+                TextInput(placeholder: "npx", text: $draft.command, mono: true)
                     .accessibilityIdentifier("mcp-command")
             }
-            Field(label: "Arguments, one per line") {
-                InputBox(placeholder: "-y\n@modelcontextprotocol/server-github", text: $draft.args, mono: true, lines: 2...6)
+            FormField(label: "Arguments", help: "One per line.", optional: true) {
+                TextInput(placeholder: "-y\n@modelcontextprotocol/server-github", text: $draft.args, mono: true, lines: 2...6)
             }
-            Field(label: "Environment") {
+            FormField(label: "Environment", optional: true) {
                 McpPairsEditor(pairs: $draft.env, keyPlaceholder: "NAME", valuePlaceholder: "value", masked: false)
             }
-            Field(label: "Hub secrets") {
+            FormField(label: "Hub secrets", help: "Passed as environment variables. Keep tokens here, not above.",
+                      optional: true) {
                 McpSecretsEditor(secrets: $draft.secrets)
             }
         case .http, .sse:
-            Field(label: "URL") {
-                InputBox(placeholder: draft.kind == .sse ? "https://mcp.example.com/sse" : "https://mcp.example.com/mcp",
-                         text: $draft.url, mono: true)
+            FormField(label: "URL") {
+                TextInput(placeholder: draft.kind == .sse ? "https://mcp.example.com/sse" : "https://mcp.example.com/mcp",
+                          text: $draft.url, mono: true)
                     .accessibilityIdentifier("mcp-url")
             }
-            Field(label: "Headers") {
+            FormField(label: "Headers", optional: true) {
                 McpPairsEditor(pairs: $draft.headers, keyPlaceholder: "Authorization", valuePlaceholder: "Bearer …",
                                masked: true)
             }
         }
-        Field(label: "Sessions") {
+        FormField(label: "Sessions") {
             Picker("Sessions", selection: $draft.project) {
                 Text("Every session").tag(ProjectId?.none)
                 ForEach(projects, id: \.projectId) { project in
-                    Text(project.name).tag(ProjectId?.some(project.projectId))
+                    Text("\(project.name)'s sessions").tag(ProjectId?.some(project.projectId))
                 }
                 if let project = draft.project, !projects.contains(where: { $0.projectId == project }) {
                     Text(project).tag(ProjectId?.some(project))
@@ -654,15 +708,17 @@ struct McpServerForm: View {
             .pickerStyle(.menu)
             .fixedSize()
         }
-        Toggle("Enabled", isOn: $draft.enabled)
-            .toggleStyle(.settings)
-            .font(.subheadline)
-            .foregroundStyle(Theme.text)
+        if !adding {
+            Toggle("On", isOn: $draft.enabled)
+                .toggleStyle(.settings)
+                .font(Theme.label)
+                .foregroundStyle(Theme.text)
+        }
     }
 }
 
-/// Lines of a key and a value, to add and remove; `masked` hides the values until shown. On a
-/// phone the value goes under its key, so neither is cut short.
+/// Lines of a key and a value, to add and remove; `masked` types the values hidden until shown.
+/// On a phone the value goes under its key, so neither is cut short.
 struct McpPairsEditor: View {
     @Binding var pairs: [McpPair]
     let keyPlaceholder: String
@@ -671,21 +727,21 @@ struct McpPairsEditor: View {
     @State private var shown: Set<UUID> = []
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Space.p8) {
             ForEach($pairs) { $pair in
                 #if os(iOS)
-                VStack(spacing: 6) {
-                    HStack(spacing: 8) {
+                VStack(spacing: Space.p6) {
+                    HStack(spacing: Space.p8) {
                         key($pair)
                         remove(pair)
                     }
-                    HStack(spacing: 8) {
+                    HStack(spacing: Space.p8) {
                         value($pair)
                         reveal(pair)
                     }
                 }
                 #else
-                HStack(spacing: 8) {
+                HStack(spacing: Space.p8) {
                     key($pair).frame(width: 170)
                     value($pair)
                     reveal(pair)
@@ -693,33 +749,19 @@ struct McpPairsEditor: View {
                 }
                 #endif
             }
-            PillButton(title: pairs.isEmpty ? "Add" : "Add Another", symbol: "plus") { pairs.append(McpPair()) }
+            Button(pairs.isEmpty ? "Add" : "Add Another", systemImage: "plus") { pairs.append(McpPair()) }
+                .buttonStyle(.ghost).controlSize(.small).fixedSize()
         }
     }
 
     private func key(_ pair: Binding<McpPair>) -> some View {
-        InputBox(placeholder: keyPlaceholder, text: pair.key, mono: true)
+        TextInput(placeholder: keyPlaceholder, text: pair.key, mono: true)
     }
 
-    /// The value; masked, its length in dots until shown, and a tap shows it to edit.
-    @ViewBuilder private func value(_ pair: Binding<McpPair>) -> some View {
-        let id = pair.wrappedValue.id
-        if masked && !shown.contains(id) && !pair.wrappedValue.value.isEmpty {
-            Button { shown.insert(id) } label: {
-                Text(String(repeating: "•", count: min(pair.wrappedValue.value.count, 16)))
-                    .font(Theme.mono)
-                    .foregroundStyle(Theme.secondary)
-                    .padding(12)
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                    .background(.card, in: .rect(cornerRadius: Radius.lg))
-                    .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
-                    .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("\(pair.wrappedValue.key) value, hidden")
-        } else {
-            InputBox(placeholder: valuePlaceholder, text: pair.value, mono: true)
-        }
+    private func value(_ pair: Binding<McpPair>) -> some View {
+        TextInput(placeholder: valuePlaceholder, text: pair.value, mono: true,
+                  secure: masked && !shown.contains(pair.wrappedValue.id))
+            .accessibilityLabel("\(pair.wrappedValue.key) value")
     }
 
     @ViewBuilder private func reveal(_ pair: McpPair) -> some View {
@@ -732,7 +774,9 @@ struct McpPairsEditor: View {
     }
 
     private func remove(_ pair: McpPair) -> some View {
-        IconButton(symbol: "minus", help: "Remove") { pairs.removeAll { $0.id == pair.id } }
+        IconButton(symbol: "minus.circle", help: "Remove \(pair.key.isEmpty ? "line" : pair.key)") {
+            pairs.removeAll { $0.id == pair.id }
+        }
     }
 }
 
@@ -747,34 +791,27 @@ struct McpSecretsEditor: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Space.p8) {
             if !secrets.isEmpty {
-                FlowLayout(spacing: 6) {
+                FlowLayout(spacing: Space.p6) {
                     ForEach(secrets, id: \.self) { secret in
-                        HStack(spacing: 4) {
-                            Image(systemName: "key.fill").imageScale(.small)
-                            Text(secret).font(Theme.monoSmall)
-                            Button { secrets.removeAll { $0 == secret } } label: {
-                                Image(systemName: "xmark").imageScale(.small)
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Remove \(secret)")
+                        HStack(spacing: Space.p2) {
+                            Badge(secret, symbol: "key")
+                            IconButton(symbol: "xmark", help: "Remove \(secret)") { secrets.removeAll { $0 == secret } }
+                                .controlSize(.small)
                         }
-                        .foregroundStyle(Theme.text)
-                        .padding(.horizontal, 8).padding(.vertical, 5)
-                        .background(Theme.raised, in: .capsule)
                     }
                 }
             }
-            HStack(spacing: 8) {
-                InputBox(placeholder: "GITHUB_TOKEN or set/NAME", text: $new, mono: true)
+            HStack(spacing: Space.p8) {
+                TextInput(placeholder: "GITHUB_TOKEN or set/NAME", text: $new, mono: true)
                     .onSubmit(add)
-                PillButton(title: "Add", symbol: "plus", action: add).disabled(!valid)
+                Button("Add", systemImage: "plus", action: add).buttonStyle(.secondary).fixedSize().disabled(!valid)
             }
             if !new.isEmpty, !valid {
                 Text(secrets.contains(new.trimmingCharacters(in: .whitespaces)) ? "Listed already."
                      : "NAME in capitals, digits and underscores, or set/NAME.")
-                    .font(.footnote).foregroundStyle(Theme.failure)
+                    .font(Theme.meta).foregroundStyle(Theme.danger)
             }
         }
     }
@@ -792,7 +829,7 @@ struct McpMachinePicker: View {
     @Binding var selection: Set<HostId>
 
     var body: some View {
-        FlowLayout(spacing: 8) {
+        FlowLayout(spacing: Space.p8) {
             if machines.count > 1 {
                 let all = selection == Set(machines.map(\.hostId))
                 chip("All machines", selected: all) { selection = all ? [] : Set(machines.map(\.hostId)) }
@@ -808,14 +845,15 @@ struct McpMachinePicker: View {
 
     private func chip(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 6) {
+            HStack(spacing: Space.p6) {
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                Text(title).font(.subheadline.weight(.semibold))
+                    .foregroundStyle(selected ? Theme.accent : Theme.tertiary)
+                Text(title).font(Theme.label)
             }
             .foregroundStyle(Theme.text)
-            .padding(.horizontal, 12)
-            .frame(minHeight: 40)
-            .selectionFill(in: .rect(cornerRadius: Radius.lg), selected: selected)
+            .padding(.horizontal, Space.p12)
+            .frame(minHeight: ControlHeight.md)
+            .selectionFill(in: .rect(cornerRadius: Radius.md), selected: selected)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -824,7 +862,7 @@ struct McpMachinePicker: View {
 }
 
 /// Imports the `mcpServers` JSON a server's README or Claude Desktop's config gives, onto some
-/// of the machines.
+/// of the machines; one named as a server a machine has replaces it, as the sheet says.
 struct McpImportSheet: View {
     let fleet: Fleet
     let lists: McpServerLists
@@ -841,34 +879,32 @@ struct McpImportSheet: View {
 
     var body: some View {
         let parsed = parsed
-        SheetScaffold(title: "Import MCP Servers", subtitle: "From a README or Claude Desktop’s config", height: 640,
+        let servers = (try? parsed.get()) ?? []
+        let replaced = replacements(servers)
+        SheetScaffold(title: "Import MCP Servers", subtitle: "From a README or Claude Desktop’s config", height: 680,
                       hint: "Entries with a `url` are HTTP unless their `type` says `sse`.") {
-            Field(label: "JSON") {
-                VStack(alignment: .leading, spacing: 8) {
-                    InputBox(placeholder: "{\n  \"mcpServers\": { … }\n}", text: $text, mono: true, lines: 6...14)
-                        .accessibilityIdentifier("mcp-json")
-                    PillButton(title: "Paste from Clipboard", symbol: "doc.on.clipboard") {
-                        if let pasted = Clipboard.string { text = pasted }
-                    }
-                }
+            FormField(label: "JSON", error: text.isEmpty ? "" : failure(parsed)) {
+                TextInput(placeholder: "{\n  \"mcpServers\": { … }\n}", text: $text, mono: true, lines: 6...14)
+                    .accessibilityIdentifier("mcp-json")
             }
-            if !text.isEmpty {
-                switch parsed {
-                case .failure(let failure):
-                    Label(failure.message, systemImage: "exclamationmark.circle")
-                        .font(.footnote).foregroundStyle(Theme.failure)
-                case .success(let servers):
-                    preview(servers)
-                }
+            Button("Paste from Clipboard", systemImage: "doc.on.clipboard") {
+                if let pasted = Clipboard.string { text = pasted }
             }
-            Field(label: "Machines") { McpMachinePicker(machines: machines, selection: $targets) }
+            .buttonStyle(.ghost).controlSize(.small).fixedSize()
+            if !servers.isEmpty { preview(servers, replaced) }
+            FormField(label: "Machines") { McpMachinePicker(machines: machines, selection: $targets) }
+            if !replaced.isEmpty {
+                Callout(.warning, title: replaced.count == 1 ? "Replaces 1 server" : "Replaces \(replaced.count) servers",
+                        message: replaced.map { "\($0.name) on \($0.on)" }.joined(separator: ", ")
+                            + (replaced.count == 1 ? " is" : " are") + " overwritten.")
+            }
             if let error {
-                Label(error, systemImage: "xmark.octagon").font(.footnote).foregroundStyle(Theme.failure)
+                Callout(.danger, title: "Could not import", message: error)
                     .accessibilityIdentifier("mcp-error")
             }
         } footer: {
             Spacer()
-            let count = (try? parsed.get())?.count ?? 0
+            let count = servers.count
             ActionButton(title: count == 0 ? "Import" : count == 1 ? "Import 1 Server" : "Import \(count) Servers",
                          style: .primary) { await save() }
                 .frame(maxWidth: 240)
@@ -877,25 +913,32 @@ struct McpImportSheet: View {
         .task { for host in targets where lists.servers(on: host) == nil { await lists.reload(host) } }
     }
 
-    private func preview(_ servers: [McpServerSettings]) -> some View {
-        SettingsList(title: servers.count == 1 ? "1 server" : "\(servers.count) servers") {
-            ForEach(Array(servers.enumerated()), id: \.element.name) { index, server in
-                if index > 0 { RowDivider() }
-                HStack(spacing: 8) {
-                    Text(server.name).font(.subheadline.weight(.semibold).monospaced()).foregroundStyle(Theme.text)
-                    Badge(text: McpKind(server.transport).title)
-                    Text(McpServers.target(server.transport)).font(Theme.monoSmall).foregroundStyle(Theme.tertiary)
-                        .lineLimit(1).truncationMode(.middle)
-                    Spacer(minLength: 4)
-                    let on = machines.filter { targets.contains($0.hostId) }
-                        .filter { lists.servers(on: $0.hostId)?.contains { $0.name == server.name } == true }
-                    if !on.isEmpty {
-                        Text("Replaces on \(on.map(\.name).joined(separator: ", "))")
-                            .font(.caption).foregroundStyle(Theme.attention).lineLimit(1)
+    private func failure(_ parsed: Result<[McpServerSettings], McpImport.Failure>) -> String {
+        if case .failure(let failure) = parsed { failure.message } else { "" }
+    }
+
+    /// The servers of `servers` that a picked machine has already, with the machines.
+    private func replacements(_ servers: [McpServerSettings]) -> [(name: String, on: String)] {
+        servers.compactMap { server in
+            let on = machines.filter { targets.contains($0.hostId) }
+                .filter { lists.servers(on: $0.hostId)?.contains { $0.name == server.name } == true }
+            return on.isEmpty ? nil : (server.name, ListFormatter.localizedString(byJoining: on.map(\.name)))
+        }
+    }
+
+    private func preview(_ servers: [McpServerSettings], _ replaced: [(name: String, on: String)]) -> some View {
+        VStack(alignment: .leading, spacing: Space.p8) {
+            SectionHeader(servers.count == 1 ? "1 server" : "\(servers.count) servers")
+            SettingsGroup {
+                ForEach(Array(servers.enumerated()), id: \.element.name) { index, server in
+                    if index > 0 { RowDivider() }
+                    DataRow(title: server.name,
+                            subtitle: "\(McpKind(server.transport).title) · \(McpServers.target(server.transport))") {
+                        if replaced.contains(where: { $0.name == server.name }) {
+                            Badge("Replaces", tone: .warning)
+                        }
                     }
                 }
-                .padding(.horizontal, 14)
-                .frame(minHeight: 40)
             }
         }
     }

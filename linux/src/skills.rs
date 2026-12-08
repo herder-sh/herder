@@ -17,7 +17,7 @@ use herder_protocol::{
     Timestamp,
 };
 
-use crate::destructive::{Removal, Scope};
+use crate::design::{DestructiveAction, Scope, confirm_destructive};
 use crate::session_view::Sender;
 
 /// Shows a refusal over the window.
@@ -48,8 +48,8 @@ impl Tab {
     fn title(self) -> &'static str {
         match self {
             Tab::Library => "Library",
-            Tab::Account => "Account",
-            Tab::Project => "Project",
+            Tab::Account => "Accounts",
+            Tab::Project => "Projects",
         }
     }
 
@@ -57,20 +57,16 @@ impl Tab {
     pub fn about(self) -> &'static str {
         match self {
             Tab::Library => {
-                "One folder per skill, each with a SKILL.md. Every machine keeps the library and \
-                 hands the skills it has enabled to its provider CLIs; a switch turns a skill on \
-                 or off on one machine. Synced through a git repository, each machine pulls what \
-                 another pushed, and a dot marks a skill a machine that is behind does not have \
-                 yet."
+                "Every machine keeps the library and gives the skills it has on to the agents it \
+                 runs. A switch turns a skill on or off on one machine."
             }
             Tab::Account => {
-                "The skills in each account's own folder, such as ~/.claude/skills, with the \
-                 skills Claude syncs from claude.ai. The account's CLI loads them; change them \
-                 there."
+                "The skills in each account's own folder, such as ~/.claude/skills. Change them \
+                 with that account's CLI."
             }
             Tab::Project => {
-                "The skills a project checks in, in .claude/skills or .agents/skills. They show \
-                 once one of its sessions runs; change them in the repository."
+                "The skills a project checks in to .claude/skills or .agents/skills. They show \
+                 once one of its sessions runs."
             }
         }
     }
@@ -98,6 +94,23 @@ impl Checkout {
     /// Whether the user may change the library through this machine now.
     pub fn writable(&self) -> bool {
         self.connected && self.owner && self.reported
+    }
+
+    /// Why the user can't change the library through this machine, in their words; `None`
+    /// when they can.
+    pub fn read_only_reason(&self) -> Option<String> {
+        if !self.owner {
+            Some(format!(
+                "Only {}'s owners can turn its skills on or off",
+                self.name
+            ))
+        } else if !self.connected {
+            Some(format!("{} is offline", self.name))
+        } else if !self.reported {
+            Some(format!("{} hasn't reported its skills yet", self.name))
+        } else {
+            None
+        }
     }
 }
 
@@ -214,6 +227,72 @@ impl Library {
                 .collect()
         } else {
             self.writer().cloned().into_iter().collect()
+        }
+    }
+
+    /// The machines a change of a skill reaches, by name: with a repository, every machine on
+    /// it, as they pull the change; without, those the change is written to.
+    pub fn reach(&self) -> Vec<String> {
+        let writers = self.writers();
+        self.checkouts
+            .iter()
+            .filter(|c| match self.repo() {
+                Some(repo) => c.repo.as_deref() == Some(repo),
+                None => writers.contains(&c.host_id),
+            })
+            .map(|c| c.name.clone())
+            .collect()
+    }
+
+    /// Where a change of a skill lands, for its confirmation: every machine when it reaches all
+    /// of them, else the ones it reaches.
+    pub fn scope(&self) -> Scope {
+        let names = self.reach();
+        if names.len() > 1 && names.len() == self.checkouts.len() {
+            Scope::AllMachines
+        } else {
+            Scope::Machine(join_names(&names))
+        }
+    }
+
+    /// Writing over or deleting the skill `name`: `verb` it, with `consequences`; the
+    /// repository's history, when there is one, gets it back.
+    pub fn destructive(
+        &self,
+        verb: &str,
+        name: &str,
+        mut consequences: Vec<String>,
+    ) -> DestructiveAction {
+        let delete = verb == "Delete";
+        if let (true, Some(repo)) = (delete, self.repo()) {
+            consequences.push(format!(
+                "The deletion is pushed to {repo}, so every machine that pulls it loses the skill."
+            ));
+        }
+        DestructiveAction {
+            verb: verb.to_owned(),
+            object: "skill".to_owned(),
+            identity: name.to_owned(),
+            detail: String::new(),
+            scope: self.scope(),
+            preposition: if delete { "from" } else { "on" }.to_owned(),
+            consequences,
+            recovery: self.repo().map(|repo| {
+                if delete {
+                    format!("Restore it from {repo}'s history.")
+                } else {
+                    format!("Restore the old version from {repo}'s history.")
+                }
+            }),
+            irreversible: Some(
+                if delete {
+                    "Its instructions and files are gone. To use it again, you have to write it again."
+                } else {
+                    "Its current instructions and files are gone. To use them again, you have to \
+                     write them again."
+                }
+                .to_owned(),
+            ),
         }
     }
 
@@ -450,6 +529,15 @@ const MAX_NAME: usize = 64;
 
 /// Whether `name` may name a skill, as the daemon checks it: lowercase ASCII letters, digits
 /// and hyphens, neither starting nor ending with a hyphen nor holding two in a row.
+/// Names as a sentence lists them: "studio", "studio and laptop", "a, b and c".
+pub fn join_names(names: &[String]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
 pub fn is_valid_name(name: &str) -> bool {
     !name.is_empty()
         && name.chars().count() <= MAX_NAME
@@ -597,10 +685,8 @@ impl SkillsPage {
     pub fn new() -> Self {
         let title = gtk::Label::builder().label("Skills").xalign(0.0).build();
         title.add_css_class("page-title");
-        let status = gtk::Label::builder()
-            .xalign(0.0)
-            .ellipsize(gtk::pango::EllipsizeMode::End)
-            .build();
+        // A narrow window wraps the status onto more lines rather than cutting it.
+        let status = gtk::Label::builder().xalign(0.0).wrap(true).build();
         status.add_css_class("meta");
         let titles = gtk::Box::new(gtk::Orientation::Vertical, 0);
         titles.set_valign(gtk::Align::Center);
@@ -614,13 +700,28 @@ impl SkillsPage {
             let stack_page = stack.add_titled(&page, Some(tab.name()), tab.title());
             pages.push((tab, page, stack_page));
         }
-        let switcher = gtk::StackSwitcher::builder()
-            .stack(&stack)
-            .halign(gtk::Align::Center)
-            .margin_top(12)
-            .build();
+        let switcher = gtk::StackSwitcher::builder().stack(&stack).build();
+        // What the shown tab is for, behind an info button rather than under the tabs.
+        let about = crate::design::icon_button("help-about-symbolic", Tab::Library.about());
+        stack.connect_visible_child_name_notify({
+            let about = about.clone();
+            move |stack| {
+                let name = stack.visible_child_name();
+                if let Some(tab) = Tab::ALL
+                    .into_iter()
+                    .find(|t| Some(t.name()) == name.as_deref())
+                {
+                    about.set_tooltip_text(Some(tab.about()));
+                }
+            }
+        });
+        let tabs = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        tabs.set_halign(gtk::Align::Center);
+        tabs.set_margin_top(12);
+        tabs.append(&switcher);
+        tabs.append(&about);
         let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        content.append(&switcher);
+        content.append(&tabs);
         content.append(&stack);
         let pull = gtk::Button::builder()
             .icon_name("folder-download-symbolic")
@@ -691,6 +792,45 @@ impl SkillsPage {
         }
         self.state.borrow_mut().machines = machines.to_vec();
         self.redraw();
+    }
+
+    /// The library as the machines last reported it.
+    fn library(&self) -> Library {
+        Library::new(&self.state.borrow().machines)
+    }
+
+    /// Asks before writing `files` over the library's skill `name` over `anchor`, then writes
+    /// them and closes `dialog`; a refusal shows as a toast.
+    fn confirm_replace(
+        &self,
+        anchor: &gtk::Button,
+        dialog: &adw::Dialog,
+        name: String,
+        files: Vec<SkillFile>,
+        consequences: Vec<String>,
+    ) {
+        let destructive = self.library().destructive("Replace", &name, consequences);
+        let (page, dialog) = (self.clone(), dialog.clone());
+        confirm_destructive(anchor, &destructive, move || {
+            let write = page.write(CommandBody::PutSkill {
+                name: name.clone(),
+                files: files.clone(),
+            });
+            let (page, dialog, name) = (page.clone(), dialog.clone(), name.clone());
+            glib::spawn_future_local(async move {
+                match write.await {
+                    Ok(()) => {
+                        dialog.close();
+                    }
+                    Err(err) => page.toast(&format!("Could not replace {name}: {err}")),
+                }
+            });
+        });
+    }
+
+    /// Whether the library has a skill named `name`.
+    fn has(&self, name: &str) -> bool {
+        self.library().skills.iter().any(|s| s.name == name)
     }
 
     fn toast(&self, message: &str) {
@@ -845,9 +985,7 @@ impl SkillsPage {
                 &format!("{lead}{}", Tab::Library.about()),
             ));
         } else {
-            let group = adw::PreferencesGroup::builder()
-                .description(Tab::Library.about())
-                .build();
+            let group = adw::PreferencesGroup::new();
             for skill in &library.skills {
                 group.add(&self.skill_row(library, skill, expanded));
             }
@@ -879,6 +1017,11 @@ impl SkillsPage {
         let row = adw::ExpanderRow::builder()
             .title(glib::markup_escape_text(&skill.name))
             .subtitle(glib::markup_escape_text(&skill.description))
+            // A long name wraps, at its hyphens, rather than being cut; the description takes
+            // two lines, and the tooltip has both.
+            .title_lines(3)
+            .subtitle_lines(2)
+            .tooltip_text(format!("{}\n{}", skill.name, skill.description).trim_end())
             .expanded(expanded.contains(&skill.name))
             .build();
         row.add_css_class("skill-row");
@@ -898,7 +1041,7 @@ impl SkillsPage {
         if library.writer().is_some() {
             let edit = gtk::Button::builder()
                 .icon_name("document-edit-symbolic")
-                .tooltip_text(format!("Edit {}", skill.name))
+                .tooltip_text(format!("Replace {}…", skill.name))
                 .valign(gtk::Align::Center)
                 .build();
             edit.add_css_class("flat");
@@ -924,11 +1067,23 @@ impl SkillsPage {
                 .iter()
                 .find(|p| p.host_id == checkout.host_id)
             {
+                // Not a greyed switch: the state as a word, and why it can't change.
+                Some(presence) if !presence.changeable => {
+                    let state = gtk::Label::new(Some(if presence.enabled { "On" } else { "Off" }));
+                    state.add_css_class("dim-label");
+                    let fixed = adw::ActionRow::builder()
+                        .title(glib::markup_escape_text(&checkout.name))
+                        .subtitle(glib::markup_escape_text(
+                            &checkout.read_only_reason().unwrap_or_default(),
+                        ))
+                        .build();
+                    fixed.add_suffix(&state);
+                    row.add_row(&fixed);
+                }
                 Some(presence) => {
                     let switch = adw::SwitchRow::builder()
                         .title(glib::markup_escape_text(&checkout.name))
                         .active(presence.enabled)
-                        .sensitive(presence.changeable)
                         .build();
                     let page = self.clone();
                     let (name, host_id) = (skill.name.clone(), checkout.host_id.clone());
@@ -947,14 +1102,16 @@ impl SkillsPage {
                     row.add_row(&switch);
                 }
                 None => {
+                    // The row names the machine, so its second line need not again.
                     let subtitle = if behind.contains(&&checkout.host_id) {
-                        format!("{} is behind; pull to get {}", checkout.name, skill.name)
+                        "Behind; pull to get it"
                     } else {
-                        format!("Not on {}", checkout.name)
+                        "Not on this machine"
                     };
                     let missing = adw::ActionRow::builder()
                         .title(glib::markup_escape_text(&checkout.name))
-                        .subtitle(glib::markup_escape_text(&subtitle))
+                        .subtitle(subtitle)
+                        .title_lines(1)
                         .build();
                     row.add_row(&missing);
                 }
@@ -982,16 +1139,7 @@ impl SkillsPage {
             .title_selectable(true)
             .build();
         row.add_css_class("monospace-title");
-        let off = !library.behind().is_empty() || !library.stuck().is_empty();
-        if off && !library.pullable().is_empty() {
-            let pull = gtk::Button::builder()
-                .label("Pull now")
-                .valign(gtk::Align::Center)
-                .build();
-            let page = self.clone();
-            pull.connect_clicked(move |_| page.pull_all());
-            row.add_suffix(&pull);
-        }
+        // The header's Pull does the work; this row only says how the machines stand.
         group.add(&row);
         for checkout in library.stuck() {
             if let Some(error) = &checkout.pull_error {
@@ -1065,9 +1213,7 @@ impl SkillsPage {
         let Some(shown) = shown else {
             return vec![empty("No project skills", Tab::Project.about())];
         };
-        let group = adw::PreferencesGroup::builder()
-            .description(Tab::Project.about())
-            .build();
+        let group = adw::PreferencesGroup::new();
         if projects.len() > 1 {
             let names: Vec<&str> = projects.iter().map(|p| p.name.as_str()).collect();
             let combo = adw::ComboRow::builder()
@@ -1104,11 +1250,14 @@ impl SkillsPage {
     }
 
     fn confirm_delete(&self, parent: &gtk::Button, name: &str) {
-        let removal = Removal::new("Delete", "skill", name, Scope::AllMachines)
-            .also("It goes from the library on every machine. Sessions no longer get it.");
+        let destructive = self.library().destructive(
+            "Delete",
+            name,
+            vec!["Its folder and every file in it are deleted.".to_owned()],
+        );
         let page = self.clone();
         let name = name.to_owned();
-        crate::destructive::confirm(parent, &removal, move || {
+        confirm_destructive(parent, &destructive, move || {
             let write = page.write(CommandBody::DeleteSkill { name: name.clone() });
             let page = page.clone();
             let name = name.clone();
@@ -1159,9 +1308,7 @@ fn account_tab(accounts: &[AccountSkills]) -> Vec<adw::PreferencesGroup> {
     if accounts.is_empty() {
         return vec![empty("No account skills", Tab::Account.about())];
     }
-    let group = adw::PreferencesGroup::builder()
-        .description(Tab::Account.about())
-        .build();
+    let group = adw::PreferencesGroup::new();
     let mut rows: Vec<(&SessionSkill, &str)> = accounts
         .iter()
         .flat_map(|a| a.skills.iter().map(move |s| (s, a.title.as_str())))
@@ -1284,16 +1431,19 @@ fn skill_editor(page: &SkillsPage, editing: Option<(String, String)>) -> adw::Di
         &if is_new {
             "New Skill".to_owned()
         } else {
-            format!("Edit {name}")
+            format!("Replace {name}")
         },
         "Saved to the library on your machines",
-        "Save",
+        if is_new { "Save" } else { "Replace…" },
     );
-    sheet.hint.set_label(if is_new {
-        "Agents use it as `$name`."
-    } else {
-        "Saving replaces the skill's folder: its other files are removed."
-    });
+    let warning = crate::design::callout(
+        crate::design::Tone::Warning,
+        "Saving replaces the skill on every machine it reaches",
+        REPLACE_HINT,
+        &[],
+    );
+    warning.set_visible(!is_new);
+    sheet.content.append(&warning);
     let fields = adw::PreferencesGroup::new();
     let name_row = adw::EntryRow::builder()
         .title("Name")
@@ -1321,12 +1471,22 @@ fn skill_editor(page: &SkillsPage, editing: Option<(String, String)>) -> adw::Di
         move || is_valid_name(&name_row.text()) && !description_row.text().trim().is_empty()
     };
     let action = sheet.action.clone();
-    action.set_sensitive(ready());
-    let check = Rc::new(move || action.set_sensitive(ready()));
+    let check = {
+        let (page, name_row, hint) = (page.clone(), name_row.clone(), warning.clone());
+        Rc::new(move || {
+            action.set_sensitive(ready());
+            // A new skill named as one of the library's replaces it, so the sheet says so.
+            let replaces = page.has(&name_row.text());
+            action.set_label(if replaces { "Replace…" } else { "Save" });
+            hint.set_visible(replaces);
+        })
+    };
+    check();
     let checked = Rc::clone(&check);
     name_row.connect_changed(move |_| checked());
     description_row.connect_changed(move |_| check());
     let page = page.clone();
+    let (dialog, anchor) = (sheet.dialog.clone(), sheet.action.clone());
     sheet.on_action(move || {
         let name = name_row.text().to_string();
         let buffer = body.buffer();
@@ -1340,16 +1500,35 @@ fn skill_editor(page: &SkillsPage, editing: Option<(String, String)>) -> adw::Di
             data: Bytes(markdown.into_bytes()),
             executable: false,
         }];
+        if page.has(&name) {
+            page.confirm_replace(
+                &anchor,
+                &dialog,
+                name,
+                files,
+                vec![
+                    "Its instructions become the ones written here.".to_owned(),
+                    "Its other files are deleted.".to_owned(),
+                ],
+            );
+            return None;
+        }
         Some(page.write(CommandBody::PutSkill { name, files }))
     });
     sheet.dialog
 }
 
+/// What the editor says when it writes over a skill of the library.
+const REPLACE_HINT: &str = "herder can't read a skill's files back, so its current instructions \
+                            aren't shown. Saving writes a new SKILL.md with only what is here and \
+                            deletes the skill's other files.";
+
 /// Imports a skill: a folder picked on this device, or one in a git repository.
 // screen: skill-import
 fn skill_import(page: &SkillsPage) -> adw::Dialog {
     const FOLDER_HINT: &str = "A folder with a SKILL.md at its top; all of it is copied.";
-    const GIT_HINT: &str = "The machine clones it with its own git access.";
+    const GIT_HINT: &str = "The machine clones it with its own git access. A skill of the same \
+                            name already in the library is replaced.";
     let sheet = Sheet::new(
         "Import Skill",
         "Copied into the library on your machines",
@@ -1399,6 +1578,14 @@ fn skill_import(page: &SkillsPage) -> adw::Dialog {
     git_fields.add(&url_row);
     git_fields.add(&path_row);
     sheet.content.append(&folder_fields);
+    let replacing = crate::design::callout(
+        crate::design::Tone::Warning,
+        "The library has a skill of this name",
+        "Importing replaces it, with all of its files, on every machine it reaches.",
+        &[],
+    );
+    replacing.set_visible(false);
+    sheet.content.append(&replacing);
     sheet.content.append(&git_fields);
 
     let files: Rc<RefCell<Vec<SkillFile>>> = Rc::default();
@@ -1418,7 +1605,16 @@ fn skill_import(page: &SkillsPage) -> adw::Dialog {
         }
     };
     let action = sheet.action.clone();
-    let check: Rc<dyn Fn()> = Rc::new(move || action.set_sensitive(ready()));
+    let check: Rc<dyn Fn()> = {
+        let (page, folder_toggle, name_row) =
+            (page.clone(), folder_toggle.clone(), name_row.clone());
+        Rc::new(move || {
+            action.set_sensitive(ready());
+            let replaces = folder_toggle.is_active() && page.has(&name_row.text());
+            action.set_label(if replaces { "Replace…" } else { "Import" });
+            replacing.set_visible(replaces);
+        })
+    };
     check();
     {
         let (check, hint, folder_fields, git_fields) = (
@@ -1470,12 +1666,25 @@ fn skill_import(page: &SkillsPage) -> adw::Dialog {
         });
     }
     let page = page.clone();
+    let (dialog, anchor) = (sheet.dialog.clone(), sheet.action.clone());
     sheet.on_action(move || {
         let command = if folder_toggle.is_active() {
-            CommandBody::PutSkill {
-                name: name_row.text().to_string(),
-                files: files.borrow().clone(),
+            let name = name_row.text().to_string();
+            let files = files.borrow().clone();
+            if page.has(&name) {
+                let count = files.len();
+                page.confirm_replace(
+                    &anchor,
+                    &dialog,
+                    name,
+                    files,
+                    vec![format!(
+                        "Its files become the {count} in the folder; the others are deleted."
+                    )],
+                );
+                return None;
             }
+            CommandBody::PutSkill { name, files }
         } else {
             let path = path_row.text().trim().to_owned();
             CommandBody::ImportSkill {
@@ -1557,6 +1766,54 @@ impl SkillsPage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_machine_the_user_cannot_change_says_why() {
+        let checkout = |connected, owner, reported| Checkout {
+            host_id: HostId::new("box"),
+            name: "build-box".to_owned(),
+            connected,
+            owner,
+            reported,
+            repo: None,
+            head: None,
+            last_pull: None,
+            pull_error: None,
+        };
+        assert_eq!(checkout(true, true, true).read_only_reason(), None);
+        assert_eq!(
+            checkout(true, false, true).read_only_reason().as_deref(),
+            Some("Only build-box's owners can turn its skills on or off")
+        );
+        assert_eq!(
+            checkout(false, true, true).read_only_reason().as_deref(),
+            Some("build-box is offline")
+        );
+        assert_eq!(
+            checkout(true, true, false).read_only_reason().as_deref(),
+            Some("build-box hasn't reported its skills yet")
+        );
+    }
+
+    #[test]
+    fn a_change_without_a_repository_says_what_is_lost_for_good() {
+        let library = Library {
+            checkouts: Vec::new(),
+            skills: Vec::new(),
+        };
+        let replace = library.destructive("Replace", "deploy", Vec::new());
+        assert!(replace.recovery.is_none());
+        assert_eq!(
+            replace.irreversible_message(),
+            "Its current instructions and files are gone. To use them again, you have to write \
+             them again."
+        );
+        let delete = library.destructive("Delete", "deploy", Vec::new());
+        assert_eq!(
+            delete.irreversible_message(),
+            "Its instructions and files are gone. To use it again, you have to write it again."
+        );
+    }
 
     #[test]
     fn names_are_checked_as_the_daemon_does_and_made_from_folders() {

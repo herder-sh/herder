@@ -49,6 +49,7 @@ struct SkillLibraryTests {
         #expect(checkout.lastPull == Timestamp.date("2026-01-01T04:00:00Z"))
         #expect(checkout.pullError == "cannot fetch: connection refused")
         #expect(library.checkouts.map(\.reported) == [true, true, false])
+        #expect(library.checkouts.last?.readOnlyReason == "silent hasn't reported its skills yet")
         #expect(library.checkouts.map(\.repo) == ["git@example.com:you/skills.git", nil, nil])
         // Writes and pulls go only through a machine with the library.
         #expect(library.writer == "desk")
@@ -65,6 +66,8 @@ struct SkillLibraryTests {
         #expect(library.setter == nil)
         #expect(library.pullable.isEmpty)
         #expect(library.skills[0].machines.map(\.changeable) == [false])
+        // The table shows why, not a dimmed switch.
+        #expect(library.checkouts.map(\.readOnlyReason) == ["Only shared's owners can turn its skills on or off"])
     }
 
     @Test func withoutARepositoryEachMachineIsWrittenToAndNonePulled() {
@@ -165,6 +168,18 @@ struct SkillLibraryTests {
         let library = SessionSkill(name: "review-pr", description: "Review.", source: .library, path: nil)
         desk.sessionSkills = ["a": [library, deploy], "b": [deploy], "c": [library]]
         #expect(ProjectSkills.all([desk]) == [ProjectSkills(projectId: "web", name: "Web", skills: [deploy])])
+    }
+}
+
+/// A narrow page breaks the library's repository only between its parts.
+@MainActor struct SkillRepoLineTests {
+    @Test func aRepositoryBreaksOnlyAfterASlashOrColon() {
+        let broken = SkillsPage.breakingAtSlashes("git@github.com:acme-eng/skills-library.git")
+        #expect(broken.filter { $0 != "\u{2060}" && $0 != "\u{200B}" } == "git@github.com:acme-eng/skills-library.git")
+        let parts = broken.split(separator: "\u{200B}").map { $0.filter { $0 != "\u{2060}" } }
+        #expect(parts == ["git@github.com:", "acme-eng/", "skills-library.git"])
+        // Nowhere else, not even at a hyphen.
+        #expect(String(broken.unicodeScalars.map { $0 == "\u{2060}" ? "|" : Character($0) }).contains("e|-|e|n|g|/"))
     }
 }
 

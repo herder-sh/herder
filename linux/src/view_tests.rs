@@ -974,15 +974,13 @@ fn integrations_lists_the_machines_bots_then_the_catalog() {
         "laptop is offline.",
         "Available",
         "Talk to sessions from Slack: DMs, channels and threads, approvals with a tap.",
-        "GitHub",
-        "PagerDuty",
     ] {
         assert!(
             texts.iter().any(|text| text == wanted),
             "{wanted} in {texts:?}"
         );
     }
-    // Slack and Telegram install; the nine others are coming soon, with no action.
+    // Slack and Telegram install; the nine others are named on one coming-soon line.
     let rows = window.integrations_rows();
     let mut installs = 0;
     for row in &rows {
@@ -997,13 +995,10 @@ fn integrations_lists_the_machines_bots_then_the_catalog() {
     assert_eq!(installs, 2);
     assert_eq!(
         texts.iter().filter(|text| *text == "Coming soon").count(),
-        9
+        1
     );
-    let soon = rows
-        .iter()
-        .find(|row| row.title() == "GitHub")
-        .expect("GitHub's row");
-    assert!(!soon.is_activatable());
+    assert!(texts.iter().any(|text| text.starts_with("GitHub, Linear")));
+    assert!(!rows.iter().any(|row| row.title() == "GitHub"));
     // The bot this device can't manage does not open.
     let ops = rows
         .iter()
@@ -1487,8 +1482,33 @@ fn skills_lists_the_library_and_its_switches_and_writes_through_the_sheets() {
     let (window, sent) = skills_window();
     window.pick_for_test(crate::lists::Section::Skills);
     let skills = window.skills();
-    assert_eq!(skills.tab_titles(), ["Library 2", "Account 1", "Project 1"]);
+    assert_eq!(
+        skills.tab_titles(),
+        ["Library 2", "Accounts 1", "Projects 1"]
+    );
+    // What a tab is for is behind the info button, which follows the shown tab.
+    let about = |tab: crate::skills::Tab| {
+        let mut buttons: Vec<gtk::Button> = Vec::new();
+        crate::window::find_all_for_test(window.root().upcast_ref(), &mut buttons);
+        buttons
+            .iter()
+            .any(|b| b.tooltip_text().as_deref() == Some(tab.about()))
+    };
+    assert!(about(crate::skills::Tab::Library));
+    let account = skills.rows(crate::skills::Tab::Account);
+    let page = account.first().expect("an account skill");
+    let stack = page
+        .ancestor(gtk::Stack::static_type())
+        .and_downcast::<gtk::Stack>()
+        .expect("the tabs");
+    let shown = page
+        .ancestor(adw::PreferencesPage::static_type())
+        .expect("the account tab");
+    stack.set_visible_child(&shown);
+    assert!(about(crate::skills::Tab::Account) && !about(crate::skills::Tab::Library));
+    stack.set_visible_child_name("library");
     let texts = skills.texts();
+    assert!(!has(&texts, crate::skills::Tab::Library.about()));
     for wanted in [
         "review-pr",
         "Review a pull request for bugs and style",
@@ -1502,6 +1522,20 @@ fn skills_lists_the_library_and_its_switches_and_writes_through_the_sheets() {
     ] {
         assert!(has(&texts, wanted), "{wanted} in {texts:?}");
     }
+    // A long name and the status wrap in a narrow window rather than being cut.
+    let mut labels: Vec<gtk::Label> = Vec::new();
+    crate::window::find_all_for_test(window.root().upcast_ref(), &mut labels);
+    let status = labels
+        .iter()
+        .find(|label| label.label().contains("in library"))
+        .expect("the status line");
+    assert!(status.wraps() && status.ellipsize() == gtk::pango::EllipsizeMode::None);
+    let skill = skills
+        .rows(crate::skills::Tab::Library)
+        .into_iter()
+        .find_map(|row| row.downcast::<adw::ExpanderRow>().ok())
+        .expect("a skill row");
+    assert_eq!(skill.title_lines(), 3);
 
     // review-pr's switch on laptop turns it on there only; deploy is not on laptop yet.
     let rows = skills.rows(crate::skills::Tab::Library);
@@ -1530,14 +1564,13 @@ fn skills_lists_the_library_and_its_switches_and_writes_through_the_sheets() {
             }
         ))
     );
-    assert!(has(&skills.texts(), "laptop is behind; pull to get deploy"));
+    assert!(has(&skills.texts(), "Behind; pull to get it"));
 
     // New Skill writes a SKILL.md through devbox, which laptop pulls from.
     let (pull, import, new_skill) = skills.header_buttons();
     assert!(pull.is_visible() && import.is_visible() && new_skill.is_visible());
     new_skill.emit_clicked();
     let editor: adw::Dialog = top_dialog(&window);
-    assert!(has(&window.window_texts(), "Agents use it as `$name`."));
     let mut buttons: Vec<gtk::Button> = Vec::new();
     crate::window::find_all_for_test(editor.upcast_ref(), &mut buttons);
     let save = buttons
@@ -1566,6 +1599,36 @@ fn skills_lists_the_library_and_its_switches_and_writes_through_the_sheets() {
         "---\nname: summarise\ndescription: Summarise a thread\n---\n\n\n"
     );
     assert_eq!(sent.borrow().len(), 1);
+
+    // A new skill named as one of the library's replaces it, so it asks first and sends
+    // nothing until confirmed.
+    new_skill.emit_clicked();
+    let editor: adw::Dialog = top_dialog(&window);
+    entry(&editor, "Name").set_text("deploy");
+    entry(&editor, "Description").set_text("Ship it");
+    let mut buttons: Vec<gtk::Button> = Vec::new();
+    crate::window::find_all_for_test(editor.upcast_ref(), &mut buttons);
+    let replace = buttons
+        .into_iter()
+        .find(|b| b.label().as_deref() == Some("Replace…"))
+        .expect("Replace…");
+    sent.borrow_mut().clear();
+    replace.emit_clicked();
+    let confirmation: adw::Dialog = top_dialog(&window);
+    assert_eq!(confirmation.title(), "Replace this skill?");
+    // Its red button names where the skill is replaced.
+    let mut buttons: Vec<gtk::Button> = Vec::new();
+    crate::window::find_all_for_test(confirmation.upcast_ref(), &mut buttons);
+    assert!(
+        buttons
+            .iter()
+            .any(|b| b.label().as_deref() == Some("Replace on all your machines")),
+        "no Replace on all your machines"
+    );
+    assert!(sent.borrow().is_empty());
+    confirmation.close();
+    editor.close();
+    settle(Duration::from_millis(50));
 
     // Import from git.
     import.emit_clicked();
@@ -1610,21 +1673,25 @@ fn skills_lists_the_library_and_its_switches_and_writes_through_the_sheets() {
         .find(|b| b.tooltip_text().as_deref() == Some("Delete deploy"))
         .expect("Delete deploy")
         .emit_clicked();
-    assert!(has(
-        &window.window_texts(),
-        "Delete skill deploy from all your machines?"
-    ));
-    // It cannot be undone and reaches every machine: its name is typed first.
-    let mut dialogs: Vec<adw::AlertDialog> = Vec::new();
-    crate::window::find_all_for_test(window.root().upcast_ref(), &mut dialogs);
-    let dialog = dialogs.last().expect("the confirmation").clone();
-    assert!(!dialog.is_response_enabled(crate::destructive::CONFIRM));
-    let mut entries: Vec<gtk::Entry> = Vec::new();
-    crate::window::find_all_for_test(dialog.upcast_ref(), &mut entries);
-    entries[0].set_text("deploy");
-    assert!(dialog.is_response_enabled(crate::destructive::CONFIRM));
+    // It names the skill and every machine, and, as it reaches all of them, wants the name typed.
+    let confirmation: adw::Dialog = top_dialog(&window);
+    assert_eq!(confirmation.title(), "Delete this skill?");
+    let mut buttons: Vec<gtk::Button> = Vec::new();
+    crate::window::find_all_for_test(confirmation.upcast_ref(), &mut buttons);
+    let delete = buttons
+        .into_iter()
+        .find(|b| b.label().as_deref() == Some("Delete from all your machines"))
+        .expect("Delete from all your machines");
+    assert!(!delete.is_sensitive());
+    let mut entries: Vec<adw::EntryRow> = Vec::new();
+    crate::window::find_all_for_test(confirmation.upcast_ref(), &mut entries);
+    entries
+        .first()
+        .expect("the name to type")
+        .set_text("deploy");
+    assert!(delete.is_sensitive());
     sent.borrow_mut().clear();
-    window.respond(crate::destructive::CONFIRM);
+    delete.emit_clicked();
     until("the delete is sent", || !sent.borrow().is_empty());
     assert_eq!(
         sent.borrow()[0],

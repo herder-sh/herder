@@ -8,7 +8,7 @@ enum McpKind: String, CaseIterable, Hashable {
 
     var title: String {
         switch self {
-        case .stdio: "stdio"
+        case .stdio: "Command"
         case .http: "HTTP"
         case .sse: "SSE"
         }

@@ -1261,11 +1261,69 @@ fn skills_screenshots() {
     dialog("skill-editor.png");
     import.emit_clicked();
     dialog("skill-import.png");
+    // Deleting a skill of the library; replacing one, then its confirmation.
+    let action = |tooltip: &str| {
+        let mut buttons: Vec<gtk::Button> = Vec::new();
+        for row in window.skills().rows(crate::skills::Tab::Library) {
+            crate::window::find_all_for_test(row.upcast_ref(), &mut buttons);
+        }
+        buttons
+            .into_iter()
+            .find(|b| b.tooltip_text().as_deref() == Some(tooltip))
+            .expect(tooltip)
+            .emit_clicked();
+    };
+    action("Delete deploy");
+    dialog("skill-delete.png");
+    action("Replace deploy…");
+    settle(Duration::from_millis(800));
+    {
+        let mut dialogs: Vec<adw::Dialog> = Vec::new();
+        crate::window::find_all_for_test(window.root().upcast_ref(), &mut dialogs);
+        let editor = dialogs.pop().expect("the editor");
+        capture(&editor, &dir.join("skill-replace.png"));
+        let mut buttons: Vec<gtk::Button> = Vec::new();
+        crate::window::find_all_for_test(editor.upcast_ref(), &mut buttons);
+        buttons
+            .into_iter()
+            .find(|b| b.label().as_deref() == Some("Replace…"))
+            .expect("Replace…")
+            .emit_clicked();
+        dialog("skill-replace-confirm.png");
+        editor.close();
+        // The closing editor leaves the tree only once its animation ends.
+        settle(Duration::from_millis(1500));
+    }
     window.pick_for_test(crate::lists::Section::Project(
         herder_protocol::ProjectId::new("github.com/acme/web"),
     ));
     window.open_project_settings_for_test();
     dialog("project-settings.png");
+
+    // Long names in a narrow window: nothing may wrap into another column or push a control off.
+    let mut long = skills_fleet();
+    long[1].name = "build-box-in-the-basement-rack-two".to_owned();
+    if let Some(status) = long[0].skills.as_mut() {
+        status.skills.push(
+            serde_json::from_value(json!({
+                "name": "summarize-weekly-engineering-metrics-for-leadership",
+                "description": "Collect the week's deploy, incident and review numbers into a \
+                                one-page summary for the leadership sync",
+                "enabled": true, "providers": ["claude", "codex"],
+            }))
+            .expect("a skill"),
+        );
+    }
+    window.show_machines(&long);
+    window.set_size(760, 900);
+    window.pick_for_test(crate::lists::Section::Skills);
+    for row in window.skills().rows(crate::skills::Tab::Library) {
+        if let Ok(row) = row.downcast::<adw::ExpanderRow>() {
+            row.set_expanded(true);
+        }
+    }
+    settle(Duration::from_millis(1500));
+    capture(&window.root(), &dir.join("skills-long.png"));
 }
 
 /// `studio`, whose bots trash-can and acme-ops started conversations: one waits for the user.

@@ -203,11 +203,13 @@ struct IntegrationsView: View {
         let installed = InstalledBot.all(owned: machines, machines: fleet.machines, bots: bots, groups: fleet.lists.bots)
         let asking = machines.contains { bots[$0.hostId].map { if case .asking = $0.bots { true } else { false } } ?? true }
         let notes = machines.compactMap { machine in bots[machine.hostId].flatMap { BotsNote(fleet: fleet, machine: machine, bots: $0) } }
+        let available = Integration.catalog.filter { $0.installs != nil }
+        let soon = Integration.catalog.filter { $0.installs == nil }
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: Space.p24) {
                 if !installed.isEmpty || asking || !notes.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
-                        SectionHeading(title: "Installed", count: installed.isEmpty ? nil : installed.count)
+                    VStack(alignment: .leading, spacing: Space.p8) {
+                        SectionHeader("Installed", count: installed.isEmpty ? nil : installed.count)
                         if !installed.isEmpty {
                             SettingsGroup {
                                 ForEach(Array(installed.enumerated()), id: \.element.id) { index, bot in
@@ -221,17 +223,28 @@ struct IntegrationsView: View {
                         ForEach(notes, id: \.hostId) { $0 }
                     }
                 }
-                VStack(alignment: .leading, spacing: 8) {
-                    SectionHeading(title: "Available")
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: 12)], spacing: 12) {
-                        ForEach(Integration.catalog) { integration in
-                            CatalogCard(integration: integration, canInstall: !machines.isEmpty) { sheet = .addBot($0) }
+                VStack(alignment: .leading, spacing: Space.p8) {
+                    SectionHeader("Available")
+                    SettingsGroup {
+                        ForEach(Array(available.enumerated()), id: \.element.id) { index, integration in
+                            if index > 0 { RowDivider() }
+                            CatalogRow(integration: integration, canInstall: !machines.isEmpty) { sheet = .addBot($0) }
                         }
+                    }
+                    if !soon.isEmpty {
+                        HStack(alignment: .firstTextBaseline, spacing: Space.p6) {
+                            // Readable in light mode too: the label in text, the names in secondary.
+                            Text("Coming soon").font(Theme.label).foregroundStyle(Theme.text)
+                            Text(ListFormatter.localizedString(byJoining: soon.map(\.name)))
+                                .font(Theme.body).foregroundStyle(Theme.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(.top, Space.p4)
                     }
                 }
             }
-            .padding(.top, 4)
-            .padding(.bottom, 28)
+            .padding(.top, Space.p4)
+            .padding(.bottom, Space.p32)
             .pageColumn()
         }
         .background(.ground)
@@ -261,69 +274,37 @@ private struct InstalledRow: View {
     let open: () -> Void
 
     var body: some View {
-        Button(action: open) {
-            HStack(spacing: 12) {
-                IntegrationLogo(integration: Integration.of(bot.kind))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(bot.name).font(.subheadline.weight(.medium)).foregroundStyle(Theme.text).lineLimit(1)
-                    Text(bot.detail).font(.caption).foregroundStyle(Theme.secondary)
-                        .lineLimit(bot.reason == nil ? 1 : nil)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .layoutPriority(1)
-                Spacer(minLength: 8)
-                if let state = bot.state {
-                    StatusChip(text: state.label, urgency: state.urgency)
-                }
-                if bot.reason == nil {
-                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Theme.tertiary)
-                }
+        DataRow(title: bot.name, subtitle: bot.detail, open: bot.reason == nil ? open : nil) {
+            IntegrationLogo(integration: Integration.of(bot.kind), size: 28)
+        } accessories: {
+            if let state = bot.state {
+                Badge(state.label, tone: state.urgency.tone, dot: true)
             }
-            .padding(.horizontal, Theme.cellPadding)
-            .padding(.vertical, 8)
-            .frame(minHeight: Theme.tallRowHeight)
-            .contentShape(.rect)
         }
-        .buttonStyle(.plain)
-        .disabled(bot.reason != nil)
+        .help(bot.reason ?? "")
         .accessibilityIdentifier("bot-\(bot.botId)")
     }
 }
 
-/// An integration of the catalog: its tile and name, one line of what it does, then Install, or
-/// a quiet Coming soon.
-private struct CatalogCard: View {
+/// An integration herder can install: its tile and name, one line of what it does, and
+/// Install.
+private struct CatalogRow: View {
     let integration: Integration
     /// Whether a machine of this device's could run its bot.
     let canInstall: Bool
     let install: (BotKind) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
-                IntegrationLogo(integration: integration)
-                Text(integration.name).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text).lineLimit(1)
-                Spacer(minLength: 0)
+        DataRow(title: integration.name, subtitle: integration.summary) {
+            IntegrationLogo(integration: integration, size: 28)
+        } accessories: {
+            if let kind = integration.installs {
+                Button("Install") { install(kind) }
+                    .buttonStyle(.secondary).controlSize(.small)
+                    .disabled(!canInstall)
+                    .accessibilityIdentifier("install-\(integration.logo)")
             }
-            Text(integration.summary).font(.caption).foregroundStyle(Theme.secondary)
-                .lineLimit(2, reservesSpace: true)
-            HStack {
-                Spacer(minLength: 0)
-                if let kind = integration.installs {
-                    PillButton(title: "Install", prominent: true) { install(kind) }
-                        .disabled(!canInstall)
-                        .accessibilityIdentifier("install-\(integration.logo)")
-                } else {
-                    Text("Coming soon").font(Theme.meta).foregroundStyle(Theme.tertiary)
-                }
-            }
-            // As tall with Install as without, so a row of cards lines up.
-            .frame(height: 28)
         }
-        .padding(Theme.cellPadding)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.card, in: .rect(cornerRadius: Radius.lg))
-        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke.opacity(0.6)))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("integration-\(integration.logo)")
     }

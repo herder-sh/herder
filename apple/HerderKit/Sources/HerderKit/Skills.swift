@@ -23,6 +23,15 @@ struct SkillLibrary: Equatable {
 
         /// Whether the user may change the library through this machine now.
         var writable: Bool { connected && owner && reported }
+
+        /// Why the user can't change the library through this machine, in their words; nil when
+        /// they can.
+        var readOnlyReason: String? {
+            if !owner { return "Only \(name)'s owners can turn its skills on or off" }
+            if !connected { return "\(name) is offline" }
+            if !reported { return "\(name) hasn't reported its skills yet" }
+            return nil
+        }
     }
 
     /// A skill on one machine.
@@ -87,6 +96,21 @@ struct SkillLibrary: Equatable {
     /// repository; until then every machine the user can write to, each keeping its own.
     var writers: [HostId] {
         repo == nil ? checkouts.filter(\.writable).map(\.hostId) : writer.map { [$0] } ?? []
+    }
+
+    /// The machines a change of the skill `name` reaches, by name: with a repository, every
+    /// machine on it, as they pull the change; without, those the change is written to.
+    func reach(of name: String) -> [String] {
+        let reached = repo == nil ? Set(writers) : Set(checkouts.filter { $0.repo == repo }.map(\.hostId))
+        return checkouts.filter { reached.contains($0.hostId) }.map(\.name)
+    }
+
+    /// Where a change of the skill `name` lands, for its confirmation: every machine when it
+    /// reaches all of them, else the ones it reaches.
+    func scope(of name: String) -> Scope {
+        let names = reach(of: name)
+        if names.count > 1 && names.count == checkouts.count { return .allMachines }
+        return .machine(ListFormatter.localizedString(byJoining: names))
     }
 
     /// The machine to set the library's repository on: the first connected one the user owns.

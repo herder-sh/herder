@@ -13,6 +13,9 @@ pub const CONFIRM: &str = "confirm";
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Scope {
     /// On each of the user's machines.
+    // Skills and MCP servers, its only users, now ask through `design::DestructiveAction`
+    // (DS.14); this stays for its tests until DS.1 folds the two removal APIs into one.
+    #[allow(dead_code)]
     AllMachines,
     /// On one machine; its name.
     Machine(String),
