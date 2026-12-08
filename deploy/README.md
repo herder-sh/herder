@@ -592,3 +592,25 @@ it holds:
 ```sh
 kubectl exec -n herder herder-hub-0 -c hub -- /herder doctor
 ```
+
+## Web artifact links
+
+To enable disk-backed artifact links, add this to the hub configuration:
+
+```toml
+[hub.web]
+enabled = true
+listen = "127.0.0.1:8080"
+public_url = "https://artifacts.example.com"
+```
+
+Point an HTTPS reverse proxy or tunnel at this listener. Use a private bind address
+reachable by your ingress if it runs separately from the hub. Its health endpoint is
+`GET /healthz`. Hosts publish over their existing paired hub connection with `backup`
+enabled. Artifact files are stored under the hub data directory and do not depend on
+prompt attachment backups. Back up the `artifacts/` files and `db/artifacts.db` together.
+
+A session can publish a self-contained HTML page and share the returned HTTPS URL.
+Anyone who can reach the URL can view it. Apply viewing restrictions at the ingress
+if needed. Projects with private artifacts and hosts without an enabled publishing
+connection still keep their files in the session thread.

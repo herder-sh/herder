@@ -8,14 +8,12 @@
 //! records `artifact_published` with the file and the link: clients render that event, for
 //! every provider alike, and the hub and forks copy the file as they do a prompt's.
 
-use std::collections::BTreeMap;
 use std::fs::File;
 use std::future::Future;
 use std::io::{self, Read};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::pin::Pin;
-use std::time::Duration;
 
 use herder_protocol::{
     Attachment, AttachmentId, Bytes, EventBody, FILE_MEDIA_TYPE, MAX_FILE_BYTES, SessionId,
@@ -23,8 +21,6 @@ use herder_protocol::{
 };
 use herder_tasktools::{ErrorCode, PublishInput, PublishOutput, ToolError};
 use nix::fcntl::OFlag;
-use serde::Deserialize;
-use sha2::{Digest, Sha256};
 
 use super::{SessionManager, attachments};
 
@@ -48,122 +44,6 @@ pub type UploadFuture = Pin<Box<dyn Future<Output = Result<Link, String>> + Send
 pub trait Publisher: Send + Sync {
     /// Uploads the file `name`, of media type `media_type`, holding `data`.
     fn upload(&self, name: String, media_type: &'static str, data: Bytes) -> UploadFuture;
-}
-
-/// [krowk](https://krowk.com), without an account: each artifact's link lasts a day.
-pub struct Krowk {
-    api: String,
-}
-
-impl Krowk {
-    /// krowk's API.
-    pub fn new() -> Self {
-        Self::at("https://api.krowk.com")
-    }
-
-    fn at(api: &str) -> Self {
-        Self {
-            api: api.trim_end_matches('/').to_owned(),
-        }
-    }
-}
-
-impl Default for Krowk {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl Publisher for Krowk {
-    fn upload(&self, name: String, media_type: &'static str, data: Bytes) -> UploadFuture {
-        let api = self.api.clone();
-        Box::pin(async move {
-            tokio::task::spawn_blocking(move || krowk_upload(&api, &name, media_type, &data.0))
-                .await
-                .map_err(|err| format!("the upload stopped: {err}"))?
-        })
-    }
-}
-
-/// krowk's answer to declaring an artifact.
-#[derive(Deserialize)]
-struct Declared {
-    slug: String,
-    url: String,
-    expires_at: Option<Timestamp>,
-    upload: Target,
-    claim_token: Option<String>,
-}
-
-/// Where and how to send an artifact's bytes.
-#[derive(Deserialize)]
-struct Target {
-    url: String,
-    #[serde(default)]
-    headers: BTreeMap<String, String>,
-}
-
-/// Declares the artifact, puts its bytes where krowk says, then finalizes it: krowk's upload,
-/// blocking.
-fn krowk_upload(api: &str, name: &str, media_type: &str, data: &[u8]) -> Result<Link, String> {
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(300)))
-        .http_status_as_error(false)
-        .build()
-        .into();
-    let checksum: String = Sha256::digest(data)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
-    let declare = serde_json::json!({
-        "filename": name,
-        "content_type": media_type,
-        "byte_size": data.len(),
-        "checksum": checksum,
-    });
-    let declared: Declared = serde_json::from_str(&answer(
-        agent
-            .post(format!("{api}/v1/artifacts"))
-            .header("Content-Type", "application/json")
-            .send(declare.to_string()),
-    )?)
-    .map_err(|err| format!("krowk answered the upload unexpectedly: {err}"))?;
-    let mut put = agent.put(&declared.upload.url);
-    for (header, value) in &declared.upload.headers {
-        put = put.header(header, value);
-    }
-    answer(put.send(data))?;
-    let finalize = serde_json::json!({ "claim_token": declared.claim_token });
-    answer(
-        agent
-            .put(format!("{api}/v1/artifacts/{}/finalization", declared.slug))
-            .header("Content-Type", "application/json")
-            .send(finalize.to_string()),
-    )?;
-    Ok(Link {
-        url: declared.url,
-        expires_at: declared.expires_at,
-    })
-}
-
-/// The body of a successful response; otherwise what went wrong, with krowk's own message.
-fn answer(
-    response: Result<ureq::http::Response<ureq::Body>, ureq::Error>,
-) -> Result<String, String> {
-    let mut response = response.map_err(|err| format!("cannot reach krowk: {err}"))?;
-    let status = response.status();
-    let body = response
-        .body_mut()
-        .read_to_string()
-        .map_err(|err| format!("cannot read krowk's answer: {err}"))?;
-    if status.is_success() {
-        return Ok(body);
-    }
-    let message = serde_json::from_str::<serde_json::Value>(&body)
-        .ok()
-        .and_then(|json| json["error"]["message"].as_str().map(str::to_owned))
-        .unwrap_or(body);
-    Err(format!("krowk refused the upload ({status}): {message}"))
 }
 
 /// The media type of a file named `name`, by its extension; clients pick how to render an
@@ -220,9 +100,13 @@ fn internal(message: impl Into<String>) -> ToolError {
     ToolError::new(ErrorCode::Internal, message)
 }
 
+fn upload_failed(message: String) -> ToolError {
+    ToolError::new(ErrorCode::UploadFailed, message)
+}
+
 impl SessionManager {
     /// `publish` for `caller`.
-    pub(super) async fn publish(
+    pub(crate) async fn publish(
         &self,
         caller: SessionId,
         input: PublishInput,
@@ -261,24 +145,50 @@ impl SessionManager {
             )));
         }
         let data = Bytes(data);
-        let link = match self.inner.publisher.get() {
-            Some(publisher) if self.inner.allows_public_artifacts(&session.repo).await => {
-                let link = publisher.upload(name.clone(), media_type(&name), data.clone());
-                Some(link.await.map_err(|message| {
-                    ToolError::new(
-                        ErrorCode::UploadFailed,
-                        format!("{message}; nothing was published, retry later"),
-                    )
-                })?)
-            }
-            _ => None,
-        };
         let attachment = Attachment {
             attachment_id: AttachmentId::new(ulid::Ulid::generate().to_string()),
             media_type: FILE_MEDIA_TYPE.to_owned(),
             size: data.0.len() as u64,
-            name: Some(name),
+            name: Some(name.clone()),
         };
+        let mut version = None;
+        let mut link = None;
+        if self.inner.allows_public_artifacts(&session.repo).await {
+            if let Some(publisher) = self.inner.publisher.get() {
+                let upload = publisher.upload(name.clone(), media_type(&name), data.clone());
+                link = Some(upload.await.map_err(upload_failed)?);
+            } else {
+                let candidate = herder_protocol::ArtifactVersion {
+                    artifact_id: herder_protocol::ArtifactId::new(
+                        ulid::Ulid::generate().to_string(),
+                    ),
+                    version_id: herder_protocol::ArtifactVersionId::new(
+                        ulid::Ulid::generate().to_string(),
+                    ),
+                    base_version_id: None,
+                };
+                if let Some(url) = self
+                    .hub_publications()
+                    .publish(
+                        candidate.clone(),
+                        title.to_owned(),
+                        herder_protocol::AttachmentData {
+                            session_id: caller.clone(),
+                            attachment: attachment.clone(),
+                            data: data.clone(),
+                        },
+                    )
+                    .await
+                    .map_err(upload_failed)?
+                {
+                    version = Some(candidate);
+                    link = Some(Link {
+                        url,
+                        expires_at: None,
+                    });
+                }
+            }
+        }
         attachments::keep(
             &self.inner.attachments,
             &caller,
@@ -290,7 +200,7 @@ impl SessionManager {
         let body = EventBody::ArtifactPublished {
             title: title.to_owned(),
             attachment,
-            version: None,
+            version,
             url: url.clone(),
             expires_at,
         };
@@ -362,8 +272,6 @@ impl super::Inner {
 
 #[cfg(test)]
 mod tests {
-    use std::io::{BufRead, BufReader, Read, Write};
-    use std::net::TcpListener;
 
     use super::*;
 
@@ -384,153 +292,5 @@ mod tests {
         );
         assert_eq!(page_name("  ✓  "), "page.html");
         assert_eq!(page_name(&"a".repeat(100)).len(), 65);
-    }
-
-    /// One request a fake krowk got: its request line, headers and body.
-    struct Request {
-        line: String,
-        headers: Vec<(String, String)>,
-        body: Vec<u8>,
-    }
-
-    /// A fake krowk: answers each request with the next of the answers `answers` gives for
-    /// its address, a status and a body; returns its address and, once done, the requests.
-    fn fake_krowk(
-        answers: impl FnOnce(&str) -> Vec<(u16, String)>,
-    ) -> (String, std::thread::JoinHandle<Vec<Request>>) {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let base = format!("http://{}", listener.local_addr().unwrap());
-        let answers = answers(&base);
-        let served = std::thread::spawn(move || {
-            let mut requests = Vec::new();
-            for (status, body) in answers {
-                let (mut stream, _) = listener.accept().unwrap();
-                let mut reader = BufReader::new(stream.try_clone().unwrap());
-                let mut line = String::new();
-                reader.read_line(&mut line).unwrap();
-                let mut headers = Vec::new();
-                loop {
-                    let mut header = String::new();
-                    reader.read_line(&mut header).unwrap();
-                    let header = header.trim_end();
-                    if header.is_empty() {
-                        break;
-                    }
-                    let (name, value) = header.split_once(':').unwrap();
-                    headers.push((name.to_ascii_lowercase(), value.trim().to_owned()));
-                }
-                let length = headers
-                    .iter()
-                    .find(|(name, _)| name == "content-length")
-                    .map_or(0, |(_, value)| value.parse().unwrap());
-                let mut content = vec![0; length];
-                reader.read_exact(&mut content).unwrap();
-                requests.push(Request {
-                    line: line.trim_end().to_owned(),
-                    headers,
-                    body: content,
-                });
-                write!(
-                    stream,
-                    "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\n\
-                     Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                    body.len()
-                )
-                .unwrap();
-            }
-            requests
-        });
-        (base, served)
-    }
-
-    fn header<'a>(request: &'a Request, name: &str) -> Option<&'a str> {
-        request
-            .headers
-            .iter()
-            .find(|(header, _)| header == name)
-            .map(|(_, value)| value.as_str())
-    }
-
-    #[tokio::test]
-    async fn krowk_declares_puts_and_finalizes_an_artifact() {
-        let (base, served) = fake_krowk(|base| {
-            let declared = serde_json::json!({
-                "slug": "art_1",
-                "state": "pending",
-                "url": "https://krowk.com/a/art_1",
-                "expires_at": "2026-10-11T17:57:01.233Z",
-                "upload": {
-                    "method": "PUT",
-                    "url": format!("{base}/bucket/shot.png?sig=1"),
-                    "headers": { "Content-Type": "image/png", "x-amz-checksum-sha256": "abc=" }
-                },
-                "claim_token": "krowk_claim_1"
-            });
-            vec![
-                (201, declared.to_string()),
-                (200, String::new()),
-                (200, r#"{"slug":"art_1","state":"ready"}"#.to_owned()),
-            ]
-        });
-        let png = Bytes(b"\x89PNG\r\n\x1a\nrest".to_vec());
-        let link = Krowk::at(&base)
-            .upload("shot.png".into(), "image/png", png.clone())
-            .await
-            .unwrap();
-        assert_eq!(
-            link,
-            Link {
-                url: "https://krowk.com/a/art_1".into(),
-                expires_at: Some("2026-10-11T17:57:01.233Z".parse().unwrap()),
-            }
-        );
-        let requests = served.join().unwrap();
-        assert_eq!(requests[0].line, "POST /v1/artifacts HTTP/1.1");
-        let declare: serde_json::Value = serde_json::from_slice(&requests[0].body).unwrap();
-        let checksum: String = Sha256::digest(&png.0)
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
-        assert_eq!(
-            declare,
-            serde_json::json!({
-                "filename": "shot.png",
-                "content_type": "image/png",
-                "byte_size": 12,
-                "checksum": checksum,
-            })
-        );
-        assert_eq!(requests[1].line, "PUT /bucket/shot.png?sig=1 HTTP/1.1");
-        assert_eq!(header(&requests[1], "x-amz-checksum-sha256"), Some("abc="));
-        assert_eq!(header(&requests[1], "content-type"), Some("image/png"));
-        assert_eq!(requests[1].body, png.0);
-        assert_eq!(
-            requests[2].line,
-            "PUT /v1/artifacts/art_1/finalization HTTP/1.1"
-        );
-        let finalize: serde_json::Value = serde_json::from_slice(&requests[2].body).unwrap();
-        assert_eq!(
-            finalize,
-            serde_json::json!({ "claim_token": "krowk_claim_1" })
-        );
-    }
-
-    #[tokio::test]
-    async fn a_refused_upload_says_why() {
-        let (base, served) = fake_krowk(|_| {
-            vec![(
-                429,
-                r#"{"error":{"code":"rate_limited","message":"Too many uploads"}}"#.to_owned(),
-            )]
-        });
-        let error = Krowk::at(&base)
-            .upload("log.txt".into(), "text/plain", Bytes(b"ok".to_vec()))
-            .await
-            .unwrap_err();
-        assert!(
-            error.contains("429") && error.contains("Too many uploads"),
-            "{error}"
-        );
-        served.join().unwrap();
     }
 }

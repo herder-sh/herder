@@ -523,6 +523,7 @@ struct Inner {
     titling: Mutex<()>,
     /// Where artifacts are uploaded for their public links, once set; without one, none is.
     publisher: OnceLock<Arc<dyn publish::Publisher>>,
+    pub(crate) hub_publications: crate::hub::artifacts::HostPublications,
     /// Where forks find sessions, updated when the hub link changes ([`SessionManager::fork_from`]).
     forks: std::sync::RwLock<Option<Arc<fork::Forks>>>,
     /// Histories clients relay for forks, until the fork takes them.
@@ -799,6 +800,7 @@ impl SessionManager {
                 titler: OnceLock::new(),
                 titling: Mutex::new(()),
                 publisher: OnceLock::new(),
+                hub_publications: Default::default(),
                 forks: std::sync::RwLock::new(None),
                 uploads: fork::Uploads::default(),
                 shutdown,
@@ -1786,8 +1788,11 @@ impl SessionManager {
         self.inner.adapters.0.keys().cloned().collect()
     }
 
-    /// Uploads what sessions `publish` with `publisher` from now on, for their public links;
-    /// once per manager. Without one, artifacts are only shown in their threads.
+    pub(crate) fn hub_publications(&self) -> &crate::hub::artifacts::HostPublications {
+        &self.inner.hub_publications
+    }
+
+    /// Overrides hub publication for this manager, once.
     pub fn publish_with(&self, publisher: Arc<dyn publish::Publisher>) -> anyhow::Result<()> {
         self.inner
             .publisher

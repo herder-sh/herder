@@ -342,7 +342,7 @@ async fn serve(
         None => None,
     };
     let answer = HubHello {
-        artifact_publication: false,
+        artifact_publication: shared.artifacts.get().is_some(),
         replication_version: REPLICATION_VERSION,
         build: BUILD.to_owned(),
         acked: cursors,
@@ -553,10 +553,28 @@ async fn receive(
                 )
                 .await?
             }
-            Ok(HostMessage::PublishArtifact { request_id, .. }) => {
-                HubMessage::ArtifactPublishRefused {
-                    request_id,
-                    reason: herder_protocol::ArtifactPublishRefusal::Disabled,
+            Ok(HostMessage::PublishArtifact {
+                request_id,
+                version,
+                title,
+                file,
+            }) => {
+                let result = if let Some(artifacts) = shared.artifacts.get().cloned() {
+                    let owner = host.clone();
+                    blocking(&shared.store, move |store| {
+                        if store.host_of(&file.session_id)?.as_ref() != Some(&owner) {
+                            return Ok(Err(herder_protocol::ArtifactPublishRefusal::Forbidden));
+                        }
+                        Ok(artifacts.publish(owner, version, title, file))
+                    })
+                    .await
+                    .unwrap_or(Err(herder_protocol::ArtifactPublishRefusal::Unavailable))
+                } else {
+                    Err(herder_protocol::ArtifactPublishRefusal::Disabled)
+                };
+                match result {
+                    Ok(url) => HubMessage::ArtifactPublished { request_id, url },
+                    Err(reason) => HubMessage::ArtifactPublishRefused { request_id, reason },
                 }
             }
             Ok(HostMessage::Unknown) => continue,

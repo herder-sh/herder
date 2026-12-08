@@ -38,6 +38,7 @@
 //! hosts ([`SecretsKey`]). A host fetches their values over its replication connection, for its
 //! sessions or for its own use, and keeps them in memory only ([`HostSecrets`]).
 
+pub(crate) mod artifacts;
 mod client;
 pub mod cliproxyapi;
 pub mod cloudflare;
@@ -130,6 +131,7 @@ struct Shared {
     cloudflare_relay: Arc<cloudflare_relay::Relay>,
     /// Pushes notifications about what hosts replicate.
     pusher: push::Pusher,
+    artifacts: OnceLock<Arc<artifacts::Artifacts>>,
 }
 
 impl Shared {
@@ -212,6 +214,7 @@ impl Server {
                 host_id,
                 cloudflare_relay,
                 pusher,
+                artifacts: OnceLock::new(),
             }),
         }
     }
@@ -433,6 +436,19 @@ async fn serve_with(
         config.retention,
         secrets_key,
     );
+    let artifacts = config
+        .hub_web
+        .as_ref()
+        .map(|web| {
+            artifacts::Artifacts::open(data_dir.root(), web.public_url.clone()).map(Arc::new)
+        })
+        .transpose()?;
+    if let Some(artifacts) = &artifacts {
+        anyhow::ensure!(
+            server.shared.artifacts.set(Arc::clone(artifacts)).is_ok(),
+            "artifact store already set"
+        );
+    }
     if let Some(url) = &config.cliproxyapi {
         let management = cliproxyapi::Management::from_env(url)?;
         let endpoint = config.cliproxyapi_endpoint.clone();
@@ -503,7 +519,7 @@ async fn serve_with(
         server.run_tunneled(listeners, tunnel, shutdown.clone()),
         async {
             if let Some(listener) = web {
-                web::serve(listener, shutdown).await;
+                web::serve(listener, artifacts, shutdown).await;
             }
         }
     );
@@ -669,6 +685,219 @@ mod tests {
                 result.unwrap();
             }
         }
+    }
+
+    #[tokio::test]
+    async fn publish_uses_the_paired_hub_and_the_link_survives_host_shutdown() {
+        use herder_protocol::{
+            AccountId, EventBody, PermissionMode, Provider, SessionId, Timestamp, TurnId,
+        };
+        use herder_store::{NewEvent, Store};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        std::fs::create_dir(root.join("db")).unwrap();
+        std::fs::create_dir(root.join("tls")).unwrap();
+        let host_id = HostId::new("source-host");
+        let session_id = SessionId::new("session");
+        let tls = Tls::load_or_create(&root.join("tls"), "hub").unwrap();
+        let fingerprint = tls.fingerprint().to_owned();
+        let auth = Arc::new(Auth::open(root).unwrap());
+        let code = auth
+            .mint_host("source-host", auth::PAIRING_TTL)
+            .unwrap()
+            .code;
+        let hub = Server::new(
+            tls,
+            auth,
+            HubStore::open(root.join("db/hub.db")).unwrap(),
+            Host {
+                id: HostId::new("hub"),
+                name: "hub".into(),
+            },
+            LIVENESS_TIMEOUT,
+            Retention::default(),
+            None,
+        );
+        let artifacts = Arc::new(
+            artifacts::Artifacts::open(root, url::Url::parse("https://web.example.com").unwrap())
+                .unwrap(),
+        );
+        assert!(hub.shared.artifacts.set(Arc::clone(&artifacts)).is_ok());
+        let hub_store = Arc::clone(&hub.shared.store);
+        let web_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let web_address = web_listener.local_addr().unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let stop_hub = CancellationToken::new();
+        let hub_task = tokio::spawn(hub.run_tunneled(vec![listener], None, stop_hub.clone()));
+        let web_task = tokio::spawn(web::serve(
+            web_listener,
+            Some(Arc::clone(&artifacts)),
+            stop_hub.clone(),
+        ));
+
+        let mut journal = Store::open(root.join("db/host.db")).unwrap();
+        journal
+            .append(NewEvent {
+                session_id: session_id.clone(),
+                at: Timestamp::now(),
+                by: None,
+                body: EventBody::SessionCreated {
+                    repo: root.display().to_string(),
+                    worktree: root.display().to_string(),
+                    branch: None,
+                    provider: Provider::Claude,
+                    account_id: AccountId::new("fake"),
+                    model: "fake".into(),
+                    permission_mode: PermissionMode::Ask,
+                    parent: None,
+                    parent_host: None,
+                    task: None,
+                    failover_pin: None,
+                    chat: false,
+                    origin: None,
+                },
+            })
+            .unwrap();
+        let stop_host = CancellationToken::new();
+        let changed = Arc::new(tokio::sync::Notify::new());
+        let sessions = crate::session::SessionManager::open(
+            crate::session::Setup {
+                store: journal,
+                adapters: crate::session::Adapters::new(),
+                accounts: crate::session::Accounts::new(),
+                sink: Arc::new(WakeOnEvent {
+                    next: Arc::new(crate::Fanout::default()),
+                    notify: Arc::clone(&changed),
+                }),
+                turn_ids: Box::new(|| TurnId::new("turn")),
+                worktrees: crate::worktree::Worktrees::new(root.join("worktrees")),
+                attachments: root.join("attachments"),
+                chats: root.join("chats"),
+            },
+            stop_host.clone(),
+        )
+        .await
+        .unwrap();
+        assert!(
+            std::process::Command::new("git")
+                .args(["init", "--quiet"])
+                .current_dir(root)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let project_config = crate::projects::ProjectsConfig {
+            entries: vec![crate::projects::ProjectEntry {
+                paths: vec![root.to_path_buf()],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let repo = crate::projects::Repo {
+            path: root.to_path_buf(),
+            origin: None,
+        };
+        let mut projects = crate::projects::resolve(&host_id, &[repo], &project_config.entries);
+        sessions
+            .manage_projects(
+                host_id.clone(),
+                Arc::new(crate::projects::Overrides::new(
+                    root.join("daemon.toml"),
+                    root.join("icons"),
+                    project_config,
+                )),
+            )
+            .unwrap();
+        sessions.set_projects(&projects).await;
+        let mut link = crate::config::HubConfig::new(addr.to_string(), fingerprint, Some(code));
+        link.relay = false;
+        let host_task = tokio::spawn(
+            Replicator {
+                hub: link,
+                device: Replicator::device_key(root).unwrap(),
+                host: Host {
+                    id: host_id.clone(),
+                    name: "source-host".into(),
+                },
+                sessions: sessions.clone(),
+                changed,
+                secrets: Arc::new(HostSecrets::default()),
+                relayed: Arc::default(),
+                route: route::HubRoute::new(root.to_path_buf()),
+            }
+            .run(stop_host.clone()),
+        );
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                let owner = blocking(&hub_store, {
+                    let session_id = session_id.clone();
+                    move |store| store.host_of(&session_id)
+                })
+                .await
+                .unwrap();
+                if owner.as_ref() == Some(&host_id) {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap();
+        let html = r#"<button onclick="this.textContent='clicked'">Click</button>"#;
+        let result = sessions
+            .publish(
+                session_id.clone(),
+                herder_tasktools::PublishInput {
+                    title: "Test artifact".into(),
+                    html: Some(html.into()),
+                    path: None,
+                },
+            )
+            .await
+            .unwrap();
+        let link = url::Url::parse(&result.url.unwrap()).unwrap();
+        let artifact_id = link.path().strip_prefix("/a/").unwrap();
+        projects[0].private_artifacts = true;
+        sessions.set_projects(&projects).await;
+        let private = sessions
+            .publish(
+                session_id.clone(),
+                herder_tasktools::PublishInput {
+                    title: "Keep private".into(),
+                    html: Some("<p>Private</p>".into()),
+                    path: None,
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(private.url, None);
+        stop_host.cancel();
+        host_task.await.unwrap();
+        let (content, versions) = artifacts.get(artifact_id, None).unwrap().unwrap();
+        assert_eq!(content.file.session_id, session_id);
+        assert_eq!(content.file.data.0, html.as_bytes());
+        assert_eq!(versions.len(), 1);
+        let exact = &versions[0].version.version_id;
+        let mut browser = tokio::net::TcpStream::connect(web_address).await.unwrap();
+        browser.write_all(
+            format!("GET /a/{artifact_id}/v/{exact}?view=preview HTTP/1.1\r\nHost: web.example.com\r\n\r\n").as_bytes(),
+        ).await.unwrap();
+        let mut response = String::new();
+        tokio::time::timeout(
+            Duration::from_secs(5),
+            browser.read_to_string(&mut response),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert!(response.starts_with("HTTP/1.1 200"));
+        assert!(response.contains(html));
+        stop_hub.cancel();
+        hub_task.await.unwrap();
+        web_task.await.unwrap();
     }
 
     /// Sends `request` to the hub on `data_dir`'s control socket, once it is up.

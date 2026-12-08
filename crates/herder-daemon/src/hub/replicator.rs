@@ -188,7 +188,7 @@ impl Replicator {
     pub(super) async fn check(&self) -> Result<()> {
         let config = client_config(&self.hub.fingerprint, &self.device)?;
         let connector = TlsConnector::from(Arc::new(config));
-        let (mut ws, _, _) = tokio::time::timeout(CONNECT_TIMEOUT, self.connect(&connector))
+        let (mut ws, _, _, _) = tokio::time::timeout(CONNECT_TIMEOUT, self.connect(&connector))
             .await
             .map_err(|_| anyhow!("no answer in {CONNECT_TIMEOUT:?}"))??;
         let _ = ws.close(None).await;
@@ -203,9 +203,10 @@ impl Replicator {
         connected: &mut bool,
         grants: &tokio::sync::watch::Sender<Option<RelayGrant>>,
     ) -> Result<()> {
-        let (mut ws, acked, grant) = tokio::time::timeout(CONNECT_TIMEOUT, self.connect(connector))
-            .await
-            .map_err(|_| anyhow!("no answer in {CONNECT_TIMEOUT:?}"))??;
+        let (mut ws, acked, grant, artifact_publication) =
+            tokio::time::timeout(CONNECT_TIMEOUT, self.connect(connector))
+                .await
+                .map_err(|_| anyhow!("no answer in {CONNECT_TIMEOUT:?}"))??;
         *connected = true;
         grants.send_replace(grant);
         info!(
@@ -220,6 +221,11 @@ impl Replicator {
         // connection when one is taken over later.
         let mut released = !self.hub.backup || self.release_recovered().await;
         let mut link = Link::new(acked);
+        let mut uploads = if artifact_publication && self.hub.backup {
+            self.sessions.hub_publications().connect()
+        } else {
+            tokio::sync::mpsc::channel(1).1
+        };
         // Without secrets, no request ever comes: the sender drops with this statement.
         let (_attached, mut asks) = if self.hub.secrets {
             let (attached, asks) = self.secrets.attach();
@@ -236,6 +242,7 @@ impl Replicator {
             tokio::select! {
                 () = self.changed.notified() => {}
                 Some(ask) = asks.recv() => send(&mut ws, link.ask(ask)).await?,
+                Some(upload) = uploads.recv() => send(&mut ws, link.upload(upload)).await?,
                 _ = keepalive.tick() => {
                     if heard.elapsed() > SILENCE {
                         bail!("the hub stopped answering");
@@ -323,7 +330,7 @@ impl Replicator {
     async fn connect(
         &self,
         connector: &TlsConnector,
-    ) -> Result<(Ws, Vec<Cursor>, Option<RelayGrant>)> {
+    ) -> Result<(Ws, Vec<Cursor>, Option<RelayGrant>, bool)> {
         let mut ws = client::dial(&self.hub, connector, &self.route).await?;
         let hello = HostMessage::Hello(HostHello {
             replication_version: REPLICATION_VERSION,
@@ -365,7 +372,12 @@ impl Replicator {
                     {
                         warn!("cannot keep the hub's WireGuard enrollment: {err:#}");
                     }
-                    Ok((ws, hello.acked, hello.relay_grant))
+                    Ok((
+                        ws,
+                        hello.acked,
+                        hello.relay_grant,
+                        hello.artifact_publication,
+                    ))
                 }
                 HubMessage::Hello(hello) => Err(anyhow!(
                     "the hub speaks replication {}, this host {REPLICATION_VERSION}",
@@ -468,6 +480,7 @@ struct Link {
 
 /// Who waits for the answer to a secret request.
 enum Pending {
+    Artifact(tokio::sync::oneshot::Sender<Result<String, herder_protocol::ArtifactPublishRefusal>>),
     List(oneshot::Sender<Vec<SecretInfo>>),
     Fetch(oneshot::Sender<Result<Vec<FetchedSecret>, SecretError>>),
 }
@@ -519,6 +532,19 @@ impl Link {
         }
     }
 
+    fn upload(&mut self, upload: super::artifacts::Upload) -> HostMessage {
+        self.requested += 1;
+        let request_id = self.requested;
+        self.pending
+            .insert(request_id, Pending::Artifact(upload.answer));
+        HostMessage::PublishArtifact {
+            request_id,
+            version: upload.version,
+            title: upload.title,
+            file: upload.file,
+        }
+    }
+
     fn receive(&mut self, message: HubMessage) -> Result<()> {
         match message {
             HubMessage::Ack(cursor) => {
@@ -567,13 +593,21 @@ impl Link {
                     let _ = answer.send(Err(error));
                 }
             }
+            HubMessage::ArtifactPublished { request_id, url } => {
+                if let Some(Pending::Artifact(answer)) = self.pending.remove(&request_id) {
+                    let _ = answer.send(Ok(url));
+                }
+            }
+            HubMessage::ArtifactPublishRefused { request_id, reason } => {
+                if let Some(Pending::Artifact(answer)) = self.pending.remove(&request_id) {
+                    let _ = answer.send(Err(reason));
+                }
+            }
             // Taken by the connection's loop, for the host's secrets and its relayed clients.
             HubMessage::ProviderLogins { .. }
             | HubMessage::RelayOpen { .. }
             | HubMessage::RelayGrant { .. }
             | HubMessage::Hello(_)
-            | HubMessage::ArtifactPublished { .. }
-            | HubMessage::ArtifactPublishRefused { .. }
             | HubMessage::Unknown => {}
         }
         Ok(())
