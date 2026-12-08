@@ -54,7 +54,7 @@ prettyplease = "0.3"
 proptest = "1"
 # Measurements for PostHog (EU); its HTTP client takes ring as the process's TLS provider.
 posthog = { version = "1.7", default-features = false, features = ["tls-no-provider"] }
-pulldown-cmark = { version = "0.13", default-features = false }
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 ratatui = "0.30"
 ratatui-textarea = "0.9"
 qrcode = { version = "0.15", default-features = false, features = ["std"] }
