@@ -73,8 +73,9 @@ final class TranscriptScrollUITests: XCTestCase {
         ]
         for (shape, scroll) in scrolls {
             scroll()
-            sleep(1)
-            guard let (text, frame) = Self.textInView(transcript) else {
+            // Where the reader's own scroll comes to rest: a fling to the top was still settling
+            // a second after it, 21 points from where it came to rest.
+            guard let (text, frame) = Self.settledTextInView(transcript) else {
                 XCTFail("\(shape): nothing to read after scrolling up")
                 continue
             }
@@ -203,6 +204,26 @@ final class TranscriptScrollUITests: XCTestCase {
             .compactMap { block in (block.value as? String).map { ($0, block.frame) } }
             .filter { !$0.0.isEmpty }
         return shown.first { $0.0.hasPrefix("Round ") } ?? shown.first
+    }
+
+    /// A text in view once it has held still for a second, up to ten seconds: where the reader's
+    /// scroll came to rest. Still moving after ten, where it is then; the check after tells.
+    @MainActor
+    private static func settledTextInView(_ transcript: XCUIElement) -> (String, CGRect)? {
+        sleep(1)
+        guard var (text, frame) = textInView(transcript) else { return nil }
+        var still = 0
+        for _ in 0..<20 where still < 2 {
+            usleep(500_000)
+            guard let now = Self.frame(of: text, in: transcript) else {
+                guard let found = textInView(transcript) else { return nil }
+                (text, frame, still) = (found.0, found.1, 0)
+                continue
+            }
+            still = abs(now.minY - frame.minY) < 0.5 ? still + 1 : 0
+            frame = now
+        }
+        return (text, frame)
     }
 
     /// Where the block reading `text` is in `transcript`, from one snapshot of it; `nil` if it
