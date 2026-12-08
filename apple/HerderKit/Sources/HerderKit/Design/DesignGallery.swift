@@ -49,7 +49,7 @@ struct DesignGallery: View {
                     if compact {
                         IconButton(symbol: "plus", help: "Add machine") {}
                     } else {
-                        Button("Add Machine", systemImage: "plus") {}.buttonStyle(.primary)
+                        Button("Add machine", systemImage: "plus") {}.buttonStyle(.primary)
                     }
                 } content: {
                     machines
@@ -112,7 +112,7 @@ struct DesignGallery: View {
         if compact {
             IconButton(symbol: "plus", help: "Add account") {}
         } else {
-            Button("Add Account", systemImage: "plus") {}.buttonStyle(.primary)
+            Button("Add account", systemImage: "plus") {}.buttonStyle(.primary)
         }
     }
 
@@ -159,12 +159,12 @@ struct DesignGallery: View {
                     // item, so the row's state keeps its room.
                     ScopeTag(.hub(hubName))
                     if !compact {
-                        Button("Sign In Again…") {}.buttonStyle(.secondary).controlSize(.small)
+                        Button("Sign in again…") {}.buttonStyle(.secondary).controlSize(.small)
                             .frame(width: Self.usageWidth, alignment: .trailing)
                         status(.warning, "Signed out")
                     }
                 } menu: {
-                    if compact { Button("Sign In Again…", systemImage: "person.badge.key") {} }
+                    if compact { Button("Sign in again…", systemImage: "person.badge.key") {} }
                     loginMenu(.hub(hubName))
                 }
             }
@@ -225,9 +225,9 @@ struct DesignGallery: View {
 
     @ViewBuilder private func loginMenu(_ scope: Scope) -> some View {
         Button("Rename…", systemImage: "pencil") {}
-        Button("Copy Email", systemImage: "doc.on.doc") {}
+        Button("Copy email", systemImage: "doc.on.doc") {}
         Divider()
-        Button(scope.isFleetWide ? "Remove from Hub…" : "Remove from This Machine…", systemImage: "trash", role: .destructive) {}
+        Button(scope.isFleetWide ? "Remove from hub…" : "Remove from this machine…", systemImage: "trash", role: .destructive) {}
     }
 
     private var hubRemoval: DestructiveAction {

@@ -7,13 +7,13 @@ import SwiftUI
 /// Order its items: open and edit first, then copy, then a `Divider` and the destructive ones
 /// last with `role: .destructive`, each ending in "…" as it asks first. Name the scope in a
 /// removal's title when the object could live in more than one place: "Remove from
-/// trash-can-01…", "Remove from Hub…".
+/// trash-can-01…", "Remove from hub…".
 ///
 /// ```swift
 /// MoreMenu(help: "Actions for ops@acme.com") {
 ///     Button("Rename…", systemImage: "pencil") { … }
 ///     Divider()
-///     Button("Remove from Hub…", systemImage: "trash", role: .destructive) { … }
+///     Button("Remove from hub…", systemImage: "trash", role: .destructive) { … }
 /// }
 /// ```
 struct MoreMenu<Items: View>: View {
