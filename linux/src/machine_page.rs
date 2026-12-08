@@ -16,7 +16,6 @@ use herder_protocol::{
 };
 
 use crate::design::{self, DestructiveAction, Kind, Scope, Tone};
-use crate::destructive::Removal;
 use crate::hub::{is_hub, route_name};
 use crate::machines::MachineOps;
 use crate::mcp::McpServers;
@@ -68,9 +67,9 @@ pub struct Sections {
 struct State {
     sender: Option<Sender>,
     ops: Option<Rc<dyn MachineOps>>,
-    /// What **Add Hub…** does: Add a Machine.
+    /// What **Add hub…** does: Add a Machine.
     add_hub: Option<Rc<dyn Fn()>>,
-    /// What **Open Secrets** does with the hub's host id.
+    /// What **Open secrets** does with the hub's host id.
     open_hub: Option<OpenHub>,
     all: Vec<Machine>,
     page: Option<Page>,
@@ -682,8 +681,8 @@ impl Sections {
             .find(|host| host.host_id == machine.host_id)
     }
 
-    /// A machine's Backup section: the hub it backs up to and how far that got, its Back up
-    /// switch, and stopping; or the ways to get a hub to back up to.
+    /// A machine's Backup section: the hub it is linked to and how far that got, Unlink, and
+    /// its Back up switch; or the ways to get a hub to back up to.
     // screen: backup
     fn backup(
         &self,
@@ -696,50 +695,49 @@ impl Sections {
         let working = self.working(&machine.host_id, "backup");
         match link {
             None | Some(Asked::Asking) => {
-                let row = adw::ActionRow::builder().title("Backs up to").build();
+                let row = adw::ActionRow::builder().title("Backup").build();
                 row.add_suffix(&gtk::Spinner::builder().spinning(true).build());
                 group.add(&row);
             }
             Some(Asked::Failed(_)) => {}
+            // A state with nothing to do about it is the group's description, not a row.
             Some(Asked::Answered(BackupLink::Hub)) => {
-                group.add(
-                    &adw::ActionRow::builder()
-                        .title("This machine is a hub")
-                        .build(),
-                );
+                group.set_description(Some("Other machines back up to this hub."));
             }
             Some(Asked::Answered(BackupLink::Linked(linked))) => {
                 let paired = paired_hub(linked, all);
-                let name = paired
-                    .as_ref()
-                    .map_or("a hub not paired with this device".to_owned(), |hub| {
-                        hub.name.clone()
-                    });
                 let row = adw::ActionRow::builder()
-                    .title(glib::markup_escape_text(&if linked.backup {
-                        format!("Backs up to {name}")
-                    } else {
-                        "Not backed up".to_owned()
-                    }))
-                    .subtitle(glib::markup_escape_text(&if linked.backup {
+                    .title(glib::markup_escape_text(
+                        &paired.as_ref().map_or("Linked to a hub".to_owned(), |hub| {
+                            format!("Linked to {}", hub.name)
+                        }),
+                    ))
+                    .subtitle(glib::markup_escape_text(&if paired.is_none() {
+                        "That hub isn’t on this device".to_owned()
+                    } else if linked.backup {
                         freshness(replication, Timestamp::now())
                     } else {
-                        format!("Linked to {name} for secrets only")
+                        "Used for secrets only".to_owned()
                     }))
                     .build();
-                let unlink = gtk::Button::builder()
-                    .label("Unlink…")
-                    .valign(gtk::Align::Center)
-                    .sensitive(!working)
-                    .build();
+                let unlink = design::button("Unlink…", Kind::Danger);
+                unlink.set_valign(gtk::Align::Center);
+                unlink.set_sensitive(!working);
                 let this = self.clone();
-                let (host, machine_name, linked_hub) = (
+                let (host, machine_name, linked_hub, hub_name) = (
                     machine.host_id.clone(),
                     machine.name.clone(),
                     linked.clone(),
+                    paired.as_ref().map(|hub| hub.name.clone()),
                 );
                 unlink.connect_clicked(move |button| {
-                    this.confirm_unlink(button, &host, &machine_name, &linked_hub);
+                    this.confirm_unlink(
+                        button,
+                        &host,
+                        &machine_name,
+                        &linked_hub,
+                        hub_name.as_deref(),
+                    );
                 });
                 row.add_suffix(&unlink);
                 group.add(&row);
@@ -748,29 +746,16 @@ impl Sections {
                     linked,
                     true,
                     "Back up sessions",
-                    "Every session is replicated to the hub",
+                    "Copies every session to the hub",
                     working,
                 ));
             }
             Some(Asked::Answered(BackupLink::Nowhere { local_hub })) => {
-                group.add(
-                    &adw::ActionRow::builder()
-                        .title("Not backed up")
-                        .subtitle(glib::markup_escape_text(&format!(
-                            "Its sessions live only on {}",
-                            machine.name
-                        )))
-                        .build(),
-                );
-                self.hub_choices(
-                    &group,
-                    machine,
-                    all,
-                    *local_hub,
-                    "Back Up Here",
-                    true,
-                    working,
-                );
+                group.set_description(Some(&format!(
+                    "Not backed up: its sessions live only on {}.",
+                    machine.name
+                )));
+                self.hub_choices(&group, machine, all, *local_hub, working);
             }
         }
         self.error_row(&group, &machine.host_id, "backup");
@@ -779,11 +764,14 @@ impl Sections {
 
     fn error_row(&self, group: &adw::PreferencesGroup, host_id: &HostId, section: &'static str) {
         if let Some(error) = self.error(host_id, section) {
-            let row = adw::ActionRow::builder()
-                .title(glib::markup_escape_text(&error))
-                .build();
-            row.add_css_class("error");
-            group.add(&row);
+            let title = if section == "backup" {
+                "Couldn’t change the backup"
+            } else {
+                "Couldn’t link a hub"
+            };
+            let callout = design::callout(Tone::Danger, title, &error, &[]);
+            callout.set_margin_top(8);
+            group.add(&callout);
         }
     }
 
@@ -837,34 +825,23 @@ impl Sections {
         row
     }
 
-    /// Asks before stopping the backup, then unlinks the machine and unpairs it from the hub
-    /// when this device owns that hub.
+    /// Asks before unlinking the machine from its hub, naming both and what stops, then
+    /// unlinks it and unpairs it from the hub when this device owns that hub.
     fn confirm_unlink(
         &self,
         anchor: &gtk::Button,
         host_id: &HostId,
         name: &str,
         linked: &LinkedHub,
+        hub: Option<&str>,
     ) {
-        let all = self.state.borrow().all.clone();
-        let hub = paired_hub(linked, &all).map_or_else(|| "its hub".to_owned(), |hub| hub.name);
-        let removal = Removal::new(
-            "Unlink",
-            "hub",
-            &hub,
-            crate::destructive::Scope::Machine(name.to_owned()),
-        )
-        .also(format!(
-            "{name} no longer backs up there nor fetches secrets from it."
-        ))
-        .also("What the hub already holds stays there.")
-        .undo("Link it again from here.");
         let this = self.clone();
-        let (host_id, linked) = (host_id.clone(), linked.clone());
-        crate::destructive::confirm(anchor, &removal, move || {
+        let (host_id, linked_hub) = (host_id.clone(), linked.clone());
+        design::confirm_destructive(anchor, &unlinking(name, linked, hub), move || {
             let all = this.state.borrow().all.clone();
             let mut commands = vec![(host_id.clone(), CommandBody::UnlinkHub)];
-            if let Some(hub) = paired_hub(&linked, &all).filter(|hub| hub.role == Some(Role::Owner))
+            if let Some(hub) =
+                paired_hub(&linked_hub, &all).filter(|hub| hub.role == Some(Role::Owner))
             {
                 commands.push((
                     hub.host_id,
@@ -909,9 +886,10 @@ impl Sections {
         });
     }
 
-    /// Links `machine` to `hub`: a host-only code from the hub, named after the machine,
-    /// handed to the machine with the hub's addresses.
-    fn link(&self, machine: &Machine, hub: &Machine, backup: bool, section: &'static str) {
+    /// Links `machine` to `hub` for backup and secrets: a host-only code from the hub, named
+    /// after the machine, handed to the machine with the hub's addresses.
+    fn link(&self, machine: &Machine, hub: &Machine) {
+        let section = "backup";
         let Some(sender) = self.sender() else {
             return;
         };
@@ -944,7 +922,7 @@ impl Sections {
                         addresses: hub.addresses.clone(),
                         fingerprint: hub.fingerprint.clone(),
                         pairing_code: code,
-                        backup,
+                        backup: true,
                         secrets: true,
                     },
                 )
@@ -960,35 +938,33 @@ impl Sections {
     }
 
     /// The ways to give a machine linked to no hub one: each connected hub this device owns,
-    /// with `use_label` linking to it, or adding one; and running a hub on the machine with
-    /// `herder hub install`, then adding it.
-    #[allow(clippy::too_many_arguments)] // The section's state, as the Mac's view takes it.
+    /// linked to by Back up here, adding a hub you have, and running one on the machine with
+    /// `herder hub install`. The first hub you own is the primary action.
     fn hub_choices(
         &self,
         group: &adw::PreferencesGroup,
         machine: &Machine,
         all: &[Machine],
         local_hub: bool,
-        use_label: &str,
-        backup: bool,
         working: bool,
     ) {
-        let section = if backup { "backup" } else { "secrets" };
         let hubs = backup_hubs(&machine.host_id, all);
-        for hub in &hubs {
+        for (index, hub) in hubs.iter().enumerate() {
             let row = adw::ActionRow::builder()
                 .title(glib::markup_escape_text(&hub.name))
                 .subtitle("A hub you own")
                 .build();
-            let button = gtk::Button::builder()
-                .label(use_label)
-                .valign(gtk::Align::Center)
-                .sensitive(!working)
-                .build();
-            button.add_css_class("suggested-action");
+            let kind = if index == 0 {
+                Kind::Primary
+            } else {
+                Kind::Secondary
+            };
+            let button = design::button("Back up here", kind);
+            button.set_valign(gtk::Align::Center);
+            button.set_sensitive(!working);
             let this = self.clone();
             let (machine, hub) = (machine.clone(), hub.clone());
-            button.connect_clicked(move |_| this.link(&machine, &hub, backup, section));
+            button.connect_clicked(move |_| this.link(&machine, &hub));
             row.add_suffix(&button);
             group.add(&row);
         }
@@ -998,7 +974,7 @@ impl Sections {
         if local_hub {
             group.add(&self.add_hub_row(
                 &format!("A hub is installed on {}", machine.name),
-                "Run herder claim there to own it, then use it here",
+                "Run herder claim there to own it, then add it",
             ));
         } else {
             let row = adw::ActionRow::builder()
@@ -1010,12 +986,8 @@ impl Sections {
                     "Run {INSTALL_HUB} there, then add the hub with the link it prints"
                 ))
                 .build();
-            let copy = gtk::Button::builder()
-                .icon_name("edit-copy-symbolic")
-                .tooltip_text(format!("Copy {INSTALL_HUB}"))
-                .valign(gtk::Align::Center)
-                .build();
-            copy.add_css_class("flat");
+            let copy = design::icon_button("edit-copy-symbolic", &format!("Copy {INSTALL_HUB}"));
+            copy.set_valign(gtk::Align::Center);
             copy.connect_clicked(|button| button.clipboard().set_text(INSTALL_HUB));
             row.add_suffix(&copy);
             group.add(&row);
@@ -1027,10 +999,8 @@ impl Sections {
             .title(glib::markup_escape_text(title))
             .subtitle(glib::markup_escape_text(subtitle))
             .build();
-        let button = gtk::Button::builder()
-            .label("Add Hub…")
-            .valign(gtk::Align::Center)
-            .build();
+        let button = design::button("Add hub…", Kind::Secondary);
+        button.set_valign(gtk::Align::Center);
         let this = self.clone();
         button.connect_clicked(move |_| {
             let add = this.state.borrow().add_hub.clone();
@@ -1045,8 +1015,8 @@ impl Sections {
     // MARK: Secrets
 
     /// A machine's Secrets section: the hub it fetches secrets from, with the sets granted
-    /// to it and the way to that hub's secrets, and the switch; or the ways to get a hub,
-    /// linked for secrets only. Members see only that its owners keep this.
+    /// to it and the way to that hub's secrets, and the switch; or, with no hub, that Backup
+    /// links one. Members see only that its owners keep this.
     // screen: machine-secrets
     fn secrets(
         &self,
@@ -1059,16 +1029,14 @@ impl Sections {
         if machine.role != Some(Role::Owner) {
             group.add(
                 &adw::ActionRow::builder()
-                    .title("Kept by its owners")
-                    .subtitle("Only they see where its secrets come from")
+                    .title("Only its owners manage its secrets")
                     .build(),
             );
             return group;
         }
         let working = self.working(&machine.host_id, "secrets");
-        // A way to the hub's secrets, not the page's one primary action.
-        let open = |title: &str, hub: &HostId| {
-            let button = crate::design::button(title, crate::design::Kind::Secondary);
+        let open = |hub: &HostId| {
+            let button = design::button("Open secrets", Kind::Secondary);
             button.set_valign(gtk::Align::Center);
             let this = self.clone();
             let hub = hub.clone();
@@ -1082,17 +1050,17 @@ impl Sections {
         };
         match link {
             None | Some(Asked::Asking) => {
-                let row = adw::ActionRow::builder().title("Secrets from").build();
+                let row = adw::ActionRow::builder().title("Secrets").build();
                 row.add_suffix(&gtk::Spinner::builder().spinning(true).build());
                 group.add(&row);
             }
             Some(Asked::Failed(_)) => {}
             Some(Asked::Answered(BackupLink::Hub)) => {
                 let row = adw::ActionRow::builder()
-                    .title("Kept here")
-                    .subtitle("Open the hub to manage its sets")
+                    .title("Kept on this hub")
+                    .subtitle("In sets you choose machines for")
                     .build();
-                row.add_suffix(&open("Open Secrets", &machine.host_id));
+                row.add_suffix(&open(&machine.host_id));
                 group.add(&row);
             }
             Some(Asked::Answered(BackupLink::Linked(linked))) => {
@@ -1103,53 +1071,36 @@ impl Sections {
                 let owned = paired.as_ref().filter(|hub| {
                     hub.role == Some(Role::Owner) && hub.connection == ConnectionState::Connected
                 });
-                if linked.secrets {
-                    let row = adw::ActionRow::builder()
-                        .title(glib::markup_escape_text(&format!("Secrets from {name}")))
-                        .subtitle(glib::markup_escape_text(&match owned {
-                            None => "A hub not paired with this device as its owner".to_owned(),
-                            Some(_) => granted(sets),
-                        }))
-                        .build();
-                    if let Some(hub) = owned {
-                        row.add_suffix(&open("Open Secrets", &hub.host_id));
-                    }
-                    group.add(&row);
-                } else {
-                    group.add(
-                        &adw::ActionRow::builder()
-                            .title("Secrets off")
-                            .subtitle(glib::markup_escape_text(&format!(
-                                "Sessions here fetch none from {name}"
-                            )))
-                            .build(),
-                    );
-                }
                 group.add(&self.link_switch(
                     &machine.host_id,
                     linked,
                     false,
-                    "Fetch secrets",
-                    &format!("Sessions here use the sets {name} grants it"),
+                    &glib::markup_escape_text(&format!("Fetch secrets from {name}")),
+                    match owned {
+                        _ if !linked.secrets => "Off: sessions here get none",
+                        None => "That hub isn’t on this device as yours",
+                        Some(_) => "Sessions here get the sets it gives this machine",
+                    },
                     working,
                 ));
+                if let Some(hub) = owned.filter(|_| linked.secrets) {
+                    let granted = granted(sets);
+                    let row = adw::ActionRow::builder()
+                        .title(if granted.is_empty() {
+                            "Sets for this machine".to_owned()
+                        } else {
+                            granted
+                        })
+                        .build();
+                    row.add_suffix(&open(&hub.host_id));
+                    group.add(&row);
+                }
             }
-            Some(Asked::Answered(BackupLink::Nowhere { local_hub })) => {
-                group.add(
-                    &adw::ActionRow::builder()
-                        .title("No hub")
-                        .subtitle("Secrets live in a hub; this machine needs one")
-                        .build(),
-                );
-                self.hub_choices(
-                    &group,
-                    machine,
-                    all,
-                    *local_hub,
-                    "Use for Secrets",
-                    false,
-                    working,
-                );
+            // The hubs to link are Backup's, offered once there; linked, the switch shows here.
+            Some(Asked::Answered(BackupLink::Nowhere { .. })) => {
+                group.set_description(Some(
+                    "No hub yet. Secrets come from the hub it backs up to, set under Backup.",
+                ));
             }
         }
         self.error_row(&group, &machine.host_id, "secrets");
@@ -1818,6 +1769,34 @@ fn mcp_targets(all: &[Machine]) -> Vec<&HostId> {
 }
 
 /// The paired hub `link` names, by its fingerprint.
+/// Unlinking the machine `name` from its hub (`hub`, its name when it is on this device): it
+/// stops backing up there and fetching secrets from it; what the hub holds stays.
+pub(crate) fn unlinking(name: &str, linked: &LinkedHub, hub: Option<&str>) -> DestructiveAction {
+    let hub = hub.unwrap_or("its hub");
+    let mut consequences = Vec::new();
+    if linked.backup {
+        consequences.push(format!("{name} stops backing up its sessions to {hub}."));
+    }
+    if linked.secrets {
+        consequences.push(format!(
+            "Sessions on {name} stop getting secrets from {hub}."
+        ));
+    }
+    DestructiveAction {
+        verb: "Unlink".to_owned(),
+        object: "hub".to_owned(),
+        identity: hub.to_owned(),
+        detail: String::new(),
+        scope: Scope::Machine(name.to_owned()),
+        preposition: "from".to_owned(),
+        consequences,
+        recovery: Some(format!(
+            "Link it again here. What {hub} already holds stays there."
+        )),
+        irreversible: None,
+    }
+}
+
 fn paired_hub(link: &LinkedHub, all: &[Machine]) -> Option<Machine> {
     all.iter()
         .find(|m| m.fingerprint.eq_ignore_ascii_case(&link.fingerprint))

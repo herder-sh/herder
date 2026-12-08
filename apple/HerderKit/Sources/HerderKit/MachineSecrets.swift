@@ -57,7 +57,7 @@ struct SecretsSection: View {
             if machine.role == .owner {
                 owned
             } else {
-                SettingRow(label: "Kept by its owners", hint: "Only they see where its secrets come from") { EmptyView() }
+                EmptyRow(text: "Only its owners manage its secrets")
             }
         }
         .task(id: pairedOwnedHub?.hostId) {
@@ -72,37 +72,39 @@ struct SecretsSection: View {
         let link = fleet.backupLinks[machine.hostId]
         switch MachineSecrets(hostId: machine.hostId, link: link, paired: linkedHub, sets: listedSets) {
         case .asking:
-            SettingRow(label: "Secrets from") { ProgressView().controlSize(.small) }
+            SettingRow(label: "Secrets") { ProgressView().controlSize(.small) }
         case .hub:
-            SettingRow(label: "Kept here", hint: "Open the hub to manage its sets") {
-                Button("Open Secrets") { pages.open(.hub(machine.hostId, tab: .secrets)) }
-                    .buttonStyle(.secondary)
-                    .controlSize(.small)
+            SettingRow(label: "Kept on this hub", hint: "In sets you choose machines for") {
+                openSecrets(machine.hostId)
             }
         case .on(let hub, let sets):
-            SettingRow(label: "Secrets from \(hub)",
-                       hint: pairedOwnedHub == nil ? "A hub not paired with this device as its owner" : MachineSecrets.granted(sets)) {
-                if let paired = pairedOwnedHub {
-                    Button("Open Secrets") { pages.open(.hub(paired.hostId, tab: .secrets)) }
-                        .buttonStyle(.secondary)
-                        .controlSize(.small)
+            secretsSwitch(link, hub: hub, hint: pairedOwnedHub == nil
+                              ? "That hub isn’t on this device as yours" : "Sessions here get the sets it gives this machine")
+            if let paired = pairedOwnedHub {
+                RowDivider()
+                SettingRow(label: MachineSecrets.granted(sets).isEmpty ? "Sets for this machine" : MachineSecrets.granted(sets)) {
+                    openSecrets(paired.hostId)
                 }
             }
-            secretsSwitch(link, hub: hub)
         case .off(let hub):
-            SettingRow(label: "Secrets off", hint: "Sessions here fetch none from \(hub)") { EmptyView() }
-            secretsSwitch(link, hub: hub)
+            secretsSwitch(link, hub: hub, hint: "Off: sessions here get none")
         case .none:
             // The hubs to link are Backup's, offered once there; linked, the switch shows here.
-            SettingRow(label: "No hub yet", hint: "Secrets come from the hub it backs up to, set under Backup") { EmptyView() }
+            EmptyRow(text: "No hub yet. Secrets come from the hub it backs up to, set under Backup.")
         }
     }
 
-    @ViewBuilder private func secretsSwitch(_ link: BackupLink?, hub: String) -> some View {
+    private func openSecrets(_ hub: HostId) -> some View {
+        Button("Open secrets") { pages.open(.hub(hub, tab: .secrets)) }
+            .buttonStyle(.secondary)
+            .controlSize(.small)
+    }
+
+    /// The switch, named after the hub it fetches from.
+    @ViewBuilder private func secretsSwitch(_ link: BackupLink?, hub: String, hint: String) -> some View {
         if case .linked(let linked) = link {
-            RowDivider()
-            HubLinkSwitch(fleet: fleet, hostId: machine.hostId, hub: linked, key: \.secrets, label: "Fetch secrets",
-                            hint: "Sessions here use the sets \(hub) grants it")
+            HubLinkSwitch(fleet: fleet, hostId: machine.hostId, hub: linked, key: \.secrets,
+                          label: "Fetch secrets from \(hub)", hint: hint)
         }
     }
 
