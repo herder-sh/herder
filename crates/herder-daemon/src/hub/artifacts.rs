@@ -11,9 +11,10 @@ use std::{
 };
 
 use anyhow::{Context, Result, anyhow, bail};
+use futures_util::StreamExt;
 use herder_protocol::{
     ArtifactEditId, ArtifactId, ArtifactPublishRefusal as Refusal, ArtifactVersion,
-    ArtifactVersionId, AttachmentData, HostId, MAX_FILE_BYTES, Timestamp,
+    ArtifactVersionId, AttachmentData, HostId, MAX_FILE_BYTES, PublishedArtifact, Timestamp,
 };
 use herder_store::{ArtifactPublication, Store, StoredArtifactVersion};
 use object_store::{ObjectStore, ObjectStoreExt, path::Path as ObjectPath};
@@ -38,6 +39,15 @@ pub(crate) struct HostPublications {
 }
 
 impl HostPublications {
+    /// Whether the hub's connection takes publications now.
+    #[cfg(test)]
+    pub(super) fn connected(&self) -> bool {
+        self.connection
+            .borrow()
+            .as_ref()
+            .is_some_and(|sender| !sender.is_closed())
+    }
+
     pub(super) fn connect(&self) -> mpsc::Receiver<Upload> {
         let (sender, receiver) = mpsc::channel(4);
         self.connection.send_replace(Some(sender));
@@ -347,6 +357,64 @@ impl Artifacts {
             content.get_or_insert(read);
         }
         Ok(content.map(|content| (content, history)))
+    }
+
+    /// Every published artifact, as owners manage them, the most recently updated first.
+    pub(super) async fn list(&self) -> Result<Vec<PublishedArtifact>> {
+        let heads = self.timeline(|store| store.artifact_heads()).await?;
+        let refs: Vec<String> = heads
+            .iter()
+            .map(|(head, _)| head.storage_ref.clone())
+            .collect();
+        let titles: Vec<Option<String>> = futures_util::stream::iter(refs)
+            .map(|storage_ref| async move {
+                match self.read(&storage_ref).await {
+                    Ok(content) => content.map(|content| content.title),
+                    Err(err) => {
+                        warn!(%storage_ref, "cannot read an artifact's title: {err:#}");
+                        None
+                    }
+                }
+            })
+            .buffered(8)
+            .collect()
+            .await;
+        heads
+            .into_iter()
+            .zip(titles)
+            .map(|((head, versions), title)| {
+                let url = self
+                    .origin
+                    .join(&format!("a/{}", head.version.artifact_id))?
+                    .to_string();
+                Ok(PublishedArtifact {
+                    artifact_id: head.version.artifact_id,
+                    title,
+                    url,
+                    latest_version_id: head.version.version_id,
+                    versions,
+                    updated_at: head.published_at,
+                })
+            })
+            .collect()
+    }
+
+    /// Drops every version of `artifact`, so none of its links serve, and then their bytes.
+    /// Returns whether it had any.
+    pub(super) async fn unpublish(&self, artifact: ArtifactId) -> Result<bool> {
+        let removed = self
+            .timeline(move |store| store.remove_artifact(&artifact))
+            .await?;
+        for record in &removed {
+            let location = ObjectPath::from(record.storage_ref.as_str());
+            match self.objects.delete(&location).await {
+                Ok(()) | Err(object_store::Error::NotFound { .. }) => {}
+                Err(err) => {
+                    warn!(%location, "cannot delete an unpublished artifact version's bytes: {err}");
+                }
+            }
+        }
+        Ok(!removed.is_empty())
     }
 
     /// Drops every version whose retention passed at `now`, other than a head, and then

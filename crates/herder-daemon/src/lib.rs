@@ -415,6 +415,7 @@ mod tests {
             cliproxyapi: None,
             cliproxyapi_endpoint: None,
             hub_web: None,
+            hub_web_settings: None,
             mcp_servers: Vec::new(),
             bots: Vec::new(),
             self_update: None,

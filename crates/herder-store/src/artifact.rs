@@ -179,6 +179,51 @@ impl Store {
         tx.commit()?;
         Ok(expired)
     }
+
+    /// Every artifact's head and how many versions of it are kept, the most recently
+    /// published head first.
+    pub fn artifact_heads(&self) -> Result<Vec<(StoredArtifactVersion, u32)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT v.artifact_id, v.version_id, v.base_version_id, v.storage_ref,
+                    v.published_at, v.retain_until,
+                    (SELECT count(*) FROM artifact_versions c WHERE c.artifact_id = v.artifact_id)
+             FROM artifact_heads h
+             JOIN artifact_versions v
+                ON v.artifact_id = h.artifact_id AND v.version_id = h.version_id",
+        )?;
+        let mut heads = stmt
+            .query_map([], |row| Ok((read_record(row)?, row.get::<_, u32>(6)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        // Timestamps are text with varying precision, so they are compared here, not in SQL.
+        heads.sort_by_key(|(head, _)| std::cmp::Reverse(head.published_at));
+        Ok(heads)
+    }
+
+    /// Removes an artifact's head and every version of it, and returns the versions, newest
+    /// first, so the caller can then reclaim their bytes; none for an artifact with no versions.
+    pub fn remove_artifact(&mut self, artifact: &ArtifactId) -> Result<Vec<StoredArtifactVersion>> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let removed = {
+            let mut stmt = tx.prepare(
+                "SELECT artifact_id, version_id, base_version_id, storage_ref, published_at, retain_until
+                 FROM artifact_versions WHERE artifact_id = ?1 ORDER BY ordinal DESC",
+            )?;
+            stmt.query_map([artifact.as_str()], read_record)?
+                .collect::<rusqlite::Result<Vec<_>>>()?
+        };
+        tx.execute(
+            "DELETE FROM artifact_heads WHERE artifact_id = ?1",
+            [artifact.as_str()],
+        )?;
+        tx.execute(
+            "DELETE FROM artifact_versions WHERE artifact_id = ?1",
+            [artifact.as_str()],
+        )?;
+        tx.commit()?;
+        Ok(removed)
+    }
 }
 
 fn read_version(
