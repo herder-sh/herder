@@ -176,6 +176,10 @@ pub async fn serve(
         keep: worktree::checkpoint::KEEP,
         push_timeout: worktree::checkpoint::PUSH_TIMEOUT,
     })?;
+    sessions.edit_artifacts(Arc::new(session::artifact_edit::ArtifactEdits::open(
+        Arc::clone(&auth),
+        data_dir.root(),
+    )?))?;
     let secrets = Arc::new(hub::HostSecrets::default());
     sessions.use_secrets(Arc::clone(&secrets))?;
     sessions

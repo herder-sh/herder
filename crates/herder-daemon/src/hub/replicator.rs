@@ -24,10 +24,11 @@ use anyhow::{Context, Result, anyhow, bail};
 use futures_util::{SinkExt, StreamExt};
 use herder_client_core::auth::{DeviceKey, client_config};
 use herder_protocol::{
-    Account, Attachment, AttachmentData, Batch, Cursor, DeviceId, Event, FetchedSecret, HostHello,
-    HostMessage, HostSecretFetch, HubMessage, Item, ItemId, JournalRecord, MAX_BATCH_EVENTS,
-    REPLICATION_VERSION, RejectReason, RelayGrant, SecretError, SecretFetch, SecretInfo, Seq,
-    SessionHead, SessionId, SessionStatus, SessionSummary,
+    Account, ArtifactEditId, ArtifactEditStatus, Attachment, AttachmentData, Batch, Cursor,
+    DeviceId, Event, FetchedSecret, HostHello, HostMessage, HostSecretFetch, HubMessage, Item,
+    ItemId, JournalRecord, MAX_BATCH_EVENTS, PersonId, REPLICATION_VERSION, RejectReason,
+    RelayGrant, SecretError, SecretFetch, SecretInfo, Seq, SessionHead, SessionId, SessionStatus,
+    SessionSummary,
 };
 use tokio::sync::{Notify, oneshot};
 use tokio::time::Instant;
@@ -44,6 +45,7 @@ use super::store::SecretUse;
 use super::{BUILD, cloudflare_relay};
 use crate::config::HubConfig;
 use crate::data_dir::write_private;
+use crate::session::artifact_edit::ArtifactEdits;
 use crate::session::{EventSink, SessionManager};
 use crate::ws::{Host, Relayed};
 
@@ -233,6 +235,15 @@ impl Replicator {
         } else {
             (None, tokio::sync::mpsc::unbounded_channel().1)
         };
+        // A host that publishes artifacts runs its owners' edits too, if it runs any.
+        let mut editing = if artifact_publication && self.hub.backup {
+            self.sessions.artifact_edits().cloned().map(Editing::new)
+        } else {
+            None
+        };
+        if let Some(editing) = &mut editing {
+            editing.send_editors(&mut ws).await?;
+        }
         let mut keepalive = tokio::time::interval_at(Instant::now() + KEEPALIVE, KEEPALIVE);
         let mut heard = Instant::now();
         loop {
@@ -243,9 +254,17 @@ impl Replicator {
                 () = self.changed.notified() => {}
                 Some(ask) = asks.recv() => send(&mut ws, link.ask(ask)).await?,
                 Some(upload) = uploads.recv() => send(&mut ws, link.upload(upload)).await?,
+                () = Editing::changed(&mut editing) => {
+                    if let Some(editing) = &mut editing {
+                        editing.send_statuses(&mut ws).await?;
+                    }
+                }
                 _ = keepalive.tick() => {
                     if heard.elapsed() > SILENCE {
                         bail!("the hub stopped answering");
+                    }
+                    if let Some(editing) = &mut editing {
+                        editing.send_editors(&mut ws).await?;
                     }
                     ws.send(Message::Ping(Default::default())).await?;
                     if !released {
@@ -264,6 +283,12 @@ impl Replicator {
                             }
                             HubMessage::RelayGrant { grant } => {
                                 grants.send_replace(grant);
+                            }
+                            HubMessage::EditArtifact(edit) => {
+                                if let Some(editing) = &mut editing {
+                                    editing.sent.remove(&edit.edit_id);
+                                    self.sessions.take_artifact_edit(edit);
+                                }
                             }
                             message => link.receive(message)?,
                         },
@@ -462,6 +487,63 @@ impl Replicator {
     }
 }
 
+/// A connection's side of this host's artifact edits.
+struct Editing {
+    edits: Arc<ArtifactEdits>,
+    changes: tokio::sync::watch::Receiver<u64>,
+    /// The editors last sent.
+    editors: Option<Vec<PersonId>>,
+    /// The status of each edit as the hub last heard it, or as it stood on connecting.
+    sent: HashMap<ArtifactEditId, ArtifactEditStatus>,
+}
+
+impl Editing {
+    fn new(edits: Arc<ArtifactEdits>) -> Self {
+        let mut changes = edits.subscribe();
+        changes.mark_unchanged();
+        // What changed while the hub was away goes when the hub sends those edits again.
+        let sent = edits.statuses().into_iter().collect();
+        Self {
+            edits,
+            changes,
+            editors: None,
+            sent,
+        }
+    }
+
+    /// Returns when a status changed; never without edits.
+    async fn changed(editing: &mut Option<Self>) {
+        let Some(editing) = editing else {
+            return std::future::pending().await;
+        };
+        if editing.changes.changed().await.is_err() {
+            std::future::pending::<()>().await;
+        }
+    }
+
+    /// Tells the hub this host's owners when they changed.
+    async fn send_editors(&mut self, ws: &mut Ws) -> Result<()> {
+        let mut people = self.edits.editors();
+        people.sort();
+        if self.editors.as_ref() != Some(&people) {
+            self.editors = Some(people.clone());
+            send(ws, HostMessage::ArtifactEditors { people }).await?;
+        }
+        Ok(())
+    }
+
+    /// Sends every status the hub has not heard.
+    async fn send_statuses(&mut self, ws: &mut Ws) -> Result<()> {
+        for (edit_id, status) in self.edits.statuses() {
+            if self.sent.get(&edit_id) != Some(&status) {
+                self.sent.insert(edit_id.clone(), status.clone());
+                send(ws, HostMessage::ArtifactEditStatus { edit_id, status }).await?;
+            }
+        }
+        Ok(())
+    }
+}
+
 /// What one connection knows; dropped with it, as the hub's hello is the only cursor.
 struct Link {
     /// Last seq sent per session.
@@ -557,7 +639,7 @@ impl Link {
             version: upload.version,
             title: upload.title,
             file: upload.file,
-            edit: None,
+            edit: upload.edit,
         }
     }
 
@@ -735,7 +817,7 @@ mod tests {
         let mut link = Link::new(Vec::new());
         for _ in 0..2 {
             let publication =
-                publications.publish(version.clone(), "Title".to_owned(), file.clone());
+                publications.publish(version.clone(), "Title".to_owned(), file.clone(), None);
             let (answer, ()) = tokio::join!(publication, async {
                 link.upload(uploads.recv().await.unwrap());
                 assert_eq!(link.pending.len(), 1);

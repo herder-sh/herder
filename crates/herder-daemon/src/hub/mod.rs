@@ -1137,6 +1137,406 @@ mod tests {
         hub_task.await.unwrap();
     }
 
+    /// An adapter whose every turn waits for a permit of `release`, then replies.
+    struct HeldTurns {
+        release: Arc<tokio::sync::Semaphore>,
+        prompts: Arc<Mutex<Vec<String>>>,
+    }
+
+    impl herder_adapters::Adapter for HeldTurns {
+        fn start(&self, _: herder_adapters::StartRequest) -> herder_adapters::StartFuture {
+            use herder_adapters::{AdapterCommand, AdapterEvent};
+            let (release, prompts) = (Arc::clone(&self.release), Arc::clone(&self.prompts));
+            Box::pin(async move {
+                let (commands, mut received) = tokio::sync::mpsc::unbounded_channel();
+                let (events, out) = tokio::sync::mpsc::channel(16);
+                tokio::spawn(async move {
+                    while let Some(command) = received.recv().await {
+                        match command {
+                            AdapterCommand::SendPrompt { turn_id, text, .. } => {
+                                prompts.lock().unwrap().push(text);
+                                let started = AdapterEvent::TurnStarted {
+                                    turn_id: turn_id.clone(),
+                                };
+                                let _ = events.send(started).await;
+                                release.acquire().await.unwrap().forget();
+                                let reply = serde_json::from_value(serde_json::json!({
+                                    "type": "item_completed",
+                                    "item": {
+                                        "id": format!("reply-{turn_id}"),
+                                        "turn_id": turn_id,
+                                        "body": {"type": "assistant_message", "text": "Done."}
+                                    }
+                                }))
+                                .unwrap();
+                                let _ = events.send(reply).await;
+                                let completed = AdapterEvent::TurnCompleted {
+                                    turn_id,
+                                    usage: None,
+                                };
+                                let _ = events.send(completed).await;
+                            }
+                            AdapterCommand::Shutdown => break,
+                            _ => {}
+                        }
+                    }
+                    let _ = events.send(AdapterEvent::Exited { error: None }).await;
+                });
+                Ok(herder_adapters::AdapterSession {
+                    capabilities: herder_adapters::Capabilities {
+                        native_model_switch: true,
+                        native_permission_mode_switch: true,
+                        reports_usage: false,
+                        native_resume: true,
+                    },
+                    commands,
+                    events: out,
+                })
+            })
+        }
+    }
+
+    /// Waits up to ten seconds for `check` to give something.
+    async fn until<T>(mut check: impl FnMut() -> Option<T>) -> T {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                if let Some(found) = check() {
+                    return found;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("timed out")
+    }
+
+    #[tokio::test]
+    async fn an_owners_host_runs_their_edit_in_a_fresh_session_and_publishes_it() {
+        use crate::session::artifact_edit::ArtifactEdits;
+        use herder_protocol::{
+            AccountId, ArtifactEdit, ArtifactEditId, ArtifactEditStatus, ArtifactId,
+            ArtifactVersion, ArtifactVersionId, EventBody, PromptFile, Provider, Role, SessionId,
+            TurnId, UserId,
+        };
+
+        let tmp = tempfile::tempdir().unwrap();
+        let (root, host_dir) = (tmp.path().join("hub"), tmp.path().join("host"));
+        std::fs::create_dir_all(root.join("db")).unwrap();
+        std::fs::create_dir_all(root.join("tls")).unwrap();
+        std::fs::create_dir_all(&host_dir).unwrap();
+        let tls = Tls::load_or_create(&root.join("tls"), "hub").unwrap();
+        let fingerprint = tls.fingerprint().to_owned();
+        let hub_auth = Arc::new(Auth::open(&root).unwrap());
+        let code = hub_auth
+            .mint_host("laptop", auth::PAIRING_TTL)
+            .unwrap()
+            .code;
+        let hub = Server::new(
+            tls,
+            hub_auth,
+            HubStore::open(root.join("db/hub.db")).unwrap(),
+            Host {
+                id: HostId::new("hub"),
+                name: "hub".into(),
+            },
+            LIVENESS_TIMEOUT,
+            Retention::default(),
+            None,
+        );
+        let artifacts = Arc::new(
+            artifacts::Artifacts::open(
+                &root,
+                Arc::new(object_store::memory::InMemory::new()),
+                url::Url::parse("https://web.example.com").unwrap(),
+                None,
+            )
+            .unwrap(),
+        );
+        let edits = hub.use_artifacts(Arc::clone(&artifacts), &root).unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let stop_hub = CancellationToken::new();
+        let hub_task = tokio::spawn(hub.run_tunneled(vec![listener], None, stop_hub.clone()));
+
+        // Someone else's host published the artifact, from a session this host never sees.
+        let artifact = ArtifactId::new(ulid::Ulid::generate().to_string());
+        let first = ArtifactVersionId::new(ulid::Ulid::generate().to_string());
+        artifacts
+            .publish(
+                HostId::new("author-host"),
+                ArtifactVersion {
+                    artifact_id: artifact.clone(),
+                    version_id: first.clone(),
+                    base_version_id: None,
+                },
+                "Report".into(),
+                herder_protocol::AttachmentData {
+                    session_id: SessionId::new("author-session"),
+                    attachment: herder_protocol::Attachment {
+                        attachment_id: herder_protocol::AttachmentId::new("a"),
+                        media_type: herder_protocol::FILE_MEDIA_TYPE.into(),
+                        size: 9,
+                        name: Some("report.html".into()),
+                    },
+                    data: herder_protocol::Bytes(b"<p>1</p>\n".to_vec()),
+                },
+                false,
+            )
+            .await
+            .unwrap();
+
+        // The laptop: Alice owns it, Bob is a member.
+        let host_auth = Arc::new(Auth::open(&host_dir).unwrap());
+        auth::authenticator::enroll_known(&host_auth, "alice", Role::Owner, "alice-phone");
+        auth::authenticator::enroll_known(&host_auth, "bob", Role::Member, "bob-phone");
+        let person = |name: &str| {
+            host_auth
+                .people()
+                .into_iter()
+                .find(|person| person.name == name)
+                .unwrap()
+                .person_id
+        };
+        let (alice, bob) = (person("alice"), person("bob"));
+        let release = Arc::new(tokio::sync::Semaphore::new(0));
+        let prompts = Arc::new(Mutex::new(Vec::new()));
+        let mut adapters = crate::session::Adapters::new();
+        adapters.register(
+            Provider::Claude,
+            Arc::new(HeldTurns {
+                release: Arc::clone(&release),
+                prompts: Arc::clone(&prompts),
+            }),
+        );
+        let mut accounts = crate::session::Accounts::new();
+        accounts.insert(
+            AccountId::new("fake"),
+            crate::session::AccountConfig {
+                provider: Provider::Claude,
+                label: "fake".into(),
+                config_dir: None,
+                fallback: false,
+                endpoint: None,
+            },
+        );
+        let changed = Arc::new(tokio::sync::Notify::new());
+        let stop_host = CancellationToken::new();
+        let sessions = crate::session::SessionManager::open(
+            crate::session::Setup {
+                store: herder_store::Store::open(host_dir.join("host.db")).unwrap(),
+                adapters,
+                accounts,
+                sink: Arc::new(WakeOnEvent {
+                    next: Arc::new(crate::Fanout::default()),
+                    notify: Arc::clone(&changed),
+                }),
+                turn_ids: Box::new(|| TurnId::new(ulid::Ulid::generate().to_string())),
+                worktrees: crate::worktree::Worktrees::new(host_dir.join("worktrees")),
+                attachments: host_dir.join("attachments"),
+                chats: host_dir.join("chats"),
+            },
+            stop_host.clone(),
+        )
+        .await
+        .unwrap();
+        let host_edits = Arc::new(ArtifactEdits::open(Arc::clone(&host_auth), &host_dir).unwrap());
+        sessions.edit_artifacts(Arc::clone(&host_edits)).unwrap();
+        let replicate = || {
+            let mut link = crate::config::HubConfig::new(
+                addr.to_string(),
+                fingerprint.clone(),
+                Some(code.clone()),
+            );
+            link.relay = false;
+            let stop = stop_host.child_token();
+            tokio::spawn(
+                Replicator {
+                    hub: link,
+                    device: Replicator::device_key(&host_dir).unwrap(),
+                    host: Host {
+                        id: HostId::new("laptop"),
+                        name: "laptop".into(),
+                    },
+                    sessions: sessions.clone(),
+                    changed: Arc::clone(&changed),
+                    secrets: Arc::new(HostSecrets::default()),
+                    relayed: Arc::default(),
+                    route: route::HubRoute::new(host_dir.clone()),
+                }
+                .run(stop.clone()),
+            );
+            stop
+        };
+        let replicating = replicate();
+        let laptop = HostId::new("laptop");
+        until(|| {
+            (edits
+                .hosts(&alice)
+                .first()
+                .map(|host| (&host.host_id, host.online))
+                == Some((&laptop, true)))
+            .then_some(())
+        })
+        .await;
+        // Bob is not an owner here, so the laptop is not his to send edits to.
+        assert!(edits.hosts(&bob).is_empty());
+
+        let started = |edit: &ArtifactEditId| {
+            host_edits
+                .statuses()
+                .into_iter()
+                .find_map(|(id, status)| match status {
+                    ArtifactEditStatus::Started { session_id } if &id == edit => Some(session_id),
+                    _ => None,
+                })
+        };
+        let hub_edit = |edit: &ArtifactEditId| {
+            edits
+                .list(&alice, &artifact)
+                .into_iter()
+                .find(|listed| &listed.edit_id == edit)
+                .unwrap()
+        };
+
+        // Two edits from the same version run side by side, each in a fresh session as Alice,
+        // with the source in its folder and nothing of the author's session.
+        let darker = edits
+            .request(&alice, &artifact, &first, None, "Make it darker")
+            .await
+            .unwrap();
+        let bolder = edits
+            .request(&alice, &artifact, &first, None, "Make it bolder")
+            .await
+            .unwrap();
+        let one = until(|| started(&darker.edit_id)).await;
+        let two = until(|| started(&bolder.edit_id)).await;
+        assert_ne!(one, two);
+        until(|| (prompts.lock().unwrap().len() == 2).then_some(())).await;
+        let folder = sessions.worktree(&one).await.unwrap();
+        assert_eq!(
+            std::fs::read(folder.join("report.html")).unwrap(),
+            b"<p>1</p>\n"
+        );
+        let created = sessions.read_since(&one, 0, 1).await.unwrap();
+        assert_eq!(created[0].by, Some(UserId::new(alice.as_str())));
+        assert!(matches!(
+            created[0].body,
+            EventBody::SessionCreated { chat: true, .. }
+        ));
+        let asked = prompts.lock().unwrap().clone();
+        let prompt = asked
+            .iter()
+            .find(|text| text.contains("Make it darker"))
+            .unwrap();
+        assert!(prompt.contains(artifact.as_str()) && prompt.contains("report.html"));
+        assert!(!prompt.contains("author-session"));
+
+        // The agent publishes its file; it lands as the artifact's next version, and the
+        // other edit, from the same base, cannot land after it.
+        std::fs::write(folder.join("report.html"), "<p>dark</p>").unwrap();
+        let publish = |session: SessionId| {
+            sessions.publish(
+                session,
+                herder_tasktools::PublishInput {
+                    title: "Report".into(),
+                    html: None,
+                    path: Some("report.html".into()),
+                    artifact: None,
+                },
+            )
+        };
+        let published = publish(one.clone()).await.unwrap();
+        assert_eq!(published.artifact.as_deref(), Some(artifact.as_str()));
+        let refused = publish(two.clone()).await.unwrap_err();
+        assert!(
+            refused.message.contains("landed first"),
+            "{}",
+            refused.message
+        );
+        let head = artifacts.head(&artifact).await.unwrap().unwrap();
+        assert_eq!(hub_edit(&darker.edit_id).published, vec![head.clone()]);
+        assert_eq!(
+            hub_edit(&bolder.edit_id).outcome,
+            Some(edits::Outcome::Stale)
+        );
+        release.add_permits(2);
+        until(|| {
+            (hub_edit(&darker.edit_id).outcome
+                == Some(edits::Outcome::Finished {
+                    reply: Some("Done.".into()),
+                }))
+            .then_some(())
+        })
+        .await;
+
+        // While the laptop is away, a retry on the latest waits, and runs once it is back.
+        replicating.cancel();
+        until(|| (!edits.hosts(&alice)[0].online).then_some(())).await;
+        let retry = edits
+            .request(&alice, &artifact, &head, None, "Make it bolder")
+            .await
+            .unwrap();
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(started(&retry.edit_id).is_none());
+        let _replicating = replicate();
+        let three = until(|| started(&retry.edit_id)).await;
+        until(|| (prompts.lock().unwrap().len() == 3).then_some(())).await;
+        let folder = sessions.worktree(&three).await.unwrap();
+        assert_eq!(
+            std::fs::read(folder.join("report.html")).unwrap(),
+            b"<p>dark</p>"
+        );
+        let prompt = prompts.lock().unwrap()[2].clone();
+        assert!(
+            prompt.contains("made for this request: Make it darker"),
+            "{prompt}"
+        );
+        std::fs::write(folder.join("report.html"), "<p>dark, bold</p>").unwrap();
+        publish(three).await.unwrap();
+        release.add_permits(1);
+        until(|| (!hub_edit(&retry.edit_id).open()).then_some(())).await;
+        let (content, versions) = artifacts
+            .get(artifact.as_str(), None)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(content.file.data.0, b"<p>dark, bold</p>");
+        assert_eq!(versions.len(), 3);
+
+        // The laptop refuses to run an edit for someone who is not its owner.
+        let stranger = ArtifactEditId::new("for-bob");
+        sessions.take_artifact_edit(ArtifactEdit {
+            edit_id: stranger.clone(),
+            person_id: bob.clone(),
+            artifact_id: artifact.clone(),
+            base_version_id: head,
+            title: "Report".into(),
+            file: PromptFile {
+                name: "report.html".into(),
+                data: herder_protocol::Bytes(b"x".to_vec()),
+            },
+            versions: Vec::new(),
+            request: "Anything".into(),
+        });
+        let failed = until(|| {
+            host_edits
+                .statuses()
+                .into_iter()
+                .find(|(id, _)| id == &stranger)
+                .map(|(_, status)| status)
+        })
+        .await;
+        assert!(
+            matches!(failed, ArtifactEditStatus::Failed { .. }),
+            "{failed:?}"
+        );
+        assert_eq!(prompts.lock().unwrap().len(), 3);
+
+        stop_host.cancel();
+        stop_hub.cancel();
+        hub_task.await.unwrap();
+    }
+
     #[tokio::test]
     async fn publish_uses_the_paired_hub_and_the_link_survives_host_shutdown() {
         use herder_protocol::{

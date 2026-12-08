@@ -12,8 +12,8 @@ use std::{
 
 use anyhow::{Context, Result, anyhow, bail};
 use herder_protocol::{
-    ArtifactId, ArtifactPublishRefusal as Refusal, ArtifactVersion, ArtifactVersionId,
-    AttachmentData, HostId, MAX_FILE_BYTES, Timestamp,
+    ArtifactEditId, ArtifactId, ArtifactPublishRefusal as Refusal, ArtifactVersion,
+    ArtifactVersionId, AttachmentData, HostId, MAX_FILE_BYTES, Timestamp,
 };
 use herder_store::{ArtifactPublication, Store, StoredArtifactVersion};
 use object_store::{ObjectStore, ObjectStoreExt, path::Path as ObjectPath};
@@ -25,6 +25,8 @@ use ulid::Ulid;
 
 pub(crate) struct Upload {
     pub(super) version: ArtifactVersion,
+    /// The edit request the publishing session runs, if any.
+    pub(super) edit: Option<ArtifactEditId>,
     pub(super) title: String,
     pub(super) file: AttachmentData,
     pub(super) answer: oneshot::Sender<Result<String, Refusal>>,
@@ -42,20 +44,28 @@ impl HostPublications {
         receiver
     }
 
+    /// Publishes `version` through the hub, for the edit request `edit` when the session runs
+    /// one; `None` when the hub is not connected, which fails an edit instead.
     pub(crate) async fn publish(
         &self,
         version: ArtifactVersion,
         title: String,
         file: AttachmentData,
+        edit: Option<ArtifactEditId>,
     ) -> Result<Option<String>, String> {
         let connection = self.connection.borrow().clone();
         let Some(connection) = connection.filter(|sender| !sender.is_closed()) else {
+            if edit.is_some() {
+                return Err("the hub is not connected; publish again in a minute".to_owned());
+            }
             return Ok(None);
         };
         let (answer, response) = oneshot::channel();
+        let editing = edit.is_some();
         connection
             .try_send(Upload {
                 version,
+                edit,
                 title,
                 file,
                 answer,
@@ -63,6 +73,11 @@ impl HostPublications {
             .map_err(|_| "the hub publication connection is busy or closed".to_owned())?;
         match tokio::time::timeout(Duration::from_secs(30), response).await {
             Ok(Ok(Ok(url))) => Ok(Some(url)),
+            Ok(Ok(Err(Refusal::Conflict))) if editing => Err(
+                "another edit of this artifact landed first; stop here: the person who asked \
+                 can retry on the latest version"
+                    .to_owned(),
+            ),
             Ok(Ok(Err(reason))) => Err(refused(reason).to_owned()),
             _ => Err("the hub did not acknowledge the artifact".to_owned()),
         }

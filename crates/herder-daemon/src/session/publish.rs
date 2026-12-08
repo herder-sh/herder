@@ -153,13 +153,24 @@ impl SessionManager {
         };
         let mut version = None;
         let mut link = None;
-        if self.inner.allows_public_artifacts(&session.repo).await {
-            if let Some(publisher) = self.inner.publisher.get() {
+        // An editing session publishes the artifact it edits, which is public already.
+        let editing = self
+            .artifact_edits()
+            .and_then(|edits| edits.of_session(&caller));
+        if editing.is_some() || self.inner.allows_public_artifacts(&session.repo).await {
+            if let Some(publisher) = self.inner.publisher.get().filter(|_| editing.is_none()) {
                 let upload = publisher.upload(name.clone(), media_type(&name), data.clone());
                 link = Some(upload.await.map_err(upload_failed)?);
             } else {
-                let (artifact_id, base_version_id) = match &input.artifact {
-                    Some(artifact) => self.artifact_head(&caller, artifact).await?,
+                let artifact = input
+                    .artifact
+                    .as_deref()
+                    .or(editing.as_ref().map(|edit| edit.artifact_id.as_str()));
+                let (artifact_id, base_version_id) = match artifact {
+                    Some(artifact) => {
+                        self.artifact_head(&caller, artifact, editing.as_ref())
+                            .await?
+                    }
                     None => (
                         herder_protocol::ArtifactId::new(ulid::Ulid::generate().to_string()),
                         None,
@@ -182,6 +193,7 @@ impl SessionManager {
                             attachment: attachment.clone(),
                             data: data.clone(),
                         },
+                        editing.map(|edit| edit.edit_id),
                     )
                     .await
                     .map_err(upload_failed)?
@@ -227,11 +239,13 @@ impl SessionManager {
 
 impl SessionManager {
     /// `artifact` and the version `caller` last published of it, which the next version must
-    /// build on.
+    /// build on; for the artifact an editing session edits, its edit's base until it published
+    /// one.
     async fn artifact_head(
         &self,
         caller: &SessionId,
         artifact: &str,
+        editing: Option<&super::artifact_edit::EditingSession>,
     ) -> Result<
         (
             herder_protocol::ArtifactId,
@@ -257,6 +271,11 @@ impl SessionManager {
                     Some(version.version_id.clone()),
                 )),
                 _ => None,
+            })
+            .or_else(|| {
+                editing
+                    .filter(|edit| edit.artifact_id.as_str() == artifact)
+                    .map(|edit| (edit.artifact_id.clone(), Some(edit.base_version_id.clone())))
             })
             .ok_or_else(|| {
                 invalid(format!(

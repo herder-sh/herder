@@ -242,6 +242,7 @@
 //! ([`crate::handoff`]).
 
 mod actor;
+pub mod artifact_edit;
 mod attachments;
 mod bot_memory;
 pub mod failover;
@@ -524,6 +525,8 @@ struct Inner {
     /// Where artifacts are uploaded for their public links, once set; without one, none is.
     publisher: OnceLock<Arc<dyn publish::Publisher>>,
     pub(crate) hub_publications: crate::hub::artifacts::HostPublications,
+    /// The artifact edits the hub routes here; unset on a host that runs none.
+    artifact_edits: OnceLock<Arc<artifact_edit::ArtifactEdits>>,
     /// Where forks find sessions, updated when the hub link changes ([`SessionManager::fork_from`]).
     forks: std::sync::RwLock<Option<Arc<fork::Forks>>>,
     /// Histories clients relay for forks, until the fork takes them.
@@ -801,6 +804,7 @@ impl SessionManager {
                 titling: Mutex::new(()),
                 publisher: OnceLock::new(),
                 hub_publications: Default::default(),
+                artifact_edits: OnceLock::new(),
                 forks: std::sync::RwLock::new(None),
                 uploads: fork::Uploads::default(),
                 shutdown,
