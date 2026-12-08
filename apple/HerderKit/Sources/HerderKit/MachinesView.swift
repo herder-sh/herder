@@ -204,8 +204,6 @@ struct SetupStructure: Equatable {
         var address: String?
         /// Whether that address, a public one, was seen to reach the hub from outside.
         var check = PublicCheck.unchecked
-        /// The sessions it keeps a copy of.
-        var sessions = 0
         let machines: [MachineRow]
 
         /// "Reachable from anywhere, at hub.example.com": how far it reaches and through which
@@ -227,13 +225,11 @@ struct SetupStructure: Equatable {
             }
         }
 
-        /// The mark beside `reachability`.
-        var reachSymbol: String {
+        /// Whether its public address was seen not to work, which `reachability` says how.
+        var warns: Bool {
             switch (scope, check) {
-            case (.anywhere, .localOnly), (.anywhere, .unresolved): "exclamationmark.triangle"
-            case (.anywhere, _): "globe"
-            case (.vpn, _): "lock.shield"
-            default: "house"
+            case (.anywhere, .localOnly), (.anywhere, .unresolved): true
+            default: false
             }
         }
 
@@ -241,15 +237,6 @@ struct SetupStructure: Equatable {
         var lookup: String? {
             guard scope == .anywhere, let address, HostLookup.needsLookup(address) else { return nil }
             return address
-        }
-
-        /// "Keeps copies of 7 sessions, your secrets and provider logins".
-        var keeps: String {
-            switch sessions {
-            case 0: "Keeps session copies, secrets and provider logins"
-            case 1: "Keeps a copy of 1 session, your secrets and provider logins"
-            default: "Keeps copies of \(sessions) sessions, your secrets and provider logins"
-            }
         }
 
         /// "work-mbp and trash-can-01 sync to it. Sign in to see it here.", for a hub this
@@ -290,7 +277,7 @@ struct SetupStructure: Equatable {
             let check = furthest.map { PublicCheck(address: $0, of: hub, resolved: resolved) } ?? .unchecked
             return Hub(id: "paired.\(hub.hostId)", name: hub.name, hostId: hub.hostId, connection: hub.connection,
                        scope: scope, address: furthest.map(AddressScope.host(of:)), check: check,
-                       sessions: hub.sessions.count, machines: take { hosts.contains($0.hostId) })
+                       machines: take { hosts.contains($0.hostId) })
         }
         let notSignedIn: [Hub] = unpaired.map { hub in
             Hub(id: "unpaired.\(hub.fingerprint)", name: hub.name, unpaired: hub,
@@ -301,9 +288,9 @@ struct SetupStructure: Equatable {
     }
 }
 
-/// Hub's centre: each hub as a card with the machines that sync to it hanging under it, then
-/// the machines that sync to none. A card or a row opens its page; a hub this device has not
-/// signed in to offers Sign In.
+/// Hub's centre: each hub as a group, its row first and the machines that sync to it under it,
+/// then the machines that sync to none. A row opens its page; a hub this device has not signed
+/// in to offers Sign In.
 struct MachinesView: View {
     let fleet: Fleet
     @Binding var sheet: AppSheet?
@@ -315,40 +302,45 @@ struct MachinesView: View {
     var body: some View {
         let structure = SetupStructure(machines: fleet.liveMachines, summaries: fleet.lists.machines, unpaired: unpaired,
                                        resolved: resolved)
-        VStack(alignment: .leading, spacing: 8) {
-            SectionHeading(title: structure.hubs.isEmpty ? "Machines" : "Hub and machines", count: structure.machines)
+        VStack(alignment: .leading, spacing: Space.p8) {
+            if structure.hubs.isEmpty && structure.others.isEmpty {
+                EmptyState(symbol: "desktopcomputer", title: "No machines yet",
+                           message: "Install herder on a Linux box or a Mac to run sessions there.") {
+                    Button("Add a Machine…") { sheet = .addMachine() }
+                        .buttonStyle(.primary)
+                        .accessibilityIdentifier("add-first-machine")
+                }
+            } else {
+                SectionHeader(structure.hubs.isEmpty ? "Machines" : "Hub and machines", count: structure.machines)
+            }
             ForEach(structure.hubs) { hub in
-                VStack(spacing: 0) {
-                    HubCard(hub: hub, open: { if let hostId = hub.hostId { pages.open(.hub(hostId)) } },
+                SettingsGroup {
+                    HubLine(hub: hub, open: { if let hostId = hub.hostId { pages.open(.hub(hostId)) } },
                             signIn: { sheet = .addMachine(hub: hub.unpaired) })
-                    ForEach(Array(hub.machines.enumerated()), id: \.element.id) { index, row in
-                        MachineCard(row: row) { pages.open(.machine(row.hostId)) }
-                            .padding(.top, Self.gap)
-                            .padding(.leading, Self.indent)
-                            .background(alignment: .leading) {
-                                HubRail(last: index == hub.machines.count - 1, gap: Self.gap)
-                                    .stroke(Theme.tertiary, lineWidth: 1)
-                                    .frame(width: Self.indent)
-                            }
+                    ForEach(hub.machines) { row in
+                        RowDivider()
+                        MachineLine(row: row) { pages.open(.machine(row.hostId)) }
                     }
                 }
             }
             if !structure.others.isEmpty {
                 if !structure.hubs.isEmpty {
-                    SectionHeading(title: "Other machines", count: structure.others.count).padding(.top, 12)
+                    SectionHeader("Other machines", count: structure.others.count).padding(.top, Space.p16)
                 }
-                VStack(spacing: Self.gap) {
-                    ForEach(structure.others) { row in
-                        MachineCard(row: row) { pages.open(.machine(row.hostId)) }
+                SettingsGroup {
+                    ForEach(Array(structure.others.enumerated()), id: \.element.id) { index, row in
+                        if index > 0 { RowDivider() }
+                        MachineLine(row: row) { pages.open(.machine(row.hostId)) }
                     }
                 }
+                if !structure.hubs.isEmpty {
+                    Text("These don’t back up to the hub. Each one’s owner turns backup on from its page.")
+                        .font(Theme.meta).foregroundStyle(Theme.tertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
-            if structure.hubs.isEmpty {
-                noHub
-            } else if !structure.others.isEmpty {
-                Text("These don’t sync to the hub. An owner turns it on from the machine’s page.")
-                    .font(.footnote).foregroundStyle(Theme.tertiary)
-                    .fixedSize(horizontal: false, vertical: true)
+            if structure.hubs.isEmpty && !structure.others.isEmpty {
+                noHub.padding(.top, Space.p8)
             }
         }
         // Asked again as machines connect, and as a hub gets signed in to.
@@ -363,22 +355,17 @@ struct MachinesView: View {
         }
     }
 
-    /// The space between two rows.
-    private static let gap: CGFloat = 6
-    /// How far the machines under a hub are set in, which is the rail's room.
-    private static let indent: CGFloat = 24
-
     /// What a hub would add, in a line, and the way to one.
     private var noHub: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("No hub yet. A hub keeps session copies, secrets and provider logins, and your machines sync to it.")
-                .font(.footnote).foregroundStyle(Theme.tertiary)
+        HStack(alignment: .firstTextBaseline, spacing: Space.p12) {
+            Text("No hub yet. A hub keeps session copies, secrets and provider logins for your machines.")
+                .font(Theme.meta).foregroundStyle(Theme.tertiary)
                 .fixedSize(horizontal: false, vertical: true)
-            Button("Add a hub…") { sheet = .addMachine(.kubernetes) }
-                .buttonStyle(.plain)
-                .font(.footnote.weight(.medium))
-                .foregroundStyle(Theme.accent)
-                .hitTarget()
+            Spacer(minLength: Space.p8)
+            Button("Add a Hub…") { sheet = .addMachine(.kubernetes) }
+                .buttonStyle(.secondary)
+                .controlSize(.small)
+                .fixedSize()
                 .accessibilityIdentifier("add-hub")
         }
     }
@@ -402,141 +389,65 @@ struct MachinesView: View {
     }
 }
 
-/// The hub: its name, this device's connection to it, how far it is reached and at which
-/// address, and what it keeps. It opens its page; one this device has not signed in to says who syncs to it
+/// A hub's row: its name, then that it is a hub, this device's connection and how far the hub
+/// reaches. It opens the hub's page; one this device has not signed in to says who syncs to it
 /// and offers Sign In.
-private struct HubCard: View {
+private struct HubLine: View {
     let hub: SetupStructure.Hub
     let open: () -> Void
     let signIn: () -> Void
 
     var body: some View {
-        Group {
+        DataRow(title: hub.name, subtitle: subtitle, open: hub.hostId == nil ? nil : open) {
+            // A public address seen not to work marks the hub, as its subtitle says why.
+            Image(systemName: hub.warns ? "exclamationmark.triangle.fill" : Scope.hub(hub.name).symbol)
+                .font(Theme.body).foregroundStyle(hub.warns ? Theme.attention : Theme.secondary)
+                .frame(width: Self.leadingWidth)
+        } accessories: {
             if hub.hostId == nil {
-                card
-            } else {
-                Button(action: open) { card }.buttonStyle(.plain)
+                Button("Sign In", action: signIn)
+                    .buttonStyle(.primary)
+                    .controlSize(.small)
+                    .accessibilityIdentifier("sign-in-hub")
             }
         }
+        .help(subtitle)
         .accessibilityIdentifier("machines.\(hub.id)")
     }
 
-    private var card: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 12) {
-                Image(systemName: "point.3.connected.trianglepath.dotted")
-                    .font(.body)
-                    .foregroundStyle(Theme.accent)
-                    .frame(width: 32, height: 32)
-                    .background(Theme.accent.opacity(0.16), in: .rect(cornerRadius: 8))
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(hub.name).font(Theme.body.weight(.semibold)).foregroundStyle(Theme.text).lineLimit(1)
-                    HStack(spacing: 6) {
-                        if let connection = hub.connection {
-                            ReachMark(reach: MachineReach(connection, heardByHub: false))
-                            Text("Hub · \(MachinesView.status(connection))")
-                        } else {
-                            Text("Hub · not on this device yet")
-                        }
-                    }
-                    .font(.caption).foregroundStyle(Theme.secondary).lineLimit(1)
-                }
-                Spacer(minLength: 8)
-                if hub.hostId == nil {
-                    SettingsButton(title: "Sign In", style: .primary, action: signIn).fixedSize()
-                } else {
-                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Theme.tertiary)
-                }
-            }
-            VStack(alignment: .leading, spacing: 6) {
-                if let invitation = hub.invitation {
-                    fact("person.badge.key", invitation)
-                } else {
-                    fact(hub.reachSymbol, hub.reachability)
-                    fact("tray.full", hub.keeps)
-                }
-            }
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.card, in: .rect(cornerRadius: Radius.lg))
-        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke.opacity(0.6)))
-        .contentShape(.rect)
+    /// "Hub · Connected · Reachable on its network only"; for a hub not on this device, who
+    /// syncs to it.
+    private var subtitle: String {
+        if let invitation = hub.invitation { return "Hub · \(invitation)" }
+        guard let connection = hub.connection else { return "Hub · \(hub.reachability)" }
+        return "Hub · \(MachinesView.status(connection)) · \(hub.reachability)"
     }
 
-    private func fact(_ symbol: String, _ text: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: symbol).font(.caption).foregroundStyle(Theme.tertiary).frame(width: 16)
-            Text(text).font(.caption).foregroundStyle(Theme.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
+    /// The leading column's width, which a machine's mark shares so names line up.
+    static let leadingWidth: CGFloat = 20
 }
 
-/// A machine's row: its name, "this Mac" and "Member" where they apply, how this device
-/// reaches it, and how many sessions run there, when any do. It opens the machine's page.
-private struct MachineCard: View {
+/// A machine's row: its name, how this device reaches it with "This Mac" and "Member" where
+/// they apply, and how many sessions run there, when any do. It opens the machine's page.
+private struct MachineLine: View {
     let row: MachineRow
     let open: () -> Void
 
     var body: some View {
-        Button(action: open) {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 8) {
-                        Text(row.name).font(Theme.body.weight(.medium)).foregroundStyle(Theme.text).lineLimit(1)
-                        if row.local { Pill(text: "this Mac").fixedSize() }
-                        if row.member { Pill(text: "Member").fixedSize() }
-                    }
-                    HStack(spacing: 6) {
-                        ReachMark(reach: row.reach)
-                        Text(row.reach.label).font(.caption).foregroundStyle(Theme.secondary).lineLimit(1)
-                    }
-                }
-                Spacer(minLength: 8)
-                if row.running > 0 {
-                    HStack(spacing: 5) {
-                        Circle().fill(Theme.running).frame(width: 6, height: 6)
-                        Text("\(row.running) running").font(.caption).foregroundStyle(Theme.secondary).lineLimit(1)
-                    }
-                    .fixedSize()
-                }
-                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Theme.tertiary)
+        DataRow(title: row.name, subtitle: subtitle, open: open) {
+            ReachMark(reach: row.reach).frame(width: HubLine.leadingWidth)
+        } accessories: {
+            if row.running > 0 {
+                Badge("\(row.running) running", tone: .custom(Theme.running), dot: true)
             }
-            .padding(.horizontal, Theme.cellPadding)
-            .padding(.vertical, 9)
-            .frame(maxWidth: .infinity, minHeight: Theme.tallRowHeight, alignment: .leading)
-            .background(.card, in: .rect(cornerRadius: Radius.lg))
-            .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke.opacity(0.6)))
-            .contentShape(.rect)
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("\(row.name), \(row.reach.label)")
         .accessibilityIdentifier("machines.\(row.hostId)")
     }
-}
 
-/// The rail the machines that sync to a hub hang from: down from the hub's card, with a stub
-/// to this row, where it ends on the last one.
-struct HubRail: Shape {
-    let last: Bool
-    /// How far under the rail's top the row starts.
-    let gap: CGFloat
-
-    func path(in rect: CGRect) -> Path {
-        let x = rect.midX
-        let y = gap + (rect.height - gap) / 2
-        let bend = min(6, rect.maxX - x)
-        var path = Path()
-        path.move(to: CGPoint(x: x, y: rect.minY))
-        path.addLine(to: CGPoint(x: x, y: y - bend))
-        path.addQuadCurve(to: CGPoint(x: x + bend, y: y), control: CGPoint(x: x, y: y))
-        path.addLine(to: CGPoint(x: rect.maxX, y: y))
-        if !last {
-            path.move(to: CGPoint(x: x, y: y - bend))
-            path.addLine(to: CGPoint(x: x, y: rect.maxY))
-        }
-        return path
+    /// "Local network · This Mac", "On another network · Member".
+    private var subtitle: String {
+        let parts: [String?] = [row.reach.label, row.local ? "This Mac" : nil, row.member ? "Member" : nil]
+        return parts.compactMap(\.self).joined(separator: " · ")
     }
 }
 

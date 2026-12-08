@@ -80,19 +80,17 @@ struct HerderUpdateButton: View {
         let machine = fleet.machines.first { $0.hostId == hostId }
         let name = machine?.name ?? hostId
         if machine?.herderVersion == nil {
-            VStack(alignment: .trailing, spacing: 2) {
-                CopyPill(title: "herder update", text: "herder update")
-                    .help("Run it on \(name) to update herder there")
-                Text("Update once by hand; after that it updates from here.")
-                    .font(.caption2).foregroundStyle(Theme.tertiary)
-            }
+            CopyPill(title: "herder update", text: "herder update")
+                .help("Run it once on \(name); after that it updates from here")
         } else {
             let key = JobKey(hostId: hostId, kind: .updateHerder)
             let running = Int(machine?.resources?.runningTurns ?? 0)
             let underway = fleet.activity[key] != nil && !fleet.progress(key).finished
-            PillButton(title: underway ? "Updating…" : "Update", symbol: "arrow.up.circle") {
+            Button(underway ? "Updating…" : "Update") {
                 if running > 0 { asking = true } else { fleet.updateHerder(on: hostId, when: .idle) }
             }
+            .buttonStyle(.secondary)
+            .controlSize(.small)
             .disabled(underway || machine?.role != .owner || machine?.connection != .connected)
             .help("Update herder on \(name) to the latest release and restart it")
             .accessibilityIdentifier("update-herder-\(name)")
@@ -100,9 +98,11 @@ struct HerderUpdateButton: View {
                                 isPresented: $asking, titleVisibility: .visible) {
                 Button("Update when idle") { fleet.updateHerder(on: hostId, when: .idle) }
                     .keyboardShortcut(.defaultAction)
-                Button("Update now", role: .destructive) { fleet.updateHerder(on: hostId, when: .now) }
+                Button(running == 1 ? "Update Now and End It" : "Update Now and End Them", role: .destructive) {
+                    fleet.updateHerder(on: hostId, when: .now)
+                }
             } message: {
-                Text("The restart ends running turns. When idle, it waits for them to end and starts no new one meanwhile.")
+                Text("Updating restarts herder on \(name). Now ends \(running == 1 ? "the running turn" : "the \(running) running turns"); when idle waits for them to finish and starts no new turn meanwhile.")
             }
         }
     }
@@ -118,22 +118,18 @@ struct HerderVersionsSection: View {
         let behind = Self.behind(fleet.machines)
         if !behind.isEmpty {
             ProvidersSection(title: "herder", note: "the machines’ own") {
-                VStack(spacing: 0) {
+                SettingsGroup {
                     ForEach(Array(behind.enumerated()), id: \.element.machine.hostId) { index, row in
                         if index > 0 { RowDivider() }
-                        HStack(spacing: 10) {
-                            Text("\(row.machine.name) runs an older herder").font(.subheadline).foregroundStyle(Theme.text)
-                            Text(row.machine.herderVersion.map { "\($0) → \(row.newest)" } ?? "older than \(row.newest)")
-                                .font(Theme.monoSmall).foregroundStyle(Theme.secondary)
-                            Spacer(minLength: 8)
+                        DataRow(title: row.machine.name,
+                                subtitle: row.machine.herderVersion.map { "herder \($0) → \(row.newest)" }
+                                    ?? "herder older than \(row.newest)") {
+                            EmptyView()
+                        } accessories: {
                             HerderUpdateButton(fleet: fleet, hostId: row.machine.hostId)
                         }
-                        .padding(.horizontal, Theme.cellPadding)
-                        .frame(minHeight: 48)
                     }
                 }
-                .background(.card, in: .rect(cornerRadius: Radius.lg))
-                .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
             }
         }
     }

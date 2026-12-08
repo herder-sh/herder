@@ -1060,14 +1060,10 @@ impl Sections {
             return group;
         }
         let working = self.working(&machine.host_id, "secrets");
-        let open = |title: &str, hub: &HostId, prominent: bool| {
-            let button = gtk::Button::builder()
-                .label(title)
-                .valign(gtk::Align::Center)
-                .build();
-            if prominent {
-                button.add_css_class("suggested-action");
-            }
+        // A way to the hub's secrets, not the page's one primary action.
+        let open = |title: &str, hub: &HostId| {
+            let button = crate::design::button(title, crate::design::Kind::Secondary);
+            button.set_valign(gtk::Align::Center);
             let this = self.clone();
             let hub = hub.clone();
             button.connect_clicked(move |_| {
@@ -1090,7 +1086,7 @@ impl Sections {
                     .title("Kept here")
                     .subtitle("Open the hub to manage its sets")
                     .build();
-                row.add_suffix(&open("Open Secrets", &machine.host_id, false));
+                row.add_suffix(&open("Open Secrets", &machine.host_id));
                 group.add(&row);
             }
             Some(Asked::Answered(BackupLink::Linked(linked))) => {
@@ -1110,7 +1106,7 @@ impl Sections {
                         }))
                         .build();
                     if let Some(hub) = owned {
-                        row.add_suffix(&open("Open Secrets", &hub.host_id, true));
+                        row.add_suffix(&open("Open Secrets", &hub.host_id));
                     }
                     group.add(&row);
                 } else {
@@ -1639,16 +1635,14 @@ impl Sections {
     // screen: herder-update
     pub fn update_button(&self, machine: &Machine) -> gtk::Widget {
         if machine.herder_version.is_none() {
-            let copy = gtk::Button::builder()
-                .label("herder update")
-                .tooltip_text(format!(
-                    "Run it on {} to update herder there. Update once by hand; after that it \
-                     updates from here.",
-                    machine.name
-                ))
-                .valign(gtk::Align::Center)
-                .build();
-            copy.add_css_class("mono");
+            let copy = crate::design::button("herder update", crate::design::Kind::Secondary);
+            copy.set_tooltip_text(Some(&format!(
+                "Run it on {} to update herder there. Update once by hand; after that it \
+                 updates from here.",
+                machine.name
+            )));
+            copy.set_valign(gtk::Align::Center);
+            copy.add_css_class("monospace");
             copy.connect_clicked(|button| button.clipboard().set_text("herder update"));
             return copy.upcast();
         }
@@ -1660,24 +1654,20 @@ impl Sections {
             && !(machine.update.is_none()
                 && self.state.borrow().updates.get(&machine.host_id)
                     != Some(&machine.herder_version));
-        let button = gtk::Button::builder()
-            .child(
-                &adw::ButtonContent::builder()
-                    .label(if underway { "Updating…" } else { "Update" })
-                    .icon_name("software-update-available-symbolic")
-                    .build(),
-            )
-            .tooltip_text(format!(
-                "Update herder on {} to the latest release and restart it",
-                machine.name
-            ))
-            .valign(gtk::Align::Center)
-            .sensitive(
-                !underway
-                    && machine.role == Some(Role::Owner)
-                    && machine.connection == ConnectionState::Connected,
-            )
-            .build();
+        let button = crate::design::button(
+            if underway { "Updating…" } else { "Update" },
+            crate::design::Kind::Secondary,
+        );
+        button.set_tooltip_text(Some(&format!(
+            "Update herder on {} to the latest release and restart it",
+            machine.name
+        )));
+        button.set_valign(gtk::Align::Center);
+        button.set_sensitive(
+            !underway
+                && machine.role == Some(Role::Owner)
+                && machine.connection == ConnectionState::Connected,
+        );
         let this = self.clone();
         let (host_id, name, version) = (
             machine.host_id.clone(),
@@ -1696,17 +1686,29 @@ impl Sections {
                 } else {
                     format!("{running} turns are running on {name}")
                 })
-                .body(
-                    "The restart ends running turns. When idle, it waits for them to end and \
-                     starts no new one meanwhile.",
-                )
+                .body(format!(
+                    "Updating restarts herder on {name}. Now ends {}; when idle waits for them \
+                     to finish and starts no new turn meanwhile.",
+                    if running == 1 {
+                        "the running turn".to_owned()
+                    } else {
+                        format!("the {running} running turns")
+                    }
+                ))
                 .default_response("idle")
                 .close_response("cancel")
                 .build();
             dialog.add_responses(&[
                 ("cancel", "Cancel"),
-                ("now", "Update now"),
-                ("idle", "Update when idle"),
+                (
+                    "now",
+                    if running == 1 {
+                        "Update Now and End It"
+                    } else {
+                        "Update Now and End Them"
+                    },
+                ),
+                ("idle", "Update When Idle"),
             ]);
             dialog.set_response_appearance("now", adw::ResponseAppearance::Destructive);
             dialog.set_response_appearance("idle", adw::ResponseAppearance::Suggested);

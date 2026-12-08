@@ -870,12 +870,6 @@ row.under-hub {
   padding: 16px 24px 24px 24px;
 }
 
-.machine-card {
-  background-color: @herder_card;
-  border-radius: 12px;
-  padding: 12px 14px;
-}
-
 .chip {
   font-size: 11px;
   color: @herder_text_secondary;

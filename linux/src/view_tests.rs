@@ -598,7 +598,14 @@ fn an_owner_removes_an_account_after_confirming_and_sees_a_refusal() {
     settle(Duration::from_millis(50));
     // What the page's sections asked the machine for.
     sent.borrow_mut().clear();
-    let texts = window.hub_texts();
+    // Identifiers carry word joiners so they never break inside; compare their words.
+    let plain = |texts: Vec<String>| -> Vec<String> {
+        texts
+            .into_iter()
+            .map(|text| text.replace(['\u{2060}', '\u{200B}'], ""))
+            .collect()
+    };
+    let texts = plain(window.hub_texts());
     for wanted in [
         "Accounts",
         "Claude (work)",
@@ -618,7 +625,7 @@ fn an_owner_removes_an_account_after_confirming_and_sees_a_refusal() {
     // Cancelling sends nothing.
     removes[2].emit_clicked();
     settle(Duration::from_millis(50));
-    let texts = window.window_texts();
+    let texts = plain(window.window_texts());
     assert!(
         has(&texts, "Remove Codex login Codex from box?"),
         "{texts:?}"
@@ -659,7 +666,7 @@ fn an_owner_removes_an_account_after_confirming_and_sees_a_refusal() {
     // A member sees the accounts but cannot remove them.
     fleet[0].role = Some(herder_protocol::Role::Member);
     window.show_machines(&fleet);
-    assert!(has(&window.hub_texts(), "Claude (work)"));
+    assert!(has(&plain(window.hub_texts()), "Claude (work)"));
     assert!(window.machines_buttons("Remove Account…").is_empty());
 }
 

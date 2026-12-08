@@ -105,10 +105,10 @@ struct MachinePage: View {
                 }
                 if runsSessions && machine.role == .owner && machine.connection == .connected {
                     BackupSection(fleet: fleet, machine: machine, sheet: $sheet).detailSection("Backup")
-                    SecretsSection(fleet: fleet, machine: machine, sheet: $sheet).detailSection("Secrets")
+                    SecretsSection(fleet: fleet, machine: machine).detailSection("Secrets")
                     MachineBotsSection(fleet: fleet, machine: machine).detailSection("Bots")
                 } else if runsSessions && machine.role == .member {
-                    SecretsSection(fleet: fleet, machine: machine, sheet: $sheet).detailSection("Secrets")
+                    SecretsSection(fleet: fleet, machine: machine).detailSection("Secrets")
                 }
                 if machine.connection == .connected {
                     PeopleLink(hostId: machine.hostId).detailSection("People")
@@ -118,7 +118,7 @@ struct MachinePage: View {
                 }
                 connection(machine).detailSection("Connection")
                 if let error {
-                    Text(error).font(.footnote).foregroundStyle(Theme.failure)
+                    Callout(.danger, title: error)
                 }
                 if runsSessions && machine.role == .owner {
                     herder(machine).detailSection("herder")
@@ -166,7 +166,7 @@ struct MachinePage: View {
     /// "owner · 2 running": the user's role and what runs there.
     private func status(_ machine: Machine) -> String {
         let running = fleet.lists.machines.first { $0.hostId == hostId }?.running ?? 0
-        let role = machine.role.map { $0 == .owner ? "owner" : "member" }
+        let role = machine.role.map { $0 == .owner ? "Owner" : "Member" }
         return [role, running > 0 ? "\(running) running" : nil].compactMap(\.self).joined(separator: " · ")
     }
 
@@ -188,18 +188,21 @@ struct MachinePage: View {
                     let account = signedOut.account
                     AttentionRow(title: "\(ModelCatalog.providerName(account.provider)) · \(account.label) is signed out",
                                  detail: MachineAttention.detail(signedOut, now: .now)) {
-                        PillButton(title: "Sign in again", prominent: true) {
-                            fleet.relogin(account.accountId, on: hostId)
-                        }
-                        .disabled(!canFix || fleet.activity.phase(JobKey(hostId: hostId, kind: .relogin(account.accountId))) != .ended)
+                        // One primary in the card: the first sign-in.
+                        Button("Sign In Again") { fleet.relogin(account.accountId, on: hostId) }
+                            .buttonStyle(HerderButtonStyle(index == 0 ? .primary : .secondary))
+                            .controlSize(.small)
+                            .disabled(!canFix || fleet.activity.phase(JobKey(hostId: hostId, kind: .relogin(account.accountId))) != .ended)
                     }
                 }
                 if !attention.updates.isEmpty {
                     if !attention.signedOut.isEmpty { RowDivider() }
                     AttentionRow(title: attention.updatesTitle, detail: attention.updatesDetail) {
-                        PillButton(title: attention.updateTitle) {
+                        Button(attention.updateTitle) {
                             for cell in attention.updates { fleet.install(cell.provider, on: hostId) }
                         }
+                        .buttonStyle(.secondary)
+                        .controlSize(.small)
                         .disabled(attention.updates.allSatisfy {
                             fleet.activity.phase(JobKey(hostId: hostId, kind: .install($0.provider))) != .ended
                         })
@@ -222,107 +225,87 @@ struct MachinePage: View {
             gap.machines.first { $0.hostId == hostId }.map { (login: gap.login, place: $0) }
         }
         let running = fleet.activity.pendingIds(on: hostId).count
-        return VStack(alignment: .leading, spacing: 8) {
-            SettingsList(title: "Accounts") {
-                if machine.accounts.isEmpty {
-                    Text("No accounts yet").font(.subheadline).foregroundStyle(Theme.tertiary)
-                        .padding(.horizontal, 14).frame(minHeight: 44)
-                }
-                ForEach(Array(machine.accounts.enumerated()), id: \.element.accountId) { index, account in
-                    if index > 0 { RowDivider() }
-                    accountRow(account, login: logins[ProviderAccounts.key(account)])
-                }
-                ForEach(missing, id: \.login.id) { gap in
-                    RowDivider()
-                    HStack(spacing: 10) {
-                        ProviderMark(provider: gap.login.provider, size: 16).frame(width: 18).opacity(0.6)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("\(ModelCatalog.providerName(gap.login.provider)) · \(gap.login.email ?? gap.login.account.label)")
-                                .font(.subheadline).foregroundStyle(Theme.secondary).lineLimit(1)
-                            Text("Missing here · on \(gap.login.on.map(\.name).joined(separator: ", "))")
-                                .font(.caption).foregroundStyle(Theme.tertiary).lineLimit(1)
-                        }
-                        Spacer(minLength: 8)
-                        if owner {
-                            PillButton(title: gap.place.needsInstall ? "Install & Set Up" : "Set Up") {
-                                let taken = AccountDraft.taken(on: machine, pending: fleet.activity.pendingIds(on: hostId))
-                                if gap.place.needsInstall { fleet.install(gap.login.provider, on: hostId) }
-                                setup = ProvidersView.Setup(hostId: hostId, draft: gap.login.draft(taken: taken))
-                            }
-                            .disabled(!connected)
-                        }
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .frame(minHeight: 48)
-                }
-                RowDivider()
-                HStack(spacing: 10) {
-                    if owner {
-                        AddRow(title: "Add account…") { addingAccount = true }
-                            .disabled(!connected)
-                            .accessibilityLabel("Add Account")
-                    } else {
-                        Text("Only the machine’s owner can add accounts.").font(.footnote).foregroundStyle(Theme.tertiary)
-                            .padding(.leading, Theme.cellPadding)
-                            .frame(maxWidth: .infinity, minHeight: Theme.rowHeight, alignment: .leading)
-                    }
-                    if owner && running > 0 {
-                        Text(running == 1 ? "1 login running" : "\(running) logins running")
-                            .font(.caption).foregroundStyle(Theme.secondary).fixedSize()
-                    }
-                    if machine.failover.pin {
-                        Label("Failover pinned", systemImage: "pin").font(.caption).foregroundStyle(Theme.tertiary)
-                            .help("Sessions stay on their account when it hits a limit.")
-                            .fixedSize()
-                    }
-                }
-                .padding(.trailing, Theme.cellPadding)
+        return SettingsList(title: "Accounts", caption: "A session at its limit moves to another of its provider’s accounts here.") {
+            if machine.accounts.isEmpty {
+                EmptyRow(text: "No accounts yet")
             }
-            Text("A session at its limit rotates to another of its provider’s accounts here.")
-                .font(.footnote).foregroundStyle(Theme.tertiary)
+            ForEach(Array(machine.accounts.enumerated()), id: \.element.accountId) { index, account in
+                if index > 0 { RowDivider() }
+                accountRow(account, login: logins[ProviderAccounts.key(account)])
+            }
+            ForEach(missing, id: \.login.id) { gap in
+                RowDivider()
+                DataRow(title: Self.title(gap.login.provider, gap.login.email ?? gap.login.account.label),
+                        subtitle: "Not set up here · on \(gap.login.on.map(\.name).joined(separator: ", "))") {
+                    ProviderMark(provider: gap.login.provider, size: 16).frame(width: 18).opacity(0.6)
+                } accessories: {
+                    if owner {
+                        Button(gap.place.needsInstall ? "Install & Set Up" : "Set Up") {
+                            let taken = AccountDraft.taken(on: machine, pending: fleet.activity.pendingIds(on: hostId))
+                            if gap.place.needsInstall { fleet.install(gap.login.provider, on: hostId) }
+                            setup = ProvidersView.Setup(hostId: hostId, draft: gap.login.draft(taken: taken))
+                        }
+                        .buttonStyle(.secondary)
+                        .controlSize(.small)
+                        .disabled(!connected)
+                    }
+                }
+            }
+            RowDivider()
+            HStack(spacing: Space.p12) {
+                if owner {
+                    AddRow(title: "Add account…") { addingAccount = true }
+                        .disabled(!connected)
+                        .accessibilityLabel("Add Account")
+                } else {
+                    Text("Only the machine’s owner can add accounts.").font(Theme.meta).foregroundStyle(Theme.tertiary)
+                        .padding(.leading, Theme.cellPadding)
+                        .frame(maxWidth: .infinity, minHeight: Theme.rowHeight, alignment: .leading)
+                }
+                if owner && running > 0 {
+                    Text(running == 1 ? "1 sign-in under way" : "\(running) sign-ins under way")
+                        .font(Theme.meta).foregroundStyle(Theme.secondary).fixedSize()
+                }
+                if machine.failover.pin {
+                    Badge("Failover pinned", symbol: "pin")
+                        .help("Sessions stay on their account when it hits a limit.")
+                }
+            }
+            .padding(.trailing, Theme.cellPadding)
         }
     }
 
     /// An account: who it is, then signed out or what is left of its tightest limit; it opens
     /// the account's page.
     private func accountRow(_ account: Account, login: ProviderAccounts.Login?) -> some View {
-        Button {
-            pages.open(.account(loginId: ProviderAccounts.key(account)))
-        } label: {
-            HStack(spacing: 10) {
-                ProviderMark(provider: account.provider, size: 16).frame(width: 18)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("\(ModelCatalog.providerName(account.provider)) · \(account.label)")
-                        .font(.subheadline).foregroundStyle(Theme.text).lineLimit(1)
-                    Text(account.email.map { "\($0) · \(account.accountId)" } ?? account.accountId)
-                        .font(Theme.monoSmall).foregroundStyle(Theme.tertiary).lineLimit(1)
-                }
-                if account.fallback { Badge(text: "Fallback") }
-                Spacer(minLength: 8)
-                if account.needsLogin != nil {
-                    Text("Signed out").font(.caption.weight(.semibold)).foregroundStyle(Theme.attention)
-                } else if let tightest = login?.tightest {
-                    HeadroomMeter(window: tightest.window).frame(width: 72)
-                    Text("\(Int(tightest.window.percentLeft.rounded()))% \(tightest.label.lowercased()) left")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(tightest.window.headroom == .plenty ? Theme.secondary : tightest.window.headroom.color)
-                        .lineLimit(1)
-                }
-                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Theme.tertiary)
+        DataRow(title: Self.title(account.provider, account.label),
+                subtitle: account.email ?? "",
+                open: { pages.open(.account(loginId: ProviderAccounts.key(account))) }) {
+            ProviderMark(provider: account.provider, size: 16).frame(width: 18)
+        } accessories: {
+            if account.fallback { Badge("Fallback") }
+            if account.needsLogin != nil {
+                Badge("Signed out", symbol: "exclamationmark.circle", tone: .warning)
+            } else if let tightest = login?.tightest {
+                HeadroomMeter(window: tightest.window).frame(width: 72)
+                Text("\(Int(tightest.window.percentLeft.rounded()))% \(tightest.label.lowercased()) left")
+                    .font(Theme.meta.monospacedDigit())
+                    .foregroundStyle(tightest.window.headroom == .plenty ? Theme.secondary : tightest.window.headroom.color)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .frame(minHeight: 48)
-            .contentShape(.rect)
         }
-        .buttonStyle(.plain)
         .accessibilityIdentifier("machine-account-\(account.accountId)")
+    }
+
+    /// "Claude · work"; the provider alone when the label is its name ("Cursor", not
+    /// "Cursor · Cursor").
+    static func title(_ provider: Provider, _ label: String) -> String {
+        let name = ModelCatalog.providerName(provider)
+        return label.caseInsensitiveCompare(name) == .orderedSame ? name : "\(name) · \(label)"
     }
 
     // MARK: Provider CLIs
 
-    /// The provider CLIs here: each one's version against the newest your machines have, and
+    /// The provider CLIs here: each one's version, with the newer one your machines have, and
     /// its install or update.
     @ViewBuilder private func clis(_ machine: Machine) -> some View {
         let rows = ProviderVersions(machines: fleet.machines).rows
@@ -331,19 +314,11 @@ struct MachinePage: View {
                 ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                     if index > 0 { RowDivider() }
                     if let cell = row.cells.first(where: { $0.hostId == hostId }) {
-                        HStack(spacing: 10) {
+                        DataRow(title: ModelCatalog.providerName(row.provider)) {
                             ProviderMark(provider: row.provider, size: 16).frame(width: 18)
-                            Text(ModelCatalog.providerName(row.provider)).font(.subheadline).foregroundStyle(Theme.text)
-                            Spacer(minLength: 8)
-                            if cell.state == .outdated, let available = cell.available {
-                                Text("Update available → \(available)").font(.caption).foregroundStyle(Theme.secondary)
-                            }
-                            VersionCell(cell: cell, showsAvailable: false) { cell in
-                                fleet.install(cell.provider, on: cell.hostId)
-                            }
+                        } accessories: {
+                            VersionCell(cell: cell) { cell in fleet.install(cell.provider, on: cell.hostId) }
                         }
-                        .padding(.horizontal, 14)
-                        .frame(minHeight: 44)
                     }
                 }
             }
@@ -356,7 +331,8 @@ struct MachinePage: View {
     /// The herder the machine runs, and its Update.
     private func herder(_ machine: Machine) -> some View {
         SettingsList(title: "herder") {
-            SettingRow(label: "Version", hint: machine.herderVersion ?? "Too old to say") {
+            SettingRow(label: "Version",
+                       hint: machine.herderVersion ?? "Too old to update from here: run herder update on it once") {
                 HerderUpdateButton(fleet: fleet, hostId: hostId)
             }
         }
@@ -373,13 +349,24 @@ struct MachinePage: View {
 
     // MARK: Connection
 
-    /// The machine's name here and its addresses, which unfold to edit them, with the link's
-    /// health since the app opened.
+    /// How the machine is reached, its name here and its addresses, which unfold to edit them,
+    /// with the link's health since the app opened. The header has the state and round trip,
+    /// and Addresses the one in use, so the facts leave them out.
     private func connection(_ machine: Machine) -> some View {
-        SettingsList(title: "Connection") {
-            ConnectionCard(fleet: fleet, hostId: machine.hostId, titled: false)
-                .padding(14)
-            RowDivider()
+        let facts = ConnectionFacts(machine: machine, among: fleet.machines,
+                                    log: fleet.connectionLog[hostId] ?? [], now: .now)
+            .rows.filter { !["Address", "Round trip", "Connected for", "Reconnects"].contains($0.label) }
+        return SettingsList(title: "Connection") {
+            ForEach(facts) { row in
+                SettingRow(label: row.label) {
+                    Text(row.value)
+                        .font(row.mono ? Theme.mono : Theme.body)
+                        .foregroundStyle(Theme.secondary)
+                        .multilineTextAlignment(.trailing)
+                        .textSelection(.enabled)
+                }
+                RowDivider()
+            }
             SettingRow(label: "Name on this device", hint: "Only this device shows it", saved: saves["Name"]) {
                 TextField(machine.name, text: $name)
                     .textFieldStyle(.plain)
@@ -388,16 +375,16 @@ struct MachinePage: View {
                     .autocorrectionDisabled()
                     .focused($editingName)
                     .onSubmit { rename() }
-                    .padding(.horizontal, 10)
-                    .frame(maxWidth: 240, minHeight: 32)
-                    .background(.card, in: .rect(cornerRadius: 7))
+                    .padding(.horizontal, Space.p8)
+                    .frame(maxWidth: 240, minHeight: ControlHeight.md)
+                    .surface(radius: Radius.md, border: Theme.strokeStrong)
                     .accessibilityIdentifier("machine-name")
             }
             RowDivider()
             Button { withAnimation(.easeInOut(duration: 0.15)) { showingAddresses.toggle() } } label: {
                 SettingRow(label: "Addresses", hint: machine.address.map { "Connected through \(MachineRow.via($0, among: fleet.machines) ?? $0)" } ?? "") {
                     Text(machine.addresses.count == 1 ? "1 address" : "\(machine.addresses.count) addresses")
-                        .font(.subheadline).foregroundStyle(Theme.secondary)
+                        .font(Theme.body).foregroundStyle(Theme.secondary)
                     Image(systemName: "chevron.right")
                         .font(.caption.weight(.semibold)).foregroundStyle(Theme.tertiary)
                         .rotationEffect(.degrees(showingAddresses ? 90 : 0))
@@ -407,14 +394,14 @@ struct MachinePage: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("machine-addresses")
             if showingAddresses {
-                VStack(alignment: .leading, spacing: 14) {
-                    Text("Tried first to last: each gets a head start over the ones below it, so the first that answers wins. Connect moves an address to the top and reconnects through it now. The port defaults to 7447.")
-                        .font(.caption).foregroundStyle(Theme.tertiary)
+                VStack(alignment: .leading, spacing: Space.p12) {
+                    Text("Tried top to bottom; the first that answers wins. Connect moves one to the top. Port 7447 unless given.")
+                        .font(Theme.meta).foregroundStyle(Theme.tertiary)
                         .fixedSize(horizontal: false, vertical: true)
                     addresses(machine)
                     link(machine)
                 }
-                .padding([.horizontal, .bottom], 14)
+                .padding([.horizontal, .bottom], Theme.cellPadding)
             }
         }
     }
@@ -430,39 +417,39 @@ struct MachinePage: View {
     private func link(_ machine: Machine) -> some View {
         let log = fleet.connectionLog[hostId] ?? []
         let health = ConnectionHealth(log: log, now: .now)
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 18) {
+        return VStack(alignment: .leading, spacing: Space.p8) {
+            HStack(spacing: Space.p16) {
                 stat("Up for", health.currentUp.map(Self.duration) ?? "—")
                 stat("Reconnects", "\(health.reconnects)")
                 stat("Disconnected", Self.duration(health.down))
             }
-            .padding(.bottom, 4)
+            .padding(.bottom, Space.p4)
             LinkQualityView(quality: machine.quality, roundTrips: fleet.roundTrips[hostId] ?? [])
-                .padding(.bottom, 4)
+                .padding(.bottom, Space.p4)
             ForEach(Array(ConnectionHealth.runs(log, now: .now).reversed().enumerated()), id: \.offset) { _, run in
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                HStack(alignment: .firstTextBaseline, spacing: Space.p8) {
                     ConnectionMark(state: run.state)
                     Text(run.at.formatted(date: .omitted, time: .standard))
                         .monospacedDigit().foregroundStyle(Theme.tertiary)
                     Text(run.state.label).foregroundStyle(Theme.text).lineLimit(2)
                     if run.times > 1 {
-                        Text("×\(run.times)").font(.caption.weight(.semibold)).foregroundStyle(Theme.secondary)
+                        Text("×\(run.times)").font(Theme.caption).foregroundStyle(Theme.secondary)
                     }
                     Spacer()
                     Text(Self.duration(run.lasted)).monospacedDigit().foregroundStyle(Theme.tertiary)
                 }
-                .font(.footnote)
+                .font(Theme.meta)
             }
         }
-        .padding(12)
-        .background(.card, in: .rect(cornerRadius: Radius.lg))
+        .padding(Space.p12)
+        .surface()
     }
 
     /// The machine's addresses in order, each movable, removable and one to connect through now, and
     /// a field to add one.
     private func addresses(_ machine: Machine) -> some View {
         let addresses = machine.addresses
-        return VStack(alignment: .leading, spacing: 8) {
+        return VStack(alignment: .leading, spacing: Space.p8) {
             ForEach(Array(addresses.enumerated()), id: \.element) { index, address in
                 AddressRow(index: index, address: MachineRow.label(address, among: fleet.machines), count: addresses.count,
                            status: AddressStatus(address: address, inUse: machine.address,
@@ -477,7 +464,7 @@ struct MachinePage: View {
                         headers = HeaderTarget(hostId: hostId, address: address, names: names)
                     } label: {
                         Text(AddressHeaders.summary(names) ?? "Proxy headers…")
-                            .font(.caption).foregroundStyle(Theme.secondary)
+                            .font(Theme.meta).foregroundStyle(Theme.secondary)
                     }
                     .buttonStyle(.plain)
                     .padding(.leading, 17)
@@ -486,15 +473,15 @@ struct MachinePage: View {
                     frontDoor(machine, address)
                 }
             }
-            HStack(spacing: 10) {
+            HStack(spacing: Space.p8) {
                 InputBox(placeholder: "Host or IP, e.g. box.tailnet.ts.net", text: $newAddress, mono: true)
-                ActionButton(title: "Add", style: .secondary) {
+                Button("Add") {
                     perform {
                         try fleet.setAddresses(hostId, to: addresses + [newAddress.trimmingCharacters(in: .whitespaces)])
                         newAddress = ""
                     }
                 }
-                .frame(width: 120)
+                .buttonStyle(.secondary)
                 .disabled(newAddress.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }
@@ -507,11 +494,11 @@ struct MachinePage: View {
         if let door = FrontDoorPrompt.door(of: address, in: machine) {
             if signingIn == address {
                 Text("Waiting for you to sign in in the browser…")
-                    .font(.caption).foregroundStyle(Theme.secondary)
+                    .font(Theme.meta).foregroundStyle(Theme.secondary)
                     .padding(.leading, 17)
             } else if let title = FrontDoorPrompt.action(door) {
                 Button(title) { signIn(through: address) }
-                    .font(.caption)
+                    .font(Theme.meta)
                     .buttonStyle(.plain)
                     .foregroundStyle(Theme.attention)
                     .padding(.leading, 17)
@@ -519,7 +506,7 @@ struct MachinePage: View {
                     .accessibilityIdentifier("front-door-sign-in")
             } else {
                 Text("Signed in to its login proxy")
-                    .font(.caption).foregroundStyle(Theme.tertiary)
+                    .font(Theme.meta).foregroundStyle(Theme.tertiary)
                     .padding(.leading, 17)
             }
         }
@@ -587,9 +574,9 @@ struct MachinePage: View {
     }
 
     private func stat(_ label: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(value).font(.headline.monospacedDigit()).foregroundStyle(Theme.text)
-            Text(label).font(.caption).foregroundStyle(Theme.tertiary)
+        VStack(alignment: .leading, spacing: Space.p2) {
+            Text(value).font(Theme.title.monospacedDigit()).foregroundStyle(Theme.text)
+            Text(label).font(Theme.meta).foregroundStyle(Theme.tertiary)
         }
     }
 
