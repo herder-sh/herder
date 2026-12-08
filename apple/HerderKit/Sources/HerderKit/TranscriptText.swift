@@ -96,7 +96,7 @@ struct TranscriptText: View {
                marked.passageQuote(item.range) == item.quote {
                 // Underline is a separate layer: find and inline-code backgrounds stay intact.
                 marked.addAttributes([.underlineStyle: NSUnderlineStyle.single.rawValue,
-                                      .underlineColor: PlatformColor(Theme.action)], range: item.range)
+                                      .underlineColor: PlatformColor(Theme.accent)], range: item.range)
             }
         }
         return marked

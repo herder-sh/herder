@@ -106,7 +106,7 @@ struct PassageCommentChips: View {
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.leading, 10)
-                .overlay(alignment: .leading) { Rectangle().fill(Theme.action).frame(width: 2) }
+                .overlay(alignment: .leading) { Rectangle().fill(Theme.accent).frame(width: 2) }
                 .padding(8).background(Theme.raised, in: .rect(cornerRadius: 8))
             }
         }
