@@ -861,7 +861,7 @@ impl RemotePage {
                 .build();
             row.add_css_class("way-in");
             row.set_widget_name(way.key());
-            row.add_prefix(&mark(way.state(reach)));
+            row.add_prefix(&mark(way.mark(reach)));
             row.add_suffix(&unwrapped(&way.value(reach), &["dim-label", "numeric"]));
             for part in self.detail(way, reach) {
                 row.add_row(&part);
@@ -1233,7 +1233,7 @@ impl RemotePage {
             }
             let mut row = vec![change];
             if on {
-                let off = design::button("Turn Off on Hub…", Kind::Danger);
+                let off = design::button("Turn off on hub…", Kind::Danger);
                 let removal = turning_off(options, name);
                 let (page, hub, settings) =
                     (self.clone(), hub.clone(), options.with_wireguard(None));
@@ -1333,7 +1333,7 @@ impl RemotePage {
             }
             let mut row = vec![change];
             if let Some(settings) = set_up {
-                let remove = design::button("Remove from Hub…", Kind::Danger);
+                let remove = design::button("Remove from hub…", Kind::Danger);
                 let removal = DestructiveAction {
                     verb: "Remove".to_owned(),
                     object: "Cloudflare".to_owned(),

@@ -859,7 +859,7 @@ fn hub_hangs_each_hubs_machines_under_it_with_its_remote_access() {
         "Use on this device",
         "home.example.net:51900",
         "hub.example.com",
-        "Turn Off on Hub…",
+        "Turn off on hub…",
         "Change…",
     ] {
         assert!(has(&texts, wanted), "{wanted} in {texts:?}");
@@ -2201,8 +2201,8 @@ fn remote_access_reads_the_fleets_reach_and_changes_its_routes() {
     let buttons: Vec<gtk::Button> = all_in(&window);
     buttons
         .iter()
-        .find(|b| b.label().as_deref() == Some("Turn Off on Hub…"))
-        .expect("Turn Off on Hub…")
+        .find(|b| b.label().as_deref() == Some("Turn off on hub…"))
+        .expect("Turn off on hub…")
         .emit_clicked();
     settle(Duration::from_millis(50));
     let texts = window.window_texts();
