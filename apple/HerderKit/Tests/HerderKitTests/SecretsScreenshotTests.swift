@@ -108,9 +108,8 @@ import Testing
                 path: "~/Library/Mobile Documents/com~apple~CloudDocs/Keys/AppStoreConnect/AuthKey_9WJ4T7XQ2B.p8",
                 bytes: 257, fingerprint: "2bb80d53", set: Self.longSet,
                 name: "APP_STORE_CONNECT_PRIVATE_KEY_FOR_TESTFLIGHT", description: "App Store Connect API key", deleteFileAfter: true)
-            let ask = SecretStoreAsk(fleet: fleet, hostId: "work-mbp", secret: secret, picked: .constant(nil),
-                                     hub: try #require(hub), sets: ["prod", "staging"])
-            try await shoot(Self.card(ask).padding(16), scheme: scheme, width: 393, height: 600,
+            let card = Self.card(secret, fleet: fleet, preset: StoreAskPreset(hub: try #require(hub), sets: ["prod", "staging"]))
+            try await shoot(card.padding(16), scheme: scheme, width: 393, height: 600,
                             named: "secrets-long-store-ask-iphone-\(name).png")
         }
     }
@@ -146,9 +145,7 @@ import Testing
             for (name, scheme) in Self.schemes {
                 let paired = try fleet()
                 let hub = try #require(paired.machines.first { $0.hostId == "h-hub" })
-                let view = SecretStoreAsk(fleet: paired, hostId: "work-mbp", secret: secret, picked: .constant(nil),
-                                          hub: hub, sets: ["personal", "prod"])
-                let card = Self.card(view)
+                let card = Self.card(secret, fleet: paired, preset: StoreAskPreset(hub: hub, sets: ["personal", "prod"]))
                     .frame(maxWidth: 560, alignment: .leading)
                     .padding(20)
                 try await shoot(card, scheme: scheme, width: width, height: 440,
@@ -157,18 +154,16 @@ import Testing
         }
     }
 
-    /// `ask` in its request card as `RequestCard` draws an approval: the header, the ask, then
-    /// Deny and Allow. The card itself asks the machine for its hub, which a test has none of.
-    private static func card(_ ask: some View) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            RequestCardHeader(question: false, age: "now")
-            ask
-            RequestAnswers {
-                ActionButton(title: "Deny", style: .secondary) {}
-                ActionButton(title: "Allow", style: .primary) {}
-            }
-        }
-        .requestCard()
+    /// An agent's `store_secret` of `secret` as the app shows it: in its `RequestCard`, with the
+    /// hub and its sets in `preset`, which a test has no machine to ask for.
+    private static func card(_ secret: SecretStoreRequest, fleet: Fleet, preset: StoreAskPreset) -> some View {
+        let session = SessionSummary(
+            key: SessionKey(hostId: "work-mbp", sessionId: "s1"), title: "Ship the TestFlight build",
+            project: "app", branch: "", machine: "work-mbp", state: .needsYou, activity: "", age: "now")
+        var request = PendingRequest(requestId: "store-1", session: session,
+                                     kind: .approval(summary: "Store the secret \(secret.name)"), since: .now, age: "now")
+        request.secret = secret
+        return RequestCard(request: request, fleet: fleet).environment(\.storeAskPreset, preset)
     }
 
     /// A hub with two sets: `prod` granted to work-mbp with two secrets, `staging` granted to
