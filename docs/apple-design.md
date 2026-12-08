@@ -711,8 +711,8 @@ The new path:
 2. **Machine.** "Install herder on a machine": the command to run, ready to copy, and where
    herder runs as rows: Linux or Mac (the install script and `herder service install`),
    Kubernetes or Docker (`herder claim` in the container), It already runs herder (`herder
-   claim`). The iPhone scans the QR code it prints (**Scan the Code**, or **Paste a Link
-   Instead**); the Mac pastes the `herder://own` link (**Paste the Link**). A terminal's
+   claim`). The iPhone scans the QR code it prints (**Scan the code**, or **Paste a link
+   instead**); the Mac pastes the `herder://own` link (**Paste the link**). A terminal's
    `herder://login` link is refused with why; another device's `herder://fleet` code signs in
    to its machines instead (`JoinFleetSheet`). There is no "This Mac" choice: the app cannot
    install the daemon on the Mac it runs on yet.
@@ -723,7 +723,7 @@ The new path:
    (`Fleet.approve(_:with:newPasskey:)`, as `ApproveSheet`'s new-passkey path): one Face ID or
    Touch ID. Closing the prompt stays to try again; a refusal shows the machine's reason.
 4. **Done.** "trash-can-01 is yours", where the passkey is kept, then one forward button,
-   **Start a Session** (New Session), with Add another machine, Use herder on your Mac/iPhone
+   **Start a session** (New Session), with Add another machine, Use herder on your Mac/iPhone
    (Add a device) and Invite a teammate as rows.
 
 On the iPhone, Back is a chevron at the top and the buttons dock at the bottom: the forward one

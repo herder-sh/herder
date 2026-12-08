@@ -386,7 +386,7 @@ impl MainWindow {
         splashed.add_overlay(splash.widget());
         let demo_banner = adw::Banner::builder()
             .title("Demo · sample machines and sessions, to look around")
-            .button_label("Leave Demo")
+            .button_label("Leave demo")
             .revealed(false)
             .build();
         let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -1682,8 +1682,8 @@ fn day(at: Timestamp) -> String {
 fn welcome_page() -> (gtk::Widget, gtk::Button, gtk::Button) {
     // One primary action, as the Mac's and iPhone's Welcome.
     use crate::design::{Kind, button};
-    let new = button("Get Started", Kind::Primary);
-    let existing = button("I Already Use herder", Kind::Secondary);
+    let new = button("Get started", Kind::Primary);
+    let existing = button("I already use herder", Kind::Secondary);
     // GNOME's onboarding buttons: wide pills.
     new.add_css_class("pill");
     existing.add_css_class("pill");
@@ -2666,17 +2666,17 @@ mod tests {
         for wanted in [
             "Welcome to herder",
             "Run your coding agents on your own machines, and drive them from anywhere.",
-            "Get Started",
-            "I Already Use herder",
+            "Get started",
+            "I already use herder",
         ] {
             assert!(texts.iter().any(|t| t == wanted), "{wanted} in {texts:?}");
         }
         // Someone who uses herder signs in with a link or a code an app of theirs approves.
-        window.welcome_choose("I Already Use herder");
+        window.welcome_choose("I already use herder");
         settle(Duration::from_millis(50));
         assert!(window.window_texts().iter().any(|t| t == "Add a Machine"));
         // Someone new installs herder on a machine first.
-        window.welcome_choose("Get Started");
+        window.welcome_choose("Get started");
         settle(Duration::from_millis(50));
         let texts = window.window_texts();
         assert!(

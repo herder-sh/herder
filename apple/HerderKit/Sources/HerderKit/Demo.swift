@@ -33,7 +33,7 @@ struct DemoBanner: View {
                 .font(Theme.meta)
                 .foregroundStyle(Theme.secondary)
                 .lineLimit(1)
-            Button("Leave Demo", action: leave)
+            Button("Leave demo", action: leave)
                 .buttonStyle(.secondary)
                 .controlSize(.small)
                 .accessibilityIdentifier("leave-demo")

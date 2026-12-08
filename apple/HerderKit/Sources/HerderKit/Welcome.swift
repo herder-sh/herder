@@ -305,18 +305,18 @@ struct WelcomeScreen: View {
     /// demo.
     private var choices: some View {
         VStack(spacing: Space.p8) {
-            WelcomeButton(title: "Get Started", wide: true) { flow.begin() }
+            WelcomeButton(title: "Get started", wide: true) { flow.begin() }
                 .accessibilityIdentifier("welcome-new")
-            WelcomeButton(title: "I Already Use herder", kind: .secondary, wide: true) { existing() }
+            WelcomeButton(title: "I already use herder", kind: .secondary, wide: true) { existing() }
                 .accessibilityIdentifier("welcome-existing")
             if invite != nil || explore != nil {
                 HStack(spacing: Space.p4) {
                     if let invite {
-                        Button("Open an Invite", action: invite)
+                        Button("Open an invite", action: invite)
                             .accessibilityIdentifier("welcome-invite")
                     }
                     if let explore {
-                        Button("Explore the Demo", action: explore)
+                        Button("Explore the demo", action: explore)
                             .accessibilityIdentifier("explore-demo")
                     }
                 }
@@ -340,7 +340,7 @@ struct WelcomeScreen: View {
                     .accessibilityIdentifier("welcome-name")
             }
             .onAppear { naming = true }
-            Button("I Already Have a herder Passkey", action: existing)
+            Button("I already have a herder passkey", action: existing)
                 .buttonStyle(.ghost)
                 .controlSize(.small)
                 .padding(.leading, -Space.p8)
@@ -376,12 +376,12 @@ struct WelcomeScreen: View {
             }
         } dock: {
             if let scan {
-                WelcomeButton(title: "Scan the Code", symbol: "camera", action: scan)
+                WelcomeButton(title: "Scan the code", symbol: "camera", action: scan)
                     .accessibilityIdentifier("welcome-scan")
-                WelcomeButton(title: "Paste a Link Instead", kind: .ghost, action: paste)
+                WelcomeButton(title: "Paste a link instead", kind: .ghost, action: paste)
                     .accessibilityIdentifier("welcome-paste")
             } else {
-                WelcomeButton(title: "Paste the Link", symbol: "doc.on.clipboard", action: paste)
+                WelcomeButton(title: "Paste the link", symbol: "doc.on.clipboard", action: paste)
                     .accessibilityIdentifier("welcome-paste")
             }
         }
@@ -403,11 +403,12 @@ struct WelcomeScreen: View {
                             .textSelection(.enabled)
                             .accessibilityIdentifier("approval-code")
                     }
-                    KeyValueRow("Machine", request.name)
+                    // The rest wraps rather than cut: a name the user checks is read whole.
+                    KeyValueRow(key: "Machine") { WelcomeValue(text: request.name) }
                     if !request.about.isEmpty && request.about != request.name {
-                        KeyValueRow("Address", request.about, mono: true)
+                        KeyValueRow(key: "Address") { WelcomeValue(text: request.about, mono: true) }
                     }
-                    KeyValueRow("Passkey", "\(flow.person) (new)")
+                    KeyValueRow(key: "Passkey") { WelcomeValue(text: "\(flow.person) (new)") }
                 }
                 .padding(Theme.cellPadding)
                 .surface()
@@ -421,7 +422,7 @@ struct WelcomeScreen: View {
                     .accessibilityIdentifier("welcome-problem")
             }
         } dock: {
-            WelcomeButton(title: "Create Passkey and Approve", symbol: biometry == "Touch ID" ? "touchid" : "faceid",
+            WelcomeButton(title: "Create passkey and approve", symbol: biometry == "Touch ID" ? "touchid" : "faceid",
                           busy: flow.approving) {
                 Task { await approve() }
             }
@@ -462,7 +463,7 @@ struct WelcomeScreen: View {
                 }
             }
         } dock: {
-            WelcomeButton(title: "Start a Session") { finish(.newSession) }
+            WelcomeButton(title: "Start a session") { finish(.newSession) }
                 .keyboardShortcut(.defaultAction)
                 .accessibilityIdentifier("welcome-start")
         }
@@ -474,6 +475,23 @@ struct WelcomeScreen: View {
         } accessory: {
             EmptyView()
         }
+    }
+}
+
+/// A value on the approval card, on as many lines as it needs, so a long machine or person
+/// name shows whole. Trails on the Mac, where the card puts values at the row's end.
+private struct WelcomeValue: View {
+    let text: String
+    var mono = false
+    @Environment(\.touchLayout) private var touch
+
+    var body: some View {
+        Text(text)
+            .font(mono ? Theme.mono : Theme.body)
+            .foregroundStyle(Theme.text)
+            .multilineTextAlignment(touch ? .leading : .trailing)
+            .fixedSize(horizontal: false, vertical: true)
+            .textSelection(.enabled)
     }
 }
 

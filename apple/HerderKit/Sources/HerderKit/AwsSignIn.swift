@@ -147,13 +147,13 @@ struct AwsSignInSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        SheetScaffold(title: "Sign In to AWS", subtitle: "IAM Identity Center, on the machines you own", height: 600,
+        SheetScaffold(title: "Sign in to AWS", subtitle: "IAM Identity Center, on the machines you own", height: 600,
                       hint: "Each machine shows a code to approve in the browser, in Activity.") {
             content
         } footer: {
             Spacer()
             let count = selected.count
-            Button("Sign In on \(count) Machine\(count == 1 ? "" : "s")") { start() }
+            Button("Sign in on \(count) machine\(count == 1 ? "" : "s")") { start() }
                 .buttonStyle(.primary)
                 .disabled(!choices.contains { $0.name == picked } || count == 0)
         }
