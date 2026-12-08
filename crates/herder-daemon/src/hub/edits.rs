@@ -34,7 +34,6 @@ use super::artifacts::Artifacts;
 const FILE: &str = "artifact-edits.json";
 
 /// Most bytes of a request's text.
-#[cfg_attr(not(test), expect(dead_code, reason = "the viewer's chat uses it"))]
 pub(super) const MAX_REQUEST_BYTES: usize = 8 * 1024;
 
 /// Most bytes of a host's reply or failure kept for an edit.
@@ -73,7 +72,6 @@ impl Edit {
     }
 
     /// Whether it waits for its host: not started and not ended.
-    #[cfg_attr(not(test), expect(dead_code, reason = "the viewer's chat uses it"))]
     pub(super) fn queued(&self) -> bool {
         self.open() && self.session_id.is_none()
     }
@@ -97,7 +95,6 @@ pub(super) enum Outcome {
 }
 
 /// Why a person's request was refused.
-#[cfg_attr(not(test), expect(dead_code, reason = "the viewer's chat uses it"))]
 #[derive(Debug, thiserror::Error)]
 pub(super) enum Refused {
     #[error("no such artifact or edit")]
@@ -115,7 +112,6 @@ pub(super) enum Refused {
 }
 
 /// A host a person may send edits to.
-#[cfg_attr(not(test), expect(dead_code, reason = "the viewer's chat uses it"))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct EligibleHost {
     pub(super) host_id: HostId,
@@ -413,15 +409,7 @@ impl Edits {
     }
 }
 
-// The requester's side, which the viewer's chat (herder-sh/herder#932) calls once browsers
-// sign in; only the tests call it until then.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the viewer's chat calls these once browser sign-in lands"
-    )
-)]
+// The requester's side, which the viewer's chat calls for a signed-in browser.
 impl Edits {
     /// The hosts `person` may send edits to, the one their next request goes to by default
     /// first.

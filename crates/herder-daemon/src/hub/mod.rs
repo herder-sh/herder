@@ -40,6 +40,7 @@
 
 mod artifact_storage;
 pub(crate) mod artifacts;
+mod chat;
 mod client;
 pub mod cliproxyapi;
 pub mod cloudflare;
@@ -472,10 +473,13 @@ async fn serve_with(
             .map(Arc::new)
         })
         .transpose()?;
-    if let Some(artifacts) = &artifacts {
-        server.use_artifacts(Arc::clone(artifacts), data_dir.root())?;
-        tokio::spawn(Arc::clone(artifacts).retain(shutdown.clone()));
-    }
+    let edits = match &artifacts {
+        Some(artifacts) => {
+            tokio::spawn(Arc::clone(artifacts).retain(shutdown.clone()));
+            Some(server.use_artifacts(Arc::clone(artifacts), data_dir.root())?)
+        }
+        None => None,
+    };
     let sign_in = match &config.hub_web {
         Some(web) => {
             let browsers = Arc::new(auth::browser::BrowserLogins::open(data_dir.root())?);
@@ -490,6 +494,15 @@ async fn serve_with(
             )))
         }
         None => None,
+    };
+    let chat = match (&artifacts, edits, &sign_in) {
+        (Some(artifacts), Some(edits), Some(sign_in)) => Some(Arc::new(chat::Chat {
+            edits,
+            artifacts: Arc::clone(artifacts),
+            sign_in: Arc::clone(sign_in),
+            store: Arc::clone(&server.shared.store),
+        })),
+        _ => None,
     };
     if let Some(url) = &config.cliproxyapi {
         let management = cliproxyapi::Management::from_env(url)?;
@@ -561,7 +574,7 @@ async fn serve_with(
         server.run_tunneled(listeners, tunnel, shutdown.clone()),
         async {
             if let Some(listener) = web {
-                web::serve(listener, artifacts, sign_in, shutdown).await;
+                web::serve(listener, artifacts, sign_in, chat, shutdown).await;
             }
         }
     );
@@ -1611,6 +1624,7 @@ mod tests {
         let web_task = tokio::spawn(web::serve(
             web_listener,
             Some(Arc::clone(&artifacts)),
+            None,
             None,
             stop_hub.clone(),
         ));

@@ -3,7 +3,7 @@
 use std::{convert::Infallible, sync::Arc, time::Duration};
 
 use anyhow::{Context, Result};
-use http_body_util::Full;
+use http_body_util::{BodyExt, Full, Limited};
 use hyper::body::{Bytes, Incoming};
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
@@ -14,6 +14,7 @@ use tokio_util::sync::CancellationToken;
 use tracing::{debug, info, warn};
 
 use super::artifacts::Artifacts;
+use super::chat::{Chat, MAX_FORM_BYTES};
 use super::sign_in::SignIn;
 use crate::config::HubWebConfig;
 
@@ -32,6 +33,7 @@ pub(super) async fn serve(
     listener: TcpListener,
     artifacts: Option<Arc<Artifacts>>,
     sign_in: Option<Arc<SignIn>>,
+    chat: Option<Arc<Chat>>,
     shutdown: CancellationToken,
 ) {
     loop {
@@ -43,6 +45,7 @@ pub(super) async fn serve(
                     let shutdown = shutdown.clone();
                     let artifacts = artifacts.clone();
                     let sign_in = sign_in.clone();
+                    let chat = chat.clone();
                     tokio::spawn(async move {
                         let mut http = http1::Builder::new();
                         http.timer(TokioTimer::new())
@@ -50,7 +53,7 @@ pub(super) async fn serve(
                             .keep_alive(false);
                         tokio::select! {
                             () = shutdown.cancelled() => {}
-                            result = http.serve_connection(TokioIo::new(stream), service_fn(move |request| route(request, artifacts.clone(), sign_in.clone()))) => {
+                            result = http.serve_connection(TokioIo::new(stream), service_fn(move |request| route(request, artifacts.clone(), sign_in.clone(), chat.clone()))) => {
                                 if let Err(err) = result {
                                     debug!("hub web connection closed: {err}");
                                 }
@@ -74,8 +77,29 @@ async fn route(
     request: Request<Incoming>,
     artifacts: Option<Arc<Artifacts>>,
     sign_in: Option<Arc<SignIn>>,
+    chat: Option<Arc<Chat>>,
 ) -> Result<Response<Full<Bytes>>, Infallible> {
     let mut response = Response::new(Full::default());
+    let chat_of = match request.uri().path().split('/').collect::<Vec<_>>()[..] {
+        ["", "a", id, "chat"] => Some(id.to_owned()),
+        _ => None,
+    };
+    if let Some(chat) = &chat
+        && let Some(id) = chat_of
+    {
+        let (parts, body) = request.into_parts();
+        let body = match Limited::new(body, MAX_FORM_BYTES).collect().await {
+            Ok(body) => body.to_bytes(),
+            Err(_) => {
+                *response.status_mut() = StatusCode::PAYLOAD_TOO_LARGE;
+                return Ok(response);
+            }
+        };
+        let query = parts.uri.query().unwrap_or("");
+        return Ok(chat
+            .respond(&parts.method, &id, query, &parts.headers, &body)
+            .await);
+    }
     *response.status_mut() = match (request.uri().path(), request.method()) {
         ("/sign-in" | "/sign-out", _) if let Some(sign_in) = sign_in => {
             let (parts, _) = request.into_parts();
@@ -100,9 +124,15 @@ async fn route(
         }
         (path, &Method::GET | &Method::HEAD) if path.starts_with("/a/") => {
             if let Some(artifacts) = artifacts {
-                let view = request.uri().query().unwrap_or("");
+                let query = request.uri().query().unwrap_or("");
                 let head = request.method() == Method::HEAD;
-                match artifact_response(&artifacts, path, view, head).await {
+                // Only a signed-in browser gets the chat; anyone else sees the artifact alone.
+                let chat = chat.is_some_and(|chat| {
+                    chat.sign_in
+                        .person(request.headers(), herder_protocol::Timestamp::now())
+                        .is_some()
+                });
+                match artifact_response(&artifacts, path, query, head, chat).await {
                     Ok(response) => return Ok(response),
                     Err(err) => warn!("reading a web artifact failed: {err:#}"),
                 }
@@ -142,8 +172,9 @@ pub(super) const PREVIEW_CSP: &str = "sandbox allow-scripts; default-src 'none';
 async fn artifact_response(
     artifacts: &Artifacts,
     path: &str,
-    view: &str,
+    query: &str,
     head: bool,
+    chat: bool,
 ) -> Result<Response<Full<Bytes>>> {
     use hyper::header::{
         CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_SECURITY_POLICY, CONTENT_TYPE,
@@ -167,6 +198,20 @@ async fn artifact_response(
             .as_str(),
     };
     let exact_url = format!("/a/{id}/v/{exact}");
+    let params: Vec<(String, String)> = url::form_urlencoded::parse(query.as_bytes())
+        .into_owned()
+        .collect();
+    let view = params
+        .iter()
+        .find(|(key, _)| key == "view")
+        .map(|(_, value)| value.as_str());
+    // The chat beside the preview stays open as the person moves between views and versions.
+    let chat_open = chat && params.iter().any(|(key, _)| key == "chat");
+    let (keep, also_keep) = if chat_open {
+        ("?chat", "&amp;chat")
+    } else {
+        ("", "")
+    };
     let html = content.file.attachment.name.as_ref().is_some_and(|name| {
         std::path::Path::new(name)
             .extension()
@@ -178,13 +223,13 @@ async fn artifact_response(
         .header("Referrer-Policy", "no-referrer")
         .header(CACHE_CONTROL, "no-store");
     let bytes = match view {
-        "view=preview" if html => {
+        Some("preview") if html => {
             response = response
                 .header(CONTENT_TYPE, "text/html; charset=utf-8")
                 .header(CONTENT_SECURITY_POLICY, PREVIEW_CSP);
             content.file.data.0
         }
-        "view=download" => {
+        Some("download") => {
             response = response
                 .header(CONTENT_TYPE, "application/octet-stream")
                 .header(CONTENT_DISPOSITION, "attachment");
@@ -204,10 +249,10 @@ async fn artifact_response(
                     ""
                 };
                 list.push_str(&format!(
-                    "<li><a href='/a/{id}/v/{id_version}'{selected}>Version {number}</a></li>"
+                    "<li><a href='/a/{id}/v/{id_version}{keep}'{selected}>Version {number}</a></li>"
                 ));
             }
-            let is_preview = html && view != "view=code";
+            let is_preview = html && view != Some("code");
             let panel = if is_preview {
                 format!(
                     "<iframe title='Artifact preview' sandbox='allow-scripts' src='{exact_url}?view=preview'></iframe>"
@@ -218,6 +263,30 @@ async fn artifact_response(
                     escape(&String::from_utf8_lossy(&content.file.data.0))
                 )
             };
+            let panel = if chat_open {
+                let from =
+                    version.map_or_else(String::new, |version| format!("?v={}", escape(version)));
+                format!(
+                    "<div class='split'>{panel}<iframe class='chat' title='Chat' src='/a/{id}/chat{from}'></iframe></div>"
+                )
+            } else {
+                panel
+            };
+            let here = match version {
+                Some(_) => exact_url.clone(),
+                None => format!("/a/{id}"),
+            };
+            let chat_link = match (chat, chat_open, is_preview || !html) {
+                (false, ..) => String::new(),
+                (true, true, true) => format!("<a href='{here}' aria-current='page'>Chat</a>"),
+                (true, true, false) => {
+                    format!("<a href='{here}?view=code' aria-current='page'>Chat</a>")
+                }
+                (true, false, true) => format!("<a href='{here}?chat'>Chat</a>"),
+                (true, false, false) => format!("<a href='{here}?view=code&amp;chat'>Chat</a>"),
+            };
+            // On a phone the chat takes the preview's place, so no view shows as current.
+            let body_class = if chat_open { " class='chat-open'" } else { "" };
             let tabs = if html {
                 let (preview_current, code_current) = if is_preview {
                     (" aria-current='page'", "")
@@ -225,7 +294,7 @@ async fn artifact_response(
                     ("", " aria-current='page'")
                 };
                 format!(
-                    "<nav class='views' aria-label='Artifact view'><a href='{exact_url}'{preview_current}>Preview</a><a href='{exact_url}?view=code'{code_current}>Code</a></nav>"
+                    "<nav class='views' aria-label='Artifact view'><a href='{exact_url}{keep}'{preview_current}>Preview</a><a href='{exact_url}?view=code{also_keep}'{code_current}>Code</a></nav>"
                 )
             } else {
                 "<nav class='views' aria-label='Artifact view'><span aria-current='page'>Code</span></nav>".to_owned()
@@ -257,6 +326,9 @@ ul a{{justify-content:flex-start}}
 ul [aria-current=page]{{background:var(--accent-subtle)}}
 main{{min-width:0;min-height:0;overflow:hidden;background:var(--card)}}
 iframe{{display:block;width:100%;height:100%;border:0;background:white}}
+.split{{display:grid;grid-template-columns:minmax(0,1fr) 360px;height:100%}}
+.split .chat{{border-left:1px solid var(--stroke);background:var(--card)}}
+.actions [aria-current=page]{{font-weight:600;box-shadow:inset 0 -2px var(--accent)}}
 pre{{height:100%;margin:0;padding:16px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.6 ui-monospace,monospace}}
 @media(max-width:600px) {{
   header{{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 8px;padding:0 8px}}
@@ -264,12 +336,16 @@ pre{{height:100%;margin:0;padding:16px;overflow:auto;white-space:pre-wrap;overfl
   .views{{border-left:0;padding-left:0}}
   a,summary,.views span{{min-height:44px;padding:0 8px}}
   pre{{padding:14px}}
+  .split{{grid-template-columns:1fr}}
+  .chat-open .views [aria-current=page]{{color:var(--secondary);font-weight:400;box-shadow:none}}
+  .split>:first-child{{display:none}}
+  .split .chat{{border-left:0}}
 }}
-</style></head><body><header>
+</style></head><body{body_class}><header>
 <div class="identity"><span class="mark" role="img" aria-label="herder">{MARK}</span><h1>{title}</h1></div>
 {tabs}
 <nav class="actions" aria-label="Artifact actions">
-<details><summary>Versions</summary><ul><li><a href='/a/{id}'>Latest</a></li>{list}</ul></details>
+{chat_link}<details><summary>Versions</summary><ul><li><a href='/a/{id}{keep}'>Latest</a></li>{list}</ul></details>
 <a href='{exact_url}?view=download'>Download</a></nav>
 </header><main>{panel}</main></body></html>"#).into_bytes()
         }
@@ -439,7 +515,36 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let shutdown = CancellationToken::new();
-        let task = tokio::spawn(serve(listener, Some(artifacts), None, shutdown.clone()));
+        // With a chat, the viewer opens it beside the preview and keeps it open across views.
+        let body = |response: Response<Full<Bytes>>| async move {
+            let bytes = response.into_body().collect().await.unwrap().to_bytes();
+            String::from_utf8(bytes.to_vec()).unwrap()
+        };
+        let path = format!("/a/{id}/v/{first}");
+        let closed = artifact_response(&artifacts, &path, "", false, true)
+            .await
+            .unwrap();
+        let closed = body(closed).await;
+        assert!(closed.contains(&format!("<a href='{path}?chat'>Chat</a>")));
+        assert!(!closed.contains("class='chat'"));
+        let open = artifact_response(&artifacts, &path, "chat", false, true)
+            .await
+            .unwrap();
+        let open = body(open).await;
+        assert!(open.contains(&format!("src='/a/{id}/chat?v={first}'")));
+        assert!(open.contains(&format!("href='{path}?view=code&amp;chat'")));
+        let without = artifact_response(&artifacts, &path, "chat", false, false)
+            .await
+            .unwrap();
+        let without = body(without).await;
+        assert!(!without.contains("Chat"));
+        let task = tokio::spawn(serve(
+            listener,
+            Some(artifacts),
+            None,
+            None,
+            shutdown.clone(),
+        ));
         let latest = request(addr, "GET", &format!("/a/{id}")).await;
         assert!(latest.contains("sandbox='allow-scripts'"));
         assert!(latest.contains("&lt;Report&gt;"));
@@ -471,7 +576,7 @@ mod tests {
         let listener = bind(Some(web)).await.unwrap().unwrap();
         let addr = listener.local_addr().unwrap();
         let shutdown = CancellationToken::new();
-        let task = tokio::spawn(serve(listener, None, None, shutdown.clone()));
+        let task = tokio::spawn(serve(listener, None, None, None, shutdown.clone()));
         for (method, path, status) in [
             ("GET", "/healthz", "200 OK"),
             ("HEAD", "/healthz", "200 OK"),

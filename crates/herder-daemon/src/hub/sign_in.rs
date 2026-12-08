@@ -10,7 +10,7 @@
 
 use std::sync::Arc;
 
-use herder_protocol::{ErrorCode, Timestamp};
+use herder_protocol::{ErrorCode, PersonInfo, Timestamp};
 use http_body_util::Full;
 use hyper::body::Bytes;
 use hyper::header::{HeaderMap, HeaderValue};
@@ -93,8 +93,19 @@ impl SignIn {
         }
     }
 
+    /// The person whose session the request's cookie carries, if it is still good.
+    pub(super) fn person(&self, headers: &HeaderMap, now: Timestamp) -> Option<PersonInfo> {
+        let session = self
+            .browsers
+            .session(cookie(headers, SESSION)?, &self.hostname, now)?;
+        self.auth
+            .people()
+            .into_iter()
+            .find(|person| person.person_id == session.person_id)
+    }
+
     /// Whether a request comes from a page of this origin, not another site's or a preview's.
-    fn same_origin(&self, headers: &HeaderMap) -> bool {
+    pub(super) fn same_origin(&self, headers: &HeaderMap) -> bool {
         headers
             .get(hyper::header::ORIGIN)
             .is_some_and(|origin| origin.as_bytes() == self.origin.as_bytes())
@@ -125,14 +136,7 @@ impl SignIn {
     }
 
     fn page(&self, headers: &HeaderMap, now: Timestamp) -> Response<Full<Bytes>> {
-        if let Some(cookie) = cookie(headers, SESSION)
-            && let Some(session) = self.browsers.session(cookie, &self.hostname, now)
-            && let Some(person) = self
-                .auth
-                .people()
-                .into_iter()
-                .find(|person| person.person_id == session.person_id)
-        {
+        if let Some(person) = self.person(headers, now) {
             return page(
                 StatusCode::OK,
                 "Signed in",

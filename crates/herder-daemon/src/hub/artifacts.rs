@@ -309,7 +309,6 @@ impl Artifacts {
     }
 
     /// The version id of `artifact`'s head; `None` for an artifact the hub does not hold.
-    #[cfg_attr(not(test), expect(dead_code, reason = "the viewer's chat uses it"))]
     pub(super) async fn head(&self, artifact: &ArtifactId) -> Result<Option<ArtifactVersionId>> {
         let artifact = artifact.clone();
         Ok(self
