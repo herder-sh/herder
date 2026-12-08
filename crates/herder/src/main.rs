@@ -1,6 +1,7 @@
 //! The single herder binary: `herder daemon` runs the daemon, bare `herder` opens the TUI.
 
 mod account;
+mod artifact;
 mod dev;
 mod doctor;
 mod fork;
@@ -72,6 +73,11 @@ enum Command {
     Hub {
         #[command(subcommand)]
         command: hub::Command,
+    },
+    /// Build HTML artifacts: the design kit, its guide, and a local preview.
+    Artifact {
+        #[command(subcommand)]
+        command: artifact::Command,
     },
     /// Manage the service that runs the daemon at boot: systemd on Linux, launchd on macOS.
     Service {
@@ -154,6 +160,7 @@ fn main() -> ExitCode {
         Some(Command::Fork(args)) => fork::run(args).map(|()| ExitCode::SUCCESS),
         Some(Command::Secret { command }) => secret::run(command).map(|()| ExitCode::SUCCESS),
         Some(Command::Hub { command }) => hub::run(command).map(|()| ExitCode::SUCCESS),
+        Some(Command::Artifact { command }) => artifact::run(command).map(|()| ExitCode::SUCCESS),
         Some(Command::Service { action }) => service::run(action),
         Some(Command::Doctor { config }) => Ok(doctor::run(config)),
         Some(Command::Update {

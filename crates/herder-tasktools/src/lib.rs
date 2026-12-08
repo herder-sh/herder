@@ -193,9 +193,13 @@ impl Tool {
                  exactly one of `path`, a regular file (absolute, or relative to your \
                  working directory) of any type, or `html`, one complete self-contained HTML \
                  document. An HTML page has no network: remote scripts, stylesheets, fonts and \
-                 images do not load, so inline all CSS, JavaScript, SVG and data. Support light \
-                 and dark with `prefers-color-scheme` and keep it readable in a column about \
-                 700px wide and on a phone. At most 10 MiB; shorten or downscale a recording \
+                 images do not load, so inline all CSS, JavaScript, SVG and data. Before building \
+                 a page, run `herder artifact guide` for how to lay it out for the request \
+                 and check it; `<link rel=\"stylesheet\" href=\"herder:kit\">` pulls in \
+                 herder's optional design kit at publish time, and bespoke visuals should skip \
+                 it. Preview a page file with `herder artifact preview FILE` at phone and \
+                 desktop widths before you publish it. Support light and dark with \
+                 `prefers-color-scheme`. At most 10 MiB; shorten or downscale a recording \
                  that is larger. Never publish secrets, credentials or customer data: anyone \
                  with the link can open it. Returns `url`, the public link, and `expires_at`; \
                  `url` is absent unless the project permits public artifacts. Put `url` in your \

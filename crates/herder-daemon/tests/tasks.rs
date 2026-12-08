@@ -2353,6 +2353,38 @@ async fn publish_accepts_a_temporary_report_and_refuses_devices() {
     );
 }
 
+#[tokio::test]
+async fn a_published_page_carries_the_kit_its_placeholder_asks_for() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = Daemon::open(dir.path()).await;
+    discover_artifact_project(&daemon, false).await;
+    let links = Arc::new(Links::default());
+    daemon.manager.publish_with(links.clone()).unwrap();
+    let primary = daemon.primary(PermissionMode::Ask).await;
+    let worktree = daemon.worktree(&primary).await;
+    let head = "<link rel=\"stylesheet\" href=\"herder:kit\">";
+    std::fs::write(worktree.join("page.html"), format!("{head}<p>file</p>")).unwrap();
+    std::fs::write(worktree.join("notes.txt"), head).unwrap();
+    let mut tools = daemon.connect(&primary);
+    for call in [
+        json!({ "title": "Inline", "html": format!("{head}<p>inline</p>") }),
+        json!({ "title": "File", "path": "page.html" }),
+        json!({ "title": "Notes", "path": "notes.txt" }),
+    ] {
+        tools.ok("publish", call).await;
+    }
+    let kit = format!("<style>\n{}</style>", herder_daemon::artifact_kit::KIT_CSS);
+    let uploads = links.uploads();
+    assert_eq!(uploads[0].2, format!("{kit}<p>inline</p>").into_bytes());
+    assert_eq!(uploads[1].2, format!("{kit}<p>file</p>").into_bytes());
+    assert_eq!(uploads[2].2, head.as_bytes());
+    let published = artifacts(&daemon.journal(&primary).await);
+    assert_eq!(
+        fetched(&daemon, &primary, &published[0].1).await,
+        uploads[0].2
+    );
+}
+
 /// Records the commands agents run, and refuses those it is told to.
 #[derive(Default)]
 struct Commands {
