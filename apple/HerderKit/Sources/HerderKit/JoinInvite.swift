@@ -237,7 +237,8 @@ struct JoinInviteView: View {
     var biometry = Biometry.name
 
     var body: some View {
-        SheetScaffold(title: join.started ? join.title : "Join herder", height: 680, hint: join.hint(biometry: biometry)) {
+        SheetScaffold(title: join.title, subtitle: join.started ? "" : join.subtitle, height: 680,
+                      hint: join.hint(biometry: biometry)) {
             JoinInviteContent(join: join)
         } footer: {
             Spacer()
@@ -246,8 +247,8 @@ struct JoinInviteView: View {
     }
 }
 
-/// Before joining, who invited you to what and your name for the passkey; then, and after,
-/// each machine with how joining it went.
+/// Before joining, your name for the passkey; then, and after, each machine with how joining
+/// it went.
 struct JoinInviteContent: View {
     @Bindable var join: InviteJoin
     /// Where the new passkey is kept.
@@ -255,32 +256,20 @@ struct JoinInviteContent: View {
 
     var body: some View {
         if !join.started {
-            VStack(spacing: 10) {
-                Avatar(name: join.link.by ?? "?", id: join.link.by ?? "", size: 64)
-                Text(join.title).font(.title2.weight(.bold)).foregroundStyle(Theme.text)
-                    .multilineTextAlignment(.center)
-                Text(join.subtitle).font(.subheadline).foregroundStyle(Theme.secondary)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 8)
             if join.newPasskey {
-                Field(label: "Your name") {
-                    InputBox(placeholder: "Lina", text: $join.name)
+                FormField(label: "Your name", help: passkeyNote) {
+                    TextInput(placeholder: "Lina", text: $join.name)
                         .accessibilityIdentifier("invite-join-name")
                 }
-                Label {
-                    Text(passkeyNote)
-                } icon: {
-                    Image(systemName: "person.badge.key")
-                }
-                .font(.footnote).foregroundStyle(Theme.secondary)
-                .fixedSize(horizontal: false, vertical: true)
             } else if let me = join.me {
-                Label("You join as \(me.name), with the passkey this device uses.", systemImage: "person.badge.key")
-                    .font(.footnote).foregroundStyle(Theme.secondary)
+                Text("You join as \(me.name), with the passkey this device uses.")
+                    .font(Theme.body).foregroundStyle(Theme.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            SettingsList(title: "Machines") { rows }
+            VStack(alignment: .leading, spacing: Space.p8) {
+                SectionHeader("Machines", count: join.rows.count)
+                SettingsGroup { rows }
+            }
         } else {
             SettingsGroup { rows }
         }
@@ -333,24 +322,21 @@ private struct InviteJoinRow: View {
     let by: String?
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            icon.frame(width: 22, height: 22)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(row.name).font(Theme.body.weight(.medium)).foregroundStyle(Theme.text).lineLimit(1)
-                Text(status).font(.caption).foregroundStyle(tint)
+        HStack(alignment: .top, spacing: Space.p12) {
+            JoinMark(state: mark)
+            VStack(alignment: .leading, spacing: Space.p2) {
+                Text(row.name).font(Theme.label).foregroundStyle(Theme.text).lineLimit(1)
+                Text(joinRowLine(status, address: row.name == address ? "" : address)).font(Theme.meta).foregroundStyle(Theme.secondary)
                 let help = row.state.help(by: by)
                 if !help.isEmpty {
-                    Text(help).font(.caption).foregroundStyle(Theme.secondary)
+                    Text(help).font(Theme.meta).foregroundStyle(Theme.tertiary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            Spacer(minLength: 8)
-            if row.name != address {
-                Text(address).font(Theme.monoSmall).foregroundStyle(Theme.tertiary).lineLimit(1)
-            }
+            Spacer(minLength: 0)
         }
         .padding(.horizontal, Theme.cellPadding)
-        .padding(.vertical, 11)
+        .padding(.vertical, Space.p12)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("invite-join-\(row.id)")
     }
@@ -359,30 +345,17 @@ private struct InviteJoinRow: View {
 
     /// "Member", once joined.
     private var status: String {
-        if case .joined = row.state { return role == .owner ? "Owner" : "Member" }
+        if case .joined = row.state { return role == .owner ? "Joined as owner" : "Joined as member" }
         return row.state.title
     }
 
-    @ViewBuilder private var icon: some View {
+    private var mark: JoinMark.Kind {
         switch row.state {
-        case .joining: ProgressView().controlSize(.small)
-        default: Image(systemName: symbol).font(.body).foregroundStyle(tint)
-        }
-    }
-
-    private var symbol: String {
-        switch row.state {
-        case .added, .joined: "checkmark.circle.fill"
-        case .waiting, .joining: "circle.dashed"
-        case .unreachable, .refused, .failed: "exclamationmark.circle.fill"
-        }
-    }
-
-    private var tint: Color {
-        switch row.state {
-        case .added, .waiting, .joining: Theme.tertiary
-        case .joined: Theme.success
-        case .unreachable, .refused, .failed: Theme.attention
+        case .added, .joined: .done
+        case .waiting: .waiting
+        case .joining: .working
+        case .unreachable, .refused: .needsYou
+        case .failed: .failed
         }
     }
 }

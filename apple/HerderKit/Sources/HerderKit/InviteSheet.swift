@@ -108,9 +108,12 @@ struct InviteSheetView: View {
     var now: Date?
     var biometry = Biometry.name
 
+    static let title = "Invite a teammate"
+    static let subtitle = "They open the link in herder and join with a passkey of their own."
+
     var body: some View {
         if let link = maker.link {
-            SheetScaffold(title: link.label.map { "Invite for \($0)" } ?? "Invite a Teammate",
+            SheetScaffold(title: link.label.map { "Invite for \($0)" } ?? Self.title,
                           subtitle: link.summary,
                           height: 640) {
                 InviteLinkPanel(link: link, expiresAt: maker.expiresAt, failures: maker.failures, now: now)
@@ -119,8 +122,7 @@ struct InviteSheetView: View {
                 InviteLinkButtons(link: link.string)
             }
         } else {
-            SheetScaffold(title: "Invite a Teammate",
-                          subtitle: "They open the link in herder and join with a passkey of their own.",
+            SheetScaffold(title: Self.title, subtitle: Self.subtitle,
                           height: 640,
                           hint: maker.picked.count > 1 ? "\(biometry) asks once for each machine." : "") {
                 InviteForm(maker: maker)
@@ -141,18 +143,18 @@ struct InviteForm: View {
     @Bindable var maker: InviteMaker
 
     var body: some View {
-        Field(label: "Name, optional") {
-            InputBox(placeholder: "Lina", text: $maker.name)
+        FormField(label: "Name", help: "Labels the link, so you know who it is for.", optional: true) {
+            TextInput(placeholder: "Lina", text: $maker.name)
                 .accessibilityIdentifier("invite-name")
         }
-        Field(label: "Role", hint: Self.meaning(maker.role)) {
+        FormField(label: "Role", help: Self.meaning(maker.role)) {
             Picker("Role", selection: $maker.role) {
                 Text("Member").tag(Role.member)
                 Text("Owner").tag(Role.owner)
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            .frame(maxWidth: 260)
+            .fixedSize()
             .accessibilityIdentifier("invite-role")
         }
         SettingsList(title: "Machines", caption: "A machine you add later needs its own invite.") {
@@ -174,8 +176,7 @@ struct InviteForm: View {
             }
         }
         if !maker.failures.isEmpty {
-            Text(maker.failures.joined(separator: "\n")).font(.footnote).foregroundStyle(Theme.failure)
-                .fixedSize(horizontal: false, vertical: true)
+            Callout(.danger, title: "No machine made an invite", message: maker.failures.joined(separator: "\n"))
         }
     }
 
@@ -192,10 +193,10 @@ private struct MachineCheck: View {
 
     var body: some View {
         Button { isOn.toggle() } label: {
-            HStack(spacing: 10) {
+            HStack(spacing: Space.p8) {
                 Image(systemName: isOn ? "checkmark.circle.fill" : "circle")
                     .foregroundStyle(isOn ? Theme.accent : Theme.tertiary)
-                Text(name).font(.subheadline).foregroundStyle(Theme.text).lineLimit(1)
+                Text(name).font(Theme.body).foregroundStyle(Theme.text).lineLimit(1)
                 Spacer()
             }
             .padding(.horizontal, Theme.cellPadding)
@@ -208,8 +209,8 @@ private struct MachineCheck: View {
     }
 }
 
-/// The link: its QR code, what it grants, that it works once and until when, and the link
-/// itself in short; what did not mint under it.
+/// The link as a QR code, that it works once and until when, and what did not mint under it.
+/// The sheet's subtitle says what it grants.
 struct InviteLinkPanel: View {
     let link: InviteLink
     let expiresAt: Date?
@@ -221,39 +222,30 @@ struct InviteLinkPanel: View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             let at = now ?? context.date
             let expired = expiresAt.map { $0 <= at } ?? false
-            VStack(spacing: 6) {
+            VStack(spacing: Space.p12) {
                 if let code = QRCode.image(link.string) {
                     Image(decorative: code, scale: 1)
                         .interpolation(.none)
                         .resizable()
-                        .frame(width: 210, height: 210)
-                        .padding(14)
+                        .frame(width: 200, height: 200)
+                        .padding(Space.p12)
                         .background(.white, in: .rect(cornerRadius: Radius.lg))
                         .opacity(expired ? 0.15 : 1)
                         .accessibilityLabel("QR code of the invite link")
-                        .padding(.bottom, 8)
                 }
-                Text(link.summary)
-                    .font(.body.weight(.semibold)).foregroundStyle(Theme.text)
-                Text(Self.terms(expiresAt, now: at))
-                    .font(.subheadline.monospacedDigit())
-                    .foregroundStyle(expired ? Theme.failure : Theme.tertiary)
-                Text(link.string)
-                    .font(Theme.monoSmall).foregroundStyle(Theme.tertiary)
-                    .lineLimit(1).truncationMode(.middle)
-                    .textSelection(.enabled)
-                    .padding(.horizontal, 24)
+                HStack(spacing: Space.p6) {
+                    if expired {
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.failure)
+                    }
+                    Text(Self.terms(expiresAt, now: at)).foregroundStyle(Theme.secondary)
+                }
+                .font(Theme.meta.monospacedDigit())
             }
             .frame(maxWidth: .infinity)
+            .padding(.top, Space.p8)
         }
         if !failures.isEmpty {
-            Label {
-                Text("Not in this invite:\n" + failures.joined(separator: "\n"))
-            } icon: {
-                Image(systemName: "exclamationmark.circle")
-            }
-            .font(.footnote).foregroundStyle(Theme.attention)
-            .fixedSize(horizontal: false, vertical: true)
+            Callout(.warning, title: "Not in this invite", message: failures.joined(separator: "\n"))
         }
     }
 
@@ -285,10 +277,14 @@ struct InviteLinkButtons: View {
         if let url = URL(string: link) {
             ShareLink(item: url, subject: Text("Join me on herder")) {
                 Label("Share…", systemImage: "square.and.arrow.up")
+                    #if os(iOS)
                     .frame(maxWidth: .infinity)
+                    #endif
             }
             .buttonStyle(.primary)
+            #if os(iOS)
             .controlSize(.large)
+            #endif
             .frame(maxWidth: 150)
             .keyboardShortcut(.defaultAction)
             .accessibilityIdentifier("invite-share")

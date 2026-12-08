@@ -15,7 +15,7 @@ import Testing
 
     /// The machines the sharing device names in its link: mini-k8s only on Tailscale.
     nonisolated static let machines = [
-        ("devbox", "192.168.1.20"), ("nas", "192.168.1.31"), ("build-01", "192.168.1.147"),
+        ("devbox-in-the-upstairs-office", "192.168.1.20"), ("nas", "192.168.1.31"), ("build-01", "192.168.1.147"),
         ("mini-k8s", "100.71.3.22"), ("studio", "192.168.1.60"),
     ]
 
@@ -96,11 +96,22 @@ import Testing
         }, width: width, height: 1000, named: name)
     }
 
+    /// Draws `preview` dark as `name`, and light as `name` with "-light" before its extension.
     private func shoot(_ preview: some View, width: Double, height: Double, named name: String) throws {
-        let view = NSHostingView(rootView: preview.environment(\.colorScheme, .dark).frame(width: width, height: height))
+        try shoot(preview, width: width, height: height, scheme: .dark, named: name)
+        try shoot(preview, width: width, height: height, scheme: .light, named: name.replacing(".png", with: "-light.png"))
+    }
+
+    private func shoot(_ preview: some View, width: Double, height: Double, scheme: ColorScheme, named name: String) throws {
+        let root = preview
+            .environment(\.colorScheme, scheme)
+            .environment(\.forcedColorScheme, nil)
+            .environment(\.touchLayout, width < 500)
+            .frame(width: width, height: height)
+        let view = NSHostingView(rootView: root)
         view.frame = CGRect(x: 0, y: 0, width: width, height: height)
         let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
-        window.appearance = NSAppearance(named: .darkAqua)
+        window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
         window.contentView = view
         view.layoutSubtreeIfNeeded()
         let rep = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
@@ -114,8 +125,9 @@ import Testing
 }
 
 /// A sheet as the Mac draws it (`SheetScaffold`, 560 wide), or at the iPhone's width its
-/// content as the phone's full-width sheet lays it out.
-private struct SheetPreview<Content: View, Footer: View>: View {
+/// content as the phone's full-width sheet lays it out. The invite and claim tests draw theirs
+/// with it too.
+struct SheetPreview<Content: View, Footer: View>: View {
     let title: String
     let subtitle: String
     let hint: String
@@ -123,8 +135,16 @@ private struct SheetPreview<Content: View, Footer: View>: View {
     @ViewBuilder var footer: Footer
 
     var body: some View {
+        // The Mac's sheet as tall as the frame it is drawn in: a taller one would be centred
+        // in it, its title and buttons cut off.
+        GeometryReader { frame in
+            sheet(height: frame.size.height)
+        }
+    }
+
+    private func sheet(height: CGFloat) -> some View {
         ViewThatFits(in: .horizontal) {
-            SheetScaffold(title: title, subtitle: subtitle, height: 1000, hint: hint) {
+            SheetScaffold(title: title, subtitle: subtitle, height: height, hint: hint) {
                 content
             } footer: {
                 footer
@@ -132,7 +152,9 @@ private struct SheetPreview<Content: View, Footer: View>: View {
             VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title).font(.title3.weight(.bold)).foregroundStyle(Theme.text)
-                    Text(subtitle).font(.subheadline).foregroundStyle(Theme.secondary)
+                    if !subtitle.isEmpty {
+                        Text(subtitle).font(.subheadline).foregroundStyle(Theme.secondary)
+                    }
                 }
                 .padding(20)
                 VStack(alignment: .leading, spacing: 18) { content }

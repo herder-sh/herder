@@ -206,7 +206,8 @@ struct PeopleSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let error, shown == nil {
-                Text(error).font(.footnote).foregroundStyle(Theme.failure).accessibilityIdentifier("people-error")
+                Callout(.danger, title: "That change didn’t go through", message: error)
+                    .accessibilityIdentifier("people-error")
             }
             PeopleView(directory: directory, setRole: setRole,
                        show: { person in
@@ -294,13 +295,18 @@ struct PeoplePage: View {
         let machines = fleet.machines
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
+                let machine = machines.first { $0.hostId == hostId }
                 if let directory = people.directory(machines)?.only(hostId) {
                     PeopleSection(fleet: fleet, people: people, directory: directory, hostId: hostId, sheet: $sheet)
-                } else if people.failures.isEmpty {
-                    ProgressView().frame(maxWidth: .infinity, minHeight: 120)
+                } else if let failure = people.failures[hostId] {
+                    Callout(tone: .warning, title: "Couldn’t list the people on \(machine?.name ?? "this machine")", message: failure) {
+                        Button("Try Again") { Task { await people.reload(machines) } }.buttonStyle(.secondary)
+                    }
+                } else if let machine, machine.connection != .connected {
+                    EmptyState(symbol: "bolt.horizontal.circle", title: "\(machine.name) is offline",
+                               message: "Its people show here once it connects.")
                 } else {
-                    Text(people.failures.values.sorted().joined(separator: "\n"))
-                        .font(Theme.body).foregroundStyle(Theme.secondary)
+                    ProgressView().frame(maxWidth: .infinity, minHeight: 120)
                 }
             }
             .pageColumn()
@@ -326,7 +332,7 @@ struct PeopleLink: View {
 
     var body: some View {
         SettingsList(title: "People") {
-            SummaryRow(title: "People on this machine", summary: "Their roles here, and who can use it") {
+            SummaryRow(title: "People on this machine", summary: "Who can use it, and as what") {
                 pages.open(.people(hostId))
             }
         }

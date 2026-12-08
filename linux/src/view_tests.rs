@@ -2885,7 +2885,8 @@ fn the_acts_for_banner_says_when_the_agents_act_for_someone_gone() {
     assert_eq!(
         view.acts_for_banner().as_deref(),
         Some(
-            "Agents here act as dev, who isn't on box anymore. Send a prompt and they act as you."
+            "These agents act for someone who is no longer on box. Send a prompt and they act for \
+             you."
         )
     );
     let window = acted_for(&["alice", "dev"]);
