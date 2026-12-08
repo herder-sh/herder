@@ -222,42 +222,36 @@ fn artifact_response(
 }}
 *{{box-sizing:border-box}}
 body{{margin:0;display:grid;grid-template-rows:auto minmax(0,1fr);height:100dvh;background:var(--canvas);color:var(--text)}}
-header{{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:12px;padding:12px 24px;border-bottom:1px solid var(--stroke);background:var(--card)}}
-.identity{{display:flex;align-items:center;gap:12px;min-width:0}}
-.brand{{display:inline-flex;align-items:center;gap:8px;flex-shrink:0;padding-right:12px;border-right:1px solid var(--stroke);font:700 15px/1 ui-monospace,monospace;letter-spacing:-.05em}}
-.mark{{display:flex;flex:none;width:28px;height:28px;overflow:hidden;border-radius:6px}}
+header{{display:flex;align-items:center;gap:14px;min-height:44px;padding:0 12px;border-bottom:1px solid var(--stroke);background:var(--pane)}}
+.identity{{display:flex;align-items:center;gap:10px;min-width:0}}
+.mark{{display:flex;flex:none;width:24px;height:24px;overflow:hidden;border-radius:4px}}
 .mark svg{{display:block;width:100%;height:100%}}
-h1{{font-size:15px;font-weight:600;line-height:1.35;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
-.views,.actions{{display:flex;align-items:center;gap:8px}}
-.actions{{justify-self:end}}
-.views{{gap:2px;padding:3px;background:var(--pane);border:1px solid var(--stroke);border-radius:10px}}
-a,summary,.views span{{display:flex;align-items:center;justify-content:center;min-height:36px;padding:0 12px;font-size:13px;font-weight:600;color:var(--text);text-decoration:none;border-radius:7px;white-space:nowrap}}
+h1{{font-size:13px;font-weight:600;line-height:1.35;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
+.views,.actions{{display:flex;align-items:center;flex:none}}
+.views{{border-left:1px solid var(--stroke-strong);padding-left:6px}}
+.actions{{margin-left:auto}}
+a,summary,.views span{{display:flex;align-items:center;justify-content:center;min-height:42px;padding:0 9px;font-size:13px;color:var(--text);text-decoration:none;white-space:nowrap}}
 .views a{{color:var(--secondary)}}
-.views [aria-current=page]{{background:var(--card);color:var(--text);box-shadow:inset 0 -2px var(--accent),0 1px 3px #0002}}
-.actions > a,summary{{border:1px solid var(--stroke-strong)}}
+.views [aria-current=page]{{color:var(--text);font-weight:600;box-shadow:inset 0 -2px var(--accent)}}
 a:hover:not([aria-current=page]),summary:hover{{background:var(--raised)}}
-:focus-visible{{outline:2px solid var(--accent);outline-offset:2px}}
-details{{position:relative}} summary{{cursor:pointer;gap:10px;list-style:none}} summary::-webkit-details-marker{{display:none}}
-summary::after{{content:'';width:5px;height:5px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(45deg);margin-top:-3px}}
-ul{{position:absolute;right:0;top:calc(100% + 8px);z-index:1;min-width:168px;max-height:50vh;overflow:auto;background:var(--card);border:1px solid var(--stroke-strong);border-radius:10px;box-shadow:0 8px 24px #0002;padding:4px;margin:0;list-style:none}}
+:focus-visible{{outline:2px solid var(--accent);outline-offset:-2px}}
+details{{position:relative}} summary{{cursor:pointer;gap:8px;list-style:none}} summary::-webkit-details-marker{{display:none}}
+summary::after{{content:'';width:5px;height:5px;border-right:1px solid currentColor;border-bottom:1px solid currentColor;transform:rotate(45deg);margin-top:-3px}}
+ul{{position:absolute;right:0;top:calc(100% + 1px);z-index:1;min-width:152px;max-height:50vh;overflow:auto;background:var(--card);border:1px solid var(--stroke-strong);border-radius:4px;padding:3px;margin:0;list-style:none}}
 ul a{{justify-content:flex-start}}
 ul [aria-current=page]{{background:var(--accent-subtle)}}
-main{{min-width:0;min-height:0;margin:16px 24px 24px;overflow:hidden;background:var(--card);border:1px solid var(--stroke-strong);border-radius:12px}}
+main{{min-width:0;min-height:0;overflow:hidden;background:var(--card)}}
 iframe{{display:block;width:100%;height:100%;border:0;background:white}}
-pre{{height:100%;margin:0;padding:24px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.6 ui-monospace,monospace}}
+pre{{height:100%;margin:0;padding:16px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.6 ui-monospace,monospace}}
 @media(max-width:600px) {{
-  header{{grid-template-columns:minmax(0,1fr) auto;gap:8px;padding:10px 12px}}
-  .identity{{grid-column:1/-1;min-height:24px}}
-  .views{{justify-self:start}}
-  a,summary,.views span{{min-height:44px;padding:0 10px}}
-  main{{margin:8px;border-radius:8px}}
+  header{{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 8px;padding:0 8px}}
+  .identity{{grid-column:1/-1;min-height:36px;padding:0 4px;border-bottom:1px solid var(--stroke)}}
+  .views{{border-left:0;padding-left:0}}
+  a,summary,.views span{{min-height:44px;padding:0 8px}}
   pre{{padding:14px}}
 }}
-@media(max-width:350px) {{
-  .actions{{grid-column:1/-1;justify-self:start}}
-}}
 </style></head><body><header>
-<div class="identity"><span class="brand"><span class="mark" aria-hidden="true">{mark}</span>herder</span><h1>{title}</h1></div>
+<div class="identity"><span class="mark" role="img" aria-label="herder">{mark}</span><h1>{title}</h1></div>
 {tabs}
 <nav class="actions" aria-label="Artifact actions">
 <details><summary>Versions</summary><ul><li><a href='/a/{id}'>Latest</a></li>{list}</ul></details>
