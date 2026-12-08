@@ -426,7 +426,7 @@ pub fn card(failure: &Failure, card: &Card, ask: Rc<dyn Fn(Asked)>) -> gtk::Box 
         .build();
     for (at, action) in card.actions.iter().enumerate() {
         let (label, prominent) = match action {
-            Action::ContinueOn(_, label) => (format!("Continue on {label} Account"), false),
+            Action::ContinueOn(_, label) => (format!("Continue on the {label} account"), false),
             Action::Wait(_) => ("Wait".to_owned(), true),
             Action::Retry => ("Retry".to_owned(), true),
             Action::Details => ("Details".to_owned(), false),
@@ -460,7 +460,7 @@ pub fn card(failure: &Failure, card: &Card, ask: Rc<dyn Fn(Asked)>) -> gtk::Box 
             Action::Details => {
                 let shown = !details.get_visible();
                 details.set_visible(shown);
-                button.set_label(if shown { "Hide Details" } else { "Details" });
+                button.set_label(if shown { "Hide details" } else { "Details" });
             }
         });
         buttons.append(&button);

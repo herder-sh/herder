@@ -182,6 +182,7 @@ struct FailureBlock: View {
 /// A standing failure's card: what happened, then its fixes as buttons.
 // screen: failure-card
 struct FailureCardView: View {
+    @Environment(\.touchLayout) private var touch
     let failure: Failure
     let card: FailureCard
     let fleet: Fleet
@@ -228,10 +229,19 @@ struct FailureCardView: View {
                 IconButton(symbol: "xmark", help: "Close; it stays in the transcript as a line") { fleet.dismissFailure(key) }
                     .controlSize(.small)
             }
-            FlowLayout(spacing: Space.p8) {
-                ForEach(Array(card.actions.enumerated()), id: \.offset) { _, action in button(action) }
+            // On a touch screen the fixes stack, each as wide as the card; on the Mac they flow.
+            Group {
+                if touch {
+                    VStack(spacing: Space.p8) {
+                        ForEach(Array(card.actions.enumerated()), id: \.offset) { _, action in button(action) }
+                    }
+                } else {
+                    FlowLayout(spacing: Space.p8) {
+                        ForEach(Array(card.actions.enumerated()), id: \.offset) { _, action in button(action) }
+                    }
+                    .controlSize(.small)
+                }
             }
-            .controlSize(.small)
             .padding(.leading, Space.p32)
             if details {
                 TranscriptText(failure.error.message, style: .caption, monospaced: true, color: Theme.secondary)
@@ -257,9 +267,11 @@ struct FailureCardView: View {
         case .signIn:
             let job = failure.accountId.map { JobKey(hostId: key.hostId, kind: .relogin($0)) }
             let signingIn = job.map { fleet.activity[$0] != nil && fleet.activity.phase($0) != .ended } ?? false
-            Button(signingIn ? "Signing In… See Activity" : "Sign In Again") {
+            Button {
                 guard let accountId = failure.accountId else { return }
                 fleet.relogin(accountId, on: key.hostId)
+            } label: {
+                wide(signingIn ? "Signing in… See Activity" : "Sign in again")
             }
             .buttonStyle(.primary)
             .disabled(signingIn)
@@ -275,24 +287,35 @@ struct FailureCardView: View {
                     if let resend, fleet.refusals[key] == nil { await fleet.submit(resend, to: key) }
                 }
             } label: {
-                // A long label (an email) is cut in its middle, as an identifier is.
-                Text("Continue on \(label) Account").lineLimit(1).truncationMode(.middle)
+                // The account whole, as an identifier is: the label wraps at its spaces instead.
+                Text("Continue on the \(label.unbroken) account")
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: touch ? .infinity : nil)
+                    .accessibilityLabel("Continue on the \(label) account")
             }
             .buttonStyle(.secondary)
             .help("Moves this session to the \(label) account")
         case .wait:
-            Button("Wait") { waiting = true }
+            Button { waiting = true } label: { wide("Wait") }
                 .buttonStyle(.primary)
                 .help("The machine sends the message again once the limit resets")
         case .retry:
-            Button("Retry") {
+            Button {
                 guard let prompt = failure.prompt else { return }
                 Task { await fleet.submit(prompt, to: key) }
+            } label: {
+                wide("Retry")
             }
             .buttonStyle(.primary)
         case .details:
-            Button(details ? "Hide Details" : "Details") { details.toggle() }
+            Button { details.toggle() } label: { wide(details ? "Hide details" : "Details") }
                 .buttonStyle(.ghost)
         }
+    }
+
+    /// A fix's label, as wide as the card on a touch screen.
+    private func wide(_ title: String) -> some View {
+        Text(title).frame(maxWidth: touch ? .infinity : nil)
     }
 }

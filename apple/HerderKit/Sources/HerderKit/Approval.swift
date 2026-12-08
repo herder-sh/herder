@@ -81,7 +81,7 @@ struct ApprovalRequest: Equatable, Hashable {
 }
 
 /// Approving a request: Face ID signs what the machine asks, and the machine takes you as its
-/// owner or signs the terminal in. "Not Mine" declines it, and closing the Face ID prompt leaves
+/// owner or signs the terminal in. "Not mine" declines it, and closing the Face ID prompt leaves
 /// it to be asked again.
 @MainActor @Observable
 final class Approval {
