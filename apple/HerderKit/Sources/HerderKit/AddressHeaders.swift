@@ -57,33 +57,63 @@ struct AddressHeadersSheet: View {
     let fleet: Fleet
     let target: HeaderTarget
     @State private var text = ""
-    @State private var error: String?
+    @State private var error = ""
+    @State private var removal: DestructiveAction?
+    /// Set once the headers are removed, so the sheet closes after the confirmation does.
+    @State private var removed = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         SheetScaffold(title: "Proxy headers", subtitle: target.address, height: 420,
                       hint: "Kept on this device only, never sent to the machine.") {
-            Field(label: "Headers", hint: "One per line, as `Name: value`; for Cloudflare Access, `CF-Access-Client-Id` and `CF-Access-Client-Secret` of a service token.") {
-                InputBox(placeholder: "CF-Access-Client-Id: …", text: $text, mono: true, lines: 3...6)
+            FormField(label: "Headers", help: Self.help(target.names), error: error) {
+                TextInput(placeholder: "CF-Access-Client-Id: …", text: $text, mono: true, lines: 3...6)
                     .accessibilityIdentifier("address-headers")
-            }
-            if let names = AddressHeaders.summary(target.names) {
-                Text("\(names) now. Saving replaces them.").font(.footnote).foregroundStyle(Theme.secondary)
-            }
-            if let error {
-                Text(error).font(.footnote).foregroundStyle(Theme.failure)
             }
         } footer: {
             if !target.names.isEmpty {
-                ActionButton(title: "Remove", style: .secondary) { save([:]) }
+                Button("Remove headers…") { remove() }.buttonStyle(.danger)
             }
-            ActionButton(title: "Save", style: .primary) {
+            Button("Save") {
                 switch AddressHeaders.parse(text) {
                 case .success(let headers): save(headers)
                 case .failure(let failure): error = failure.message
                 }
             }
+            .buttonStyle(.primary)
+            .keyboardShortcut(.defaultAction)
             .accessibilityIdentifier("address-headers-save")
+        }
+        .destructiveConfirmation($removal)
+        .onChange(of: removal?.id) {
+            if removal == nil && removed { dismiss() }
+        }
+    }
+
+    /// The field's help: the format, and what saving does to the headers sent now.
+    static func help(_ names: [String]) -> String {
+        let format = "One per line, as `Name: value`; for Cloudflare Access, a service token’s `CF-Access-Client-Id` and `CF-Access-Client-Secret`."
+        guard let now = AddressHeaders.summary(names) else { return format }
+        return "\(format) \(now) now; saving replaces them."
+    }
+
+    /// Asks before this device stops sending the headers to the address.
+    private func remove() {
+        let fleet = fleet
+        let target = target
+        let names = target.names.sorted().joined(separator: ", ")
+        removal = DestructiveAction(
+            verb: "Remove", object: "proxy headers", identity: names, detail: target.address, scope: .device,
+            preposition: "on",
+            consequences: ["A login proxy in front of \(target.address) may refuse this device’s connection."],
+            recovery: "Paste the service token’s headers again.") {
+            do {
+                try fleet.setAddressHeaders(target.hostId, address: target.address, to: [:])
+                removed = true
+                return nil
+            } catch {
+                return describe(error)
+            }
         }
     }
 

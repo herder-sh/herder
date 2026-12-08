@@ -15,7 +15,8 @@ use herder_protocol::{
     SecretSet, Timestamp, UpdateStage, UpdateWhen,
 };
 
-use crate::destructive::{Removal, Scope};
+use crate::design::{self, DestructiveAction, Kind, Scope, Tone};
+use crate::destructive::Removal;
 use crate::hub::{is_hub, route_name};
 use crate::machines::MachineOps;
 use crate::mcp::McpServers;
@@ -847,12 +848,17 @@ impl Sections {
     ) {
         let all = self.state.borrow().all.clone();
         let hub = paired_hub(linked, &all).map_or_else(|| "its hub".to_owned(), |hub| hub.name);
-        let removal = Removal::new("Unlink", "hub", &hub, Scope::Machine(name.to_owned()))
-            .also(format!(
-                "{name} no longer backs up there nor fetches secrets from it."
-            ))
-            .also("What the hub already holds stays there.")
-            .undo("Link it again from here.");
+        let removal = Removal::new(
+            "Unlink",
+            "hub",
+            &hub,
+            crate::destructive::Scope::Machine(name.to_owned()),
+        )
+        .also(format!(
+            "{name} no longer backs up there nor fetches secrets from it."
+        ))
+        .also("What the hub already holds stays there.")
+        .undo("Link it again from here.");
         let this = self.clone();
         let (host_id, linked) = (host_id.clone(), linked.clone());
         crate::destructive::confirm(anchor, &removal, move || {
@@ -1232,13 +1238,14 @@ impl Sections {
             .title("Public addresses")
             .description(PUBLIC_CAPTION)
             .build();
+        let error = self.error(&machine.host_id, "public");
         match public {
             Some(Asked::Answered(addresses)) => {
                 if addresses.is_empty() {
                     group.add(
                         &adw::ActionRow::builder()
-                            .title("None yet")
-                            .subtitle("Reached only on its own networks, or through a hub")
+                            .title("None yet: reached only on its own networks, or through a hub")
+                            .css_classes(["dim-label"])
                             .build(),
                     );
                 }
@@ -1247,12 +1254,21 @@ impl Sections {
                         .title(glib::markup_escape_text(address))
                         .build();
                     row.add_css_class("mono");
-                    let remove = gtk::Button::builder()
-                        .icon_name("list-remove-symbolic")
-                        .tooltip_text("Remove")
-                        .valign(gtk::Align::Center)
-                        .build();
-                    remove.add_css_class("flat");
+                    let removal = DestructiveAction {
+                        verb: "Remove".to_owned(),
+                        object: "public address".to_owned(),
+                        identity: address.clone(),
+                        detail: String::new(),
+                        scope: Scope::Machine(machine.name.clone()),
+                        preposition: "from".to_owned(),
+                        consequences: vec![
+                            "Devices outside its networks stop dialling it there when they next \
+                             connect."
+                                .to_owned(),
+                        ],
+                        recovery: Some("Add it again here.".to_owned()),
+                        irreversible: None,
+                    };
                     let this = self.clone();
                     let host_id = machine.host_id.clone();
                     let kept: Vec<String> = addresses
@@ -1260,39 +1276,74 @@ impl Sections {
                         .filter(|a| *a != address)
                         .cloned()
                         .collect();
-                    remove.connect_clicked(move |_| {
-                        this.settings_addresses(&host_id, Some(kept.clone()));
-                    });
-                    row.add_suffix(&remove);
+                    row.add_suffix(&remote_page::removal_menu(
+                        &format!("Remove from {}…", machine.name),
+                        &removal,
+                        move || this.settings_addresses(&host_id, Some(kept.clone())),
+                    ));
                     group.add(&row);
                 }
-                let add = adw::EntryRow::builder()
-                    .title("e.g. home.example.net:7447 or https://hub.example.com")
-                    .show_apply_button(true)
+                let entry = adw::EntryRow::builder()
+                    .title("Add an address, as host:port or https://host")
+                    .use_markup(false)
                     .build();
-                add.add_css_class("mono");
+                let add = design::button("Add", Kind::Secondary);
+                add.set_sensitive(false);
+                {
+                    let add = add.clone();
+                    entry.connect_changed(move |entry| {
+                        add.set_sensitive(!entry.text().trim().is_empty());
+                    });
+                }
+                let adding = {
+                    let (this, host_id, addresses, entry) = (
+                        self.clone(),
+                        machine.host_id.clone(),
+                        addresses.clone(),
+                        entry.clone(),
+                    );
+                    move || {
+                        let typed = entry.text().trim().to_owned();
+                        if typed.is_empty() {
+                            return;
+                        }
+                        let mut wanted = addresses.clone();
+                        wanted.push(typed);
+                        this.settings_addresses(&host_id, Some(wanted));
+                    }
+                };
+                let adding = Rc::new(adding);
+                {
+                    let adding = Rc::clone(&adding);
+                    entry.connect_entry_activated(move |_| adding());
+                }
+                add.connect_clicked(move |_| adding());
+                entry.add_suffix(&add);
+                group.add(&entry);
+                if let Some(error) = error {
+                    group.add(&design::callout(Tone::Danger, &error, "", &[]));
+                }
+            }
+            Some(Asked::Failed(why)) => {
+                let again = design::button("Try Again", Kind::Secondary);
                 let this = self.clone();
                 let host_id = machine.host_id.clone();
-                let addresses = addresses.clone();
-                add.connect_apply(move |row| {
-                    let typed = row.text().trim().to_owned();
-                    if typed.is_empty() {
-                        return;
-                    }
-                    let mut wanted = addresses.clone();
-                    wanted.push(typed);
-                    this.settings_addresses(&host_id, Some(wanted));
-                });
-                group.add(&add);
+                again.connect_clicked(move |_| this.settings_addresses(&host_id, None));
+                group.add(&design::callout(
+                    Tone::Warning,
+                    &format!("Couldn’t read {}’s public addresses", machine.name),
+                    why,
+                    &[again],
+                ));
             }
             Some(Asked::Asking) | None => {
-                let row = adw::ActionRow::builder().title("Public addresses").build();
+                let row = adw::ActionRow::builder()
+                    .title("Reading its addresses…")
+                    .build();
                 row.add_suffix(&gtk::Spinner::builder().spinning(true).build());
                 group.add(&row);
             }
-            Some(Asked::Failed(_)) => {}
         }
-        self.error_row(&group, &machine.host_id, "public");
         group
     }
 
@@ -1998,14 +2049,17 @@ impl ConnectionFacts {
     /// Connection section.
     // screen: connection-card
     fn card(&self) -> gtk::Box {
-        let card = gtk::Box::new(gtk::Orientation::Vertical, 6);
+        let card = gtk::Box::new(gtk::Orientation::Vertical, 8);
         card.add_css_class("connection-card");
+        // As the design system's key/value list, but wrapped: a reason or advice is a
+        // sentence, never cut.
         for (label, value, mono) in &self.rows {
             let line = gtk::Box::new(gtk::Orientation::Horizontal, 12);
             let name = gtk::Label::builder()
                 .label(label)
                 .xalign(0.0)
                 .width_chars(14)
+                .valign(gtk::Align::Start)
                 .build();
             name.add_css_class("dim-label");
             line.append(&name);
@@ -2017,7 +2071,7 @@ impl ConnectionFacts {
                 .hexpand(true)
                 .build();
             if *mono {
-                value.add_css_class("mono");
+                value.add_css_class("monospace");
             }
             line.append(&value);
             card.append(&line);

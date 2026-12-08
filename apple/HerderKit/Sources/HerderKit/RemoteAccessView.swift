@@ -24,6 +24,7 @@ struct RemoteAccessReader<Content: View>: View {
         var options = offer ?? RemoteOptions()
         options.hub = hub?.hostId
         options.owner = hub?.role == .owner
+        options.online = hub?.connection == .connected
         options.tunnels = tunnels
         let access = FleetReach(machines: machines, hub: self.hub, resolved: resolved, interfaces: interfaces,
                                   seen: RemoteSightings.decode(sightings), options: options)
@@ -62,6 +63,7 @@ struct RemoteAccessReader<Content: View>: View {
         let fleet = fleet
         let changed = { changes += 1 }
         return RemoteActions(
+            refresh: { changed() },
             setRoute: { try fleet.setRoute($0, address: $1, to: $2) },
             setAddresses: { try fleet.setAddresses($0, to: $1) },
             importConfig: { try fleet.importWireGuard(name: $0, config: $1); changed() },
@@ -92,22 +94,22 @@ struct RemoteAccessReader<Content: View>: View {
     }
 }
 
-/// Hub's Remote access: the fleet's reach in a line, each route's mark under it, and the page a
-/// tap away.
+
+/// The Hub tab's Remote access: the fleet's reach in a row that opens the page.
 struct RemoteAccessSection: View {
     let access: FleetReach
     let open: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            SectionHeading(title: "Remote access")
-            RemoteAccessCard(access: access, open: open)
+        VStack(alignment: .leading, spacing: Space.p8) {
+            SectionHeader("Remote access")
+            SettingsGroup { RemoteAccessRow(access: access, open: open) }
         }
         .accessibilityIdentifier("hub-remote-access")
     }
 }
 
-/// The Hub tab's Remote access with several hubs: a card per hub, its name leading, each
+/// The Hub tab's Remote access with several hubs: a row per hub, its name leading, each
 /// opening that hub's Remote access page.
 struct HubsRemoteAccessSection: View {
     let fleet: Fleet
@@ -115,11 +117,14 @@ struct HubsRemoteAccessSection: View {
     @Environment(\.pages) private var pages
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            SectionHeading(title: "Remote access")
-            ForEach(hubs, id: \.self) { hub in
-                RemoteAccessReader(fleet: fleet, hub: hub) { access, _ in
-                    RemoteAccessCard(access: access, named: true) { pages.open(.remoteAccess(hub)) }
+        VStack(alignment: .leading, spacing: Space.p8) {
+            SectionHeader("Remote access", count: hubs.count)
+            SettingsGroup {
+                ForEach(Array(hubs.enumerated()), id: \.element) { index, hub in
+                    if index > 0 { RowDivider() }
+                    RemoteAccessReader(fleet: fleet, hub: hub) { access, _ in
+                        RemoteAccessRow(access: access, named: true) { pages.open(.remoteAccess(hub)) }
+                    }
                 }
             }
         }
@@ -127,46 +132,26 @@ struct HubsRemoteAccessSection: View {
     }
 }
 
-/// A hub's reach in a line, each route's mark under it; with `named`, the hub's name leads.
-struct RemoteAccessCard: View {
+/// A hub's reach in a row: where the fleet is reached from, and what carries it; with `named`,
+/// the hub's name leads.
+struct RemoteAccessRow: View {
     let access: FleetReach
     var named = false
     let open: () -> Void
 
     var body: some View {
-        let line = named ? "\(access.hub.name ?? "Hub") · \(access.summary)" : access.summary
-        Button(action: open) {
-            HStack(spacing: 12) {
-                RouteTile(symbol: "globe", state: access.overall)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(line).font(Theme.body.weight(.medium)).foregroundStyle(Theme.text)
-                        .fixedSize(horizontal: false, vertical: true)
-                    HStack(spacing: 12) {
-                        ForEach(access.routes, id: \.self) { route in
-                            HStack(spacing: 5) {
-                                RouteMark(state: route.state)
-                                Text(route.name).font(.caption).foregroundStyle(Theme.secondary).lineLimit(1)
-                            }
-                            .fixedSize()
-                        }
-                    }
-                }
-                Spacer(minLength: 8)
-                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Theme.tertiary)
-            }
-            .padding(.horizontal, Theme.cellPadding)
-            .padding(.vertical, 10)
-            .frame(maxWidth: .infinity, minHeight: Theme.tallRowHeight, alignment: .leading)
-            .background(.card, in: .rect(cornerRadius: Radius.lg))
-            .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke.opacity(0.6)))
-            .contentShape(.rect)
+        let title = named ? "\(access.hub.name ?? "Hub") · \(access.headline)" : access.headline
+        DataRow(title: title, subtitle: access.detail, open: open) {
+            RouteMark(state: access.overall)
+        } accessories: {
+            EmptyView()
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Remote access, \(line)")
+        .accessibilityIdentifier("remote-access-row")
     }
 }
 
-/// The Remote access page: how the fleet is reached now, in a line, then a tab per way in.
+/// The Remote access page: how the fleet is reached now, in the header; each machine's route;
+/// then every way in, one row each.
 // screen: remote-access
 struct RemoteAccessPage: View {
     let fleet: Fleet
@@ -184,53 +169,129 @@ struct RemoteAccessPage: View {
     }
 }
 
-/// A way in from outside home, the Remote access page's tabs.
-enum RemoteTab: Hashable, CaseIterable {
-    /// WireGuard configs of your own server, imported into herder.
+/// A way in from outside home: a row on the Remote access page.
+enum WayIn: Hashable, CaseIterable {
+    /// The hub's public address: a port forward, a TCP proxy or a tunnel of the owner's.
+    case publicAddress
+    case tailscale
+    /// A VPN app on this device that reaches home by itself.
+    case vpnApp
+    /// The owner's own WireGuard server, its configs imported into herder.
     case ownVpn
     /// herder's WireGuard endpoint on the hub.
     case hubWireGuard
-    /// The relay, the managed tunnel and a browser sign-in, in your Cloudflare account.
+    /// The tunnel and the relay the hub runs in the owner's Cloudflare account.
     case cloudflare
-    /// Tailscale, another VPN on this device, a port forward: nothing to set up in herder.
-    case others
+    /// A browser sign-in to a login in front of the hub's tunnel.
+    case frontDoor
 
-    /// The tab's name; shorter on a phone, where four share its width.
-    var title: String {
-        #if os(iOS)
+    /// Its one name, everywhere it is named.
+    var name: String {
         switch self {
-        case .ownVpn: "Your VPN"
-        case .hubWireGuard: "Hub"
-        case .cloudflare: "Cloudflare"
-        case .others: "Others"
-        }
-        #else
-        switch self {
-        case .ownVpn: "Your VPN"
+        case .publicAddress: "Public address"
+        case .tailscale: "Tailscale"
+        case .vpnApp: "VPN app"
+        case .ownVpn: "Your WireGuard"
         case .hubWireGuard: "Hub WireGuard"
         case .cloudflare: "Cloudflare"
-        case .others: "Tailscale & others"
+        case .frontDoor: "Browser sign-in"
         }
-        #endif
     }
 
-    /// How the tab's way in stands: its best route.
     func state(_ access: FleetReach) -> FleetReach.State {
         let options = access.options
         return switch self {
+        case .publicAddress: access.hub.state
+        case .tailscale: access.tailscaleState
+        case .vpnApp: access.router.state
         case .ownVpn: options.ownVpnState
         case .hubWireGuard: options.hubWireGuardState
-        case .cloudflare: FleetReach.best([options.tunnelState, options.relayState, access.frontDoorState])
-        case .others: FleetReach.best([access.tailscaleState, access.router.state, access.directState])
+        case .cloudflare: options.cloudflareState
+        case .frontDoor: access.frontDoorState
         }
     }
 
-    /// The tab the page opens on: the first way in that works, else the first set up (idle or
-    /// not seen yet), else
-    /// Your VPN.
-    static func first(_ access: FleetReach) -> RemoteTab {
-        allCases.first(where: { $0.state(access) == .working })
-            ?? allCases.first(where: { [.unseen, .idle].contains($0.state(access)) }) ?? .ownVpn
+    /// The state its row's mark shows. Hub WireGuard that is on and used here reads as on, a
+    /// green dot like the other ways in; the dashed ring stays for a check still running.
+    func mark(_ access: FleetReach) -> FleetReach.State {
+        let state = state(access)
+        if self == .hubWireGuard, state == .unseen, access.options.pending == nil { return .working }
+        return state
+    }
+
+    /// Whether the hub runs it, so it needs one and reads from the hub's answer.
+    var needsHub: Bool { [.publicAddress, .hubWireGuard, .cloudflare, .frontDoor].contains(self) }
+
+    /// Whether it is set up anywhere: its state says so, or the hub runs its WireGuard and
+    /// only this device has yet to use it.
+    func isSetUp(_ access: FleetReach) -> Bool {
+        state(access) != .notSetUp || (self == .hubWireGuard && access.options.hubWireGuard != nil)
+    }
+
+    /// How it stands, in a few words: "Working", "Not set up", "On 2 machines".
+    func value(_ access: FleetReach) -> String {
+        let options = access.options
+        if needsHub, access.hub.name == nil { return "Needs a hub" }
+        if [.hubWireGuard, .cloudflare].contains(self), let pending = options.pending { return pending }
+        let state = state(access)
+        switch self {
+        case .publicAddress:
+            guard let host = access.hub.host else { return "Not set up" }
+            return state == .wontWork ? "\(host) · doesn’t reach it" : host
+        case .tailscale:
+            guard !access.tailscale.isEmpty else { return "Not set up" }
+            let on = access.tailscale.count == 1 ? "1 machine" : "\(access.tailscale.count) machines"
+            let answering = access.tailscale.filter(\.answering).count
+            return answering == 0 ? on : "\(on) · \(answering) answering"
+        case .vpnApp:
+            guard state == .working else { return "None seen" }
+            return access.router.lastSeen.map { "Worked \(access.ago($0))" } ?? "Working"
+        case .ownVpn:
+            let imported = options.imported
+            guard !imported.isEmpty else { return "Not set up" }
+            let count = imported.count == 1 ? "1 config" : "\(imported.count) configs"
+            return "\(count) · " + (state == .working ? "up now" : "idle")
+        case .hubWireGuard:
+            guard options.hubWireGuard != nil else { return "Off" }
+            return state == .working ? "Working" : options.enrolled ? "On" : "On · not used here"
+        case .cloudflare:
+            guard options.tunnel != nil || options.relay != nil else { return "Not set up" }
+            return switch state {
+            case .working: "Working"
+            case .wontWork:
+                options.tunnelState == .working ? "Relay failed"
+                    : options.relayState == .working ? "Tunnel failed" : "Failed"
+            default: "Setting up…"
+            }
+        case .frontDoor:
+            if access.hub.signedIn { return "Signed in" }
+            return access.hub.signIn == nil ? "Not set up" : "Sign-in needed"
+        }
+    }
+
+    /// What it is, in a sentence, said while it is not set up.
+    var about: String {
+        switch self {
+        case .publicAddress: "A port forward, a TCP proxy or a tunnel of yours to the hub, its address saved on the hub’s page."
+        case .tailscale: "Machines and this device on one tailnet reach each other over it, with nothing to set up here."
+        case .vpnApp: "A VPN app on this device that reaches home is used by itself, with nothing to set up here."
+        case .ownVpn: "herder reaches home through your WireGuard server, such as a UniFi gateway, beside any other VPN."
+        case .hubWireGuard: "The hub answers WireGuard on one UDP port your router forwards; only devices you paired get an answer."
+        case .cloudflare: "With a Cloudflare API token, the hub runs a tunnel on a hostname of yours, or a relay for no public IP and no domain."
+        case .frontDoor: "A login such as Cloudflare Access in front of the hub’s tunnel, signed in to here with a browser."
+        }
+    }
+
+    /// The ways in as the page lists them: the one that won't work first, as it needs you, then
+    /// those working, set up, and not set up, each in the order of `allCases`.
+    static func sorted(_ access: FleetReach) -> [WayIn] {
+        let order: [FleetReach.State] = [.wontWork, .working, .unseen, .idle, .notSetUp]
+        return allCases.enumerated().sorted { a, b in
+            let (left, right) = (order.firstIndex(of: a.element.state(access)) ?? 0,
+                                 order.firstIndex(of: b.element.state(access)) ?? 0)
+            return left == right ? a.offset < b.offset : left < right
+        }
+        .map(\.element)
     }
 }
 
@@ -244,209 +305,143 @@ struct RemoteAccessView: View {
     /// "Remote access", or with several hubs "Remote access · draugelis".
     var title = "Remote access"
     let openMachine: (HostId) -> Void
-    @State private var tab: RemoteTab
-    @State private var showsDetail: Bool
+    @State private var open: WayIn?
+    @State private var importing: Bool
 
     init(access: FleetReach, machines: [MachineRoutes] = [], actions: RemoteActions = RemoteActions(),
-         title: String = "Remote access", tab: RemoteTab? = nil, showsDetail: Bool = false,
+         title: String = "Remote access", open: WayIn? = nil, importing: Bool = false,
          openMachine: @escaping (HostId) -> Void) {
         self.access = access
         self.machines = machines
         self.actions = actions
         self.title = title
         self.openMachine = openMachine
-        _tab = State(initialValue: tab ?? RemoteTab.first(access))
-        _showsDetail = State(initialValue: showsDetail)
+        _open = State(initialValue: open)
+        _importing = State(initialValue: importing)
     }
-
-    static let footnote = "Every connection is end-to-end encrypted to the machine, whatever carries it. None of these is required: use any, or none."
 
     var body: some View {
-        DetailPage(title: title) {
-            summary
-            VStack(alignment: .leading, spacing: 16) {
-                RemoteTabPicker(tab: $tab)
-                switch tab {
-                case .ownVpn: ownVpn
-                case .hubWireGuard: hubWireGuard
-                case .cloudflare: cloudflare
-                case .others: others
+        DetailPage(title: title, status: access.summary) {
+            // No way in is set up: the one thing to do is bring one.
+            if !WayIn.allCases.contains(where: { $0.isSetUp(access) }) && !importing {
+                Button("Import WireGuard config…") {
+                    withAnimation(Motion.standard) {
+                        open = .ownVpn
+                        importing = true
+                    }
+                }
+                .buttonStyle(.primary)
+                .accessibilityIdentifier("remote-access-import-primary")
+            }
+        } content: {
+            if let problem = access.options.problem {
+                Callout(tone: .warning, title: "Couldn’t read what \(access.hub.name ?? "the hub") sets up",
+                        message: problem) {
+                    Button("Try Again") { actions.refresh() }.buttonStyle(.secondary)
                 }
             }
-            Text(Self.footnote).font(.footnote).foregroundStyle(Theme.tertiary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    /// How the fleet is reached now, in a line, and every machine's route in another; a tap
-    /// shows the hub's public address and each machine's routes, to rank or pin.
-    private var summary: some View {
-        SettingsGroup {
-            Button {
-                withAnimation(.easeInOut(duration: 0.2)) { showsDetail.toggle() }
-            } label: {
-                HStack(spacing: 12) {
-                    RouteTile(symbol: "globe", state: access.overall)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(access.summary).font(Theme.body.weight(.medium)).foregroundStyle(Theme.text)
-                            .fixedSize(horizontal: false, vertical: true)
-                        let line = MachineRoutes.line(machines)
-                        if !line.isEmpty {
-                            Text(line).font(.subheadline.monospacedDigit()).foregroundStyle(Theme.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
+            if !machines.isEmpty {
+                VStack(alignment: .leading, spacing: Space.p8) {
+                    SectionHeader("Machines", count: machines.count)
+                    SettingsGroup { MachineRoutesList(machines: machines, actions: actions) }
+                }
+            }
+            VStack(alignment: .leading, spacing: Space.p8) {
+                SectionHeader("Ways in")
+                SettingsGroup {
+                    ForEach(Array(WayIn.sorted(access).enumerated()), id: \.element) { index, way in
+                        if index > 0 { RowDivider() }
+                        DisclosureRow(title: way.name, value: way.value(access),
+                                      isExpanded: Binding(get: { open == way }, set: { open = $0 ? way : nil })) {
+                            RouteMark(state: way.mark(access))
+                        } content: {
+                            WayInDetail(way: way, access: access, actions: actions, importing: $importing,
+                                        openMachine: openMachine)
                         }
-                    }
-                    Spacer(minLength: 8)
-                    Image(systemName: showsDetail ? "chevron.up" : "chevron.down")
-                        .font(.caption.weight(.semibold)).foregroundStyle(Theme.tertiary)
-                }
-                .padding(Theme.cellPadding)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("remote-access-summary")
-            if showsDetail {
-                hubFacts
-                if !machines.isEmpty {
-                    MachineRoutesList(machines: machines, actions: actions)
-                }
-            }
-        }
-    }
-
-    @ViewBuilder private var hubFacts: some View {
-        let hub = access.hub
-        if let hostId = hub.hostId, let name = hub.name {
-            RowDivider()
-            FactRow(label: "Public address") {
-                Text(hub.host ?? "None, which is fine").font(hub.host == nil ? Theme.body : Theme.mono)
-            }
-            if hub.address != nil {
-                RowDivider()
-                FactRow(label: "Checked") { Text(access.checked) }
-            }
-            if let address = hub.address, AddressHeaders.takesHeaders(address) {
-                RowDivider()
-                FactRow(label: "Proxy headers") {
-                    Text(AddressHeaders.summary(hub.frontDoor) ?? "None, which is fine")
-                }
-            }
-            if !hub.relays.isEmpty {
-                RowDivider()
-                FactRow(label: "Relays to") { Text(Directory.list(hub.relays)) }
-            }
-            RowDivider()
-            HStack {
-                Text("Public addresses and proxy headers are set on \(name)’s page.")
-                    .font(.caption).foregroundStyle(Theme.tertiary).fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 8)
-                SettingsButton(title: "Open \(name)") { openMachine(hostId) }.fixedSize()
-                    .accessibilityIdentifier("remote-access-open-hub")
-            }
-            .padding(.horizontal, Theme.cellPadding)
-            .padding(.vertical, 8)
-        }
-    }
-
-    // MARK: The tabs
-
-    private var ownVpn: some View {
-        RouteCard(title: "WireGuard configs", symbol: "key.horizontal", state: access.options.ownVpnState,
-                  line: access.options.ownVpnLine, options: SetupOption.ownVpn(access)) {
-            OwnVpnFacts(access: access, actions: actions)
-        }
-        .accessibilityIdentifier("remote-access-own-vpn")
-    }
-
-    @ViewBuilder private var hubWireGuard: some View {
-        let options = access.options
-        if options.hub == nil {
-            RouteCard(title: "herder’s WireGuard on the hub", symbol: "network.badge.shield.half.filled",
-                      state: .notSetUp, line: SetupOption.needsHub, options: [SetupOption.hub]) { EmptyView() }
-                .accessibilityIdentifier("remote-access-hub-wireguard")
-        } else {
-            RouteCard(title: "herder’s WireGuard on the hub", symbol: "network.badge.shield.half.filled",
-                      state: options.hubWireGuardState, line: options.hubWireGuardLine,
-                      options: SetupOption.hubWireGuard(access)) {
-                HubWireGuardFacts(options: options, actions: actions)
-            }
-            .accessibilityIdentifier("remote-access-hub-wireguard")
-        }
-    }
-
-    @ViewBuilder private var cloudflare: some View {
-        let options = access.options
-        if options.hub == nil {
-            RouteCard(title: "Set up by the hub", symbol: "cloud", state: .notSetUp, line: SetupOption.needsHub,
-                      options: [SetupOption.hub]) { EmptyView() }
-                .accessibilityIdentifier("remote-access-cloudflare")
-        } else {
-            RouteCard(title: "Relay and tunnel, set up by the hub", symbol: "cloud", state: options.cloudflareState,
-                      line: options.cloudflareLine, options: SetupOption.cloudflare(access)) {
-                CloudflareFacts(options: options, actions: actions)
-            }
-            .accessibilityIdentifier("remote-access-cloudflare")
-        }
-        RouteCard(title: "Browser sign-in", symbol: "person.badge.key", state: access.frontDoorState,
-                  line: access.frontDoorLine, options: SetupOption.frontDoor(access)) {
-            FrontDoorFacts(hub: access.hub, actions: actions)
-        }
-        .accessibilityIdentifier("remote-access-front-door")
-    }
-
-    @ViewBuilder private var others: some View {
-        Text("These carry herder by themselves once they reach your machines: nothing to set up here.")
-            .font(.footnote).foregroundStyle(Theme.secondary).fixedSize(horizontal: false, vertical: true)
-        RouteCard(title: "Tailscale", symbol: "lock.shield", state: access.tailscaleState,
-                  line: access.tailscaleLine, options: SetupOption.tailscale, opensSteps: false) {
-            ForEach(access.tailscale) { machine in
-                RowDivider()
-                FactRow(label: machine.name) {
-                    HStack(spacing: 6) {
-                        RouteMark(state: machine.answering || machine.lastSeen != nil ? .working : .unseen)
-                        Text(access.label(machine))
+                        .accessibilityIdentifier("remote-access-\(way)")
                     }
                 }
             }
         }
-        .accessibilityIdentifier("remote-access-tailscale")
-        RouteCard(title: "Another VPN on this device", symbol: "house.and.flag", state: access.router.state,
-                  line: access.routerLine, options: []) {
-            if access.router.state == .working {
-                RowDivider()
-                FactRow(label: "Home subnets") {
-                    Text(access.router.subnets.joined(separator: ", ")).font(Theme.mono)
-                }
-            }
-        }
-        .accessibilityIdentifier("remote-access-router")
-        RouteCard(title: "Port forward or proxy", symbol: "arrow.left.arrow.right", state: access.directState,
-                  line: access.directLine, options: SetupOption.direct(access), opensSteps: false) { EmptyView() }
-            .accessibilityIdentifier("remote-access-direct")
     }
 }
 
-/// The tabs as a segmented control where its four segments fit, else as a menu, so a narrow
-/// phone at a large text size never gets a control wider than its screen.
-struct RemoteTabPicker: View {
-    @Binding var tab: RemoteTab
+/// A way in, opened: what it is while not set up, its facts and controls, and how to set it
+/// up behind a disclosure.
+private struct WayInDetail: View {
+    let way: WayIn
+    let access: FleetReach
+    let actions: RemoteActions
+    @Binding var importing: Bool
+    let openMachine: (HostId) -> Void
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            picker.pickerStyle(.segmented)
-            picker.pickerStyle(.menu).fixedSize()
-        }
-        .accessibilityIdentifier("remote-access-tabs")
-    }
-
-    private var picker: some View {
-        Picker("Way in", selection: $tab) {
-            ForEach(RemoteTab.allCases, id: \.self) { tab in
-                Text(tab.title).tag(tab)
+        let state = way.state(access)
+        VStack(alignment: .leading, spacing: Space.p12) {
+            if !way.isSetUp(access) && !(way == .ownVpn && importing) {
+                Text(way.about).font(Theme.body).foregroundStyle(Theme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            facts
+            if state != .working, !(way == .ownVpn && importing) {
+                SetupSteps(options: SetupOption.steps(way, access))
             }
         }
-        .labelsHidden()
+        // Under the row's title, past its mark: one leading edge for all it holds.
+        .padding(.leading, RouteMark.width + Space.p12)
+    }
+
+    @ViewBuilder private var facts: some View {
+        let hub = access.hub
+        let hubName = hub.name ?? "the hub"
+        switch way {
+        case .publicAddress:
+            if let hostId = hub.hostId, let name = hub.name {
+                if let address = hub.address {
+                    KeyValueList(keyWidth: 110) {
+                        KeyValueRow("Address", address, mono: true, copyable: true)
+                        KeyValueRow("Check", access.checked)
+                        if AddressHeaders.takesHeaders(address) {
+                            KeyValueRow("Proxy headers", (AddressHeaders.summary(hub.frontDoor) ?? "None").unbroken)
+                        }
+                    }
+                }
+                Button("Open \(name)") { openMachine(hostId) }
+                    .buttonStyle(.secondary).controlSize(.small)
+                    .accessibilityIdentifier("remote-access-open-hub")
+            }
+        case .tailscale:
+            if !access.tailscale.isEmpty {
+                KeyValueList(keyWidth: 110) {
+                    ForEach(access.tailscale) { machine in
+                        KeyValueRow(key: machine.name) {
+                            HStack(spacing: Space.p6) {
+                                RouteMark(state: machine.answering || machine.lastSeen != nil ? .working : .unseen)
+                                Text(access.label(machine)).font(Theme.body).foregroundStyle(Theme.text)
+                            }
+                        }
+                    }
+                }
+            }
+        case .vpnApp:
+            if access.router.state == .working {
+                KeyValueList(keyWidth: 110) {
+                    KeyValueRow("Home subnets", access.router.subnets.joined(separator: ", "), mono: true)
+                }
+            }
+        case .ownVpn:
+            OwnVpnFacts(access: access, actions: actions, importing: $importing)
+        case .hubWireGuard:
+            if access.options.hub != nil {
+                HubWireGuardFacts(options: access.options, hubName: hubName, actions: actions)
+            }
+        case .cloudflare:
+            if access.options.hub != nil {
+                CloudflareFacts(options: access.options, hubName: hubName, actions: actions)
+            }
+        case .frontDoor:
+            FrontDoorFacts(hub: hub, actions: actions)
+        }
     }
 }
 
@@ -461,23 +456,18 @@ struct FrontDoorFacts: View {
 
     var body: some View {
         if let title = hub.signIn, let address = hub.address {
-            RowDivider()
-            HStack(spacing: 10) {
-                if signingIn {
-                    Text("Waiting for you to sign in in the browser…").font(.footnote).foregroundStyle(Theme.secondary)
-                }
-                Spacer(minLength: 0)
-                SettingsButton(title: title, style: .primary) { signIn(address) }
-                    .fixedSize()
+            HStack(spacing: Space.p12) {
+                Button(title) { signIn(address) }
+                    .buttonStyle(.primary).controlSize(.small)
                     .disabled(signingIn)
                     .accessibilityIdentifier("remote-access-front-door-sign-in")
+                if signingIn {
+                    Text("Waiting for you to sign in in the browser…").font(Theme.meta).foregroundStyle(Theme.secondary)
+                }
             }
-            .padding(.horizontal, Theme.cellPadding)
-            .padding(.vertical, 8)
         }
         if let error {
-            Text(error).font(.footnote).foregroundStyle(Theme.failure)
-                .padding(.horizontal, Theme.cellPadding).padding(.bottom, 8)
+            Callout(.danger, title: error)
         }
     }
 
@@ -501,108 +491,29 @@ struct FrontDoorFacts: View {
     }
 }
 
-/// A route's card: its name over a box with its mark, state and line, its facts, and **How
-/// to set it up** when it has steps, open while the route does not work yet unless told not to.
-struct RouteCard<Facts: View>: View {
-    let title: String
-    let symbol: String
-    let state: FleetReach.State
-    let line: String
-    let options: [SetupOption]
-    let facts: Facts
-    @State private var showsSteps: Bool
-
-    /// `opensSteps`: whether the steps start open while the route does not work.
-    init(title: String, symbol: String, state: FleetReach.State, line: String, options: [SetupOption],
-         opensSteps: Bool = true, @ViewBuilder facts: () -> Facts) {
-        self.title = title
-        self.symbol = symbol
-        self.state = state
-        self.line = line
-        self.options = options
-        self.facts = facts()
-        _showsSteps = State(initialValue: opensSteps && state != .working)
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            SectionHeading(title: title)
-            SettingsGroup {
-                HStack(alignment: .top, spacing: 12) {
-                    RouteTile(symbol: symbol, state: state)
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 6) {
-                            RouteMark(state: state)
-                            Text(state.label).font(.caption.weight(.medium)).foregroundStyle(Theme.secondary)
-                        }
-                        Text(line).font(Theme.body).foregroundStyle(Theme.text)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    Spacer(minLength: 0)
-                }
-                .padding(Theme.cellPadding)
-                facts
-                if !options.isEmpty {
-                    steps
-                }
-            }
-        }
-    }
-
-    @ViewBuilder private var steps: some View {
-        RowDivider()
-        Button {
-            withAnimation(.easeInOut(duration: 0.2)) { showsSteps.toggle() }
-        } label: {
-            HStack {
-                Text("How to set it up").font(.subheadline.weight(.medium)).foregroundStyle(Theme.accent)
-                Spacer(minLength: 8)
-                Image(systemName: showsSteps ? "chevron.up" : "chevron.down")
-                    .font(.caption.weight(.semibold)).foregroundStyle(Theme.tertiary)
-            }
-            .padding(.horizontal, Theme.cellPadding)
-            .frame(maxWidth: .infinity, minHeight: Theme.rowHeight, alignment: .leading)
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("setup-steps-toggle")
-        if showsSteps {
-            SetupSteps(options: options)
-        }
-    }
-}
-
-/// A label and its value in a route's card.
-struct FactRow<Value: View>: View {
-    let label: String
-    @ViewBuilder var value: Value
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text(label).font(.subheadline).foregroundStyle(Theme.secondary).lineLimit(1).layoutPriority(1)
-            Spacer(minLength: 8)
-            value
-                .font(.subheadline).foregroundStyle(Theme.text)
-                .multilineTextAlignment(.trailing)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(.horizontal, Theme.cellPadding)
-        .padding(.vertical, 10)
-    }
-}
-
 /// One way to set a route up: its name and a few numbered steps, in Markdown.
 struct SetupOption: Hashable, Identifiable {
     var id: String { title }
     let title: String
     let steps: [String]
 
-    /// What a way in the hub runs says with no hub.
-    static let needsHub = "Needs a hub. A hub keeps session copies and relays to every machine that syncs to it."
-
     static let hub = SetupOption(title: "First, a hub", steps: [
         "Add one with **Add a Machine › Kubernetes**, or turn a machine that is always on into one.",
     ])
+
+    /// How to set `way` up, a hub first when it needs one and there is none.
+    static func steps(_ way: WayIn, _ access: FleetReach) -> [SetupOption] {
+        let options: [SetupOption] = switch way {
+        case .publicAddress: direct(access)
+        case .tailscale: tailscale
+        case .vpnApp: []
+        case .ownVpn: ownVpn(access)
+        case .hubWireGuard: hubWireGuard(access)
+        case .cloudflare: cloudflare(access)
+        case .frontDoor: frontDoor(access)
+        }
+        return way.needsHub && access.hub.name == nil ? [hub] + options : options
+    }
 
     /// "**Public addresses** on herder-hub-0’s page".
     private static func addresses(_ access: FleetReach) -> String {
@@ -612,10 +523,12 @@ struct SetupOption: Hashable, Identifiable {
     /// Your own WireGuard server's config, imported once.
     static func ownVpn(_ access: FleetReach) -> [SetupOption] {
         let subnets = access.homeSubnets.isEmpty ? "" : " (`\(access.homeSubnets.joined(separator: ", "))`)"
+        // The button as it reads above the steps.
+        let importLabel = access.options.imported.isEmpty ? "Import WireGuard config…" : "Import Another…"
         #if os(iOS)
-        let bring = "Tap **Import a WireGuard Config…**, then **Scan QR Code…** and point it at the code your server shows, or choose its `.conf` file."
+        let bring = "Tap **\(importLabel)**, then **Scan QR Code…** and point it at the code your server shows, or choose its `.conf` file."
         #else
-        let bring = "Click **Import a WireGuard Config…**, then **Choose File…** for its `.conf`, or paste the config’s text."
+        let bring = "Click **\(importLabel)**, then **Choose File…** for its `.conf`, or paste the config’s text."
         #endif
         return [
             SetupOption(title: "Import your WireGuard server’s config", steps: [
@@ -639,19 +552,13 @@ struct SetupOption: Hashable, Identifiable {
         ]
     }
 
-    /// What the hub needs to set the relay or the tunnel up, and the tunnel made by hand.
+    /// What the hub needs to set the relay or the tunnel up.
     static func cloudflare(_ access: FleetReach) -> [SetupOption] {
-        let name = access.hub.name ?? "the hub"
-        return [
+        [
             SetupOption(title: "Set up by the hub", steps: [
                 "In Cloudflare, **My Profile › API Tokens**, create a token with Workers Scripts, Cloudflare Tunnel and DNS edit.",
                 "**Set Up…** above with your account ID and the token. Give a hostname on your zone for a tunnel, or turn on **Relay** for no public IP and no domain.",
                 "Every device picks the new address up when it next connects.",
-            ]),
-            SetupOption(title: "Or run your own Cloudflare Tunnel", steps: [
-                "Give \(name) a tunnel listener: `tunnel = \"127.0.0.1:7448\"` in its `daemon.toml`, then restart it.",
-                "Run `cloudflared tunnel create hub` and `cloudflared tunnel route dns hub hub.example.com`, its ingress pointed at `http://127.0.0.1:7448`.",
-                "Add `https://hub.example.com` under \(addresses(access)).",
             ]),
         ]
     }
@@ -676,10 +583,11 @@ struct SetupOption: Hashable, Identifiable {
         ]),
     ]
 
-    /// A port forward or a reverse proxy to the hub, then its address once.
+    /// A port forward, a reverse proxy or a Cloudflare Tunnel of the owner's to the hub, then
+    /// its address once.
     static func direct(_ access: FleetReach) -> [SetupOption] {
         let name = access.hub.name ?? "the hub"
-        var options = [
+        return [
             SetupOption(title: "Port forward", steps: [
                 "On your router, forward a TCP port to \(name)’s port: 7448 for a hub `herder hub install` set up.",
                 "Give it a fixed public IP or a dynamic DNS name, and add it as `home.example.net:7448` under \(addresses(access)).",
@@ -688,65 +596,76 @@ struct SetupOption: Hashable, Identifiable {
                 "Pass TCP through to \(name) without ending TLS (an nginx `stream` block, HAProxy in `mode tcp`, a LoadBalancer Service).",
                 "Add the proxy’s `host:port` under \(addresses(access)).",
             ]),
+            SetupOption(title: "Your own Cloudflare Tunnel", steps: [
+                "Give \(name) a tunnel listener: `tunnel = \"127.0.0.1:7448\"` in its `daemon.toml`, then restart it.",
+                "Run `cloudflared tunnel create hub` and `cloudflared tunnel route dns hub hub.example.com`, its ingress pointed at `http://127.0.0.1:7448`.",
+                "Add `https://hub.example.com` under \(addresses(access)).",
+            ]),
         ]
-        if access.hub.name == nil { options.insert(Self.hub, at: 0) }
-        return options
     }
 }
 
-/// Each option's name and its numbered steps, commands in monospace.
-private struct SetupSteps: View {
+/// How to set a way in up, folded under a quiet link until asked for: each option's name and
+/// its numbered steps, commands in monospace.
+struct SetupSteps: View {
     let options: [SetupOption]
+    @State private var shown = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            ForEach(options) { option in
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(option.title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text)
-                    ForEach(Array(option.steps.enumerated()), id: \.offset) { index, step in
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Text("\(index + 1).").font(.caption.monospacedDigit()).foregroundStyle(Theme.tertiary)
-                                .frame(width: 16, alignment: .trailing)
-                            Text(LocalizedStringKey(step)).font(.footnote).foregroundStyle(Theme.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
+        if !options.isEmpty {
+            VStack(alignment: .leading, spacing: Space.p12) {
+                Button {
+                    withAnimation(Motion.standard) { shown.toggle() }
+                } label: {
+                    HStack(spacing: Space.p4) {
+                        Text("How to set it up")
+                        Image(systemName: "chevron.down").imageScale(.small)
+                            .rotationEffect(.degrees(shown ? 180 : 0))
+                    }
+                    .font(Theme.label)
+                    .foregroundStyle(Theme.secondary)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .hitTarget()
+                .accessibilityIdentifier("setup-steps-toggle")
+                if shown {
+                    VStack(alignment: .leading, spacing: Space.p16) {
+                        ForEach(options) { option in
+                            VStack(alignment: .leading, spacing: Space.p6) {
+                                Text(option.title).font(Theme.title).foregroundStyle(Theme.text)
+                                ForEach(Array(option.steps.enumerated()), id: \.offset) { index, step in
+                                    HStack(alignment: .firstTextBaseline, spacing: Space.p8) {
+                                        Text("\(index + 1).").font(Theme.meta.monospacedDigit())
+                                            .foregroundStyle(Theme.tertiary)
+                                            .frame(width: 16, alignment: .trailing)
+                                        Text(LocalizedStringKey(Self.unbrokenCode(step))).font(Theme.body).foregroundStyle(Theme.secondary)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                    }
+                                }
+                            }
                         }
                     }
+                    .textSelection(.enabled)
                 }
             }
         }
-        .textSelection(.enabled)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, Theme.cellPadding)
-        .padding(.bottom, Theme.cellPadding)
     }
 }
 
-/// A route's symbol on a tile, tinted green when it works, amber when it won't, grey otherwise.
-private struct RouteTile: View {
-    let symbol: String
-    let state: FleetReach.State
-
-    private var tint: Color {
-        switch state {
-        case .working: Theme.success
-        case .wontWork: Theme.attention
-        case .unseen, .notSetUp, .idle: Theme.tertiary
-        }
-    }
-
-    var body: some View {
-        Image(systemName: symbol)
-            .font(.body)
-            .foregroundStyle(tint)
-            .frame(width: 32, height: 32)
-            .background(tint.opacity(0.16), in: .rect(cornerRadius: 8))
-            .accessibilityHidden(true)
+extension SetupSteps {
+    /// `step` with each `code` span unbroken, so a command or a path wraps only at its spaces
+    /// and after its "/" or ".", never at a hyphen inside it.
+    static func unbrokenCode(_ step: String) -> String {
+        let parts = step.split(separator: "`", omittingEmptySubsequences: false)
+        return parts.enumerated().map { index, part in index.isMultiple(of: 2) ? String(part) : String(part).unbroken }
+            .joined(separator: "`")
     }
 }
 
-/// A route's state as a small mark: a green dot when it works, a dashed ring when set up and
-/// unseen, a ring when not set up, an amber triangle only when it cannot work. Never red: a
-/// route not set up is a choice.
+/// A route's state as a small mark, always beside the word that says it: a green dot when it
+/// works, a dashed ring when set up and unseen, a ring when not set up, a grey dot when idle,
+/// an amber triangle only when it cannot work. Never red: a route not set up is a choice.
 struct RouteMark: View {
     let state: FleetReach.State
 
@@ -754,18 +673,23 @@ struct RouteMark: View {
         Group {
             switch state {
             case .working:
-                Circle().fill(Theme.success).frame(width: 8, height: 8)
+                Circle().fill(Theme.success)
             case .unseen:
                 Circle().strokeBorder(Theme.tertiary, style: StrokeStyle(lineWidth: 1.5, dash: [2, 2]))
-                    .frame(width: 8, height: 8)
             case .notSetUp:
-                Circle().strokeBorder(Theme.tertiary, lineWidth: 1.5).frame(width: 8, height: 8)
+                Circle().strokeBorder(Theme.idle, lineWidth: 1.5)
             case .idle:
-                Circle().fill(Theme.tertiary).frame(width: 8, height: 8)
+                Circle().fill(Theme.tertiary)
             case .wontWork:
-                Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 9)).foregroundStyle(Theme.attention)
+                Image(systemName: "exclamationmark.triangle.fill").resizable().scaledToFit()
+                    .foregroundStyle(Theme.attention)
             }
         }
+        .frame(width: 8, height: 8)
+        .frame(width: Self.width)
         .accessibilityHidden(true)
     }
+
+    /// The width the mark takes in a row.
+    static let width: CGFloat = 12
 }

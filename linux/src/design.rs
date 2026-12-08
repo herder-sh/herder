@@ -771,9 +771,9 @@ fn account(
         }
     }
     let remove = if scope.is_fleet_wide() {
-        "Remove from Hub…"
+        "Remove from hub…"
     } else {
-        "Remove from This Machine…"
+        "Remove from this machine…"
     };
     let opener = interactive.then(|| {
         let open: Box<dyn Fn(&gtk::Button)> = Box::new(|from: &gtk::Button| {

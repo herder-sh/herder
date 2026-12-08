@@ -22,7 +22,20 @@ func interface(_ name: String, _ address: String, _ netmask: String = "255.255.2
 @MainActor struct RemoteAccessTests {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
 
-    /// With nothing set up, every route says so quietly, and the summary offers to set one up.
+    /// The import step names the button as it reads above it, and a command in a step keeps
+    /// its hyphens unbroken.
+    @Test func theStepsNameTheButtonShownAndKeepCommandsWhole() {
+        let none = FleetReach(machines: [], now: now)
+        let one = FleetReach(machines: [], options: RemoteOptions(tunnels: [homeTunnel()]), now: now)
+        #expect(SetupOption.ownVpn(none)[0].steps[1].contains("**Import WireGuard config…**"))
+        #expect(SetupOption.ownVpn(one)[0].steps[1].contains("**Import Another…**"))
+        let step = SetupSteps.unbrokenCode("Run `herder-hub install` then **Set Up…**")
+        #expect(step == "Run `\("herder-hub install".unbroken)` then **Set Up…**")
+        #expect(step.contains("herder\u{2060}-\u{2060}hub"))
+    }
+
+    /// With nothing set up, every way in says so in a word, and the summary that it is reached
+    /// only at home.
     @Test func nothingSetUpIsQuiet() {
         let machines = Array(sampleFleetMachines(now: now).prefix(3)).map { machine in
             var machine = machine
@@ -33,14 +46,24 @@ func interface(_ name: String, _ address: String, _ netmask: String = "255.255.2
         #expect(access.hub == FleetReach.Hub())
         #expect(access.tailscaleState == .notSetUp && access.router.state == .notSetUp)
         #expect(access.overall == .notSetUp)
-        #expect(access.summary == "Reached at home only · set up access from anywhere")
-        #expect(access.tailscaleLine == "No machine has a Tailscale address")
-        #expect(access.routerLine.hasPrefix("None seen yet."))
-        #expect(access.routes.map(\.state) == [.notSetUp, .notSetUp, .notSetUp])
+        #expect(access.summary == "Reached only at home" && access.detail == "")
+        #expect(WayIn.tailscale.value(access) == "Not set up" && WayIn.vpnApp.value(access) == "None seen")
+        // What the hub runs needs one first.
+        #expect(WayIn.hubWireGuard.value(access) == "Needs a hub" && WayIn.publicAddress.value(access) == "Needs a hub")
+        #expect(WayIn.allCases.allSatisfy { $0.state(access) == .notSetUp })
+        #expect(!WayIn.allCases.contains { $0.isSetUp(access) })
+        // The hub's WireGuard, on and unused here, is set up: the page offers its switch,
+        // not an import.
+        var options = RemoteOptions()
+        options.hubWireGuard = "home.example.net:51820"
+        let hubOn = FleetReach(machines: machines, options: options, now: now)
+        #expect(WayIn.hubWireGuard.state(hubOn) == .notSetUp && WayIn.hubWireGuard.isSetUp(hubOn))
         // A split config routes the subnets the machines answer on.
         #expect(access.homeSubnets == ["192.168.1.0/24"])
         #expect(SetupOption.ownVpn(access)[0].steps[2].contains("(`192.168.1.0/24`)"))
-        #expect(SetupOption.direct(access).map(\.title) == ["First, a hub", "Port forward", "Reverse proxy"])
+        #expect(SetupOption.steps(.publicAddress, access).map(\.title)
+            == ["First, a hub", "Port forward", "Reverse proxy", "Your own Cloudflare Tunnel"])
+        #expect(SetupOption.steps(.tailscale, access).map(\.title) == ["Tailscale"])
     }
 
     /// Through the hub works while this device is connected at its public address, and is
@@ -53,14 +76,16 @@ func interface(_ name: String, _ address: String, _ netmask: String = "255.255.2
         #expect(home.hub.frontDoor == ["cf-access-client-id", "cf-access-client-secret"])
         #expect(home.hub.relays == ["trash-can-01", "work-mbp"])
         #expect(home.checked == "Not seen working from outside yet")
-        #expect(home.summary == "Reachable over Tailscale")
+        #expect(home.summary == "Reachable from anywhere, through Tailscale")
+        #expect(home.headline == "Reachable from anywhere" && home.detail == "Through Tailscale")
+        #expect(WayIn.publicAddress.value(home) == "hub.example.com")
         #expect(home.sightings == ["tailscale:h-can"])
 
         // Away, through the tunnel.
         machines[3].address = "wss://hub.example.com"
         let away = FleetReach(machines: machines, now: now)
         #expect(away.hub.state == .working && away.checked == "Connected through it now")
-        #expect(away.summary == "Reachable from anywhere through the hub")
+        #expect(away.summary == "Reachable from anywhere, through the hub and Tailscale")
         #expect(away.sightings.contains("hub:wss://hub.example.com"))
 
         // Back home, it is remembered.
@@ -68,7 +93,7 @@ func interface(_ name: String, _ address: String, _ netmask: String = "255.255.2
         let seen = ["hub:wss://hub.example.com": now.addingTimeInterval(-2 * 3600)]
         let later = FleetReach(machines: machines, seen: seen, now: now)
         #expect(later.hub.state == .working && later.checked == "Worked from outside 2h ago")
-        #expect(later.summary == "Reachable from anywhere through the hub")
+        #expect(later.summary == "Reachable from anywhere, through the hub and Tailscale")
     }
 
     /// A public name that resolves only to the LAN cannot work, and says so first.
@@ -76,14 +101,32 @@ func interface(_ name: String, _ address: String, _ netmask: String = "255.255.2
         var machines = remoteFleet(now: now)
         machines[3].addresses = ["172.20.40.200:7448", "home.example.net:7448"]
         let access = FleetReach(machines: machines, resolved: ["home.example.net": ["172.20.40.200"]], now: now)
-        #expect(access.hub.state == .wontWork && access.overall == .wontWork)
-        #expect(access.summary == "The hub’s public address home.example.net doesn’t reach it from outside")
+        #expect(access.hub.state == .wontWork)
+        // Tailscale still carries the fleet, so it reads as reachable; the address's row says
+        // it does not reach, and is listed first.
+        #expect(access.overall == .working)
+        #expect(WayIn.publicAddress.value(access) == "home.example.net · doesn’t reach it")
+        #expect(WayIn.sorted(access).first == .publicAddress)
+        // With no Tailscale either, neither listed nor the address a machine is connected at,
+        // nothing else reaches it, so the address that cannot work is the page's news.
+        var nothingElse = machines
+        for index in nothingElse.indices {
+            let onTailscale = nothingElse[index].address.map { AddressScope($0) == .vpn } ?? false
+            nothingElse[index].addresses.removeAll { AddressScope($0) == .vpn }
+            if onTailscale {
+                nothingElse[index].address = nil
+                nothingElse[index].connection = .disconnected(error: "away")
+            }
+        }
+        let alone = FleetReach(machines: nothingElse, resolved: ["home.example.net": ["172.20.40.200"]], now: now)
+        #expect(alone.overall == .wontWork)
+        #expect(alone.summary == "The hub’s public address home.example.net doesn’t reach it from outside")
         #expect(access.checked == "Resolves only to your local network (172.20.40.200)")
         #expect(access.hub.lookup == "home.example.net")
         // A hub with no public address is not set up.
         machines[3].addresses = ["172.20.40.200:7448"]
         let none = FleetReach(machines: machines, now: now)
-        #expect(none.hub.state == .notSetUp && none.directState == .notSetUp)
+        #expect(none.hub.state == .notSetUp && WayIn.publicAddress.value(none) == "Not set up")
     }
 
     /// Tailscale is read from the machines' addresses, and which of them answer on it now.
@@ -93,7 +136,7 @@ func interface(_ name: String, _ address: String, _ netmask: String = "255.255.2
         let access = FleetReach(machines: machines, now: now)
         #expect(access.tailscale.map(\.name) == ["trash-can-01", "work-mbp"])
         #expect(access.tailscaleState == .working)
-        #expect(access.tailscaleLine == "On 2 machines · 1 answers on it now")
+        #expect(WayIn.tailscale.value(access) == "2 machines · 1 answering")
         #expect(access.tailscale.map(access.label) == ["Answers on it now", "Has a Tailscale address"])
         let seen = FleetReach(machines: machines, seen: ["tailscale:h-mbp": now.addingTimeInterval(-3 * 86400)], now: now)
         #expect(seen.label(seen.tailscale[1]) == "Answered 3d ago")
@@ -110,9 +153,9 @@ func interface(_ name: String, _ address: String, _ netmask: String = "255.255.2
         let wireguard = interface("utun4", "192.168.3.2", "255.255.255.255")
         let away = FleetReach(machines: machines, interfaces: [hotel, wireguard], now: now)
         #expect(away.router == FleetReach.Router(subnets: ["172.20.40.0/24"], state: .working))
-        #expect(away.routerLine == "Working from outside home now, to 172.20.40.0/24")
+        #expect(WayIn.vpnApp.value(away) == "Working")
         #expect(away.sightings.contains("vpn:172.20.40.0/24"))
-        #expect(away.summary == "Reachable over Tailscale and your router’s VPN")
+        #expect(away.summary == "Reachable from anywhere, through Tailscale and a VPN app on this device")
 
         // Tailscale's own tunnel is not a router's VPN, and at home the hub is on this network.
         let tailscale = interface("utun3", "100.101.2.3", "255.192.0.0")
@@ -124,7 +167,7 @@ func interface(_ name: String, _ address: String, _ netmask: String = "255.255.2
         let seen = ["vpn:172.20.40.0/24": now.addingTimeInterval(-86400)]
         let later = FleetReach(machines: machines, interfaces: [home], seen: seen, now: now)
         #expect(later.router.state == .working)
-        #expect(later.routerLine == "Worked from outside home 1d ago, to 172.20.40.0/24")
+        #expect(WayIn.vpnApp.value(later) == "Worked 1d ago")
     }
 
     /// Steps stay vendor-neutral and name what this fleet has: its hub, its home subnets.
@@ -138,10 +181,10 @@ func interface(_ name: String, _ address: String, _ netmask: String = "255.255.2
         let away = FleetReach(machines: machines, now: now)
         #expect(away.homeSubnets == ["172.20.10.0/24", "172.20.40.0/24"])
         #expect(SetupOption.ownVpn(away)[0].steps[2].contains("(`172.20.10.0/24, 172.20.40.0/24`)"))
-        #expect(SetupOption.direct(away).map(\.title) == ["Port forward", "Reverse proxy"])
+        #expect(SetupOption.steps(.publicAddress, away).map(\.title) == ["Port forward", "Reverse proxy", "Your own Cloudflare Tunnel"])
         #expect(SetupOption.direct(away)[0].steps[1].contains("herder-hub-0’s page"))
         #expect(SetupOption.hubWireGuard(away)[0].steps[1].contains("UDP port `51900` to herder-hub-0"))
-        #expect(SetupOption.cloudflare(away)[1].steps[2].contains("herder-hub-0’s page"))
+        #expect(SetupOption.direct(away)[2].steps[2].contains("herder-hub-0’s page"))
     }
 
     @Test func sightingsRoundTrip() {

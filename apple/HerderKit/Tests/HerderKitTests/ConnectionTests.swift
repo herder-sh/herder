@@ -79,6 +79,8 @@ import Testing
         ]
         let facts = ConnectionFacts(machine: devbox, among: [devbox], log: log, now: now)
         #expect(facts.signal == .offline)
+        // The reason is said once, in the Why row, not in the title too.
+        #expect(facts.state == "Offline")
         #expect(facts.rows.map(\.label) == ["Last connected", "Why"])
         #expect(facts.rows.map(\.value) == ["\(MachinePage.duration(180)) ago", "no answer in 10s"])
     }

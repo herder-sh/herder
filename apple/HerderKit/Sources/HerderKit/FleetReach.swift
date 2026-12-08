@@ -19,16 +19,6 @@ struct FleetReach: Equatable {
         /// It is set up so it cannot work: a public name that resolves only to the LAN, or to
         /// nothing.
         case wontWork
-
-        var label: String {
-            switch self {
-            case .working: "Working"
-            case .unseen: "Set up, not seen working from outside yet"
-            case .notSetUp: "Not set up"
-            case .idle: "Set up, idle until needed"
-            case .wontWork: "Won’t work as set up"
-            }
-        }
     }
 
     /// Through the hub, at its public address: the hub relays to every machine that syncs to it.
@@ -226,13 +216,15 @@ struct FleetReach: Equatable {
     /// What it keys an imported WireGuard config by, before its id.
     static let tunnelKey = "wg:"
 
-    /// An imported config's status, saying why when no connection uses it: "Working · carries
-    /// work-mbp", "Not used: work-mbp is connected through Tailscale", "Idle · last used 2h ago".
+    /// An imported config's line under its name: where it goes while up, what it carries
+    /// ("Carries work-mbp"), else why no connection uses it ("Not used: work-mbp is connected
+    /// through Tailscale", "Idle · last used 2h ago").
     func status(_ tunnel: RemoteOptions.Tunnel) -> String {
         let uses = tunnelUses[tunnel.id] ?? []
         let carried = uses.filter(\.carried).map(\.name)
-        if !carried.isEmpty { return "Working · carries \(Self.joined(carried))" }
-        if tunnel.up { return "Working · up now" }
+        // Working: the row's mark and the way's value say so; the line says where it goes.
+        if !carried.isEmpty { return "Carries \(Self.joined(carried))" }
+        if tunnel.up { return tunnel.endpoint }
         if let use = tryable(tunnel), let instead = use.instead {
             return "Not used: \(use.name) is connected through \(instead)"
         }
@@ -248,50 +240,54 @@ struct FleetReach: Equatable {
         return tunnelUses[tunnel.id]?.first { $0.instead != nil }
     }
 
-    /// The fleet's reach in a line, the Hub tab's: "Reachable from anywhere through the hub"
-    /// when all is well.
-    var summary: String {
-        switch hub.state {
-        case .working: return "Reachable from anywhere through the hub"
-        case .wontWork: return "The hub’s public address \(hub.host ?? "") doesn’t reach it from outside"
-        default: break
-        }
-        var others: [String] = []
-        if options.hubWireGuardState == .working { others.append("herder’s WireGuard") }
-        if options.ownVpnState == .working { others.append("your VPN") }
-        if tailscaleState == .working { others.append("Tailscale") }
-        if router.state == .working { others.append("your router’s VPN") }
-        if options.relayState == .working { others.append("the Cloudflare relay") }
-        if !others.isEmpty { return "Reachable over \(Self.joined(others))" }
-        if hub.state == .unseen { return "The hub has a public address, not seen working from outside yet" }
-        if tailscaleState == .unseen { return "Machines have Tailscale addresses, not seen answering on them yet" }
-        return "Reached at home only · set up access from anywhere"
+    /// What carries the fleet from outside now, for the summary: "the hub", "Tailscale".
+    private var carriers: [String] {
+        var names: [String] = []
+        if hub.state == .working { names.append("the hub") }
+        if options.hubWireGuardState == .working { names.append("Hub WireGuard") }
+        if options.ownVpnState == .working { names.append("your WireGuard") }
+        if tailscaleState == .working { names.append("Tailscale") }
+        if router.state == .working { names.append("a VPN app on this device") }
+        if options.relayState == .working { names.append("the Cloudflare relay") }
+        return names
     }
 
-    /// The fleet's state as one mark: working when any route works, won't work when the hub's
-    /// does not and nothing else does.
+    /// Where the fleet is reached from, in a few words: the Hub tab row's title.
+    var headline: String {
+        switch overall {
+        case .working: "Reachable from anywhere"
+        case .wontWork: "Not reachable from outside"
+        case .unseen, .idle: "Not seen from outside yet"
+        case .notSetUp: "Reached only at home"
+        }
+    }
+
+    /// The fleet's reach in a sentence, the Remote access page's status: "Reachable from
+    /// anywhere, through the hub and Tailscale".
+    var summary: String {
+        if overall == .working { return "\(headline), through \(Self.joined(carriers))" }
+        if hub.state == .wontWork { return "The hub’s public address \(hub.host ?? "") doesn’t reach it from outside" }
+        if hub.state == .unseen { return "The hub has a public address, not seen working from outside yet" }
+        if tailscaleState == .unseen { return "Machines have Tailscale addresses, not seen answering on them yet" }
+        return headline
+    }
+
+    /// The Hub tab row's second line: what carries the fleet, or what is wrong; empty when
+    /// the headline says it all.
+    var detail: String {
+        if overall == .working { return "Through " + Self.joined(carriers) }
+        return summary == headline ? "" : summary
+    }
+
+    /// The fleet's state as one mark: working when any route works, else won't work when the
+    /// hub's address does not, else set up and unseen, else idle, else not set up.
     var overall: State {
-        if hub.state == .wontWork { return .wontWork }
         let states = [hub.state, tailscaleState, router.state, options.ownVpnState, options.hubWireGuardState,
                       options.relayState]
         if states.contains(.working) { return .working }
-        return states.contains(.unseen) ? .unseen : .notSetUp
-    }
-
-    /// A route by its short name, with its state.
-    struct RouteState: Hashable {
-        let name: String
-        let state: State
-    }
-
-    /// Each route by its short name, with its state: the Hub tab's row. herder's own options
-    /// join it once set up, so a fleet that uses none of them reads as before.
-    var routes: [RouteState] {
-        let own = [RouteState(name: "Your VPN", state: options.ownVpnState),
-                   RouteState(name: "WireGuard", state: options.hubWireGuardState),
-                   RouteState(name: "Relay", state: options.relayState)]
-        return [RouteState(name: "Hub", state: hub.state), RouteState(name: "Tailscale", state: tailscaleState),
-                RouteState(name: "Router VPN", state: router.state)] + own.filter { $0.state != .notSetUp }
+        if hub.state == .wontWork { return .wontWork }
+        if states.contains(.unseen) { return .unseen }
+        return states.contains(.idle) ? .idle : .notSetUp
     }
 
     /// The best of `states`: working, then set up, then idle, then won't work, then not set up.
@@ -305,33 +301,11 @@ struct FleetReach: Equatable {
         return names.dropLast().joined(separator: ", ") + " and " + last
     }
 
-    /// The hub's public address when a port forward or a proxy carries it, rather than a
-    /// tunnel's `wss://` address: the state of the route through it.
-    var directState: State {
-        guard let address = hub.address, !AddressHeaders.takesHeaders(address) else { return .notSetUp }
-        return hub.state
-    }
-
-    /// The port forward's line: "home.example.net · connected through it now".
-    var directLine: String {
-        guard directState != .notSetUp, let host = hub.host else {
-            return "Not set up. Optional: a port forward or a proxy of yours to the hub, its address saved once."
-        }
-        return "\(host) · \(checked.prefix(1).lowercased() + String(checked.dropFirst()))"
-    }
-
     /// The browser sign-in to a login proxy in front of the hub's tunnel (P28.7): working
     /// while signed in, set up while it asks for one.
     var frontDoorState: State {
         if hub.signedIn { return .working }
         return hub.signIn == nil ? .notSetUp : .unseen
-    }
-
-    var frontDoorLine: String {
-        let host = hub.host ?? "the hub"
-        if hub.signedIn { return "Signed in on this device to the login in front of \(host)" }
-        if hub.signIn != nil { return "The login in front of \(host) asks you to sign in with a browser" }
-        return "Not set up. Optional: a login such as Cloudflare Access in front of the hub’s tunnel, signed in to here with a browser."
     }
 
     /// What is known of the hub's public address.
@@ -344,32 +318,10 @@ struct FleetReach: Equatable {
         }
     }
 
-    /// Tailscale's route in a line: "On 3 machines · 2 answer on it now".
-    var tailscaleLine: String {
-        guard !tailscale.isEmpty else { return "No machine has a Tailscale address" }
-        let on = tailscale.count == 1 ? "On 1 machine" : "On \(tailscale.count) machines"
-        let answering = tailscale.filter(\.answering).count
-        switch answering {
-        case 0: return on
-        case 1: return "\(on) · 1 answers on it now"
-        default: return "\(on) · \(answering) answer on it now"
-        }
-    }
-
     /// What a machine's row under Tailscale says.
     func label(_ machine: TailscaleMachine) -> String {
         if machine.answering { return "Answers on it now" }
         return machine.lastSeen.map { "Answered \(ago($0))" } ?? "Has a Tailscale address"
-    }
-
-    /// The router's VPN in a line.
-    var routerLine: String {
-        guard router.state == .working else {
-            return "None seen yet. A VPN app here that reaches home is used by itself, with nothing to add in herder."
-        }
-        let subnets = router.subnets.joined(separator: ", ")
-        return router.lastSeen.map { "Worked from outside home \(ago($0)), to \(subnets)" }
-            ?? "Working from outside home now, to \(subnets)"
     }
 
     /// "just now", "2h ago".
