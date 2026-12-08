@@ -32,6 +32,10 @@
 
 #[cfg(any(test, feature = "test-authenticator"))]
 pub mod authenticator;
+// Wired to the web listener and the native commands by the next P32 change; until then
+// only its tests use it.
+#[allow(dead_code)]
+pub mod browser;
 pub mod claim;
 pub mod control;
 pub mod passkeys;
