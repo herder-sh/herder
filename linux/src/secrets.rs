@@ -24,6 +24,7 @@ use herder_protocol::{
 };
 use regex::Regex;
 
+use crate::name_label::NameLabel;
 use crate::session_view::Sender;
 use crate::transcript::{hbox, vbox, wrapped};
 
@@ -829,9 +830,11 @@ pub fn request_card(
 pub fn store_ask(asked: Asked, secret: SecretStoreRequest) -> (gtk::Box, Rc<dyn Fn()>) {
     let ask = vbox(12);
     let head = vbox(4);
-    let question_label = wrapped(&question(&secret, None), false);
-    question_label.add_css_class("heading");
-    head.append(&question_label);
+    // A long UPPER_SNAKE name moves whole to the next line, or breaks at its words when longer
+    // than a line; never mid-word. Drawn again once the hub's name is known.
+    let question_slot = vbox(0);
+    question_slot.append(&NameLabel::new(&question(&secret, None), &["heading"]));
+    head.append(&question_slot);
     if !secret.description.is_empty() {
         let description = wrapped(&secret.description, false);
         description.add_css_class("dim-label");
@@ -881,9 +884,15 @@ pub fn store_ask(asked: Asked, secret: SecretStoreRequest) -> (gtk::Box, Rc<dyn 
         }
     };
     let redraw_question = {
-        let (secret, hub_name, question_label) =
-            (secret.clone(), Rc::clone(&hub_name), question_label.clone());
-        move || question_label.set_label(&question(&secret, hub_name.borrow().as_deref()))
+        let (secret, hub_name, question_slot) =
+            (secret.clone(), Rc::clone(&hub_name), question_slot.clone());
+        move || {
+            if let Some(old) = question_slot.first_child() {
+                question_slot.remove(&old);
+            }
+            let text = question(&secret, hub_name.borrow().as_deref());
+            question_slot.append(&NameLabel::new(&text, &["heading"]));
+        }
     };
     {
         let (asked, secret, picker, problem_line) = (
