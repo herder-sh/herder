@@ -39,7 +39,23 @@ struct ProvidersListTests {
         #expect(claude.throughHub.map(\.title).sorted()
                 == ["Hub proxy", "sam.security@example.com", "sam@example.com", "spare@example.com"])
         #expect(claude.own.map(\.title).sorted() == ["sam.security@example.com", "sam@example.com"])
-        #expect(ProvidersPage.hubHeading(claude.throughHub) == "Hub logins · home-hub")
+        // One email as a hub login and as a machine login: each row says in words which it is.
+        let hubSam = try #require(claude.throughHub.first { $0.title == "sam@example.com" })
+        let machineSam = try #require(claude.own.first { $0.title == "sam@example.com" })
+        #expect(ProviderAccountRow.subtitle(hubSam) == "Hub login · all machines on home-hub")
+        #expect(ProviderAccountRow.subtitle(machineSam).hasPrefix("Machine login · Work · studio-mac"))
+        let proxy = try login("claude", "Hub proxy")
+        #expect(ProviderAccountRow.subtitle(proxy) == "Hub · all machines on home-hub")
+        // The same email's two rows differ at a glance: a hub's glyph and a machine's.
+        #expect(ProviderAccountRow.scope(hubSam) == .hub("home-hub"))
+        #expect(ProviderAccountRow.scope(proxy) == .hub("home-hub"))
+        #expect(ProviderAccountRow.scope(hubSam).symbol != ProviderAccountRow.scope(machineSam).symbol)
+        if case .machine = ProviderAccountRow.scope(machineSam) {} else { Issue.record("a machine login's scope is a machine") }
+        #expect(ProviderAccountRow.state(machineSam).text == "Signed out")
+        #expect(ProviderAccountRow.state(machineSam).tone == .warning)
+        let spare = try login("claude", "spare@example.com")
+        #expect(ProviderAccountRow.state(spare).text == "Fallback")
+        #expect(ProviderAccountRow.state(hubSam).text == "Ready")
         // The same email as a Codex login is a row of Codex's.
         let codex = try login("codex", "sam@example.com")
         #expect(codex.subtitle == "ChatGPT" && !codex.throughHub)

@@ -27,18 +27,24 @@ import UIKit
     #endif
 
     @Test func drawsTheChoiceBetweenALoginAndAnEndpoint() async throws {
-        try await shoot(AddEndpointPreview(kind: .login), width: Self.width, height: 640,
+        try await shoot(AddEndpointPreview(kind: .login), width: Self.width, height: sheetHeight(.login),
                         named: "add-account-choice-\(Self.device).png")
     }
 
     @Test func drawsTheEndpointForm() async throws {
-        try await shoot(AddEndpointPreview(kind: .endpoint), width: Self.width, height: Self.device == "mac" ? 780 : 1040,
+        try await shoot(AddEndpointPreview(kind: .endpoint), width: Self.width, height: sheetHeight(.endpoint),
                         named: "add-account-endpoint-\(Self.device).png")
     }
 
     @Test func drawsTheHubsLogins() async throws {
-        try await shoot(AddEndpointPreview(kind: .hub), width: Self.width, height: Self.device == "mac" ? 700 : 900,
+        try await shoot(AddEndpointPreview(kind: .hub), width: Self.width, height: sheetHeight(.hub),
                         named: "add-account-hub-\(Self.device).png")
+    }
+
+    /// The sheet's own height on the Mac; an iPhone's sheet scrolls, drawn whole.
+    private func sheetHeight(_ kind: AccountDraft.Kind) -> CGFloat {
+        Self.device == "mac" ? AddAccountSheet.height(AddEndpointPreview.draft(kind), machines: 4)
+            : kind == .endpoint ? 1040 : 900
     }
 
     @Test func drawsAnAccountOnTheHubsLogins() async throws {
@@ -137,30 +143,42 @@ struct AddEndpointPreview: View {
     @State private var ticked: Set<HostId> = ["work-mbp", "trash-can-01"]
     @State private var showsConfigDir = false
     private var endpoint: Bool { kind == .endpoint }
+    private var targets: [AccountTarget] {
+        [
+            AccountTarget(hostId: "work-mbp", name: "work-mbp", problem: nil, hub: "https://cpa.lan:8317"),
+            AccountTarget(hostId: "trash-can-01", name: "trash-can-01", problem: nil, hub: "https://cpa.lan:8317"),
+            AccountTarget(hostId: "studio", name: "studio", problem: kind == .hub ? "No hub logins" : nil),
+            AccountTarget(hostId: "draugelis", name: "draugelis", problem: "Member — can’t add accounts", owner: false),
+        ]
+    }
+    /// One machine refused the endpoint, as one whose daemon predates endpoint accounts does.
+    private var failures: [HostId: String] {
+        endpoint ? ["trash-can-01": "endpoint accounts are not supported by this daemon"] : [:]
+    }
 
     init(kind: AccountDraft.Kind) {
         self.kind = kind
+        _draft = State(initialValue: Self.draft(kind))
+    }
+
+    static func draft(_ kind: AccountDraft.Kind) -> AccountDraft {
         var draft = AccountDraft(provider: "claude", label: kind == .endpoint ? "Proxy" : kind == .hub ? "" : "work")
         draft.kind = kind
         if kind == .endpoint {
             draft.url = "http://127.0.0.1:8317"
             draft.key = "sk-proxy-0123456789"
         }
-        _draft = State(initialValue: draft)
+        return draft
     }
 
     var body: some View {
-        SheetScaffold(title: "Add Account", height: endpoint ? 1040 : 640, hint: AddAccountSheet.hint(draft)) {
-            AddAccountForm(draft: $draft, ticked: $ticked, showsConfigDir: $showsConfigDir, targets: [
-                AccountTarget(hostId: "work-mbp", name: "work-mbp", problem: nil, hub: "https://cpa.lan:8317"),
-                AccountTarget(hostId: "trash-can-01", name: "trash-can-01", problem: nil, hub: "https://cpa.lan:8317"),
-                AccountTarget(hostId: "studio", name: "studio", problem: kind == .hub ? "No hub logins" : nil),
-                AccountTarget(hostId: "draugelis", name: "draugelis", problem: "Member — can’t add accounts", owner: false),
-            ], installing: { _ in false }, install: { _ in },
-               failures: endpoint ? ["trash-can-01": "endpoint accounts are not supported by this daemon"] : [:])
+        SheetScaffold(title: "Add account", height: AddAccountSheet.height(draft, machines: 4), hint: AddAccountSheet.hint(draft)) {
+            AddAccountForm(draft: $draft, ticked: $ticked, showsConfigDir: $showsConfigDir, targets: targets,
+                           installing: { _ in false }, install: { _ in }, failures: failures)
         } footer: {
             Spacer()
-            Button(AddAccountSheet.title(ticked.count, endpoint: kind != .login)) {}.buttonStyle(.primary)
+            Button(AddAccountSheet.title(AddAccountSheet.chosen(targets, ticked: ticked, failures: failures).count,
+                                         endpoint: kind != .login)) {}.buttonStyle(.primary)
         }
     }
 }

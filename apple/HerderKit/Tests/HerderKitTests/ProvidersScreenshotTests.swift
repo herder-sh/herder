@@ -54,11 +54,13 @@ private struct ProvidersPreview: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             PageHeader(title: "Providers", status: overview.status) {
-                PaneButton(title: "Update All (\(overview.updatable.count))", symbol: "arrow.down.circle") {}
-                PaneButton(title: "Add Account", symbol: "plus", prominent: true) {}
+                if !overview.updatable.isEmpty {
+                    PaneButton(title: "Update all (\(overview.updatable.count))", symbol: "arrow.down.circle") {}
+                }
+                PaneButton(title: "Add account", symbol: "plus", prominent: true) {}
             }
             VStack(alignment: .leading, spacing: 0) {
-                ProvidersPage(overview: overview, report: report, actions: ProvidersPage.Actions(
+                ProvidersPage(overview: overview, actions: ProvidersPage.Actions(
                     open: { _ in }, signIn: { _ in }, retry: { _ in }, fix: { _ in }, install: { _ in }, setUp: {},
                     addAccount: {}))
             }

@@ -383,10 +383,13 @@ struct ProvidersView: View {
     private enum Presented: Identifiable {
         case setUp
         case login(Setup)
+        /// A new account of one provider, from its group's Add….
+        case add(Herder.Provider)
 
         var id: String {
             switch self {
             case .setUp: "set-up"
+            case .add(let provider): "add/\(provider)"
             case .login(let setup): "login/\(setup.hostId)/\(setup.draft.provider)"
             }
         }
@@ -404,9 +407,9 @@ struct ProvidersView: View {
             ActivityToolbarButton(fleet: fleet) { sheet = .activity }
             let updatable = overview.updatable
             if !updatable.isEmpty {
-                Button("Update All (\(updatable.count))", systemImage: "arrow.down.circle") { fleet.update(updatable) }
+                Button("Update all (\(updatable.count))", systemImage: "arrow.down.circle") { fleet.update(updatable) }
             }
-            Button("Add Account", systemImage: "plus") { sheet = .addAccount }
+            Button("Add account", systemImage: "plus") { sheet = .addAccount }
             #endif
         }
         .refreshable { await fleet.refreshUsage(over: period, force: true) }
@@ -416,6 +419,7 @@ struct ProvidersView: View {
         .sheet(item: $presented) { presented in
             switch presented {
             case .setUp: SetUpSheet(fleet: fleet) { self.presented = .login($0) }
+            case .add(let provider): AddAccountSheet(fleet: fleet, initialProvider: provider)
             case .login(let setup):
                 AddAccountSheet(fleet: fleet, hostId: setup.hostId, initialProvider: setup.draft.provider,
                                 initialDraft: setup.draft)
@@ -458,19 +462,20 @@ struct ProvidersView: View {
 
     @ViewBuilder private func sections(overview: ProvidersOverview, failures: [String], report: UsageReport?) -> some View {
         #if os(iOS)
-        Text(overview.status).font(Theme.body).foregroundStyle(Theme.secondary).padding(.bottom, 20)
+        Text(overview.status).font(Theme.body).foregroundStyle(Theme.secondary).padding(.bottom, Space.p20)
         #endif
-        ForEach(failures, id: \.self) { failure in
-            Text(failure).font(.footnote).foregroundStyle(Theme.failure).padding(.bottom, 12)
+        if !failures.isEmpty {
+            Callout(.warning, title: failures.count == 1 ? "A machine didn’t report its usage"
+                        : "\(failures.count) machines didn’t report their usage",
+                    message: failures.joined(separator: "\n"))
+                .padding(.bottom, Space.p12)
         }
         if let changeError {
-            Label(changeError, systemImage: "exclamationmark.triangle")
-                .font(.footnote).foregroundStyle(Theme.failure)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.bottom, 12)
+            Callout(.danger, title: "The change didn’t go through", message: changeError)
+                .padding(.bottom, Space.p12)
                 .accessibilityIdentifier("providers-change-error")
         }
-        ProvidersPage(overview: overview, report: report, actions: ProvidersPage.Actions(
+        ProvidersPage(overview: overview, actions: ProvidersPage.Actions(
             open: { pages.open(.account(loginId: $0.id)) },
             signIn: { fleet.relogin($0.accountId, on: $0.place.hostId) },
             retry: { fleet.retry($0) },
@@ -478,6 +483,7 @@ struct ProvidersView: View {
             install: { fleet.install($0.provider, on: $0.hostId) },
             setUp: { presented = .setUp },
             addAccount: { sheet = .addAccount },
+            add: { presented = .add($0) },
             target: { LoginTarget($0, machines: fleet.machines) },
             rename: { login, target in
                 label = login.subtitle ?? (login.email == nil ? login.account.label : "")
@@ -487,20 +493,22 @@ struct ProvidersView: View {
                 removing = target.removal(of: login, row: row, through: LoginChanges(fleet: fleet))
             }))
             .fixConfirmation($fixing, fleet: fleet)
-        HerderVersionsSection(fleet: fleet).padding(.top, 28)
-        if !fleet.mcpMachines.isEmpty { McpServersSection(fleet: fleet).padding(.top, 28) }
-        if let report, !report.models.isEmpty { models(report.models).padding(.top, 28) }
+        HerderVersionsSection(fleet: fleet).padding(.top, Space.p32)
+        if !fleet.mcpMachines.isEmpty { McpServersSection(fleet: fleet).padding(.top, Space.p32) }
+        if let report, !report.models.isEmpty { models(report.models).padding(.top, Space.p32) }
     }
 
     /// The week's tokens and dollars per model, folded away until asked for.
     private func models(_ rows: [UsageReport.ModelRow]) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Button { showsModels.toggle() } label: {
-                HStack(spacing: 6) {
-                    SectionHeading(title: "By Model", count: rows.count)
-                    Image(systemName: showsModels ? "chevron.down" : "chevron.right")
-                        .font(.caption2.weight(.semibold)).foregroundStyle(Theme.tertiary)
+        VStack(alignment: .leading, spacing: Space.p8) {
+            Button { withAnimation(Motion.standard) { showsModels.toggle() } } label: {
+                HStack(spacing: Space.p6) {
+                    SectionHeader("Cost by model", count: rows.count)
+                    Image(systemName: "chevron.right")
+                        .font(Theme.caption).foregroundStyle(Theme.tertiary)
+                        .rotationEffect(.degrees(showsModels ? 90 : 0))
                 }
+                .frame(minHeight: Theme.sectionHeight)
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
@@ -508,22 +516,22 @@ struct ProvidersView: View {
                 VStack(spacing: 0) {
                     ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                         if index > 0 { RowDivider() }
-                        HStack(spacing: 10) {
+                        HStack(spacing: Space.p12) {
                             ProviderMark(provider: row.provider, size: 13).frame(width: 16)
                             Text(row.model.isEmpty ? "Default" : row.model).font(Theme.monoSmall)
                                 .lineLimit(1).truncationMode(.middle)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                            Text(UsageReport.tokens(row.amount.tokens)).frame(width: 64, alignment: .trailing)
+                            Text(UsageReport.tokens(row.amount.tokens)).foregroundStyle(Theme.secondary)
+                                .frame(width: 64, alignment: .trailing)
                             Text(UsageReport.dollars(row.amount)).frame(width: 72, alignment: .trailing)
                         }
-                        .font(.caption.monospacedDigit())
+                        .font(Theme.body.monospacedDigit())
                         .foregroundStyle(Theme.text)
                         .padding(.horizontal, Theme.cellPadding)
-                        .padding(.vertical, 10)
+                        .frame(minHeight: Theme.rowHeight)
                     }
                 }
-                .background(.card, in: .rect(cornerRadius: Radius.lg))
-                .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
+                .surface()
             }
         }
     }
@@ -544,6 +552,8 @@ struct ProvidersPage: View {
         let install: (ProviderVersions.Cell) -> Void
         let setUp: () -> Void
         let addAccount: () -> Void
+        /// Adds an account of a provider, from its group's Add….
+        var add: (Herder.Provider) -> Void = { _ in }
         /// What the user may rename and remove of a login; nil where they own none of it.
         var target: (ProviderAccounts.Login) -> LoginTarget? = { _ in nil }
         var rename: (ProviderAccounts.Login, LoginTarget) -> Void = { _, _ in }
@@ -552,69 +562,45 @@ struct ProvidersPage: View {
     }
 
     let overview: ProvidersOverview
-    let report: UsageReport?
     let actions: Actions
     /// The failed installs whose output is shown.
     @State private var details: Set<JobKey> = []
 
     var body: some View {
-        if overview.needsAttention { attention.padding(.bottom, 28) }
+        if overview.needsAttention { attention.padding(.bottom, Space.p32) }
         let groups = overview.accounts.groups
         if groups.isEmpty {
             empty
         } else {
-            ProvidersSection(title: "Accounts", count: groups.flatMap(\.logins).count) {
-                ViewThatFits(in: .horizontal) {
-                    ProviderAccountRow.header.frame(minWidth: ProvidersColumns.wideTable)
-                    Color.clear.frame(height: 0)
+            VStack(alignment: .leading, spacing: Space.p20) {
+                Text("herder moves a session to the next account when one runs out. A hub login works on every machine of its hub; a machine login only on its own machine.")
+                    .font(Theme.body).foregroundStyle(Theme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                ForEach(groups) { group in
+                    VStack(alignment: .leading, spacing: Space.p8) {
+                        SectionHeader(title: ModelCatalog.providerName(group.provider), count: group.logins.count) {
+                            Button("Add…") { actions.add(group.provider) }.buttonStyle(.secondary)
+                                .accessibilityLabel("Add a \(ModelCatalog.providerName(group.provider)) account")
+                        }
+                        SettingsGroup {
+                            // The hub's logins first, then each machine's own.
+                            let logins = group.throughHub + group.own
+                            ForEach(Array(logins.enumerated()), id: \.element.id) { index, login in
+                                if index > 0 { RowDivider() }
+                                row(login)
+                            }
+                        }
+                    }
                 }
+                if !overview.gaps.isEmpty { gaps }
             }
-            ForEach(groups) { group in
-                heading(group)
-                if !group.throughHub.isEmpty {
-                    place(Self.hubHeading(group.throughHub))
-                    ForEach(group.throughHub) { row($0) }
-                    if !group.own.isEmpty { place("Machine logins") }
-                }
-                ForEach(group.own) { row($0) }
-            }
-            if !overview.gaps.isEmpty { gaps }
         }
         if !overview.versions.rows.isEmpty {
-            ProvidersSection(title: "CLI versions", note: "latest from each vendor") {
+            ProvidersSection(title: "CLI versions") {
                 VersionMatrix(overview: overview, act: actions.install, retry: actions.retry, fix: actions.fix)
             }
-            .padding(.top, 28)
+            .padding(.top, Space.p32)
         }
-    }
-
-    /// "Hub logins · home-hub": where the logins through a hub come from.
-    nonisolated static func hubHeading(_ logins: [ProviderAccounts.Login]) -> String {
-        let hubs = logins.compactMap(\.hub?.name).reduce(into: [String]()) { names, name in
-            if !names.contains(name) { names.append(name) }
-        }
-        return (["Hub logins"] + hubs).joined(separator: " · ")
-    }
-
-    /// A provider's mark and name over its logins.
-    private func heading(_ group: ProviderAccounts.Group) -> some View {
-        HStack(spacing: 8) {
-            ProviderMark(provider: group.provider, size: 14)
-            Text(ModelCatalog.providerName(group.provider)).font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.text)
-            Text("\(group.logins.count)").font(Theme.meta).foregroundStyle(Theme.tertiary)
-        }
-        .padding(.top, 16)
-        .padding(.bottom, 2)
-        .accessibilityAddTraits(.isHeader)
-    }
-
-    /// Where a provider's next logins live: through a hub, or on each machine.
-    private func place(_ title: String) -> some View {
-        Text(title).font(Theme.meta.weight(.medium)).foregroundStyle(Theme.tertiary)
-            .lineLimit(1)
-            .padding(.top, 8)
-            .padding(.bottom, 2)
     }
 
     private func row(_ login: ProviderAccounts.Login) -> some View {
@@ -624,141 +610,92 @@ struct ProvidersPage: View {
             removals = ProviderAccountRow.removals(target) { actions.remove(login, target, $0) }
             if LoginTarget.renamable(login) { rename = { actions.rename(login, target) } }
         }
-        return ProviderAccountRow(login: login, usage: report?.logins[login.id], reported: report != nil,
-                                open: { actions.open(login) }, rename: rename, removals: removals)
+        return ProviderAccountRow(login: login, open: { actions.open(login) }, rename: rename, removals: removals)
     }
 
     // MARK: Needs you
 
-    /// Signed-out accounts, failed installs and accounts missing on machines, each with its fix.
+    /// Signed-out accounts and failed installs, each a callout with its fix beside it.
     private var attention: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            SectionHeading(title: "Needs you", tint: Theme.attention)
+        VStack(alignment: .leading, spacing: Space.p8) {
+            SectionHeader("Needs you", count: overview.signedOut.count + overview.failedInstalls.count,
+                          tint: Theme.attention)
+                .frame(minHeight: Theme.sectionHeight)
             ForEach(overview.signedOut) { signedOut in
-                let name = "\(ModelCatalog.providerName(signedOut.login.provider)) · \(signedOut.login.title)"
-                problem(urgency: .needsYou, title: "\(name) is signed out on \(signedOut.place.name)") {
-                    if let since = signedOut.place.signedOutSince {
-                        // One text, so it wraps as one line does.
-                        Text("Sessions there fail until it signs in · signed out \(since, format: .relative(presentation: .named, unitsStyle: .abbreviated))")
-                    } else {
-                        Text("Sessions there fail until it signs in")
-                    }
-                } fix: {
-                    PillButton(title: "Sign In Again", prominent: true) { actions.signIn(signedOut) }
+                Callout(tone: .warning,
+                        title: "\(ModelCatalog.providerName(signedOut.login.provider)) · \(signedOut.login.title) is signed out on \(signedOut.place.name)",
+                        message: Self.signedOutDetail(signedOut.place.signedOutSince)) {
+                    Button("Sign In Again") { actions.signIn(signedOut) }
+                        .buttonStyle(.secondary)
                         .disabled(!signedOut.place.owner || !signedOut.place.connected)
                         .help(!signedOut.place.owner ? "Only the machine’s owner can sign in on it."
                               : signedOut.place.connected ? "" : "\(signedOut.place.name) is not connected.")
                 }
             }
             ForEach(overview.failedInstalls) { failed in
-                problem(urgency: .failing, title: "\(ModelCatalog.providerName(failed.provider)) failed to install on \(failed.machine)") {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(failed.message)
-                        if !failed.output.isEmpty {
-                            Button(details.contains(failed.key) ? "Hide details" : "Details") {
-                                if details.contains(failed.key) { details.remove(failed.key) } else { details.insert(failed.key) }
-                            }
-                            .buttonStyle(.plain).foregroundStyle(Theme.text)
-                        }
+                Callout(tone: .danger,
+                        title: "\(ModelCatalog.providerName(failed.provider)) failed to install on \(failed.machine)",
+                        message: failed.message) {
+                    Button("Retry") { actions.retry(failed.key) }.buttonStyle(.secondary)
+                    if overview.fixable.contains(failed.key) {
+                        Button("Fix with AI…", systemImage: "sparkles") { actions.fix(failed.key) }.buttonStyle(.secondary)
                     }
-                } fix: {
-                    HStack(spacing: 8) {
-                        if overview.fixable.contains(failed.key) {
-                            PillButton(title: "Fix with AI…", symbol: "sparkles") { actions.fix(failed.key) }
+                    if !failed.output.isEmpty {
+                        Button(details.contains(failed.key) ? "Hide Output" : "Show Output") {
+                            if details.contains(failed.key) { details.remove(failed.key) } else { details.insert(failed.key) }
                         }
-                        PillButton(title: "Retry", prominent: true) { actions.retry(failed.key) }
+                        .buttonStyle(.ghost)
                     }
-                } more: {
-                    if details.contains(failed.key) { FailureOutput(text: failed.output) }
                 }
+                if details.contains(failed.key) { FailureOutput(text: failed.output) }
             }
         }
+    }
+
+    /// "Sessions there fail until it signs in again · signed out 14 min ago".
+    nonisolated static func signedOutDetail(_ since: Date?) -> String {
+        let fails = "Sessions there fail until it signs in again"
+        guard let since else { return fails }
+        return "\(fails) · signed out \(since.formatted(.relative(presentation: .named, unitsStyle: .abbreviated)))"
     }
 
     /// The accounts some machines lack: one quiet line, worth setting up, not urgent; which
     /// machines, on hover.
     private var gaps: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Space.p6) {
             Image(systemName: "info.circle")
             Text(overview.gaps.title).lineLimit(1)
             Button("Set Up…") { actions.setUp() }
-                .buttonStyle(.plain)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(Theme.secondary)
+                .buttonStyle(.ghost)
+                .controlSize(.small)
                 .accessibilityIdentifier("providers-set-up")
         }
-        .font(.caption)
+        .font(Theme.meta)
         .foregroundStyle(Theme.tertiary)
-        .padding(.top, 12)
         .help(overview.gaps.detail)
     }
 
-    private func problem<Detail: View, Fix: View, More: View>(
-        urgency: Urgency, title: String, @ViewBuilder detail: () -> Detail, @ViewBuilder fix: () -> Fix,
-        @ViewBuilder more: () -> More = { EmptyView() }
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            // Its fix beside the text while the text fits on its lines, else under it.
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .center, spacing: 12) {
-                    problemText(urgency: urgency, title: title, detail: detail)
-                    Spacer(minLength: 12)
-                    fix()
-                }
-                VStack(alignment: .leading, spacing: 10) {
-                    problemText(urgency: urgency, title: title, detail: detail).fixedSize(horizontal: false, vertical: true)
-                    fix().padding(.leading, 36)
-                }
-            }
-            more()
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(Theme.cellPadding)
-        .background(.card, in: .rect(cornerRadius: Radius.lg))
-        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(urgency.color.opacity(0.45)))
-    }
-
-    private func problemText<Detail: View>(urgency: Urgency, title: String, detail: () -> Detail) -> some View {
-        HStack(alignment: .center, spacing: 12) {
-            Image(systemName: urgency == .failing ? "xmark.octagon.fill" : "exclamationmark.circle.fill")
-                .font(.title3).foregroundStyle(urgency.color)
-                .frame(width: 24)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text)
-                detail().font(.caption).foregroundStyle(Theme.secondary)
-            }
-        }
-    }
-
     private var empty: some View {
-        Card(padding: 20) {
-            VStack(alignment: .leading, spacing: 12) {
-                Image(systemName: "person.crop.circle.badge.plus").font(.title2).foregroundStyle(Theme.secondary)
-                Text("No accounts yet").font(.headline).foregroundStyle(Theme.text)
-                Text("Add a Claude, Codex, Cursor or OpenCode login on one of your machines. herder runs the provider’s own login there, in the account’s own config directory.")
-                    .font(.subheadline).foregroundStyle(Theme.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                ActionButton(title: "Add Account", style: .primary) { actions.addAccount() }.frame(maxWidth: 200)
-            }
+        EmptyState(symbol: "person.crop.circle.badge.plus", title: "No accounts yet",
+                   message: "Add a Claude, Codex, Cursor or OpenCode login to run sessions on your machines.") {
+            Button("Add account") { actions.addAccount() }.buttonStyle(.primary)
         }
     }
-
 }
 
-/// A login in the Providers list: its email, its display label beside it, the machines it is on,
-/// what is left of its session and weekly windows and its week's cost; a narrow pane keeps the
-/// login, its machines under it and its session window. A blank cell is a limit not reported.
-/// Its context menu, and on iPhone its swipe, rename and remove it where the user owns it.
+/// A login in the Providers list, as a group's row: its email (or label), a line saying what
+/// kind of login it is and where it works, so a hub login and a machine login of one email
+/// never read alike; what is left of its tightest limit window and its state. The row opens
+/// the login's page; its ⋯ menu, and a right-click, rename and remove it where the user owns
+/// it.
 struct ProviderAccountRow: View {
     let login: ProviderAccounts.Login
-    let usage: UsageReport.Login?
-    /// Whether the week's usage has come, so a login without any shows a dash.
-    let reported: Bool
     let open: () -> Void
     var rename: (() -> Void)?
     /// What its menu removes, each named for where from: one of the hub's logins from the hub,
     /// a machine's login from one machine.
     var removals: [Removal] = []
+    @Environment(\.touchLayout) private var touch
     @State private var hovered = false
 
     struct Removal {
@@ -776,29 +713,20 @@ struct ProviderAccountRow: View {
     }
 
     var body: some View {
-        Button(action: open) {
-            ViewThatFits(in: .horizontal) {
-                wide.frame(minWidth: ProvidersColumns.wideTable)
-                narrow
-            }
-            .font(Theme.body)
-            .foregroundStyle(Theme.text)
-            .padding(.vertical, 8)
-            .frame(minHeight: Theme.rowHeight)
-            .background((hovered ? Theme.raised : .clear).padding(.horizontal, -Theme.cellPadding / 2))
-            .overlay(alignment: .bottom) { Rectangle().fill(Theme.stroke).frame(height: 1) }
-            .contentShape(.rect)
+        // DataRow's anatomy, with a scope line it can't draw: the scope's glyph, and every name
+        // in it whole, wrapping rather than cut, as this line is what tells two logins of one
+        // email apart.
+        HStack(spacing: Space.p12) {
+            Button(action: open) { main }.buttonStyle(.plain)
+            MoreMenu(help: "Actions for \(login.title)") { menuItems }.controlSize(.small)
         }
-        .buttonStyle(.plain)
+        .padding(.horizontal, Theme.cellPadding)
+        .padding(.vertical, Space.p8)
+        .frame(minHeight: Theme.tallRowHeight)
+        .background(hovered ? Theme.hover : .clear)
         .onHover { hovered = $0 }
-        .contextMenu {
-            Button("Open", systemImage: "arrow.right.circle", action: open)
-            if let rename { Button("Rename…", systemImage: "pencil", action: rename) }
-            if !removals.isEmpty { Divider() }
-            ForEach(removals, id: \.title) { removal in
-                Button(removal.title, systemImage: "trash", role: .destructive, action: removal.action)
-            }
-        }
+        .animation(Motion.quick, value: hovered)
+        .contextMenu { menuItems }
         #if os(iOS)
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             // No destructive role: the row stays until the user confirms and the machines drop it.
@@ -814,100 +742,81 @@ struct ProviderAccountRow: View {
         .accessibilityIdentifier("providers.accounts.\(login.id)")
     }
 
-    /// The column titles over the wide rows.
-    static var header: some View {
-        HStack(spacing: ProvidersColumns.spacing) {
-            Text("Account").frame(maxWidth: .infinity, alignment: .leading)
-            Text("Machines").frame(width: ProvidersColumns.machines, alignment: .leading)
-            Text("Session left").frame(width: ProvidersColumns.wide, alignment: .leading)
-            Text("Week left").frame(width: ProvidersColumns.narrow, alignment: .leading)
-            Text("7 d cost").frame(width: ProvidersColumns.last, alignment: .trailing)
-        }
-        .font(Theme.meta.weight(.medium))
-        .foregroundStyle(Theme.tertiary)
-        .lineLimit(1)
-        .padding(.vertical, 6)
-    }
-
-    private var wide: some View {
-        HStack(spacing: ProvidersColumns.spacing) {
-            identity(subtitle: true).frame(maxWidth: .infinity, alignment: .leading)
-            Text(login.machines).foregroundStyle(Theme.secondary)
-                .lineLimit(1).truncationMode(.tail)
-                .help(login.machines)
-                .frame(width: ProvidersColumns.machines, alignment: .leading)
-            session(resets: true).frame(width: ProvidersColumns.wide, alignment: .leading)
-            Group {
-                if !login.signedOutEverywhere, let weekly = login.weekly { limit(weekly, resets: false) } else { Text("") }
-            }
-            .frame(width: ProvidersColumns.narrow, alignment: .leading)
-            cost.frame(width: ProvidersColumns.last, alignment: .trailing)
-        }
-    }
-
-    private var narrow: some View {
-        HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                identity(subtitle: false)
-                Text(([login.subtitle].compactMap(\.self) + [login.machines]).joined(separator: " · "))
-                    .font(.caption).foregroundStyle(Theme.tertiary)
-                    .lineLimit(1).truncationMode(.tail)
+    private var main: some View {
+        HStack(spacing: Space.p12) {
+            ProviderMark(provider: login.provider, size: 15)
+                .frame(width: 28, height: 28)
+                .background(Theme.raised, in: .circle)
+            VStack(alignment: .leading, spacing: Space.p2) {
+                NameText(text: login.title, font: Theme.label, lineLimit: 2).truncationMode(.middle)
+                HStack(alignment: .firstTextBaseline, spacing: Space.p4) {
+                    Image(systemName: Self.scope(login).symbol).imageScale(.small)
+                    NameText(text: Self.subtitle(login), font: Theme.meta, color: Theme.secondary)
+                }
+                .foregroundStyle(Theme.secondary)
+                // On iPhone the state takes its own line, so the scope line has the row's width.
+                if touch { HStack(spacing: Space.p8) { accessories }.padding(.top, Space.p2) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            session(resets: false)
+            .layoutPriority(1)
+            if !touch { HStack(spacing: Space.p6) { accessories }.fixedSize() }
         }
+        .contentShape(.rect)
     }
 
-    /// The email, or the label without one, the label beside it when `subtitle`, and its marks.
-    private func identity(subtitle: Bool) -> some View {
-        HStack(spacing: 8) {
-            Text(login.title).lineLimit(1).truncationMode(.middle)
-            if subtitle, let label = login.subtitle {
-                Text(label).foregroundStyle(Theme.tertiary).lineLimit(1).truncationMode(.tail)
+    /// What is left of its tightest window, and its state.
+    @ViewBuilder private var accessories: some View {
+        if !login.signedOutEverywhere, let tightest = login.tightest {
+            HStack(spacing: Space.p6) {
+                HeadroomMeter(window: tightest.window, height: 4).frame(width: 44)
+                Text("\(Int(tightest.window.percentLeft.rounded()))%").font(Theme.meta.monospacedDigit())
+                    .foregroundStyle(tightest.window.headroom == .plenty ? Theme.secondary : tightest.window.headroom.color)
+                    .frame(width: 32, alignment: touch ? .leading : .trailing)
             }
-            // Where it lives, at a glance: a hub login is the hub's, for every machine on it.
-            if login.hubLogin != nil { Badge(text: "Hub · all machines") }
-            if login.endpoint != nil && !login.isHubProxy { Badge(text: "Endpoint") }
-            if !login.fallbackOn.isEmpty { Badge(text: "Fallback") }
+            .help("\(tightest.label) window: \(Int(tightest.window.percentLeft.rounded()))% left")
+        }
+        let state = Self.state(login)
+        Badge(state.text, tone: state.tone, dot: true).frame(minWidth: touch ? nil : 72, alignment: .leading)
+    }
+
+    /// Where it works, as the removal's Where row draws it: a hub's glyph or a machine's.
+    nonisolated static func scope(_ login: ProviderAccounts.Login) -> Scope {
+        login.throughHub ? .hub(login.hub?.name ?? "") : .machine(login.on.first?.name ?? "")
+    }
+
+    @ViewBuilder private var menuItems: some View {
+        Button("Open", systemImage: "arrow.right.circle", action: open)
+        if let email = login.email {
+            Button("Copy Email", systemImage: "doc.on.doc") { Clipboard.string = email }
+        }
+        if let rename { Button("Rename…", systemImage: "pencil", action: rename) }
+        if !removals.isEmpty { Divider() }
+        ForEach(removals, id: \.title) { removal in
+            Button(removal.title, systemImage: "trash", role: .destructive, action: removal.action)
         }
     }
 
-    /// Signed out, or what the session window leaves; blank when none is reported, as for an
-    /// endpoint account, whose server holds its limits.
-    @ViewBuilder private func session(resets: Bool) -> some View {
-        if login.signedOutEverywhere {
-            Text("Signed out").font(Theme.meta.weight(.medium)).foregroundStyle(Theme.attention)
-                .padding(.horizontal, 8).padding(.vertical, 2)
-                .background(Theme.attention.opacity(0.12), in: .capsule)
-                .fixedSize()
-        } else if let session = login.session {
-            limit(session, resets: resets)
+    /// "Hub login · all machines on home-hub", "Machine login · Work · studio-mac, trash-can-01":
+    /// what kind of login it is, its label when it says more than its email, and where it works.
+    nonisolated static func subtitle(_ login: ProviderAccounts.Login) -> String {
+        let hub = login.hub.map { "all machines on \($0.name)" } ?? "all machines on its hub"
+        let parts: [String?] = if login.isHubProxy {
+            ["Hub", hub]
+        } else if login.hubLogin != nil {
+            ["Hub login", login.subtitle, hub]
+        } else if login.endpoint != nil {
+            ["Endpoint", login.machines]
         } else {
-            Text("")
+            ["Machine login", login.subtitle, login.machines]
         }
+        return parts.compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
-    private var cost: some View {
-        Group {
-            if let usage, usage.amount.turns > 0 {
-                Text(UsageReport.dollars(usage.amount))
-            } else {
-                Text(reported ? "—" : "").foregroundStyle(Theme.tertiary)
-            }
-        }
-        .monospacedDigit()
-    }
-
-    private func limit(_ window: WindowLeft, resets: Bool = true) -> some View {
-        HStack(spacing: 6) {
-            UsageBar(percent: window.percentUsed).frame(width: ProvidersColumns.bar)
-            Text("\(Int(window.percentLeft.rounded()))%").monospacedDigit()
-            if resets && !window.resets.isEmpty {
-                Text("· \(window.resets)").foregroundStyle(Theme.tertiary)
-            }
-        }
-        .lineLimit(1)
-        .accessibilityElement(children: .combine)
+    /// The login's state as a dot and a word: signed out somewhere, fallback-only, else ready.
+    nonisolated static func state(_ login: ProviderAccounts.Login) -> (text: String, tone: Tone) {
+        if login.on.contains(where: { !$0.signedOut.isEmpty }) { return ("Signed out", .warning) }
+        if !login.fallbackOn.isEmpty { return ("Fallback", .neutral) }
+        return ("Ready", .success)
     }
 }
 
@@ -945,17 +854,17 @@ struct ProvidersSection<Actions: View, Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .center, spacing: 8) {
+        VStack(alignment: .leading, spacing: Space.p8) {
+            HStack(alignment: .center, spacing: Space.p8) {
                 // The heading keeps its line; the note goes where the actions leave no room for it.
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) {
-                        SectionHeading(title: title, count: count).fixedSize()
-                        if let note { Text(note).font(.caption).foregroundStyle(Theme.tertiary).fixedSize() }
+                    HStack(alignment: .firstTextBaseline, spacing: Space.p8) {
+                        SectionHeader(title, count: count).fixedSize()
+                        if let note { Text(note).font(Theme.meta).foregroundStyle(Theme.tertiary).fixedSize() }
                     }
-                    SectionHeading(title: title, count: count).fixedSize()
+                    SectionHeader(title, count: count).fixedSize()
                 }
-                Spacer(minLength: 8)
+                Spacer(minLength: Space.p8)
                 actions
             }
             .frame(minHeight: Theme.sectionHeight)
@@ -1005,17 +914,18 @@ struct VersionMatrix: View {
     private var list: some View {
         VStack(spacing: 0) {
             ForEach(overview.versions.rows) { row in
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: Space.p8) {
                     provider(row)
                     ForEach(row.cells) { cell in
-                        HStack {
-                            Text(cell.machine).font(.caption).foregroundStyle(Theme.secondary)
-                            Spacer()
+                        HStack(spacing: Space.p8) {
+                            NameText(text: cell.machine, color: Theme.secondary)
+                            Spacer(minLength: Space.p8)
                             MatrixCell(cell: cell, job: overview.job(cell), act: act, retry: retry, fix: fixer(cell))
                         }
+                        .frame(minHeight: ControlHeight.sm)
                     }
                 }
-                .padding(.vertical, 12)
+                .padding(.vertical, Space.p12)
                 .overlay(alignment: .top) { Rectangle().fill(Theme.stroke).frame(height: 1) }
             }
         }
@@ -1027,17 +937,21 @@ struct VersionMatrix: View {
     }
 
     private func provider(_ row: ProviderVersions.Row) -> some View {
-        HStack(spacing: 8) {
-            ProviderMark(provider: row.provider, size: 14)
-            Text(ModelCatalog.providerName(row.provider)).font(Theme.body).foregroundStyle(Theme.text)
-            if let latest = row.latest { Text(latest).font(Theme.monoSmall).foregroundStyle(Theme.tertiary) }
+        HStack(alignment: .firstTextBaseline, spacing: Space.p8) {
+            ProviderMark(provider: row.provider, size: 14).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2 }
+            Text(ModelCatalog.providerName(row.provider)).font(Theme.title).foregroundStyle(Theme.text)
+            if let latest = row.latest {
+                Text("latest \(latest)").font(Theme.monoSmall).foregroundStyle(Theme.tertiary)
+                    .help("The newest release any machine or its vendor reports")
+            }
         }
         .lineLimit(1)
     }
 }
 
-/// One CLI on one machine in the matrix: a quiet ✓ when current; when outdated its version and
-/// Update; when missing a dash and Install; while this device installs it, the job's progress.
+/// One CLI on one machine in the matrix: its version, with a check when current; when outdated
+/// an up arrow and Update; when missing, Install; while this device installs it, the job's
+/// progress; when that failed, Retry, and Fix with AI where it is offered.
 struct MatrixCell: View {
     let cell: ProviderVersions.Cell
     let job: JobProgress?
@@ -1047,35 +961,25 @@ struct MatrixCell: View {
     var fix: ((JobKey) -> Void)?
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Space.p6) {
             switch job {
             case .queued?:
-                chip("Queued", Urgency.quiet.color)
+                Badge("Queued")
             case .starting?, .installing?:
-                Image(systemName: "arrow.triangle.2.circlepath").font(.caption.weight(.semibold))
-                    .foregroundStyle(Urgency.running.color)
+                Image(systemName: "arrow.triangle.2.circlepath").font(Theme.caption)
+                    .foregroundStyle(Theme.running)
                     .symbolEffect(.rotate, options: .repeating)
-                Text(cell.state == .missing ? "Installing" : "Updating").font(.caption.weight(.medium))
-                    .foregroundStyle(Urgency.running.color)
+                Text(cell.state == .missing ? "Installing…" : "Updating…").font(Theme.meta)
+                    .foregroundStyle(Theme.secondary)
             case .failed(let message)?:
                 let key = JobKey(hostId: cell.hostId, kind: .install(cell.provider))
-                Button { retry(key) } label: {
-                    chip("Failed · Retry", Urgency.failing.color)
-                }
-                .buttonStyle(.plain)
-                .help(message)
-                if let fix {
-                    Button { fix(key) } label: {
-                        Image(systemName: "sparkles").font(.caption.weight(.semibold)).foregroundStyle(Theme.text)
-                            .frame(width: 22, height: 22).contentShape(.rect)
-                    }
-                    .buttonStyle(.plain)
-                    .help("Fix with AI")
-                    .accessibilityLabel("Fix with AI")
-                }
+                Badge("Failed", tone: .danger).help(message)
+                Button("Retry") { retry(key) }.buttonStyle(.secondary).controlSize(.small)
+                if let fix { IconButton(symbol: "sparkles", help: "Fix with AI…") { fix(key) }.controlSize(.small) }
             case .installed?, .updated?, .upToDate?:
                 check
-                Text("just now").font(.caption).foregroundStyle(Theme.tertiary)
+                Text(cell.version ?? "").font(Theme.monoSmall).foregroundStyle(Theme.tertiary)
+                Text("just now").font(Theme.meta).foregroundStyle(Theme.tertiary)
             default:
                 version
             }
@@ -1088,30 +992,28 @@ struct MatrixCell: View {
         switch cell.state {
         case .current:
             check
+            Text(cell.version ?? "").font(Theme.monoSmall).foregroundStyle(Theme.tertiary)
         case .unknown:
             Text(cell.version ?? "Installed").font(Theme.monoSmall).foregroundStyle(Theme.secondary)
         case .outdated:
+            Image(systemName: "arrow.up.circle.fill").font(Theme.caption).foregroundStyle(Theme.attention)
+                .help(cell.available.map { "\($0) is out" } ?? "An update is out")
+                .accessibilityLabel("Outdated")
             Text(cell.version ?? "").font(Theme.monoSmall).foregroundStyle(Theme.text)
             action
         case .missing:
-            Text("—").foregroundStyle(Theme.tertiary)
+            Text("Not installed").font(Theme.meta).foregroundStyle(Theme.tertiary)
             action
         }
     }
 
     private var check: some View {
-        Image(systemName: "checkmark").font(.caption.weight(.semibold)).foregroundStyle(Urgency.done.color)
-            .accessibilityLabel(cell.version.map { "Current, \($0)" } ?? "Current")
+        Image(systemName: "checkmark").font(Theme.caption).foregroundStyle(Theme.success)
+            .accessibilityLabel("Current")
     }
 
     @ViewBuilder private var action: some View {
         if cell.action != nil { CellAction(cell: cell, act: act) }
-    }
-
-    private func chip(_ text: String, _ tint: Color) -> some View {
-        Text(text).font(.caption.weight(.medium)).foregroundStyle(tint)
-            .padding(.horizontal, 7).padding(.vertical, 2)
-            .background(tint.opacity(0.12), in: .capsule)
     }
 }
 
@@ -1161,25 +1063,24 @@ struct SetUpSheet: View {
 
     var body: some View {
         let gaps = SetUpGaps(ProviderAccounts(machines: fleet.machines))
-        SheetScaffold(title: "Set Up on Other Machines", subtitle: "Accounts some of your machines lack") {
+        SheetScaffold(title: "Set Up on Other Machines", hint: "herder runs the provider’s own login on each machine.") {
             if gaps.isEmpty {
-                Label("Every account is on every machine.", systemImage: "checkmark.circle")
-                    .foregroundStyle(Theme.secondary)
+                EmptyState(symbol: "checkmark.circle", title: "Every account is on every machine")
             }
             ForEach(gaps.gaps) { gap in
                 SettingsList(title: ModelCatalog.providerName(gap.login.provider)) {
-                    HStack(spacing: 10) {
+                    HStack(spacing: Space.p12) {
                         ProviderMark(provider: gap.login.provider, size: 16)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(gap.login.title).font(.subheadline.weight(.semibold))
-                                .foregroundStyle(Theme.text)
-                            Text("On \(gap.login.on.map(\.name).joined(separator: ", "))").font(.caption)
-                                .foregroundStyle(Theme.tertiary)
+                        VStack(alignment: .leading, spacing: Space.p2) {
+                            Text(gap.login.title).font(Theme.title).foregroundStyle(Theme.text)
+                                .lineLimit(1).truncationMode(.middle)
+                            Text("On \(gap.login.on.map(\.name).joined(separator: ", "))").font(Theme.meta)
+                                .foregroundStyle(Theme.tertiary).lineLimit(1)
                         }
-                        Spacer()
+                        Spacer(minLength: Space.p8)
                     }
                     .padding(.horizontal, Theme.cellPadding)
-                    .padding(.vertical, 10)
+                    .frame(minHeight: Theme.tallRowHeight)
                     ForEach(gap.machines) { place in
                         RowDivider()
                         SetUpRow(fleet: fleet, login: gap.login, place: place, open: open)
@@ -1187,8 +1088,6 @@ struct SetUpSheet: View {
                 }
             }
         } footer: {
-            Text("herder runs each provider’s own login on the machine, in the account’s config directory.")
-                .font(.footnote).foregroundStyle(Theme.tertiary)
             Spacer()
         }
     }
@@ -1202,27 +1101,27 @@ struct SetUpRow: View {
     let open: (ProvidersView.Setup) -> Void
 
     var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "desktopcomputer").foregroundStyle(Theme.tertiary).frame(width: 16)
-            Text(place.name).font(.subheadline).foregroundStyle(Theme.text)
-            Spacer(minLength: 8)
+        HStack(spacing: Space.p12) {
+            Image(systemName: Scope.machine(place.name).symbol).foregroundStyle(Theme.tertiary).frame(width: 16)
+            Text(place.name).font(Theme.body).foregroundStyle(Theme.text).lineLimit(1)
+            Spacer(minLength: Space.p8)
             if !place.connected {
-                Text("Not connected").font(.caption).foregroundStyle(Theme.tertiary)
+                Text("Not connected").font(Theme.meta).foregroundStyle(Theme.tertiary)
             }
-            PillButton(title: place.needsInstall ? "Install & Set Up" : "Set Up") {
+            Button(place.needsInstall ? "Install & Set Up" : "Set Up") {
                 let taken = AccountDraft.taken(on: fleet.machines.first { $0.hostId == place.hostId },
                                                pending: fleet.activity.pendingIds(on: place.hostId))
                 if place.needsInstall { fleet.install(login.provider, on: place.hostId) }
                 open(ProvidersView.Setup(hostId: place.hostId, draft: login.draft(taken: taken)))
             }
+            .buttonStyle(.secondary)
+            .controlSize(.small)
             .disabled(!place.connected || !place.owner)
         }
         .padding(.horizontal, Theme.cellPadding)
-        .padding(.vertical, 8)
         .frame(minHeight: Theme.rowHeight)
     }
 }
-
 
 /// One CLI on one machine: its version, quiet when current, and the install or update herder
 /// can run; why not, on hover, when it cannot.
@@ -1233,12 +1132,12 @@ struct VersionCell: View {
     let act: (ProviderVersions.Cell) -> Void
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Space.p6) {
             switch cell.state {
             case .missing:
-                Text("Not installed").font(.caption).foregroundStyle(Theme.tertiary)
+                Text("Not installed").font(Theme.meta).foregroundStyle(Theme.tertiary)
             case .outdated:
-                Image(systemName: "arrow.up.circle.fill").font(.caption).foregroundStyle(Theme.attention)
+                Image(systemName: "arrow.up.circle.fill").font(Theme.caption).foregroundStyle(Theme.attention)
                 Text(cell.version ?? "").font(Theme.monoSmall).foregroundStyle(Theme.text)
                 if showsAvailable, let available = cell.available {
                     Text("→ \(available)").font(Theme.monoSmall).foregroundStyle(Theme.attention)
@@ -1262,7 +1161,9 @@ struct CellAction: View {
 
     var body: some View {
         if let action = cell.action {
-            PillButton(title: action.title) { act(cell) }
+            Button(action.title) { act(cell) }
+                .buttonStyle(.secondary)
+                .controlSize(.small)
                 .disabled(cell.blocked != nil)
                 .help(cell.blocked ?? "\(action.title) \(ModelCatalog.providerName(cell.provider)) on \(cell.machine)")
         }
@@ -1270,20 +1171,23 @@ struct CellAction: View {
 }
 
 extension Headroom {
-    /// Green with room to spare, the limit colour getting low (amber means needs you),
-    /// vermilion nearly out; the light values are darker so they hold up on grey paper.
+    /// Quiet with room to spare, as most windows have; the warning colour once low, the
+    /// failure colour nearly out, so only a window that needs a look takes colour.
     var color: Color {
         switch self {
-        case .plenty: Color(light: 0x2E7D5B, dark: 0x009E73)
-        case .low: Theme.limit
-        case .nearlyOut: Color(light: 0xB3401A, dark: 0xD55E00)
+        case .plenty: Theme.secondary
+        case .low: Theme.attention
+        case .nearlyOut: Theme.failure
         }
     }
 }
 
-/// What is left of a limit window: a short track filled with the headroom, in its colour.
+/// What is left of a limit window: a short track filled with what is left, in its headroom's
+/// colour, so it shrinks as the window is used and reads the same way as its "% left". Every
+/// limit in the Providers area and on a machine's page draws with it.
 struct HeadroomMeter: View {
     let window: WindowLeft
+    var height: CGFloat = 6
 
     var body: some View {
         GeometryReader { geometry in
@@ -1293,7 +1197,7 @@ struct HeadroomMeter: View {
                     .frame(width: geometry.size.width * min(window.percentLeft, 100) / 100)
             }
         }
-        .frame(height: 6)
+        .frame(height: height)
         .accessibilityHidden(true)
     }
 }
@@ -1306,7 +1210,7 @@ struct FailureOutput: View {
         ScrollView {
             TranscriptText(text, style: .caption, monospaced: true, color: Theme.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(10)
+                .padding(Space.p12)
         }
         .defaultScrollAnchor(.bottom)
         .frame(maxHeight: 220)

@@ -13,14 +13,14 @@ import Testing
 @MainActor struct CreateSheetScreenshotTests {
     @Test func drawsAddAccountOnSeveralMachines() throws {
         let view = NSHostingView(rootView: AddAccountPreview().environment(\.colorScheme, .dark))
-        view.frame = CGRect(x: 0, y: 0, width: 560, height: 540)
+        view.frame = CGRect(x: 0, y: 0, width: 560, height: AddAccountSheet.height(AccountDraft(provider: "claude"), machines: 3))
         let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.appearance = NSAppearance(named: .darkAqua)
         window.contentView = view
         view.layoutSubtreeIfNeeded()
         let rep = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
         view.cacheDisplay(in: view.bounds, to: rep)
-        #expect(rep.pixelsWide >= 560 && rep.pixelsHigh >= 540)
+        #expect(rep.pixelsWide >= 560 && rep.pixelsHigh >= 400)
         let png = try #require(rep.representation(using: .png, properties: [:]))
         Attachment.record(png, named: "add-account.png")
         if let dir = ProcessInfo.processInfo.environment["HERDER_SCREENSHOT_DIR"] {
@@ -35,7 +35,7 @@ private struct AddAccountPreview: View {
     @State private var showsConfigDir = false
 
     var body: some View {
-        SheetScaffold(title: "Add Account", height: 540, hint: "Logins run in Activity; this sheet closes.") {
+        SheetScaffold(title: "Add account", height: AddAccountSheet.height(draft, machines: 3), hint: AddAccountSheet.hint(draft)) {
             AddAccountForm(draft: $draft, ticked: $ticked, showsConfigDir: $showsConfigDir, targets: [
                 AccountTarget(hostId: "work-mbp", name: "work-mbp", problem: nil),
                 AccountTarget(hostId: "trash-can-01", name: "trash-can-01", problem: nil),
@@ -43,7 +43,7 @@ private struct AddAccountPreview: View {
             ], installing: { _ in false }, install: { _ in })
         } footer: {
             Spacer()
-            ActionButton(title: AddAccountSheet.title(ticked.count), style: .primary) {}.frame(width: 220)
+            Button(AddAccountSheet.title(ticked.count)) {}.buttonStyle(.primary)
         }
     }
 }

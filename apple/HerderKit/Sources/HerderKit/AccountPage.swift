@@ -160,28 +160,29 @@ struct AccountPage: View {
                    status: login.map(status) ?? "") {
             if let login { ProviderMark(provider: login.provider, size: 28) }
         } actions: {
-            if let login, let place = login.missing.first(where: { $0.owner && $0.connected }) {
-                PaneButton(title: "Set up on \(place.name)", symbol: "plus") { setUp(login, on: place) }
-            }
+            // A machine it's missing on sets it up from its own row: one control per action.
         } content: {
             if let login, let url = login.endpoint {
-                endpointSection(url, fromHub: login.keyFromHub).detailSection("Endpoint")
+                // The owner reads and changes the endpoint in Settings; a member only reads it.
+                if !rows.contains(where: { $0.place.owner }) {
+                    endpointSection(url, fromHub: login.keyFromHub).detailSection("Endpoint")
+                }
                 usage(login).detailSection(period.title)
                 machines(login, rows: rows).detailSection("Machines")
                 settings(login, rows: rows).detailSection("Settings")
-                dangerZone(login, rows: rows)
                 AboutSection {
                     DetailRow(label: "Provider", value: ModelCatalog.providerName(login.provider))
-                    DetailRow(label: "Endpoint", value: url, mono: true)
                     ForEach(rows.filter { $0.account != nil }) { row in
                         DetailRow(label: row.place.name, value: row.account?.accountId ?? "", mono: true)
                     }
                 }
+                dangerZone(login, rows: rows)
             } else if let login, let name = login.hubLogin {
+                // Where it lives comes first: one email can be a hub login and a machine login.
+                fromHub(login, rows: rows).detailSection("Hub")
                 limits(login).detailSection("Limits")
                 usage(login).detailSection(period.title)
                 machines(login, rows: rows).detailSection("Machines")
-                fromHub(login, rows: rows).detailSection("Hub")
                 AboutSection {
                     DetailRow(label: "Provider", value: ModelCatalog.providerName(login.provider))
                     if let email = login.email { DetailRow(label: "Email", value: email) }
@@ -195,7 +196,6 @@ struct AccountPage: View {
                 usage(login).detailSection(period.title)
                 machines(login, rows: rows).detailSection("Machines")
                 settings(login, rows: rows).detailSection("Settings")
-                dangerZone(login, rows: rows)
                 AboutSection {
                     DetailRow(label: "Provider", value: ModelCatalog.providerName(login.provider))
                     if let email = login.email { DetailRow(label: "Email", value: email) }
@@ -203,8 +203,10 @@ struct AccountPage: View {
                         DetailRow(label: row.place.name, value: row.account?.accountId ?? "", mono: true)
                     }
                 }
+                dangerZone(login, rows: rows)
             } else {
-                Text("This account is no longer on any machine.").foregroundStyle(Theme.secondary)
+                EmptyState(symbol: "person.crop.circle.badge.questionmark", title: "Account not found",
+                           message: "It is no longer on any of your machines.")
             }
         }
         .task { await fleet.refreshUsage(over: period) }
@@ -268,34 +270,25 @@ struct AccountPage: View {
     /// Its owners get a link to the hub's Logins tab; a member only reads where they are.
     @ViewBuilder private func fromHub(_ login: ProviderAccounts.Login, rows: [AccountMachine]) -> some View {
         let hub = Self.hub(of: rows.compactMap { $0.account == nil ? nil : $0.place.hostId }, in: fleet.machines)
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(hub.map { "From the hub \($0.name)" } ?? "From the hub")
-                    .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text)
-                Text(Self.hubNote(owner: hub?.role == .owner))
-                    .font(.caption).foregroundStyle(Theme.tertiary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 8)
-            if let hub, hub.role == .owner {
-                PillButton(title: "Open Logins", symbol: "arrow.up.right", prominent: true) {
-                    pages.open(.hub(hub.hostId, tab: .logins))
+        VStack(alignment: .leading, spacing: Space.p8) {
+            SectionHeader("Hub").frame(minHeight: Theme.sectionHeight)
+            Callout(tone: .info, title: hub.map { "Shared by \($0.name) with every machine connected to it" }
+                        ?? "Shared by the hub with every machine connected to it",
+                    message: Self.hubNote(owner: hub?.role == .owner)) {
+                if let hub, hub.role == .owner {
+                    Button("Open Hub Logins", systemImage: "arrow.up.right") { pages.open(.hub(hub.hostId, tab: .logins)) }
+                        .buttonStyle(.ghost)
+                        .accessibilityIdentifier("account-hub-logins")
                 }
-                .accessibilityIdentifier("account-hub-logins")
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.card, in: .rect(cornerRadius: Radius.lg))
-        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke.opacity(0.6)))
     }
 
     /// What a hub login's page says about where it is changed.
     nonisolated static func hubNote(owner: Bool) -> String {
         owner
-            ? "Its name and fallback mark are the hub’s, the same on every host. Change them in the hub’s Logins tab."
-            : "Its name and fallback mark are the hub’s, the same on every host. The hub’s owners change them."
+            ? "Its name and fallback setting are the hub’s. Change or remove it in the hub’s Logins tab."
+            : "Its name and fallback setting are the hub’s. Only the hub’s owners change or remove it."
     }
 
     /// The hub that serves `hosts`: the one listing the first of them as its host.
@@ -307,53 +300,56 @@ struct AccountPage: View {
 
     /// Where an endpoint account runs, in place of limits: the server behind it holds them.
     private func endpointSection(_ url: String, fromHub: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(url).font(Theme.mono).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.middle)
-                .textSelection(.enabled)
-            Text(ProviderAccounts.Login.endpointNote(fromHub: fromHub))
-                .font(.caption).foregroundStyle(Theme.tertiary)
+        VStack(alignment: .leading, spacing: Space.p8) {
+            SectionHeader("Endpoint").frame(minHeight: Theme.sectionHeight)
+            VStack(alignment: .leading, spacing: Space.p4) {
+                Text(url).font(Theme.mono).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.middle)
+                    .textSelection(.enabled)
+                Text(ProviderAccounts.Login.endpointNote(fromHub: fromHub))
+                    .font(Theme.meta).foregroundStyle(Theme.tertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(Theme.cellPadding)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .surface()
+            .accessibilityElement(children: .combine)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.card, in: .rect(cornerRadius: Radius.lg))
-        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke.opacity(0.6)))
-        .accessibilityElement(children: .combine)
     }
 
     // MARK: Limits
 
-    @ViewBuilder private func limits(_ login: ProviderAccounts.Login) -> some View {
-        if login.session == nil && login.weekly == nil {
-            Text("No limits reported yet").font(.subheadline).foregroundStyle(Theme.tertiary)
-        } else {
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .top, spacing: 10) { windows(login) }
-                VStack(spacing: 10) { windows(login) }
+    private func limits(_ login: ProviderAccounts.Login) -> some View {
+        VStack(alignment: .leading, spacing: Space.p8) {
+            SectionHeader("Limits").frame(minHeight: Theme.sectionHeight)
+            if login.session == nil && login.weekly == nil {
+                Text("No limits reported yet").font(Theme.body).foregroundStyle(Theme.tertiary)
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .top, spacing: Space.p12) { windows(login) }
+                    VStack(spacing: Space.p12) { windows(login) }
+                }
             }
         }
     }
 
     @ViewBuilder private func windows(_ login: ProviderAccounts.Login) -> some View {
-        if let session = login.session { window("Session window", session) }
-        if let weekly = login.weekly { window("Weekly window", weekly) }
+        if let session = login.session { window("Session (5 hours)", session) }
+        if let weekly = login.weekly { window("Week", weekly) }
     }
 
     private func window(_ label: String, _ window: WindowLeft) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(label).font(.caption).foregroundStyle(Theme.secondary)
+        VStack(alignment: .leading, spacing: Space.p8) {
+            Text(label).font(Theme.label).foregroundStyle(Theme.secondary)
             Text("\(Int(window.percentLeft.rounded()))% left")
-                .font(.system(size: 26, weight: .semibold)).monospacedDigit()
+                .font(Theme.page.monospacedDigit())
                 .foregroundStyle(window.headroom == .plenty ? Theme.text : window.headroom.color)
             HeadroomMeter(window: window)
-            Text(WindowLeft.resetLine(window.resetsAt, now: .now)).font(.caption).foregroundStyle(Theme.tertiary)
+            Text(WindowLeft.resetLine(window.resetsAt, now: .now)).font(Theme.meta).foregroundStyle(Theme.tertiary)
         }
         .lineLimit(1)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
+        .padding(Theme.cellPadding)
         .frame(minWidth: 240, maxWidth: .infinity, alignment: .leading)
-        .background(.card, in: .rect(cornerRadius: Radius.lg))
-        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke.opacity(0.6)))
+        .surface()
         .accessibilityElement(children: .combine)
     }
 
@@ -363,84 +359,101 @@ struct AccountPage: View {
     private func usage(_ login: ProviderAccounts.Login) -> some View {
         let report = fleet.usageCache[period].map { UsageReport($0.machines) }
         let usage = report?.logins[login.id] ?? UsageReport.Login()
-        return VStack(alignment: .leading, spacing: 8) {
-            SectionHeading(title: period.title)
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
+        return VStack(alignment: .leading, spacing: Space.p8) {
+            SectionHeader(period.title).frame(minHeight: Theme.sectionHeight)
+            SettingsGroup {
                 if report == nil {
                     ProgressView().controlSize(.small)
+                        .frame(maxWidth: .infinity, minHeight: Theme.rowHeight)
                 } else {
-                    Text(UsageReport.dollars(usage.amount)).font(.title3.weight(.semibold)).foregroundStyle(Theme.text)
-                    Text("\(UsageReport.tokens(usage.amount.tokens)) tokens at API prices")
-                        .font(.subheadline).foregroundStyle(Theme.secondary)
-                    Spacer(minLength: 12)
-                    Text(outages(usage)).font(.caption).foregroundStyle(Theme.tertiary)
+                    ForEach(Array(Self.usageRows(usage).enumerated()), id: \.offset) { index, row in
+                        if index > 0 { RowDivider() }
+                        SettingRow(label: row.label, hint: row.hint) {
+                            Text(row.value).font(Theme.body.monospacedDigit()).foregroundStyle(Theme.secondary)
+                        }
+                    }
                 }
             }
-            .monospacedDigit()
-            .lineLimit(1)
         }
     }
 
-    /// "2 limit hits · 1 failover out · 0 in".
-    private func outages(_ usage: UsageReport.Login) -> String {
-        let hits = usage.limitHits == 1 ? "1 limit hit" : "\(usage.limitHits) limit hits"
-        let out = usage.failoversOut == 1 ? "1 failover out" : "\(usage.failoversOut) failovers out"
-        return "\(hits) · \(out) · \(usage.failoversIn) in"
+    /// The period's cost, and how often the login ran out and herder moved sessions off or
+    /// onto it, one fact a row.
+    nonisolated static func usageRows(_ usage: UsageReport.Login) -> [(label: String, hint: String, value: String)] {
+        [
+            (label: "Cost", hint: "\(UsageReport.tokens(usage.amount.tokens)) tokens, at API prices",
+             value: UsageReport.dollars(usage.amount)),
+            (label: "Limit hits", hint: "Times it ran out", value: "\(usage.limitHits)"),
+            (label: "Moved off it", hint: "Sessions herder moved to another account", value: "\(usage.failoversOut)"),
+            (label: "Moved onto it", hint: "Sessions herder moved here from another account",
+             value: "\(usage.failoversIn)"),
+        ]
     }
 
     // MARK: Machines
 
     private func machines(_ login: ProviderAccounts.Login, rows: [AccountMachine]) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            SectionHeading(title: "Machines", count: rows.count)
+        VStack(alignment: .leading, spacing: Space.p8) {
+            SectionHeader("Machines", count: rows.count).frame(minHeight: Theme.sectionHeight)
             ViewThatFits(in: .horizontal) {
-                table(login, rows: rows).frame(minWidth: 600, maxWidth: .infinity, alignment: .leading)
+                table(login, rows: rows).frame(minWidth: 660, maxWidth: .infinity, alignment: .leading)
                 list(login, rows: rows)
             }
-            .background(.card, in: .rect(cornerRadius: Radius.lg))
-            .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke.opacity(0.6)))
-            if let error { Text(error).font(.footnote).foregroundStyle(Theme.failure) }
+            .surface()
+            if let error { Callout(.danger, title: "The config directory didn’t change", message: error) }
         }
     }
 
     private func table(_ login: ProviderAccounts.Login, rows: [AccountMachine]) -> some View {
-        Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 0) {
-            GridRow {
-                Text("Machine")
-                Text(login.endpoint == nil && login.hubLogin == nil ? "Login" : "State")
-                Text(login.endpoint == nil && login.hubLogin == nil ? "Config directory" : "Account")
-                Text("Sessions").gridColumnAlignment(.trailing)
-                Text("")
+        // Fixed columns after the name's, which takes the room left: the table spans its card,
+        // and each value sits under its header.
+        let local = login.endpoint == nil && login.hubLogin == nil
+        return VStack(spacing: 0) {
+            HStack(spacing: Space.p12) {
+                Text("Machine").frame(maxWidth: .infinity, alignment: .leading)
+                Text(local ? "Login" : "State").frame(width: Self.stateWidth, alignment: .leading)
+                Text(local ? "Config directory" : "Account").frame(width: Self.directoryWidth, alignment: .leading)
+                Text("Sessions").frame(width: Self.sessionsWidth, alignment: .trailing)
+                Color.clear.frame(width: Self.fixWidth, height: 1)
             }
-            .font(.caption.weight(.semibold))
+            .font(Theme.caption)
             .foregroundStyle(Theme.tertiary)
-            .padding(.vertical, 10)
+            .padding(.vertical, Space.p8)
             ForEach(rows) { row in
-                Divider().gridCellUnsizedAxes(.horizontal)
-                GridRow {
-                    Text(row.place.name).font(.subheadline).foregroundStyle(Theme.text)
-                    state(row)
+                RowDivider()
+                HStack(spacing: Space.p12) {
+                    Text(row.place.name).font(Theme.body).foregroundStyle(Theme.text)
+                        .truncationMode(.middle)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    state(row).frame(width: Self.stateWidth, alignment: .leading)
                     Text(directory(row)).font(Theme.monoSmall).foregroundStyle(Theme.secondary)
                         .truncationMode(.middle)
-                    Text(row.account == nil ? "" : "\(row.sessions)").font(.subheadline.monospacedDigit())
+                        .frame(width: Self.directoryWidth, alignment: .leading)
+                    Text(row.account == nil ? "" : "\(row.sessions)").font(Theme.body.monospacedDigit())
                         .foregroundStyle(Theme.text)
-                    fix(login, row: row).gridColumnAlignment(.trailing)
+                        .frame(width: Self.sessionsWidth, alignment: .trailing)
+                    fix(login, row: row).frame(width: Self.fixWidth, alignment: .trailing)
                 }
                 .lineLimit(1)
-                .frame(minHeight: 44)
+                .frame(minHeight: Theme.rowHeight)
             }
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, Theme.cellPadding)
     }
+
+    private static let stateWidth: CGFloat = 140
+    private static let directoryWidth: CGFloat = 140
+    private static let sessionsWidth: CGFloat = 56
+    private static let fixWidth: CGFloat = 136
 
     private func list(_ login: ProviderAccounts.Login, rows: [AccountMachine]) -> some View {
         VStack(spacing: 0) {
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                 if index > 0 { RowDivider() }
-                HStack(spacing: 10) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 8) {
-                            Text(row.place.name).font(.subheadline).foregroundStyle(Theme.text)
+                HStack(spacing: Space.p12) {
+                    VStack(alignment: .leading, spacing: Space.p4) {
+                        HStack(spacing: Space.p8) {
+                            Text(row.place.name).font(Theme.body).foregroundStyle(Theme.text)
                             state(row)
                         }
                         if row.account != nil {
@@ -449,12 +462,12 @@ struct AccountPage: View {
                         }
                     }
                     .lineLimit(1)
-                    Spacer(minLength: 8)
+                    Spacer(minLength: Space.p8)
                     fix(login, row: row)
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .frame(minHeight: 52)
+                .padding(.horizontal, Theme.cellPadding)
+                .padding(.vertical, Space.p8)
+                .frame(minHeight: Theme.tallRowHeight)
             }
         }
     }
@@ -463,14 +476,14 @@ struct AccountPage: View {
         switch row.state {
         case .signedIn:
             let ready = row.account?.endpoint == nil && row.account?.hubLogin == nil ? "Signed in" : "Ready"
-            StatusChip(text: row.place.connected ? ready : "Not connected",
-                       urgency: row.place.connected ? .done : .quiet)
+            Badge(row.place.connected ? ready : "Not connected", tone: row.place.connected ? .success : .neutral,
+                  dot: true)
         case .signedOut(let since):
             let age = Timestamp.age(since, now: .now)
-            StatusChip(text: age.isEmpty ? "Signed out" : "Signed out · \(age == "now" ? "just now" : "\(age) ago")",
-                       urgency: .needsYou)
+            Badge(age.isEmpty ? "Signed out" : "Signed out · \(age == "now" ? "just now" : "\(age) ago")",
+                  tone: .warning, dot: true)
         case .notSetUp:
-            Text("Not set up").font(.caption).foregroundStyle(Theme.tertiary)
+            Text("Not set up").font(Theme.meta).foregroundStyle(Theme.tertiary)
         }
     }
 
@@ -482,52 +495,52 @@ struct AccountPage: View {
         return account.configDir ?? "default"
     }
 
-    /// The row's fix, Sign in again or Set up; for a signed-in account, the rest behind ⋯.
-    @ViewBuilder private func fix(_ login: ProviderAccounts.Login, row: AccountMachine) -> some View {
+    /// The row's fix, Sign In Again or Set Up, then ⋯ for the rest: every row ends the same way,
+    /// its ⋯ on one edge, held empty where a row has nothing behind it.
+    private func fix(_ login: ProviderAccounts.Login, row: AccountMachine) -> some View {
         let canManage = row.place.owner && row.place.connected
-        switch row.state {
-        case .notSetUp:
-            PillButton(title: row.place.needsInstall ? "Install & Set Up" : "Set up") { setUp(login, on: row.place) }
-                .disabled(!canManage)
-        case .signedOut:
-            HStack(spacing: 6) {
-                PillButton(title: "Sign in again", prominent: true) { row.signIn(in: fleet) }
+        // An endpoint account, or a hub login, has no login here to sign in to, nor a directory
+        // to choose.
+        let hasMore = row.account != nil && row.account?.endpoint == nil && row.account?.hubLogin == nil
+        return HStack(spacing: Space.p6) {
+            switch row.state {
+            case .notSetUp:
+                Button(row.place.needsInstall ? "Install & Set Up" : "Set Up") { setUp(login, on: row.place) }
+                    .buttonStyle(.secondary)
+                    .controlSize(.small)
                     .disabled(!canManage)
-                more(row)
+            case .signedOut:
+                Button("Sign In Again") { row.signIn(in: fleet) }
+                    .buttonStyle(.secondary)
+                    .controlSize(.small)
+                    .disabled(!canManage)
+            case .signedIn:
+                EmptyView()
             }
-        case .signedIn:
-            // An endpoint account, or a hub login, has no login here to sign in to, nor a
-            // directory to choose.
-            if row.account?.endpoint == nil && row.account?.hubLogin == nil { more(row) }
+            if hasMore { more(row) } else { Color.clear.frame(width: ControlHeight.sm, height: 1) }
         }
     }
 
     private func more(_ row: AccountMachine) -> some View {
-        Menu {
-            Button("Sign in again", systemImage: "person.crop.circle.badge.checkmark") {
+        MoreMenu(help: "More for \(row.place.name)") {
+            Button("Sign In Again", systemImage: "person.crop.circle.badge.checkmark") {
                 row.signIn(in: fleet)
             }
-            Button("Change config directory…", systemImage: "folder") {
+            Button("Change Config Directory…", systemImage: "folder") {
                 directory = row.account?.configDir ?? ""
                 editingDirectory = row
             }
-        } label: {
-            Image(systemName: "ellipsis").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.secondary)
-                .frame(width: 28, height: 28).contentShape(.rect)
         }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .fixedSize()
+        .controlSize(.small)
         .disabled(!(row.place.owner && row.place.connected))
-        .accessibilityLabel("More for \(row.place.name)")
     }
 
     // MARK: Settings
 
     private func settings(_ login: ProviderAccounts.Login, rows: [AccountMachine]) -> some View {
         let canManage = rows.contains { $0.account != nil && $0.place.owner && $0.place.connected }
-        return SettingsList(title: "Settings") {
+        return SettingsList(title: "Settings",
+                            caption: login.endpoint == nil ? "" : ProviderAccounts.Login.endpointNote(fromHub: login.keyFromHub)) {
             SettingRow(label: "Display label", hint: "On every machine you own", saved: saves["Display label"]) {
                 TextField(login.account.accountId, text: $label)
                     .textFieldStyle(.plain)
@@ -536,9 +549,9 @@ struct AccountPage: View {
                     .autocorrectionDisabled()
                     .focused($editingLabel)
                     .onSubmit { saveLabel(rows) }
-                    .padding(.horizontal, 10)
-                    .frame(maxWidth: 240, minHeight: 32)
-                    .background(.card, in: .rect(cornerRadius: 7))
+                    .padding(.horizontal, Space.p8)
+                    .frame(maxWidth: 240, minHeight: ControlHeight.md)
+                    .surface(radius: Radius.md, border: Theme.strokeStrong)
                     .accessibilityIdentifier("account-label")
             }
             // The endpoint and its key are the owner's: a member never sees the key's field.
@@ -547,23 +560,24 @@ struct AccountPage: View {
                 SettingRow(label: "Endpoint", hint: "On every machine you own", saved: saves["Endpoint"]) {
                     TextField("http://127.0.0.1:8317", text: $endpoint)
                         .textFieldStyle(.plain)
-                        .font(Theme.monoSmall)
+                        .font(Theme.mono)
                         .foregroundStyle(Theme.text)
                         .multilineTextAlignment(.trailing)
                         .autocorrectionDisabled()
                         .focused($editingEndpoint)
                         .onSubmit { saveEndpoint(rows) }
-                        .padding(.horizontal, 10)
-                        .frame(maxWidth: 240, minHeight: 32)
-                        .background(.card, in: .rect(cornerRadius: 7))
+                        .padding(.horizontal, Space.p8)
+                        .frame(maxWidth: 240, minHeight: ControlHeight.md)
+                        .surface(radius: Radius.md, border: Theme.strokeStrong)
                         .accessibilityIdentifier("account-endpoint")
                 }
                 RowDivider()
                 SettingRow(label: "Key", hint: Self.keyHint(fromHub: login.keyFromHub, typing: typingKey),
                            saved: saves["Key"]) {
-                    HStack(spacing: 8) {
+                    HStack(spacing: Space.p8) {
                         if login.keyFromHub && !typingKey {
-                            PillButton(title: "Use own key") { typingKey = true }
+                            Button("Use Own Key") { typingKey = true }
+                                .buttonStyle(.secondary).controlSize(.small)
                                 .accessibilityIdentifier("account-key-hub")
                         } else {
                             SecureField(login.keyFromHub ? "Type a key" : "Unchanged", text: $key)
@@ -571,14 +585,16 @@ struct AccountPage: View {
                                 .foregroundStyle(Theme.text)
                                 .multilineTextAlignment(.trailing)
                                 .onSubmit { saveKey(rows) }
-                                .padding(.horizontal, 10)
-                                .frame(maxWidth: 240, minHeight: 32)
-                                .background(.card, in: .rect(cornerRadius: 7))
+                                .padding(.horizontal, Space.p8)
+                                .frame(maxWidth: 240, minHeight: ControlHeight.md)
+                                .surface(radius: Radius.md, border: Theme.strokeStrong)
                                 .accessibilityIdentifier("account-key")
                             if login.keyFromHub {
-                                PillButton(title: "Cancel") { typingKey = false; key = "" }
+                                Button("Cancel") { typingKey = false; key = "" }
+                                    .buttonStyle(.ghost).controlSize(.small)
                             } else if canUseHubKey(login, rows: rows) {
-                                PillButton(title: "Use the hub’s") { useHubKey(rows) }
+                                Button("Use the Hub’s Key") { useHubKey(rows) }
+                                    .buttonStyle(.secondary).controlSize(.small)
                             }
                         }
                     }
@@ -598,7 +614,7 @@ struct AccountPage: View {
                 .onChange(of: fallback) { saveRotation(rows) }
             }
         }
-        .font(.subheadline)
+        .font(Theme.body)
         .disabled(!canManage)
     }
 

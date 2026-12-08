@@ -149,6 +149,19 @@ struct AccountSettingsTests {
         #expect(!draft.usesHub && !draft.sendsEndpoint)
     }
 
+    /// A machine that refused the endpoint is never counted on the button, even still ticked,
+    /// and says why as a sentence.
+    @MainActor @Test func aMachineThatRefusedTheEndpointIsNotCounted() {
+        let targets = [AccountTarget(hostId: "a", name: "work-mbp", problem: nil),
+                       AccountTarget(hostId: "b", name: "trash-can-01", problem: nil),
+                       AccountTarget(hostId: "c", name: "draugelis", problem: "Member — can’t add accounts", owner: false)]
+        let refused: [HostId: String] = ["b": "endpoint accounts are not supported by this daemon"]
+        #expect(AddAccountSheet.chosen(targets, ticked: ["a", "b", "c"], failures: [:]) == ["a", "b"])
+        #expect(AddAccountSheet.chosen(targets, ticked: ["a", "b", "c"], failures: refused) == ["a"])
+        #expect(AddAccountForm.sentence("endpoint accounts are not supported by this daemon")
+            == "Endpoint accounts are not supported by this daemon")
+    }
+
     @Test func aMemberSeesNoKeyField() {
         let machines = [machine("a", name: "team-box", sessions: [], role: .member)]
         let targets = AccountTarget.all(machines, provider: "claude")

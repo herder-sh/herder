@@ -23,6 +23,13 @@ struct ProvidersTests {
         #expect(Headroom.nearlyOut < .low && Headroom.low < .plenty)
     }
 
+    /// A signed-out login's callout says what fails, and since when once the daemon knows.
+    @Test func aSignedOutLoginSaysWhatFailsAndSinceWhen() {
+        #expect(ProvidersPage.signedOutDetail(nil) == "Sessions there fail until it signs in again")
+        #expect(ProvidersPage.signedOutDetail(Date.now.addingTimeInterval(-600))
+            .hasPrefix("Sessions there fail until it signs in again · signed out "))
+    }
+
     @Test func theTightestWindowIsTheHeadlineAndLoginsNeedingAttentionComeFirst() {
         let machines = [
             machine("a", name: "laptop", sessions: [], accounts: [
