@@ -1383,16 +1383,22 @@ impl MainWindow {
     // screen: request-card
     fn request_card(&self, request: &Request, now: Timestamp) -> gtk::Box {
         let card = gtk::Box::new(gtk::Orientation::Vertical, 8);
+        card.add_css_class("card");
         card.add_css_class("request-card");
-        let (icon, what) = match &request.kind {
-            RequestKind::Approval { .. } => ("✋", "Approval needed"),
-            RequestKind::Question { .. } => ("?", "Question"),
+        let (what, shown) = lists::request_ask(&request.kind);
+        let icon = match &request.kind {
+            RequestKind::Approval { .. } => "security-high-symbolic",
+            RequestKind::Question { .. } => "dialog-question-symbolic",
         };
         let top = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        let mark = gtk::Image::from_icon_name(icon);
+        mark.add_css_class("request-mark");
+        top.append(&mark);
         let kind = gtk::Label::builder()
-            .label(format!("{icon}  {what}"))
+            .label(&what)
             .xalign(0.0)
             .hexpand(true)
+            .ellipsize(gtk::pango::EllipsizeMode::End)
             .build();
         kind.add_css_class("request-kind");
         let age = gtk::Label::new(Some(&lists::age(request.since, now)));
@@ -1428,24 +1434,29 @@ impl MainWindow {
         card.append(&opener);
 
         match &request.kind {
-            RequestKind::Approval {
-                id,
-                summary,
-                secret,
-            } => {
+            RequestKind::Approval { id, secret, .. } => {
+                // Wrapped only at its spaces; a right click copies it as given, without the
+                // word joiners that hold its paths together on screen.
+                let command = shown.unwrap_or_default();
                 let code = gtk::Label::builder()
-                    .label(summary)
+                    .label(lists::unbroken(&command))
                     .xalign(0.0)
                     .wrap(true)
                     .wrap_mode(gtk::pango::WrapMode::WordChar)
-                    .selectable(true)
                     .build();
                 code.add_css_class("request-code");
+                let copy = gtk::GestureClick::builder().button(3).build();
+                copy.connect_pressed(move |gesture, _, _, _| {
+                    if let Some(widget) = gesture.widget() {
+                        widget.clipboard().set_text(&command);
+                    }
+                });
+                code.add_controller(copy);
                 card.append(&code);
                 let buttons = gtk::Box::builder()
                     .orientation(gtk::Orientation::Horizontal)
                     .spacing(8)
-                    .homogeneous(true)
+                    .halign(gtk::Align::End)
                     .build();
                 // A secret is stored from the session's card, which takes the value.
                 let decisions: &[_] = if *secret {
@@ -1457,7 +1468,12 @@ impl MainWindow {
                     ]
                 };
                 for &(label, decision, class) in decisions {
-                    let button = gtk::Button::with_label(label);
+                    let kind = if decision == ApprovalDecision::Allow {
+                        crate::design::Kind::Primary
+                    } else {
+                        crate::design::Kind::Secondary
+                    };
+                    let button = crate::design::button(label, kind);
                     button.add_css_class(class);
                     let window = self.clone();
                     let key = request.key.clone();
@@ -1476,7 +1492,7 @@ impl MainWindow {
                     buttons.append(&button);
                 }
                 if *secret {
-                    let open = gtk::Button::with_label("Open");
+                    let open = crate::design::button("Open", crate::design::Kind::Primary);
                     open.add_css_class("allow");
                     let window = self.clone();
                     let key = request.key.clone();
@@ -1501,8 +1517,9 @@ impl MainWindow {
                 question.add_css_class("request-text");
                 card.append(&question);
                 if choices.is_empty() || *multi_select {
-                    let answer = gtk::Button::with_label("Answer…");
+                    let answer = crate::design::button("Answer…", crate::design::Kind::Primary);
                     answer.add_css_class("allow");
+                    answer.set_halign(gtk::Align::End);
                     let window = self.clone();
                     let key = request.key.clone();
                     answer.connect_clicked(move |_| window.open(&key));

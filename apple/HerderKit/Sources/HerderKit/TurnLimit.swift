@@ -119,10 +119,10 @@ struct TurnLimitRow: View {
                    help: "Agent turns this machine runs at the same time; more turns use more CPU and memory. The rest wait for a free slot. \(load.usage).",
                    saved: setter.error.map { .failed($0) } ?? (value != load.max ? .saving : nil)) {
             if load.waiting > 0 {
-                Text("\(load.waiting) waiting").font(.caption.monospacedDigit()).foregroundStyle(Theme.attention)
+                Text("\(load.waiting) waiting").font(Theme.meta.monospacedDigit()).foregroundStyle(Theme.attention)
             }
             Text("\(value)")
-                .font(.title3.weight(.semibold).monospacedDigit())
+                .font(Theme.heading.monospacedDigit())
                 .foregroundStyle(Theme.text)
                 .contentTransition(.numericText())
                 .frame(minWidth: 28, alignment: .trailing)
@@ -158,20 +158,21 @@ struct WaitingForCapacityNote: View {
     let settings: () -> Void
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: Space.p8) {
             Label(load?.waitingHint ?? TurnLoad.unknownHint, systemImage: "hourglass")
-                .font(.subheadline)
+                .font(Theme.body)
                 .foregroundStyle(Theme.secondary)
                 .multilineTextAlignment(.center)
             Text("Your prompt is queued and starts on its own once there is room.")
-                .font(.footnote)
+                .font(Theme.meta)
                 .foregroundStyle(Theme.tertiary)
                 .multilineTextAlignment(.center)
             Button("Machine Settings…", action: settings)
-                .buttonStyle(.bordered)
+                .buttonStyle(.secondary)
                 .controlSize(.small)
+                .padding(.top, Space.p4)
         }
         .frame(maxWidth: .infinity)
-        .padding(24)
+        .padding(Space.p24)
     }
 }

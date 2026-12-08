@@ -475,12 +475,13 @@ pub fn request_card(
 ) -> gtk::Box {
     let card = vbox(10);
     card.add_css_class("request");
+    card.add_css_class("secret-request");
 
     let header = hbox(8);
     header.append(
         &gtk::Image::builder()
             .icon_name("dialog-password-symbolic")
-            .css_classes(["request-kind"])
+            .css_classes(["request-mark"])
             .build(),
     );
     header.append(
@@ -494,10 +495,8 @@ pub fn request_card(
     age.set_hexpand(true);
     age.set_xalign(1.0);
     header.append(age);
-    let decline_button = gtk::Button::builder()
-        .label("Decline")
-        .valign(gtk::Align::Center)
-        .build();
+    let decline_button = crate::design::button("Decline", crate::design::Kind::Secondary);
+    decline_button.set_valign(gtk::Align::Center);
     decline_button.connect_clicked(move |_| decline());
     header.append(&decline_button);
     header.update_property(&[gtk::accessible::Property::Label(&format!(
@@ -525,10 +524,12 @@ pub fn request_card(
         .css_classes(["secret-set"])
         .build();
     destination.append(&chip);
-    let warning = hbox(6);
-    warning.add_css_class("warning");
-    warning.append(&gtk::Image::from_icon_name("dialog-warning-symbolic"));
-    warning.append(&gtk::Label::new(Some("Replaces its value")));
+    let warning = crate::design::badge(
+        "Replaces its value",
+        Some("dialog-warning-symbolic"),
+        crate::design::Tone::Warning,
+    );
+    warning.add_css_class("replaces");
     destination.append(&warning);
     card.append(&destination);
     let redraw_destination = {
@@ -641,10 +642,7 @@ pub fn request_card(
         )
         .tooltip_text("Pastes the value (Ctrl+V)")
         .build();
-    let store_button = gtk::Button::builder()
-        .label("Store")
-        .css_classes(["suggested-action"])
-        .build();
+    let store_button = crate::design::button("Store", crate::design::Kind::Primary);
     let button_stack = gtk::Stack::new();
     button_stack.add_named(&paste, Some("paste"));
     button_stack.add_named(&store_button, Some("store"));

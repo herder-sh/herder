@@ -2568,7 +2568,7 @@ fn warns_of_replacing(view: &crate::session_view::SessionView) -> bool {
     crate::window::find_all_for_test(&view.request_card().expect("the card"), &mut boxes);
     boxes
         .iter()
-        .any(|b| b.has_css_class("warning") && b.get_visible())
+        .any(|b| b.has_css_class("replaces") && b.get_visible())
 }
 
 fn to_hub(sent: &[(HostId, CommandBody)]) -> Vec<CommandBody> {
@@ -2844,9 +2844,9 @@ fn a_usage_limit_is_a_card_offering_a_retry_and_another_account_until_closed() {
     let texts = view.transcript_texts();
     for wanted in [
         "Claude usage limit reached on the Claude (work) account",
-        "It resets 5:20pm (Europe/Vilnius).",
+        "It resets 5:20pm (Europe/Vilnius). Or continue on Claude (personal) now.",
         "Retry",
-        "Continue on Claude (personal) account",
+        "Switch account",
         "Details",
     ] {
         assert!(has(&texts, wanted), "{wanted} in {texts:?}");
@@ -2858,7 +2858,7 @@ fn a_usage_limit_is_a_card_offering_a_retry_and_another_account_until_closed() {
             CommandBody::SendPrompt { text, .. } if text == "Good. Now document the endpoint in the README."
         ))
     });
-    view.click_in_transcript("Continue on Claude (personal) account");
+    view.click_in_transcript("Switch account");
     until("the switch", || {
         sent.borrow().iter().any(|c| {
             matches!(

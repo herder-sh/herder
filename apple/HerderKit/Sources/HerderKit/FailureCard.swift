@@ -90,8 +90,10 @@ struct FailureCard: Equatable {
         let provider = failure.provider.map(ModelCatalog.providerName) ?? "The provider"
         let account = context.accounts.first { $0.accountId == failure.accountId }
         let name = account.map { $0.label.isEmpty ? $0.accountId : $0.label } ?? failure.accountId ?? "its"
-        let other = Self.alternative(to: failure.accountId, provider: failure.provider, in: context.accounts)
-            .map { Action.continueOn($0.accountId, label: $0.label.isEmpty ? $0.accountId : $0.label) }
+        let alternative = Self.alternative(to: failure.accountId, provider: failure.provider, in: context.accounts)
+        let other = alternative.map { Action.continueOn($0.accountId, label: $0.label.isEmpty ? $0.accountId : $0.label) }
+        // The other account by name, in the message, which wraps: its button only says "Switch account".
+        let otherName = alternative.map { $0.label.isEmpty ? $0.accountId : $0.label }
         switch failure.error.class {
         case .auth:
             kind = .auth
@@ -101,23 +103,27 @@ struct FailureCard: Equatable {
             case 1: "Your message is held. It sends as soon as the account works again."
             default: "Your \(context.held) messages are held. They send as soon as the account works again."
             }
-            message = context.canSignIn ? held : held + " Ask the machine’s owner to sign it in again."
+            let switchTo = otherName.map { " Or continue on \($0) now." } ?? ""
+            message = held + switchTo + (context.canSignIn ? "" : " Ask the machine’s owner to sign it in again.")
             actions = (context.canSignIn ? [.signIn] : []) + [other, .details].compactMap { $0 }
         case .limitReached:
             kind = .limit
             title = "\(provider) usage limit reached on the \(name) account"
             if let at = context.retryAt, context.status == .waitingForCapacity {
-                message = "It resets at \(Self.time(at)). Your message sends then, or continue on another account now."
+                message = "It resets at \(Self.time(at)). Your message sends then"
+                    + (otherName.map { ", or continue on \($0) now." } ?? ".")
                 actions = [.wait(until: at), other, .details].compactMap { $0 }
             } else {
                 let reset = TurnFailure.summary(failure.error).components(separatedBy: " · ").dropFirst().first
-                message = reset.map { "It \($0)." } ?? "It resets later; the provider did not say when."
+                message = (reset.map { "It \($0)." } ?? "It resets later; the provider did not say when.")
+                    + (otherName.map { " Or continue on \($0) now." } ?? "")
                 actions = [failure.prompt == nil ? nil : .retry, other, .details].compactMap { $0 }
             }
         case .unreachable:
             kind = .problem
             title = "The \(name) account’s endpoint could not be reached"
-            message = "Check that the server it points at is running and reachable from \(context.machine), or continue on another account."
+            message = "Check that the server it points at is running and reachable from \(context.machine)"
+                + (otherName.map { ", or continue on \($0)." } ?? ".")
             actions = [failure.prompt == nil ? nil : .retry, other, .details].compactMap { $0 }
         case .transient, .fatal:
             kind = .problem
@@ -182,6 +188,7 @@ struct FailureBlock: View {
 /// A standing failure's card: what happened, then its fixes as buttons.
 // screen: failure-card
 struct FailureCardView: View {
+    @Environment(\.touchLayout) private var touch
     let failure: Failure
     let card: FailureCard
     let fleet: Fleet
@@ -199,53 +206,67 @@ struct FailureCardView: View {
         }
     }
 
-    private var tint: Color { card.kind == .problem ? Theme.failure : Theme.attention }
+    /// The glyph's colour, the card's only one: danger for a turn that failed, warning for a
+    /// signed-out account or a used-up limit, which the user can fix or wait out.
+    private var tone: Tone { card.kind == .problem ? .danger : .warning }
 
     private var content: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top, spacing: 10) {
-                Image(systemName: card.kind == .limit ? "hourglass" : "exclamationmark.circle.fill")
-                    .font(.subheadline.weight(.bold))
-                    .foregroundStyle(tint)
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(card.title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text)
+        VStack(alignment: .leading, spacing: Space.p12) {
+            HStack(alignment: .top, spacing: Space.p12) {
+                Image(systemName: card.kind == .limit ? "hourglass" : tone.symbol)
+                    .font(.body)
+                    .foregroundStyle(tone.foreground)
+                    .frame(height: 18)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: Space.p4) {
+                    HStack(alignment: .firstTextBaseline, spacing: Space.p6) {
+                        Text(card.title).font(Theme.title).foregroundStyle(Theme.text)
                             .fixedSize(horizontal: false, vertical: true)
                         if failure.count > 1 {
-                            Text("×\(failure.count)").font(.caption.weight(.semibold)).monospacedDigit()
+                            Text("×\(failure.count)").font(Theme.meta.weight(.semibold)).monospacedDigit()
                                 .foregroundStyle(Theme.secondary)
                                 .accessibilityLabel("\(failure.count) times")
                         }
                     }
-                    Text(card.message).font(.footnote).foregroundStyle(Theme.secondary)
+                    // Names (an account's email, a machine) stay whole; the lines wrap at spaces.
+                    Text(card.message.unbroken).font(Theme.body).foregroundStyle(Theme.secondary)
+                        .accessibilityLabel(card.message)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                Spacer(minLength: 0)
-                Button { fleet.dismissFailure(key) } label: {
-                    Image(systemName: "xmark").font(.caption.weight(.semibold)).foregroundStyle(Theme.tertiary)
-                        .frame(width: 24, height: 24).contentShape(.rect)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                IconButton(symbol: "xmark", help: "Close; it stays in the transcript as a line") { fleet.dismissFailure(key) }
+                    .controlSize(.small)
+            }
+            // On a touch screen the fixes stack, each as wide as the card; on the Mac they flow.
+            Group {
+                if touch {
+                    VStack(spacing: Space.p8) {
+                        ForEach(Array(card.actions.enumerated()), id: \.offset) { _, action in button(action) }
+                    }
+                } else {
+                    FlowLayout(spacing: Space.p8) {
+                        ForEach(Array(card.actions.enumerated()), id: \.offset) { _, action in button(action) }
+                    }
+                    .controlSize(.small)
                 }
-                .buttonStyle(.plain)
-                .help("Close; it stays in the transcript as a line")
-                .accessibilityLabel("Close")
             }
-            FlowLayout(spacing: 8) {
-                ForEach(Array(card.actions.enumerated()), id: \.offset) { _, action in button(action) }
-            }
+            .padding(.leading, Space.p32)
             if details {
                 TranscriptText(failure.error.message, style: .caption, monospaced: true, color: Theme.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(10)
-                    .background(.ground, in: .rect(cornerRadius: 8))
+                    .padding(Space.p8)
+                    .background(.ground, in: .rect(cornerRadius: Radius.sm))
+                    .padding(.leading, Space.p32)
             }
             if let refusal = fleet.refusals[key] {
-                Text(refusal).font(.footnote).foregroundStyle(Theme.failure)
+                Text(refusal).font(Theme.meta).foregroundStyle(Theme.failure)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, Space.p32)
             }
         }
-        .padding(14)
+        .padding(Space.p12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.card, in: .rect(cornerRadius: Radius.lg))
-        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(tint.opacity(0.7), lineWidth: 1.5))
+        .surface()
         .accessibilityIdentifier("failure-card")
     }
 
@@ -254,14 +275,17 @@ struct FailureCardView: View {
         case .signIn:
             let job = failure.accountId.map { JobKey(hostId: key.hostId, kind: .relogin($0)) }
             let signingIn = job.map { fleet.activity[$0] != nil && fleet.activity.phase($0) != .ended } ?? false
-            PillButton(title: signingIn ? "Signing in… see Activity" : "Sign in again", prominent: true) {
+            Button {
                 guard let accountId = failure.accountId else { return }
                 fleet.relogin(accountId, on: key.hostId)
+            } label: {
+                wide(signingIn ? "Signing in… See Activity" : "Sign in again")
             }
+            .buttonStyle(.primary)
             .disabled(signingIn)
             .help("Logs the account in again in Activity; the held messages send once it works")
         case .continueOn(let accountId, let label):
-            PillButton(title: "Continue on \(label) account") {
+            Button {
                 guard let account = fleet.machines.first(where: { $0.hostId == key.hostId })?
                     .accounts.first(where: { $0.accountId == accountId }) else { return }
                 let resend = card.kind == .limit ? failure.prompt : nil
@@ -270,17 +294,32 @@ struct FailureCardView: View {
                     // The switch drops the turn waiting for the reset; it runs on the new account.
                     if let resend, fleet.refusals[key] == nil { await fleet.submit(resend, to: key) }
                 }
+            } label: {
+                // The message names the account whole; a push button holds one short line.
+                wide("Switch account")
             }
+            .buttonStyle(.secondary)
+            .help("Moves this session to the \(label) account")
         case .wait:
-            PillButton(title: "Wait", prominent: true) { waiting = true }
+            Button { waiting = true } label: { wide("Wait") }
+                .buttonStyle(.primary)
                 .help("The machine sends the message again once the limit resets")
         case .retry:
-            PillButton(title: "Retry", prominent: true) {
+            Button {
                 guard let prompt = failure.prompt else { return }
                 Task { await fleet.submit(prompt, to: key) }
+            } label: {
+                wide("Retry")
             }
+            .buttonStyle(.primary)
         case .details:
-            PillButton(title: details ? "Hide Details" : "Details") { details.toggle() }
+            Button { details.toggle() } label: { wide(details ? "Hide details" : "Details") }
+                .buttonStyle(.ghost)
         }
+    }
+
+    /// A fix's label, as wide as the card on a touch screen.
+    private func wide(_ title: String) -> some View {
+        Text(title).frame(maxWidth: touch ? .infinity : nil)
     }
 }

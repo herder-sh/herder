@@ -42,15 +42,15 @@ struct StalledWork: View {
                         ConnectionMark(state: first.connection)
                             .frame(width: 38, height: 28)
                     } else {
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        HStack(alignment: .firstTextBaseline, spacing: Space.p8) {
                             ConnectionMark(state: first.connection)
                             Text(line).fixedSize(horizontal: false, vertical: true)
                             Spacer(minLength: 0)
                         }
-                        .font(.footnote)
+                        .font(Theme.meta)
                         .foregroundStyle(Theme.secondary)
                         .padding(.horizontal, Sidebar.inset)
-                        .padding(.vertical, 8)
+                        .padding(.vertical, Space.p8)
                     }
                 }
                 .contentShape(.rect)
@@ -59,7 +59,7 @@ struct StalledWork: View {
             .help(line)
             .accessibilityLabel(line)
             .accessibilityIdentifier("stalled-work")
-            .padding(.vertical, compact ? 0 : 4)
+            .padding(.vertical, compact ? 0 : Space.p4)
         }
     }
 }
@@ -76,7 +76,7 @@ struct BoardStalledWork: View {
         let machines = fleet.lists.machines
         if StalledWork.line(machines) != nil {
             StalledWork(machines: machines, open: open)
-                .padding(.horizontal, 8)
+                .padding(.horizontal, Space.p8)
                 .background(.ground)
         }
     }

@@ -302,6 +302,43 @@ pub fn stalled_line(machines: &[Machine]) -> Option<String> {
     })
 }
 
+/// What a request's card says it asks, and what it shows under that: "Allow Bash?" over
+/// the command, as the agent's `Tool: detail` summary gives them; a secret, a question, or an
+/// approval with no tool to name says so plainly, over the whole summary.
+pub fn request_ask(kind: &RequestKind) -> (String, Option<String>) {
+    match kind {
+        RequestKind::Question { .. } => ("Question".to_owned(), None),
+        RequestKind::Approval {
+            summary,
+            secret: true,
+            ..
+        } => ("Store a secret?".to_owned(), Some(summary.clone())),
+        RequestKind::Approval { summary, .. } => match summary.split_once(": ") {
+            Some((tool, detail)) if !detail.trim().is_empty() => {
+                (format!("Allow {tool}?"), Some(detail.trim().to_owned()))
+            }
+            _ => ("Allow this?".to_owned(), Some(summary.clone())),
+        },
+    }
+}
+
+/// `text` with no line break inside its tokens: a word joiner on each side of every character
+/// that is not a letter, a digit or a space, so a command wraps at its spaces and a path or
+/// branch never breaks after a slash. Only for display: never for text a user copies.
+pub fn unbroken(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if c.is_alphanumeric() || c.is_whitespace() {
+            out.push(c);
+        } else {
+            out.push('\u{2060}');
+            out.push(c);
+            out.push('\u{2060}');
+        }
+    }
+    out
+}
+
 /// How long ago `at` was, as a row says it: `now`, `4m`, `3h`, `2d`, `5w`.
 pub fn age(at: Timestamp, now: Timestamp) -> String {
     let seconds = now.as_second().saturating_sub(at.as_second()).max(0);
@@ -1190,6 +1227,46 @@ pub mod tests {
         });
         assert!(titles(&none).is_empty());
         assert!(none.requests.is_empty());
+    }
+
+    #[test]
+    fn a_command_wraps_only_at_its_spaces() {
+        assert_eq!(unbroken("cd ~/a"), "cd \u{2060}~\u{2060}\u{2060}/\u{2060}a");
+        assert_eq!(unbroken("git push").replace('\u{2060}', ""), "git push");
+    }
+
+    #[test]
+    fn a_request_card_says_what_it_asks() {
+        let approval = |summary: &str, secret: bool| RequestKind::Approval {
+            id: ApprovalId::new("a"),
+            summary: summary.to_owned(),
+            secret,
+        };
+        assert_eq!(
+            request_ask(&approval("Bash: cargo test -p herder", false)),
+            (
+                "Allow Bash?".to_owned(),
+                Some("cargo test -p herder".to_owned())
+            )
+        );
+        assert_eq!(
+            request_ask(&approval("cargo test --workspace", false)),
+            (
+                "Allow this?".to_owned(),
+                Some("cargo test --workspace".to_owned())
+            )
+        );
+        assert_eq!(
+            request_ask(&approval("Store ~/key.p8 as KEY", true)).0,
+            "Store a secret?"
+        );
+        let question = RequestKind::Question {
+            id: QuestionId::new("q"),
+            text: "Which?".to_owned(),
+            choices: Vec::new(),
+            multi_select: false,
+        };
+        assert_eq!(request_ask(&question), ("Question".to_owned(), None));
     }
 
     #[test]

@@ -13,8 +13,8 @@ struct RequestCard: View {
     /// The session's composer below the card takes the user's own answer, so the card has no
     /// field of its own.
     var answersInComposer = false
-    /// One plain line for an approval, saying which session wants to use what, with the
-    /// command behind Details: where requests other sessions ask are listed.
+    /// One plain line for an approval, saying which session wants to use what, over the
+    /// command: where requests other sessions ask are listed.
     var compact = false
     @State private var answer = ""
     /// The choices ticked on a multi-select question, sent together with Submit.
@@ -27,15 +27,18 @@ struct RequestCard: View {
     /// Whether a choice was picked and its answer is on its way: out of reach, it waits for
     /// the connection, and a second tap would only send a second answer the machine refuses.
     @State private var answering = false
+    /// Whether Allow or Deny was pressed and the answer is on its way: both wait for it.
+    @State private var settling = false
+    @Environment(\.touchLayout) private var touch
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: Space.p12) {
             if compact, let ask = request.plainAsk {
-                compactApproval(ask)
+                marked { compactApproval(ask) }
             } else if let secret = request.secretRequest {
                 SecretRequestAsk(
                     request: request, fleet: fleet, secret: secret, picked: $storeSet, value: $secretValue,
-                    context: AnyView(VStack(alignment: .leading, spacing: 8) {
+                    context: AnyView(VStack(alignment: .leading, spacing: Space.p8) {
                         if showsSession { sessionLink }
                         reasonLines
                     }))
@@ -52,26 +55,26 @@ struct RequestCard: View {
                     ScrollView { approval }.frame(maxHeight: 360)
                 }
                 // Outside the scroll, so short of room (the keyboard up under a pinned card) the
-                // approval's text gives way and Allow and Deny stay, inside the card's border.
-                RequestAnswers {
-                    ActionButton(title: "Deny", style: .secondary) { await fleet.answer(request, allow: false) }
-                    ActionButton(title: "Allow", style: .primary) {
-                        if let secret = request.secret {
-                            await fleet.storeSecret(request, secret, in: storeSet ?? secret.set)
-                        } else {
-                            await fleet.answer(request, allow: true)
-                        }
+                // approval's text gives way and Allow and Deny stay.
+                answerButtons(allow: request.secret == nil ? "Allow" : "Store") {
+                    if let secret = request.secret {
+                        await fleet.storeSecret(request, secret, in: storeSet ?? secret.set)
+                    } else {
+                        await fleet.answer(request, allow: true)
                     }
                 }
             }
             if let refusal = fleet.refusals[request.session.key] {
-                Text(refusal).font(.footnote).foregroundStyle(Theme.failure)
+                Text(refusal).font(Theme.meta).foregroundStyle(Theme.failure)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .requestCard()
+        .padding(Space.p12)
+        .surface()
         // The next question of a batch starts with nothing ticked.
         .onChange(of: request.requestId) {
             answering = false
+            settling = false
             picks = Picks()
             storeSet = nil
             secretValue = SecretInput()
@@ -79,42 +82,132 @@ struct RequestCard: View {
     }
 
     private func compactApproval(_ ask: (tool: String, detail: String?)) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Space.p8) {
             SessionButton(key: request.session.key, open: open) {
-                Text("\(Text(request.session.title).fontWeight(.semibold)) wants to use \(ask.tool)")
-                    .font(.subheadline)
+                Text(ask.detail == nil
+                     ? "\(Text(request.session.title).fontWeight(.semibold)) asks"
+                     : "\(Text(request.session.title).fontWeight(.semibold)) wants to use \(ask.tool)")
+                    .font(Theme.body)
                     .foregroundStyle(Theme.text)
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(.rect)
             }
             .accessibilityHint("Opens the session")
-            if let detail = ask.detail {
-                DisclosureGroup("Details") {
-                    TranscriptText(detail, style: .footnote, monospaced: true)
-                        .padding(10)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Theme.raised, in: .rect(cornerRadius: 8))
-                        .padding(.top, 6)
-                }
-                .font(.footnote)
-                .foregroundStyle(Theme.secondary)
-            }
-            RequestAnswers {
-                ActionButton(title: "Deny", style: .secondary) { await fleet.answer(request, allow: false) }
-                ActionButton(title: "Allow", style: .primary) { await fleet.answer(request, allow: true) }
-            }
+            // What it would run, whole: what is approved is never behind a disclosure.
+            command(ask.detail ?? ask.tool)
+            answerButtons(allow: "Allow") { await fleet.answer(request, allow: true) }
         }
     }
 
+    /// The card's needs-you glyph in its own column, as a callout's, with what it asks beside it.
+    private func marked(@ViewBuilder _ content: () -> some View) -> some View {
+        HStack(alignment: .top, spacing: Space.p12) {
+            Image(systemName: request.isQuestion ? "questionmark.circle.fill" : "hand.raised.fill")
+                .font(.body)
+                .foregroundStyle(Theme.attention)
+                .frame(height: 18)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: Space.p8) { content() }
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    /// Deny, then the answer that lets the agent go on: regular push buttons at the card's
+    /// trailing edge on the Mac, the default one last; two equal halves on a touch screen. Both
+    /// wait while either answer is on its way, so a second tap sends nothing the machine refuses.
+    private func answerButtons(allow: String, _ approve: @escaping () async -> Void) -> some View {
+        HStack(spacing: Space.p8) {
+            if !touch { Spacer(minLength: 0) }
+            Button { settle { await fleet.answer(request, allow: false) } } label: {
+                Text("Deny").frame(maxWidth: touch ? .infinity : nil)
+            }
+            .buttonStyle(.secondary)
+            Button { settle(approve) } label: {
+                Group {
+                    if settling { ProgressView().controlSize(.small).tint(Theme.onAccent) } else { Text(allow) }
+                }
+                .frame(maxWidth: touch ? .infinity : nil)
+            }
+            .buttonStyle(.primary)
+        }
+        .controlSize(.regular)
+        .fixedSize(horizontal: false, vertical: true)
+        .layoutPriority(1)
+        .padding(.top, Space.p4)
+        .disabled(settling)
+    }
+
+    private func settle(_ answer: @escaping () async -> Void) {
+        settling = true
+        Task {
+            await answer()
+            settling = false
+        }
+    }
+
+    /// The command or text an approval is about, as the agent gave it, wrapped only at its spaces:
+    /// each word is laid out whole, with its space after it, so a path or branch never breaks
+    /// after a slash or a hyphen unless it is wider than the card. A very long text, a script,
+    /// wraps as text does. Its menu copies the command as given.
+    private func command(_ text: String) -> some View {
+        Group {
+            if text.count <= 600 {
+                let words = text.split(separator: " ", omittingEmptySubsequences: false)
+                FlowLayout(spacing: 0, lineSpacing: Space.p2) {
+                    ForEach(Array(words.enumerated()), id: \.offset) { index, word in
+                        Text(index < words.count - 1 ? word + " " : word)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            } else {
+                Text(text).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .font(Theme.mono)
+        .foregroundStyle(Theme.text)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(text)
+        .contextMenu { Button("Copy Command") { Clipboard.string = text } }
+        .padding(Space.p8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.raised, in: .rect(cornerRadius: Radius.md))
+    }
+
+    /// What the card asks of the user, as a question, after its needs-you glyph: "Allow Bash?",
+    /// "Store a secret?", or "Question"; how many more wait after it, and how long it has waited.
     private var header: some View {
-        RequestCardHeader(question: request.isQuestion, step: request.step.map { (number: $0.number, of: $0.of) },
-                          more: request.more, age: request.age)
+        HStack(alignment: .firstTextBaseline, spacing: Space.p8) {
+            Image(systemName: request.isQuestion ? "questionmark.circle.fill" : "hand.raised.fill")
+                .foregroundStyle(Theme.attention)
+                .accessibilityHidden(true)
+            Text(headline)
+                .font(Theme.heading)
+                .foregroundStyle(Theme.text)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            if let step = request.step {
+                StepDots(number: step.number, of: step.of)
+            } else if request.more > 0 {
+                Badge("+\(request.more) more")
+            }
+            Spacer(minLength: Space.p8)
+            // "now", "5 min. ago", "11 mo. ago": as the system says how long ago, never "340d".
+            Text(request.since, format: .relative(presentation: .named, unitsStyle: .abbreviated))
+                .font(Theme.meta).foregroundStyle(Theme.tertiary)
+        }
+    }
+
+    private var headline: String {
+        if request.isQuestion { return "Question" }
+        if request.secret != nil { return "Store a secret?" }
+        guard let ask = request.plainAsk, ask.detail != nil else { return "Allow this?" }
+        return "Allow \(ask.tool)?"
     }
 
     /// What an approval asks; its Allow and Deny are under it, outside its scroll.
     private var approval: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: Space.p12) {
             switch request.kind {
             case .approval where request.secret != nil:
                 if let secret = request.secret {
@@ -122,10 +215,7 @@ struct RequestCard: View {
                 }
                 reasonLines
             case .approval(let summary):
-                TranscriptText(summary, style: .footnote, monospaced: true)
-                    .padding(10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Theme.raised, in: .rect(cornerRadius: 8))
+                command(request.plainAsk?.detail ?? summary)
                 reasonLines
             case .question:
                 // A question is asked by `questionAsk`.
@@ -140,7 +230,7 @@ struct RequestCard: View {
     /// the choices, Submit and the answer field stay in full view. Only when the choices alone
     /// overflow do they scroll too, and Submit still stays.
     private func questionAsk(_ question: QuestionText, multiSelect: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: Space.p12) {
             // Scrolled to its end, where the question itself usually is; the transcript above
             // has it whole too.
             FitsOrScrolls(least: Self.questionLeast, most: 220, anchor: .bottom) {
@@ -156,18 +246,27 @@ struct RequestCard: View {
             }
             Group {
                 if multiSelect, !question.choices.isEmpty {
-                    ActionButton(title: "Submit", style: .primary) {
-                        if let answer = picks.answer { await fleet.answer(request, with: answer) }
+                    HStack {
+                        if !touch { Spacer(minLength: 0) }
+                        Button {
+                            guard let answer = picks.answer else { return }
+                            settle { await fleet.answer(request, with: answer) }
+                        } label: {
+                            Group {
+                                if settling { ProgressView().controlSize(.small).tint(Theme.onAccent) } else { Text("Submit") }
+                            }
+                            .frame(maxWidth: touch ? .infinity : nil)
+                        }
+                        .buttonStyle(.primary)
+                        .disabled(picks.answer == nil || settling)
+                        .accessibilityIdentifier("submit-choices")
                     }
-                    .disabled(picks.answer == nil)
-                    .opacity(picks.answer == nil ? 0.5 : 1)
-                    .accessibilityIdentifier("submit-choices")
                 }
                 if !answersInComposer {
                     answerField
                 } else if !question.choices.isEmpty {
                     Label("Or type your own answer below", systemImage: "arrow.down")
-                        .font(.footnote)
+                        .font(Theme.meta)
                         .foregroundStyle(Theme.tertiary)
                 }
             }
@@ -181,7 +280,7 @@ struct RequestCard: View {
     private static let questionLeast: CGFloat = 66
 
     private func choiceList(_ choices: [QuestionText.Choice], multiSelect: Bool) -> some View {
-        VStack(spacing: 6) {
+        VStack(spacing: Space.p6) {
             ForEach(Array(choices.enumerated()), id: \.offset) { index, choice in
                 if multiSelect {
                     ChoiceButton(index: index + 1, choice: choice, ticked: picks.ticked.contains(index)) {
@@ -203,10 +302,10 @@ struct RequestCard: View {
 
     /// The user's own answer, sent with Return or the arrow.
     private var answerField: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Space.p8) {
             TextField(labelsEmpty ? "Type an answer…" : "Or type your own answer…", text: $answer)
                 .textFieldStyle(.plain)
-                .font(.subheadline)
+                .font(Theme.body)
                 .submitLabel(.send)
                 .onSubmit(sendAnswer)
             Button(action: sendAnswer) {
@@ -220,10 +319,10 @@ struct RequestCard: View {
             .disabled(typed.isEmpty)
             .accessibilityLabel("Send answer")
         }
-        .padding(.leading, 12)
-        .padding(.trailing, 6)
+        .padding(.leading, Space.p12)
+        .padding(.trailing, Space.p6)
         .frame(minHeight: ChoiceButton.height)
-        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.stroke))
+        .overlay(RoundedRectangle(cornerRadius: Radius.md).strokeBorder(Theme.strokeStrong))
     }
 
     private var typed: String { answer.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -245,15 +344,15 @@ struct RequestCard: View {
     }
 
     private var sessionLine: some View {
-        HStack(spacing: 6) {
+        // The title and machine wrap rather than cut; the machine's name stays whole.
+        HStack(alignment: .firstTextBaseline, spacing: Space.p6) {
             StatusGlyph(state: request.session.state, size: 7)
-            Text(request.session.title).foregroundStyle(Theme.text)
-            Text("· \(request.session.machine)").foregroundStyle(Theme.tertiary)
-            Spacer(minLength: 8)
+            Text("\(Text(request.session.title).foregroundStyle(Theme.text)) \(Text("· \(request.session.machine.unbroken)").foregroundStyle(Theme.tertiary))")
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
             Image(systemName: "chevron.right").font(.caption2.weight(.bold)).foregroundStyle(Theme.tertiary)
         }
-        .font(.footnote.weight(.medium))
-        .lineLimit(1)
+        .font(Theme.meta.weight(.medium))
         #if os(iOS)
         .frame(minHeight: 44)
         #else
@@ -268,11 +367,11 @@ struct RequestCard: View {
     @ViewBuilder private var reasonLines: some View {
         if let reason = request.reason {
             Label(reason, systemImage: "arrow.turn.up.right")
-                .font(.footnote)
+                .font(Theme.meta)
                 .foregroundStyle(Theme.secondary)
         }
         if let note = request.note {
-            Text("The primary says: \(note)").font(.footnote).italic().foregroundStyle(Theme.secondary)
+            Text("The primary says: \(note)").font(Theme.meta).italic().foregroundStyle(Theme.secondary)
         }
     }
 }
@@ -317,7 +416,7 @@ private struct StepDots: View {
     let of: Int
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Space.p6) {
             HStack(spacing: 3) {
                 ForEach(1...max(of, 1), id: \.self) { index in
                     Capsule()
@@ -325,7 +424,7 @@ private struct StepDots: View {
                         .frame(width: index == number ? 12 : 5, height: 5)
                 }
             }
-            Text("\(number) of \(of)").font(.caption.weight(.semibold).monospacedDigit()).foregroundStyle(Theme.secondary)
+            Text("\(number) of \(of)").font(Theme.caption.monospacedDigit()).foregroundStyle(Theme.secondary)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Question \(number) of \(of)")
@@ -384,40 +483,39 @@ private struct ChoiceButton: View {
         Button {
             Task { await action() }
         } label: {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: Space.p12) {
                 if let ticked {
                     Image(systemName: ticked ? "checkmark.square.fill" : "square")
                         .font(.body)
-                        .foregroundStyle(ticked ? Theme.attention : Theme.tertiary)
+                        .foregroundStyle(ticked ? Theme.accent : Theme.tertiary)
                         .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
                 }
                 Text("\(index)")
-                    .font(.caption.weight(.bold).monospacedDigit())
+                    .font(Theme.caption.monospacedDigit())
                     .foregroundStyle(Theme.secondary)
                     .frame(width: 20, height: 20)
-                    .background(.ground, in: .rect(cornerRadius: 5))
+                    .background(Theme.raised, in: .rect(cornerRadius: Radius.xs))
                     .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text(choice.label).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text)
-                        if choice.recommended {
-                            Text("Recommended")
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(Theme.secondary)
-                        }
+                VStack(alignment: .leading, spacing: Space.p2) {
+                    HStack(spacing: Space.p6) {
+                        Text(choice.label).font(Theme.title).foregroundStyle(Theme.text)
+                        if choice.recommended { Badge("Recommended") }
                     }
                     if let detail = choice.detail {
-                        Text(MarkdownText.inline(detail)).font(.footnote).foregroundStyle(Theme.secondary)
+                        Text(MarkdownText.inline(detail)).font(Theme.meta).foregroundStyle(Theme.secondary)
                     }
                 }
                 .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
+            .padding(.horizontal, Space.p12)
+            .padding(.vertical, Space.p8)
             .frame(minHeight: Self.height)
-            .background(hovering ? Theme.stroke : Theme.raised, in: .rect(cornerRadius: Radius.lg))
+            .selectionFill(in: RoundedRectangle(cornerRadius: Radius.md), selected: ticked == true,
+                           off: AnyShapeStyle(hovering ? Theme.raised : Theme.card))
+            .overlay(RoundedRectangle(cornerRadius: Radius.md).strokeBorder(ticked == true ? .clear : Theme.strokeStrong))
             .contentShape(.rect)
+            .animation(Motion.quick, value: hovering)
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }

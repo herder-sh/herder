@@ -37,7 +37,7 @@ struct FailureCardTests {
                                                 accounts: [account("main", needsLogin: true), account("work", used: 40)]))
         #expect(card.kind == .auth)
         #expect(card.title == "Claude signed out the ops account on trash-can-01")
-        #expect(card.message == "Your 2 messages are held. They send as soon as the account works again.")
+        #expect(card.message == "Your 2 messages are held. They send as soon as the account works again. Or continue on work now.")
         #expect(card.actions == [.signIn, .continueOn("work", label: "work"), .details])
     }
 
@@ -81,7 +81,7 @@ struct FailureCardTests {
                                                 accounts: [account("main", used: 100), account("work")]))
         #expect(card.kind == .limit)
         #expect(card.title == "Claude usage limit reached on the ops account")
-        #expect(card.message.hasPrefix("It resets at \(FailureCard.time(at))."))
+        #expect(card.message == "It resets at \(FailureCard.time(at)). Your message sends then, or continue on work now.")
         #expect(card.actions == [.wait(until: at), .continueOn("work", label: "work"), .details])
     }
 

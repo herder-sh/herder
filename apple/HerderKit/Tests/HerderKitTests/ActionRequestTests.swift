@@ -50,7 +50,14 @@ struct ActionRequestTests {
         let request = ActionRequest(hostId: "h", machine: "m", request: Self.request("r"))
         let approval = ActionApproval(request) { _ in throw HerderError.Local(detail: "Face ID was cancelled") }
         await approval.approve()
-        #expect(approval.state == .failed("Face ID was cancelled"))
+        #expect(approval.state == .asking)
+    }
+
+    @Test func aRequestThatFailsSaysWhy() async {
+        let request = ActionRequest(hostId: "h", machine: "m", request: Self.request("r"))
+        let approval = ActionApproval(request) { _ in throw HerderError.Local(detail: "the request expired") }
+        await approval.approve()
+        #expect(approval.state == .failed("the request expired"))
     }
 }
 
