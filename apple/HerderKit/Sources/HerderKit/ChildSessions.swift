@@ -486,7 +486,10 @@ struct ReportStatus: Equatable {
 extension ChildReport {
     /// What stands for an earlier report: its first line past any headings, which name a
     /// section rather than say anything; a heading's own text when there is nothing else.
-    var preview: String {
+    var preview: String { Self.preview(summary) }
+
+    /// `preview`, of a report's `summary`.
+    static func preview(_ summary: String) -> String {
         let lines = summary.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }
         return lines.first { Self.heading($0) == nil } ?? lines.first.map { Self.heading($0) ?? $0 } ?? ""

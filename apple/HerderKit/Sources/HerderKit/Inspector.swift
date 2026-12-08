@@ -198,7 +198,7 @@ private struct MomentRow: View {
             line("arrow.turn.down.left", Theme.child) {
                 VStack(alignment: .leading, spacing: Space.p2) {
                     Text("\(childName(child, nil)) reported").foregroundStyle(Theme.secondary).lineLimit(2)
-                    Text(firstLine(summary)).foregroundStyle(Theme.text).lineLimit(2)
+                    Text(ChildReport.preview(summary)).foregroundStyle(Theme.text).lineLimit(2)
                 }
             }
         case .titled(let title):

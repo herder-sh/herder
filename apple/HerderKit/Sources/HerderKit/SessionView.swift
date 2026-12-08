@@ -884,8 +884,12 @@ private struct Composer: View {
                 FooterMenu(section: accountSection(accounts), text: account?.label ?? model.accountId ?? "")
                 Spacer()
                 if let branch = model.branch {
-                    // The header shows it too, so it gives way first.
-                    Label(branch, systemImage: "arrow.triangle.branch").lineLimit(1).layoutPriority(-1)
+                    // Whole or not at all: the inspector's details name it too.
+                    ViewThatFits(in: .horizontal) {
+                        Label(branch, systemImage: "arrow.triangle.branch").lineLimit(1).fixedSize()
+                        EmptyView()
+                    }
+                    .layoutPriority(-1)
                 }
             }
             if let refusal = fleet.refusals[key] {
