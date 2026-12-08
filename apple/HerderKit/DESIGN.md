@@ -192,7 +192,7 @@ line breaks only after its "@", "." or "/" (an email only after its "@"), never 
 ("trash-can-01") and never right after "~/": "Pushes \(branch.unbroken) from
 \(path.unbroken)". A label with a name in it, where a name longer than a line would
 otherwise be cut, is a `NameText`: the name moves whole to the next line, and only when it
-is longer than a line breaks after a "-", "@", "." or "/" in it, never before one
+is longer than a line breaks after a "-", "_", "@", "." or "/" in it, never before one
 (`value.breakable`). So a name is never cut with "…" and never wraps ahead of its hyphen. `DataRow` titles and the removal's facts do it
 themselves. A command wraps
 the same way in mono, never cut. Only for display, never for copied or typed text.

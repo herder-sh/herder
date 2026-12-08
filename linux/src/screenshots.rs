@@ -2142,9 +2142,9 @@ fn design_gallery_screenshots() {
         (adw::ColorScheme::ForceLight, "light"),
     ] {
         adw::StyleManager::default().set_color_scheme(scheme);
-        for (screen, widget, height) in crate::design::screens(false) {
+        for (screen, widget, width, height) in crate::design::screens(false) {
             let window = adw::Window::builder()
-                .default_width(1100)
+                .default_width(width)
                 .default_height(height)
                 .content(&widget)
                 .build();
