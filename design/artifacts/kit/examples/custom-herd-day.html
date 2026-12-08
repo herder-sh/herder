@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A day of the herd</title>
+<!-- Bespoke on purpose: no kit. Its own type, palette and layout, published the same way. -->
+<style>
+  :root { --bg: #0d0e14; --fg: #e6e9f5; --dim: #6b7194; --line: #23263a;
+    --claude: #e0af68; --codex: #9ece6a; --gemini: #7aa2f7; --cursor: #bb9af7; --idle: #171925; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--fg);
+    font: 14px/1.5 ui-monospace, "SF Mono", Menlo, monospace; }
+  .poster { max-width: 1240px; margin: 0 auto; padding: clamp(28px, 6vw, 72px) clamp(16px, 4vw, 48px); }
+  .kicker { color: var(--dim); letter-spacing: .02em; margin: 0; }
+  h1 { font-size: clamp(40px, 9vw, 112px); line-height: .9; letter-spacing: -.06em; margin: 18px 0 0; font-weight: 800; }
+  h1 span { color: var(--dim); }
+  .total { display: flex; flex-wrap: wrap; gap: 8px 36px; margin: 28px 0 0; padding: 0; list-style: none; }
+  .total b { display: block; font-size: clamp(22px, 3.2vw, 34px); letter-spacing: -.04em; }
+  .total li { color: var(--dim); }
+  .total b { color: var(--fg); font-weight: 700; }
+  .field { margin-top: clamp(32px, 6vw, 64px); display: grid; grid-template-columns: auto 1fr; gap: 3px 14px; align-items: center; }
+  .host { color: var(--dim); font-size: 12px; text-align: right; white-space: nowrap; }
+  .strip { display: grid; grid-template-columns: repeat(96, 1fr); gap: 2px; }
+  .px { aspect-ratio: 1; background: var(--idle); }
+  .px:focus-visible, .px.on { outline: 2px solid var(--fg); outline-offset: 1px; position: relative; z-index: 1; }
+  .hours { grid-column: 2; display: flex; justify-content: space-between; color: var(--dim); font-size: 11px; margin-top: 6px; }
+  .readout { margin-top: 24px; min-height: 3em; border-top: 1px solid var(--line); padding-top: 14px; }
+  .readout b { font-weight: 700; }
+  .key { display: flex; flex-wrap: wrap; gap: 6px 22px; margin: 18px 0 0; padding: 0; list-style: none; color: var(--dim); font-size: 12px; }
+  .key li::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 8px; vertical-align: -1px; background: var(--c); }
+  @media (max-width: 760px) {
+    .strip { grid-template-columns: repeat(48, 1fr); gap: 1px; }
+    .host { font-size: 10px; }
+    .field { gap: 2px 8px; }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .px { animation: etch .5s steps(3, end) both; animation-delay: calc(var(--i) * 6ms); }
+    @keyframes etch { from { opacity: 0; } }
+  }
+</style>
+</head>
+<body>
+<main class="poster">
+  <p class="kicker">herder · fleet · Tuesday 8 December</p>
+  <h1>A day of<br>the herd<span>.</span></h1>
+  <ul class="total" id="total"></ul>
+  <div class="field" id="field" role="grid" aria-label="Agent turns per machine, by 15 minutes; arrow keys move between cells"></div>
+  <p class="readout" id="readout" aria-live="polite">Point at a square, or tab in and use the arrow keys.</p>
+  <ul class="key">
+    <li style="--c: var(--claude)">claude</li><li style="--c: var(--codex)">codex</li>
+    <li style="--c: var(--gemini)">gemini</li><li style="--c: var(--cursor)">cursor</li>
+    <li style="--c: var(--idle)">idle</li>
+  </ul>
+</main>
+<script>
+  const hosts = ['studio', 'trash-can-01', 'mini-02', 'laptop', 'gpu-box', 'build-03', 'pi-rack', 'cloud-eu', 'cloud-us'];
+  const providers = ['claude', 'codex', 'gemini', 'cursor'];
+  let seed = 7;
+  const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const phone = matchMedia('(max-width: 760px)').matches, slots = phone ? 48 : 96, per = 96 / slots;
+  const rows = hosts.map((host, h) => Array.from({ length: 96 }, (_, s) => {
+    const hour = s / 4, work = Math.exp(-((hour - (10 + h % 3)) ** 2) / 18) + (h > 6 ? .35 : 0);
+    const turns = rand() < work * .9 ? Math.round(rand() * 14 * work + 1) : 0;
+    return { turns, provider: providers[(h + (rand() < .2 ? 1 : 0)) % 4] };
+  }));
+  const field = document.getElementById('field'), readout = document.getElementById('readout');
+  let turns = 0;
+  const active = rows.flat().filter(c => c.turns).length;
+  const cells = [];
+  rows.forEach((row, h) => {
+    const label = document.createElement('div'); label.className = 'host'; label.textContent = hosts[h];
+    const strip = document.createElement('div'); strip.className = 'strip'; strip.setAttribute('role', 'row');
+    cells.push([]);
+    for (let s = 0; s < slots; s++) {
+      const group = row.slice(s * per, s * per + per);
+      const t = group.reduce((a, c) => a + c.turns, 0), p = group[0].provider;
+      turns += t;
+      const px = document.createElement('div');
+      px.className = 'px'; px.tabIndex = h === 0 && s === 0 ? 0 : -1; px.setAttribute('role', 'gridcell');
+      px.style.setProperty('--i', h * 7 + s);
+      if (t) px.style.background = `color-mix(in srgb, var(--${p}) ${Math.min(100, 30 + t * 6 / per)}%, var(--idle))`;
+      const from = s * per / 4, hh = n => String(Math.floor(n)).padStart(2, '0') + ':' + String(Math.round(n % 1 * 60)).padStart(2, '0');
+      px.dataset.text = t ? `<b>${hosts[h]}</b> · ${hh(from)}–${hh(from + per / 4)} · ${t} turns on ${p}` : `<b>${hosts[h]}</b> · ${hh(from)}–${hh(from + per / 4)} · idle`;
+      px.setAttribute('aria-label', px.dataset.text.replace(/<\/?b>/g, ''));
+      const show = () => { readout.innerHTML = px.dataset.text; document.querySelector('.px.on')?.classList.remove('on'); px.classList.add('on'); };
+      px.addEventListener('mouseenter', show); px.addEventListener('focus', show);
+      px.addEventListener('keydown', e => {
+        const d = { ArrowRight: [0, 1], ArrowLeft: [0, -1], ArrowDown: [1, 0], ArrowUp: [-1, 0] }[e.key];
+        if (!d) return;
+        e.preventDefault();
+        const next = cells[Math.min(hosts.length - 1, Math.max(0, h + d[0]))][Math.min(slots - 1, Math.max(0, s + d[1]))];
+        px.tabIndex = -1; next.tabIndex = 0; next.focus();
+      });
+      cells[h].push(px); strip.append(px);
+    }
+    field.append(label, strip);
+  });
+  const hours = document.createElement('div'); hours.className = 'hours';
+  hours.innerHTML = '<span>00</span><span>06</span><span>12</span><span>18</span><span>24</span>';
+  field.append(document.createElement('span'), hours);
+  document.getElementById('total').innerHTML =
+    `<li><b>${turns.toLocaleString('en')}</b>agent turns</li><li><b>${hosts.length}</b>machines</li><li><b>${Math.round(active / (hosts.length * 96) * 100)}%</b>of the day busy</li>`;
+</script>
+</body>
+</html>
