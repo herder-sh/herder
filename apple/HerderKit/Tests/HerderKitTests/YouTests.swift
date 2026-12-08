@@ -72,10 +72,35 @@ struct YouTests {
         #expect(alone.afterRemoving(alone.passkeys[0]) == "This is your only passkey, so it can’t be removed. Add another first.")
     }
 
+    /// The id shows only when another passkey is kept in the same place, as only then is it needed.
+    @MainActor @Test func aPasskeysRowShowsItsIdOnlyBesideATwin() {
+        var you = You.demo(now: .now)
+        func summary(_ index: Int) -> String {
+            YouSections(you: you, open: { _ in }, addPasskey: {}, signOut: { _ in }, recovery: {})
+                .summary(you.passkeys[index])
+        }
+        #expect(!summary(1).contains(You.short(you.passkeys[1].id)))
+        let twin = PasskeyKey(credentialId: "Zt4mW8pQ1rK6yH3n", publicKey: "{}",
+                              aaguid: "fbfc3007-154e-4ecc-8c0b-6e020557d7bd", addedAt: "2026-11-30T09:00:00Z")
+        you.passkeys[1] = You.Passkey(key: twin, machines: you.columns)
+        #expect(summary(1).hasPrefix("Zt4m…yH3n · "))
+    }
+
+    /// "this device" leads the subtitle of the passkey this device signs with and of this device,
+    /// the same in every row, never a tag whose place changes with the row's width.
+    @MainActor @Test func thisDeviceLeadsItsRowsSubtitle() throws {
+        let you = You.demo(now: .now)
+        let sections = YouSections(you: you, open: { _ in }, addPasskey: {}, signOut: { _ in }, recovery: {})
+        #expect(sections.summary(you.passkeys[0]).hasPrefix("this device · "))
+        #expect(!sections.summary(you.passkeys[1]).contains("this device"))
+        let current = try #require(you.devices.first { $0.current })
+        #expect(sections.summary(current) == "this device · on 5 machines")
+    }
+
     @Test func devicesSayHowManyMachinesTheyAreOn() {
         let you = You.demo(now: .now)
         #expect(you.devices.map(YouSections.name) == ["iPhone", "Mac", "Terminal on trash-can-01"])
-        #expect(you.reach(you.devices[0]) == "On 5 of 5 machines")
+        #expect(you.reach(you.devices[0]) == "on 5 machines")
         #expect(you.roles == "Owner of 5 machines")
         #expect(You.short("7Q2FbN8sHc1JdK9F9") == "7Q2F…K9F9")
     }

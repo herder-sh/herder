@@ -120,7 +120,7 @@ enum Shortcut: String, CaseIterable, Identifiable, Sendable {
         case .zoomOut: KeyboardShortcut("-")
         case .actualSize: KeyboardShortcut("0")
         case .zoomIn: KeyboardShortcut("=")
-        case .saveArtifact: KeyboardShortcut("s")
+        case .saveArtifact: KeyboardShortcut("s", modifiers: [.command, .shift])
         }
     }
 

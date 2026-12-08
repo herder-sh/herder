@@ -1145,7 +1145,7 @@ fn shortcuts_screenshots() {
     let window = demo_window(&client);
     let shown = |name: &str| {
         window.act(name);
-        settle(Duration::from_millis(800));
+        settle(Duration::from_millis(3000));
         let mut dialogs: Vec<adw::Dialog> = Vec::new();
         crate::window::find_all_for_test(window.root().upcast_ref(), &mut dialogs);
         dialogs.pop().expect("the dialog")

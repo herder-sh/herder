@@ -14,6 +14,7 @@ use herder_protocol::{
     PermissionMode, Project, ProjectId, Role, SessionStatus,
 };
 
+use crate::design::{self, Tone};
 use crate::destructive::{Removal, Scope};
 use crate::session_view::Sender;
 use crate::skills::ProjectSkills;
@@ -131,22 +132,20 @@ impl Reach {
     }
 }
 
-/// "On 2 machines · github.com/acme/web", and who may change the shown machine's settings.
-fn status(project_id: &ProjectId, machines: &[&Machine], shown: Option<&Machine>) -> String {
-    let mut parts = vec![
-        if machines.len() == 1 {
-            "On 1 machine".to_owned()
-        } else {
-            format!("On {} machines", machines.len())
-        },
-        project_id.as_str().to_owned(),
-    ];
-    if let Some(shown) = shown
-        && shown.role != Some(Role::Owner)
-    {
-        parts.push(format!("only {}’s owners can change these", shown.name));
-    }
-    parts.join(" · ")
+/// "On 2 machines · github.com/acme/web".
+fn status(project_id: &ProjectId, machines: &[&Machine]) -> String {
+    let count = if machines.len() == 1 {
+        "On 1 machine".to_owned()
+    } else {
+        format!("On {} machines", machines.len())
+    };
+    format!("{count} · {}", project_id.as_str())
+}
+
+/// Who may change the shown machine's settings, when this device may not: above the form.
+fn owners_only(machine: &Machine) -> Option<String> {
+    (machine.role != Some(Role::Owner))
+        .then(|| format!("Only {}’s owners can change these settings", machine.name))
 }
 
 /// The name the machine gives the project when none is set: the last segment of its id.
@@ -291,17 +290,23 @@ impl ProjectSettings {
         self.title
             .set_title(project.map_or("Project", |p| p.name.as_str()));
         self.title
-            .set_subtitle(&status(&self.project_id, &machines, machine));
+            .set_subtitle(&status(&self.project_id, &machines));
         let mut groups = Vec::new();
         match (machine, project) {
             (Some(machine), Some(project)) => {
+                if let Some(notice) = owners_only(machine) {
+                    let group = adw::PreferencesGroup::new();
+                    group.add(&design::callout(Tone::Info, &notice, "", &[]));
+                    groups.push(group);
+                }
                 groups.push(self.appearance(machine, project));
                 groups.push(self.new_sessions(machine, project, &machines));
             }
             _ => {
                 groups.push(
                     adw::PreferencesGroup::builder()
-                        .description("No connected machine has this project.")
+                        .title("No connected machine has this project")
+                        .description("Connect to one of its machines to change its settings.")
                         .build(),
                 );
             }
@@ -311,12 +316,12 @@ impl ProjectSettings {
         groups.push(self.skills_link(&state.machines));
         if let Some(error) = &state.error {
             let group = adw::PreferencesGroup::new();
-            let row = adw::ActionRow::builder()
-                .title(glib::markup_escape_text(error))
-                .build();
-            row.add_prefix(&gtk::Image::from_icon_name("dialog-warning-symbolic"));
-            row.add_css_class("error");
-            group.add(&row);
+            group.add(&design::callout(
+                Tone::Danger,
+                "That didn’t work",
+                error,
+                &[],
+            ));
             groups.push(group);
         }
         if !reach.clones.is_empty() {
@@ -357,7 +362,7 @@ impl ProjectSettings {
             icon.add_suffix(&reset);
         }
         let choose = gtk::Button::builder()
-            .label("Choose image…")
+            .label("Choose Image…")
             .valign(gtk::Align::Center)
             .build();
         let page = self.clone();
@@ -451,7 +456,7 @@ impl ProjectSettings {
         let filters = gtk::gio::ListStore::new::<gtk::FileFilter>();
         filters.append(&filter);
         let dialog = gtk::FileDialog::builder()
-            .title("Choose image…")
+            .title("Choose Image…")
             .filters(&filters)
             .build();
         let page = self.clone();
@@ -585,7 +590,7 @@ impl ProjectSettings {
             machine
                 .accounts
                 .iter()
-                .map(|a| format!("{} · {}", a.label, a.provider.as_str())),
+                .map(|a| format!("{} · {}", a.label, crate::draft::provider_name(&a.provider))),
         );
         let account_refs: Vec<&str> = accounts.iter().map(String::as_str).collect();
         let account = adw::ComboRow::builder()
@@ -665,7 +670,7 @@ impl ProjectSettings {
             if let Some(path) = clone.paths.first() {
                 let copy = gtk::Button::builder()
                     .icon_name("edit-copy-symbolic")
-                    .tooltip_text("Copy")
+                    .tooltip_text("Copy Path")
                     .valign(gtk::Align::Center)
                     .build();
                 copy.add_css_class("flat");
@@ -745,10 +750,12 @@ impl ProjectSettings {
             .find(|p| p.project_id.as_ref() == Some(&self.project_id))
             .map_or(0, |p| p.skills.len());
         let group = adw::PreferencesGroup::builder()
-            .title("MCP servers & skills")
+            .title("MCP servers &amp; skills")
             .build();
         let row = adw::ActionRow::builder()
-            .title(if count == 1 {
+            .title(if count == 0 {
+                "No checked-in skills".to_owned()
+            } else if count == 1 {
                 "1 checked-in skill".to_owned()
             } else {
                 format!("{count} checked-in skills")
