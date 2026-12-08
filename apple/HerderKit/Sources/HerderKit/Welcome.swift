@@ -108,6 +108,8 @@ final class WelcomeFlow {
         case .approve(let request) where request.kind == .machine:
             self.request = request
             go(.approve)
+        case .approve(let request) where request.kind == .browser:
+            problem = "That code signs a browser in. Add a machine first, then approve the browser from You."
         case .approve:
             problem = "That code signs a terminal in. The new machine prints its own code when herder is installed, or with `herder claim`."
         case .fleet(let shared):

@@ -30,8 +30,11 @@ enum AppSheet: Identifiable, Hashable {
     /// A one-time link that lets someone new join your machines: every one you can invite to,
     /// or only this one.
     case invite(HostId?)
-    /// Approving a new machine's `herder://own` link or a terminal's `herder://login` one.
+    /// Approving a new machine's `herder://own` link, a terminal's `herder://login` one, or a
+    /// browser's `herder://browser` one.
     case approve(ApprovalRequest)
+    /// Approving a browser's sign-in by the code it shows, typed.
+    case approveBrowser
     /// Add a Device: the link of this device's machines, for another device of yours.
     case addDevice
     /// Signing in to the machines of another device's `herder://fleet` link.
@@ -63,8 +66,12 @@ extension AppSheet {
         case .addBot(let kind): AddBotSheet(fleet: fleet, kind: kind)
         case .invite(let hostId):
             InviteSheet(fleet: fleet, only: hostId)
+        case .approve(let request) where request.kind == .browser:
+            BrowserApproveSheet(fleet: fleet, link: request)
         case .approve(let request):
             ApproveSheet(fleet: fleet, request: request, open: openMachine) { present(.addMachine(.hasHerder)) }
+        case .approveBrowser:
+            BrowserApproveSheet(fleet: fleet)
         case .claim(let plan):
             ClaimSheet(fleet: fleet, plan: plan)
         case .addDevice:

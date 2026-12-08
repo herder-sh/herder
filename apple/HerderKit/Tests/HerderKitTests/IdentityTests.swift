@@ -39,6 +39,19 @@ struct ApprovalTests {
     static let machine = ApprovalRequest(kind: .machine, name: "new-server", code: "K7Q4PD", fingerprint: fingerprint,
                                          hosts: ["10.0.4.17:7447"])
 
+    @Test func aBrowserCodeNoHubIsWaitingWithIsRefused() async throws {
+        guard case .opened(let fleet) = Profile.open(at: temporaryProfile(), client: "test") else {
+            Issue.record("no profile")
+            return
+        }
+        await #expect(throws: HerderError.self) { try await fleet.browserRequest(code: "MNPA-QRRW") }
+        let unresolved = ApprovalRequest(kind: .browser, name: "hub.example.test", code: "MNPA-QRRW",
+                                         fingerprint: "", hosts: [])
+        await #expect(throws: HerderError.self) {
+            try await fleet.approve(unresolved, with: FakeAuthenticator())
+        }
+    }
+
     @Test func aMachinesLinkNamesIt() throws {
         let url = try #require(URL(string: "herder://own?host=10.0.4.17%3A7447&host=new-server.local%3A7447&fp=\(Self.fingerprint)&code=K7Q4PD&name=new-server"))
         #expect(AppLink(url: url) == .approve(ApprovalRequest(

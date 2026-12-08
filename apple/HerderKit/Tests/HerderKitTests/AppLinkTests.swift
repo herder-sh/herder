@@ -23,6 +23,15 @@ struct AppLinkTests {
         #expect(terminal.kind == .login)
     }
 
+    @Test func readsABrowsersLink() {
+        guard case .approve(let request)? = link("herder://browser?host=hub.example.test&code=MNPA-QRRW")
+        else { Issue.record("not an approval"); return }
+        #expect(request.kind == .browser && request.name == "hub.example.test" && request.code == "MNPA-QRRW")
+        #expect(request.browser == nil && request.fingerprint.isEmpty && request.spokenCode == "MNPA · QRRW")
+        #expect(link("herder://browser?host=hub.example.test") == nil)
+        #expect(link("herder://browser?code=MNPA-QRRW") == nil)
+    }
+
     @Test func readsAnotherDevicesFleetLink() throws {
         let shared = FleetLink(person: FleetPerson(name: "alice", passkeys: ["Y3JlZC0x"]), machines: [
             FleetMachine(hosts: ["10.0.4.17:7447"], fingerprint: String(repeating: "ab", count: 32)),

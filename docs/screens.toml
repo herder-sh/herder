@@ -458,7 +458,7 @@ linux = { todo = "P26.51" }
 
 [[screen]]
 id = "approve"
-name = "Approve a machine or a terminal sign-in"
+name = "Approve a machine, or a terminal or browser sign-in"
 apple = "ApprovalSheet"
 linux = { todo = "P26.51" }
 
@@ -466,6 +466,12 @@ linux = { todo = "P26.51" }
 id = "approve-link"
 name = "Approve from a link"
 apple = "ApproveSheet"
+linux = { todo = "P26.51" }
+
+[[screen]]
+id = "approve-browser"
+name = "Approve a browser"
+apple = "BrowserApproveSheet"
 linux = { todo = "P26.51" }
 
 [[screen]]

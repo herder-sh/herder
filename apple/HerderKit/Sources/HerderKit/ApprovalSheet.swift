@@ -1,7 +1,7 @@
 import Herder
 import SwiftUI
 
-/// Approving a new machine or a terminal sign-in, as a Mac sheet: the question with what
+/// Approving a new machine, or a terminal's or a browser's sign-in, as a Mac sheet: the question with what
 /// approving does under it, the code to compare with the terminal's and the machine's facts as
 /// a group, then Not mine and Approve with Face ID; once approved, what comes next.
 // screen: approve
@@ -65,25 +65,27 @@ struct ApprovalSheet: View {
             }
             if !about.isEmpty {
                 RowDivider()
-                fact(request.kind == .login ? "From" : "Address") {
+                fact(aboutLabel) {
                     Text(about).font(Theme.body).foregroundStyle(Theme.secondary)
                         .lineLimit(1).truncationMode(.middle)
                 }
             }
-            RowDivider()
-            fact("Fingerprint") {
-                Text(request.shortFingerprint).font(Theme.mono).foregroundStyle(Theme.secondary)
+            if !request.fingerprint.isEmpty {
+                RowDivider()
+                fact("Fingerprint") {
+                    Text(request.shortFingerprint).font(Theme.mono).foregroundStyle(Theme.secondary)
+                }
             }
         }
         .surface()
-        Text("Check that the terminal shows the same code.")
+        Text("Check that the \(request.kind == .browser ? "browser" : "terminal") shows the same code.")
             .font(Theme.meta).foregroundStyle(Theme.secondary)
         if case .failed(let why) = approval.state {
             Callout(.danger, title: "Couldn’t approve", message: why)
         }
         buttons {
             Button { approval.decline() } label: {
-                Text(request.kind == .login ? "Not me" : "Not mine").frame(maxWidth: touch ? .infinity : nil)
+                Text(request.kind == .machine ? "Not mine" : "Not me").frame(maxWidth: touch ? .infinity : nil)
             }
             .buttonStyle(.secondary)
             .disabled(approval.state == .signing)
@@ -202,7 +204,7 @@ struct ApprovalSheet: View {
                 if request.kind == .machine { open() }
                 dismiss()
             } label: {
-                Text(request.kind == .login ? "Done" : "Open \(request.name)")
+                Text(request.kind == .machine ? "Open \(request.name)" : "Done")
                     .lineLimit(1).truncationMode(.middle)
                     .frame(maxWidth: touch ? .infinity : nil)
             }
@@ -215,6 +217,15 @@ struct ApprovalSheet: View {
         switch request.kind {
         case .machine: "Make \(request.name) yours?"
         case .login: "Sign in a terminal on \(request.name) as you?"
+        case .browser: "Sign in a browser on \(request.name) as you?"
+        }
+    }
+
+    private var aboutLabel: String {
+        switch request.kind {
+        case .machine: "Address"
+        case .login: "From"
+        case .browser: "Browser"
         }
     }
 
@@ -222,6 +233,7 @@ struct ApprovalSheet: View {
         switch request.kind {
         case .machine: request.about
         case .login: (["herder login"] + [request.about].filter { !$0.isEmpty }).joined(separator: " · ")
+        case .browser: request.browser?.client ?? ""
         }
     }
 
@@ -232,6 +244,8 @@ struct ApprovalSheet: View {
                 : "You become its owner. \(Directory.list(teammates)) get\(teammates.count == 1 ? "s" : "") access only if you add them."
         case .login:
             "The terminal gets its own sign-in under your name, listed with your devices. Your passkey stays on this device."
+        case .browser:
+            "The browser can use herder on \(request.name) as you for 30 days. Your passkey stays on this device."
         }
     }
 
@@ -239,6 +253,7 @@ struct ApprovalSheet: View {
         switch request.kind {
         case .machine: "\(request.name) is yours"
         case .login: "The terminal on \(request.name) is signed in"
+        case .browser: "The browser is signed in to \(request.name)"
         }
     }
 
@@ -248,6 +263,7 @@ struct ApprovalSheet: View {
             hubs.isEmpty ? "Your \(devices) can use it now, no code needed."
                 : "Your \(devices) can use it now, no code needed. Link a hub to back it up and give it the hub’s secrets."
         case .login: "Sign it out from your devices in People."
+        case .browser: "It stays signed in for 30 days, or until it signs out."
         }
     }
 }

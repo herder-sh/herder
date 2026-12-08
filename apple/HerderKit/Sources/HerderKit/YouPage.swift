@@ -369,6 +369,7 @@ struct YouPage: View {
                                 addPasskey: { shown = .add },
                                 signOut: { signingOut = signOutAction($0, machines: machines) },
                                 addDevice: fleet.canShare ? { sheet = .addDevice } : nil,
+                                approveBrowser: fleet.machines.isEmpty ? nil : { sheet = .approveBrowser },
                                 recovery: { pages.open(.recovery) })
                 } else if people.failures.isEmpty {
                     ProgressView().frame(maxWidth: .infinity, minHeight: 120)
@@ -459,6 +460,8 @@ struct YouSections: View {
     let signOut: (Directory.Device) -> Void
     /// Opens Add a Device, while this device has machines to share.
     var addDevice: (() -> Void)?
+    /// Opens Approve a Browser, for a browser signing in to a hub's web hostname.
+    var approveBrowser: (() -> Void)?
     let recovery: () -> Void
     /// When the devices' last-seen times are counted from.
     var now = Date()
@@ -487,6 +490,15 @@ struct YouSections: View {
                         if !you.devices.isEmpty { RowDivider() }
                         AddRow(title: Self.adding("Add a device"), action: addDevice)
                             .accessibilityIdentifier("you-add-device")
+                    }
+                }
+            }
+            if let approveBrowser {
+                VStack(alignment: .leading, spacing: Space.p8) {
+                    SectionHeader("Browsers").padding(.horizontal, Space.p4)
+                    SettingsGroup {
+                        AddRow(title: Self.adding("Approve a browser"), action: approveBrowser)
+                            .accessibilityIdentifier("you-approve-browser")
                     }
                 }
             }

@@ -124,6 +124,19 @@ import Testing
                                              fingerprint: ApprovalTests.fingerprint, hosts: ["10.0.4.21:7447"]),
                              authenticator: FakeAuthenticator()) { _, _ in nil }
         try await shootAll("approve-login", layer: .sheet) { ApprovalSheet(approval: login, biometry: "Face ID") }
+        let browser = Approval(ApprovalRequest(kind: .browser, name: "hub.example.test", code: "MNPA-QRRW",
+                                               fingerprint: "", hosts: [],
+                                               browser: .init(hostId: "hub", client: "Firefox on Linux",
+                                                              expiresAt: "2026-10-29T12:10:00Z")),
+                               authenticator: FakeAuthenticator()) { _, _ in nil }
+        try await shootAll("approve-browser", layer: .sheet) { ApprovalSheet(approval: browser, biometry: "Face ID") }
+        await browser.approve()
+        try await shootAll("approve-browser-done", layer: .sheet) { ApprovalSheet(approval: browser, biometry: "Face ID") }
+        guard case .opened(let fleet) = Profile.open(at: temporaryProfile(), client: "test") else {
+            Issue.record("no profile")
+            return
+        }
+        try await shootAll("approve-browser-code", layer: .sheet) { BrowserApproveSheet(fleet: fleet) }
         let request = ActionRequest(hostId: "h", machine: "trash-can-01", request: ActionRequestTests.request("r"))
         let action = ActionApproval(request) { _ in }
         let now = Timestamp.date("2026-10-29T12:00:08Z")

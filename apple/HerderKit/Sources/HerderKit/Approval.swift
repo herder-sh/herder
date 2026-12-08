@@ -4,18 +4,30 @@ import LocalAuthentication
 import Observation
 
 /// Something that asks you to sign with your passkey: a new machine that wants you as its owner
-/// (`herder install`'s `herder://own` link), or a terminal signing in as you (`herder login`'s
-/// `herder://login` link). Its code must match the one the terminal shows, so nobody else's
-/// request is approved in its place.
+/// (`herder install`'s `herder://own` link), a terminal signing in as you (`herder login`'s
+/// `herder://login` link), or a browser signing in to a hub's web hostname (its page's
+/// `herder://browser` link, or its code typed). Its code must match the one the terminal or
+/// browser shows, so nobody else's request is approved in its place.
 struct ApprovalRequest: Equatable, Hashable {
     enum Kind: Equatable, Hashable {
         case machine
         case login
+        case browser
+    }
+
+    /// A browser's request as the hub waiting with it describes it.
+    struct Browser: Equatable, Hashable {
+        /// The hub the browser signs in to.
+        let hostId: HostId
+        /// "Safari on macOS", from its user agent.
+        let client: String
+        /// When the request ends, as the hub gave it; approving confirms it.
+        let expiresAt: String
     }
 
     let kind: Kind
     /// The new machine's name, as its link says it, or else its address; for a login, the
-    /// machine's address.
+    /// machine's address; for a browser, the web hostname it signs in to.
     let name: String
     /// The code the terminal shows: "K7Q4PD".
     let code: String
@@ -23,6 +35,8 @@ struct ApprovalRequest: Equatable, Hashable {
     let fingerprint: String
     /// Where the machine listens: "10.0.4.17:7447".
     let hosts: [String]
+    /// A browser's request, once a hub of yours answered for its code.
+    var browser: Browser?
 
     /// A `herder://own` link of `herder service install`, or a `herder://login` link of
     /// `herder login`; nil for another link, or one missing what it needs.
@@ -37,17 +51,24 @@ struct ApprovalRequest: Equatable, Hashable {
             guard let uri = try? parseLoginUri(link: link) else { return nil }
             self.init(kind: .login, name: Self.address(uri.hosts.first ?? ""), code: uri.code,
                       fingerprint: uri.fingerprint, hosts: uri.hosts)
+        case "browser":
+            let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            guard let host = items.first(where: { $0.name == "host" })?.value, !host.isEmpty,
+                  let code = items.first(where: { $0.name == "code" })?.value, !code.isEmpty
+            else { return nil }
+            self.init(kind: .browser, name: host, code: code, fingerprint: "", hosts: [])
         default:
             return nil
         }
     }
 
-    init(kind: Kind, name: String, code: String, fingerprint: String, hosts: [String]) {
+    init(kind: Kind, name: String, code: String, fingerprint: String, hosts: [String], browser: Browser? = nil) {
         self.kind = kind
         self.name = name
         self.code = code
         self.fingerprint = fingerprint
         self.hosts = hosts
+        self.browser = browser
     }
 
     /// "10.0.4.17": where the machine is, under its name.
@@ -171,7 +192,32 @@ extension Fleet {
             let assertion = try await authenticator.sign(challenge)
             _ = try await client.send(hostId: hostId, command: .approveLogin(code: request.code, assertion: assertion))
             return nil
+        case .browser:
+            guard let browser = request.browser else {
+                throw HerderError.Local(detail: "look the browser up by its code first")
+            }
+            guard case .passkeyChallenge(let challenge, _) = try await client.send(hostId: browser.hostId, command: .passkeyChallenge)
+            else { throw HerderError.Local(detail: "\(request.name) did not send a challenge") }
+            let assertion = try await authenticator.sign(challenge)
+            _ = try await client.send(hostId: browser.hostId, command: .approveBrowserLogin(
+                code: request.code, hostname: request.name, expiresAt: browser.expiresAt, assertion: assertion))
+            return nil
         }
+    }
+
+    /// The browser waiting to sign in with `code` on one of your hubs, as it describes it: on
+    /// `hostname` when its link names one. Machines that serve no web hostname, or know no
+    /// such code, are passed over.
+    func browserRequest(code: String, hostname: String? = nil) async throws -> ApprovalRequest {
+        for machine in machines where machine.connection == .connected {
+            let answer = try? await client.send(hostId: machine.hostId, command: .inspectBrowserLogin(code: code))
+            guard case .browserLoginRequest(let host, let browser, let expiresAt)? = answer,
+                  hostname == nil || hostname == host
+            else { continue }
+            return ApprovalRequest(kind: .browser, name: host, code: code, fingerprint: "", hosts: [],
+                                   browser: .init(hostId: machine.hostId, client: browser, expiresAt: expiresAt))
+        }
+        throw HerderError.Local(detail: "No hub of yours has a browser waiting with \(ApprovalRequest.halves(code)). Check the code, or start again in the browser.")
     }
 
     /// Signs this device in to the machine at `hosts` with `authenticator`'s passkey, as the
