@@ -45,13 +45,9 @@ pub async fn preview(
     };
     watched.publish(&artifacts).await?;
     let task = tokio::spawn(async move {
-        let serve = tokio::spawn(super::web::serve(
-            listener,
-            Some(artifacts.clone()),
-            None,
-            None,
-            shutdown.clone(),
-        ));
+        let state = Arc::new(super::web::WebState::default());
+        state.artifacts.send_replace(Some(Arc::clone(&artifacts)));
+        let serve = tokio::spawn(super::web::serve(listener, state, shutdown.clone()));
         loop {
             tokio::select! {
                 () = shutdown.cancelled() => break,
