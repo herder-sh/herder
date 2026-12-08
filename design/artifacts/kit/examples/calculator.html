@@ -77,14 +77,14 @@
   </div>
 </main>
 <script>
-  const $ = id => document.getElementById(id);
+  const byId = id => document.getElementById(id);
   const fmt = gb => gb === 0 ? '0' : gb < 1 ? Math.round(gb * 1024) + ' MB' : gb < 100 ? gb.toFixed(1) + ' GB' : Math.round(gb) + ' GB';
   const money = d => d < 0.01 ? '$0' : '$' + (d < 10 ? d.toFixed(2) : Math.round(d));
   const DISK_LIMIT = 50; // GB a small VPS disk spares
 
   function model() {
-    const perDay = +$('perDay').value, kb = +$('size').value, versions = Math.max(1, +$('versions').value || 1);
-    const keep = +$('keep').value, r2 = $('r2').checked;
+    const perDay = +byId('perDay').value, kb = +byId('size').value, versions = Math.max(1, +byId('versions').value || 1);
+    const keep = +byId('keep').value, r2 = byId('r2').checked;
     const months = Array.from({ length: 12 }, (_, i) => {
       const days = (i + 1) * 30, kept = keep ? Math.min(days, keep) : days;
       const gb = perDay * kept * versions * kb / 1024 / 1024;
@@ -95,21 +95,21 @@
 
   function render() {
     const m = model();
-    $('perDayOut').textContent = m.perDay;
-    $('year').textContent = fmt(m.last.gb);
-    $('cost').textContent = money(m.last.cost);
-    $('costNote').textContent = m.r2 ? 'R2 at $0.015 per GB' : 'on the hub’s own disk';
-    $('kept').textContent = Math.round(m.perDay * m.versions * (m.keep ? Math.min(360, m.keep) : 360)).toLocaleString('en');
+    byId('perDayOut').textContent = m.perDay;
+    byId('year').textContent = fmt(m.last.gb);
+    byId('cost').textContent = money(m.last.cost);
+    byId('costNote').textContent = m.r2 ? 'R2 at $0.015 per GB' : 'on the hub’s own disk';
+    byId('kept').textContent = Math.round(m.perDay * m.versions * (m.keep ? Math.min(360, m.keep) : 360)).toLocaleString('en');
     const over = !m.r2 && m.last.gb > DISK_LIMIT;
-    $('answer').innerHTML = over
+    byId('answer').innerHTML = over
       ? `A year fills <b>${fmt(m.last.gb)}</b>, more than a small server's spare ${DISK_LIMIT} GB. Keep versions for less time, or move to R2.`
       : `A year fills <b>${fmt(m.last.gb)}</b>${m.r2 ? `, about <b>${money(m.last.cost)}</b> a month in R2` : ', which the hub’s disk holds easily'}.`;
-    $('rows').innerHTML = m.months.map(r => `<tr><td>Month ${r.month}</td><td class="num">${fmt(r.gb)}</td><td class="num">${money(r.cost)}</td></tr>`).join('');
+    byId('rows').innerHTML = m.months.map(r => `<tr><td>Month ${r.month}</td><td class="num">${fmt(r.gb)}</td><td class="num">${money(r.cost)}</td></tr>`).join('');
     chart(m);
   }
 
   function chart(m) {
-    const svg = $('chart'), W = svg.clientWidth || 600, H = 172, left = 48;
+    const svg = byId('chart'), W = svg.clientWidth || 600, H = 172, left = 48;
     const top = Math.max(m.last.gb, m.r2 ? 0 : DISK_LIMIT * 0.3) * 1.1 || 1;
     const x = i => left + (W - left) * i / 11, y = gb => H - gb / top * H;
     let out = '';
@@ -122,8 +122,8 @@
     svg.setAttribute('aria-label', `Storage grows to ${fmt(m.last.gb)} after 12 months`);
   }
 
-  $('form').addEventListener('input', render);
-  $('form').addEventListener('submit', e => e.preventDefault());
+  byId('form').addEventListener('input', render);
+  byId('form').addEventListener('submit', e => e.preventDefault());
   addEventListener('resize', render);
 
   const tabs = [...document.querySelectorAll('[role=tab]')];
@@ -131,7 +131,7 @@
     for (const t of tabs) {
       const on = t === tab;
       t.setAttribute('aria-selected', on); t.tabIndex = on ? 0 : -1;
-      $(t.getAttribute('aria-controls')).hidden = !on;
+      byId(t.getAttribute('aria-controls')).hidden = !on;
     }
     tab.focus(); render();
   }
