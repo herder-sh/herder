@@ -56,9 +56,26 @@ impl HostPublications {
             .map_err(|_| "the hub publication connection is busy or closed".to_owned())?;
         match tokio::time::timeout(Duration::from_secs(30), response).await {
             Ok(Ok(Ok(url))) => Ok(Some(url)),
-            Ok(Ok(Err(reason))) => Err(format!("the hub refused the artifact: {reason:?}")),
+            Ok(Ok(Err(reason))) => Err(refused(reason).to_owned()),
             _ => Err("the hub did not acknowledge the artifact".to_owned()),
         }
+    }
+}
+
+/// What an agent should do about the hub refusing its artifact.
+fn refused(reason: Refusal) -> &'static str {
+    match reason {
+        Refusal::Disabled => "the hub no longer publishes artifacts; it stays in this thread",
+        Refusal::Forbidden => {
+            "the hub refused: this artifact belongs to another host or session; publish a new \
+             artifact instead"
+        }
+        Refusal::Invalid => "the hub refused the artifact as invalid: check its title and size",
+        Refusal::Conflict => {
+            "the artifact changed since this session last published it; publish a new \
+             artifact, or ask the user which version to build on"
+        }
+        Refusal::Unavailable => "the hub's artifact storage is unavailable; retry later",
     }
 }
 

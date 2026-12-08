@@ -854,12 +854,45 @@ mod tests {
                     title: "Test artifact".into(),
                     html: Some(html.into()),
                     path: None,
+                    artifact: None,
                 },
             )
             .await
             .unwrap();
-        let link = url::Url::parse(&result.url.unwrap()).unwrap();
+        let first_url = result.url.unwrap();
+        let link = url::Url::parse(&first_url).unwrap();
         let artifact_id = link.path().strip_prefix("/a/").unwrap();
+        assert_eq!(result.artifact.as_deref(), Some(artifact_id));
+        // A revision lands on the same link, as the artifact's next version.
+        let revised = r#"<p>Revised</p>"#;
+        let next = sessions
+            .publish(
+                session_id.clone(),
+                herder_tasktools::PublishInput {
+                    title: "Test artifact".into(),
+                    html: Some(revised.into()),
+                    path: None,
+                    artifact: result.artifact.clone(),
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(next.url.as_deref(), Some(first_url.as_str()));
+        assert_eq!(next.artifact, result.artifact);
+        // Only an artifact this session published can be revised.
+        let unknown = sessions
+            .publish(
+                session_id.clone(),
+                herder_tasktools::PublishInput {
+                    title: "Test artifact".into(),
+                    html: Some(revised.into()),
+                    path: None,
+                    artifact: Some(ulid::Ulid::generate().to_string()),
+                },
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(unknown.code, herder_tasktools::ErrorCode::InvalidArguments);
         projects[0].private_artifacts = true;
         sessions.set_projects(&projects).await;
         let private = sessions
@@ -869,6 +902,7 @@ mod tests {
                     title: "Keep private".into(),
                     html: Some("<p>Private</p>".into()),
                     path: None,
+                    artifact: None,
                 },
             )
             .await
@@ -878,9 +912,14 @@ mod tests {
         host_task.await.unwrap();
         let (content, versions) = artifacts.get(artifact_id, None).unwrap().unwrap();
         assert_eq!(content.file.session_id, session_id);
-        assert_eq!(content.file.data.0, html.as_bytes());
-        assert_eq!(versions.len(), 1);
-        let exact = &versions[0].version.version_id;
+        assert_eq!(content.file.data.0, revised.as_bytes());
+        assert_eq!(versions.len(), 2);
+        assert_eq!(
+            versions[0].version.base_version_id.as_ref(),
+            Some(&versions[1].version.version_id)
+        );
+        // The first version's exact link still serves the original.
+        let exact = &versions[1].version.version_id;
         let mut browser = tokio::net::TcpStream::connect(web_address).await.unwrap();
         browser.write_all(
             format!("GET /a/{artifact_id}/v/{exact}?view=preview HTTP/1.1\r\nHost: web.example.com\r\n\r\n").as_bytes(),

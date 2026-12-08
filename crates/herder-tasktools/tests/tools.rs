@@ -244,6 +244,16 @@ fn calls_parse_validate_and_round_trip() {
                 title: "Latency".into(),
                 path: None,
                 html: Some("<!doctype html><p>p50</p>".into()),
+                artifact: None,
+            }),
+        ),
+        (
+            json!({ "title": "Latency", "path": "latency.html", "artifact": "01JABCDEFGHJKMNPQRSTVWXYZ0" }),
+            ToolCall::Publish(PublishInput {
+                title: "Latency".into(),
+                path: Some("latency.html".into()),
+                html: None,
+                artifact: Some("01JABCDEFGHJKMNPQRSTVWXYZ0".into()),
             }),
         ),
         (
@@ -252,6 +262,7 @@ fn calls_parse_validate_and_round_trip() {
                 title: "Settings screen".into(),
                 path: Some("shots/settings.png".into()),
                 html: None,
+                artifact: None,
             }),
         ),
         (json!({}), ToolCall::Overview(OverviewInput {})),
@@ -572,6 +583,15 @@ fn outputs_match_their_schemas() {
             serde_json::to_value(PublishOutput {
                 url: Some("https://krowk.com/a/art_1".into()),
                 expires_at: Some("2026-10-11T17:57:01Z".parse().unwrap()),
+                artifact: None,
+            }),
+        ),
+        (
+            Tool::Publish,
+            serde_json::to_value(PublishOutput {
+                url: Some("https://hub.example.com/a/01JABCDEFGHJKMNPQRSTVWXYZ0".into()),
+                expires_at: None,
+                artifact: Some("01JABCDEFGHJKMNPQRSTVWXYZ0".into()),
             }),
         ),
         (
@@ -579,6 +599,7 @@ fn outputs_match_their_schemas() {
             serde_json::to_value(PublishOutput {
                 url: None,
                 expires_at: None,
+                artifact: None,
             }),
         ),
         (

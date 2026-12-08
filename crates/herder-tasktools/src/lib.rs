@@ -199,8 +199,10 @@ impl Tool {
                  that is larger. Never publish secrets, credentials or customer data: anyone \
                  with the link can open it. Returns `url`, the public link, and `expires_at`; \
                  `url` is absent unless the project permits public artifacts. Put `url` in your \
-                 reply as a Markdown link, never a local file path. Fails with `upload_failed` \
-                 when the upload fails; retry later."
+                 reply as a Markdown link, never a local file path. To revise an artifact you \
+                 published in this session, pass the `artifact` it returned: the link stays the \
+                 same, shows the new version and keeps the earlier ones. Fails with \
+                 `upload_failed` when the upload fails; retry later."
             }
             Tool::Overview => {
                 "Snapshot of the herder daemon you run in, as its apps see it: `you`, your own \

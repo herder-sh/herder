@@ -442,6 +442,10 @@ pub struct PublishInput {
     /// and data inline.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub html: Option<String>,
+    /// The `artifact` a previous `publish` in this session returned, to publish this file as
+    /// its next version under the same link; omit to publish a new artifact.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artifact: Option<String>,
 }
 
 /// Result of `publish`: the artifact is in the thread.
@@ -454,6 +458,10 @@ pub struct PublishOutput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<herder_protocol::TimestampSchema>")]
     pub expires_at: Option<Timestamp>,
+    /// Names the artifact behind `url`; pass it as `artifact` to publish its next version.
+    /// Absent when there is no `url` or the link has no version history.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artifact: Option<String>,
 }
 
 /// Arguments of `overview`: none.

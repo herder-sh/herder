@@ -158,14 +158,19 @@ impl SessionManager {
                 let upload = publisher.upload(name.clone(), media_type(&name), data.clone());
                 link = Some(upload.await.map_err(upload_failed)?);
             } else {
-                let candidate = herder_protocol::ArtifactVersion {
-                    artifact_id: herder_protocol::ArtifactId::new(
-                        ulid::Ulid::generate().to_string(),
+                let (artifact_id, base_version_id) = match &input.artifact {
+                    Some(artifact) => self.artifact_head(&caller, artifact).await?,
+                    None => (
+                        herder_protocol::ArtifactId::new(ulid::Ulid::generate().to_string()),
+                        None,
                     ),
+                };
+                let candidate = herder_protocol::ArtifactVersion {
+                    artifact_id,
                     version_id: herder_protocol::ArtifactVersionId::new(
                         ulid::Ulid::generate().to_string(),
                     ),
-                    base_version_id: None,
+                    base_version_id,
                 };
                 if let Some(url) = self
                     .hub_publications()
@@ -197,6 +202,9 @@ impl SessionManager {
         .await
         .map_err(|err| internal(err.message))?;
         let (url, expires_at) = link.map_or((None, None), |link| (Some(link.url), link.expires_at));
+        let artifact = version
+            .as_ref()
+            .map(|version| version.artifact_id.as_str().to_owned());
         let body = EventBody::ArtifactPublished {
             title: title.to_owned(),
             attachment,
@@ -209,7 +217,53 @@ impl SessionManager {
             .record(caller, None, body)
             .await
             .map_err(|err| internal(format!("{err:#}")))?;
-        Ok(PublishOutput { url, expires_at })
+        Ok(PublishOutput {
+            url,
+            expires_at,
+            artifact,
+        })
+    }
+}
+
+impl SessionManager {
+    /// `artifact` and the version `caller` last published of it, which the next version must
+    /// build on.
+    async fn artifact_head(
+        &self,
+        caller: &SessionId,
+        artifact: &str,
+    ) -> Result<
+        (
+            herder_protocol::ArtifactId,
+            Option<herder_protocol::ArtifactVersionId>,
+        ),
+        ToolError,
+    > {
+        let events = self
+            .inner
+            .journal
+            .all(caller.clone())
+            .await
+            .map_err(|err| internal(format!("{err:#}")))?;
+        events
+            .iter()
+            .rev()
+            .find_map(|event| match &event.body {
+                EventBody::ArtifactPublished {
+                    version: Some(version),
+                    ..
+                } if version.artifact_id.as_str() == artifact => Some((
+                    version.artifact_id.clone(),
+                    Some(version.version_id.clone()),
+                )),
+                _ => None,
+            })
+            .ok_or_else(|| {
+                invalid(format!(
+                    "this session published no artifact `{artifact}`; pass the `artifact` an \
+                     earlier `publish` here returned, or omit it to publish a new artifact"
+                ))
+            })
     }
 }
 
