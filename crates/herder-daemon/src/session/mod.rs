@@ -571,11 +571,14 @@ impl Inner {
     /// Every account, with `usage`, as clients see them.
     fn account_list(&self, usage: &crate::usage::Known) -> Vec<Account> {
         let needs_login = self.limits.logins().borrow().clone();
+        // The accounts first, then the hub's logins: the order `set_hub_logins` writes them
+        // in. The other order deadlocks with it.
+        let accounts = self.accounts_lock();
         let hub_logins = self
             .hub_logins
             .read()
             .unwrap_or_else(PoisonError::into_inner);
-        crate::accounts::list(&self.accounts_lock(), usage, &needs_login, &hub_logins)
+        crate::accounts::list(&accounts, usage, &needs_login, &hub_logins)
     }
 
     /// Notes that `account_id` hit its limit just now; failover passes it over until it resets.
@@ -2164,6 +2167,10 @@ impl SessionManager {
             wanted.insert(account_id, (account, login.name.clone(), usage));
         }
         let mut changed = false;
+        // What the listing does to usage, done once the account locks are let go: listing the
+        // accounts holds the usage lock while it takes them, so taking it under them deadlocks.
+        let mut gone = Vec::new();
+        let mut probed = Vec::new();
         {
             let mut accounts = inner
                 .accounts
@@ -2177,7 +2184,7 @@ impl SessionManager {
                 let keep = wanted.contains_key(account_id);
                 if !keep {
                     accounts.remove(account_id);
-                    inner.usage.forget(account_id);
+                    gone.push(account_id.clone());
                     changed = true;
                 }
                 keep
@@ -2192,10 +2199,16 @@ impl SessionManager {
                     changed = true;
                 }
                 hub.insert(account_id.clone(), name);
-                // The hub's usage is all there is of it: it replaces what was known.
-                inner.usage.forget(&account_id);
-                inner.usage.probed(&account_id, usage);
+                probed.push((account_id, usage));
             }
+        }
+        for account_id in &gone {
+            inner.usage.forget(account_id);
+        }
+        // The hub's usage is all there is of it: it replaces what was known.
+        for (account_id, usage) in probed {
+            inner.usage.forget(&account_id);
+            inner.usage.probed(&account_id, usage);
         }
         // Usage moves on every listing, so the list goes out each time.
         inner.publish_accounts(&inner.usage.all());
