@@ -661,7 +661,13 @@ mod tests {
         );
         let artifact = ArtifactId::new(id());
         let first = publish(&artifacts, &artifact, None).await;
-        let edits = Arc::new(Edits::open(root, Arc::clone(&artifacts)).unwrap());
+        let edits = Arc::new(
+            Edits::open(
+                root,
+                tokio::sync::watch::channel(Some(Arc::clone(&artifacts))).1,
+            )
+            .unwrap(),
+        );
         let laptop = HostId::new("laptop-id");
         // The connection's queue is dropped: these tests look at what the hub keeps.
         drop(edits.connect(&laptop));
@@ -922,18 +928,15 @@ mod tests {
             _dir,
             ..
         } = hub;
-        let artifacts = Arc::clone(&chat.artifacts);
-        let sign_in = Arc::clone(&chat.sign_in);
+        let state = Arc::new(super::super::web::WebState::default());
+        state
+            .artifacts
+            .send_replace(Some(Arc::clone(&chat.artifacts)));
+        state.set_pages(Some(Arc::new(chat)));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let shutdown = tokio_util::sync::CancellationToken::new();
-        let task = tokio::spawn(super::super::web::serve(
-            listener,
-            Some(artifacts),
-            Some(sign_in),
-            Some(Arc::new(chat)),
-            shutdown.clone(),
-        ));
+        let task = tokio::spawn(super::super::web::serve(listener, state, shutdown.clone()));
         let artifact = artifact.as_str();
         let viewer = |cookie: Option<String>| async move {
             let mut socket = tokio::net::TcpStream::connect(addr).await.unwrap();

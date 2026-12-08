@@ -65,6 +65,13 @@ pub(super) fn open(storage: &ArtifactStorage, root: &Path) -> Result<Arc<dyn Obj
     }
 }
 
+/// Whether the hub's environment holds both of a bucket's keys.
+pub(super) fn keys_in_env() -> bool {
+    [ACCESS_KEY_ENV, SECRET_KEY_ENV]
+        .iter()
+        .all(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()))
+}
+
 /// Keys that sign requests to a bucket.
 pub(super) struct Credentials {
     pub(super) access_key_id: String,

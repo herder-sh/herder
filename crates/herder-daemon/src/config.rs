@@ -338,7 +338,9 @@
 //! public_url = "https://artifacts.example.com"
 //! ```
 //!
-//! Without `enabled = true`, the web listener stays off.
+//! Without `enabled = true`, the web listener stays off. With a `[hub.web]` table the
+//! config file manages web artifacts; without one, owners set them from a client, kept as
+//! such a table's body in `<data_dir>/web.toml` (`set_web_artifacts`).
 //!
 //! Published artifacts are kept under the hub's data directory and every version stays
 //! forever. `retention_days` drops versions published with it set once they are that old,
@@ -375,7 +377,7 @@ use herder_protocol::{
     AccountId, BackupSettings, Bot, BotId, BotKind, DaemonSettings, FollowUpSettings, LogSettings,
     McpServerSettings, McpTransport, PermissionMode, ProjectDiscovery, ProjectId, Provider,
     ProviderBinary, ResourceSettings, SecretRef, SecretValue, TelemetrySettings, TitleSettings,
-    is_valid_mcp_server_name,
+    WebArtifactSettings, WebArtifactStorage, is_valid_mcp_server_name,
 };
 use serde::Deserialize;
 
@@ -433,6 +435,9 @@ pub struct Config {
     /// What a hub keeps, and for how long; read in hub mode only.
     pub retention: Retention,
     pub(crate) hub_web: Option<HubWebConfig>,
+    /// The values of the `[hub.web]` table, when the file has one: deployment config then
+    /// manages web artifacts, and owners cannot change them from a client.
+    pub(crate) hub_web_settings: Option<WebArtifactSettings>,
     /// Base URL of the CLIProxyAPI on a hub's machine whose client keys it keeps for its
     /// hosts; read in hub mode only.
     pub cliproxyapi: Option<String>,
@@ -553,7 +558,7 @@ pub(crate) struct S3Storage {
     pub(crate) path_style: bool,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Clone, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 struct HubWebFile {
     enabled: bool,
@@ -571,7 +576,7 @@ enum StorageKind {
 }
 
 /// The `[hub.web.storage]` table as written.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct StorageFile {
     kind: StorageKind,
@@ -627,6 +632,30 @@ impl StorageFile {
 }
 
 impl HubWebFile {
+    /// The values as written, without checking them.
+    fn settings(&self) -> WebArtifactSettings {
+        let storage = match &self.storage {
+            None
+            | Some(StorageFile {
+                kind: StorageKind::Disk,
+                ..
+            }) => WebArtifactStorage::Disk,
+            Some(storage) => WebArtifactStorage::S3 {
+                bucket: storage.bucket.clone().unwrap_or_default(),
+                endpoint: storage.endpoint.clone(),
+                region: storage.region.clone(),
+                path_style: storage.path_style.unwrap_or(true),
+            },
+        };
+        WebArtifactSettings {
+            enabled: self.enabled,
+            listen: self.listen.map(|listen| listen.to_string()),
+            public_url: self.public_url.clone(),
+            retention_days: self.retention_days,
+            storage,
+        }
+    }
+
     fn resolve(self) -> Result<Option<HubWebConfig>> {
         if !self.enabled {
             return Ok(None);
@@ -668,6 +697,52 @@ impl HubWebFile {
             retention_days: self.retention_days,
         }))
     }
+}
+
+/// `settings` as the body of a `[hub.web]` table: its keys, and `[storage]` for an
+/// S3-compatible bucket. Owners' settings are kept as this, so they are read exactly as a
+/// hub's config file is.
+pub(crate) fn hub_web_toml(settings: &WebArtifactSettings) -> String {
+    let int = |value: u32| toml_edit::value(i64::from(value));
+    let mut doc = toml_edit::DocumentMut::new();
+    doc.insert("enabled", toml_edit::value(settings.enabled));
+    if let Some(listen) = &settings.listen {
+        doc.insert("listen", toml_edit::value(listen.as_str()));
+    }
+    if let Some(url) = &settings.public_url {
+        doc.insert("public_url", toml_edit::value(url.as_str()));
+    }
+    if let Some(days) = settings.retention_days {
+        doc.insert("retention_days", int(days));
+    }
+    if let WebArtifactStorage::S3 {
+        bucket,
+        endpoint,
+        region,
+        path_style,
+    } = &settings.storage
+    {
+        let mut table = toml_edit::Table::new();
+        table.insert("kind", toml_edit::value("s3"));
+        table.insert("bucket", toml_edit::value(bucket.as_str()));
+        if let Some(endpoint) = endpoint {
+            table.insert("endpoint", toml_edit::value(endpoint.as_str()));
+        }
+        if let Some(region) = region {
+            table.insert("region", toml_edit::value(region.as_str()));
+        }
+        table.insert("path_style", toml_edit::value(*path_style));
+        doc.insert("storage", toml_edit::Item::Table(table));
+    }
+    doc.to_string()
+}
+
+/// Reads the body of a `[hub.web]` table: its values as written, and the listener, origin
+/// and storage they resolve to, when enabled. Every check a hub's config file gets applies.
+pub(crate) fn read_hub_web(text: &str) -> Result<(WebArtifactSettings, Option<HubWebConfig>)> {
+    let file: HubWebFile = toml::from_str(text)?;
+    let settings = file.settings();
+    Ok((settings, file.resolve()?))
 }
 
 /// The `[hub]` table as written: a host's or a hub's keys.
@@ -1127,6 +1202,7 @@ fn resolve(
         hub,
         retention,
         hub_web,
+        hub_web_settings,
         cliproxyapi,
         cliproxyapi_endpoint,
     } = resolve_hub(file.mode, file.hub)?;
@@ -1154,6 +1230,7 @@ fn resolve(
         hub,
         retention,
         hub_web,
+        hub_web_settings,
         cliproxyapi,
         cliproxyapi_endpoint,
         mcp_servers,
@@ -1361,6 +1438,7 @@ struct HubSide {
     hub: Option<HubConfig>,
     retention: Retention,
     hub_web: Option<HubWebConfig>,
+    hub_web_settings: Option<WebArtifactSettings>,
     cliproxyapi: Option<String>,
     cliproxyapi_endpoint: Option<String>,
 }
@@ -1400,6 +1478,7 @@ fn resolve_hub(mode: Mode, table: Option<HubFile>) -> Result<HubSide> {
         return Ok(HubSide {
             hub: None,
             retention,
+            hub_web_settings: table.web.as_ref().map(HubWebFile::settings),
             hub_web: table.web.unwrap_or_default().resolve()?,
             cliproxyapi: table.cliproxyapi,
             cliproxyapi_endpoint: table.cliproxyapi_endpoint,
@@ -3168,6 +3247,7 @@ mod tests {
                 cliproxyapi: None,
                 cliproxyapi_endpoint: None,
                 hub_web: None,
+                hub_web_settings: None,
                 mcp_servers: Vec::new(),
                 bots: Vec::new(),
                 self_update: None,

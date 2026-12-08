@@ -2099,6 +2099,49 @@ async fn only_owners_change_the_skill_library() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn only_owners_administer_web_artifacts() {
+    let daemon = Daemon::start().await;
+    let commands = || {
+        [
+            CommandBody::GetWebArtifacts,
+            CommandBody::SetWebArtifacts {
+                settings: Box::default(),
+            },
+            CommandBody::CheckWebArtifacts {
+                settings: Box::default(),
+            },
+            CommandBody::ListPublishedArtifacts,
+            CommandBody::UnpublishArtifact {
+                artifact_id: herder_protocol::ArtifactId::new("01J9ARTIFACT"),
+            },
+        ]
+    };
+    let device = daemon.member("bob");
+    let mut member = daemon.client_on(&device, None).await;
+    member.hello(Vec::new()).await;
+    for (n, body) in commands().into_iter().enumerate() {
+        let ServerMessage::CommandRejected { error, .. } =
+            member.command(&format!("m{n}"), body).await
+        else {
+            panic!("expected a rejection");
+        };
+        assert_eq!(error.code, ErrorCode::Forbidden, "{}", error.message);
+    }
+    assert_eq!(daemon.commands.load(Ordering::SeqCst), 0);
+    let mut owner = daemon.client().await;
+    owner.hello(Vec::new()).await;
+    for (n, body) in commands().into_iter().enumerate() {
+        let ServerMessage::CommandRejected { error, .. } =
+            owner.command(&format!("o{n}"), body).await
+        else {
+            panic!("expected the test backend's rejection");
+        };
+        assert_eq!(error.code, ErrorCode::Unsupported);
+    }
+    assert_eq!(daemon.commands.load(Ordering::SeqCst), 5);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn only_owners_set_how_a_hub_is_reached_from_outside() {
     let daemon = Daemon::start().await;
     let device = daemon.member("bob");

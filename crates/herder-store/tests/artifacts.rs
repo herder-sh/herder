@@ -236,3 +236,50 @@ fn expiry_removes_past_versions_but_never_a_head_or_an_unexpiring_one() {
         .unwrap();
     assert_eq!(dangling, 0);
 }
+
+#[test]
+fn heads_list_newest_first_and_removing_an_artifact_drops_its_whole_timeline() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("store.db");
+    let mut store = Store::open(&path).unwrap();
+    let first = record("a", None);
+    let mut second = record("b", Some("a"));
+    second.published_at = Timestamp::from_second(300).unwrap();
+    let mut other = record("o", None);
+    other.version.artifact_id = ArtifactId::new("other");
+    other.published_at = Timestamp::from_second(200).unwrap();
+    for version in [&first, &second, &other] {
+        assert_eq!(
+            store.publish_artifact_version(version).unwrap(),
+            ArtifactPublication::Published
+        );
+    }
+    assert_eq!(
+        store.artifact_heads().unwrap(),
+        [(second.clone(), 2), (other.clone(), 1)]
+    );
+
+    let artifact = &first.version.artifact_id;
+    assert_eq!(
+        store.remove_artifact(artifact).unwrap(),
+        [second.clone(), first.clone()]
+    );
+    assert_eq!(store.artifact_head(artifact).unwrap(), None);
+    assert!(store.artifact_versions(artifact).unwrap().is_empty());
+    assert_eq!(store.artifact_heads().unwrap(), [(other, 1)]);
+    assert!(store.remove_artifact(artifact).unwrap().is_empty());
+    // A later version of the removed artifact cannot bring it back.
+    assert_eq!(
+        store
+            .publish_artifact_version(&record("c", Some("b")))
+            .unwrap(),
+        ArtifactPublication::HeadConflict { current_head: None }
+    );
+    let conn = Connection::open(&path).unwrap();
+    let dangling: i64 = conn
+        .query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(dangling, 0);
+}

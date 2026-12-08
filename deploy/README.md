@@ -595,7 +595,15 @@ kubectl exec -n herder herder-hub-0 -c hub -- /herder doctor
 
 ## Web artifact links
 
-To enable artifact links, add this to the hub configuration:
+Artifact links are off by default. Owners can turn them on, check HTTPS and storage, and
+unpublish artifacts from the Hub settings in the apps or the TUI. The hub keeps settings
+made there in `web.toml` in its data directory and applies them without a restart. Hosts
+connected at the time reconnect to start or stop publishing.
+
+For automation, set them in deployment config instead. When the hub configuration has a
+`[hub.web]` table, it manages the settings: the apps show and check them but cannot
+change them. Both read the same keys and apply the same checks. To enable artifact links,
+add this to the hub configuration:
 
 ```toml
 [hub.web]
@@ -606,7 +614,8 @@ public_url = "https://artifacts.example.com"
 
 Point an HTTPS reverse proxy or tunnel at this listener. Use a private bind address
 reachable by your ingress if it runs separately from the hub. Its health endpoint is
-`GET /healthz`. Hosts publish over their existing paired hub connection with `backup`
+`GET /healthz`. The apps' check requests it through `public_url`, so it passes only when
+ingress reaches this hub's listener over HTTPS with a certificate browsers trust. Hosts publish over their existing paired hub connection with `backup`
 enabled. Published artifacts do not depend on prompt attachment backups and stay
 available while their host is offline.
 
@@ -659,7 +668,8 @@ and add it to the hub container's `env` in `hub.yaml`:
 
 On a machine, set `HERDER_ARTIFACTS_ACCESS_KEY_ID` and
 `HERDER_ARTIFACTS_SECRET_ACCESS_KEY` in the service's environment. The hub does not
-start if they are missing. The artifact timeline stays in `db/artifacts.db` on the hub's
+start if they are missing, and the apps only say whether they are set: keys never go
+through the apps. The artifact timeline stays in `db/artifacts.db` on the hub's
 disk, so back it up as before. Switching storage does not copy existing files: copy the
 `artifacts/` directory's files into the bucket first.
 
