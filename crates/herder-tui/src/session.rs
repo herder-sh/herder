@@ -1084,6 +1084,7 @@ mod tests {
                     size: 3,
                     name: Some("shot.png".into()),
                 },
+                version: None,
                 url: url.map(str::to_owned),
                 expires_at: expires_at.map(|at| at.parse().unwrap()),
             }

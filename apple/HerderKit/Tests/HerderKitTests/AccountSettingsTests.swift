@@ -369,6 +369,9 @@ struct AccountSettingsTests {
             Issue.record("cannot open profile")
             return
         }
+        // Account listings arrive after sign-in; keep the view's snapshot following the core.
+        let following = Task { await fleet.follow() }
+        defer { following.cancel() }
         let machine = try await fleet.signIn(to: daemon)
         try await fleet.client.synced(hostId: machine.hostId)
         // The fake daemon cannot log its fake provider in, and says so.

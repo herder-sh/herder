@@ -272,6 +272,43 @@
         }
       ]
     },
+    "ArtifactId": {
+      "description": "Identifies a web artifact across all its versions; opaque to receivers.",
+      "type": "string"
+    },
+    "ArtifactVersion": {
+      "description": "Identifies a published web artifact version and records the head it was based on.",
+      "type": "object",
+      "properties": {
+        "artifact_id": {
+          "description": "The stable identifier shared by all versions.",
+          "$ref": "#/$defs/ArtifactId"
+        },
+        "base_version_id": {
+          "description": "The expected head for an edit. Absent for the first version of an artifact.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ArtifactVersionId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "version_id": {
+          "description": "The immutable identifier of this version.",
+          "$ref": "#/$defs/ArtifactVersionId"
+        }
+      },
+      "required": [
+        "artifact_id",
+        "version_id"
+      ]
+    },
+    "ArtifactVersionId": {
+      "description": "Identifies an immutable version of a web artifact; opaque to receivers.",
+      "type": "string"
+    },
     "AssertionResponse": {
       "description": "The authenticator's part of a [`PasskeyAssertion`].",
       "type": "object",
@@ -4491,6 +4528,17 @@
               "type": [
                 "string",
                 "null"
+              ]
+            },
+            "version": {
+              "description": "Version metadata when this publication is backed by the hub's version history.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ArtifactVersion"
+                },
+                {
+                  "type": "null"
+                }
               ]
             }
           },

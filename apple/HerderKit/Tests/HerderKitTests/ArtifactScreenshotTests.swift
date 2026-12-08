@@ -57,9 +57,9 @@ import WebKit
         let kept = Attachment(attachmentId: "01KEPT", mediaType: "image/png", size: UInt64(png.count), name: "icon.png")
         let events = [
             script.event(created()),
-            script.event(.artifactPublished(title: "trip1 app icon 1024x1024 for Meta", attachment: shared,
+            script.event(.artifactPublished(title: "trip1 app icon 1024x1024 for Meta", attachment: shared, version: nil,
                                             url: "https://krowk.com/a/demo-icon", expiresAt: nil)),
-            script.event(.artifactPublished(title: "trip1 app icon, private copy", attachment: kept, url: nil,
+            script.event(.artifactPublished(title: "trip1 app icon, private copy", attachment: kept, version: nil, url: nil,
                                             expiresAt: nil)),
         ]
         fleet.applyForTesting(SessionUpdate(events: events, streaming: []), to: script.key)
@@ -177,8 +177,8 @@ import WebKit
                                 name: "invoices-on-the-ledger-list-mockup.html")
         let events = [
             script.event(created()),
-            script.event(.artifactPublished(title: "Settings screen", attachment: shot, url: nil, expiresAt: nil)),
-            script.event(.artifactPublished(title: "Invoices on the ledger — list (mockup)", attachment: mockup,
+            script.event(.artifactPublished(title: "Settings screen", attachment: shot, version: nil, url: nil, expiresAt: nil)),
+            script.event(.artifactPublished(title: "Invoices on the ledger — list (mockup)", attachment: mockup, version: nil,
                                             url: "https://krowk.com/a/demo-invoices", expiresAt: nil)),
         ]
         fleet.applyForTesting(SessionUpdate(events: events, streaming: []), to: script.key)

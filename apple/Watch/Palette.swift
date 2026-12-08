@@ -75,7 +75,37 @@ struct WorkingLine: View {
     }
 }
 
-/// The one thing the watch says when the iPhone does not answer.
+/// Waiting for the iPhone, which may first have to wake herder and reach your machines.
+struct Loading: View {
+    var body: some View {
+        VStack(spacing: 8) {
+            ProgressView()
+                .frame(height: 36)
+            Text("Reaching your iPhone")
+                .font(.footnote)
+                .foregroundStyle(Palette.tertiary)
+        }
+    }
+}
+
+/// Over what the watch showed last: it is asking for what is new. Only once that takes a
+/// moment, so an answer that comes at once flashes nothing.
+struct Refreshing: View {
+    @State private var shown = Demo.on
+
+    var body: some View {
+        ProgressView()
+            .frame(width: 20, height: 20)
+            .opacity(shown ? 1 : 0)
+            .accessibilityLabel("Updating")
+            .task {
+                try? await Task.sleep(for: .milliseconds(600))
+                withAnimation { shown = true }
+            }
+    }
+}
+
+/// The one thing the watch says when the iPhone does not answer, after a while of trying.
 struct Unavailable: View {
     let retry: () async -> Void
 

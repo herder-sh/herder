@@ -2,12 +2,15 @@ import SwiftUI
 import WatchLink
 
 /// A session's latest reply, in large type; code and diffs stay on the phone. One button:
-/// Reply, which listens straight away.
+/// Reply, which listens straight away. The reply read last shows at once, while the iPhone is
+/// asked for what is new.
 struct ReadView: View {
     let link: PhoneLink
     let id: String
     let title: String
     @Binding var path: [Route]
+    /// Reply is listening.
+    @State private var speaking = Demo.speaking
 
     /// How tall the fade above Reply is.
     static let fade: CGFloat = 28
@@ -46,35 +49,39 @@ struct ReadView: View {
             } else if link.status == .unavailable {
                 Unavailable { await link.open(id) }
             } else {
-                ProgressView()
+                Loading()
             }
         }
         .navigationTitle(title)
         .toolbar {
             ToolbarItemGroup(placement: .bottomBar) {
                 Spacer()
-                ReplyButton(title: title) { text in
-                    path.append(.sent(id: id, title: title, text: text))
-                }
+                ReplyButton { speaking = true }
                 Spacer()
+            }
+            // Asking the iPhone for what is new, over what it showed last.
+            if link.refreshing, link.replies[id] != nil {
+                ToolbarItem(placement: .topBarTrailing) { Refreshing() }
+            }
+        }
+        .sheet(isPresented: $speaking) {
+            SpeakView(link: link, title: title, step: Demo.speakStep, levels: Demo.speakLevels) { text in
+                speaking = false
+                path.append(.sent(id: id, title: title, text: text))
             }
         }
         .task(id: id) { await link.open(id) }
     }
 }
 
-/// Reply: the watch's own text input, dictation first, with whom it goes to as its prompt.
+/// Reply, which opens listening.
 struct ReplyButton: View {
-    let title: String
-    let send: (String) -> Void
+    let speak: () -> Void
 
     var body: some View {
-        TextFieldLink(prompt: Text("To \(title)")) {
+        Button(action: speak) {
             Label("Reply", systemImage: "mic.fill")
                 .labelStyle(.titleAndIcon)
-        } onSubmit: { text in
-            let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !text.isEmpty { send(text) }
         }
     }
 }

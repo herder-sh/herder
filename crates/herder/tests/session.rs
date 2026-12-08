@@ -329,7 +329,7 @@ async fn wait_returns_needs_you_when_the_sessions_account_needs_logging_in() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn session_switch_uses_account_provider_and_model_commands() {
+async fn session_switch_uses_account_provider_model_and_mode_commands() {
     let tmp = tempfile::tempdir().unwrap();
     let home = tmp.path().join("home");
     let shutdown = CancellationToken::new();
@@ -364,6 +364,10 @@ async fn session_switch_uses_account_provider_and_model_commands() {
         session(&home, &["status", id], "", 0).await["model"],
         "next-model"
     );
+    session(&home, &["switch", id, "--mode", "auto-edit"], "", 0).await;
+    let view = session(&home, &["status", id], "", 0).await;
+    assert_eq!(view["permission_mode"], "auto_edit");
+    assert_eq!(view["model"], "next-model");
     let missing = herder(&home, &["session", "switch", id], "").await;
     assert_eq!(missing.status.code(), Some(64));
     let mismatch = herder(

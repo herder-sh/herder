@@ -59,6 +59,10 @@ id! {
     CommandId,
     /// Identifies an image a prompt carried, within its session; a ULID string, opaque.
     AttachmentId,
+    /// Identifies a web artifact across all its versions; opaque to receivers.
+    ArtifactId,
+    /// Identifies an immutable version of a web artifact; opaque to receivers.
+    ArtifactVersionId,
     /// Identifies a prompt waiting in its session's queue; a ULID string, opaque.
     PromptId,
     /// Identifies a chat bot on a host; the name its owner gave it, opaque to receivers.

@@ -96,12 +96,13 @@ enum Command {
         #[arg(long, num_args = 2, value_names = ["QUESTION", "ANSWER"], group = "reply")]
         answer: Option<Vec<String>>,
     },
-    /// Switch a session's account, provider or model using the existing session commands.
+    /// Switch a session's account, provider, model or permission mode using the existing session
+    /// commands.
     Switch {
         /// The session id.
         session: String,
         /// Target account id or label.
-        #[arg(long, required_unless_present_any = ["provider", "model"])]
+        #[arg(long, required_unless_present_any = ["provider", "model", "mode"])]
         account: Option<String>,
         /// Target provider; chooses its account with the most reported quota left.
         #[arg(long)]
@@ -109,6 +110,9 @@ enum Command {
         /// Target model.
         #[arg(long)]
         model: Option<String>,
+        /// Target permission mode.
+        #[arg(long, value_enum)]
+        mode: Option<Mode>,
     },
     /// Wait until a session is idle (exit 0), needs you (2) or failed (3), or time out (4);
     /// print its status, its last turn's reply and what it asks.
@@ -340,6 +344,7 @@ impl Cli {
                 account,
                 provider,
                 model,
+                mode,
             } => {
                 let session_id = SessionId::new(session);
                 let (_, view) = self.load(&session_id).await?;
@@ -398,6 +403,13 @@ impl Cli {
                     self.send(CommandBody::SetModel {
                         session_id: session_id.clone(),
                         model,
+                    })
+                    .await?;
+                }
+                if let Some(mode) = mode {
+                    self.send(CommandBody::SetPermissionMode {
+                        session_id: session_id.clone(),
+                        mode: mode.into(),
                     })
                     .await?;
                 }

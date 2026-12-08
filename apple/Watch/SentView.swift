@@ -22,7 +22,7 @@ struct SentView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                if let answered, !answered.isEmpty {
+                if let answered, !answered.isEmpty, !notSent {
                     Text(WatchProse.tail(answered))
                         .font(.footnote)
                         .foregroundStyle(Palette.tertiary)
@@ -65,7 +65,13 @@ struct SentView: View {
     @ViewBuilder private var status: some View {
         switch progress {
         case .sending:
-            EmptyView()
+            HStack(spacing: 8) {
+                ProgressView()
+                    .frame(width: 18, height: 18)
+                Text("Sending")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Palette.secondary)
+            }
         case .sent:
             WorkingLine()
             Text("You’ll feel a tap when it answers.")
@@ -78,7 +84,7 @@ struct SentView: View {
                 .foregroundStyle(Palette.secondary)
             retry
         case .unavailable:
-            Text("Not sent. Open herder on your iPhone")
+            Text("Not sent: your iPhone did not answer.")
                 .font(.footnote)
                 .foregroundStyle(Palette.secondary)
             retry
@@ -88,6 +94,14 @@ struct SentView: View {
     private var retry: some View {
         Button("Try again") { Task { await send() } }
             .padding(.top, 10)
+    }
+
+    /// Whether it did not go: what it answered then makes room for Try again.
+    private var notSent: Bool {
+        switch progress {
+        case .failed, .unavailable: true
+        case .sending, .sent: false
+        }
     }
 
     private func send() async {

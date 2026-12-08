@@ -59,6 +59,8 @@ Rust client core.
   <img src="site/img/ios-request-640.webp" alt="The herder iPhone app: approving a tool call" width="240">
 </p>
 
+[Roadmap and product specs](docs/specs/README.md)
+
 ## Install
 
 On Linux (x86_64 or arm64) or an Apple silicon Mac:

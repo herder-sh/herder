@@ -281,6 +281,7 @@ impl SessionManager {
         let body = EventBody::ArtifactPublished {
             title: title.to_owned(),
             attachment,
+            version: None,
             url: url.clone(),
             expires_at,
         };

@@ -3,6 +3,7 @@ import Herder
 import Observation
 import WatchLink
 #if os(iOS)
+import UIKit
 import WatchConnectivity
 #endif
 
@@ -57,6 +58,59 @@ enum WatchView {
     }
 }
 
+/// What the iPhone answers the watch from the fleet, on any platform, so the tests reach it.
+/// The watch asks while this app is in the background, where iOS has frozen it and its client
+/// sleeps: each answer wakes the client first, and waits a while for a machine.
+@MainActor
+enum WatchAnswers {
+    /// How long a send or a fetch may take before the watch is answered without it: the watch
+    /// gives up on an answer after ten seconds.
+    static let patience = Duration.seconds(6)
+
+    /// Whether `fleet` reaches a machine, waking its client, within `limit`.
+    static func reaches(_ fleet: Fleet, within limit: Duration = patience) async -> Bool {
+        if !connected(fleet) { fleet.wake() }
+        let deadline = ContinuousClock.now + limit
+        while !connected(fleet), ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        return connected(fleet)
+    }
+
+    private static func connected(_ fleet: Fleet) -> Bool {
+        fleet.machines.contains { $0.connection == .connected }
+    }
+
+    /// Sends `text` to session `id` as a notification's reply goes: queued behind a running
+    /// turn, and held by the client for a machine out of reach until it connects. `.ok` once
+    /// it is on its way, whether or not it got there within `limit`; `.failed` with the
+    /// machine's words when it refused it.
+    static func send(_ text: String, to id: String, in fleet: Fleet, within limit: Duration = patience) async -> WatchMessage {
+        guard let key = WatchView.key(id) else { return .failed("This session is gone.") }
+        if !connected(fleet) { fleet.wake() }
+        let refusal = await within(limit) { await fleet.reply(text, to: key) }
+        if case .some(.some(let refusal)) = refusal { return .failed(refusal) }
+        return .ok
+    }
+
+    /// What `operation` returns, or `nil` once `limit` has passed first; it runs on regardless.
+    static func within<T: Sendable>(
+        _ limit: Duration, _ operation: @escaping @MainActor @Sendable () async -> T
+    ) async -> T? {
+        let work = Task { await operation() }
+        return await withTaskGroup(of: T?.self) { group in
+            group.addTask { await work.value }
+            group.addTask {
+                try? await Task.sleep(for: limit)
+                return nil
+            }
+            let first = await group.next()
+            group.cancelAll()
+            return first.flatMap { $0 }
+        }
+    }
+}
+
 #if os(iOS)
 /// Answers the watch app over WatchConnectivity from the fleet: the sessions to list, a
 /// session's latest reply, and a prompt to send. While the watch app is open, pushes what it
@@ -73,13 +127,18 @@ final class WatchBridge: NSObject {
 
     private var fleet: Fleet?
     private var shown = Shown.closed {
-        didSet { if shown != oldValue { followShown() } }
+        didSet {
+            guard shown != oldValue else { return }
+            followShown()
+            holdAwake()
+        }
     }
+    /// The time iOS gives this app in the background while the watch app is open.
+    private var awake = UIBackgroundTaskIdentifier.invalid
+    /// The spoken reply the watch is sending, until it is whole.
+    private var speech = WatchSpeechPieces()
     private var pushes: Task<Void, Never>?
     private var waiting: Task<Void, Never>?
-    /// How long a send or a fetch may take before the watch is answered without it: the watch
-    /// gives up on an answer after ten seconds.
-    static let patience = Duration.seconds(6)
     /// How often, at most, a change is pushed to the watch.
     static let pushEvery = Duration.seconds(1)
     /// How often, at most, the widget's snapshot goes to the watch: it has a budget.
@@ -130,30 +189,57 @@ final class WatchBridge: NSObject {
     }
 
     func answer(_ request: WatchRequest) async -> WatchMessage {
-        if case .closed = request {
+        guard let fleet else { return .unavailable }
+        switch request {
+        case .closed:
             shown = .closed
             return .ok
-        }
-        // In the background the client is suspended, and what the fleet holds may be old.
-        guard let fleet, fleet.machines.contains(where: { $0.connection == .connected }) else { return .unavailable }
-        switch request {
         case .sessions:
             shown = .list
+            guard await WatchAnswers.reaches(fleet) else { return .unavailable }
             return .sessions(WatchView.sessions(fleet.lists.all))
         case .reply(let id):
             guard let key = WatchView.key(id) else { return .failed("This session is gone.") }
             shown = .session(key)
+            guard await WatchAnswers.reaches(fleet) else { return .unavailable }
             return .reply(await reply(key, of: fleet))
         case .send(let id, let text):
-            guard let key = WatchView.key(id), fleet.session(key) != nil else { return .failed("This session is gone.") }
-            shown = .session(key)
-            // Sent as the composer sends it: queued behind a running turn. A machine out of
-            // reach gets it once connected; the watch hears it is on its way.
-            let delivered: Void? = await Self.within(Self.patience) { await fleet.submit(text, to: key) }
-            if delivered != nil, let refusal = fleet.refusals[key] { return .failed(refusal) }
-            return .ok
-        case .closed:
-            return .ok
+            if let key = WatchView.key(id) { shown = .session(key) }
+            return await WatchAnswers.send(text, to: id, in: fleet)
+        case .speech(let id, let audio, let last):
+            guard let recording = speech.add(audio, of: id, last: last) else { return .ok }
+            return await Self.transcript(of: recording)
+        }
+    }
+
+    /// The words of a reply spoken on the watch, which has no speech recognition of its own.
+    private static func transcript(of recording: Data) async -> WatchMessage {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("watch-\(UUID().uuidString).m4a")
+        defer { try? FileManager.default.removeItem(at: file) }
+        do {
+            try recording.write(to: file)
+            return .transcript(try await Dictation.transcribe(file))
+        } catch {
+            return .failed("Your iPhone could not transcribe it: \(describe(error))")
+        }
+    }
+
+    /// Keeps this app running while the watch app is open, though in the background, where iOS
+    /// would freeze it moments after each answer: it pushes what the watch shows, and finishes
+    /// sending what the watch sent. Once the watch app closes, the client sleeps again.
+    private func holdAwake() {
+        let app = UIApplication.shared
+        if shown != .closed {
+            guard awake == .invalid else { return }
+            awake = app.beginBackgroundTask(withName: "watch") { [weak self] in
+                // iOS calls it on the main thread, and ends the app unless the task ends now.
+                MainActor.assumeIsolated { self?.shown = .closed }
+            }
+        } else {
+            if app.applicationState != .active { fleet?.suspend() }
+            guard awake != .invalid else { return }
+            app.endBackgroundTask(awake)
+            awake = .invalid
         }
     }
 
@@ -162,7 +248,7 @@ final class WatchBridge: NSObject {
     private func reply(_ key: SessionKey, of fleet: Fleet) async -> WatchReply {
         let reply = WatchView.reply(fleet.session(fleet.source(for: key)), key: key)
         guard reply.text.isEmpty else { return reply }
-        let asked = await Self.within(Self.patience) { () -> WatchReply? in
+        let asked = await WatchAnswers.within(WatchAnswers.patience) { () -> WatchReply? in
             let command = CommandBody.getLatestEvents(sessionId: key.sessionId)
             guard case .latestEvents(let events)? = try? await fleet.client.send(hostId: key.hostId, command: command)
             else { return nil }
@@ -174,23 +260,6 @@ final class WatchBridge: NSObject {
         latest.state = reply.state
         latest.title = reply.title.isEmpty ? latest.title : reply.title
         return latest
-    }
-
-    /// What `operation` returns, or `nil` once `limit` has passed first; it runs on regardless.
-    private static func within<T: Sendable>(
-        _ limit: Duration, _ operation: @escaping @MainActor @Sendable () async -> T
-    ) async -> T? {
-        let work = Task { await operation() }
-        return await withTaskGroup(of: T?.self) { group in
-            group.addTask { await work.value }
-            group.addTask {
-                try? await Task.sleep(for: limit)
-                return nil
-            }
-            let first = await group.next()
-            group.cancelAll()
-            return first.flatMap { $0 }
-        }
     }
 
     /// Pushes what the watch shows each time it changes, until it shows something else.

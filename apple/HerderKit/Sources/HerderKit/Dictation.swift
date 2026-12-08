@@ -1,4 +1,5 @@
 import AVFoundation
+import Herder
 import Observation
 import Speech
 
@@ -149,6 +150,30 @@ final class Dictation {
             return buffer
         }
         return failure == nil ? converted : nil
+    }
+
+    /// The words spoken in the recording at `file`, as the watch sends a reply spoken on it:
+    /// watchOS has no speech recognition of its own.
+    nonisolated static func transcribe(_ file: URL) async throws -> String {
+        guard SpeechTranscriber.isAvailable,
+              let locale = await SpeechTranscriber.supportedLocale(equivalentTo: .current) else {
+            throw HerderError.Local(detail: "speech recognition is not available for this language")
+        }
+        let transcriber = SpeechTranscriber(locale: locale, preset: .transcription)
+        if let install = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
+            try await install.downloadAndInstall()
+        }
+        async let words = transcriber.results.reduce(into: "") { text, result in
+            text += String(result.text.characters)
+        }
+        let analyzer = SpeechAnalyzer(modules: [transcriber])
+        let audio = try AVAudioFile(forReading: file)
+        if let end = try await analyzer.analyzeSequence(from: audio) {
+            try await analyzer.finalizeAndFinish(through: end)
+        } else {
+            await analyzer.cancelAndFinishNow()
+        }
+        return try await words.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// Asks for the microphone. Off the main actor: the system answers on a queue of its own.
