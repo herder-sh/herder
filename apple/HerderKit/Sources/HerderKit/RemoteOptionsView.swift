@@ -170,7 +170,7 @@ struct OwnVpnFacts: View {
             if importing {
                 form
             } else {
-                Button(options.imported.isEmpty ? "Import WireGuard Config…" : "Import Another…") { importing = true }
+                Button(options.imported.isEmpty ? "Import WireGuard config…" : "Import Another…") { importing = true }
                     .buttonStyle(.secondary).controlSize(.small)
                     .accessibilityIdentifier("remote-access-import-vpn")
             }

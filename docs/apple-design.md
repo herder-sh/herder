@@ -458,7 +458,7 @@ its name leading. A hub's own page has the same row.
 1. **The header**: the title and `FleetReach.summary` as its live status ("Reachable from
    anywhere, through the hub and Tailscale"; "The hub's public address home.example.net
    doesn't reach it from outside"; "Reached only at home"). Its one primary action,
-   **Import WireGuard Config…**, shows only while nothing reaches the fleet from outside; it
+   **Import WireGuard config…**, shows only while nothing reaches the fleet from outside; it
    opens Your WireGuard with its form.
 2. A warning `Callout` with **Try Again** when the hub could not say what it sets up (a hub too
    old says "The hub's herder is too old for this. Update it from Hub › Updates.").
@@ -481,7 +481,7 @@ its name leading. A hub's own page has the same row.
      ago"). *VPN app*: its home subnets.
    - *Your WireGuard* (`OwnVpnFacts`): a row per config, its status saying why when unused
      ("Not used: work-mbp is connected through Tailscale", with **Try It Now**), its removal
-     in the row's menu; **Import WireGuard Config…** opens Name and Config fields, **Choose
+     in the row's menu; **Import WireGuard config…** opens Name and Config fields, **Choose
      File…**, on iPhone **Scan QR Code…**, and **Import**; it fits a 320-point iPhone at large
      text.
    - *Hub WireGuard* (`HubWireGuardFacts`): **Use on this device**; to an owner, the router's

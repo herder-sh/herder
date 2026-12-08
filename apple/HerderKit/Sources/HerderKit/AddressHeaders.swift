@@ -72,7 +72,7 @@ struct AddressHeadersSheet: View {
             }
         } footer: {
             if !target.names.isEmpty {
-                Button("Remove Headers…") { remove() }.buttonStyle(.danger)
+                Button("Remove headers…") { remove() }.buttonStyle(.danger)
             }
             Button("Save") {
                 switch AddressHeaders.parse(text) {
