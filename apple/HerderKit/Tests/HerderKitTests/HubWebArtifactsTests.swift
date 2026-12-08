@@ -89,7 +89,7 @@ struct HubWebArtifactsTests {
         #expect(endpoint == nil)
     }
 
-    @Test func retentionIsAWholeNumberOfDays() {
+    @Test func retentionIsAWholeNumberOfDays() throws {
         var draft = WebArtifactsDraft()
         for bad in ["0", "-1", "a week", "1.5"] {
             draft.retentionDays = bad
