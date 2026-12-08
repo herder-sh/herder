@@ -221,7 +221,7 @@ struct PRList: View {
     private var actions: some View {
         Group {
             Spacer()
-            Button("Link Pull Request…", systemImage: "link") { linking = true }
+            Button("Link pull request…", systemImage: "link") { linking = true }
                 .buttonStyle(.ghost)
                 .controlSize(.small)
         }
@@ -330,7 +330,7 @@ struct PRLine: View {
 
     var body: some View {
         Button { open() } label: {
-            HStack(spacing: Space.p8) {
+            HStack(alignment: .firstTextBaseline, spacing: Space.p8) {
                 Image(systemName: pr.state == .merged ? "arrow.triangle.merge" : "arrow.triangle.pull")
                     .font(Theme.meta)
                     .foregroundStyle(pr.state.color)
@@ -338,7 +338,7 @@ struct PRLine: View {
                 Text(verbatim: "#\(pr.number)").font(Theme.body.weight(.semibold).monospacedDigit())
                     .foregroundStyle(Theme.secondary)
                 Text(pr.title).font(Theme.body).foregroundStyle(pr.state.rank == 0 ? Theme.text : Theme.secondary)
-                    .lineLimit(1).truncationMode(.tail)
+                    .lineLimit(2)
                 Spacer(minLength: Space.p6)
                 Text(pr.state.word).font(Theme.meta).foregroundStyle(Theme.secondary)
                 ci.font(Theme.caption).frame(width: 14)
@@ -356,7 +356,7 @@ struct PRLine: View {
             Button("Open in Browser", systemImage: "safari") { open() }
             Button("Copy Link", systemImage: "link") { Clipboard.string = pr.url }
             Divider()
-            Button("Unlink #\(String(pr.number)) from This Session", systemImage: "minus.circle") { Task { await fleet.unlinkPR(pr.number, from: key) } }
+            Button("Unlink #\(String(pr.number)) from this session", systemImage: "minus.circle") { Task { await fleet.unlinkPR(pr.number, from: key) } }
         }
     }
 

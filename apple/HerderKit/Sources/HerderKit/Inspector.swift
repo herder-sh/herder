@@ -41,7 +41,7 @@ struct SessionInspector: View {
                             .font(Theme.meta)
                             .foregroundStyle(Theme.tertiary)
                         Spacer()
-                        Button(showAll ? "Show Summary" : "Show All Events") { showAll.toggle() }
+                        Button(showAll ? "Show summary" : "Show all events") { showAll.toggle() }
                             .buttonStyle(.ghost)
                             .controlSize(.small)
                     }
@@ -197,7 +197,7 @@ private struct MomentRow: View {
         case .reported(let child, let summary):
             line("arrow.turn.down.left", Theme.child) {
                 VStack(alignment: .leading, spacing: Space.p2) {
-                    Text("\(childName(child, nil)) reported").foregroundStyle(Theme.secondary).lineLimit(1)
+                    Text("\(childName(child, nil)) reported").foregroundStyle(Theme.secondary).lineLimit(2)
                     Text(firstLine(summary)).foregroundStyle(Theme.text).lineLimit(2)
                 }
             }

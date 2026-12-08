@@ -251,7 +251,7 @@ struct TerminalPane: View {
                 }
                 .buttonStyle(.plain)
             }
-            IconButton(symbol: "plus", help: "New Shell in This Session's Worktree") {
+            IconButton(symbol: "plus", help: "New shell in this session's worktree") {
                 store.connections.append(TerminalConnection(hostId: key.hostId, terminalId: nil))
                 store.selected = store.connections.count - 1
             }

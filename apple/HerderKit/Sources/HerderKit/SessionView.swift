@@ -426,7 +426,7 @@ private struct SessionPane: View {
             }
             if let thread = threads.last(where: { $0.url != nil }), let url = thread.url.flatMap(URL.init) {
                 Link(destination: url) {
-                    Label("Open \(thread.kind.label) Thread", systemImage: "bubble.left.and.text.bubble.right")
+                    Label("Open \(thread.kind.label) thread", systemImage: "bubble.left.and.text.bubble.right")
                 }
                 Divider()
             }
@@ -755,7 +755,7 @@ private struct FollowsEnd: ViewModifier {
             .overlay(alignment: .bottom) {
                 // One small round arrow while the reader is up the transcript, as in Messages.
                 if !follows {
-                    IconButton(symbol: "arrow.down", help: "Jump to Latest", bordered: true) {
+                    IconButton(symbol: "arrow.down", help: "Jump to latest", bordered: true) {
                         follows = true
                         toEnd()
                     }

@@ -91,7 +91,7 @@ private struct ChildRow: View {
             ChildAvatar(session: session, size: 26)
             VStack(alignment: .leading, spacing: Space.p2) {
                 HStack(alignment: .firstTextBaseline, spacing: Space.p6) {
-                    Text(title).font(Theme.title).foregroundStyle(Theme.text).lineLimit(1)
+                    Text(title).font(Theme.title).foregroundStyle(Theme.text).lineLimit(2)
                     if let session {
                         Text(ModelCatalog.name(session.model ?? "", provider: session.provider))
                             .font(Theme.meta).foregroundStyle(Theme.tertiary).lineLimit(1)
@@ -389,7 +389,7 @@ private struct ReportCard: View {
     }
 
     private func titleText(_ title: String) -> some View {
-        Text(title).fontWeight(.semibold).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.middle)
+        Text(title).fontWeight(.semibold).foregroundStyle(Theme.text).lineLimit(2)
     }
 }
 
@@ -533,9 +533,9 @@ struct ChildBanner: View {
                     .help("Back to \(name)", shortcut: .back)
                     .accessibilityLabel("Back to parent session \(name)")
                 }
-                HStack(spacing: Space.p4) {
+                HStack(alignment: .firstTextBaseline, spacing: Space.p4) {
                     Text("Agent of").foregroundStyle(Theme.tertiary)
-                    Text(name).foregroundStyle(Theme.secondary).lineLimit(1).truncationMode(.middle)
+                    Text(name).foregroundStyle(Theme.secondary).lineLimit(2)
                 }
                 .accessibilityElement(children: .combine)
                 Spacer(minLength: 0)
