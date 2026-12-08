@@ -22,7 +22,7 @@ use std::time::Duration;
 use herder_protocol::{
     Account, AccountId, CommandBody, CommandId, CommandResult, DeviceId, ErrorCode, ErrorInfo,
     Event, HostId, LeftoverDecision, PasskeyAssertion, PersonId, RelayGrant, Role, Seq,
-    SessionHead, SessionId, TerminalPurpose, UserId,
+    SessionHead, SessionId, TerminalPurpose, Timestamp, UserId,
 };
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
@@ -54,6 +54,7 @@ impl Relayed {
 pub(crate) type Ws =
     tokio_tungstenite::WebSocketStream<tokio_rustls::server::TlsStream<tunnel::Metered>>;
 
+use crate::auth::browser::BrowserLogins;
 use crate::auth::control::advertised;
 use crate::auth::{self, Auth};
 use crate::aws::Aws;
@@ -230,6 +231,8 @@ struct Shared<B> {
     gates: tunnel::Gates,
     /// Signs a device's tokens for the hub's Cloudflare relay, on a hub that has one.
     relay_tokens: OnceLock<RelayTokens>,
+    /// The browsers signing in on the hub's web hostname, on a hub that serves one.
+    browsers: OnceLock<Arc<BrowserLogins>>,
 }
 
 /// A device's token for the hub's Cloudflare relay, while the relay is up.
@@ -384,6 +387,7 @@ impl<B: Backend> Shared<B> {
             } => {
                 self.assert(identity, &assertion)?;
                 self.auth.revoke_person(&person_id)?;
+                self.sign_browsers_out(&person_id);
             }
             CommandBody::AddPasskey { passkey, assertion } => {
                 let person_id = self.caller(identity)?;
@@ -446,6 +450,40 @@ impl<B: Backend> Shared<B> {
                     });
                 };
                 self.auth.merge_person(&from, &person_id, &assertion)?;
+                self.sign_browsers_out(&from);
+            }
+            CommandBody::InspectBrowserLogin { code } => {
+                let browsers = self.browsers()?;
+                self.caller(identity)?;
+                let request = browsers.inspect(&code, Timestamp::now())?;
+                return Ok(CommandResult::BrowserLoginRequest {
+                    hostname: request.hostname,
+                    client: request.client,
+                    expires_at: request.expires_at,
+                });
+            }
+            CommandBody::ApproveBrowserLogin {
+                code,
+                hostname,
+                expires_at,
+                assertion,
+            } => {
+                let browsers = self.browsers()?;
+                self.assert(identity, &assertion)?;
+                let person_id = self.caller(identity)?;
+                browsers.approve(&code, &person_id, &hostname, expires_at, Timestamp::now())?;
+            }
+            CommandBody::ListBrowserSessions => {
+                let browsers = self.browsers()?;
+                let scope = self.browser_scope(identity)?;
+                return Ok(CommandResult::BrowserSessions {
+                    sessions: browsers.list(scope.as_ref(), Timestamp::now()),
+                });
+            }
+            CommandBody::RevokeBrowserSession { session_id } => {
+                let browsers = self.browsers()?;
+                let scope = self.browser_scope(identity)?;
+                browsers.revoke(&session_id, scope.as_ref(), Timestamp::now())?;
             }
             CommandBody::RevokeDevice { device_id, .. } => self.revoke_device(&device_id)?,
             CommandBody::GetRelayToken if let Some(tokens) = self.relay_tokens.get() => {
@@ -533,6 +571,38 @@ impl<B: Backend> Shared<B> {
     fn assert(&self, identity: &Identity, assertion: &PasskeyAssertion) -> Result<(), ErrorInfo> {
         let person_id = self.caller(identity)?;
         self.auth.verify_assertion(&person_id, assertion)
+    }
+
+    /// The browser sign-ins, on a hub with a web hostname.
+    fn browsers(&self) -> Result<&BrowserLogins, ErrorInfo> {
+        self.browsers
+            .get()
+            .map(Arc::as_ref)
+            .ok_or_else(|| ErrorInfo {
+                code: ErrorCode::Unsupported,
+                message: "this machine serves no web hostname; browsers sign in on a hub with \
+                      [hub.web] set up"
+                    .to_owned(),
+            })
+    }
+
+    /// Whose browser sessions `identity` sees and revokes: an owner's every one, a member's
+    /// their own.
+    fn browser_scope(&self, identity: &Identity) -> Result<Option<PersonId>, ErrorInfo> {
+        let person_id = self.caller(identity)?;
+        Ok(match identity.role {
+            Role::Owner => None,
+            Role::Member => Some(person_id),
+        })
+    }
+
+    /// Ends the browser sessions of `person_id`, who has left this daemon.
+    fn sign_browsers_out(&self, person_id: &PersonId) {
+        if let Some(browsers) = self.browsers.get()
+            && let Err(err) = browsers.revoke_person(person_id, Timestamp::now())
+        {
+            warn!(%person_id, "cannot end the browser sessions of a removed person: {}", err.message);
+        }
     }
 
     /// The person `identity` acts as; refused for a per-daemon user, who has no passkey.
@@ -1039,6 +1109,7 @@ impl<B: Backend> Server<B> {
                 settings: OnceLock::new(),
                 bots: OnceLock::new(),
                 relay_tokens: OnceLock::new(),
+                browsers: OnceLock::new(),
                 providers: OnceLock::new(),
                 aws: OnceLock::new(),
                 approvals: Approvals::new(APPROVAL_TTL),
@@ -1090,6 +1161,15 @@ impl<B: Backend> Server<B> {
             .relay_tokens
             .set(tokens)
             .map_err(|_| anyhow::anyhow!("the relay's tokens are issued already"))
+    }
+
+    /// Answers the browser sign-in commands with `browsers`; once per server, on a hub with
+    /// a web hostname.
+    pub(crate) fn sign_in_browsers(&self, browsers: Arc<BrowserLogins>) -> anyhow::Result<()> {
+        self.shared
+            .browsers
+            .set(browsers)
+            .map_err(|_| anyhow::anyhow!("the browser sign-ins are kept already"))
     }
 
     /// What serves the clients that reach this host through its hub, each on the relay

@@ -33,6 +33,7 @@ use tokio_util::sync::CancellationToken;
 use super::{Backend, Host, Server, Tls, Transport, tunnel};
 use crate::auth::Auth;
 use crate::auth::authenticator::{self, Authenticator};
+use crate::auth::browser::{BrowserLogins, Claim};
 use crate::auth::passkeys::Passkeys;
 use crate::aws::Aws;
 use crate::fanout::{self, DELTA_BACKLOG, Fanout};
@@ -195,6 +196,8 @@ struct Daemon {
     /// The host's AWS CLI setup: `bin`, its whole `PATH`, and `config`, its config file;
     /// both absent until a test writes them.
     aws: PathBuf,
+    /// The browsers signing in on the daemon's web hostname, as a hub serving one has.
+    browsers: Arc<BrowserLogins>,
     _tmp: tempfile::TempDir,
 }
 
@@ -283,6 +286,8 @@ impl Daemon {
                 .map(|(_, value)| value.clone().into_os_string())
         };
         server.manage_aws(Aws::from_env(env)).unwrap();
+        let browsers = Arc::new(BrowserLogins::open(tmp.path()).unwrap());
+        server.sign_in_browsers(Arc::clone(&browsers)).unwrap();
         let control = server.control();
         tokio::spawn(server.run_tunneled(
             vec![listener, other_listener],
@@ -305,6 +310,7 @@ impl Daemon {
             config,
             control,
             aws,
+            browsers,
             _tmp: tmp,
         })
     }
@@ -4379,4 +4385,159 @@ async fn a_compressed_command_is_read_only_after_both_said_deflate() {
     };
     assert_eq!(error.code, ErrorCode::BadRequest);
     assert_eq!(daemon.commands.load(Ordering::SeqCst), 1);
+}
+
+/// A browser that `client`'s person approves, signed in.
+async fn browser_approved_by(
+    daemon: &Daemon,
+    client: &mut Client,
+    passkey: &Authenticator,
+) -> herder_protocol::BrowserSession {
+    let now = jiff::Timestamp::now();
+    let started = daemon
+        .browsers
+        .start("hub.example.test", "Safari on macOS", now)
+        .unwrap();
+    let ServerMessage::CommandAccepted {
+        result:
+            CommandResult::BrowserLoginRequest {
+                hostname,
+                client: browser,
+                expires_at,
+            },
+        ..
+    } = client
+        .answer(
+            &ulid::Ulid::generate().to_string(),
+            CommandBody::InspectBrowserLogin {
+                code: started.code.clone(),
+            },
+        )
+        .await
+    else {
+        panic!("expected the browser's request");
+    };
+    assert_eq!(
+        (hostname.as_str(), browser.as_str(), expires_at),
+        ("hub.example.test", "Safari on macOS", started.expires_at)
+    );
+    let approve = CommandBody::ApproveBrowserLogin {
+        code: started.code,
+        hostname,
+        expires_at,
+        assertion: fresh(client, passkey).await,
+    };
+    assert!(matches!(
+        client
+            .answer(&ulid::Ulid::generate().to_string(), approve)
+            .await,
+        ServerMessage::CommandAccepted {
+            result: CommandResult::Applied,
+            ..
+        }
+    ));
+    let Ok(Claim::Signed { session, .. }) = daemon.browsers.claim(&started.claim, now) else {
+        panic!("expected the browser signed in");
+    };
+    session
+}
+
+async fn browser_sessions(client: &mut Client) -> Vec<herder_protocol::BrowserSession> {
+    let ServerMessage::CommandAccepted {
+        result: CommandResult::BrowserSessions { sessions },
+        ..
+    } = client
+        .answer(
+            &ulid::Ulid::generate().to_string(),
+            CommandBody::ListBrowserSessions,
+        )
+        .await
+    else {
+        panic!("expected the browser sessions");
+    };
+    sessions
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn people_approve_browsers_and_see_and_revoke_their_sessions() {
+    let daemon = Daemon::start().await;
+    let tomas = Authenticator::of(&daemon.auth, "tomas").unwrap();
+    let mut owner = daemon.client().await;
+    let tomas_id = owner.hello(Vec::new()).await.person_id.unwrap();
+    let laptop = daemon.member("sam");
+    let sam_passkey = Authenticator::of(&daemon.auth, "sam").unwrap();
+    let mut sam = daemon.client_on(&laptop, None).await;
+    let sam_id = sam.hello(Vec::new()).await.person_id.unwrap();
+
+    // Approval needs the passkey of the one approving, and what they confirmed.
+    let started = daemon
+        .browsers
+        .start(
+            "hub.example.test",
+            "Firefox on Linux",
+            jiff::Timestamp::now(),
+        )
+        .unwrap();
+    let theirs = CommandBody::ApproveBrowserLogin {
+        code: started.code.clone(),
+        hostname: "hub.example.test".into(),
+        expires_at: started.expires_at,
+        assertion: fresh(&mut sam, &tomas).await,
+    };
+    let ServerMessage::CommandRejected { error, .. } = sam.answer("theirs", theirs).await else {
+        panic!("another's passkey approved");
+    };
+    assert_eq!(error.code, ErrorCode::Forbidden);
+    let elsewhere = CommandBody::ApproveBrowserLogin {
+        code: started.code,
+        hostname: "evil.example.test".into(),
+        expires_at: started.expires_at,
+        assertion: fresh(&mut sam, &sam_passkey).await,
+    };
+    let ServerMessage::CommandRejected { error, .. } = sam.answer("elsewhere", elsewhere).await
+    else {
+        panic!("another hostname approved");
+    };
+    assert_eq!(error.code, ErrorCode::Conflict);
+
+    let owners = browser_approved_by(&daemon, &mut owner, &tomas).await;
+    let sams = browser_approved_by(&daemon, &mut sam, &sam_passkey).await;
+    assert_eq!((&owners.person_id, &sams.person_id), (&tomas_id, &sam_id));
+
+    // A member sees and revokes only their own; an owner sees every one.
+    assert_eq!(browser_sessions(&mut sam).await, vec![sams.clone()]);
+    assert_eq!(browser_sessions(&mut owner).await.len(), 2);
+    let revoke = CommandBody::RevokeBrowserSession {
+        session_id: owners.session_id.clone(),
+    };
+    let ServerMessage::CommandRejected { error, .. } = sam.answer("revoke-theirs", revoke).await
+    else {
+        panic!("a member revoked an owner's browser");
+    };
+    assert_eq!(error.code, ErrorCode::NotFound);
+    let revoke = CommandBody::RevokeBrowserSession {
+        session_id: owners.session_id,
+    };
+    assert!(matches!(
+        owner.answer("revoke", revoke).await,
+        ServerMessage::CommandAccepted {
+            result: CommandResult::Applied,
+            ..
+        }
+    ));
+
+    // Removing Sam signs his browsers out.
+    let remove = CommandBody::RevokePerson {
+        person_id: sam_id,
+        assertion: fresh(&mut owner, &tomas).await,
+    };
+    assert!(matches!(
+        owner.answer("remove", remove).await,
+        ServerMessage::CommandAccepted {
+            result: CommandResult::Applied,
+            ..
+        }
+    ));
+    let left = browser_sessions(&mut owner).await;
+    assert!(left.is_empty(), "{left:?}");
 }

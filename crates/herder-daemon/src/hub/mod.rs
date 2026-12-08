@@ -57,6 +57,7 @@ mod replicator;
 mod retention;
 pub mod route;
 mod secrets;
+mod sign_in;
 mod store;
 mod upgrade;
 mod web;
@@ -458,6 +459,21 @@ async fn serve_with(
         );
         tokio::spawn(Arc::clone(artifacts).retain(shutdown.clone()));
     }
+    let sign_in = match &config.hub_web {
+        Some(web) => {
+            let browsers = Arc::new(auth::browser::BrowserLogins::open(data_dir.root())?);
+            server
+                .shared
+                .clients
+                .sign_in_browsers(Arc::clone(&browsers))?;
+            Some(Arc::new(sign_in::SignIn::new(
+                browsers,
+                Arc::clone(&server.shared.auth),
+                &web.public_url,
+            )))
+        }
+        None => None,
+    };
     if let Some(url) = &config.cliproxyapi {
         let management = cliproxyapi::Management::from_env(url)?;
         let endpoint = config.cliproxyapi_endpoint.clone();
@@ -528,7 +544,7 @@ async fn serve_with(
         server.run_tunneled(listeners, tunnel, shutdown.clone()),
         async {
             if let Some(listener) = web {
-                web::serve(listener, artifacts, shutdown).await;
+                web::serve(listener, artifacts, sign_in, shutdown).await;
             }
         }
     );
@@ -833,6 +849,7 @@ mod tests {
         let web_task = tokio::spawn(web::serve(
             web_listener,
             Some(Arc::clone(&artifacts)),
+            None,
             stop_hub.clone(),
         ));
 

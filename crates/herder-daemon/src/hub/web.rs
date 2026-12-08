@@ -14,6 +14,7 @@ use tokio_util::sync::CancellationToken;
 use tracing::{debug, info, warn};
 
 use super::artifacts::Artifacts;
+use super::sign_in::SignIn;
 use crate::config::HubWebConfig;
 
 pub(super) async fn bind(config: Option<&HubWebConfig>) -> Result<Option<TcpListener>> {
@@ -30,6 +31,7 @@ pub(super) async fn bind(config: Option<&HubWebConfig>) -> Result<Option<TcpList
 pub(super) async fn serve(
     listener: TcpListener,
     artifacts: Option<Arc<Artifacts>>,
+    sign_in: Option<Arc<SignIn>>,
     shutdown: CancellationToken,
 ) {
     loop {
@@ -40,6 +42,7 @@ pub(super) async fn serve(
                 Ok((stream, _)) => {
                     let shutdown = shutdown.clone();
                     let artifacts = artifacts.clone();
+                    let sign_in = sign_in.clone();
                     tokio::spawn(async move {
                         let mut http = http1::Builder::new();
                         http.timer(TokioTimer::new())
@@ -47,7 +50,7 @@ pub(super) async fn serve(
                             .keep_alive(false);
                         tokio::select! {
                             () = shutdown.cancelled() => {}
-                            result = http.serve_connection(TokioIo::new(stream), service_fn(move |request| route(request, artifacts.clone()))) => {
+                            result = http.serve_connection(TokioIo::new(stream), service_fn(move |request| route(request, artifacts.clone(), sign_in.clone()))) => {
                                 if let Err(err) = result {
                                     debug!("hub web connection closed: {err}");
                                 }
@@ -70,9 +73,23 @@ pub(super) async fn serve(
 async fn route(
     request: Request<Incoming>,
     artifacts: Option<Arc<Artifacts>>,
+    sign_in: Option<Arc<SignIn>>,
 ) -> Result<Response<Full<Bytes>>, Infallible> {
     let mut response = Response::new(Full::default());
     *response.status_mut() = match (request.uri().path(), request.method()) {
+        ("/sign-in" | "/sign-out", _) if let Some(sign_in) = sign_in => {
+            let (parts, _) = request.into_parts();
+            let now = herder_protocol::Timestamp::now();
+            match tokio::task::spawn_blocking(move || {
+                sign_in.respond(&parts.method, parts.uri.path(), &parts.headers, now)
+            })
+            .await
+            {
+                Ok(response) => return Ok(response),
+                Err(err) => warn!("browser sign-in stopped: {err}"),
+            }
+            StatusCode::INTERNAL_SERVER_ERROR
+        }
         ("/healthz", &Method::GET | &Method::HEAD) => StatusCode::OK,
         ("/healthz", _) => {
             response.headers_mut().insert(
@@ -99,8 +116,28 @@ async fn route(
     Ok(response)
 }
 
+/// The surface and control colors of every herder web page, after HerderKit's Theme.swift.
+pub(super) const THEME: &str = r":root{
+  color-scheme:light;
+  --canvas:#f2f2f7;--pane:#e8e8ed;--card:#fff;--raised:#e5e5ea;
+  --stroke:#e5e5ea;--stroke-strong:#d4d4d4;--text:#1d1d1f;--secondary:#6e6e73;
+  --accent:#007aff;--accent-subtle:#e8f1fe;
+  font:15px/1.45 system-ui,sans-serif;
+}
+@media(prefers-color-scheme:dark) {
+  :root{
+    color-scheme:dark;
+    --canvas:#161616;--pane:#1c1c1c;--card:#262626;--raised:#3a3a3a;
+    --stroke:#363636;--stroke-strong:#474747;--text:#ececec;--secondary:#9a9a9a;
+    --accent:#0a84ff;--accent-subtle:#1b2a3d;
+  }
+}";
+
+/// The herder mark, as the web pages show it.
+pub(super) const MARK: &str = include_str!("../../../../site/favicon.svg");
+
 /// Serve preview bytes under a CSP sandbox even when someone opens the preview route directly.
-const PREVIEW_CSP: &str = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; form-action 'none'; base-uri 'none'";
+pub(super) const PREVIEW_CSP: &str = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; form-action 'none'; base-uri 'none'";
 
 async fn artifact_response(
     artifacts: &Artifacts,
@@ -157,7 +194,6 @@ async fn artifact_response(
             response = response.header(CONTENT_TYPE, "text/html; charset=utf-8")
                 .header(CONTENT_SECURITY_POLICY, "default-src 'none'; style-src 'unsafe-inline'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
             let title = escape(&content.title);
-            let mark = include_str!("../../../../site/favicon.svg");
             let mut list = String::new();
             for (index, record) in versions.iter().enumerate() {
                 let number = versions.len() - index;
@@ -198,22 +234,7 @@ async fn artifact_response(
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title} · herder</title>
 <style>
-/* Surface and control colors follow HerderKit's Theme.swift. */
-:root{{
-  color-scheme:light;
-  --canvas:#f2f2f7;--pane:#e8e8ed;--card:#fff;--raised:#e5e5ea;
-  --stroke:#e5e5ea;--stroke-strong:#d4d4d4;--text:#1d1d1f;--secondary:#6e6e73;
-  --accent:#007aff;--accent-subtle:#e8f1fe;
-  font:15px/1.45 system-ui,sans-serif;
-}}
-@media(prefers-color-scheme:dark) {{
-  :root{{
-    color-scheme:dark;
-    --canvas:#161616;--pane:#1c1c1c;--card:#262626;--raised:#3a3a3a;
-    --stroke:#363636;--stroke-strong:#474747;--text:#ececec;--secondary:#9a9a9a;
-    --accent:#0a84ff;--accent-subtle:#1b2a3d;
-  }}
-}}
+{THEME}
 *{{box-sizing:border-box}}
 body{{margin:0;display:grid;grid-template-rows:auto minmax(0,1fr);height:100dvh;background:var(--canvas);color:var(--text)}}
 header{{display:flex;align-items:center;gap:14px;min-height:44px;padding:0 12px;border-bottom:1px solid var(--stroke);background:var(--pane)}}
@@ -245,7 +266,7 @@ pre{{height:100%;margin:0;padding:16px;overflow:auto;white-space:pre-wrap;overfl
   pre{{padding:14px}}
 }}
 </style></head><body><header>
-<div class="identity"><span class="mark" role="img" aria-label="herder">{mark}</span><h1>{title}</h1></div>
+<div class="identity"><span class="mark" role="img" aria-label="herder">{MARK}</span><h1>{title}</h1></div>
 {tabs}
 <nav class="actions" aria-label="Artifact actions">
 <details><summary>Versions</summary><ul><li><a href='/a/{id}'>Latest</a></li>{list}</ul></details>
@@ -266,7 +287,7 @@ fn not_found() -> Response<Full<Bytes>> {
     response
 }
 
-fn escape(value: &str) -> String {
+pub(super) fn escape(value: &str) -> String {
     value
         .replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -417,7 +438,7 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let shutdown = CancellationToken::new();
-        let task = tokio::spawn(serve(listener, Some(artifacts), shutdown.clone()));
+        let task = tokio::spawn(serve(listener, Some(artifacts), None, shutdown.clone()));
         let latest = request(addr, "GET", &format!("/a/{id}")).await;
         assert!(latest.contains("sandbox='allow-scripts'"));
         assert!(latest.contains("&lt;Report&gt;"));
@@ -449,7 +470,7 @@ mod tests {
         let listener = bind(Some(web)).await.unwrap().unwrap();
         let addr = listener.local_addr().unwrap();
         let shutdown = CancellationToken::new();
-        let task = tokio::spawn(serve(listener, None, shutdown.clone()));
+        let task = tokio::spawn(serve(listener, None, None, shutdown.clone()));
         for (method, path, status) in [
             ("GET", "/healthz", "200 OK"),
             ("HEAD", "/healthz", "200 OK"),
