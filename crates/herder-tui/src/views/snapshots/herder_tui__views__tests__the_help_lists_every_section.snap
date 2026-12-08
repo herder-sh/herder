@@ -1,6 +1,5 @@
 ---
 source: crates/herder-tui/src/views/tests.rs
-assertion_line: 1304
 expression: terminal.backend()
 ---
 " herder        inbox 0 « │                                                                          "
@@ -235,6 +234,7 @@ expression: terminal.backend()
 "     │  approve [code]       approve what a terminal of yours asks, or the code of its      │       "
 "     │                       herder login                                                   │       "
 "     │  refuse               refuse what a terminal of yours asks                           │       "
+"     │  browser <code>       sign in the browser showing this code                          │       "
 "     │  invite owner|member  invite someone to a machine                                    │       "
 "     │  people               who is on a machine                                            │       "
 "     │  role <name> <role>   make someone an owner or a member                              │       "
@@ -258,8 +258,7 @@ expression: terminal.backend()
 "     │  end                  bottom                                                         │       "
 "     │  esc, ?, q, ⌫         close                                                          │       "
 "     │                                                                                      │       "
-"     │  esc close                                                                           │       "
-" ────│                                                                                      │       "
-" + ne└──────────────────────────────────────────────────────────────────────────────────────┘       "
-"─────────────────────────┴───────────────────────────────────────────────────────────────────────── "
+" ────│  esc close                                                                           │       "
+" + ne│                                                                                      │       "
+"─────└──────────────────────────────────────────────────────────────────────────────────────┘────── "
 " esc close                                                                                   ● box  "

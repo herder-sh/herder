@@ -546,6 +546,9 @@ pub async fn sign_in(
 pub enum PersonOp {
     /// Approve the `herder login` that shows this code: that terminal signs in as the person.
     ApproveLogin(String),
+    /// Approve the browser on a hub's web hostname that shows this code: it signs in as
+    /// the person.
+    ApproveBrowser(String),
     /// Approve what a device of the person without a passkey asks to do.
     ApproveAction(String),
     /// Refuse it.
@@ -585,6 +588,27 @@ pub async fn person_op(
             })
             .await?;
             applied("signed that terminal in as you".to_owned())
+        }
+        PersonOp::ApproveBrowser(code) => {
+            let inspect = CommandBody::InspectBrowserLogin { code: code.clone() };
+            let CommandResult::BrowserLoginRequest {
+                hostname,
+                client: browser,
+                expires_at,
+            } = send(inspect).await?
+            else {
+                bail!("the hub answered the browser sign-in unexpectedly");
+            };
+            let what = format!("sign in {browser} on {hostname}");
+            let assertion = passkey.fresh(client, host_id, what).await?;
+            send(CommandBody::ApproveBrowserLogin {
+                code,
+                hostname: hostname.clone(),
+                expires_at,
+                assertion: Box::new(assertion),
+            })
+            .await?;
+            applied(format!("signed that browser in to {hostname} as you"))
         }
         PersonOp::ApproveAction(request_id) => {
             // The client asks the authenticator, which is `passkey`.

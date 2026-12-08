@@ -31,21 +31,36 @@ impl Drop for Daemon {
 impl Daemon {
     async fn start() -> Self {
         let dir = tempfile::tempdir().unwrap();
+        let config = format!(
+            "listen = \"127.0.0.1:0\"\ndata_dir = {:?}\n\n[projects]\ndir = {:?}\n",
+            dir.path().join("data"),
+            dir.path().join("Projects"),
+        );
+        Self::start_with(dir, &config).await
+    }
+
+    /// A hub serving its web hostname, `https://hub.example.test`, on `web`.
+    async fn start_hub(web: std::net::SocketAddr) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let config = format!(
+            "mode = \"hub\"\nlisten = \"127.0.0.1:0\"\ndata_dir = {:?}\n\n[hub.web]\n\
+             enabled = true\nlisten = \"{web}\"\npublic_url = \"https://hub.example.test\"\n",
+            dir.path().join("data"),
+        );
+        Self::start_with(dir, &config).await
+    }
+
+    async fn start_with(dir: tempfile::TempDir, config: &str) -> Self {
         let config_path = dir.path().join("daemon.toml");
-        std::fs::write(
-            &config_path,
-            format!(
-                "listen = \"127.0.0.1:0\"\ndata_dir = {:?}\n\n[projects]\ndir = {:?}\n",
-                dir.path().join("data"),
-                dir.path().join("Projects"),
-            ),
-        )
-        .unwrap();
+        std::fs::write(&config_path, config).unwrap();
         let config = herder_daemon::Config::load(Some(&config_path)).unwrap();
         let shutdown = CancellationToken::new();
         tokio::spawn({
             let shutdown = shutdown.clone();
             async move {
+                if config.mode == herder_daemon::config::Mode::Hub {
+                    return herder_daemon::hub::serve(&config, shutdown).await;
+                }
                 herder_daemon::serve(
                     &config,
                     Default::default(),
@@ -97,6 +112,8 @@ fn profile(dir: &Path) -> String {
 struct Keyboard {
     types: Mutex<Option<String>>,
     asked: AtomicUsize,
+    /// What each prompt said it was for.
+    said: Mutex<Vec<String>>,
 }
 
 impl Keyboard {
@@ -106,8 +123,9 @@ impl Keyboard {
 
     fn ask(self: &Arc<Self>) -> Ask {
         let keyboard = Arc::clone(self);
-        Arc::new(move |_| {
+        Arc::new(move |what| {
             keyboard.asked.fetch_add(1, Ordering::SeqCst);
+            keyboard.said.lock().unwrap().push(what);
             let typed = keyboard.types.lock().unwrap().clone();
             Box::pin(async move { typed })
         })
@@ -385,4 +403,86 @@ async fn the_same_passkey_owns_a_second_machine_and_signs_in_new_terminals() {
     assert!(add().await.is_err());
     keyboard.typing(Some(PASSPHRASE));
     assert_eq!(add().await.unwrap().host_id, machine.host_id);
+}
+
+/// Sends `request` to the web listener at `web` and reads the whole response.
+async fn http(web: std::net::SocketAddr, request: &str) -> String {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let mut socket = tokio::net::TcpStream::connect(web).await.unwrap();
+    socket.write_all(request.as_bytes()).await.unwrap();
+    let mut response = String::new();
+    socket.read_to_string(&mut response).await.unwrap();
+    response
+}
+
+/// The value the response sets cookie `name` to.
+fn set_cookie<'a>(response: &'a str, name: &str) -> &'a str {
+    let line = response
+        .lines()
+        .find_map(|line| line.strip_prefix(&format!("set-cookie: {name}=")))
+        .unwrap_or_else(|| panic!("no {name} in {response}"));
+    line.split(';').next().unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_terminal_signs_a_browser_in_to_its_hub() {
+    let web = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap();
+    let daemon = Daemon::start_hub(web).await;
+    let laptop = tempfile::tempdir().unwrap();
+    claim_new(&daemon, laptop.path(), "sam").await;
+    let keyboard = Arc::new(Keyboard::default());
+    keyboard.typing(Some(PASSPHRASE));
+    let (client, prompted, host_id) = tui(laptop.path(), &keyboard).await;
+
+    // The browser asks, and shows its code.
+    let started = http(
+        web,
+        "POST /sign-in HTTP/1.1\r\nHost: hub.example.test\r\nOrigin: https://hub.example.test\r\n\
+         User-Agent: Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0\r\n\
+         Content-Length: 0\r\n\r\n",
+    )
+    .await;
+    let claim = set_cookie(&started, "__Host-herder-sign-in").to_owned();
+    let get = |cookie: String| {
+        format!("GET /sign-in HTTP/1.1\r\nHost: hub.example.test\r\nCookie: {cookie}\r\n\r\n")
+    };
+    let waiting = http(web, &get(format!("__Host-herder-sign-in={claim}"))).await;
+    let code = waiting
+        .split("<p class='code'>")
+        .nth(1)
+        .and_then(|rest| rest.split('<').next())
+        .unwrap()
+        .to_owned();
+
+    // The terminal approves it with the passkey, saying which browser and where.
+    let (said, _) = passkey::person_op(
+        &client,
+        &prompted,
+        &host_id,
+        PersonOp::ApproveBrowser(code.clone()),
+    )
+    .await
+    .unwrap();
+    assert_eq!(said, "signed that browser in to hub.example.test as you");
+    assert_eq!(
+        keyboard.said.lock().unwrap().last().unwrap(),
+        "sign in Firefox on Linux on hub.example.test"
+    );
+    let again = passkey::person_op(&client, &prompted, &host_id, PersonOp::ApproveBrowser(code))
+        .await
+        .unwrap_err();
+    assert!(
+        format!("{again:#}").contains("no browser is waiting"),
+        "{again:#}"
+    );
+
+    // The browser that asked claims its session, and is signed in as Sam.
+    let claimed = http(web, &get(format!("__Host-herder-sign-in={claim}"))).await;
+    let session = set_cookie(&claimed, "__Host-herder-session").to_owned();
+    let page = http(web, &get(format!("__Host-herder-session={session}"))).await;
+    assert!(page.contains("as sam."), "{page}");
 }
