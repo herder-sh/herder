@@ -14,25 +14,26 @@ use herder_protocol::{
     ApprovalId, ApprovalOutcome, ApprovalRequest, ArtifactId, ArtifactVersion, ArtifactVersionId,
     AssertionResponse, Attachment, AttachmentId, AwsDeviceCode, AwsProfile, BackupSettings, Bot,
     BotDefaults, BotError, BotFact, BotId, BotKind, BotMemory, BotPlace, BotState, BotStatus,
-    BotUser, Bytes, ChannelBinding, CiStatus, CloudflareSettings, CommandBody, CommandResult,
-    Constraint, Container, ContainerState, DaemonSettings, DeviceId, DirectoryEntry, ErrorClass,
-    ErrorCode, ErrorInfo, EscalationReason, Event, EventBody, FactId, FailoverSettings,
-    FailoverTotal, FleetHost, FollowUp, FollowUpReason, FollowUpSettings, HistoryPart, HostId,
-    HostReplication, HostResources, HostUsage, HubFailoverTotal, HubStatus, HubUsageTotal,
-    HubVolume, Image, Item, ItemBody, ItemId, LeftoverDecision, LibrarySkill, LinkedHub, LogFormat,
-    LogSettings, McpServerSettings, McpTransport, Mergeable, NewPerson, PasskeyAssertion,
-    PasskeyChallenge, PasskeyCreation, PasskeyKey, PasskeyRegistration, PermissionMode, PersonCard,
-    PersonId, PersonInfo, PersonPasskey, PrState, Pressure, Project, ProjectDiscovery, ProjectId,
-    PromptFile, PromptId, Provider, ProviderBinary, ProviderLogin, ProviderLoginState,
-    ProviderReload, ProviderStatus, PullRequest, PushEnvironment, PushRegistration, QuestionId,
-    QueuedPrompt, RefusedPasskey, RegistrationResponse, Relay, RelayGrant, RemoteAccess,
-    RemoteAccessSettings, ResourceSettings, ReviewStatus, Role, Route, RouteState, RouteStatus,
-    SecretAccess, SecretInfo, SecretRef, SecretRequest, SecretSet, SecretStoreRequest, SecretValue,
-    SessionHead, SessionId, SessionOrigin, SessionSkill, SessionStatus, SessionUsage, SignIn,
-    SignInRefusal, SkillFile, SkillReload, SkillSource, SkillsStatus, TelemetrySettings, Terminal,
-    TerminalId, TerminalPurpose, ThreadLink, Timestamp, TitleSettings, TitleSource, TurnError,
-    TurnId, TurnUsage, UpdateStage, UpdateWhen, UsagePeriod, UsageTotal, UsageWindow, UserDevice,
-    UserId, UserInfo, WireGuardEnrollment, WireGuardOffer, WireGuardSettings,
+    BotUser, BrowserSession, BrowserSessionId, Bytes, ChannelBinding, CiStatus, CloudflareSettings,
+    CommandBody, CommandResult, Constraint, Container, ContainerState, DaemonSettings, DeviceId,
+    DirectoryEntry, ErrorClass, ErrorCode, ErrorInfo, EscalationReason, Event, EventBody, FactId,
+    FailoverSettings, FailoverTotal, FleetHost, FollowUp, FollowUpReason, FollowUpSettings,
+    HistoryPart, HostId, HostReplication, HostResources, HostUsage, HubFailoverTotal, HubStatus,
+    HubUsageTotal, HubVolume, Image, Item, ItemBody, ItemId, LeftoverDecision, LibrarySkill,
+    LinkedHub, LogFormat, LogSettings, McpServerSettings, McpTransport, Mergeable, NewPerson,
+    PasskeyAssertion, PasskeyChallenge, PasskeyCreation, PasskeyKey, PasskeyRegistration,
+    PermissionMode, PersonCard, PersonId, PersonInfo, PersonPasskey, PrState, Pressure, Project,
+    ProjectDiscovery, ProjectId, PromptFile, PromptId, Provider, ProviderBinary, ProviderLogin,
+    ProviderLoginState, ProviderReload, ProviderStatus, PullRequest, PushEnvironment,
+    PushRegistration, QuestionId, QueuedPrompt, RefusedPasskey, RegistrationResponse, Relay,
+    RelayGrant, RemoteAccess, RemoteAccessSettings, ResourceSettings, ReviewStatus, Role, Route,
+    RouteState, RouteStatus, SecretAccess, SecretInfo, SecretRef, SecretRequest, SecretSet,
+    SecretStoreRequest, SecretValue, SessionHead, SessionId, SessionOrigin, SessionSkill,
+    SessionStatus, SessionUsage, SignIn, SignInRefusal, SkillFile, SkillReload, SkillSource,
+    SkillsStatus, TelemetrySettings, Terminal, TerminalId, TerminalPurpose, ThreadLink, Timestamp,
+    TitleSettings, TitleSource, TurnError, TurnId, TurnUsage, UpdateStage, UpdateWhen, UsagePeriod,
+    UsageTotal, UsageWindow, UserDevice, UserId, UserInfo, WireGuardEnrollment, WireGuardOffer,
+    WireGuardSettings,
 };
 use serde_json::Value as Json;
 
@@ -56,6 +57,7 @@ string_ids!(
     AccountId,
     UserId,
     PersonId,
+    BrowserSessionId,
     DeviceId,
     TerminalId,
     ProjectId,
@@ -860,6 +862,19 @@ pub enum CommandBody {
         code: String,
         assertion: Box<PasskeyAssertion>,
     },
+    InspectBrowserLogin {
+        code: String,
+    },
+    ApproveBrowserLogin {
+        code: String,
+        hostname: String,
+        expires_at: Timestamp,
+        assertion: Box<PasskeyAssertion>,
+    },
+    ListBrowserSessions,
+    RevokeBrowserSession {
+        session_id: BrowserSessionId,
+    },
     PairHubHost {
         host_name: String,
     },
@@ -1196,6 +1211,13 @@ pub enum CommandResult {
         device_id: DeviceId,
         client: String,
     },
+    BrowserLoginRequest {
+        hostname: String,
+        expires_at: Timestamp,
+    },
+    BrowserSessions {
+        sessions: Vec<BrowserSession>,
+    },
     HostPairing {
         code: String,
         expires_at: Timestamp,
@@ -1368,6 +1390,14 @@ pub struct ApprovalRequest {
     pub request_id: String,
     pub action: String,
     pub client: String,
+    pub expires_at: Timestamp,
+}
+
+#[uniffi::remote(Record)]
+pub struct BrowserSession {
+    pub session_id: BrowserSessionId,
+    pub person_id: PersonId,
+    pub hostname: String,
     pub expires_at: Timestamp,
 }
 

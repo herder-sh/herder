@@ -642,6 +642,10 @@ fn target(command: &CommandBody) -> Option<&SessionId> {
         | CommandBody::Invite { .. }
         | CommandBody::SetPersonRole { .. }
         | CommandBody::RevokePerson { .. }
+        | CommandBody::InspectBrowserLogin { .. }
+        | CommandBody::ApproveBrowserLogin { .. }
+        | CommandBody::ListBrowserSessions
+        | CommandBody::RevokeBrowserSession { .. }
         | CommandBody::ApproveLogin { .. }
         | CommandBody::AddPasskey { .. }
         | CommandBody::RemovePasskey { .. }

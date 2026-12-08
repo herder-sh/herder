@@ -51,8 +51,9 @@ pub use event::{
     Mergeable, PrState, PullRequest, ReviewStatus, Route, SessionStatus, TitleSource, TurnError,
 };
 pub use ids::{
-    AccountId, ApprovalId, ArtifactId, ArtifactVersionId, AttachmentId, BotId, CommandId, DeviceId,
-    FactId, HostId, ItemId, PersonId, PromptId, QuestionId, SessionId, TerminalId, TurnId, UserId,
+    AccountId, ApprovalId, ArtifactId, ArtifactVersionId, AttachmentId, BotId, BrowserSessionId,
+    CommandId, DeviceId, FactId, HostId, ItemId, PersonId, PromptId, QuestionId, SessionId,
+    TerminalId, TurnId, UserId,
 };
 pub use people::{
     AssertionResponse, LeftoverDecision, NewPerson, PASSKEY_CHALLENGE_SECS, PASSKEY_RP_ID,
@@ -81,10 +82,10 @@ pub use secrets::{
     is_valid_secret_name, is_valid_secret_purpose, is_valid_secret_set_name,
 };
 pub use server::{
-    Account, ApprovalRequest, AwsDeviceCode, AwsProfile, CommandResult, DirectoryEntry, ErrorCode,
-    ErrorInfo, FailoverSettings, FleetHost, HostReplication, HostUsage, HubStatus, HubVolume,
-    LinkedHub, ProviderStatus, QueuedPrompt, Role, ServerHello, ServerMessage, SessionHead,
-    Terminal, TerminalPurpose, UsageWindow, UserDevice, UserInfo,
+    Account, ApprovalRequest, AwsDeviceCode, AwsProfile, BrowserSession, CommandResult,
+    DirectoryEntry, ErrorCode, ErrorInfo, FailoverSettings, FleetHost, HostReplication, HostUsage,
+    HubStatus, HubVolume, LinkedHub, ProviderStatus, QueuedPrompt, Role, ServerHello,
+    ServerMessage, SessionHead, Terminal, TerminalPurpose, UsageWindow, UserDevice, UserInfo,
 };
 pub use settings::{
     BackupSettings, DaemonSettings, FollowUpSettings, HERDER_MCP_SERVER, LogFormat, LogSettings,

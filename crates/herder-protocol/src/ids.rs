@@ -53,6 +53,8 @@ id! {
     PersonId,
     /// Identifies a paired client device; a ULID string, opaque to receivers.
     DeviceId,
+    /// Opaque management identifier for a browser session on its issuing hub.
+    BrowserSessionId,
     /// Identifies a terminal on a host; a ULID string, opaque to receivers.
     TerminalId,
     /// Client-chosen idempotency key of a command; a ULID string, opaque to the daemon.

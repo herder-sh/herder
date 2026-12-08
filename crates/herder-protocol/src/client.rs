@@ -4,11 +4,11 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AccountId, Answer, ApprovalDecision, ApprovalId, Attachment, AttachmentId, BotId, Bytes,
-    CommandId, DaemonSettings, DeviceId, Event, HostId, Image, LeftoverDecision, NewPerson,
-    PasskeyAssertion, PermissionMode, PersonCard, PersonId, PersonPasskey, ProjectId, PromptFile,
-    PromptId, Provider, QuestionId, Role, SecretRef, SecretValue, Seq, SessionId, SignIn,
-    TerminalId, UpdateWhen, UsagePeriod, UserId,
+    AccountId, Answer, ApprovalDecision, ApprovalId, Attachment, AttachmentId, BotId,
+    BrowserSessionId, Bytes, CommandId, DaemonSettings, DeviceId, Event, HostId, Image,
+    LeftoverDecision, NewPerson, PasskeyAssertion, PermissionMode, PersonCard, PersonId,
+    PersonPasskey, ProjectId, PromptFile, PromptId, Provider, QuestionId, Role, SecretRef,
+    SecretValue, Seq, SessionId, SignIn, TerminalId, Timestamp, UpdateWhen, UsagePeriod, UserId,
 };
 
 /// A client-to-daemon message.
@@ -914,6 +914,40 @@ pub enum CommandBody {
         code: String,
         /// An assertion over a fresh `passkey_challenge`.
         assertion: Box<PasskeyAssertion>,
+    },
+    /// Look up a pending browser sign-in by its display code. Hub-local and available
+    /// to signed-in owner and member persons. Answered with `browser_login_request`.
+    /// Unknown, expired, and already approved codes return `not_found`.
+    InspectBrowserLogin {
+        /// The display code shown in the browser.
+        code: String,
+    },
+    /// Approve one pending browser sign-in as the caller, a signed-in owner or member
+    /// person on this hub. Answered with `applied`. Approval consumes the code once
+    /// and lets only the initiating browser claim a session before the request expires.
+    /// Unknown, expired, and already approved codes return `not_found`. A mismatch
+    /// with the displayed hostname or expiry returns `conflict`.
+    ApproveBrowserLogin {
+        /// The display code shown in the browser.
+        code: String,
+        /// The canonical web hostname confirmed by the caller.
+        hostname: String,
+        /// The request expiry from `browser_login_request` confirmed by the caller.
+        #[schemars(with = "crate::TimestampSchema")]
+        expires_at: Timestamp,
+        /// The caller's assertion over a fresh `passkey_challenge`.
+        assertion: Box<PasskeyAssertion>,
+    },
+    /// List this hub's active browser sessions. A signed-in owner person sees all
+    /// sessions and a signed-in member person sees only their own. Answered with
+    /// `browser_sessions`.
+    ListBrowserSessions,
+    /// Revoke a browser session on this hub. A signed-in owner person may revoke any
+    /// session and a signed-in member person may revoke their own. Answered with
+    /// `applied`. Unknown, inactive, or out-of-scope IDs return `not_found`.
+    RevokeBrowserSession {
+        /// The session's management ID.
+        session_id: BrowserSessionId,
     },
     /// On a hub, mint a one-time code that pairs a host to replicate here and only that,
     /// as `herder pair --host` does; owners only. Answered with `host_pairing`.

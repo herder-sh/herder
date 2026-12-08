@@ -1083,6 +1083,10 @@ impl SessionManager {
             | CommandBody::RefuseAction { .. }
             | CommandBody::AddPasskey { .. }
             | CommandBody::RemovePasskey { .. }
+            | CommandBody::InspectBrowserLogin { .. }
+            | CommandBody::ApproveBrowserLogin { .. }
+            | CommandBody::ListBrowserSessions
+            | CommandBody::RevokeBrowserSession { .. }
             | CommandBody::ApproveLogin { .. } => {
                 return Err(error(
                     ErrorCode::Unsupported,

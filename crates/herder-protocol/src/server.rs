@@ -4,11 +4,11 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AccountId, AgentMessage, Bytes, CommandId, DaemonSettings, DeviceId, Event, FailoverTotal,
-    HostId, HostResources, HubFailoverTotal, HubUsageTotal, Item, ItemId, PasskeyChallenge,
-    PasskeyCreation, PersonId, PersonInfo, Project, ProjectId, PromptId, Provider, SecretAccess,
-    SecretInfo, SecretRef, SecretSet, SecretValue, Seq, SessionId, SessionStatus, SessionUsage,
-    TerminalId, Timestamp, UsagePeriod, UsageTotal, UserId,
+    AccountId, AgentMessage, BrowserSessionId, Bytes, CommandId, DaemonSettings, DeviceId, Event,
+    FailoverTotal, HostId, HostResources, HubFailoverTotal, HubUsageTotal, Item, ItemId,
+    PasskeyChallenge, PasskeyCreation, PersonId, PersonInfo, Project, ProjectId, PromptId,
+    Provider, SecretAccess, SecretInfo, SecretRef, SecretSet, SecretValue, Seq, SessionId,
+    SessionStatus, SessionUsage, TerminalId, Timestamp, UsagePeriod, UsageTotal, UserId,
 };
 
 /// What a device without a passkey asks its person to approve; see `approval_request`.
@@ -21,6 +21,22 @@ pub struct ApprovalRequest {
     /// The device asking, by its client, e.g. `herder-tui/0.17.0`.
     pub client: String,
     /// When the request expires, refused.
+    #[schemars(with = "crate::TimestampSchema")]
+    pub expires_at: Timestamp,
+}
+
+/// Metadata for an active browser session. Its cookie and claim secret stay in the
+/// browser flow. A session is scoped to the exact web hostname of its issuing hub.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct BrowserSession {
+    /// The opaque management ID used with `revoke_browser_session`.
+    pub session_id: BrowserSessionId,
+    /// The person whose current hub membership and role govern the session. Removing
+    /// the person invalidates their sessions and any approvals still awaiting claim.
+    pub person_id: PersonId,
+    /// The canonical web hostname, without scheme, port, or path.
+    pub hostname: String,
+    /// When the session ceases to authorize browser requests.
     #[schemars(with = "crate::TimestampSchema")]
     pub expires_at: Timestamp,
 }
@@ -799,6 +815,19 @@ pub enum CommandResult {
         device_id: DeviceId,
         /// Its client, from its hello, e.g. `herder-tui/0.7.0`.
         client: String,
+    },
+    /// The pending browser sign-in, answering `inspect_browser_login`.
+    BrowserLoginRequest {
+        /// The hub's canonical web hostname, without scheme, port, or path.
+        hostname: String,
+        /// When the request can no longer be approved or claimed.
+        #[schemars(with = "crate::TimestampSchema")]
+        expires_at: Timestamp,
+    },
+    /// The caller's visible active sessions, answering `list_browser_sessions`.
+    BrowserSessions {
+        /// Session metadata in the caller's scope.
+        sessions: Vec<BrowserSession>,
     },
     /// A one-time code that pairs a host with this hub to replicate and only that,
     /// answering `pair_hub_host`.

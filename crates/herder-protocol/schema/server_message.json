@@ -1354,6 +1354,39 @@
         "display_name"
       ]
     },
+    "BrowserSession": {
+      "description": "Metadata for an active browser session. Its cookie and claim secret stay in the\nbrowser flow. A session is scoped to the exact web hostname of its issuing hub.",
+      "type": "object",
+      "properties": {
+        "expires_at": {
+          "description": "When the session ceases to authorize browser requests.",
+          "type": "string",
+          "format": "date-time"
+        },
+        "hostname": {
+          "description": "The canonical web hostname, without scheme, port, or path.",
+          "type": "string"
+        },
+        "person_id": {
+          "description": "The person whose current hub membership and role govern the session. Removing\nthe person invalidates their sessions and any approvals still awaiting claim.",
+          "$ref": "#/$defs/PersonId"
+        },
+        "session_id": {
+          "description": "The opaque management ID used with `revoke_browser_session`.",
+          "$ref": "#/$defs/BrowserSessionId"
+        }
+      },
+      "required": [
+        "session_id",
+        "person_id",
+        "hostname",
+        "expires_at"
+      ]
+    },
+    "BrowserSessionId": {
+      "description": "Opaque management identifier for a browser session on its issuing hub.",
+      "type": "string"
+    },
     "Bytes": {
       "description": "Raw bytes, encoded as a standard padded base64 string.",
       "type": "string",
@@ -1998,6 +2031,51 @@
             "type",
             "device_id",
             "client"
+          ]
+        },
+        {
+          "description": "The pending browser sign-in, answering `inspect_browser_login`.",
+          "type": "object",
+          "properties": {
+            "expires_at": {
+              "description": "When the request can no longer be approved or claimed.",
+              "type": "string",
+              "format": "date-time"
+            },
+            "hostname": {
+              "description": "The hub's canonical web hostname, without scheme, port, or path.",
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "browser_login_request"
+            }
+          },
+          "required": [
+            "type",
+            "hostname",
+            "expires_at"
+          ]
+        },
+        {
+          "description": "The caller's visible active sessions, answering `list_browser_sessions`.",
+          "type": "object",
+          "properties": {
+            "sessions": {
+              "description": "Session metadata in the caller's scope.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/BrowserSession"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "browser_sessions"
+            }
+          },
+          "required": [
+            "type",
+            "sessions"
           ]
         },
         {

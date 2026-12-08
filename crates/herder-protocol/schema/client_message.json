@@ -629,6 +629,10 @@
         "display_name"
       ]
     },
+    "BrowserSessionId": {
+      "description": "Opaque management identifier for a browser session on its issuing hub.",
+      "type": "string"
+    },
     "Bytes": {
       "description": "Raw bytes, encoded as a standard padded base64 string.",
       "type": "string",
@@ -2565,6 +2569,89 @@
             "type",
             "code",
             "assertion"
+          ]
+        },
+        {
+          "description": "Look up a pending browser sign-in by its display code. Hub-local and available\nto signed-in owner and member persons. Answered with `browser_login_request`.\nUnknown, expired, and already approved codes return `not_found`.",
+          "type": "object",
+          "properties": {
+            "code": {
+              "description": "The display code shown in the browser.",
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "inspect_browser_login"
+            }
+          },
+          "required": [
+            "type",
+            "code"
+          ]
+        },
+        {
+          "description": "Approve one pending browser sign-in as the caller, a signed-in owner or member\nperson on this hub. Answered with `applied`. Approval consumes the code once\nand lets only the initiating browser claim a session before the request expires.\nUnknown, expired, and already approved codes return `not_found`. A mismatch\nwith the displayed hostname or expiry returns `conflict`.",
+          "type": "object",
+          "properties": {
+            "assertion": {
+              "description": "The caller's assertion over a fresh `passkey_challenge`.",
+              "$ref": "#/$defs/PasskeyAssertion"
+            },
+            "code": {
+              "description": "The display code shown in the browser.",
+              "type": "string"
+            },
+            "expires_at": {
+              "description": "The request expiry from `browser_login_request` confirmed by the caller.",
+              "type": "string",
+              "format": "date-time"
+            },
+            "hostname": {
+              "description": "The canonical web hostname confirmed by the caller.",
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "approve_browser_login"
+            }
+          },
+          "required": [
+            "type",
+            "code",
+            "hostname",
+            "expires_at",
+            "assertion"
+          ]
+        },
+        {
+          "description": "List this hub's active browser sessions. A signed-in owner person sees all\nsessions and a signed-in member person sees only their own. Answered with\n`browser_sessions`.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "list_browser_sessions"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "Revoke a browser session on this hub. A signed-in owner person may revoke any\nsession and a signed-in member person may revoke their own. Answered with\n`applied`. Unknown, inactive, or out-of-scope IDs return `not_found`.",
+          "type": "object",
+          "properties": {
+            "session_id": {
+              "description": "The session's management ID.",
+              "$ref": "#/$defs/BrowserSessionId"
+            },
+            "type": {
+              "type": "string",
+              "const": "revoke_browser_session"
+            }
+          },
+          "required": [
+            "type",
+            "session_id"
           ]
         },
         {

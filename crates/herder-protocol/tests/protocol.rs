@@ -531,6 +531,19 @@ fn client_fixtures() -> Vec<ClientMessage> {
             code: "K7Q-4PD".into(),
             assertion: Box::new(assertion()),
         }),
+        command(CommandBody::InspectBrowserLogin {
+            code: "M5H-8DF".into(),
+        }),
+        command(CommandBody::ApproveBrowserLogin {
+            code: "M5H-8DF".into(),
+            hostname: "hub.example.test".into(),
+            expires_at: "2026-10-03T12:10:00Z".parse().unwrap(),
+            assertion: Box::new(assertion()),
+        }),
+        command(CommandBody::ListBrowserSessions),
+        command(CommandBody::RevokeBrowserSession {
+            session_id: BrowserSessionId::new("01J9BROWSER"),
+        }),
         command(CommandBody::PairHubHost {
             host_name: "devbox".into(),
         }),
@@ -1454,6 +1467,24 @@ fn server_fixtures() -> Vec<ServerMessage> {
             result: CommandResult::LoginApproved {
                 device_id: DeviceId::new("01J9DEVICE"),
                 client: "herder-tui/0.7.0".into(),
+            },
+        },
+        ServerMessage::CommandAccepted {
+            command_id: CommandId::new("01J9COMMAND"),
+            result: CommandResult::BrowserLoginRequest {
+                hostname: "hub.example.test".into(),
+                expires_at: "2026-10-03T12:10:00Z".parse().unwrap(),
+            },
+        },
+        ServerMessage::CommandAccepted {
+            command_id: CommandId::new("01J9COMMAND"),
+            result: CommandResult::BrowserSessions {
+                sessions: vec![BrowserSession {
+                    session_id: BrowserSessionId::new("01J9BROWSER"),
+                    person_id: person_id(),
+                    hostname: "hub.example.test".into(),
+                    expires_at: "2026-10-04T12:10:00Z".parse().unwrap(),
+                }],
             },
         },
         ServerMessage::CommandAccepted {

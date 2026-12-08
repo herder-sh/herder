@@ -948,6 +948,10 @@ impl<B: Backend> Control for AgentControl<B> {
                     | CommandBody::Invite { .. }
                     | CommandBody::SetPersonRole { .. }
                     | CommandBody::RevokePerson { .. }
+                    | CommandBody::InspectBrowserLogin { .. }
+                    | CommandBody::ApproveBrowserLogin { .. }
+                    | CommandBody::ListBrowserSessions
+                    | CommandBody::RevokeBrowserSession { .. }
                     | CommandBody::ApproveLogin { .. }
                     | CommandBody::AddPasskey { .. }
                     | CommandBody::RemovePasskey { .. }
