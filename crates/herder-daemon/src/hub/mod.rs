@@ -51,6 +51,7 @@ mod fleet;
 mod host_secrets;
 pub mod install;
 mod link;
+pub mod local_preview;
 pub mod pin;
 mod preview;
 mod push;

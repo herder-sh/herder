@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Artifact storage planner</title>
+<link rel="stylesheet" href="herder:kit">
+<style>
+  .inputs { display: grid; gap: var(--s4); }
+  .range-row { display: grid; grid-template-columns: 1fr 64px; gap: var(--s3); align-items: center; }
+  .range-row output { text-align: right; font: var(--t-sm) var(--mono); font-variant-numeric: tabular-nums; }
+  .answer { font-size: var(--t-xl); font-weight: 500; letter-spacing: -.01em; max-width: 34ch; }
+  .answer b { font-weight: 600; font-family: var(--mono); letter-spacing: -.02em; }
+  svg { display: block; width: 100%; height: 200px; overflow: visible; }
+  svg text { font: 11px var(--mono); fill: var(--text-3); }
+  .area { fill: color-mix(in srgb, var(--c1) 14%, transparent); }
+  .line { fill: none; stroke: var(--c1); stroke-width: 2; }
+  .cap { stroke: var(--text-3); stroke-dasharray: 3 3; }
+</style>
+</head>
+<body>
+<main class="page stack" style="--gap: var(--s6)">
+  <div class="stack" style="--gap: var(--s2)">
+    <p class="label">herder hub · storage</p>
+    <h1>How much will the hub keep?</h1>
+  </div>
+
+  <div class="split" style="--side: 300px; --gap: var(--s7)">
+    <form class="inputs" id="form" aria-label="Your team">
+      <label class="field">Artifacts published per day
+        <span class="range-row"><input type="range" id="perDay" min="1" max="200" value="40"><output for="perDay" id="perDayOut">40</output></span>
+      </label>
+      <label class="field">Average size
+        <select id="size">
+          <option value="30">Small page, ~30 KB</option>
+          <option value="180" selected>Page with data, ~180 KB</option>
+          <option value="900">Screenshot, ~900 KB</option>
+          <option value="6000">Screen recording, ~6 MB</option>
+        </select>
+      </label>
+      <label class="field">Edits per artifact
+        <input type="number" id="versions" min="1" max="50" value="3" inputmode="numeric">
+        <span class="hint">Every edit keeps a new version.</span>
+      </label>
+      <label class="field">Keep versions for
+        <select id="keep">
+          <option value="30">30 days</option>
+          <option value="90">90 days</option>
+          <option value="365">1 year</option>
+          <option value="0" selected>Forever (default)</option>
+        </select>
+      </label>
+      <label class="check"><input type="checkbox" id="r2"> Store in R2 instead of the hub's disk</label>
+    </form>
+
+    <section class="stack" style="--gap: var(--s5)" aria-live="polite">
+      <p class="answer" id="answer"></p>
+      <div class="cells" style="--min: 140px">
+        <div class="stat"><span class="label">After a year</span><span class="value" id="year"></span></div>
+        <div class="stat"><span class="label">Per month</span><span class="value" id="cost"></span><span class="delta" id="costNote"></span></div>
+        <div class="stat"><span class="label">Versions kept</span><span class="value" id="kept"></span></div>
+      </div>
+
+      <div>
+        <div role="tablist" aria-label="Growth">
+          <button role="tab" id="t-chart" aria-selected="true" aria-controls="p-chart">Chart</button>
+          <button role="tab" id="t-table" aria-selected="false" aria-controls="p-table" tabindex="-1">Table</button>
+        </div>
+        <div role="tabpanel" id="p-chart" aria-labelledby="t-chart">
+          <svg id="chart" role="img" aria-label="Storage by month"></svg>
+        </div>
+        <div role="tabpanel" id="p-table" aria-labelledby="t-table" hidden>
+          <table><thead><tr><th>Month</th><th class="num">Stored</th><th class="num">Cost</th></tr></thead><tbody id="rows"></tbody></table>
+        </div>
+      </div>
+    </section>
+  </div>
+</main>
+<script>
+  const byId = id => document.getElementById(id);
+  const fmt = gb => gb === 0 ? '0' : gb < 1 ? Math.round(gb * 1024) + ' MB' : gb < 100 ? gb.toFixed(1) + ' GB' : Math.round(gb) + ' GB';
+  const money = d => d < 0.01 ? '$0' : '$' + (d < 10 ? d.toFixed(2) : Math.round(d));
+  const DISK_LIMIT = 50; // GB a small VPS disk spares
+
+  function model() {
+    const perDay = +byId('perDay').value, kb = +byId('size').value, versions = Math.max(1, +byId('versions').value || 1);
+    const keep = +byId('keep').value, r2 = byId('r2').checked;
+    const months = Array.from({ length: 12 }, (_, i) => {
+      const days = (i + 1) * 30, kept = keep ? Math.min(days, keep) : days;
+      const gb = perDay * kept * versions * kb / 1024 / 1024;
+      return { month: i + 1, gb, cost: r2 ? gb * 0.015 : 0 };
+    });
+    return { perDay, versions, keep, r2, months, last: months[11] };
+  }
+
+  function render() {
+    const m = model();
+    byId('perDayOut').textContent = m.perDay;
+    byId('year').textContent = fmt(m.last.gb);
+    byId('cost').textContent = money(m.last.cost);
+    byId('costNote').textContent = m.r2 ? 'R2 at $0.015 per GB' : 'on the hub’s own disk';
+    byId('kept').textContent = Math.round(m.perDay * m.versions * (m.keep ? Math.min(360, m.keep) : 360)).toLocaleString('en');
+    const over = !m.r2 && m.last.gb > DISK_LIMIT;
+    byId('answer').innerHTML = over
+      ? `A year fills <b>${fmt(m.last.gb)}</b>, more than a small server's spare ${DISK_LIMIT} GB. Keep versions for less time, or move to R2.`
+      : `A year fills <b>${fmt(m.last.gb)}</b>${m.r2 ? `, about <b>${money(m.last.cost)}</b> a month in R2` : ', which the hub’s disk holds easily'}.`;
+    byId('rows').innerHTML = m.months.map(r => `<tr><td>Month ${r.month}</td><td class="num">${fmt(r.gb)}</td><td class="num">${money(r.cost)}</td></tr>`).join('');
+    chart(m);
+  }
+
+  function chart(m) {
+    const svg = byId('chart'), W = svg.clientWidth || 600, H = 172, left = 48;
+    const top = Math.max(m.last.gb, m.r2 ? 0 : DISK_LIMIT * 0.3) * 1.1 || 1;
+    const x = i => left + (W - left) * i / 11, y = gb => H - gb / top * H;
+    let out = '';
+    for (const t of [0, top / 2, top]) out += `<line x1="${left}" x2="${W}" y1="${y(t)}" y2="${y(t)}" stroke="${t ? 'var(--grid)' : 'var(--axis)'}"/><text x="0" y="${y(t) + 4}">${fmt(t)}</text>`;
+    if (!m.r2 && DISK_LIMIT < top) out += `<line class="cap" x1="${left}" x2="${W}" y1="${y(DISK_LIMIT)}" y2="${y(DISK_LIMIT)}"/><text x="${W}" y="${y(DISK_LIMIT) - 6}" text-anchor="end">${DISK_LIMIT} GB spare disk</text>`;
+    const pts = m.months.map((r, i) => `${x(i)},${y(r.gb)}`).join(' ');
+    out += `<polygon class="area" points="${left},${H} ${pts} ${W},${H}"/><polyline class="line" points="${pts}"/>`;
+    m.months.forEach((r, i) => { if (i % 3 === 2) out += `<text x="${x(i)}" y="${H + 18}" text-anchor="middle">M${r.month}</text>`; });
+    svg.innerHTML = out;
+    svg.setAttribute('aria-label', `Storage grows to ${fmt(m.last.gb)} after 12 months`);
+  }
+
+  byId('form').addEventListener('input', render);
+  byId('form').addEventListener('submit', e => e.preventDefault());
+  addEventListener('resize', render);
+
+  const tabs = [...document.querySelectorAll('[role=tab]')];
+  function select(tab) {
+    for (const t of tabs) {
+      const on = t === tab;
+      t.setAttribute('aria-selected', on); t.tabIndex = on ? 0 : -1;
+      byId(t.getAttribute('aria-controls')).hidden = !on;
+    }
+    tab.focus(); render();
+  }
+  tabs.forEach((t, i) => {
+    t.addEventListener('click', () => select(t));
+    t.addEventListener('keydown', e => {
+      const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+      if (d) { e.preventDefault(); select(tabs[(i + d + tabs.length) % tabs.length]); }
+    });
+  });
+  render();
+</script>
+</body>
+</html>
