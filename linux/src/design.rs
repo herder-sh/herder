@@ -97,8 +97,9 @@ fn label(text: &str, classes: &[&str]) -> gtk::Label {
     label
 }
 
-/// `text` as an identifier (an email, a host, a path): a line breaks only after its "@", "."
-/// or "/" (in an email only after its "@", so its domain stays whole), never at a hyphen
+/// `text` as an identifier (an email, a host, a path, a secret's name): a line breaks only
+/// after its "@", ".", "/" or "_" (in an email only after its "@", so its domain stays whole,
+/// and an UPPER_SNAKE name at its words), never at a hyphen
 /// inside it and never right after a leading "~/" or "/". A word
 /// joiner goes on each side of every other character that is not a letter, a digit or a
 /// space, and a zero-width space after each break point. Only for display, never for text a
@@ -110,7 +111,7 @@ pub fn unbroken(text: &str) -> String {
     for character in text.chars() {
         if character.is_alphanumeric() || character.is_whitespace() {
             out.push(character);
-        } else if matches!(character, '@' | '.' | '/')
+        } else if matches!(character, '@' | '.' | '/' | '_')
             && !(character == '/' && matches!(previous, None | Some('~')))
             && !(character == '.' && email)
         {
@@ -1112,6 +1113,7 @@ mod tests {
         assert!(path.contains("trash\u{2060}-\u{2060}can"));
         let email = unbroken("platform-release-oncall-team@example.com");
         assert!(email.contains("team\u{2060}@\u{200B}example\u{2060}.\u{2060}com"));
+        assert!(unbroken("WEBHOOK_SIGNING_SECRET").contains("SIGNING\u{2060}_\u{200B}SECRET"));
         assert!(unbroken("build-01.tailnet.ts.net").contains("01\u{2060}.\u{200B}tailnet"));
         assert!(!email.contains("-\u{200B}"));
     }

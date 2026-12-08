@@ -109,8 +109,9 @@ import Testing
                 bytes: 257, fingerprint: "2bb80d53", set: Self.longSet,
                 name: "APP_STORE_CONNECT_PRIVATE_KEY_FOR_TESTFLIGHT", description: "App Store Connect API key", deleteFileAfter: true)
             let ask = SecretStoreAsk(fleet: fleet, hostId: "work-mbp", secret: secret, picked: .constant(nil),
-                                     hub: try #require(hub), sets: ["prod", "staging"]).padding(16)
-            try await shoot(ask, scheme: scheme, width: 393, height: 320, named: "secrets-long-store-ask-iphone-\(name).png")
+                                     hub: try #require(hub), sets: ["prod", "staging"])
+            try await shoot(Self.card(ask).padding(16), scheme: scheme, width: 393, height: 600,
+                            named: "secrets-long-store-ask-iphone-\(name).png")
         }
     }
 
@@ -147,13 +148,27 @@ import Testing
                 let hub = try #require(paired.machines.first { $0.hostId == "h-hub" })
                 let view = SecretStoreAsk(fleet: paired, hostId: "work-mbp", secret: secret, picked: .constant(nil),
                                           hub: hub, sets: ["personal", "prod"])
-                    .padding(16)
+                let card = Self.card(view)
                     .frame(maxWidth: 560, alignment: .leading)
                     .padding(20)
-                try await shoot(view, scheme: scheme, width: width, height: 260,
+                try await shoot(card, scheme: scheme, width: width, height: 440,
                                 named: "secrets-store-ask-\(device)-\(name).png")
             }
         }
+    }
+
+    /// `ask` in its request card as `RequestCard` draws an approval: the header, the ask, then
+    /// Deny and Allow. The card itself asks the machine for its hub, which a test has none of.
+    private static func card(_ ask: some View) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            RequestCardHeader(question: false, age: "now")
+            ask
+            RequestAnswers {
+                ActionButton(title: "Deny", style: .secondary) {}
+                ActionButton(title: "Allow", style: .primary) {}
+            }
+        }
+        .requestCard()
     }
 
     /// A hub with two sets: `prod` granted to work-mbp with two secrets, `staging` granted to

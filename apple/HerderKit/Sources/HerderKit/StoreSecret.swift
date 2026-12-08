@@ -65,34 +65,42 @@ struct SecretStoreAsk: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.p12) {
             VStack(alignment: .leading, spacing: Space.p4) {
-                Text(Self.question(secret, hub: hub?.name))
-                    .font(Theme.title)
-                    .foregroundStyle(Theme.text)
-                    .fixedSize(horizontal: false, vertical: true)
+                // A long UPPER_SNAKE name breaks at its parts, never mid-word.
+                NameText(text: Self.question(secret, hub: hub?.name), font: Theme.title)
                     .accessibilityIdentifier("store-secret-question")
                 if !secret.description.isEmpty {
                     Text(secret.description).font(Theme.body).foregroundStyle(Theme.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            KeyValueList(keyWidth: 88) {
-                KeyValueRow("From", "\(secret.path) · \(Self.size(secret.bytes))", mono: true)
-                KeyValueRow(key: "Set") {
+            // The facts as grouped rows, as the removal confirmations show theirs.
+            VStack(spacing: 0) {
+                fact(KeyValueRow("From", "\(secret.path) · \(Self.size(secret.bytes))", mono: true))
+                RowDivider()
+                fact(KeyValueRow(key: "Set") {
                     Picker("Set", selection: Binding(get: { chosen }, set: { picked = $0 })) {
                         ForEach(choices, id: \.self) { Text($0).tag($0) }
                     }
                     .labelsHidden()
                     .fixedSize()
                     .accessibilityIdentifier("store-secret-set")
-                }
-                KeyValueRow("The file", secret.deleteFileAfter ? "Deleted once stored" : "Stays where it is")
-                KeyValueRow("Fingerprint", secret.fingerprint, mono: true)
+                })
+                RowDivider()
+                fact(KeyValueRow("The file", secret.deleteFileAfter ? "Deleted once stored" : "Stays where it is"))
+                RowDivider()
+                fact(KeyValueRow("Fingerprint", secret.fingerprint, mono: true))
             }
+            .environment(\.keyWidth, 88)
+            .surface()
             if let problem {
                 Callout(.warning, title: "Can’t store it yet", message: problem)
             }
         }
         .task(id: hostId) { await load() }
+    }
+
+    private func fact(_ row: some View) -> some View {
+        row.padding(.horizontal, Theme.cellPadding).padding(.vertical, Space.p8)
     }
 
     private var chosen: String { picked ?? secret.set }
