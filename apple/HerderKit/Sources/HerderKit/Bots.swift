@@ -112,14 +112,18 @@ final class BotKnowledge {
         if case .loaded(let facts) = facts { facts } else { [] }
     }
 
-    /// "Instructions · 3 facts", for the row that opens the sheet.
-    var summary: String {
-        let facts = switch facts {
+    /// The instructions' first line, or "None", for the bot page's Instructions row.
+    var instructionsSummary: String {
+        saved.split(whereSeparator: \.isNewline).first.map(String.init) ?? "None"
+    }
+
+    /// "3 facts", for the bot page's Memory row; empty while it is asked.
+    var memorySummary: String {
+        switch facts {
         case .asking: ""
-        case .failed: "Memory unavailable"
-        case .loaded(let facts): facts.isEmpty ? "No facts yet" : facts.count == 1 ? "1 fact" : "\(facts.count) facts"
+        case .failed: "Unavailable"
+        case .loaded(let facts): facts.isEmpty ? "Nothing yet" : facts.count == 1 ? "1 fact" : "\(facts.count) facts"
         }
-        return [saved.isEmpty ? "No instructions" : "Instructions", facts].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     /// Asks the machine what the bot remembers, and starts the instructions afresh from its.
@@ -172,6 +176,9 @@ final class BotKnowledge {
             return false
         }
     }
+
+    /// What clearing a bot's memory loses for good.
+    static let clearingLoss = "herder keeps no copy. The bot knows these facts again only if someone tells it."
 
     /// Where and when a fact was learned: "Learned from Ada in #general, 3 days ago".
     static func learned(_ fact: BotFact, now: Date = .now) -> String {
@@ -304,6 +311,16 @@ extension BotState {
         case .connecting: .running
         case .waitingForHub, .unknown: .quiet
         case .tokenRejected, .unsupported: .failing
+        }
+    }
+
+    /// What to do about it, in a few words, when anything; `fix` says why.
+    var action: String? {
+        switch self {
+        case .waitingForHub: "Check the hub"
+        case .tokenRejected: "Add the bot again with new tokens"
+        case .unsupported: "Update herder on this machine"
+        case .connecting, .connected, .unknown: nil
         }
     }
 
@@ -585,13 +602,14 @@ enum BotRole: CaseIterable, Identifiable {
         return user
     }
 
-    /// The line under the People group that says what each role means.
-    static let legend = "**Driver**: DMs and channels. **Owner**: an approver who also manages the bot from chat: binds channels, changes its memory. **Approver**: a driver who may also press Allow. **Watcher**: only gets notified. **Custom**: any mix of the five switches."
+    /// What each role means, behind the People header's ⓘ.
+    static let legend = "Driver: starts sessions in DMs and channels. Approver: a driver who may also press Allow. Owner: an approver who also manages the bot from chat, binding channels and changing its memory. Watcher: only gets notified. Custom: any mix of a person's switches."
 
-    /// What the People group warns of while `people` has someone but no owner; `nil` otherwise.
+    /// What the People group's "No owner" warning says while `people` has someone but no owner;
+    /// `nil` otherwise.
     static func hint(_ people: [BotUser]) -> String? {
         guard !people.isEmpty, !people.contains(where: \.owner) else { return nil }
-        return "No owner: anyone driving can rebind channels and change memory. Make someone Owner."
+        return "Anyone driving the bot can rebind its channels and change its memory. Make someone an owner."
     }
 }
 

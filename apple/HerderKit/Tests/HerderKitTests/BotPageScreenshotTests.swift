@@ -22,14 +22,14 @@ import Testing
     @Test func drawsAPersonsSheet() async throws {
         let kim = BotUser(externalUserId: "U04KIM0003", displayName: "Kim", dm: true, channels: true, approve: false,
                           notify: false)
-        try await snap(BotPersonSheet(bot: "trash-can", user: kim, set: { _ in }, remove: {}),
+        try await snap(BotPersonSheet(bot: "trash-can", machine: "studio", user: kim, set: { _ in }, remove: {}),
                        size: CGSize(width: 480, height: 470), named: "bot-person.png")
     }
 
     private func shoot(width: CGFloat, named name: String) async throws {
         let (fleet, bots) = try sample()
         let view = VStack(spacing: 0) {
-            PageTrail(crumbs: ["Bots", "Bot Settings", "trash-can"]) { _ in }
+            PageTrail(crumbs: ["Bots", "Bot settings", "trash-can"]) { _ in }
             BotPage(fleet: fleet, bots: bots, botId: "trash-can")
         }
         .background(Theme.canvas)

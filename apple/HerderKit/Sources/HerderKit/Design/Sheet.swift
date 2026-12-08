@@ -13,6 +13,7 @@ struct SheetScaffold<Content: View, Footer: View>: View {
     @ViewBuilder var content: Content
     @ViewBuilder var footer: Footer
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.touchLayout) private var touch
 
     var body: some View {
         VStack(spacing: 0) {
@@ -46,7 +47,8 @@ struct SheetScaffold<Content: View, Footer: View>: View {
         }
         .layer(.sheet)
         #if os(macOS)
-        .frame(width: 560, height: height)
+        // A test drawing the iPhone's sheet on the Mac sets `touchLayout`: full width, as there.
+        .frame(width: touch ? nil : 560, height: height)
         #else
         // The sheet's own glass would show the screen behind it under the footer, by the home
         // indicator.

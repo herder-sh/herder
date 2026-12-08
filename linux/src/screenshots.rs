@@ -1392,6 +1392,17 @@ fn screenshot_bots() -> Vec<herder_protocol::Bot> {
             ),
         ),
         bot("acme-ops", serde_json::json!([]), None),
+        bot(
+            "customer-support-escalations-bot",
+            serde_json::json!([
+                { "external_user_id": "U04ALEXANDRIA0001",
+                  "display_name": "Alexandria Montgomery-Fitzgerald", "dm": true,
+                  "channels": true, "approve": true, "owner": true },
+                { "external_user_id": "U04BARTHOLOMEW002",
+                  "display_name": "Bartholomew Okonkwo-Vasquez", "dm": true, "notify": true },
+            ]),
+            None,
+        ),
     ]
 }
 
@@ -1476,8 +1487,92 @@ fn bots_screenshots() {
         settle(Duration::from_millis(400));
     };
     capture(&window.root(), &dir.join("bot-page.png"));
-    dialog("Instructions &amp; memory", "bot-knowledge.png");
+    dialog("Memory", "bot-knowledge.png");
     dialog("Kim", "bot-person.png");
+
+    // Removing Kim asks first, naming the bot she is removed from.
+    window
+        .integrations_rows()
+        .iter()
+        .find(|each| each.title() == "Kim")
+        .expect("Kim's row")
+        .emit_activate();
+    settle(Duration::from_millis(1000));
+    let mut dialogs: Vec<adw::Dialog> = Vec::new();
+    crate::window::find_all_for_test(window.root().upcast_ref(), &mut dialogs);
+    let sheet = dialogs
+        .into_iter()
+        .rfind(|dialog| dialog.is_mapped())
+        .expect("Kim's sheet");
+    let mut buttons: Vec<gtk::Button> = Vec::new();
+    crate::window::find_all_for_test(sheet.upcast_ref(), &mut buttons);
+    buttons
+        .iter()
+        .find(|button| button.label().as_deref() == Some("Remove…"))
+        .expect("Remove…")
+        .emit_clicked();
+    settle(Duration::from_millis(1000));
+    let mut dialogs: Vec<adw::Dialog> = Vec::new();
+    crate::window::find_all_for_test(window.root().upcast_ref(), &mut dialogs);
+    let ask = dialogs
+        .into_iter()
+        .rfind(|dialog| dialog.is_mapped())
+        .expect("the confirmation");
+    capture(&ask, &dir.join("bot-remove-person.png"));
+    ask.close();
+    sheet.close();
+    settle(Duration::from_millis(400));
+
+    // Removing the bot can't be undone, so it says what is lost and asks for its name. Its
+    // dialog opens on an entry, which broadway can't present, so it draws in its own window.
+    let bot = screenshot_bots()
+        .into_iter()
+        .find(|bot| bot.bot_id.as_str() == "trash-can")
+        .expect("trash-can");
+    let dialog = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    dialog.add_css_class("ds-dialog");
+    dialog.append(
+        &crate::design::confirmation(&crate::integrations::bot_removal(&bot, "studio")).root,
+    );
+    let own = adw::Window::builder()
+        .default_width(460)
+        .content(&dialog)
+        .build();
+    own.present();
+    settle(Duration::from_millis(1500));
+    capture(&dialog, &dir.join("bot-remove.png"));
+    own.close();
+
+    // Long names on a phone-wide window: nothing may wrap under its neighbour or lose its end.
+    let long = herder_protocol::BotId::new("customer-support-escalations-bot");
+    window.set_size(420, 900);
+    settle(Duration::from_millis(1200));
+    // Picking the section, as a tap does, hides the collapsed sidebar.
+    window.pick_for_test(crate::lists::Section::Integrations);
+    window.open_bot(&studio, &long);
+    settle(Duration::from_millis(1200));
+    capture(&window.root(), &dir.join("bot-page-long.png"));
+    let bot = screenshot_bots()
+        .into_iter()
+        .find(|bot| bot.bot_id == long)
+        .expect("the long-named bot");
+    let dialog = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    dialog.add_css_class("ds-dialog");
+    dialog.append(
+        &crate::design::confirmation(&crate::integrations::bot_removal(
+            &bot,
+            "build-server-eu-west-2",
+        ))
+        .root,
+    );
+    let small = adw::Window::builder()
+        .default_width(360)
+        .content(&dialog)
+        .build();
+    small.present();
+    settle(Duration::from_millis(1500));
+    capture(&dialog, &dir.join("bot-remove-long.png"));
+    small.close();
 }
 
 /// The Remote access page over the Mac's screenshot fleet: its summary open on Your VPN, each

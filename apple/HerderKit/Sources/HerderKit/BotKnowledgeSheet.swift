@@ -8,39 +8,40 @@ import SwiftUI
 struct BotKnowledgeSheet: View {
     let knowledge: BotKnowledge
     let name: String
-    /// The machine the bot runs on, by name.
-    var machine = ""
-    @State private var confirming: DestructiveAction?
+    /// The bot's machine's name.
+    let machine: String
+    @State private var removal: DestructiveAction?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        SheetScaffold(title: "Instructions & memory", subtitle: name, height: 680,
+        SheetScaffold(title: "Instructions & memory", subtitle: "\(name) on \(machine)", height: knowledge.editable ? 680 : 480,
                       hint: knowledge.editable ? "People can also tell the bot to remember or forget things in chat." : "Only the machine’s owners change these.") {
-            BotKnowledgeForm(knowledge: knowledge)
+            BotKnowledgeForm(knowledge: knowledge, name: name, machine: machine)
         } footer: {
             Spacer()
             if knowledge.editable {
-                DangerButton(title: "Clear memory…") { confirming = clearing() }
+                Button("Clear Memory…", role: .destructive) { removal = clearing }
+                    .buttonStyle(.danger)
                     .disabled(knowledge.list.isEmpty)
                     .accessibilityIdentifier("bot-clear-memory")
             }
-            ActionButton(title: "Done", style: .primary) { dismiss() }
-                .frame(width: 120)
+            Button("Done") { dismiss() }
+                .buttonStyle(.primary)
                 .keyboardShortcut(.defaultAction)
         }
         .task { await knowledge.reload() }
-        .destructiveConfirmation($confirming)
+        .destructiveConfirmation($removal)
     }
-    /// What clearing the bot's memory asks first.
-    private func clearing() -> DestructiveAction {
-        let knowledge = knowledge
+
+    /// Deleting every fact the bot keeps, stated in full.
+    private var clearing: DestructiveAction {
+        let count = knowledge.list.count
         return DestructiveAction(
-            verb: "Clear", object: "the memory of", identity: name,
-            scope: .machine(machine.isEmpty ? "its machine" : machine), preposition: "on",
-            consequences: ["What it learned is deleted. Its instructions stay.",
-                           "New conversations start knowing nothing else."]) {
+            verb: "Delete", object: "memory", identity: name, scope: .machine(machine),
+            consequences: [count == 1 ? "The 1 fact it remembers. Its instructions stay." : "All \(count) facts it remembers. Its instructions stay."],
+            recovery: nil, irreversible: BotKnowledge.clearingLoss) {
             await knowledge.clear()
-            return nil
+            return knowledge.error
         }
     }
 }
@@ -48,127 +49,157 @@ struct BotKnowledgeSheet: View {
 /// The sheet's sections, on a `BotKnowledge` alone so they can be drawn without a fleet.
 struct BotKnowledgeForm: View {
     @Bindable var knowledge: BotKnowledge
+    /// The bot's name, and its machine's.
+    let name: String
+    let machine: String
     /// The fact being edited, with its text so far.
     @State private var editing: (id: FactId, text: String)?
     @State private var adding = ""
+    @State private var removal: DestructiveAction?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            SectionHeading(title: "Instructions")
+        VStack(alignment: .leading, spacing: Space.p8) {
+            SectionHeader("Instructions")
             if knowledge.editable {
-                InputBox(placeholder: "What every conversation should know: tone, conventions, who to ask…",
-                         text: $knowledge.instructions, lines: 5...14)
+                TextInput(placeholder: "What every conversation should know: tone, conventions, who to ask…",
+                          text: $knowledge.instructions, lines: 5...14)
+                    .environment(\.fieldInvalid, knowledge.instructionsProblem != nil)
                     .accessibilityIdentifier("bot-instructions")
-                HStack(spacing: 8) {
-                    Text(knowledge.instructionsProblem ?? "Markdown. Every new session the bot starts is told these first.")
-                        .font(.footnote)
-                        .foregroundStyle(knowledge.instructionsProblem == nil ? Theme.tertiary : Theme.failure)
-                    Spacer(minLength: 8)
-                    if knowledge.changed {
-                        PillButton(title: "Revert") { knowledge.instructions = knowledge.saved }
-                        PillButton(title: "Save", prominent: true) { Task { await knowledge.saveInstructions() } }
+                Text(knowledge.instructionsProblem ?? "Markdown. Every new session the bot starts is told these first.")
+                    .font(Theme.meta)
+                    .foregroundStyle(knowledge.instructionsProblem == nil ? Theme.tertiary : Theme.danger)
+                    .fixedSize(horizontal: false, vertical: true)
+                if knowledge.changed {
+                    HStack(spacing: Space.p8) {
+                        Spacer()
+                        Button("Revert") { knowledge.instructions = knowledge.saved }.buttonStyle(.secondary)
+                        Button("Save") { Task { await knowledge.saveInstructions() } }
+                            .buttonStyle(.primary)
                             .disabled(knowledge.instructionsProblem != nil)
                             .accessibilityIdentifier("bot-instructions-save")
                     }
+                    .controlSize(.small)
                 }
             } else {
-                TranscriptText(knowledge.saved.isEmpty ? "No instructions." : knowledge.saved, style: .subheadline,
-                               color: knowledge.saved.isEmpty ? Theme.tertiary : Theme.text)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(12)
-                    .background(.card, in: .rect(cornerRadius: Radius.lg))
+                // Readers see the Markdown rendered, as the bot's sessions take it.
+                if knowledge.saved.isEmpty {
+                    Text("No instructions.").font(Theme.body).foregroundStyle(Theme.tertiary)
+                } else {
+                    MarkdownText(text: knowledge.saved).frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
         }
         memory
         if let error = knowledge.error {
-            Text(error).font(.footnote).foregroundStyle(Theme.failure).accessibilityIdentifier("bot-memory-error")
+            Callout(.danger, title: "Couldn’t change what \(name) knows", message: error)
+                .accessibilityIdentifier("bot-memory-error")
         }
     }
 
     private var memory: some View {
-        SettingsList(title: memoryTitle) {
+        VStack(alignment: .leading, spacing: Space.p8) {
+            SectionHeader("Memory", count: knowledge.list.isEmpty ? nil : knowledge.list.count)
             switch knowledge.facts {
             case .asking:
-                ProgressView().frame(maxWidth: .infinity, minHeight: Theme.tallRowHeight)
+                ProgressView().controlSize(.small).frame(maxWidth: .infinity, minHeight: Theme.tallRowHeight)
             case .failed(let why):
-                Text(why).font(.subheadline).foregroundStyle(Theme.failure)
-                    .padding(.horizontal, Theme.cellPadding).frame(maxWidth: .infinity, minHeight: Theme.tallRowHeight, alignment: .leading)
+                Callout(.danger, title: "Couldn’t load what \(name) remembers", message: why)
             case .loaded(let facts):
-                if facts.isEmpty {
-                    Text("Nothing yet. The bot saves what future conversations need as it learns it.")
-                        .font(.subheadline).foregroundStyle(Theme.tertiary)
-                        .padding(.horizontal, Theme.cellPadding).frame(maxWidth: .infinity, minHeight: Theme.tallRowHeight, alignment: .leading)
-                }
-                ForEach(Array(facts.enumerated()), id: \.element.id) { index, fact in
-                    if index > 0 { RowDivider() }
-                    factRow(fact)
-                }
-                if knowledge.editable {
-                    RowDivider()
-                    HStack(spacing: 10) {
-                        InputBox(placeholder: "Add a fact, such as who leads a team", text: $adding)
-                            .accessibilityIdentifier("bot-fact-new")
-                        PillButton(title: "Add", symbol: "plus") {
-                            Task { if await knowledge.setFact(nil, adding) { adding = "" } }
-                        }
-                        .disabled(adding.trimmingCharacters(in: .whitespaces).isEmpty)
+                SettingsGroup {
+                    if facts.isEmpty {
+                        EmptyRow(text: "Nothing yet. The bot saves what future conversations need as it learns it.")
                     }
-                    .padding(10)
+                    ForEach(Array(facts.enumerated()), id: \.element.id) { index, fact in
+                        if index > 0 { RowDivider() }
+                        factRow(fact)
+                    }
+                    if knowledge.editable {
+                        RowDivider()
+                        HStack(spacing: Space.p8) {
+                            TextInput(placeholder: "Add a fact, such as who leads a team", text: $adding)
+                                .accessibilityIdentifier("bot-fact-new")
+                            Button("Add") {
+                                Task { if await knowledge.setFact(nil, adding) { adding = "" } }
+                            }
+                            .buttonStyle(.secondary)
+                            .disabled(adding.trimmingCharacters(in: .whitespaces).isEmpty)
+                        }
+                        .padding(Space.p8)
+                    }
                 }
             }
         }
-    }
-
-    private var memoryTitle: String {
-        let count = knowledge.list.count
-        return count == 0 ? "Memory" : "Memory · \(count) of \(maxBotFacts())"
+        .destructiveConfirmation($removal)
     }
 
     @ViewBuilder private func factRow(_ fact: BotFact) -> some View {
         if let editing, editing.id == fact.id {
-            HStack(spacing: 10) {
-                InputBox(placeholder: fact.text, text: Binding(get: { editing.text }, set: { self.editing?.text = $0 }))
+            HStack(spacing: Space.p8) {
+                TextInput(placeholder: fact.text, text: Binding(get: { editing.text }, set: { self.editing?.text = $0 }))
                     .accessibilityIdentifier("bot-fact-edit")
-                PillButton(title: "Cancel") { self.editing = nil }
-                PillButton(title: "Save", prominent: true) {
+                Button("Cancel") { self.editing = nil }.buttonStyle(.secondary)
+                Button("Save") {
                     Task { if await knowledge.setFact(fact.id, editing.text) { self.editing = nil } }
                 }
+                .buttonStyle(.primary)
             }
-            .padding(10)
+            .padding(Space.p8)
         } else {
-            HStack(alignment: .top, spacing: 10) {
-                VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .top, spacing: Space.p12) {
+                VStack(alignment: .leading, spacing: Space.p2) {
                     TranscriptText(fact.text, style: .subheadline)
-                    HStack(spacing: 6) {
-                        Text(BotKnowledge.learned(fact)).font(.caption).foregroundStyle(Theme.tertiary)
+                    HStack(spacing: Space.p6) {
+                        Text(BotKnowledge.learned(fact)).font(Theme.meta).foregroundStyle(Theme.tertiary)
                         if let url = fact.thread?.url.flatMap(URL.init) {
-                            Link("Open thread", destination: url).font(.caption.weight(.semibold)).foregroundStyle(Theme.secondary)
+                            Link("Open thread", destination: url).font(Theme.meta).foregroundStyle(Theme.secondary).underline()
                         }
                     }
                 }
-                Spacer(minLength: 8)
+                Spacer(minLength: Space.p8)
                 if knowledge.editable {
-                    IconButton(symbol: "pencil", help: "Edit") { editing = (fact.id, fact.text) }
-                    IconButton(symbol: "trash", help: "Delete") { Task { await knowledge.delete(fact.id) } }
+                    MoreMenu(help: "Actions for this fact") {
+                        Button("Edit", systemImage: "pencil") { editing = (fact.id, fact.text) }
+                        Divider()
+                        Button("Delete…", systemImage: "trash", role: .destructive) { removal = deleting(fact) }
+                    }
+                    .controlSize(.small)
                 }
             }
             .padding(.horizontal, Theme.cellPadding)
-            .padding(.vertical, 8)
+            .padding(.vertical, Space.p8)
             .frame(minHeight: Theme.tallRowHeight)
             .accessibilityIdentifier("bot-fact-\(fact.id)")
         }
     }
+
+    /// Deleting `fact` from the bot's memory, stated in full.
+    private func deleting(_ fact: BotFact) -> DestructiveAction {
+        let text = fact.text.count > 60 ? fact.text.prefix(60).trimmingCharacters(in: .whitespaces) + "…" : fact.text
+        return DestructiveAction(
+            verb: "Delete", object: "fact", identity: "“\(text)”", scope: .bot(name, machine: machine),
+            consequences: ["What new conversations with \(name) know of it."],
+            recovery: "Add it again under Memory, or tell the bot in chat.") {
+            await knowledge.delete(fact.id)
+            return knowledge.error
+        }
+    }
 }
 
-/// The bot page's row that opens its Instructions & memory sheet, with what it holds.
-struct BotKnowledgeRow: View {
+/// The bot page's Instructions & memory group: a row for each, both opening the sheet, each
+/// saying what it holds.
+struct BotKnowledgeRows: View {
     let knowledge: BotKnowledge
     let open: () -> Void
 
     var body: some View {
-        SettingsList(title: "Instructions & memory") {
-            SummaryRow(title: "Instructions & memory", summary: knowledge.summary, open: open)
-                .accessibilityIdentifier("bot-knowledge")
+        VStack(alignment: .leading, spacing: Space.p8) {
+            SectionHeader("Instructions & memory")
+            SettingsGroup {
+                SummaryRow(title: "Instructions", value: knowledge.instructionsSummary, open: open)
+                    .accessibilityIdentifier("bot-knowledge")
+                RowDivider()
+                SummaryRow(title: "Memory", value: knowledge.memorySummary, open: open)
+            }
         }
     }
 }

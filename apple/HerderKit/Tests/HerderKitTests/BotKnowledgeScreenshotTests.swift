@@ -28,7 +28,7 @@ import Testing
                     thread: nil, place: nil, by: nil),
         ]
         let knowledge = await machine.knowledge(editable: editable)
-        let sheet = BotKnowledgeSheet(knowledge: knowledge, name: "trash-can")
+        let sheet = BotKnowledgeSheet(knowledge: knowledge, name: "trash-can", machine: "studio")
             .environment(\.colorScheme, .dark).frame(width: 560, height: 680)
         let view = NSHostingView(rootView: sheet)
         view.frame = CGRect(x: 0, y: 0, width: 560, height: 680)

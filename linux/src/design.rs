@@ -171,7 +171,8 @@ pub fn status(text: &str, tone: Tone) -> gtk::Box {
 }
 
 /// Where something lives, and so what a change to it reaches: a hub (every machine on it), each
-/// of the user's machines, one machine, or this device. A hub login and a machine login with one email each carry a [`scope_tag`].
+/// of the user's machines, one machine, one bot on a machine, or this device. A hub login and a
+/// machine login with one email each carry a [`scope_tag`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Scope {
     /// On a hub, so on every machine connected to it; its name, empty when not known.
@@ -180,6 +181,8 @@ pub enum Scope {
     AllMachines,
     /// On one machine; its name.
     Machine(String),
+    /// On one bot: its name, then its machine's.
+    Bot(String, String),
     /// On the device in hand only.
     Device,
 }
@@ -196,6 +199,7 @@ impl Scope {
             Scope::Hub(_) => "Hub · all machines".to_owned(),
             Scope::AllMachines => "All your machines".to_owned(),
             Scope::Machine(name) => name.clone(),
+            Scope::Bot(name, machine) => format!("{name} on {machine}"),
             Scope::Device => "This device".to_owned(),
         }
     }
@@ -207,6 +211,7 @@ impl Scope {
             Scope::Hub(name) => format!("hub {name}"),
             Scope::AllMachines => "all your machines".to_owned(),
             Scope::Machine(name) => name.clone(),
+            Scope::Bot(name, _) => format!("bot {name}"),
             Scope::Device => "this device".to_owned(),
         }
     }
@@ -217,6 +222,7 @@ impl Scope {
             Scope::Hub(_) => format!("every machine on {}", self.place()),
             Scope::AllMachines => "every machine you own".to_owned(),
             Scope::Machine(name) => format!("only {name}"),
+            Scope::Bot(name, machine) => format!("only bot {name} on {machine}"),
             Scope::Device => "only this device".to_owned(),
         }
     }
@@ -226,6 +232,7 @@ impl Scope {
             Scope::Hub(_) => "herder-hub-symbolic",
             Scope::AllMachines => "view-grid-symbolic",
             Scope::Machine(_) => "computer-symbolic",
+            Scope::Bot(..) => "user-available-symbolic",
             Scope::Device => "video-display-symbolic",
         }
     }
@@ -1149,5 +1156,20 @@ mod tests {
         assert!(view.confirm.is_sensitive());
         assert!(view.confirm.has_css_class("destructive-action"));
         assert!(!label.has_css_class("error"));
+    }
+
+    #[test]
+    fn a_bots_scope_names_the_bot_and_its_machine() {
+        let bot = Scope::Bot("trash-can".to_owned(), "studio".to_owned());
+        assert_eq!(bot.tag(), "trash-can on studio");
+        assert_eq!(bot.place(), "bot trash-can");
+        assert_eq!(bot.reach(), "only bot trash-can on studio");
+        assert!(!bot.is_fleet_wide());
+        let kim = DestructiveAction {
+            scope: bot,
+            ..removal(Scope::Machine("studio".to_owned()), Some("Add them again."))
+        };
+        assert_eq!(kim.confirm_title(), "Remove from bot trash-can");
+        assert!(!kim.needs_typing());
     }
 }

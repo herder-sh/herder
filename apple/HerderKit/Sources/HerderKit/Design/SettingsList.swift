@@ -40,6 +40,7 @@ struct SummaryRow<Leading: View, Accessory: View>: View {
     let open: () -> Void
     @ViewBuilder var leading: Leading
     @ViewBuilder var accessory: Accessory
+    @Environment(\.touchLayout) private var touch
 
     var body: some View {
         HStack(spacing: 12) {
@@ -47,7 +48,13 @@ struct SummaryRow<Leading: View, Accessory: View>: View {
                 HStack(spacing: 12) {
                     leading
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(title).font(Theme.label).foregroundStyle(Theme.text).lineLimit(1)
+                        // On a phone a name beside an accessory wraps between its parts, as a
+                        // `DataRow`'s does, rather than cut.
+                        if touch {
+                            NameText(text: title, font: Theme.label, lineLimit: 2)
+                        } else {
+                            Text(title).font(Theme.label).foregroundStyle(Theme.text).lineLimit(1)
+                        }
                         if case .failed(let error) = saved {
                             Text(error).font(Theme.meta).foregroundStyle(Theme.failure).lineLimit(2)
                         } else if !summary.isEmpty {
@@ -242,16 +249,25 @@ struct DetailSheet<Content: View>: View {
     var primaryDisabled = false
     @ViewBuilder var content: Content
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.touchLayout) private var touch
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(title).font(.title3.weight(.bold)).foregroundStyle(Theme.text).lineLimit(1)
+            // On a phone the id goes under the title, which wraps, so a long name is never cut.
+            let header = touch ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+                : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+            header {
+                if touch {
+                    NameText(text: title, font: .title3.weight(.bold))
+                } else {
+                    Text(title).font(.title3.weight(.bold)).foregroundStyle(Theme.text).lineLimit(1)
+                }
                 if !id.isEmpty {
                     Text(id).font(Theme.monoSmall).foregroundStyle(Theme.tertiary).textSelection(.enabled)
                 }
-                Spacer(minLength: 0)
+                if !touch { Spacer(minLength: 0) }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 20)
             .padding(.top, 20)
             .padding(.bottom, 14)
@@ -277,7 +293,8 @@ struct DetailSheet<Content: View>: View {
         // Escape closes it, as a sheet's close button does.
         .background { Button("Close") { dismiss() }.keyboardShortcut(.cancelAction).hidden() }
         #if os(macOS)
-        .frame(width: 480)
+        // A test drawing the iPhone's sheet on the Mac sets `touchLayout`: full width, as there.
+        .frame(width: touch ? nil : 480)
         .frame(minHeight: 200, idealHeight: 420)
         #else
         .presentationDetents([.medium, .large])

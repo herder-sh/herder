@@ -174,6 +174,21 @@ struct BotsTests {
         #expect(setup.problem == "Runs an older herder; bots need 0.12.0.")
     }
 
+    @Test func removingABotSaysItsSettingsAreLostForGood() {
+        var bot = Self.bot("bot-01", allow: [
+            BotUser(externalUserId: "U04SAM0001", displayName: "Sam", dm: true, channels: true, approve: true, notify: false),
+        ])
+        bot.name = "trash-can"
+        bot.channelBindings = [ChannelBinding(channelId: "C04WEB0001", projectId: "web")]
+        let removal = BotPage.removal(of: bot, machine: "studio") { nil }
+        #expect(removal.title == "Remove this Slack bot?")
+        #expect(removal.needsTyping)
+        #expect(removal.irreversibleMessage == BotPage.removalLoss)
+        // Its id is internal: the dialog names it by name alone.
+        #expect(removal.detail == "")
+        #expect(removal.consequences[1] == "Its settings: its 1 person, 1 channel, and its defaults for new threads.")
+    }
+
     @Test func thePrimaryButtonNamesTheBot() {
         let setup = Sent().setup()
         #expect(setup.actionTitle == "Add Bot")
@@ -346,7 +361,7 @@ struct BotsTests {
     @Test func peopleWithNoOwnerAreWarned() {
         let approver = BotUser(externalUserId: "U1", displayName: "Kim", dm: true, channels: true, approve: true, notify: false)
         #expect(BotRole.hint([]) == nil)
-        #expect(BotRole.hint([approver])?.hasPrefix("No owner") == true)
+        #expect(BotRole.hint([approver])?.hasSuffix("Make someone an owner.") == true)
         #expect(BotRole.hint([approver, BotRole.owner.applied(to: approver)]) == nil)
     }
 
