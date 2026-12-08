@@ -12,17 +12,20 @@
 //! projection: the results of accepted commands ([`Store::command_result`]), each session's
 //! queued prompts ([`Store::queued_prompts`]) and the vendor CLI session behind each session
 //! ([`Store::native_session`]), the usage of each completed turn ([`Store::record_turn_usage`])
-//! and the facts each bot remembers ([`Store::bot_facts`]).
+//! and the facts each bot remembers ([`Store::bot_facts`]). The hub can use the same store
+//! for published artifact timelines ([`Store::publish_artifact_version`]).
 //!
 //! Reads are forward compatible: a stored body this build cannot decode (an event type from a
 //! newer build, or a known type whose shape changed) is returned as [`EventBody::Unknown`] with
 //! its real `seq`, so cursors stay gap-free and callers skip it. `Unknown` never serializes, so
 //! such events are not forwarded to clients.
 
+mod artifact;
 mod project;
 mod schema;
 mod sql_time;
 
+pub use artifact::{ArtifactPublication, StoredArtifactVersion};
 pub use sql_time::SqlTime;
 
 use std::collections::HashMap;
@@ -185,6 +188,7 @@ impl Store {
         // client may already hold those events, and the store would then reissue their seqs
         // for different events, which that client's cursor silently skips.
         conn.pragma_update(None, "synchronous", "FULL")?;
+        conn.pragma_update(None, "foreign_keys", true)?;
         schema::migrate(&mut conn)?;
         Ok(Self { conn })
     }

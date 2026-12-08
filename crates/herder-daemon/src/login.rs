@@ -1001,6 +1001,71 @@ mod tests {
         assert!(f.sessions.account(&AccountId::new("codex")).is_some());
     }
 
+    /// The hub's listing writes the accounts while clients list them: the two never wait on each
+    /// other's lock, however they interleave.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn listing_accounts_while_the_hubs_logins_change_never_deadlocks() {
+        let f = fixture().await;
+        let proxy = Arc::new(
+            crate::hub::pin::PinProxy::start(Arc::new(|| None), CancellationToken::new())
+                .await
+                .unwrap(),
+        );
+        let login = herder_protocol::ProviderLogin {
+            name: "claude-ada.json".into(),
+            provider: Provider::Claude,
+            label: Some("Ada".into()),
+            email: None,
+            fallback: false,
+            usage: Vec::new(),
+            pin: "claude-ada".into(),
+            state: herder_protocol::ProviderLoginState::Active,
+            until: None,
+            message: None,
+        };
+        let dir = f.home.path().join("hub-accounts");
+        let runtime = tokio::runtime::Handle::current();
+        let (done, finished) = std::sync::mpsc::channel();
+        let writer = {
+            let (sessions, proxy, done, runtime) = (
+                f.sessions.clone(),
+                Arc::clone(&proxy),
+                done.clone(),
+                runtime.clone(),
+            );
+            std::thread::spawn(move || {
+                let _runtime = runtime.enter();
+                for round in 0..2000 {
+                    let listed = if round % 2 == 0 {
+                        std::slice::from_ref(&login)
+                    } else {
+                        &[]
+                    };
+                    sessions.set_hub_logins(listed, &proxy, &dir);
+                }
+                done.send("the hub's listing").unwrap();
+            })
+        };
+        let reader = {
+            let sessions = f.sessions.clone();
+            std::thread::spawn(move || {
+                let _runtime = runtime.enter();
+                for _ in 0..2000 {
+                    sessions.accounts();
+                }
+                done.send("the account list").unwrap();
+            })
+        };
+        // A deadlock leaves both threads waiting: the test fails rather than hangs.
+        for _ in 0..2 {
+            finished
+                .recv_timeout(Duration::from_secs(20))
+                .expect("listing accounts deadlocked with the hub's listing");
+        }
+        writer.join().unwrap();
+        reader.join().unwrap();
+    }
+
     #[tokio::test]
     async fn logging_in_again_runs_in_the_accounts_own_dir_and_changes_no_config() {
         let f = fixture().await;

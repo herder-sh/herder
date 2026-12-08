@@ -20,21 +20,33 @@ final class PromptDrafts {
         var text = ""
         var images: [Picture] = []
         var files: [Document] = []
+        var comments: [PassageComment]?
         /// The new session it starts, for a draft that is not a session's.
         var draft: Draft?
 
-        init(text: String, images: [Herder.Image], files: [PromptFile] = [], draft: Draft? = nil) {
+        init(text: String, images: [Herder.Image], files: [PromptFile] = [], comments: [PassageComment] = [], draft: Draft? = nil) {
             self.text = text
             self.images = images.map { Picture(mediaType: $0.mediaType, data: $0.data) }
             self.files = files.map { Document(name: $0.name, data: $0.data) }
+            self.comments = comments
             self.draft = draft
         }
 
         var herderImages: [Herder.Image] { images.map { Herder.Image(mediaType: $0.mediaType, data: $0.data) } }
         var promptFiles: [PromptFile] { files.map { PromptFile(name: $0.name, data: $0.data) } }
         var isEmpty: Bool {
-            text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && images.isEmpty && files.isEmpty
+            text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && images.isEmpty && files.isEmpty && (comments?.isEmpty ?? true)
         }
+    }
+
+    @ObservationIgnored private var passages: [String: PassageComments] = [:]
+
+    func passageComments(for key: String) -> PassageComments {
+        if let kept = passages[key] { return kept }
+        let kept = PassageComments()
+        kept.items = load(key)?.comments ?? []
+        passages[key] = kept
+        return kept
     }
 
     /// The folder the drafts are files in, one per project or session.
@@ -101,6 +113,7 @@ final class PromptDrafts {
             restored.text += "\n\n" + since.text
             restored.images += since.images
             restored.files += since.files
+            restored.comments = (restored.comments ?? []) + (since.comments ?? [])
         }
         save(restored, for: key)
     }

@@ -55,6 +55,7 @@ struct ComposerBox<Footer: View>: View {
     @State private var importing = false
     @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
+    @Environment(\.passageComments) private var passageComments
     @Environment(\.focusesPrompt) private var focusesPrompt
 
     var body: some View {
@@ -72,6 +73,7 @@ struct ComposerBox<Footer: View>: View {
                         .accessibilityIdentifier("skill-picker-empty")
                     Rectangle().fill(Theme.stroke).frame(height: 1)
                 }
+                if let passageComments, !passageComments.items.isEmpty { PassageCommentChips(comments: passageComments) }
                 if !files.isEmpty { FileStrip(files: files) { files.remove(at: $0) } }
                 #if os(macOS)
                 PromptEditor(
@@ -285,7 +287,7 @@ struct ComposerBox<Footer: View>: View {
 
     private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-    private var nothingToSend: Bool { trimmed.isEmpty && images.isEmpty && files.isEmpty }
+    private var nothingToSend: Bool { trimmed.isEmpty && images.isEmpty && files.isEmpty && (passageComments?.items.isEmpty ?? true) }
 
     /// The skills the `$` mention being typed picks.
     private var skillMatches: [SessionSkill] {
@@ -308,7 +310,8 @@ struct ComposerBox<Footer: View>: View {
     private func submit() {
         if completeMention() { return }
         dictation.cancel()
-        text = PromptText.expand(text, pastes: pastes)
+        text = PromptText.commenting(PromptText.expand(text, pastes: pastes), comments: passageComments?.items ?? [])
+        passageComments?.items = []
         pastes = []
         send()
     }

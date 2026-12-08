@@ -4,6 +4,7 @@
 //! `git` process is spawned per repository.
 
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
 /// Whether `dir` is the top of a repository or of a linked worktree.
@@ -14,22 +15,31 @@ pub fn is_repo(dir: &Path) -> bool {
 /// The repository's `remote.origin.url`, as `git config --get remote.origin.url` gives it;
 /// `None` when it has none or its config cannot be read.
 pub fn origin(repo: &Path) -> Option<String> {
-    let config = fs::read_to_string(common_dir(repo)?.join("config")).ok()?;
-    origin_url(&config)
+    read_origin(repo).ok().flatten()
+}
+
+/// A repository with no origin is distinct from one whose identity could not be read.
+pub(super) fn read_origin(repo: &Path) -> io::Result<Option<String>> {
+    let config = fs::read_to_string(common_dir(repo)?.join("config"))?;
+    Ok(origin_url(&config))
 }
 
 /// The directory holding the repository's config: `.git` itself, or for a linked worktree
 /// or submodule, where its `.git` file points, following `commondir`.
-fn common_dir(repo: &Path) -> Option<PathBuf> {
+fn common_dir(repo: &Path) -> io::Result<PathBuf> {
     let dot_git = repo.join(".git");
     if dot_git.is_dir() {
-        return Some(dot_git);
+        return Ok(dot_git);
     }
-    let link = fs::read_to_string(&dot_git).ok()?;
-    let git_dir = repo.join(link.trim().strip_prefix("gitdir:")?.trim());
+    let link = fs::read_to_string(&dot_git)?;
+    let target = link.trim().strip_prefix("gitdir:").ok_or_else(|| {
+        io::Error::new(io::ErrorKind::InvalidData, "invalid git directory pointer")
+    })?;
+    let git_dir = repo.join(target.trim());
     match fs::read_to_string(git_dir.join("commondir")) {
-        Ok(common) => Some(git_dir.join(common.trim())),
-        Err(_) => Some(git_dir),
+        Ok(common) => Ok(git_dir.join(common.trim())),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(git_dir),
+        Err(err) => Err(err),
     }
 }
 

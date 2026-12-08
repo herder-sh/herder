@@ -100,9 +100,13 @@ impl Adapter for Echo {
                             if text == "Hang." {
                                 continue;
                             }
-                            if text == "Fail." {
+                            if text == "Fail." || text == "Sign in again." {
                                 let error = TurnError {
-                                    class: ErrorClass::Fatal,
+                                    class: if text == "Sign in again." {
+                                        ErrorClass::Auth
+                                    } else {
+                                        ErrorClass::Fatal
+                                    },
                                     message: "it broke".into(),
                                 };
                                 let failed = AdapterEvent::TurnFailed { turn_id, error };
@@ -254,6 +258,12 @@ struct Daemon {
 impl Daemon {
     /// A daemon on `dir`, which a later daemon may open again.
     async fn open(dir: &Path) -> Self {
+        Self::open_with(dir, false).await
+    }
+
+    /// A daemon on `dir` that, when `second_provider`, also has an account of a second
+    /// provider, `echo-2`, whose agent answers like `echo`.
+    async fn open_with(dir: &Path, second_provider: bool) -> Self {
         let mut adapters = Adapters::new();
         adapters.register(Provider::Other("echo".into()), Arc::new(Echo));
         let mut accounts = Accounts::new();
@@ -267,6 +277,19 @@ impl Daemon {
                 endpoint: None,
             },
         );
+        if second_provider {
+            adapters.register(Provider::Other("echo-2".into()), Arc::new(Echo));
+            accounts.insert(
+                AccountId::new("account-2"),
+                AccountConfig {
+                    provider: Provider::Other("echo-2".into()),
+                    label: "Account 2".into(),
+                    config_dir: None,
+                    fallback: false,
+                    endpoint: None,
+                },
+            );
+        }
         let setup = Setup {
             store: Store::open(dir.join("herder.db")).unwrap(),
             adapters,
@@ -689,6 +712,83 @@ async fn a_child_never_gets_a_permission_mode_above_its_primarys() {
             ..
         }
     ));
+}
+
+#[tokio::test]
+async fn a_child_runs_on_another_provider_with_an_account_here() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = Daemon::open_with(dir.path(), true).await;
+    let primary = daemon.primary(PermissionMode::AutoEdit).await;
+    let mut tools = daemon.connect(&primary);
+
+    // A provider with no account here is refused, and nothing is created.
+    let none = json!({ "task": "T", "prompt": "Do it.", "provider": "codex" });
+    assert_eq!(tools.fails("spawn", none).await, "not_allowed");
+    assert_eq!(
+        tools.ok("status", json!({})).await,
+        json!({ "children": [] })
+    );
+
+    // Another provider with an account: the child runs there, not on the primary's model.
+    let other = json!({ "task": "Review", "prompt": "Review it.", "provider": "echo-2" });
+    let child = id(&tools.ok("spawn", other).await["child"]);
+    let journal = daemon.journal(&child).await;
+    let EventBody::SessionCreated {
+        provider,
+        account_id,
+        model,
+        parent,
+        ..
+    } = &journal[0].body
+    else {
+        panic!("expected session_created, got {:?}", journal[0].body);
+    };
+    assert_eq!(*provider, Provider::Other("echo-2".into()));
+    assert_eq!(*account_id, AccountId::new("account-2"));
+    assert_ne!(model, "echo-1");
+    assert_eq!(parent.as_ref(), Some(&primary));
+
+    // A model named for the other provider is kept.
+    let named = json!({ "task": "T", "prompt": "Do it.", "provider": "echo-2", "model": "m-2" });
+    let child = id(&tools.ok("spawn", named).await["child"]);
+    let journal = daemon.journal(&child).await;
+    assert!(matches!(
+        &journal[0].body,
+        EventBody::SessionCreated { model, .. } if model == "m-2"
+    ));
+
+    // Its report reaches the primary like any child's.
+    let event = tools.ok("wait_for", json!({ "timeout_secs": 10 })).await;
+    assert_eq!(event["kind"], "report", "{event}");
+}
+
+#[tokio::test]
+async fn spawn_explains_when_the_other_providers_account_needs_login() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = Daemon::open_with(dir.path(), true).await;
+    let primary = daemon.primary(PermissionMode::AutoEdit).await;
+    let mut tools = daemon.connect(&primary);
+    let input = json!({ "task": "Review", "prompt": "Sign in again.", "provider": "echo-2" });
+    let child = id(&tools.ok("spawn", input.clone()).await["child"]);
+    daemon
+        .until(&child, |event| {
+            matches!(
+                event,
+                EventBody::SessionStatusChanged {
+                    status: SessionStatus::NeedsLogin,
+                    ..
+                }
+            )
+        })
+        .await;
+    let result = tools.call("spawn", input).await;
+    assert!(result.is_error);
+    let error: Value = serde_json::from_str(&result.content[0].text).unwrap();
+    assert_eq!(error["code"], "not_allowed");
+    assert!(
+        error["message"].as_str().unwrap().contains("need sign-in"),
+        "{error}"
+    );
 }
 
 #[tokio::test]
@@ -2064,10 +2164,39 @@ async fn fetched(daemon: &Daemon, session_id: &SessionId, attachment: &Attachmen
     }
 }
 
+async fn discover_artifact_project(daemon: &Daemon, private: bool) {
+    use herder_daemon::projects::{Repo, resolve};
+    let host = HostId::new("host-1");
+    let config = ProjectsConfig {
+        entries: vec![ProjectEntry {
+            paths: vec![daemon.repo.clone()],
+            private_artifacts: private,
+            ..ProjectEntry::default()
+        }],
+        ..ProjectsConfig::default()
+    };
+    let repo = Repo {
+        path: daemon.repo.clone(),
+        origin: None,
+    };
+    let projects = resolve(&host, &[repo], &config.entries);
+    let overrides = Overrides::new(
+        daemon.data_dir.join("daemon.toml"),
+        daemon.data_dir.join("icons"),
+        config,
+    );
+    daemon
+        .manager
+        .manage_projects(host, Arc::new(overrides))
+        .unwrap();
+    daemon.manager.set_projects(&projects).await;
+}
+
 #[tokio::test]
 async fn a_published_artifact_is_kept_in_the_thread_with_its_public_link() {
     let dir = tempfile::tempdir().unwrap();
     let daemon = Daemon::open(dir.path()).await;
+    discover_artifact_project(&daemon, false).await;
     let links = Arc::new(Links::default());
     daemon.manager.publish_with(links.clone()).unwrap();
     let primary = daemon.primary(PermissionMode::Ask).await;
@@ -2145,23 +2274,7 @@ async fn a_project_that_keeps_artifacts_private_shows_them_without_a_link() {
     let daemon = Daemon::open(dir.path()).await;
     let links = Arc::new(Links::default());
     daemon.manager.publish_with(links.clone()).unwrap();
-    let projects = ProjectsConfig {
-        entries: vec![ProjectEntry {
-            paths: vec![daemon.repo.clone()],
-            private_artifacts: true,
-            ..ProjectEntry::default()
-        }],
-        ..ProjectsConfig::default()
-    };
-    let overrides = Overrides::new(
-        dir.path().join("daemon.toml"),
-        dir.path().join("icons"),
-        projects,
-    );
-    daemon
-        .manager
-        .manage_projects(HostId::new("host-1"), Arc::new(overrides))
-        .unwrap();
+    discover_artifact_project(&daemon, true).await;
     let primary = daemon.primary(PermissionMode::Ask).await;
     let mut tools = daemon.connect(&primary);
     let page = json!({ "title": "Customers", "html": "<p>internal</p>" });
@@ -2173,6 +2286,70 @@ async fn a_project_that_keeps_artifacts_private_shows_them_without_a_link() {
     assert_eq!(
         fetched(&daemon, &primary, &published[0].1).await,
         b"<p>internal</p>"
+    );
+}
+
+#[tokio::test]
+async fn unresolved_artifact_privacy_keeps_the_attachment_local() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = Daemon::open(dir.path()).await;
+    let links = Arc::new(Links::default());
+    daemon.manager.publish_with(links.clone()).unwrap();
+    let primary = daemon.primary(PermissionMode::Ask).await;
+    let mut tools = daemon.connect(&primary);
+    let page = json!({ "title": "Preview", "html": "<p>local</p>" });
+    assert_eq!(tools.ok("publish", page.clone()).await, json!({}));
+
+    discover_artifact_project(&daemon, false).await;
+    std::fs::rename(
+        daemon.repo.join(".git/config"),
+        daemon.repo.join(".git/config.saved"),
+    )
+    .unwrap();
+    assert_eq!(tools.ok("publish", page.clone()).await, json!({}));
+    daemon.manager.set_projects(&[]).await;
+    std::fs::rename(
+        daemon.repo.join(".git/config.saved"),
+        daemon.repo.join(".git/config"),
+    )
+    .unwrap();
+    assert_eq!(tools.ok("publish", page).await, json!({}));
+    assert!(links.uploads().is_empty());
+    let published = artifacts(&daemon.journal(&primary).await);
+    assert_eq!(published.len(), 3);
+    for (_, attachment, url) in published {
+        assert_eq!(url, None);
+        assert_eq!(
+            fetched(&daemon, &primary, &attachment).await,
+            b"<p>local</p>"
+        );
+    }
+}
+
+#[tokio::test]
+async fn publish_accepts_a_temporary_report_and_refuses_devices() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = Daemon::open(dir.path()).await;
+    discover_artifact_project(&daemon, false).await;
+    let links = Arc::new(Links::default());
+    daemon.manager.publish_with(links.clone()).unwrap();
+    let primary = daemon.primary(PermissionMode::Ask).await;
+    let mut tools = daemon.connect(&primary);
+    let tmp = tempfile::tempdir().unwrap();
+    let report = tmp.path().join("report.txt");
+    std::fs::write(&report, b"report").unwrap();
+    tools
+        .ok("publish", json!({ "title": "CI report", "path": report }))
+        .await;
+    assert_eq!(
+        tools
+            .fails("publish", json!({ "title": "Device", "path": "/dev/null" }))
+            .await,
+        "invalid_arguments"
+    );
+    assert_eq!(
+        links.uploads(),
+        [("report.txt".to_owned(), "text/plain", b"report".to_vec())]
     );
 }
 

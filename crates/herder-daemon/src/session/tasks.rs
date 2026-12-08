@@ -3,7 +3,8 @@
 //! A child is a full session on this host, in the primary's repository with its own worktree
 //! and branch, created with the primary as its `parent`. It starts on the primary's account,
 //! provider and failover pin, with the primary's model and permission mode unless `spawn` picks
-//! others; its permission mode may never exceed the primary's, and a child cannot spawn (a task
+//! others; a child on another provider uses the same account selection as a new session and,
+//! unless `spawn` names a model, on that provider's default model; its permission mode may never exceed the primary's, and a child cannot spawn (a task
 //! is one level deep). A primary may have any number of children. While the host admits no more turns for want of memory, load or
 //! pressure ([`crate::resources::admission`]), `spawn` is refused as `host_busy` with a hint to
 //! retry after [`RETRY_AFTER_SECS`]; while only the turn limit binds, the child is created and
@@ -35,8 +36,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
 use herder_protocol::{
-    CommandResult, ErrorInfo, Event, EventBody, PermissionMode, SecretError, SecretErrorCode,
-    SecretRef, SessionId, SessionStatus, UserId,
+    AccountId, CommandResult, ErrorInfo, Event, EventBody, PermissionMode, Provider, SecretError,
+    SecretErrorCode, SecretRef, SessionId, SessionStatus, UserId,
 };
 use herder_store::Session;
 use herder_tasktools::{
@@ -480,6 +481,32 @@ impl SessionManager {
         }
     }
 
+    /// Pick the other provider's account as a new session would, or explain why none is available.
+    fn account_of(&self, provider: &Provider) -> Result<AccountId, ToolError> {
+        if let Some(account_id) = self.inner.available_account(provider, None) {
+            return Ok(account_id);
+        }
+        let accounts = self.inner.accounts_lock();
+        let mut candidates = accounts
+            .iter()
+            .filter(|(_, account)| account.provider == *provider)
+            .peekable();
+        let reason = if candidates.peek().is_none() {
+            "there is no account on this host"
+        } else if candidates.all(|(id, _)| self.inner.limits.needs_login(id).is_some()) {
+            "all accounts need sign-in"
+        } else {
+            "no account is currently available"
+        };
+        Err(ToolError::new(
+            ErrorCode::NotAllowed,
+            format!(
+                "{}: {reason}; omit `provider` or choose an available provider",
+                provider.as_str()
+            ),
+        ))
+    }
+
     async fn spawn(&self, caller: SessionId, input: SpawnInput) -> Result<SpawnOutput, ToolError> {
         let primary = self.caller(&caller).await?;
         // Refuse before creating a child if automated relay depth is exhausted.
@@ -493,17 +520,15 @@ impl SessionManager {
                  yourself or report back to your primary session",
             ));
         }
-        if let Some(provider) = &input.provider
-            && *provider != primary.provider
-        {
-            return Err(ToolError::new(
-                ErrorCode::NotAllowed,
-                format!(
-                    "children run on your provider, {}; omit `provider`",
-                    primary.provider.as_str()
-                ),
-            ));
-        }
+        // On the primary's provider the child keeps its account and model.
+        let other_provider = input
+            .provider
+            .as_ref()
+            .filter(|provider| **provider != primary.provider);
+        let account_id = match other_provider {
+            None => primary.account_id.clone(),
+            Some(provider) => self.account_of(provider)?,
+        };
         let permission_mode = input.permission_mode.unwrap_or(primary.permission_mode);
         if rank(permission_mode) > rank(primary.permission_mode) {
             return Err(ToolError::new(
@@ -536,11 +561,15 @@ impl SessionManager {
                 ),
             ));
         }
-        let model = input.model.unwrap_or_else(|| primary.model.clone());
+        let model = match (input.model, other_provider) {
+            (Some(model), _) => model,
+            (None, None) => primary.model.clone(),
+            (None, Some(_)) => String::new(),
+        };
         let request = CreateRequest {
             repo: primary.repo.clone(),
             branch: None,
-            account_id: primary.account_id.clone(),
+            account_id,
             model: Some(model).filter(|model| !model.is_empty()),
             permission_mode,
             parent: Some(caller.clone()),

@@ -64,6 +64,7 @@ struct MarkdownTable: Equatable {
 /// narrowed scrolls sideways in its own box.
 struct MarkdownTableView: View {
     let table: MarkdownTable
+    @Environment(\.commentSegment) private var commentSegment
     @Environment(\.prLinks) private var prLinks
     @Environment(\.findHighlight) private var find
     /// The width the message gives the table, measured again whenever it changes: the sideways
@@ -75,10 +76,12 @@ struct MarkdownTableView: View {
             TableLayout(columns: table.header.count, width: width) {
                 ForEach(Array(table.header.enumerated()), id: \.offset) { column, text in
                     cell(text, column, header: true).background(Theme.raised)
+                        .environment(\.commentSegment, commentSegment + "/header/\(column)")
                 }
-                ForEach(Array(table.rows.enumerated()), id: \.offset) { _, row in
+                ForEach(Array(table.rows.enumerated()), id: \.offset) { rowIndex, row in
                     ForEach(Array(row.enumerated()), id: \.offset) { column, text in
                         cell(text, column)
+                            .environment(\.commentSegment, commentSegment + "/\(rowIndex)/\(column)")
                             .overlay(alignment: .top) { Rectangle().fill(Theme.stroke).frame(height: 1) }
                     }
                 }

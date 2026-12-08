@@ -12,7 +12,7 @@ enum Shortcut: String, CaseIterable, Identifiable, Sendable {
     case newSession, newChat, speakToChat, reconnect, cheatSheet
     case sidebar, sessionList, inspector
     case board, machines, providers, hub, bots, chats, skills, back
-    case dictate, send, find, previousMatch, nextMatch, terminal
+    case commentSelection, dictate, send, find, previousMatch, nextMatch, terminal
     case previousArtifact, nextArtifact, fitWidth, zoomOut, actualSize, zoomIn, saveArtifact
 
     var id: Self { self }
@@ -34,7 +34,7 @@ enum Shortcut: String, CaseIterable, Identifiable, Sendable {
         case .newSession, .newChat, .speakToChat, .reconnect, .cheatSheet: .general
         case .sidebar, .sessionList, .inspector: .view
         case .board, .machines, .providers, .hub, .bots, .chats, .skills, .back: .go
-        case .dictate, .send, .find, .previousMatch, .nextMatch, .terminal: .session
+        case .commentSelection, .dictate, .send, .find, .previousMatch, .nextMatch, .terminal: .session
         case .previousArtifact, .nextArtifact, .fitWidth, .zoomOut, .actualSize, .zoomIn, .saveArtifact: .artifacts
         }
     }
@@ -53,6 +53,7 @@ enum Shortcut: String, CaseIterable, Identifiable, Sendable {
         case .back: "Back"
         case .dictate: "Dictate"
         case .send: "Send"
+        case .commentSelection: "Comment on Selection"
         case .find: "Find in Transcript"
         case .previousMatch: "Previous Match"
         case .nextMatch: "Next Match"
@@ -112,6 +113,7 @@ enum Shortcut: String, CaseIterable, Identifiable, Sendable {
         case .back, .previousArtifact: KeyboardShortcut("[")
         case .dictate: KeyboardShortcut("d", modifiers: [.command, .shift])
         case .send: KeyboardShortcut(.return)
+        case .commentSelection: KeyboardShortcut("m", modifiers: [.command, .shift])
         case .find: KeyboardShortcut("f")
         case .previousMatch: KeyboardShortcut("g", modifiers: [.command, .shift])
         case .nextMatch: KeyboardShortcut("g")

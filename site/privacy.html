@@ -47,7 +47,7 @@
     </ul>
 
     <h2>The one third party: published artifacts</h2>
-    <p>An agent can publish an artifact of its work, such as a screenshot, recording, page or log, to show it in its thread. Unless the session's project marks its artifacts private, the daemon then uploads the file to <a href="https://krowk.com">krowk.com</a> for a public link that opens anywhere.</p>
+    <p>An agent can publish a regular file on the machine or a page it generates, such as a screenshot, report or log. The artifact appears in the thread. When the daemon confirms that the project permits public artifacts, it also uploads the artifact to <a href="https://krowk.com">krowk.com</a> for a public link that opens anywhere. If it cannot confirm the setting, the artifact stays with the session.</p>
     <ul>
       <li><strong>When:</strong> only when an agent publishes an artifact, never in the background.</li>
       <li><strong>What is sent:</strong> the file itself, its file name, its media type, its size and its SHA-256 checksum. Nothing else from the session goes with it, and no herder or provider account.</li>

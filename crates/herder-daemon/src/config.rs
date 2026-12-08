@@ -324,6 +324,21 @@
 //! endpoint = "https://hub.example.com:8317"
 //! key_secret = "CLIPROXYAPI_KEY" # fetched from the host's hub when a session starts
 //! ```
+//!
+//! # Hub web listener
+//!
+//! In hub mode the optional web listener serves plain HTTP behind operator-managed HTTPS.
+//! Point ingress at `listen` below and probe `GET /healthz`. The public URL is an HTTPS
+//! origin, with an optional port and trailing slash.
+//!
+//! ```toml
+//! [hub.web]
+//! enabled = true
+//! listen = "127.0.0.1:8080"
+//! public_url = "https://artifacts.example.com"
+//! ```
+//!
+//! Without `enabled = true`, the web listener stays off.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::OsString;
@@ -394,6 +409,7 @@ pub struct Config {
     pub hub: Option<HubConfig>,
     /// What a hub keeps, and for how long; read in hub mode only.
     pub retention: Retention,
+    pub(crate) hub_web: Option<HubWebConfig>,
     /// Base URL of the CLIProxyAPI on a hub's machine whose client keys it keeps for its
     /// hosts; read in hub mode only.
     pub cliproxyapi: Option<String>,
@@ -482,6 +498,51 @@ impl HubConfig {
     }
 }
 
+/// The resolved listener and canonical public origin for an opted-in hub.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct HubWebConfig {
+    pub(crate) listen: SocketAddr,
+    pub(crate) public_url: url::Url,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct HubWebFile {
+    enabled: bool,
+    listen: Option<SocketAddr>,
+    public_url: Option<String>,
+}
+
+impl HubWebFile {
+    fn resolve(self) -> Result<Option<HubWebConfig>> {
+        if !self.enabled {
+            return Ok(None);
+        }
+        let listen = self
+            .listen
+            .context("hub.web.listen is required when enabled")?;
+        let raw = self
+            .public_url
+            .context("hub.web.public_url is required when enabled")?;
+        let authority = raw
+            .split_once("://")
+            .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("https"))
+            .map_or("", |(_, authority)| authority);
+        let authority = authority.strip_suffix('/').unwrap_or(authority);
+        ensure!(
+            !authority.is_empty()
+                && !authority.ends_with(':')
+                && !authority.contains(['/', '\\', '@', '?', '#'])
+                && !authority
+                    .chars()
+                    .any(|c| c.is_whitespace() || c.is_control()),
+            "hub.web.public_url must be an HTTPS origin without credentials, path, query or fragment"
+        );
+        let public_url = url::Url::parse(&raw).context("invalid hub.web.public_url")?;
+        Ok(Some(HubWebConfig { listen, public_url }))
+    }
+}
+
 /// The `[hub]` table as written: a host's or a hub's keys.
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -495,6 +556,7 @@ struct HubFile {
     attachments_cap: Option<u64>,
     relay: Option<bool>,
     archive_retention_days: Option<u32>,
+    web: Option<HubWebFile>,
     cliproxyapi: Option<String>,
     cliproxyapi_endpoint: Option<String>,
 }
@@ -937,6 +999,7 @@ fn resolve(
     let HubSide {
         hub,
         retention,
+        hub_web,
         cliproxyapi,
         cliproxyapi_endpoint,
     } = resolve_hub(file.mode, file.hub)?;
@@ -963,6 +1026,7 @@ fn resolve(
         mode: file.mode,
         hub,
         retention,
+        hub_web,
         cliproxyapi,
         cliproxyapi_endpoint,
         mcp_servers,
@@ -1169,6 +1233,7 @@ pub(crate) fn mcp_command(
 struct HubSide {
     hub: Option<HubConfig>,
     retention: Retention,
+    hub_web: Option<HubWebConfig>,
     cliproxyapi: Option<String>,
     cliproxyapi_endpoint: Option<String>,
 }
@@ -1188,7 +1253,7 @@ fn resolve_hub(mode: Mode, table: Option<HubFile>) -> Result<HubSide> {
                 && table.attachments_cap.is_none()
                 && table.relay.is_none(),
             "a hub does not replicate to another hub; its [hub] table takes \
-             archive_retention_days, cliproxyapi and cliproxyapi_endpoint only"
+             archive_retention_days, cliproxyapi, cliproxyapi_endpoint and web only"
         );
         let mut retention = Retention::default();
         if let Some(days) = table.archive_retention_days {
@@ -1208,10 +1273,12 @@ fn resolve_hub(mode: Mode, table: Option<HubFile>) -> Result<HubSide> {
         return Ok(HubSide {
             hub: None,
             retention,
+            hub_web: table.web.unwrap_or_default().resolve()?,
             cliproxyapi: table.cliproxyapi,
             cliproxyapi_endpoint: table.cliproxyapi_endpoint,
         });
     }
+    ensure!(table.web.is_none(), "[hub.web] requires mode = \"hub\"");
     ensure!(
         table.archive_retention_days.is_none()
             && table.cliproxyapi.is_none()
@@ -2973,6 +3040,7 @@ mod tests {
                 retention: Retention::default(),
                 cliproxyapi: None,
                 cliproxyapi_endpoint: None,
+                hub_web: None,
                 mcp_servers: Vec::new(),
                 bots: Vec::new(),
                 self_update: None,

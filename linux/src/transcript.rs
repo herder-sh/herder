@@ -28,6 +28,7 @@ use crate::tools::{self, Diff, Kind};
 /// What drawing an entry needs besides the entry.
 pub struct Context<'a> {
     pub session: &'a Session,
+    pub bottom: &'a gtk::Stack,
     /// Items expanded by the user, kept across redraws.
     pub expanded: &'a Rc<RefCell<HashSet<ItemId>>>,
     /// Tool calls whose whole output the user asked for.
@@ -204,7 +205,11 @@ pub fn item(cx: &Context, item: &Item, streaming: bool) -> Option<gtk::Widget> {
             let images = (!attachments.is_empty()).then(|| cx.gallery.row(attachments));
             user_message(text, None, images.as_ref()).upcast()
         }
-        ItemBody::AssistantMessage { text } => assistant(text, streaming).upcast(),
+        ItemBody::AssistantMessage { text } => {
+            let widget = assistant(text, streaming).upcast();
+            crate::passage_comment::attach(&widget, cx.bottom);
+            widget
+        }
         ItemBody::Reasoning { text } => thought(cx, &item.id, text, streaming),
         ItemBody::ToolCall { name, input } => {
             match (item.parent_call_id.is_none())

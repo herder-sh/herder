@@ -83,9 +83,10 @@ struct TranscriptBlockView: View {
             .padding(.leading, Space.p48)
         case .working(let since, let waiting):
             WorkingLine(since: since, waiting: waiting)
-        case .assistant(_, let text, let streaming):
+        case .assistant(let id, let text, let streaming):
             MarkdownText(text: text, streaming: streaming)
                 .messageCopy(text)
+                .environment(\.commentMessage, id)
         case .reasoning(_, let text, let streaming):
             HStack(alignment: .firstTextBaseline, spacing: Space.p8) {
                 Image(systemName: "brain").foregroundStyle(Theme.tertiary)
@@ -379,21 +380,24 @@ struct MarkdownText: View {
         let blocks = Self.blocks(parts)
         VStack(alignment: .leading, spacing: Self.blockSpace) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
-                switch block.first {
-                case .code(let code, let language):
-                    CodeBlock(code: code, language: language)
-                case .diagram(let source):
-                    MermaidBlock(source: source)
-                case .table(let table):
-                    MarkdownTableView(table: table)
-                case .line, .gap, nil:
-                    let lines = Self.proseLines(block)
-                    TranscriptText(string: prose(lines, last: index == blocks.count - 1), lineSpacing: 3)
-                        .frame(maxWidth: Self.readingWidth, alignment: .leading)
-                        // A section after a code block or a table keeps its space above.
-                        .padding(.top, index > 0 && lines.first?.section == true
-                                 ? Self.sectionSpace - Self.blockSpace : 0)
+                Group {
+                    switch block.first {
+                    case .code(let code, let language):
+                        CodeBlock(code: code, language: language)
+                    case .diagram(let source):
+                        MermaidBlock(source: source)
+                    case .table(let table):
+                        MarkdownTableView(table: table)
+                    case .line, .gap, nil:
+                        let lines = Self.proseLines(block)
+                        TranscriptText(string: prose(lines, last: index == blocks.count - 1), lineSpacing: 3)
+                            .frame(maxWidth: Self.readingWidth, alignment: .leading)
+                            // A section after a code block or a table keeps its space above.
+                            .padding(.top, index > 0 && lines.first?.section == true
+                                     ? Self.sectionSpace - Self.blockSpace : 0)
+                    }
                 }
+                .environment(\.commentSegment, String(index))
             }
         }
         // A table's cells and a diagram's source can be copied too.

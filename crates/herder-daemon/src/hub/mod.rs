@@ -57,6 +57,7 @@ pub mod route;
 mod secrets;
 mod store;
 mod upgrade;
+mod web;
 pub mod wireguard;
 
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -421,6 +422,7 @@ async fn serve_with(
     let listeners = listen::bind(&config.listen).await?;
     let listen = listen::local_addrs(&listeners)?;
     let tunnel = listen::bind_tunnel(config.tunnel).await?;
+    let web = web::bind(config.hub_web.as_ref()).await?;
     let fingerprint = tls.fingerprint().to_owned();
     let server = Server::new(
         tls,
@@ -497,7 +499,14 @@ async fn serve_with(
         archive_retention_days = config.retention.archive_days,
         "herder hub started"
     );
-    server.run_tunneled(listeners, tunnel, shutdown).await;
+    tokio::join!(
+        server.run_tunneled(listeners, tunnel, shutdown.clone()),
+        async {
+            if let Some(listener) = web {
+                web::serve(listener, shutdown).await;
+            }
+        }
+    );
     info!("herder hub stopped");
     Ok(())
 }
@@ -598,6 +607,7 @@ mod tests {
             retention: Default::default(),
             cliproxyapi: None,
             cliproxyapi_endpoint: None,
+            hub_web: None,
             mcp_servers: Vec::new(),
             bots: Vec::new(),
             self_update: None,
@@ -621,6 +631,44 @@ mod tests {
         assert!(tmp.path().join("data/control.sock").exists());
         // A hub runs no sessions, so it has no journal.
         assert!(!tmp.path().join("data/db/herder.db").exists());
+    }
+
+    #[tokio::test]
+    async fn hub_startup_binds_the_web_address_only_when_enabled() {
+        let occupied = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = occupied.local_addr().unwrap();
+        for enabled in [false, true] {
+            let tmp = tempfile::tempdir().unwrap();
+            let path = tmp.path().join("daemon.toml");
+            std::fs::write(
+                &path,
+                format!(
+                    "mode = 'hub'\nlisten = '127.0.0.1:0'\ndata_dir = {:?}\n\
+                     [hub.web]\nenabled = {enabled}\nlisten = '{addr}'\n\
+                     public_url = 'https://web.example.com'",
+                    tmp.path().join("data").to_str().unwrap()
+                ),
+            )
+            .unwrap();
+            let config = Config::load_file(&path).unwrap();
+            let shutdown = CancellationToken::new();
+            shutdown.cancel();
+            let cloudflare = Cloudflare {
+                api: cloudflare::API,
+                cloudflared: cloudflare::tunnel::tests::fake_cloudflared,
+            };
+            let result = serve_with(&config, None, cloudflare, shutdown).await;
+            if enabled {
+                assert!(
+                    result
+                        .unwrap_err()
+                        .to_string()
+                        .contains("binding hub web listener")
+                );
+            } else {
+                result.unwrap();
+            }
+        }
     }
 
     /// Sends `request` to the hub on `data_dir`'s control socket, once it is up.
