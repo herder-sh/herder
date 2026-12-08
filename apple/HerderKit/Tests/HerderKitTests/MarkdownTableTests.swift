@@ -46,8 +46,9 @@ struct MarkdownTableTests {
         #expect(TableLayout.share([80, 500, 500], within: 520) == [80, 220, 220])
     }
 
-    @Test func columnsThatCantFitKeepTheirNarrowestAndScroll() {
-        #expect(TableLayout.share([80, 500, 500], within: 200) == [80, 120, 120])
+    @Test func columnsThatCantFitScrollAtTheirNaturalWidthsUpToTheWidest() {
+        #expect(TableLayout.share([80, 500, 500], within: 200) == [80, 280, 280])
+        #expect(TableLayout.share([60, 110, 170, 350], within: 300) == [60, 110, 170, 280])
     }
 }
 
@@ -93,6 +94,14 @@ import SwiftUI
         #expect(sizes.allSatisfy { $0.width <= 801 }, "\(sizes)")
         #expect(sizes[0] == sizes[2], "the same width lays the table out the same, \(sizes)")
         #expect(sizes[1].width > sizes[0].width, "a wider column gives the table more room, \(sizes)")
+    }
+
+    /// On an iPhone a five-column table scrolled with each column squeezed to 120 points, its
+    /// notes wrapped to a word or two a line, and its rows three times their height.
+    @Test func aTableTooWideToFitScrollsWithoutSqueezingItsRows() throws {
+        let sizes = try sizes(Self.wide, at: [300, 560])
+        #expect(sizes[0].width > 300, "the table scrolls sideways, \(sizes)")
+        #expect(sizes[0].height < sizes[1].height, "its rows are shorter than squeezed to fit, \(sizes)")
     }
 
     @Test func aLongCellWrapsAndGrowsItsRow() throws {

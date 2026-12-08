@@ -293,23 +293,42 @@ struct HandoffDivider: View {
     let machineName: (HostId?) -> String
 
     var body: some View {
-        // A rule across the transcript: from here on the session runs elsewhere.
-        HStack(spacing: Space.p12) {
-            Rectangle().fill(Theme.stroke).frame(height: 1)
-            HStack(spacing: Space.p8) {
-                Label("Handoff", systemImage: "arrow.left.arrow.right").foregroundStyle(Theme.tertiary)
-                HandoffSide(handoff: handoff, side: handoff.from, accounts: accounts, machineName: machineName)
-                    .foregroundStyle(Theme.tertiary)
-                Image(systemName: "arrow.right").foregroundStyle(Theme.tertiary)
-                HandoffSide(handoff: handoff, side: handoff.to, accounts: accounts, machineName: machineName)
-                    .foregroundStyle(Theme.text)
+        // A rule across the transcript: from here on the session runs elsewhere. Too long for a
+        // line, as accounts named by long emails are, its sides go one under the other, each
+        // whole where it fits and broken only after an "@" or a "." where it does not.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: Space.p12) {
+                Rectangle().fill(Theme.stroke).frame(height: 1)
+                HStack(spacing: Space.p8) {
+                    title
+                    side(handoff.from).foregroundStyle(Theme.tertiary)
+                    Image(systemName: "arrow.right").foregroundStyle(Theme.tertiary)
+                    side(handoff.to).foregroundStyle(Theme.text)
+                }
+                .fixedSize()
+                Rectangle().fill(Theme.stroke).frame(height: 1)
             }
-            .font(Theme.caption)
-            .lineLimit(1)
-            .layoutPriority(1)
-            Rectangle().fill(Theme.stroke).frame(height: 1)
+            VStack(alignment: .leading, spacing: Space.p4) {
+                title
+                side(handoff.from).foregroundStyle(Theme.tertiary)
+                HStack(alignment: .firstTextBaseline, spacing: Space.p4) {
+                    Image(systemName: "arrow.right").foregroundStyle(Theme.tertiary)
+                    side(handoff.to).foregroundStyle(Theme.text)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .font(Theme.caption)
         .padding(.vertical, Space.p4)
+    }
+
+    private var title: some View {
+        Label("Handoff", systemImage: "arrow.left.arrow.right").foregroundStyle(Theme.tertiary)
+    }
+
+    private func side(_ side: Handoff.Side) -> some View {
+        HandoffSide(handoff: handoff, side: side, accounts: accounts, machineName: machineName)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -322,23 +341,24 @@ struct HandoffSide: View {
     let machineName: (HostId?) -> String
 
     var body: some View {
-        HStack(spacing: Space.p4) {
+        HStack(alignment: .firstTextBaseline, spacing: Space.p4) {
             if handoff.kind == .machine {
                 Image(systemName: "desktopcomputer")
-                Text(machineName(side.hostId))
+                Text(machineName(side.hostId).unbroken)
                 if handoff.from.accountId != handoff.to.accountId {
                     Text("·")
-                    Text(account(side.accountId))
+                    Text(account(side.accountId).unbroken)
                 }
             } else if handoff.kind == .account {
                 Image(systemName: "person.crop.circle")
-                Text(account(side.accountId))
+                Text(account(side.accountId).unbroken)
             } else {
                 if let provider = side.provider { ProviderMark(provider: provider, size: 12) }
                 Text(ModelCatalog.name(side.model ?? "", provider: side.provider))
             }
         }
-        // Account names are emails: cut in the middle, so both ends still tell them apart.
+        // Where it has one line, as in the inspector, an email is cut in the middle, so both
+        // ends still tell accounts apart.
         .truncationMode(.middle)
     }
 
