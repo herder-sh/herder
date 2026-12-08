@@ -4,6 +4,7 @@ const { spawn } = require('node:child_process');
 const { copyFile, mkdir, mkdtemp, writeFile } = require('node:fs/promises');
 const { createServer } = require('node:http');
 const { randomUUID } = require('node:crypto');
+const dgram = require('node:dgram');
 const os = require('node:os');
 const path = require('node:path');
 const { chromium } = require('playwright');
@@ -11,7 +12,7 @@ const { chromium } = require('playwright');
 const DISPLAY = ['tasks.tsx', 'notes.md', 'flow.svg'];
 
 // Runs in each scripted preview. Form submissions come last: they would navigate if allowed.
-const probe = other => `async () => {
+const probe = (other, stun) => `async () => {
   const securityError = operation => {
     try { operation(); return false; } catch (error) { return error.name === 'SecurityError'; }
   };
@@ -22,6 +23,16 @@ const probe = other => `async () => {
     image.onerror = () => resolve(true);
     image.src = url;
   });
+  // CSP does not cover WebRTC; the preview guard removes it. Try anyway and let the UDP
+  // listener count what escapes. A srcdoc child frame still gets through: see the docs.
+  const webrtc = async () => {
+    if (!window.RTCPeerConnection) return true;
+    const connection = new RTCPeerConnection({ iceServers: [{ urls: 'stun:${stun}' }] });
+    connection.createDataChannel('probe');
+    await connection.setLocalDescription(await connection.createOffer());
+    await new Promise(resolve => setTimeout(resolve, 1500));
+    return false;
+  };
   const result = {
     opaque: origin === 'null',
     cookies: securityError(() => document.cookie),
@@ -32,6 +43,7 @@ const probe = other => `async () => {
     otherFetch: await fetchFails('${other}/fetch'),
     hubImage: await imageFails('/healthz'),
     otherImage: await imageFails('${other}/image'),
+    webrtc: await webrtc(),
   };
   setTimeout(() => {
     for (const action of ['/healthz', '${other}/form']) {
@@ -45,14 +57,14 @@ const probe = other => `async () => {
   return result;
 }`;
 
-function fixtures(other) {
+function fixtures(other, stun) {
   return {
-    'probe.html': `<!doctype html><pre id="result"></pre><script>(${probe(other)})().then(result => { document.getElementById('result').textContent = JSON.stringify(result); });</script>`,
-    'probe.svg': `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 40"><text id="result" x="0" y="20" font-size="6"></text><script><![CDATA[(${probe(other)})().then(result => { document.getElementById('result').textContent = JSON.stringify(result); });]]></script></svg>`,
+    'probe.html': `<!doctype html><pre id="result"></pre><script>(${probe(other, stun)})().then(result => { document.getElementById('result').textContent = JSON.stringify(result); });</script>`,
+    'probe.svg': `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 40"><text id="result" x="0" y="20">static</text><script><![CDATA[(${probe(other, stun)})().then(result => { document.getElementById('result').textContent = JSON.stringify(result); });]]></script><image href="${other}/image" width="10" height="10"/></svg>`,
     'probe.jsx': `import { useEffect, useState } from 'react';
 export default function Probe() {
   const [result, setResult] = useState('');
-  useEffect(() => { (${probe(other)})().then(result => setResult(JSON.stringify(result))); }, []);
+  useEffect(() => { (${probe(other, stun)})().then(result => setResult(JSON.stringify(result))); }, []);
   return <pre id="result">{result}</pre>;
 }`,
     'probe.md': `# Probe
@@ -97,9 +109,15 @@ async function run() {
   await new Promise(resolve => other.listen(0, '127.0.0.1', resolve));
   const otherOrigin = `http://127.0.0.1:${other.address().port}${prefix}`;
 
+  let packets = 0;
+  const udp = dgram.createSocket('udp4');
+  udp.on('message', () => { packets += 1; });
+  await new Promise(resolve => udp.bind(0, '127.0.0.1', resolve));
+  const stun = `127.0.0.1:${udp.address().port}`;
+
   const directory = await mkdtemp(path.join(os.tmpdir(), 'herder-previews-'));
   for (const name of DISPLAY) await copyFile(path.join(__dirname, name), path.join(directory, name));
-  for (const [name, source] of Object.entries(fixtures(otherOrigin))) await writeFile(path.join(directory, name), source);
+  for (const [name, source] of Object.entries(fixtures(otherOrigin, stun))) await writeFile(path.join(directory, name), source);
   const screenshots = process.env.SCREENSHOTS || path.join(directory, 'screenshots');
   await mkdir(screenshots, { recursive: true });
 
@@ -141,7 +159,7 @@ async function run() {
     if (process.env.DEBUG) page.on('console', message => console.log('console:', message.text()));
     page.setDefaultTimeout(10000);
     // Open each scripted probe framed by the viewer and directly, as a top-level document.
-    for (const name of ['probe.html', 'probe.svg', 'probe.jsx']) {
+    for (const name of ['probe.html', 'probe.jsx']) {
       for (const framed of [true, false]) {
         await page.goto(framed ? url(name) : url(name) + '?view=preview');
         const document = framed ? page.frameLocator('iframe') : page;
@@ -149,11 +167,20 @@ async function run() {
         await result.filter({ hasText: '{' }).waitFor();
         assert.deepEqual(JSON.parse(await result.textContent()), {
           opaque: true, cookies: true, viewer: true, storage: true,
-          hubFetch: true, otherFetch: true, hubImage: true, otherImage: true,
+          hubFetch: true, otherFetch: true, hubImage: true, otherImage: true, webrtc: true,
         }, `${name} ${framed ? 'framed' : 'top-level'}`);
         await page.waitForTimeout(300);
         assert.equal(await result.textContent().then(text => text.startsWith('{')), true, `${name} stayed after its form submissions`);
       }
+    }
+
+    // SVG previews run no scripts at all.
+    for (const framed of [true, false]) {
+      await page.goto(framed ? url('probe.svg') : url('probe.svg') + '?view=preview');
+      const document = framed ? page.frameLocator('iframe') : page;
+      await document.locator('svg').waitFor();
+      await page.waitForTimeout(500);
+      assert.equal(await document.locator('#result').textContent(), 'static');
     }
 
     await page.goto(url('probe.md'));
@@ -167,10 +194,12 @@ async function run() {
     assert.deepEqual(await frame.evaluate(() => [...document.images].map(image => image.complete && image.naturalWidth === 0)), [true, true, true]);
 
     assert.deepEqual(requests, [], JSON.stringify(requests));
+    assert.equal(packets, 0, 'WebRTC sent UDP packets');
     console.log(`Previews rendered and stayed offline. Screenshots: ${screenshots}`);
   } finally {
     await browser.close();
     other.close();
+    udp.close();
     hub.stop();
   }
 }

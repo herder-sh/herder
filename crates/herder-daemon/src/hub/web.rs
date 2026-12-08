@@ -617,7 +617,7 @@ mod tests {
                 "logo.svg",
                 "<svg xmlns='http://www.w3.org/2000/svg'><circle r='4'/></svg>",
                 "image/svg+xml",
-                preview::SCRIPTED_CSP,
+                preview::STATIC_CSP,
                 "<circle r='4'/>",
             ),
             (
