@@ -411,6 +411,7 @@ mod tests {
             retention: Default::default(),
             cliproxyapi: None,
             cliproxyapi_endpoint: None,
+            hub_web: None,
             mcp_servers: Vec::new(),
             bots: Vec::new(),
             self_update: None,
