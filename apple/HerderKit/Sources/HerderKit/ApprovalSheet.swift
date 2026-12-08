@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Approving a new machine or a terminal sign-in, as a Mac sheet: the question with what
 /// approving does under it, the code to compare with the terminal's and the machine's facts as
-/// a group, then Not Mine and Approve with Face ID; once approved, what comes next.
+/// a group, then Not mine and Approve with Face ID; once approved, what comes next.
 // screen: approve
 struct ApprovalSheet: View {
     let approval: Approval
@@ -83,7 +83,7 @@ struct ApprovalSheet: View {
         }
         buttons {
             Button { approval.decline() } label: {
-                Text(request.kind == .login ? "Not Me" : "Not Mine").frame(maxWidth: touch ? .infinity : nil)
+                Text(request.kind == .login ? "Not me" : "Not mine").frame(maxWidth: touch ? .infinity : nil)
             }
             .buttonStyle(.secondary)
             .disabled(approval.state == .signing)

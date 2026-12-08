@@ -344,15 +344,15 @@ struct RequestCard: View {
     }
 
     private var sessionLine: some View {
-        HStack(spacing: Space.p6) {
+        // The title and machine wrap rather than cut; the machine's name stays whole.
+        HStack(alignment: .firstTextBaseline, spacing: Space.p6) {
             StatusGlyph(state: request.session.state, size: 7)
-            Text(request.session.title).foregroundStyle(Theme.text)
-            Text("· \(request.session.machine)").foregroundStyle(Theme.tertiary)
-            Spacer(minLength: 8)
+            Text("\(Text(request.session.title).foregroundStyle(Theme.text)) \(Text("· \(request.session.machine.unbroken)").foregroundStyle(Theme.tertiary))")
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
             Image(systemName: "chevron.right").font(.caption2.weight(.bold)).foregroundStyle(Theme.tertiary)
         }
         .font(Theme.meta.weight(.medium))
-        .lineLimit(1)
         #if os(iOS)
         .frame(minHeight: 44)
         #else
