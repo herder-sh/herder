@@ -125,14 +125,19 @@ struct ActivityPanel: View {
     /// Closes the sheet, where there is one to close.
     var close: (() -> Void)?
     @State private var picked: JobKey?
+    /// The failed job whose Fix with AI asks before it starts a full-access session.
+    @State private var fixing: JobKey?
 
     var body: some View {
-        if let picked, fleet.activity[picked] != nil {
-            ActivityDetail(fleet: fleet, key: picked) { self.picked = nil }
-        } else {
-            ActivityList(items: fleet.activityItems, clear: fleet.clearFinished, close: close,
-                         open: { picked = $0 }, retry: fleet.retry, fix: { key in Task { await fleet.fix(key) } })
+        Group {
+            if let picked, fleet.activity[picked] != nil {
+                ActivityDetail(fleet: fleet, key: picked) { self.picked = nil }
+            } else {
+                ActivityList(items: fleet.activityItems, clear: fleet.clearFinished, close: close,
+                             open: { picked = $0 }, retry: fleet.retry, fix: { fixing = $0 })
+            }
         }
+        .fixConfirmation($fixing, fleet: fleet)
     }
 }
 
@@ -243,7 +248,7 @@ struct ActivityRow: View {
                     }
                     .buttonStyle(.primary)
                 case .failed:
-                    if item.fixable { Button("Fix with AI", systemImage: "sparkles", action: fix).buttonStyle(.ghost) }
+                    if item.fixable { Button("Fix with AI…", systemImage: "sparkles", action: fix).buttonStyle(.ghost) }
                     Button("Retry", action: retry).buttonStyle(.secondary)
                 default: EmptyView()
                 }
@@ -266,6 +271,8 @@ struct ActivityDetail: View {
     let key: JobKey
     let back: () -> Void
     @Environment(\.openURL) private var openURL
+    /// Set while Fix with AI asks before it starts a full-access session.
+    @State private var fixing: JobKey?
 
     var body: some View {
         let progress = fleet.progress(key)
@@ -347,8 +354,9 @@ struct ActivityDetail: View {
                     message: fleet.activity[key]?.connection == nil ? "" : "The log below shows what it printed.") {
                 Button("Retry", systemImage: "arrow.clockwise") { fleet.retry(key) }.buttonStyle(.primary)
                 if fleet.canFix(key) {
-                    Button("Fix with AI", systemImage: "sparkles") { Task { await fleet.fix(key) } }
+                    Button("Fix with AI…", systemImage: "sparkles") { fixing = key }
                         .buttonStyle(.secondary)
+                        .fixConfirmation($fixing, fleet: fleet)
                 }
             }
         default:
