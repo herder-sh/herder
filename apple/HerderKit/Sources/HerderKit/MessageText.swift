@@ -172,10 +172,10 @@ enum PictureChip: AttributedStringKey {
         let picture: MessagePicture
 
         var body: some View {
-            HStack(spacing: 5) {
+            HStack(spacing: Space.p4) {
                 if let data = picture.data, let thumbnail = Thumbnail(data: data) {
                     thumbnail.image.resizable().scaledToFill()
-                        .frame(width: 14, height: 14).clipShape(.rect(cornerRadius: 3))
+                        .frame(width: 14, height: 14).clipShape(.rect(cornerRadius: Radius.xs))
                 } else {
                     SwiftUI.Image(systemName: "photo").foregroundStyle(Theme.tertiary)
                 }
@@ -184,10 +184,10 @@ enum PictureChip: AttributedStringKey {
             }
             .font(.callout)
             .lineLimit(1)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 2)
-            .background(Theme.raised, in: .rect(cornerRadius: 6))
-            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.stroke))
+            .padding(.horizontal, Space.p6)
+            .padding(.vertical, Space.p2)
+            .background(Theme.raised, in: .rect(cornerRadius: Radius.sm))
+            .overlay(RoundedRectangle(cornerRadius: Radius.sm).strokeBorder(Theme.stroke))
             .fixedSize()
         }
     }
@@ -198,9 +198,9 @@ private struct PicturePopover: View {
     let picture: MessagePicture
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Space.p12) {
             HStack {
-                Text(picture.name).font(.headline).foregroundStyle(Theme.text)
+                Text(picture.name).font(Theme.heading).foregroundStyle(Theme.text)
                 Text(picture.detail).foregroundStyle(Theme.tertiary)
             }
             if let data = picture.data {
@@ -209,7 +209,7 @@ private struct PicturePopover: View {
                 ProgressView().tint(Theme.tertiary).frame(width: 320, height: 200)
             }
         }
-        .padding(14)
+        .padding(Space.p16)
         .frame(minWidth: 320)
         .presentationCompactAdaptation(.sheet)
     }

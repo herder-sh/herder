@@ -93,7 +93,8 @@ struct TurnWork: Hashable, Identifiable {
     /// "Working" while the turn runs; then "Worked for 1m 5s", or "Worked" without a duration.
     var title: String {
         if running { return "Working" }
-        guard let duration else { return "Worked" }
+        // Under a second reads as no time at all: "Worked for 0s" says nothing.
+        guard let duration, duration >= 1 else { return "Worked" }
         let seconds = Int(duration.rounded())
         let (hours, minutes) = (seconds / 3600, seconds % 3600 / 60)
         if hours > 0 { return "Worked for \(hours)h \(minutes)m" }

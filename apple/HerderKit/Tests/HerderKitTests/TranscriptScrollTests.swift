@@ -189,8 +189,10 @@ final class TranscriptScrollTests {
                                                body: .assistantMessage(text: String(repeating: "word ", count: 200))))),
         ], streaming: []), to: script.key)
         await Self.wait { scroll.height > height && scroll.atEnd }
+        // By the view's top: the turn still running grows below as the view moves.
+        let top = scroll.top
         await Self.wheel(scroll, 600)
-        #expect(abs(scroll.fromEnd - 600) <= 1, "\(scroll.position)\n\(transcriptLog())")
+        #expect(abs(top - scroll.top - 600) <= 1, "\(scroll.position)\n\(transcriptLog())")
     }
 
     /// Drawing a page more each time the reader neared the top of what was drawn put them back

@@ -160,8 +160,9 @@ pub fn entry(cx: &Context, entry: &Entry) -> Option<gtk::Widget> {
                 separator.set_hexpand(true);
                 separator.set_valign(gtk::Align::Center);
             }
+            // An account's email breaks only after its "@", not mid-name.
             let label = gtk::Label::builder()
-                .label(text)
+                .label(crate::design::unbroken(text))
                 .wrap(true)
                 .wrap_mode(pango::WrapMode::WordChar)
                 .justify(gtk::Justification::Center)
@@ -831,6 +832,7 @@ fn output_label(text: &str) -> gtk::Label {
     label
 }
 
+/// The visible labels' texts as they read, without the joiners and breaks `unbroken` adds.
 #[cfg(test)]
 pub fn texts(widget: &gtk::Widget) -> Vec<String> {
     let mut out = Vec::new();
@@ -839,7 +841,13 @@ pub fn texts(widget: &gtk::Widget) -> Vec<String> {
         match widget.downcast_ref::<gtk::Label>() {
             Some(label) if label.get_visible() => {
                 if !label.text().is_empty() {
-                    out.push(label.text().into());
+                    out.push(
+                        label
+                            .text()
+                            .chars()
+                            .filter(|c| !matches!(c, '\u{2060}' | '\u{200B}'))
+                            .collect(),
+                    );
                 }
             }
             _ if widget.get_visible() => {

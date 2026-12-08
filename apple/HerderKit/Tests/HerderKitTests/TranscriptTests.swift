@@ -476,6 +476,8 @@ struct DefaultAccountTests {
         #expect(title(125) == "Worked for 2m 5s")
         #expect(title(3720) == "Worked for 1h 2m")
         #expect(title(nil) == "Worked")
+        #expect(title(0) == "Worked")
+        #expect(title(0.4) == "Worked")
     }
 
     @Test func aRunOfToolCallsSumsUpByKind() {

@@ -72,14 +72,14 @@ private struct SelectTextSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Text("Select Text").font(.headline).foregroundStyle(Theme.text)
+            HStack(spacing: Space.p8) {
+                Text("Select Text").font(Theme.heading).foregroundStyle(Theme.text)
                 Spacer()
                 IconButton(symbol: "doc.on.doc", help: "Copy") { Clipboard.string = text }
                 IconButton(symbol: "xmark", help: "Close") { dismiss() }
                     .keyboardShortcut(.cancelAction)
             }
-            .padding(16)
+            .padding(Space.p16)
             Rectangle().fill(Theme.stroke).frame(height: 1)
             SelectableText(text: text)
         }

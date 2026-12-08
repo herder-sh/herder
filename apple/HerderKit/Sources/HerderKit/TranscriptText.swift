@@ -101,10 +101,10 @@ private struct CopiedBadge: View {
 
     var body: some View {
         Label("Copied", systemImage: "checkmark")
-            .font(.caption.weight(.semibold))
+            .font(Theme.caption)
             .foregroundStyle(Theme.canvas)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
+            .padding(.horizontal, Space.p8)
+            .padding(.vertical, Space.p2)
             .background(Theme.text, in: .capsule)
             .fixedSize()
     }
@@ -124,6 +124,8 @@ typealias PlatformColor = NSColor
 extension TranscriptText {
     /// Inline code against the text around it.
     static let codeScale: CGFloat = 0.88
+    /// A Markdown heading against the prose: 13 to 15 pt on the Mac, 17 to 20 on iOS.
+    static let headingScale: CGFloat = 1.16
 
     /// `string` in the text views' attributes: its SwiftUI colours, the fonts and paragraphs
     /// `MarkdownText` gives its prose, and Markdown's bold, italic, code and strikethrough.
@@ -147,8 +149,10 @@ extension TranscriptText {
         for run in string.runs {
             defer { previous = run[PictureChip.self] }
             var font = switch run[MarkdownText.Role.self] {
-            case .heading: PlatformFont.preferredFont(forTextStyle: .headline)
-            case .label: PlatformFont.systemFont(ofSize: PlatformFont.preferredFont(forTextStyle: .caption1).pointSize, weight: .semibold)
+            // A heading a step above the prose, as `Theme.heading` is above `Theme.body`; a label
+            // the prose's size, semibold, as `Theme.title` is.
+            case .heading: PlatformFont.systemFont(ofSize: (base.pointSize * headingScale).rounded(), weight: .semibold)
+            case .label: PlatformFont.systemFont(ofSize: base.pointSize, weight: .semibold)
             case .marker: PlatformFont.monospacedDigitSystemFont(ofSize: base.pointSize, weight: .regular)
             case .quote: text.adding(italic: true)
             case nil: text
@@ -191,7 +195,6 @@ extension TranscriptText {
                 .foregroundColor: run.swiftUI.foregroundColor.map(PlatformColor.init) ?? color,
                 .paragraphStyle: paragraph,
             ]
-            if run[MarkdownText.Role.self] == .label { attributes[.kern] = 0.6 }
             if let background = run.swiftUI.backgroundColor { attributes[.backgroundColor] = PlatformColor(background) }
             if let link = run.link {
                 attributes[.link] = link

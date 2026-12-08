@@ -97,8 +97,8 @@ struct MarkdownTableView: View {
             }
         }
         return TranscriptText(string: string, style: .callout, alignment: textAlignment(table.alignments[column]))
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
+            .padding(.horizontal, Space.p12)
+            .padding(.vertical, Space.p8)
             .frame(maxWidth: .infinity, maxHeight: .infinity,
                    alignment: Alignment(horizontal: horizontal(table.alignments[column]), vertical: .center))
     }
@@ -125,6 +125,8 @@ struct MarkdownTableView: View {
 struct TableLayout: Layout {
     /// How narrow a column gets before the table scrolls instead, padding included.
     static let narrowest: CGFloat = 120
+    /// How wide a column of a table that scrolls gets, padding included: a line of a long cell.
+    static let widest: CGFloat = 280
 
     let columns: Int
     let width: CGFloat?
@@ -170,12 +172,14 @@ struct TableLayout: Layout {
 
     /// Columns at their natural widths while they fit. Past that each keeps up to `narrowest`, and
     /// the width left over goes to the columns by how much more they would take, so a column of
-    /// short words stays whole while long prose wraps. Too narrow for that, the table scrolls.
+    /// short words stays whole while long prose wraps. Too narrow for that, the table scrolls,
+    /// its columns at their natural widths up to `widest`: squeezed to `narrowest` as well, a
+    /// cell of prose wrapped to a word a line and made its row several times its height.
     static func share(_ natural: [CGFloat], within width: CGFloat?) -> [CGFloat] {
         guard let width, natural.reduce(0, +) > width else { return natural }
         let least = natural.map { min($0, narrowest) }
         let spare = width - least.reduce(0, +)
-        guard spare > 0 else { return least }
+        guard spare > 0 else { return natural.map { min($0, widest) } }
         let wanted = zip(natural, least).map { $0 - $1 }
         // More than `spare`, as the natural widths overflow `width`.
         let total = wanted.reduce(0, +)

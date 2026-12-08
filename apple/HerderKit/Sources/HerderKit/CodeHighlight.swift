@@ -47,13 +47,14 @@ enum CodeHighlight {
             guard let range = Range(token.range, in: code),
                   let start = AttributedString.Index(range.lowerBound, within: result),
                   let end = AttributedString.Index(range.upperBound, within: result) else { continue }
-            let color: Color
-            switch token.kind {
-            case .string: color = Color(light: 0x326529, dark: 0xA3D192)
-            case .comment: color = Color(light: 0x626970, dark: 0x8C96A1)
-            case .number: color = Color(light: 0x8A4C12, dark: 0xF0B06E)
-            case .keyword: color = Color(light: 0x754499, dark: 0xC7A3E8)
-            case .key: color = Color(light: 0x236A89, dark: 0x7AC2E6)
+            // The status palette, so code shares the app's few colours: each reads on a code block
+            // in light and dark.
+            let color = switch token.kind {
+            case .string: Theme.success
+            case .comment: Theme.tertiary
+            case .number: Theme.attention
+            case .keyword: Theme.merged
+            case .key: Theme.link
             }
             result[start..<end].foregroundColor = color
         }
