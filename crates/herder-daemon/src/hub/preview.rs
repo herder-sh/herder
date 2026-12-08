@@ -34,7 +34,9 @@ pub async fn preview(
     std::fs::create_dir(store.path().join("db"))?;
     let id = ArtifactId::new(Ulid::generate().to_string());
     let url = origin.join(&format!("a/{id}"))?.to_string();
-    let artifacts = Arc::new(Artifacts::open(store.path(), origin)?);
+    let objects =
+        super::artifact_storage::open(&crate::config::ArtifactStorage::Disk, store.path())?;
+    let artifacts = Arc::new(Artifacts::open(store.path(), objects, origin, None)?);
     let mut watched = Watched {
         id,
         head: None,
@@ -112,6 +114,7 @@ impl Watched {
         };
         artifacts
             .publish(HostId::new("preview"), version.clone(), name, file)
+            .await
             .map_err(|refusal| anyhow::anyhow!("the preview store refused it: {refusal:?}"))?;
         self.head = Some(version.version_id);
         self.seen = Some(stamp);
