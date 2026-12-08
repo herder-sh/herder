@@ -48,19 +48,7 @@ struct SecretStoreAsk: View {
     @State private var sets: [String] = []
     @State private var problem: String?
 
-    init(fleet: Fleet, hostId: HostId, secret: SecretStoreRequest, picked: Binding<String?>) {
-        self.fleet = fleet
-        self.hostId = hostId
-        self.secret = secret
-        _picked = picked
-    }
-
-    /// The ask with `hub` and its `sets` already known, for previews and tests.
-    init(fleet: Fleet, hostId: HostId, secret: SecretStoreRequest, picked: Binding<String?>, hub: Machine, sets: [String]) {
-        self.init(fleet: fleet, hostId: hostId, secret: secret, picked: picked)
-        _hub = State(initialValue: hub)
-        _sets = State(initialValue: sets)
-    }
+    @Environment(\.storeAskPreset) private var preset
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.p12) {
@@ -73,7 +61,8 @@ struct SecretStoreAsk: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            // The facts as grouped rows, as the removal confirmations show theirs.
+            // The facts as rows between hairlines: the request card around them is their group,
+            // so no box of their own inside it.
             VStack(spacing: 0) {
                 fact(KeyValueRow("From", "\(secret.path) · \(Self.size(secret.bytes))", mono: true))
                 RowDivider()
@@ -91,7 +80,6 @@ struct SecretStoreAsk: View {
                 fact(KeyValueRow("Fingerprint", secret.fingerprint, mono: true))
             }
             .environment(\.keyWidth, 88)
-            .surface()
             if let problem {
                 Callout(.warning, title: "Can’t store it yet", message: problem)
             }
@@ -100,7 +88,7 @@ struct SecretStoreAsk: View {
     }
 
     private func fact(_ row: some View) -> some View {
-        row.padding(.horizontal, Theme.cellPadding).padding(.vertical, Space.p8)
+        row.padding(.vertical, Space.p8)
     }
 
     private var chosen: String { picked ?? secret.set }
@@ -111,7 +99,11 @@ struct SecretStoreAsk: View {
     }
 
     private func load() async {
-        guard hub == nil else { return }
+        if let preset {
+            hub = preset.hub
+            sets = preset.sets
+            return
+        }
         do {
             let hub = try await fleet.ownedHub(of: hostId)
             self.hub = hub
@@ -133,4 +125,14 @@ struct SecretStoreAsk: View {
     nonisolated static func size(_ bytes: UInt64) -> String {
         bytes < 1024 ? "\(bytes) B" : ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
     }
+}
+
+/// The hub and its sets a store ask shows without asking the machine, for previews and tests.
+struct StoreAskPreset {
+    let hub: Machine
+    let sets: [String]
+}
+
+extension EnvironmentValues {
+    @Entry var storeAskPreset: StoreAskPreset?
 }
