@@ -163,6 +163,7 @@ fn artifact_response(
             response = response.header(CONTENT_TYPE, "text/html; charset=utf-8")
                 .header(CONTENT_SECURITY_POLICY, "default-src 'none'; style-src 'unsafe-inline'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
             let title = escape(&content.title);
+            let mark = include_str!("../../../../site/favicon.svg");
             let mut list = String::new();
             for (index, record) in versions.iter().enumerate() {
                 let number = versions.len() - index;
@@ -223,14 +224,16 @@ fn artifact_response(
 body{{margin:0;display:grid;grid-template-rows:auto minmax(0,1fr);height:100dvh;background:var(--canvas);color:var(--text)}}
 header{{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:12px;padding:12px 24px;border-bottom:1px solid var(--stroke);background:var(--card)}}
 .identity{{display:flex;align-items:center;gap:12px;min-width:0}}
-.brand{{font-size:19px;font-weight:700;letter-spacing:-.055em;padding-right:12px;border-right:1px solid var(--stroke)}}
+.brand{{display:inline-flex;align-items:center;gap:8px;flex-shrink:0;padding-right:12px;border-right:1px solid var(--stroke);font:700 15px/1 ui-monospace,monospace;letter-spacing:-.05em}}
+.mark{{display:flex;flex:none;width:28px;height:28px;overflow:hidden;border-radius:6px}}
+.mark svg{{display:block;width:100%;height:100%}}
 h1{{font-size:15px;font-weight:600;line-height:1.35;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
 .views,.actions{{display:flex;align-items:center;gap:8px}}
 .actions{{justify-self:end}}
 .views{{gap:2px;padding:3px;background:var(--pane);border:1px solid var(--stroke);border-radius:10px}}
 a,summary,.views span{{display:flex;align-items:center;justify-content:center;min-height:36px;padding:0 12px;font-size:13px;font-weight:600;color:var(--text);text-decoration:none;border-radius:7px;white-space:nowrap}}
 .views a{{color:var(--secondary)}}
-.views [aria-current=page]{{background:var(--card);color:var(--text);box-shadow:0 1px 3px #0002}}
+.views [aria-current=page]{{background:var(--card);color:var(--text);box-shadow:inset 0 -2px var(--accent),0 1px 3px #0002}}
 .actions > a,summary{{border:1px solid var(--stroke-strong)}}
 a:hover:not([aria-current=page]),summary:hover{{background:var(--raised)}}
 :focus-visible{{outline:2px solid var(--accent);outline-offset:2px}}
@@ -254,7 +257,7 @@ pre{{height:100%;margin:0;padding:24px;overflow:auto;white-space:pre-wrap;overfl
   .actions{{grid-column:1/-1;justify-self:start}}
 }}
 </style></head><body><header>
-<div class="identity"><span class="brand">herder</span><h1>{title}</h1></div>
+<div class="identity"><span class="brand"><span class="mark" aria-hidden="true">{mark}</span>herder</span><h1>{title}</h1></div>
 {tabs}
 <nav class="actions" aria-label="Artifact actions">
 <details><summary>Versions</summary><ul><li><a href='/a/{id}'>Latest</a></li>{list}</ul></details>
