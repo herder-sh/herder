@@ -67,9 +67,9 @@ pub struct Sections {
 struct State {
     sender: Option<Sender>,
     ops: Option<Rc<dyn MachineOps>>,
-    /// What **Add Hub…** does: Add a Machine.
+    /// What **Add hub…** does: Add a Machine.
     add_hub: Option<Rc<dyn Fn()>>,
-    /// What **Open Secrets** does with the hub's host id.
+    /// What **Open secrets** does with the hub's host id.
     open_hub: Option<OpenHub>,
     all: Vec<Machine>,
     page: Option<Page>,
@@ -938,7 +938,7 @@ impl Sections {
     }
 
     /// The ways to give a machine linked to no hub one: each connected hub this device owns,
-    /// linked to by Back Up Here, adding a hub you have, and running one on the machine with
+    /// linked to by Back up here, adding a hub you have, and running one on the machine with
     /// `herder hub install`. The first hub you own is the primary action.
     fn hub_choices(
         &self,
@@ -959,7 +959,7 @@ impl Sections {
             } else {
                 Kind::Secondary
             };
-            let button = design::button("Back Up Here", kind);
+            let button = design::button("Back up here", kind);
             button.set_valign(gtk::Align::Center);
             button.set_sensitive(!working);
             let this = self.clone();
@@ -999,7 +999,7 @@ impl Sections {
             .title(glib::markup_escape_text(title))
             .subtitle(glib::markup_escape_text(subtitle))
             .build();
-        let button = design::button("Add Hub…", Kind::Secondary);
+        let button = design::button("Add hub…", Kind::Secondary);
         button.set_valign(gtk::Align::Center);
         let this = self.clone();
         button.connect_clicked(move |_| {
@@ -1036,7 +1036,7 @@ impl Sections {
         }
         let working = self.working(&machine.host_id, "secrets");
         let open = |hub: &HostId| {
-            let button = design::button("Open Secrets", Kind::Secondary);
+            let button = design::button("Open secrets", Kind::Secondary);
             button.set_valign(gtk::Align::Center);
             let this = self.clone();
             let hub = hub.clone();

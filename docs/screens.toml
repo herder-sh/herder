@@ -266,7 +266,7 @@ linux = { todo = "P26.46" }
 
 [[screen]]
 id = "hub-secrets"
-name = "A hub's Secrets tab, its New Set and secret sheets"
+name = "A hub's Secrets tab, its New set and secret sheets"
 apple = "HubSecretsTab"
 linux = { todo = "P26.46" }
 

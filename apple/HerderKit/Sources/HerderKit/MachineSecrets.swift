@@ -95,7 +95,7 @@ struct SecretsSection: View {
     }
 
     private func openSecrets(_ hub: HostId) -> some View {
-        Button("Open Secrets") { pages.open(.hub(hub, tab: .secrets)) }
+        Button("Open secrets") { pages.open(.hub(hub, tab: .secrets)) }
             .buttonStyle(.secondary)
             .controlSize(.small)
     }

@@ -6,7 +6,7 @@ import Herder
 import SwiftUI
 import Testing
 
-/// Draws the hub's Secrets tab (with sets, and with none), its New Set and secret sheets, the
+/// Draws the hub's Secrets tab (with sets, and with none), its New set and secret sheets, the
 /// confirmations that delete a secret or a set and unlink a machine, a machine's Backup and
 /// Secrets sections (linked to a hub, and linked to none), and an agent's store-secret ask, at
 /// a Mac's and an iPhone's width, dark and light. Attaches each; with `HERDER_SCREENSHOT_DIR`

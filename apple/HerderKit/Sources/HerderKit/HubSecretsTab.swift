@@ -22,7 +22,7 @@ struct HubSecretsTab: View {
                 ProgressView().frame(maxWidth: .infinity).padding(.vertical, Space.p40)
             case .failed(let why):
                 Callout(tone: .danger, title: "Couldn’t list the secrets", message: why) {
-                    Button("Try Again") { Task { await secrets.reload() } }.buttonStyle(.secondary)
+                    Button("Try again") { Task { await secrets.reload() } }.buttonStyle(.secondary)
                 }
                 .accessibilityIdentifier("secrets-error")
             case .loaded where secrets.sets.isEmpty:
@@ -59,7 +59,7 @@ struct HubSecretsTab: View {
     /// The one way to add a set: the primary action of an empty tab, a quiet one in the Sets
     /// header once there are some.
     private var newSetButton: some View {
-        Button("New Set…") { creatingSet = true }
+        Button("New set…") { creatingSet = true }
             .controlSize(.small)
             .accessibilityIdentifier("secret-set-new")
     }
@@ -185,10 +185,10 @@ private struct SetSection: View {
                 Text("\(inSet.count)").font(Theme.meta.monospacedDigit()).foregroundStyle(Theme.tertiary)
                 Spacer(minLength: Space.p8)
                 MoreMenu(help: "Actions for the set \(set.name)") {
-                    Button("Add Secret…", systemImage: "plus", action: add)
+                    Button("Add secret…", systemImage: "plus", action: add)
                     Divider()
                     // The hub deletes only an empty set: its secrets go one by one first.
-                    Button("Delete Set…", systemImage: "trash", role: .destructive, action: deleteSet)
+                    Button("Delete set…", systemImage: "trash", role: .destructive, action: deleteSet)
                         .disabled(!inSet.isEmpty)
                 }
                 .controlSize(.small)
@@ -248,10 +248,10 @@ private struct SecretRow: View {
             Text(HubSecretsTab.ago(secret.updatedAt)).font(Theme.meta.monospacedDigit()).foregroundStyle(Theme.tertiary)
                 .help("Value last saved")
         } menu: {
-            Button("Replace Value…", systemImage: "arrow.triangle.2.circlepath", action: replace)
+            Button("Replace value…", systemImage: "arrow.triangle.2.circlepath", action: replace)
                 .accessibilityIdentifier("secret-replace-\(secret.set)-\(secret.name)")
             Divider()
-            Button("Delete Secret…", systemImage: "trash", role: .destructive, action: delete)
+            Button("Delete secret…", systemImage: "trash", role: .destructive, action: delete)
                 .accessibilityIdentifier("secret-delete-\(secret.set)-\(secret.name)")
         }
         .accessibilityElement(children: .contain)
@@ -278,7 +278,7 @@ struct NewSetSheet: View {
             }
         } footer: {
             Spacer()
-            Button("Create Set", action: create)
+            Button("Create set", action: create)
                 .buttonStyle(.primary)
                 .keyboardShortcut(.defaultAction)
                 .disabled(sending || name.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -334,7 +334,7 @@ struct SecretEditorSheet: View {
                         TextInput(placeholder: "Value", text: $editor.value.text, mono: true, secure: true)
                             .accessibilityIdentifier("secret-value")
                     }
-                    Button("From File…") { choosingFile = true }
+                    Button("From file…") { choosingFile = true }
                         .buttonStyle(.secondary)
                         .accessibilityIdentifier("secret-from-file")
                 }
@@ -349,7 +349,7 @@ struct SecretEditorSheet: View {
                 Task { if await editor.save() { dismiss() } }
             } label: {
                 if editor.sending { ProgressView().controlSize(.small).tint(Theme.onAccent) } else {
-                    Text(editor.replacing ? "Replace Value" : "Add Secret")
+                    Text(editor.replacing ? "Replace value" : "Add secret")
                 }
             }
             .buttonStyle(.primary)

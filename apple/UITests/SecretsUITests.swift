@@ -2,7 +2,7 @@ import XCTest
 
 /// Manages a hub's secrets: against the fake hub (`fake_daemon --hub` prints its link; pass
 /// it to `xcodebuild test` as `TEST_RUNNER_HERDER_HUB_LINK`), whose hosts are `devbox` and
-/// `laptop`, opens its page from Hub and its Secrets tab, adds a set with New Set, adds a secret
+/// `laptop`, opens its page from Hub and its Secrets tab, adds a set with New set, adds a secret
 /// to it and grants the set to a host, then goes back to Hub.
 final class SecretsUITests: XCTestCase {
     @MainActor
@@ -20,12 +20,12 @@ final class SecretsUITests: XCTestCase {
         XCTAssertTrue(secrets.waitForExistence(timeout: 15), "the hub's page has no Secrets tab")
         secrets.tap()
 
-        // A set, named in the New Set sheet.
+        // A set, named in the New set sheet.
         let newSet = app.buttons["secret-set-new"].firstMatch
         XCTAssertTrue(newSet.waitForExistence(timeout: 15), "the hub's page did not list its sets")
         newSet.tap()
         let name = app.textFields["secret-set-name"]
-        XCTAssertTrue(name.waitForExistence(timeout: 10), "New Set did not ask for a name")
+        XCTAssertTrue(name.waitForExistence(timeout: 10), "New set did not ask for a name")
         let set = "ci-\(Int.random(in: 1000...9999))"
         enter(set, into: name)
         app.buttons["secret-set-create"].tap()

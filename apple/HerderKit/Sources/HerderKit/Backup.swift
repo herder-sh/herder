@@ -114,7 +114,7 @@ struct BackupSection: View {
                 case .linked(let hub):
                     linked(hub)
                 case .nowhere:
-                    HubChoices(fleet: fleet, machine: machine, sheet: $sheet, use: "Back Up Here", working: working) { hub in
+                    HubChoices(fleet: fleet, machine: machine, sheet: $sheet, use: "Back up here", working: working) { hub in
                         run { try await fleet.link(machine, to: hub, backup: true, secrets: true) }
                     }
                 }
@@ -263,7 +263,7 @@ struct HubChoices: View {
     }
 
     private var addHub: some View {
-        Button("Add Hub…") { sheet = .addMachine(.hasHerder) }.buttonStyle(.secondary).controlSize(.small)
+        Button("Add hub…") { sheet = .addMachine(.hasHerder) }.buttonStyle(.secondary).controlSize(.small)
     }
 
     /// Running a hub on the machine as an Activity job: its step while it runs; the command
@@ -284,7 +284,7 @@ struct HubChoices: View {
                 if let progress, !progress.finished {
                     JobBadge(progress: progress)
                 } else {
-                    Button("Run Hub Here") { fleet.setUpHub(on: machine.hostId) }
+                    Button("Run hub here") { fleet.setUpHub(on: machine.hostId) }
                         .buttonStyle(HerderButtonStyle(primary ? .primary : .secondary))
                         .controlSize(.small)
                         .disabled(working)
