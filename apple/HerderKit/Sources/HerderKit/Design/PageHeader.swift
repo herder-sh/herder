@@ -92,11 +92,11 @@ extension EnvironmentValues {
 #Preview("PageHeader") {
     VStack(spacing: 0) {
         PageHeader(title: "Board", status: "9 open · 3 working") {
-            PaneButton(title: "New Session", symbol: "plus", prominent: true) {}
+            PaneButton(title: "New session", symbol: "plus", prominent: true) {}
         }
         PageHeader(title: "Providers", status: "5 accounts · 1 needs sign-in · 3 updates") {
-            PaneButton(title: "Update All (3)", symbol: "arrow.down.circle") {}
-            PaneButton(title: "Add Account", symbol: "plus", prominent: true) {}
+            PaneButton(title: "Update all (3)", symbol: "arrow.down.circle") {}
+            PaneButton(title: "Add account", symbol: "plus", prominent: true) {}
         }
     }
     .frame(width: 760)

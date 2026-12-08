@@ -17,7 +17,7 @@ import SwiftUI
 /// a full-width button give its label `.frame(maxWidth: .infinity)`.
 ///
 /// ```swift
-/// Button("Add Account", systemImage: "plus") { … }.buttonStyle(.primary)
+/// Button("Add account", systemImage: "plus") { … }.buttonStyle(.primary)
 /// Button("Edit…") { … }.buttonStyle(.secondary).controlSize(.small)
 /// ```
 struct HerderButtonStyle: ButtonStyle {
