@@ -97,6 +97,18 @@ struct YouTests {
         #expect(sections.summary(current) == "this device · on 5 machines")
     }
 
+    /// A browser's row says where it is signed in and since when, and whose it is when not yours.
+    @Test func aBrowsersRowSaysWhereAndWhose() throws {
+        let now = try #require(Timestamp.date("2026-11-12T12:00:00Z"))
+        let session = BrowserSession(sessionId: "01J9BROWSER", personId: "sam", hostname: "hub.example.test",
+                                     client: "Firefox on Linux", createdAt: "2026-11-12T10:00:00Z",
+                                     expiresAt: "2026-12-12T10:00:00Z")
+        let mine = YouBrowser(hostId: "hub", hub: "studio", session: session)
+        #expect(YouSections.detail(mine, now: now).hasPrefix("hub.example.test · signed in "))
+        let theirs = YouBrowser(hostId: "hub", hub: "studio", session: session, person: "Sam")
+        #expect(YouSections.detail(theirs, now: now).hasPrefix("Sam · hub.example.test · "))
+    }
+
     @Test func devicesSayHowManyMachinesTheyAreOn() {
         let you = You.demo(now: .now)
         #expect(you.devices.map(YouSections.name) == ["iPhone", "Mac", "Terminal on trash-can-01"])

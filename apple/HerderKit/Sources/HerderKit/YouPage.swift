@@ -345,6 +345,7 @@ struct YouPage: View {
     @State private var shown: YouSheet?
     @State private var signingOut: DestructiveAction?
     @State private var error: String?
+    @State private var browsers: [YouBrowser] = []
     @Environment(\.signPasskey) private var sign
     @Environment(\.pages) private var pages
 
@@ -370,6 +371,8 @@ struct YouPage: View {
                                 signOut: { signingOut = signOutAction($0, machines: machines) },
                                 addDevice: fleet.canShare ? { sheet = .addDevice } : nil,
                                 approveBrowser: fleet.machines.isEmpty ? nil : { sheet = .approveBrowser },
+                                browsers: browsers,
+                                signOutBrowser: { signingOut = signOutAction($0) },
                                 recovery: { pages.open(.recovery) })
                 } else if people.failures.isEmpty {
                     ProgressView().frame(maxWidth: .infinity, minHeight: 120)
@@ -385,8 +388,10 @@ struct YouPage: View {
         }
         .background(.ground)
         .navigationTitle("You")
-        .refreshable { await people.reload(machines) }
-        .task(id: machines.filter { $0.connection == .connected }.map(\.hostId)) { await people.reload(machines) }
+        .refreshable { await reload(machines) }
+        .task(id: machines.filter { $0.connection == .connected }.map(\.hostId)) { await reload(machines) }
+        // A browser approved from here shows once its sheet closes.
+        .onChange(of: sheet) { if sheet == nil { Task { await reload(machines) } } }
         .sheet(item: $shown, onDismiss: { Task { await people.reload(machines) } }) { shown in
             if let you {
                 switch shown {
@@ -403,6 +408,28 @@ struct YouPage: View {
     }
 
     /// What signing `device` out of `machines` asks first.
+    private func reload(_ machines: [Machine]) async {
+        await people.reload(machines)
+        browsers = await fleet.browserSessions(me: FleetPeople.me(machines), people: people.people)
+    }
+
+    private func signOutAction(_ browser: YouBrowser) -> DestructiveAction {
+        DestructiveAction(
+            verb: "Sign out", object: "browser", identity: browser.session.client,
+            detail: browser.session.hostname, scope: .machine(browser.hub),
+            consequences: ["It stops using herder on \(browser.session.hostname) at once."],
+            recovery: "Approve it again when it asks.") {
+            error = nil
+            do {
+                try await fleet.signOut(browser)
+            } catch {
+                return describe(error)
+            }
+            browsers.removeAll { $0.id == browser.id }
+            return nil
+        }
+    }
+
     private func signOutAction(_ device: Directory.Device, machines: [Machine]) -> DestructiveAction {
         let (people, sign) = (people, sign)
         return DestructiveAction(
@@ -462,6 +489,9 @@ struct YouSections: View {
     var addDevice: (() -> Void)?
     /// Opens Approve a Browser, for a browser signing in to a hub's web hostname.
     var approveBrowser: (() -> Void)?
+    /// The browsers signed in to your hubs, and signing one out.
+    var browsers: [YouBrowser] = []
+    var signOutBrowser: (YouBrowser) -> Void = { _ in }
     let recovery: () -> Void
     /// When the devices' last-seen times are counted from.
     var now = Date()
@@ -493,12 +523,19 @@ struct YouSections: View {
                     }
                 }
             }
-            if let approveBrowser {
+            if approveBrowser != nil || !browsers.isEmpty {
                 VStack(alignment: .leading, spacing: Space.p8) {
-                    SectionHeader("Browsers").padding(.horizontal, Space.p4)
+                    SectionHeader("Browsers", count: browsers.count).padding(.horizontal, Space.p4)
                     SettingsGroup {
-                        AddRow(title: Self.adding("Approve a browser"), action: approveBrowser)
-                            .accessibilityIdentifier("you-approve-browser")
+                        ForEach(Array(browsers.enumerated()), id: \.element.id) { index, browser in
+                            if index > 0 { RowDivider() }
+                            browserRow(browser)
+                        }
+                        if let approveBrowser {
+                            if !browsers.isEmpty { RowDivider() }
+                            AddRow(title: Self.adding("Approve a browser"), action: approveBrowser)
+                                .accessibilityIdentifier("you-approve-browser")
+                        }
                     }
                 }
             }
@@ -582,6 +619,26 @@ struct YouSections: View {
             EmptyView()
         }
         .accessibilityIdentifier("you-passkey-\(passkey.id)")
+    }
+
+    private func browserRow(_ browser: YouBrowser) -> some View {
+        DataRow(title: browser.session.client, subtitle: Self.detail(browser, now: now), open: nil) {
+            Self.mark("globe")
+        } accessories: {
+            EmptyView()
+        } menu: {
+            Button("Sign Out…", role: .destructive) { signOutBrowser(browser) }
+        }
+        .accessibilityIdentifier("you-browser-\(browser.session.sessionId)")
+    }
+
+    /// What tells a browser from another: "hub.example.test · signed in 2 hours ago", with
+    /// whose it is when not yours.
+    nonisolated static func detail(_ browser: YouBrowser, now: Date) -> String {
+        let formatter = RelativeDateTimeFormatter()
+        formatter.unitsStyle = .full
+        let since = browser.signedIn.map { "signed in \(formatter.localizedString(for: $0, relativeTo: now))" }
+        return ([browser.person, browser.session.hostname, since].compactMap(\.self)).joined(separator: " · ")
     }
 
     @ViewBuilder private func deviceRow(_ device: Directory.Device) -> some View {

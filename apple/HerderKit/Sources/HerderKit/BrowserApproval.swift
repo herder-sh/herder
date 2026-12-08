@@ -51,3 +51,41 @@ struct BrowserApproveSheet: View {
         }
     }
 }
+
+/// A browser signed in to one of your hubs, as You lists it.
+struct YouBrowser: Identifiable, Equatable {
+    /// The hub it is signed in to, and that hub's name.
+    let hostId: HostId
+    let hub: String
+    let session: BrowserSession
+    /// Whose it is, when not yours: an owner sees everyone's.
+    var person: String?
+
+    var id: String { "\(hostId)/\(session.sessionId)" }
+    var signedIn: Date? { Timestamp.date(session.createdAt) }
+}
+
+extension Fleet {
+    /// The browsers signed in to your connected hubs, oldest first. Machines that serve no web
+    /// hostname are passed over.
+    func browserSessions(me: PersonId?, people: [HostId: [PersonInfo]]) async -> [YouBrowser] {
+        var browsers: [YouBrowser] = []
+        for machine in machines where machine.connection == .connected {
+            guard case .browserSessions(let sessions)? = try? await client.send(hostId: machine.hostId,
+                                                                               command: .listBrowserSessions)
+            else { continue }
+            for session in sessions {
+                let person = session.personId == me ? nil
+                    : people[machine.hostId]?.first { $0.personId == session.personId }?.name
+                browsers.append(YouBrowser(hostId: machine.hostId, hub: machine.name, session: session, person: person))
+            }
+        }
+        return browsers.sorted { $0.session.createdAt < $1.session.createdAt }
+    }
+
+    /// Signs `browser` out of its hub: its cookie stops working at once.
+    func signOut(_ browser: YouBrowser) async throws {
+        _ = try await client.send(hostId: browser.hostId,
+                                  command: .revokeBrowserSession(sessionId: browser.session.sessionId))
+    }
+}
