@@ -264,6 +264,9 @@ func sampleProviderLogins(now: Date = .now) -> [ProviderLogin] {
         // The email shows under an owner's own name only, and a fallback says so.
         #expect(logins.map { HubLogins.subtitle($0, among: logins) }
             == ["Claude · ada@example.com", "Codex · fallback", "Claude"])
+        // On an iPhone the email has a line of its own, over the provider and fallback mark.
+        #expect(logins.map { HubLogins.email($0, among: logins) } == ["ada@example.com", nil, nil])
+        #expect(logins.map(HubLogins.kind) == ["Claude", "Codex · fallback", "Claude"])
     }
 
     @Test func eachStateReadsAsWhatItMeans() {

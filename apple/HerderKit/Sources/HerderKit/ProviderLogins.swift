@@ -157,9 +157,19 @@ final class HubLogins {
     /// when it is one.
     nonisolated static func subtitle(_ login: ProviderLogin, among: [ProviderLogin]) -> String {
         var parts = [ModelCatalog.providerName(login.provider)]
-        if let email = login.email, email != title(login, among: among) { parts.append(email) }
+        if let email = email(login, among: among) { parts.append(email) }
         if login.fallback { parts.append("fallback") }
         return parts.joined(separator: " · ")
+    }
+
+    /// Its email, when its title is something else.
+    nonisolated static func email(_ login: ProviderLogin, among: [ProviderLogin]) -> String? {
+        login.email.flatMap { $0 == title(login, among: among) ? nil : $0 }
+    }
+
+    /// Its provider, and "fallback" when it is one: its second line without the email.
+    nonisolated static func kind(_ login: ProviderLogin) -> String {
+        ([ModelCatalog.providerName(login.provider)] + (login.fallback ? ["fallback"] : [])).joined(separator: " · ")
     }
 
     /// "Cooling down, back in 59m", "Signed out", ...: whether the proxy can use `login` now.
@@ -262,7 +272,7 @@ final class LoginAdder {
 }
 
 /// The hub's provider logins: each one a row with its provider, email and state, tagged as the
-/// hub's, so shared by every machine on it; Add Login; and for owners a ⋯ menu per login with
+/// hub's, so shared by every machine on it; Add login; and for owners a ⋯ menu per login with
 /// Rename, Use Only as Fallback, Sign In Again and Delete from the hub.
 // screen: hub-logins
 struct ProviderLoginsSection: View {
@@ -277,6 +287,7 @@ struct ProviderLoginsSection: View {
     let remove: (ProviderLogin) -> Void
     @State private var renaming: ProviderLogin?
     @State private var label = ""
+    @Environment(\.touchLayout) private var touch
 
     init(logins: HubLogins, hub: String = "", owner: Bool = true, add: @escaping () -> Void,
          signInAgain: @escaping (ProviderLogin) -> Void = { _ in }, remove: @escaping (ProviderLogin) -> Void) {
@@ -317,7 +328,7 @@ struct ProviderLoginsSection: View {
                     // Every login here has the hub's scope: said once, over them all.
                     ScopeTag(.hub(hub))
                     if owner && !logins.logins.isEmpty {
-                        Button("Add Login", systemImage: "plus", action: add)
+                        Button("Add login", systemImage: "plus", action: add)
                             .buttonStyle(.primary)
                             .accessibilityIdentifier("provider-login-add")
                     }
@@ -333,7 +344,7 @@ struct ProviderLoginsSection: View {
                 EmptyState(symbol: "person.badge.key", title: "No logins yet",
                            message: "Add a Claude or Codex login, and every machine on \(Scope.hub(hub).place) can run sessions on it.") {
                     if owner {
-                        Button("Add Login", systemImage: "plus", action: add)
+                        Button("Add login", systemImage: "plus", action: add)
                             .buttonStyle(.primary)
                             .accessibilityIdentifier("provider-login-add")
                     }
@@ -370,21 +381,59 @@ struct ProviderLoginsSection: View {
         .accessibilityIdentifier("provider-logins-signed-out")
     }
 
-    private func row(_ login: ProviderLogin, among list: [ProviderLogin], compact: Bool) -> some View {
-        // The subtitle holds an email: it breaks after its "@", never inside "platform-engineering".
-        DataRow(title: HubLogins.title(login, among: list), subtitle: HubLogins.subtitle(login, among: list).unbroken) {
-            ProviderMark(provider: login.provider, size: 16).frame(width: 20)
-        } accessories: {
-            if let tone = HubLogins.stateTone(login.state) {
-                Badge(compact ? HubLogins.shortStateLabel(login.state) : HubLogins.stateLabel(login), tone: tone, dot: true)
-                    .help(login.message ?? "")
+    @ViewBuilder private func row(_ login: ProviderLogin, among list: [ProviderLogin], compact: Bool) -> some View {
+        Group {
+            if touch {
+                touchRow(login, among: list)
+            } else {
+                DataRow(title: HubLogins.title(login, among: list), subtitle: HubLogins.subtitle(login, among: list)) {
+                    ProviderMark(provider: login.provider, size: 16).frame(width: 20)
+                } accessories: {
+                    state(login, short: compact)
+                } menu: {
+                    menu(login)
+                }
             }
-            if logins.changing.contains(login.name) { ProgressView().controlSize(.small) }
-        } menu: {
-            menu(login)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("provider-login-\(login.name)")
+    }
+
+    /// A login on an iPhone. Its email is the account it is, so, unlike a `DataRow`'s subtitle,
+    /// it has a line of its own and is never cut: it and the name break only after their "@".
+    /// Under them, its provider with its state at the line's end.
+    private func touchRow(_ login: ProviderLogin, among list: [ProviderLogin]) -> some View {
+        let title = HubLogins.title(login, among: list)
+        return HStack(alignment: .top, spacing: Space.p12) {
+            ProviderMark(provider: login.provider, size: 16).frame(width: 20).padding(.top, Space.p2)
+            VStack(alignment: .leading, spacing: Space.p2) {
+                Text(title.unbroken).font(Theme.label).foregroundStyle(Theme.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let email = HubLogins.email(login, among: list) {
+                    Text(email.unbroken).font(Theme.meta).foregroundStyle(Theme.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                HStack(alignment: .firstTextBaseline, spacing: Space.p8) {
+                    Text(HubLogins.kind(login)).font(Theme.meta).foregroundStyle(Theme.secondary)
+                    Spacer(minLength: Space.p8)
+                    HStack(spacing: Space.p6) { state(login, short: true) }.fixedSize()
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            MoreMenu(help: "Actions for \(title)") { menu(login) }.controlSize(.small)
+        }
+        .padding(.horizontal, Theme.cellPadding)
+        .padding(.vertical, Space.p8)
+        .frame(minHeight: Theme.tallRowHeight)
+    }
+
+    /// Its state, when it isn't in use, and a spinner while a change to it is on its way.
+    @ViewBuilder private func state(_ login: ProviderLogin, short: Bool) -> some View {
+        if let tone = HubLogins.stateTone(login.state) {
+            Badge(short ? HubLogins.shortStateLabel(login.state) : HubLogins.stateLabel(login), tone: tone, dot: true)
+                .help(login.message ?? "")
+        }
+        if logins.changing.contains(login.name) { ProgressView().controlSize(.small) }
     }
 
     @ViewBuilder private func menu(_ login: ProviderLogin) -> some View {
@@ -463,7 +512,7 @@ struct AddProviderLoginSheet: View {
                     .accessibilityIdentifier("provider-login-start")
             } else {
                 Button { Task { if await adder.complete() { dismiss() } } } label: {
-                    label(adder.again == nil ? "Add Login" : "Sign In Again")
+                    label(adder.again == nil ? "Add login" : "Sign In Again")
                 }
                 .buttonStyle(.primary)
                 .disabled(adder.sending || adder.address.trimmingCharacters(in: .whitespaces).isEmpty)
