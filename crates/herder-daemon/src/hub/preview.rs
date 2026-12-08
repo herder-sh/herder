@@ -48,6 +48,8 @@ pub async fn preview(
         let serve = tokio::spawn(super::web::serve(
             listener,
             Some(artifacts.clone()),
+            None,
+            None,
             shutdown.clone(),
         ));
         loop {
