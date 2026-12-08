@@ -560,15 +560,17 @@ async fn receive(
                 file,
             }) => {
                 let result = if let Some(artifacts) = shared.artifacts.get().cloned() {
-                    let owner = host.clone();
-                    blocking(&shared.store, move |store| {
-                        if store.host_of(&file.session_id)?.as_ref() != Some(&owner) {
-                            return Ok(Err(herder_protocol::ArtifactPublishRefusal::Forbidden));
+                    // Only the ownership check holds the hub store: writing the artifact
+                    // happens after, so replication never waits on artifact storage.
+                    let session = file.session_id.clone();
+                    let owner = blocking(&shared.store, move |store| store.host_of(&session)).await;
+                    match owner {
+                        Ok(owner) if owner.as_ref() == Some(host) => {
+                            artifacts.publish(host.clone(), version, title, file).await
                         }
-                        Ok(artifacts.publish(owner, version, title, file))
-                    })
-                    .await
-                    .unwrap_or(Err(herder_protocol::ArtifactPublishRefusal::Unavailable))
+                        Ok(_) => Err(herder_protocol::ArtifactPublishRefusal::Forbidden),
+                        Err(_) => Err(herder_protocol::ArtifactPublishRefusal::Unavailable),
+                    }
                 } else {
                     Err(herder_protocol::ArtifactPublishRefusal::Disabled)
                 };

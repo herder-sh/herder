@@ -339,6 +339,29 @@
 //! ```
 //!
 //! Without `enabled = true`, the web listener stays off.
+//!
+//! Published artifacts are kept under the hub's data directory and every version stays
+//! forever. `retention_days` drops versions published with it set once they are that old,
+//! never an artifact's latest one. `[hub.web.storage]` keeps them in a private bucket of an
+//! S3-compatible service instead, such as Cloudflare R2, with its keys in the hub's
+//! `HERDER_ARTIFACTS_ACCESS_KEY_ID` and `HERDER_ARTIFACTS_SECRET_ACCESS_KEY` environment
+//! variables:
+//!
+//! ```toml
+//! [hub.web]
+//! enabled = true
+//! listen = "127.0.0.1:8080"
+//! public_url = "https://artifacts.example.com"
+//! retention_days = 365
+//!
+//! [hub.web.storage]
+//! kind = "s3"
+//! bucket = "herder-artifacts"
+//! endpoint = "https://<account id>.r2.cloudflarestorage.com"
+//! region = "auto"
+//! ```
+//!
+//! `path_style = false` addresses the bucket as a subdomain of `endpoint` instead.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::OsString;
@@ -498,11 +521,36 @@ impl HubConfig {
     }
 }
 
-/// The resolved listener and canonical public origin for an opted-in hub.
+/// The resolved listener, canonical public origin and artifact storage for an opted-in hub.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct HubWebConfig {
     pub(crate) listen: SocketAddr,
     pub(crate) public_url: url::Url,
+    pub(crate) storage: ArtifactStorage,
+    /// Days after publication a version may be dropped, unless it is still its artifact's
+    /// latest. `None` keeps every version published meanwhile forever.
+    pub(crate) retention_days: Option<u32>,
+}
+
+/// Where a hub keeps the bytes of published artifacts.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) enum ArtifactStorage {
+    /// Under the hub's data directory.
+    #[default]
+    Disk,
+    /// In a private bucket of an S3-compatible service.
+    S3(S3Storage),
+}
+
+/// A bucket of an S3-compatible service. Its keys come from the environment, never config.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct S3Storage {
+    pub(crate) bucket: String,
+    /// The service's address, when it is not AWS: R2's account endpoint, say.
+    pub(crate) endpoint: Option<url::Url>,
+    pub(crate) region: Option<String>,
+    /// Addresses the bucket in the path rather than as a subdomain of `endpoint`.
+    pub(crate) path_style: bool,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -511,6 +559,71 @@ struct HubWebFile {
     enabled: bool,
     listen: Option<SocketAddr>,
     public_url: Option<String>,
+    retention_days: Option<u32>,
+    storage: Option<StorageFile>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum StorageKind {
+    Disk,
+    S3,
+}
+
+/// The `[hub.web.storage]` table as written.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StorageFile {
+    kind: StorageKind,
+    bucket: Option<String>,
+    endpoint: Option<String>,
+    region: Option<String>,
+    path_style: Option<bool>,
+}
+
+impl StorageFile {
+    fn resolve(self) -> Result<ArtifactStorage> {
+        if self.kind == StorageKind::Disk {
+            ensure!(
+                self.bucket.is_none()
+                    && self.endpoint.is_none()
+                    && self.region.is_none()
+                    && self.path_style.is_none(),
+                "hub.web.storage of kind \"disk\" takes no bucket, endpoint, region or path_style"
+            );
+            return Ok(ArtifactStorage::Disk);
+        }
+        let bucket = self
+            .bucket
+            .filter(|bucket| !bucket.trim().is_empty())
+            .context("hub.web.storage.bucket is required for kind \"s3\"")?;
+        let endpoint = self
+            .endpoint
+            .map(|raw| {
+                let url = url::Url::parse(&raw).context("invalid hub.web.storage.endpoint")?;
+                ensure!(
+                    matches!(url.scheme(), "https" | "http")
+                        && url.host().is_some()
+                        && url.username().is_empty()
+                        && url.password().is_none(),
+                    "hub.web.storage.endpoint must be an http or https URL without credentials"
+                );
+                Ok(url)
+            })
+            .transpose()?;
+        if let Some(region) = &self.region {
+            ensure!(
+                !region.trim().is_empty(),
+                "hub.web.storage.region must not be empty"
+            );
+        }
+        Ok(ArtifactStorage::S3(S3Storage {
+            bucket,
+            endpoint,
+            region: self.region,
+            path_style: self.path_style.unwrap_or(true),
+        }))
+    }
 }
 
 impl HubWebFile {
@@ -539,7 +652,21 @@ impl HubWebFile {
             "hub.web.public_url must be an HTTPS origin without credentials, path, query or fragment"
         );
         let public_url = url::Url::parse(&raw).context("invalid hub.web.public_url")?;
-        Ok(Some(HubWebConfig { listen, public_url }))
+        ensure!(
+            self.retention_days != Some(0),
+            "hub.web.retention_days must be at least 1"
+        );
+        let storage = self
+            .storage
+            .map(StorageFile::resolve)
+            .transpose()?
+            .unwrap_or_default();
+        Ok(Some(HubWebConfig {
+            listen,
+            public_url,
+            storage,
+            retention_days: self.retention_days,
+        }))
     }
 }
 
@@ -4682,5 +4809,81 @@ mod tests {
         assert!(!back.fallback);
         assert!(!std::fs::read_to_string(&path).unwrap().contains("fallback"));
         assert_eq!(load(), back);
+    }
+
+    #[test]
+    fn hub_web_storage_defaults_to_disk_kept_forever_or_names_a_bucket() {
+        let load = |extra: &str| {
+            let tmp = tempfile::tempdir().unwrap();
+            let path = tmp.path().join("daemon.toml");
+            std::fs::write(
+                &path,
+                format!(
+                    "mode = 'hub'\n[hub.web]\nenabled = true\nlisten = '127.0.0.1:0'\n\
+                     public_url = 'https://web.example.com'\n{extra}"
+                ),
+            )
+            .unwrap();
+            Config::load_file(&path).map(|config| config.hub_web.unwrap())
+        };
+        let web = load("").unwrap();
+        assert_eq!(web.storage, ArtifactStorage::Disk);
+        assert_eq!(web.retention_days, None);
+        let web = load("retention_days = 30\n[hub.web.storage]\nkind = 'disk'").unwrap();
+        assert_eq!(web.storage, ArtifactStorage::Disk);
+        assert_eq!(web.retention_days, Some(30));
+
+        let web = load(
+            "[hub.web.storage]\nkind = 's3'\nbucket = 'herder'\n\
+             endpoint = 'https://account.r2.cloudflarestorage.com'\nregion = 'auto'",
+        )
+        .unwrap();
+        assert_eq!(
+            web.storage,
+            ArtifactStorage::S3(S3Storage {
+                bucket: "herder".into(),
+                endpoint: Some(
+                    url::Url::parse("https://account.r2.cloudflarestorage.com").unwrap()
+                ),
+                region: Some("auto".into()),
+                path_style: true,
+            })
+        );
+        let web =
+            load("[hub.web.storage]\nkind = 's3'\nbucket = 'herder'\npath_style = false").unwrap();
+        assert!(matches!(
+            web.storage,
+            ArtifactStorage::S3(S3Storage {
+                endpoint: None,
+                region: None,
+                path_style: false,
+                ..
+            })
+        ));
+
+        for (extra, error) in [
+            ("retention_days = 0", "retention_days"),
+            ("[hub.web.storage]\nkind = 's3'", "bucket"),
+            (
+                "[hub.web.storage]\nkind = 'disk'\nbucket = 'herder'",
+                "takes no bucket",
+            ),
+            ("[hub.web.storage]\nkind = 'gcs'", "unknown variant"),
+            (
+                "[hub.web.storage]\nkind = 's3'\nbucket = 'b'\nendpoint = 'ftp://example.com'",
+                "endpoint",
+            ),
+            (
+                "[hub.web.storage]\nkind = 's3'\nbucket = 'b'\nendpoint = 'https://key:secret@example.com'",
+                "endpoint",
+            ),
+            (
+                "[hub.web.storage]\nkind = 's3'\nbucket = 'b'\nsecret_access_key = 'x'",
+                "unknown field",
+            ),
+        ] {
+            let err = format!("{:#}", load(extra).unwrap_err());
+            assert!(err.contains(error), "{extra}: {err}");
+        }
     }
 }

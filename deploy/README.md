@@ -595,7 +595,7 @@ kubectl exec -n herder herder-hub-0 -c hub -- /herder doctor
 
 ## Web artifact links
 
-To enable disk-backed artifact links, add this to the hub configuration:
+To enable artifact links, add this to the hub configuration:
 
 ```toml
 [hub.web]
@@ -607,8 +607,76 @@ public_url = "https://artifacts.example.com"
 Point an HTTPS reverse proxy or tunnel at this listener. Use a private bind address
 reachable by your ingress if it runs separately from the hub. Its health endpoint is
 `GET /healthz`. Hosts publish over their existing paired hub connection with `backup`
-enabled. Artifact files are stored under the hub data directory and do not depend on
-prompt attachment backups. Back up the `artifacts/` files and `db/artifacts.db` together.
+enabled. Published artifacts do not depend on prompt attachment backups and stay
+available while their host is offline.
+
+### Artifact storage
+
+By default the hub stores artifact files under its data directory, in `artifacts/`. Back
+up the `artifacts/` files and `db/artifacts.db` together.
+
+To keep the files in a private bucket of an S3-compatible service instead, add a
+`[hub.web.storage]` table. For Cloudflare R2, create a bucket and an R2 API token with
+Object Read & Write on that bucket only:
+
+```toml
+[hub.web.storage]
+kind = "s3"
+bucket = "herder-artifacts"
+endpoint = "https://<account id>.r2.cloudflarestorage.com"
+region = "auto"
+```
+
+For AWS S3, leave out `endpoint` and set your bucket's `region`. Buckets are addressed
+path-style (`<endpoint>/<bucket>/...`) by default; set `path_style = false` for a service
+that wants the bucket as a subdomain of `endpoint`. An `http://` endpoint, such as a
+local MinIO, is allowed but sends the files unencrypted.
+
+The bucket's keys go in the hub's environment, never in the config file. herder uses
+them only to sign its requests to the bucket. It does not log them or send them to
+clients. On Kubernetes, put them in a Secret:
+
+```sh
+kubectl create secret generic herder-artifacts -n herder \
+  --from-literal=access-key-id=<access key id> \
+  --from-literal=secret-access-key=<secret access key>
+```
+
+and add it to the hub container's `env` in `hub.yaml`:
+
+```yaml
+            - name: HERDER_ARTIFACTS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: herder-artifacts
+                  key: access-key-id
+            - name: HERDER_ARTIFACTS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: herder-artifacts
+                  key: secret-access-key
+```
+
+On a machine, set `HERDER_ARTIFACTS_ACCESS_KEY_ID` and
+`HERDER_ARTIFACTS_SECRET_ACCESS_KEY` in the service's environment. The hub does not
+start if they are missing. The artifact timeline stays in `db/artifacts.db` on the hub's
+disk, so back it up as before. Switching storage does not copy existing files: copy the
+`artifacts/` directory's files into the bucket first.
+
+### Artifact retention
+
+The hub keeps every published version forever by default. To drop old versions, set:
+
+```toml
+[hub.web]
+retention_days = 365
+```
+
+Once an hour, the hub drops versions published with this setting that are older than
+that many days. It never drops an artifact's latest version, so its link keeps working.
+Exact-version links to dropped versions stop working. Versions published before you set
+`retention_days` are kept forever, and changing it affects only versions published after
+the change. Retention of artifacts is independent of the prompt image cap.
 
 A session can publish a self-contained HTML page and share the returned HTTPS URL.
 Anyone who can reach the URL can view it. Apply viewing restrictions at the ingress
