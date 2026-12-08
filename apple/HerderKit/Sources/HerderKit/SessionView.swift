@@ -577,8 +577,12 @@ private struct FollowsEnd: ViewModifier {
         proxy.scrollTo(TranscriptEnd.id, anchor: .bottom)
         // Short by any amount: a jump to the end row also lands a point short, and the exact
         // move the geometry asks for then can be lost to the next layout.
+        // Not once the reader's hand or wheel has moved it: the geometry kept is from before
+        // their move, which SwiftUI reports later, and going to its end took back a wheel's
+        // first tick up.
         onMainRunLoop(after: 0.15) {
-            guard follows, !scrolling, let state = latest.state, !state.fits, state.shortOfEnd else { return }
+            guard follows, !scrolling, !wheeled, !handJustMoved, let state = latest.state, !state.fits,
+                  state.shortOfEnd else { return }
             clamp(to: state)
         }
     }
