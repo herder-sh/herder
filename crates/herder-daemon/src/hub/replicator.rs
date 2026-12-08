@@ -572,6 +572,8 @@ impl Link {
             | HubMessage::RelayOpen { .. }
             | HubMessage::RelayGrant { .. }
             | HubMessage::Hello(_)
+            | HubMessage::ArtifactPublished { .. }
+            | HubMessage::ArtifactPublishRefused { .. }
             | HubMessage::Unknown => {}
         }
         Ok(())

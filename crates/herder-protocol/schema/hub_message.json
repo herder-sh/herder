@@ -73,6 +73,56 @@
       ]
     },
     {
+      "description": "The version and its bytes are durable. An exact retry returns the same link.",
+      "type": "object",
+      "properties": {
+        "request_id": {
+          "description": "Identifies the host's request.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "type": {
+          "type": "string",
+          "const": "artifact_published"
+        },
+        "url": {
+          "description": "Stable HTTPS link to the artifact's latest version.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "request_id",
+        "url"
+      ]
+    },
+    {
+      "description": "A publication was refused without advancing the artifact head.",
+      "type": "object",
+      "properties": {
+        "reason": {
+          "description": "The reason this request was refused.",
+          "$ref": "#/$defs/ArtifactPublishRefusal"
+        },
+        "request_id": {
+          "description": "Identifies the host's request.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "type": {
+          "type": "string",
+          "const": "artifact_publish_refused"
+        }
+      },
+      "required": [
+        "type",
+        "request_id",
+        "reason"
+      ]
+    },
+    {
       "description": "The secrets in the sets granted to this host, answering [`HostMessage::ListSecrets`].",
       "type": "object",
       "properties": {
@@ -223,6 +273,36 @@
     }
   ],
   "$defs": {
+    "ArtifactPublishRefusal": {
+      "description": "Why the hub refused an artifact publication.",
+      "oneOf": [
+        {
+          "description": "Publication is disabled on this hub.",
+          "type": "string",
+          "const": "disabled"
+        },
+        {
+          "description": "The authenticated host is not allowed to publish for the requested session or artifact.",
+          "type": "string",
+          "const": "forbidden"
+        },
+        {
+          "description": "The title, version, attachment or its bytes were invalid.",
+          "type": "string",
+          "const": "invalid"
+        },
+        {
+          "description": "The expected head is stale, or the version ID is already bound to different content.",
+          "type": "string",
+          "const": "conflict"
+        },
+        {
+          "description": "Storage was temporarily unavailable. The same publication can be retried.",
+          "type": "string",
+          "const": "unavailable"
+        }
+      ]
+    },
     "Cursor": {
       "description": "A position in a session's journal.",
       "type": "object",
@@ -280,6 +360,10 @@
           "items": {
             "$ref": "#/$defs/Cursor"
           }
+        },
+        "artifact_publication": {
+          "description": "Whether this paired connection accepts artifact publication. Absent on older hubs.",
+          "type": "boolean"
         },
         "build": {
           "description": "Build name and version, for logs, e.g. `herder/0.1.0`.",

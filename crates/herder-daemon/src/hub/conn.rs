@@ -239,6 +239,7 @@ async fn serve(
     drop(pass);
     if hello.replication_version != REPLICATION_VERSION {
         let answer = HubHello {
+            artifact_publication: false,
             replication_version: REPLICATION_VERSION,
             build: BUILD.to_owned(),
             acked: Vec::new(),
@@ -341,6 +342,7 @@ async fn serve(
         None => None,
     };
     let answer = HubHello {
+        artifact_publication: false,
         replication_version: REPLICATION_VERSION,
         build: BUILD.to_owned(),
         acked: cursors,
@@ -550,6 +552,12 @@ async fn receive(
                     fetch.secrets,
                 )
                 .await?
+            }
+            Ok(HostMessage::PublishArtifact { request_id, .. }) => {
+                HubMessage::ArtifactPublishRefused {
+                    request_id,
+                    reason: herder_protocol::ArtifactPublishRefusal::Disabled,
+                }
             }
             Ok(HostMessage::Unknown) => continue,
             Err(err) => return fail(ws, bad(&err)).await,

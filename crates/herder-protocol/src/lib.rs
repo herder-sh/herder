@@ -69,9 +69,9 @@ pub use remote::{
     RouteState, RouteStatus, WireGuardEnrollment, WireGuardOffer, WireGuardSettings,
 };
 pub use replication::{
-    AttachmentData, Batch, HostHello, HostMessage, HostSecretFetch, HubHello, HubMessage,
-    JournalRecord, MAX_BATCH_EVENTS, REPLICATION_VERSION, RawEventBody, RejectReason,
-    ReplicationError, ReplicationErrorCode, SecretFetch, SessionSummary,
+    ArtifactPublishRefusal, AttachmentData, Batch, HostHello, HostMessage, HostSecretFetch,
+    HubHello, HubMessage, JournalRecord, MAX_BATCH_EVENTS, REPLICATION_VERSION, RawEventBody,
+    RejectReason, ReplicationError, ReplicationErrorCode, SecretFetch, SessionSummary,
 };
 pub use resources::{Constraint, Container, ContainerState, HostResources, Pressure, SessionUsage};
 pub use secrets::{

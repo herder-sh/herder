@@ -71,9 +71,9 @@ use serde::{Deserialize, Deserializer, Serialize, de};
 use serde_json::{Map, Value};
 
 use crate::{
-    Attachment, Bytes, Cursor, DeviceId, Event, EventBody, FetchedSecret, HostId, ProjectId,
-    PullRequest, SecretError, SecretInfo, SecretRef, Seq, SessionId, SessionStatus, Timestamp,
-    UserId,
+    ArtifactVersion, Attachment, Bytes, Cursor, DeviceId, Event, EventBody, FetchedSecret, HostId,
+    ProjectId, PullRequest, SecretError, SecretInfo, SecretRef, Seq, SessionId, SessionStatus,
+    Timestamp, UserId,
 };
 
 /// Replication protocol version, exchanged in both hellos; peers with different versions
@@ -96,6 +96,21 @@ pub enum HostMessage {
     Batch(Batch),
     /// An image a `user_message` of the next batch names; sent just before that batch.
     Attachment(AttachmentData),
+    /// Publish an artifact from a session owned by the authenticated host.
+    ///
+    /// Send only when the hub advertises artifact publication. After a lost reply, retry with
+    /// the same version, session, title and file. The request ID need only be unique among
+    /// requests pending on this connection.
+    PublishArtifact {
+        /// Correlates the result with this request.
+        request_id: u64,
+        /// Proposed version and the expected head, absent for a new artifact.
+        version: ArtifactVersion,
+        /// Display title.
+        title: String,
+        /// Session, attachment metadata and bytes, subject to the artifact size limit.
+        file: AttachmentData,
+    },
     /// List the secrets in the sets granted to this host, without values; answered with
     /// [`HubMessage::SecretList`].
     ListSecrets {
@@ -373,6 +388,20 @@ pub enum HubMessage {
         /// What went wrong.
         error: ReplicationError,
     },
+    /// The version and its bytes are durable. An exact retry returns the same link.
+    ArtifactPublished {
+        /// Identifies the host's request.
+        request_id: u64,
+        /// Stable HTTPS link to the artifact's latest version.
+        url: String,
+    },
+    /// A publication was refused without advancing the artifact head.
+    ArtifactPublishRefused {
+        /// Identifies the host's request.
+        request_id: u64,
+        /// The reason this request was refused.
+        reason: ArtifactPublishRefusal,
+    },
     /// The secrets in the sets granted to this host, answering [`HostMessage::ListSecrets`].
     SecretList {
         /// The request's id.
@@ -444,6 +473,9 @@ pub struct HubHello {
     /// such as after restoring an older backup; its next events at those seqs would conflict,
     /// so the host does not replicate that session until someone resolves it.
     pub acked: Vec<Cursor>,
+    /// Whether this paired connection accepts artifact publication. Absent on older hubs.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub artifact_publication: bool,
     /// Where this host reaches the hub's CLIProxyAPI, such as `https://cpa.example.com:8317`;
     /// sent only when the hub runs one and holds this host's client key, the secret
     /// `CLIPROXYAPI_KEY` granted to the host for its own use. An endpoint account
@@ -469,6 +501,22 @@ pub struct HubHello {
     /// valid, absent otherwise, and then the host holds no enrollment.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wireguard: Option<crate::WireGuardEnrollment>,
+}
+
+/// Why the hub refused an artifact publication.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ArtifactPublishRefusal {
+    /// Publication is disabled on this hub.
+    Disabled,
+    /// The authenticated host is not allowed to publish for the requested session or artifact.
+    Forbidden,
+    /// The title, version, attachment or its bytes were invalid.
+    Invalid,
+    /// The expected head is stale, or the version ID is already bound to different content.
+    Conflict,
+    /// Storage was temporarily unavailable. The same publication can be retried.
+    Unavailable,
 }
 
 /// Why the hub refused a batch.

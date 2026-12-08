@@ -143,6 +143,8 @@ impl Host {
             | HubMessage::ProviderLogins { .. }
             | HubMessage::SecretValues { .. }
             | HubMessage::SecretsRefused { .. }
+            | HubMessage::ArtifactPublished { .. }
+            | HubMessage::ArtifactPublishRefused { .. }
             | HubMessage::Unknown => Vec::new(),
         }
     }
@@ -238,6 +240,7 @@ impl Hub {
             link.host = matches.then(|| hello.host_id.clone());
             link.closed = !matches;
             return vec![HubMessage::Hello(HubHello {
+                artifact_publication: false,
                 replication_version: REPLICATION_VERSION,
                 build: "herder/0.0.0".into(),
                 acked,
@@ -263,6 +266,7 @@ impl Hub {
             | HostMessage::ListSecrets { .. }
             | HostMessage::FetchSecrets(_)
             | HostMessage::FetchHostSecrets(_)
+            | HostMessage::PublishArtifact { .. }
             | HostMessage::Unknown => Vec::new(),
         }
     }

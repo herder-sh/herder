@@ -4118,6 +4118,25 @@ fn secret_info() -> SecretInfo {
 
 fn host_fixtures() -> Vec<HostMessage> {
     let mut messages = vec![
+        HostMessage::PublishArtifact {
+            request_id: 21,
+            version: ArtifactVersion {
+                artifact_id: ArtifactId::new("report"),
+                version_id: ArtifactVersionId::new("v2"),
+                base_version_id: Some(ArtifactVersionId::new("v1")),
+            },
+            title: "Report".into(),
+            file: AttachmentData {
+                session_id: SessionId::new("01J9SESSION"),
+                attachment: Attachment {
+                    attachment_id: AttachmentId::new("report-file"),
+                    media_type: FILE_MEDIA_TYPE.into(),
+                    name: Some("report.html".into()),
+                    size: 3,
+                },
+                data: Bytes(b"abc".to_vec()),
+            },
+        },
         HostMessage::ListSecrets { request_id: 7 },
         HostMessage::FetchSecrets(SecretFetch {
             request_id: 8,
@@ -4273,7 +4292,32 @@ fn hub_fixtures() -> Vec<HubMessage> {
         after_seq,
     };
     let mut messages = vec![
+        HubMessage::ArtifactPublished {
+            request_id: 21,
+            url: "https://hub.example.com/a/report".into(),
+        },
+        HubMessage::ArtifactPublishRefused {
+            request_id: 22,
+            reason: ArtifactPublishRefusal::Disabled,
+        },
+        HubMessage::ArtifactPublishRefused {
+            request_id: 23,
+            reason: ArtifactPublishRefusal::Forbidden,
+        },
+        HubMessage::ArtifactPublishRefused {
+            request_id: 24,
+            reason: ArtifactPublishRefusal::Invalid,
+        },
+        HubMessage::ArtifactPublishRefused {
+            request_id: 25,
+            reason: ArtifactPublishRefusal::Conflict,
+        },
+        HubMessage::ArtifactPublishRefused {
+            request_id: 26,
+            reason: ArtifactPublishRefusal::Unavailable,
+        },
         HubMessage::Hello(HubHello {
+            artifact_publication: true,
             replication_version: REPLICATION_VERSION,
             build: "herder/0.0.0".into(),
             acked: vec![cursor(12)],
@@ -4288,6 +4332,7 @@ fn hub_fixtures() -> Vec<HubMessage> {
             }),
         }),
         HubMessage::Hello(HubHello {
+            artifact_publication: false,
             replication_version: REPLICATION_VERSION,
             build: "herder/0.0.0".into(),
             acked: Vec::new(),
@@ -4512,6 +4557,7 @@ fn relay_fields_are_absent_unless_set() {
     let old: HostHello = serde_json::from_value(serde_json::to_value(&hello).unwrap()).unwrap();
     assert!(!old.relay);
     let hello = HubHello {
+        artifact_publication: false,
         replication_version: REPLICATION_VERSION,
         build: "herder/0.0.0".into(),
         acked: Vec::new(),
@@ -4521,6 +4567,12 @@ fn relay_fields_are_absent_unless_set() {
         wireguard: None,
     };
     let value = serde_json::to_value(&hello).unwrap();
+    assert!(value.get("artifact_publication").is_none());
+    assert!(
+        !serde_json::from_value::<HubHello>(value.clone())
+            .unwrap()
+            .artifact_publication
+    );
     assert!(value.get("cliproxyapi_relay").is_none());
     assert!(value.get("relay_grant").is_none());
     assert!(value.get("wireguard").is_none());

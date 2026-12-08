@@ -60,6 +60,41 @@
       ]
     },
     {
+      "description": "Publish an artifact from a session owned by the authenticated host.\n\nSend only when the hub advertises artifact publication. After a lost reply, retry with\nthe same version, session, title and file. The request ID need only be unique among\nrequests pending on this connection.",
+      "type": "object",
+      "properties": {
+        "file": {
+          "description": "Session, attachment metadata and bytes, subject to the artifact size limit.",
+          "$ref": "#/$defs/AttachmentData"
+        },
+        "request_id": {
+          "description": "Correlates the result with this request.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "title": {
+          "description": "Display title.",
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "publish_artifact"
+        },
+        "version": {
+          "description": "Proposed version and the expected head, absent for a new artifact.",
+          "$ref": "#/$defs/ArtifactVersion"
+        }
+      },
+      "required": [
+        "type",
+        "request_id",
+        "version",
+        "title",
+        "file"
+      ]
+    },
+    {
       "description": "List the secrets in the sets granted to this host, without values; answered with\n[`HubMessage::SecretList`].",
       "type": "object",
       "properties": {
@@ -109,6 +144,43 @@
     }
   ],
   "$defs": {
+    "ArtifactId": {
+      "description": "Identifies a web artifact across all its versions; opaque to receivers.",
+      "type": "string"
+    },
+    "ArtifactVersion": {
+      "description": "Identifies a published web artifact version and records the head it was based on.",
+      "type": "object",
+      "properties": {
+        "artifact_id": {
+          "description": "The stable identifier shared by all versions.",
+          "$ref": "#/$defs/ArtifactId"
+        },
+        "base_version_id": {
+          "description": "The expected head for an edit. Absent for the first version of an artifact.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ArtifactVersionId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "version_id": {
+          "description": "The immutable identifier of this version.",
+          "$ref": "#/$defs/ArtifactVersionId"
+        }
+      },
+      "required": [
+        "artifact_id",
+        "version_id"
+      ]
+    },
+    "ArtifactVersionId": {
+      "description": "Identifies an immutable version of a web artifact; opaque to receivers.",
+      "type": "string"
+    },
     "Attachment": {
       "description": "An image or file a prompt carried, kept on the session's host.",
       "type": "object",
