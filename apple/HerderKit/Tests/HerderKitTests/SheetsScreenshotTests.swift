@@ -127,15 +127,15 @@ import Testing
         let events = [
             script.event(created()),
             script.event(.artifactPublished(title: "Settings screen, dark, after moving the account rows onto the design system's grouped list", attachment: attachment("01PNG", "settings.png", png.count),
-                                            url: "https://herder.example.com/a/settings", expiresAt: nil)),
+                                            version: nil, url: "https://herder.example.com/a/settings", expiresAt: nil)),
             script.event(.artifactPublished(title: "Retry helper", attachment: attachment("01TXT", "retry.swift", code.count),
-                                            url: nil, expiresAt: nil)),
+                                            version: nil, url: nil, expiresAt: nil)),
             script.event(.artifactPublished(title: "Quarterly report", attachment: attachment("01PDF", "report.pdf", pdf.count),
-                                            url: "https://herder.example.com/a/report", expiresAt: "2026-01-01T00:00:00Z")),
+                                            version: nil, url: "https://herder.example.com/a/report", expiresAt: "2026-01-01T00:00:00Z")),
             script.event(.artifactPublished(title: "Build output", attachment: attachment("01ZIP", "herder-build-output-2026-12-06-linux-x86_64-release.zip", zip.count),
-                                            url: nil, expiresAt: nil)),
+                                            version: nil, url: nil, expiresAt: nil)),
             script.event(.artifactPublished(title: "Invoices mockup", attachment: attachment("01HTM", "invoices.html", 24_000),
-                                            url: nil, expiresAt: nil)),
+                                            version: nil, url: nil, expiresAt: nil)),
         ]
         fleet.applyForTesting(SessionUpdate(events: events, streaming: []), to: script.key)
         fleet.setAttachmentForTesting("01PNG", png)
