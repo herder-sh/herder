@@ -938,8 +938,8 @@ impl<B: Backend> Control for AgentControl<B> {
             );
             // A bot's allowlist grants people access, as a pairing code does, and a bot's
             // memory is its owners', which its own sessions keep with `remember` and `forget`
-            // only. An update
-            // restarts the daemon, ending the turn that asked for it.
+            // only. An update restarts the daemon, ending the turn that asked for it. Web
+            // artifact settings decide what the hub publishes to anyone with a link.
             let pairing = matches!(
                 command,
                 CommandBody::RevokeDevice { .. }
@@ -969,6 +969,9 @@ impl<B: Backend> Control for AgentControl<B> {
                     | CommandBody::DeleteBotFact { .. }
                     | CommandBody::ClearBotMemory { .. }
                     | CommandBody::UpdateDaemon { .. }
+                    | CommandBody::SetWebArtifacts { .. }
+                    | CommandBody::CheckWebArtifacts { .. }
+                    | CommandBody::UnpublishArtifact { .. }
             );
             // An agent never sees a secret's value: not one it would put, nor one an agent's
             // `store_secret` read.
@@ -991,8 +994,8 @@ impl<B: Backend> Control for AgentControl<B> {
                 return Err(ErrorInfo {
                     code: ErrorCode::Forbidden,
                     message: "terminals, logins, installs, pairing codes, users, people, \
-                              bots and updates are never run for an agent; ask the user to do this in a \
-                              herder app"
+                              bots, updates and web artifact settings are never run for an \
+                              agent; ask the user to do this in a herder app"
                         .to_owned(),
                 });
             }

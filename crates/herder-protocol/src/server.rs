@@ -913,6 +913,22 @@ pub enum CommandResult {
         /// The relay and the token.
         grant: crate::RelayGrant,
     },
+    /// A hub's web artifact settings, answering `get_web_artifacts` and
+    /// `set_web_artifacts`.
+    WebArtifacts {
+        /// The settings, and where they come from.
+        web_artifacts: Box<crate::WebArtifacts>,
+    },
+    /// What checking web artifact settings found, answering `check_web_artifacts`.
+    WebArtifactsCheck {
+        /// Each check's outcome.
+        check: crate::WebArtifactsCheck,
+    },
+    /// The artifacts a hub publishes, answering `list_published_artifacts`.
+    PublishedArtifacts {
+        /// Every published artifact, most recently updated first.
+        artifacts: Vec<crate::PublishedArtifact>,
+    },
 }
 
 /// The hub a host is linked to, as its `[hub]` table names it.

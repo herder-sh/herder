@@ -1419,7 +1419,12 @@
                   "unenroll_wire_guard",
                   "get_relay_token",
                   "register_push",
-                  "unregister_push"
+                  "unregister_push",
+                  "get_web_artifacts",
+                  "set_web_artifacts",
+                  "check_web_artifacts",
+                  "list_published_artifacts",
+                  "unpublish_artifact"
                 ]
               }
             },

@@ -2348,6 +2348,63 @@
             "type",
             "grant"
           ]
+        },
+        {
+          "description": "A hub's web artifact settings, answering `get_web_artifacts` and\n`set_web_artifacts`.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "web_artifacts"
+            },
+            "web_artifacts": {
+              "description": "The settings, and where they come from.",
+              "$ref": "#/$defs/WebArtifacts"
+            }
+          },
+          "required": [
+            "type",
+            "web_artifacts"
+          ]
+        },
+        {
+          "description": "What checking web artifact settings found, answering `check_web_artifacts`.",
+          "type": "object",
+          "properties": {
+            "check": {
+              "description": "Each check's outcome.",
+              "$ref": "#/$defs/WebArtifactsCheck"
+            },
+            "type": {
+              "type": "string",
+              "const": "web_artifacts_check"
+            }
+          },
+          "required": [
+            "type",
+            "check"
+          ]
+        },
+        {
+          "description": "The artifacts a hub publishes, answering `list_published_artifacts`.",
+          "type": "object",
+          "properties": {
+            "artifacts": {
+              "description": "Every published artifact, most recently updated first.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/PublishedArtifact"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "published_artifacts"
+            }
+          },
+          "required": [
+            "type",
+            "artifacts"
+          ]
         }
       ]
     },
@@ -4955,6 +5012,49 @@
         "can_update"
       ]
     },
+    "PublishedArtifact": {
+      "description": "A published artifact, as owners manage it.",
+      "type": "object",
+      "properties": {
+        "artifact_id": {
+          "description": "The artifact.",
+          "$ref": "#/$defs/ArtifactId"
+        },
+        "latest_version_id": {
+          "description": "Its latest version.",
+          "$ref": "#/$defs/ArtifactVersionId"
+        },
+        "title": {
+          "description": "Its latest version's title; absent when its bytes cannot be read.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "updated_at": {
+          "description": "When its latest version was published.",
+          "type": "string",
+          "format": "date-time"
+        },
+        "url": {
+          "description": "Its latest link.",
+          "type": "string"
+        },
+        "versions": {
+          "description": "Versions the hub keeps of it, at least 1.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "artifact_id",
+        "url",
+        "latest_version_id",
+        "versions",
+        "updated_at"
+      ]
+    },
     "PullRequest": {
       "description": "A GitHub pull request tracked for a session.",
       "type": "object",
@@ -6670,6 +6770,163 @@
         "name",
         "role",
         "devices"
+      ]
+    },
+    "WebArtifactSettings": {
+      "description": "A hub's web artifact settings: the values of its `[hub.web]` table.",
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "description": "Whether the hub serves artifact links and takes publications from its hosts. Off\nunless turned on; while off, published files stay in their herder threads only.",
+          "type": "boolean"
+        },
+        "listen": {
+          "description": "Where the hub's plain HTTP web listener binds, as `ip:port`, for the operator's\nHTTPS reverse proxy, tunnel or ingress to reach; required when enabled.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "public_url": {
+          "description": "The HTTPS origin artifact links start with, such as `https://artifacts.example.com`,\nwithout credentials, path, query or fragment; required when enabled.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "retention_days": {
+          "description": "Days after publication a version may be dropped, unless it is still its artifact's\nlatest; at least 1. Versions are kept forever when absent.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "storage": {
+          "description": "Where the bytes of published versions are kept.",
+          "$ref": "#/$defs/WebArtifactStorage",
+          "default": {
+            "kind": "disk"
+          }
+        }
+      },
+      "required": [
+        "enabled"
+      ]
+    },
+    "WebArtifactStorage": {
+      "description": "Where a hub keeps the bytes of published artifacts: its `[hub.web.storage]` table.",
+      "oneOf": [
+        {
+          "description": "Under the hub's data directory.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "disk"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "In a private bucket of an S3-compatible service, such as Cloudflare R2, signed with\nkeys from the hub's environment.",
+          "type": "object",
+          "properties": {
+            "bucket": {
+              "description": "The bucket.",
+              "type": "string"
+            },
+            "endpoint": {
+              "description": "The service's `https` or `http` URL, without credentials, when it is not AWS:\nR2's account endpoint, say.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "const": "s3"
+            },
+            "path_style": {
+              "description": "Whether the bucket is addressed in the path rather than as a subdomain of\n`endpoint`.",
+              "type": "boolean",
+              "default": true
+            },
+            "region": {
+              "description": "The bucket's region; `auto` for R2.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "bucket"
+          ]
+        }
+      ]
+    },
+    "WebArtifacts": {
+      "description": "A hub's web artifacts, answering `get_web_artifacts` and `set_web_artifacts`.",
+      "type": "object",
+      "properties": {
+        "deployment": {
+          "description": "Whether deployment config manages the settings: the hub's config file has a\n`[hub.web]` table, so `set_web_artifacts` is refused and changes go there.",
+          "type": "boolean"
+        },
+        "settings": {
+          "description": "The settings in effect.",
+          "$ref": "#/$defs/WebArtifactSettings"
+        },
+        "storage_keys": {
+          "description": "Whether the hub's environment holds both keys for an S3-compatible bucket. Their\nvalues never leave the hub.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "settings",
+        "deployment",
+        "storage_keys"
+      ]
+    },
+    "WebArtifactsCheck": {
+      "description": "What checking a hub's web artifact settings found, answering `check_web_artifacts`.",
+      "type": "object",
+      "properties": {
+        "https": {
+          "description": "Whether a request to the public URL over HTTPS reached this hub's web listener.",
+          "$ref": "#/$defs/WebArtifactsProbe"
+        },
+        "storage": {
+          "description": "Whether the hub could write, read back and delete a disposable object in storage.",
+          "$ref": "#/$defs/WebArtifactsProbe"
+        }
+      },
+      "required": [
+        "https",
+        "storage"
+      ]
+    },
+    "WebArtifactsProbe": {
+      "description": "One check's outcome.",
+      "type": "object",
+      "properties": {
+        "message": {
+          "description": "What it found, in a sentence for the owner: on failure, what went wrong, without\nkeys, signatures or response bodies from the service.",
+          "type": "string"
+        },
+        "ok": {
+          "description": "Whether it passed.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "ok",
+        "message"
       ]
     },
     "WireGuardEnrollment": {

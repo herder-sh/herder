@@ -609,6 +609,11 @@ fn target(command: &CommandBody) -> Option<&SessionId> {
         | CommandBody::GetHubLink
         | CommandBody::GetRemoteAccess
         | CommandBody::SetRemoteAccess { .. }
+        | CommandBody::GetWebArtifacts
+        | CommandBody::SetWebArtifacts { .. }
+        | CommandBody::CheckWebArtifacts { .. }
+        | CommandBody::ListPublishedArtifacts
+        | CommandBody::UnpublishArtifact { .. }
         | CommandBody::EnrollWireGuard { .. }
         | CommandBody::UnenrollWireGuard
         | CommandBody::GetRelayToken

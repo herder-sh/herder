@@ -24,16 +24,17 @@ use herder_protocol::{
     PasskeyAssertion, PasskeyChallenge, PasskeyCreation, PasskeyKey, PasskeyRegistration,
     PermissionMode, PersonCard, PersonId, PersonInfo, PersonPasskey, PrState, Pressure, Project,
     ProjectDiscovery, ProjectId, PromptFile, PromptId, Provider, ProviderBinary, ProviderLogin,
-    ProviderLoginState, ProviderReload, ProviderStatus, PullRequest, PushEnvironment,
-    PushRegistration, QuestionId, QueuedPrompt, RefusedPasskey, RegistrationResponse, Relay,
-    RelayGrant, RemoteAccess, RemoteAccessSettings, ResourceSettings, ReviewStatus, Role, Route,
-    RouteState, RouteStatus, SecretAccess, SecretInfo, SecretRef, SecretRequest, SecretSet,
-    SecretStoreRequest, SecretValue, SessionHead, SessionId, SessionOrigin, SessionSkill,
-    SessionStatus, SessionUsage, SignIn, SignInRefusal, SkillFile, SkillReload, SkillSource,
-    SkillsStatus, TelemetrySettings, Terminal, TerminalId, TerminalPurpose, ThreadLink, Timestamp,
-    TitleSettings, TitleSource, TurnError, TurnId, TurnUsage, UpdateStage, UpdateWhen, UsagePeriod,
-    UsageTotal, UsageWindow, UserDevice, UserId, UserInfo, WireGuardEnrollment, WireGuardOffer,
-    WireGuardSettings,
+    ProviderLoginState, ProviderReload, ProviderStatus, PublishedArtifact, PullRequest,
+    PushEnvironment, PushRegistration, QuestionId, QueuedPrompt, RefusedPasskey,
+    RegistrationResponse, Relay, RelayGrant, RemoteAccess, RemoteAccessSettings, ResourceSettings,
+    ReviewStatus, Role, Route, RouteState, RouteStatus, SecretAccess, SecretInfo, SecretRef,
+    SecretRequest, SecretSet, SecretStoreRequest, SecretValue, SessionHead, SessionId,
+    SessionOrigin, SessionSkill, SessionStatus, SessionUsage, SignIn, SignInRefusal, SkillFile,
+    SkillReload, SkillSource, SkillsStatus, TelemetrySettings, Terminal, TerminalId,
+    TerminalPurpose, ThreadLink, Timestamp, TitleSettings, TitleSource, TurnError, TurnId,
+    TurnUsage, UpdateStage, UpdateWhen, UsagePeriod, UsageTotal, UsageWindow, UserDevice, UserId,
+    UserInfo, WebArtifactSettings, WebArtifactStorage, WebArtifacts, WebArtifactsCheck,
+    WebArtifactsProbe, WireGuardEnrollment, WireGuardOffer, WireGuardSettings,
 };
 use serde_json::Value as Json;
 
@@ -1079,6 +1080,17 @@ pub enum CommandBody {
         registration: PushRegistration,
     },
     UnregisterPush,
+    GetWebArtifacts,
+    SetWebArtifacts {
+        settings: Box<WebArtifactSettings>,
+    },
+    CheckWebArtifacts {
+        settings: Box<WebArtifactSettings>,
+    },
+    ListPublishedArtifacts,
+    UnpublishArtifact {
+        artifact_id: ArtifactId,
+    },
 }
 
 #[uniffi::remote(Record)]
@@ -1264,6 +1276,15 @@ pub enum CommandResult {
     },
     RelayToken {
         grant: RelayGrant,
+    },
+    WebArtifacts {
+        web_artifacts: Box<WebArtifacts>,
+    },
+    WebArtifactsCheck {
+        check: WebArtifactsCheck,
+    },
+    PublishedArtifacts {
+        artifacts: Vec<PublishedArtifact>,
     },
 }
 
@@ -1638,6 +1659,59 @@ pub enum RouteState {
     SettingUp,
     Up,
     Failed,
+}
+
+#[uniffi::remote(Record)]
+pub struct WebArtifactSettings {
+    pub enabled: bool,
+    #[uniffi(default = None)]
+    pub listen: Option<String>,
+    #[uniffi(default = None)]
+    pub public_url: Option<String>,
+    #[uniffi(default = None)]
+    pub retention_days: Option<u32>,
+    pub storage: WebArtifactStorage,
+}
+
+#[uniffi::remote(Enum)]
+pub enum WebArtifactStorage {
+    Disk,
+    S3 {
+        bucket: String,
+        endpoint: Option<String>,
+        region: Option<String>,
+        path_style: bool,
+    },
+}
+
+#[uniffi::remote(Record)]
+pub struct WebArtifacts {
+    pub settings: WebArtifactSettings,
+    pub deployment: bool,
+    pub storage_keys: bool,
+}
+
+#[uniffi::remote(Record)]
+pub struct WebArtifactsCheck {
+    pub https: WebArtifactsProbe,
+    pub storage: WebArtifactsProbe,
+}
+
+#[uniffi::remote(Record)]
+pub struct WebArtifactsProbe {
+    pub ok: bool,
+    pub message: String,
+}
+
+#[uniffi::remote(Record)]
+pub struct PublishedArtifact {
+    pub artifact_id: ArtifactId,
+    #[uniffi(default = None)]
+    pub title: Option<String>,
+    pub url: String,
+    pub latest_version_id: ArtifactVersionId,
+    pub versions: u32,
+    pub updated_at: Timestamp,
 }
 
 #[uniffi::remote(Record)]

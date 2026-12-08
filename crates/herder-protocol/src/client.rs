@@ -1335,4 +1335,45 @@ pub enum CommandBody {
     },
     /// On a hub, stop pushing to this device; any client device. Answered with `applied`.
     UnregisterPush,
+    /// On a hub, its web artifact settings ([`crate::WebArtifacts`]); owners only. Answered
+    /// with `web_artifacts`. It changes nothing, so a resend is answered afresh. Refused with
+    /// `unsupported` on a daemon that is not a hub.
+    GetWebArtifacts,
+    /// On a hub, replace its web artifact settings; owners only. They pass the same
+    /// validation as a `[hub.web]` table of the config file, are written to the hub's data
+    /// directory atomically, and apply at once: the web listener moves to `listen`,
+    /// publications go to the new storage, and hosts connected while publishing turns on
+    /// reconnect to start publishing. Answered with `web_artifacts`, as applied. Refused,
+    /// changing nothing, with `bad_request` for invalid settings or a listener or storage the
+    /// hub cannot open, `conflict` when deployment config manages the settings, and
+    /// `internal` when the hub cannot write them; and with `unsupported` on a daemon that is
+    /// not a hub.
+    SetWebArtifacts {
+        /// The settings, replacing the hub's.
+        settings: Box<crate::WebArtifactSettings>,
+    },
+    /// On a hub, check `settings` as if they were enabled, without keeping them; owners only.
+    /// The hub requests `<public_url>/healthz` over HTTPS and expects its own web listener to
+    /// answer, binding `listen` for the check when it serves elsewhere; and it writes, reads
+    /// back and deletes a disposable object in storage. Answered with `web_artifacts_check`.
+    /// Refused with `bad_request` for settings that do not validate, and `unsupported` on a
+    /// daemon that is not a hub.
+    CheckWebArtifacts {
+        /// The settings to check: the ones in effect, or ones the owner is about to set.
+        settings: Box<crate::WebArtifactSettings>,
+    },
+    /// On a hub, list the artifacts it publishes, most recently updated first; owners only.
+    /// Answered with `published_artifacts`. It changes nothing, so a resend is answered
+    /// afresh. Refused with `unsupported` while web artifacts are off, or on a daemon that is
+    /// not a hub.
+    ListPublishedArtifacts,
+    /// On a hub, unpublish an artifact: drop every version of it and then their bytes, so its
+    /// latest and exact version links stop serving at once; owners only. The copy in its
+    /// herder thread stays. Answered with `applied`. Refused with `not_found` for an artifact
+    /// the hub does not publish, and `unsupported` while web artifacts are off, or on a daemon
+    /// that is not a hub.
+    UnpublishArtifact {
+        /// The artifact.
+        artifact_id: crate::ArtifactId,
+    },
 }

@@ -33,6 +33,7 @@ mod settings;
 mod skills;
 mod types;
 mod usage;
+mod web_artifacts;
 
 pub use attachment::{
     Attachment, FILE_MEDIA_TYPE, IMAGE_MEDIA_TYPES, IMAGE_NOT_BACKED_UP, Image, MAX_FILE_BYTES,
@@ -100,6 +101,10 @@ pub use skills::{
 pub use types::{PermissionMode, Provider, clean_title};
 pub use usage::{
     FailoverTotal, HubFailoverTotal, HubUsageTotal, TurnUsage, UsagePeriod, UsageTotal,
+};
+pub use web_artifacts::{
+    PublishedArtifact, WebArtifactSettings, WebArtifactStorage, WebArtifacts, WebArtifactsCheck,
+    WebArtifactsProbe,
 };
 
 /// Wire protocol version, exchanged in both hellos; peers with different versions disconnect.

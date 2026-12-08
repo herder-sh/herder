@@ -24,6 +24,21 @@ fn remote_access_settings() -> RemoteAccessSettings {
     }
 }
 
+fn web_artifact_settings() -> WebArtifactSettings {
+    WebArtifactSettings {
+        enabled: true,
+        listen: Some("127.0.0.1:8080".into()),
+        public_url: Some("https://artifacts.example.com".into()),
+        retention_days: Some(365),
+        storage: WebArtifactStorage::S3 {
+            bucket: "herder-artifacts".into(),
+            endpoint: Some("https://0123456789abcdef.r2.cloudflarestorage.com".into()),
+            region: Some("auto".into()),
+            path_style: true,
+        },
+    }
+}
+
 /// The hub's WireGuard must not default to a port a cluster's network plugin or a common
 /// WireGuard setup holds on the nodes: k3s's ServiceLB makes it a host port on every node.
 #[test]
@@ -903,6 +918,20 @@ fn client_fixtures() -> Vec<ClientMessage> {
             public_key: "xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=".into(),
         }),
         command(CommandBody::UnenrollWireGuard),
+        command(CommandBody::GetWebArtifacts),
+        command(CommandBody::SetWebArtifacts {
+            settings: Box::new(web_artifact_settings()),
+        }),
+        command(CommandBody::SetWebArtifacts {
+            settings: Box::default(),
+        }),
+        command(CommandBody::CheckWebArtifacts {
+            settings: Box::new(web_artifact_settings()),
+        }),
+        command(CommandBody::ListPublishedArtifacts),
+        command(CommandBody::UnpublishArtifact {
+            artifact_id: ArtifactId::new("01J9ARTIFACT"),
+        }),
         command(CommandBody::GetRelayToken),
         command(CommandBody::RegisterPush {
             registration: herder_protocol::PushRegistration {
@@ -1706,6 +1735,64 @@ fn server_fixtures() -> Vec<ServerMessage> {
             command_id: CommandId::new("01J9COMMAND"),
             result: CommandResult::RelayToken {
                 grant: relay_grant(),
+            },
+        },
+        ServerMessage::CommandAccepted {
+            command_id: CommandId::new("01J9COMMAND"),
+            result: CommandResult::WebArtifacts {
+                web_artifacts: Box::new(WebArtifacts {
+                    settings: web_artifact_settings(),
+                    deployment: false,
+                    storage_keys: true,
+                }),
+            },
+        },
+        ServerMessage::CommandAccepted {
+            command_id: CommandId::new("01J9COMMAND"),
+            result: CommandResult::WebArtifacts {
+                web_artifacts: Box::new(WebArtifacts {
+                    settings: WebArtifactSettings::default(),
+                    deployment: true,
+                    storage_keys: false,
+                }),
+            },
+        },
+        ServerMessage::CommandAccepted {
+            command_id: CommandId::new("01J9COMMAND"),
+            result: CommandResult::WebArtifactsCheck {
+                check: WebArtifactsCheck {
+                    https: WebArtifactsProbe {
+                        ok: true,
+                        message: "https://artifacts.example.com reaches this hub".into(),
+                    },
+                    storage: WebArtifactsProbe {
+                        ok: false,
+                        message: "the bucket refused the request: access denied".into(),
+                    },
+                },
+            },
+        },
+        ServerMessage::CommandAccepted {
+            command_id: CommandId::new("01J9COMMAND"),
+            result: CommandResult::PublishedArtifacts {
+                artifacts: vec![
+                    PublishedArtifact {
+                        artifact_id: ArtifactId::new("01J9ARTIFACT"),
+                        title: Some("Quarterly plan".into()),
+                        url: "https://artifacts.example.com/a/01J9ARTIFACT".into(),
+                        latest_version_id: ArtifactVersionId::new("01J9VERSION"),
+                        versions: 3,
+                        updated_at: at(),
+                    },
+                    PublishedArtifact {
+                        artifact_id: ArtifactId::new("01J9ARTIFACU"),
+                        title: None,
+                        url: "https://artifacts.example.com/a/01J9ARTIFACU".into(),
+                        latest_version_id: ArtifactVersionId::new("01J9VERSIOO"),
+                        versions: 1,
+                        updated_at: at(),
+                    },
+                ],
             },
         },
         ServerMessage::CommandAccepted {

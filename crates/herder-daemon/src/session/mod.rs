@@ -1181,6 +1181,17 @@ impl SessionManager {
                      and tunnel are set up on the hub it is linked to",
                 ));
             }
+            CommandBody::GetWebArtifacts
+            | CommandBody::SetWebArtifacts { .. }
+            | CommandBody::CheckWebArtifacts { .. }
+            | CommandBody::ListPublishedArtifacts
+            | CommandBody::UnpublishArtifact { .. } => {
+                return Err(error(
+                    ErrorCode::Unsupported,
+                    "this machine is not a hub: web artifacts are set up and published on the \
+                     hub it is linked to",
+                ));
+            }
             CommandBody::CreateSecretSet { .. }
             | CommandBody::DeleteSecretSet { .. }
             | CommandBody::PutSecret { .. }
