@@ -58,6 +58,8 @@ pub(crate) struct Fleet {
     cliproxyapi: Arc<std::sync::OnceLock<super::cliproxyapi::Management>>,
     /// How the hub is reached from outside; set once, by [`super::serve`].
     remote_access: Arc<std::sync::OnceLock<Arc<super::remote_access::RemoteAccessHub>>>,
+    /// The hub's web artifacts; set once, by [`super::serve`].
+    web: Arc<std::sync::OnceLock<Arc<super::web_admin::WebAdmin>>>,
 }
 
 /// How often at most clients get the hub's status.
@@ -83,6 +85,7 @@ impl Fleet {
             secrets_key,
             cliproxyapi: Arc::default(),
             remote_access: Arc::default(),
+            web: Arc::default(),
         }
     }
 
@@ -113,6 +116,21 @@ impl Fleet {
         }
         let address = self.auth.enroll_wireguard(device, public_key)?;
         wireguard.enrollment(address).await.ok_or_else(off)
+    }
+
+    /// Answers web artifact commands with `web`; once.
+    pub(crate) fn use_web(&self, web: Arc<super::web_admin::WebAdmin>) {
+        let _ = self.web.set(web);
+    }
+
+    /// The hub's web artifacts, once the hub set them up.
+    fn web(&self) -> Result<&super::web_admin::WebAdmin, ErrorInfo> {
+        self.web.get().map(AsRef::as_ref).ok_or_else(|| {
+            error(
+                ErrorCode::Unsupported,
+                "this hub has no web artifacts".into(),
+            )
+        })
     }
 
     /// Answers remote access commands with `remote_access`; once.
@@ -487,6 +505,30 @@ impl Backend for Fleet {
             CommandBody::GetHubUsage { period } => return self.hub_usage(period).await,
             CommandBody::PairHubHost { host_name } => return self.pair_host(&host_name),
             CommandBody::RevokeHubHost { host_id } => return self.revoke_host(host_id).await,
+            CommandBody::GetWebArtifacts => {
+                return Ok(CommandResult::WebArtifacts {
+                    web_artifacts: Box::new(self.web()?.get()),
+                });
+            }
+            CommandBody::SetWebArtifacts { settings } => {
+                return Ok(CommandResult::WebArtifacts {
+                    web_artifacts: Box::new(self.web()?.set(*settings).await?),
+                });
+            }
+            CommandBody::CheckWebArtifacts { settings } => {
+                return Ok(CommandResult::WebArtifactsCheck {
+                    check: self.web()?.check(*settings).await?,
+                });
+            }
+            CommandBody::ListPublishedArtifacts => {
+                return Ok(CommandResult::PublishedArtifacts {
+                    artifacts: self.web()?.list().await?,
+                });
+            }
+            CommandBody::UnpublishArtifact { artifact_id } => {
+                self.web()?.unpublish(artifact_id).await?;
+                return Ok(CommandResult::Applied);
+            }
             CommandBody::SetRemoteAccess { settings } => {
                 let Some(remote_access) = self.remote_access.get() else {
                     return Err(error(

@@ -62,6 +62,7 @@ mod sign_in;
 mod store;
 mod upgrade;
 mod web;
+mod web_admin;
 pub mod wireguard;
 
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -134,9 +135,8 @@ struct Shared {
     cloudflare_relay: Arc<cloudflare_relay::Relay>,
     /// Pushes notifications about what hosts replicate.
     pusher: push::Pusher,
-    artifacts: OnceLock<Arc<artifacts::Artifacts>>,
-    /// Artifact edit requests, routed to the requesters' hosts; set with `artifacts`.
-    edits: OnceLock<Arc<edits::Edits>>,
+    /// What the web listener serves: the published artifacts while publishing is on.
+    web: Arc<web::WebState>,
 }
 
 impl Shared {
@@ -219,25 +219,26 @@ impl Server {
                 host_id,
                 cloudflare_relay,
                 pusher,
-                artifacts: OnceLock::new(),
-                edits: OnceLock::new(),
+                web: Arc::default(),
             }),
         }
     }
 
-    /// Serves published artifacts from `artifacts`, and keeps their edit requests in `root`;
-    /// once per server.
+    /// Serves published artifacts from `artifacts`, and keeps their edit requests in `root`,
+    /// as an owner's settings do; once per server.
+    #[cfg(test)]
     fn use_artifacts(
         &self,
         artifacts: Arc<artifacts::Artifacts>,
         root: &std::path::Path,
     ) -> Result<Arc<edits::Edits>> {
-        let edits = Arc::new(edits::Edits::open(root, Arc::clone(&artifacts))?);
+        let web = &self.shared.web;
+        let edits = Arc::new(edits::Edits::open(root, web.artifacts.subscribe())?);
         anyhow::ensure!(
-            self.shared.artifacts.set(artifacts).is_ok()
-                && self.shared.edits.set(Arc::clone(&edits)).is_ok(),
-            "artifact store already set"
+            web.edits.set(Arc::clone(&edits)).is_ok(),
+            "artifact edits already set"
         );
+        web.artifacts.send_replace(Some(artifacts));
         Ok(edits)
     }
 
@@ -447,7 +448,6 @@ async fn serve_with(
     let listeners = listen::bind(&config.listen).await?;
     let listen = listen::local_addrs(&listeners)?;
     let tunnel = listen::bind_tunnel(config.tunnel).await?;
-    let web = web::bind(config.hub_web.as_ref()).await?;
     let fingerprint = tls.fingerprint().to_owned();
     let server = Server::new(
         tls,
@@ -458,39 +458,25 @@ async fn serve_with(
         config.retention,
         secrets_key,
     );
-    let artifacts = config
-        .hub_web
-        .as_ref()
-        .map(|web| {
-            let objects = artifact_storage::open(&web.storage, data_dir.root())?;
-            artifacts::Artifacts::open(
-                data_dir.root(),
-                objects,
-                web.public_url.clone(),
-                web.retention_days,
-            )
-            .map(Arc::new)
-        })
-        .transpose()?;
-    if let Some(artifacts) = &artifacts {
-        server.use_artifacts(Arc::clone(artifacts), data_dir.root())?;
-        tokio::spawn(Arc::clone(artifacts).retain(shutdown.clone()));
-    }
-    let sign_in = match &config.hub_web {
-        Some(web) => {
-            let browsers = Arc::new(auth::browser::BrowserLogins::open(data_dir.root())?);
-            server
-                .shared
-                .clients
-                .sign_in_browsers(Arc::clone(&browsers))?;
-            Some(Arc::new(sign_in::SignIn::new(
-                browsers,
-                Arc::clone(&server.shared.auth),
-                &web.public_url,
-            )))
-        }
-        None => None,
-    };
+    // Browsers sign in on the web hostname while publishing is on; the sessions they hold
+    // stay, to be listed and revoked, while it is off.
+    let browsers = Arc::new(auth::browser::BrowserLogins::open(data_dir.root())?);
+    server
+        .shared
+        .clients
+        .sign_in_browsers(Arc::clone(&browsers))?;
+    let web = web_admin::WebAdmin::start(
+        config,
+        data_dir.root(),
+        Arc::clone(&server.shared.web),
+        web_admin::Browsers {
+            logins: browsers,
+            auth: Arc::clone(&server.shared.auth),
+        },
+        shutdown.clone(),
+    )
+    .await?;
+    server.shared.fleet.use_web(web);
     if let Some(url) = &config.cliproxyapi {
         let management = cliproxyapi::Management::from_env(url)?;
         let endpoint = config.cliproxyapi_endpoint.clone();
@@ -557,14 +543,9 @@ async fn serve_with(
         archive_retention_days = config.retention.archive_days,
         "herder hub started"
     );
-    tokio::join!(
-        server.run_tunneled(listeners, tunnel, shutdown.clone()),
-        async {
-            if let Some(listener) = web {
-                web::serve(listener, artifacts, sign_in, shutdown).await;
-            }
-        }
-    );
+    server
+        .run_tunneled(listeners, tunnel, shutdown.clone())
+        .await;
     info!("herder hub stopped");
     Ok(())
 }
@@ -666,6 +647,7 @@ mod tests {
             cliproxyapi: None,
             cliproxyapi_endpoint: None,
             hub_web: None,
+            hub_web_settings: None,
             mcp_servers: Vec::new(),
             bots: Vec::new(),
             self_update: None,
@@ -1600,20 +1582,16 @@ mod tests {
             )
             .unwrap(),
         );
-        hub.use_artifacts(Arc::clone(&artifacts), root).unwrap();
         let hub_store = Arc::clone(&hub.shared.store);
+        let web_state = Arc::clone(&hub.shared.web);
+        let web_task_state = Arc::clone(&web_state);
         let web_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let web_address = web_listener.local_addr().unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let stop_hub = CancellationToken::new();
         let hub_task = tokio::spawn(hub.run_tunneled(vec![listener], None, stop_hub.clone()));
-        let web_task = tokio::spawn(web::serve(
-            web_listener,
-            Some(Arc::clone(&artifacts)),
-            None,
-            stop_hub.clone(),
-        ));
+        let web_task = tokio::spawn(web::serve(web_listener, web_task_state, stop_hub.clone()));
 
         let mut journal = Store::open(root.join("db/host.db")).unwrap();
         journal
@@ -1718,6 +1696,18 @@ mod tests {
                 if owner.as_ref() == Some(&host_id) {
                     break;
                 }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap();
+        // An owner turns publication on while the host is connected: it reconnects to hear so.
+        assert!(!sessions.hub_publications().connected());
+        web_state
+            .artifacts
+            .send_replace(Some(Arc::clone(&artifacts)));
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while !sessions.hub_publications().connected() {
                 tokio::time::sleep(Duration::from_millis(20)).await;
             }
         })

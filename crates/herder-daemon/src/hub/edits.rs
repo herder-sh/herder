@@ -153,13 +153,18 @@ struct State {
 /// The hub's edit requests.
 pub(super) struct Edits {
     directory: PathBuf,
-    artifacts: Arc<Artifacts>,
+    /// The published artifacts, while publishing is on.
+    artifacts: tokio::sync::watch::Receiver<Option<Arc<Artifacts>>>,
     state: Mutex<State>,
 }
 
 impl Edits {
-    /// Opens the requests kept in `root`.
-    pub(super) fn open(root: &Path, artifacts: Arc<Artifacts>) -> Result<Self> {
+    /// Opens the requests kept in `root`, for the artifacts `artifacts` holds as an owner's
+    /// settings change.
+    pub(super) fn open(
+        root: &Path,
+        artifacts: tokio::sync::watch::Receiver<Option<Arc<Artifacts>>>,
+    ) -> Result<Self> {
         let saved = match std::fs::read(root.join(FILE)) {
             Ok(bytes) => serde_json::from_slice(&bytes)
                 .with_context(|| format!("reading {}", root.join(FILE).display()))?,
@@ -272,8 +277,10 @@ impl Edits {
                 .collect();
             (edit, requests)
         };
-        let Some((content, versions)) = self
-            .artifacts
+        let Some(artifacts) = self.artifacts.borrow().clone() else {
+            return Ok(None);
+        };
+        let Some((content, versions)) = artifacts
             .history(
                 &edit.artifact_id,
                 &edit.base_version_id,
@@ -444,7 +451,10 @@ impl Edits {
         if request.is_empty() || request.len() > MAX_REQUEST_BYTES {
             return Err(Refused::Invalid);
         }
-        match self.artifacts.head(artifact).await? {
+        let Some(artifacts) = self.artifacts.borrow().clone() else {
+            return Err(Refused::NotFound);
+        };
+        match artifacts.head(artifact).await? {
             None => return Err(Refused::NotFound),
             Some(head) if &head != base => return Err(Refused::Stale),
             Some(_) => {}
@@ -616,6 +626,11 @@ mod tests {
         ulid::Ulid::generate().to_string()
     }
 
+    /// `artifacts` as the hub's settings hold them.
+    fn watch(artifacts: &Arc<Artifacts>) -> tokio::sync::watch::Receiver<Option<Arc<Artifacts>>> {
+        tokio::sync::watch::channel(Some(Arc::clone(artifacts))).1
+    }
+
     fn alice() -> PersonId {
         PersonId::new("alice")
     }
@@ -668,7 +683,7 @@ mod tests {
                 )
                 .await
                 .unwrap();
-            let edits = Edits::open(&root, Arc::clone(&artifacts)).unwrap();
+            let edits = Edits::open(&root, watch(&artifacts)).unwrap();
             Self {
                 _tmp: tmp,
                 root,
@@ -680,7 +695,7 @@ mod tests {
         }
 
         fn reopen(&mut self) {
-            self.edits = Edits::open(&self.root, Arc::clone(&self.artifacts)).unwrap();
+            self.edits = Edits::open(&self.root, watch(&self.artifacts)).unwrap();
         }
 
         /// Publishes `html` for `edit` from `session` on `host`, as the connection does.

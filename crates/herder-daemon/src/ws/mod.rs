@@ -580,8 +580,7 @@ impl<B: Backend> Shared<B> {
             .map(Arc::as_ref)
             .ok_or_else(|| ErrorInfo {
                 code: ErrorCode::Unsupported,
-                message: "this machine serves no web hostname; browsers sign in on a hub with \
-                      [hub.web] set up"
+                message: "this machine is not a hub; browsers sign in on a hub's web hostname"
                     .to_owned(),
             })
     }

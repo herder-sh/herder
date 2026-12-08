@@ -341,8 +341,11 @@ async fn serve(
         },
         None => None,
     };
+    // Watched from before the hello, so a change after it reconnects the host.
+    let mut publication = shared.web.artifacts.subscribe();
+    let publishing = publication.borrow_and_update().is_some();
     let answer = HubHello {
-        artifact_publication: shared.artifacts.get().is_some(),
+        artifact_publication: publishing,
         replication_version: REPLICATION_VERSION,
         build: BUILD.to_owned(),
         acked: cursors,
@@ -360,25 +363,22 @@ async fn serve(
     shared.fleet.refresh_hosts().await;
     // A host that publishes artifacts may run their edits; it is sent them once it says
     // whose.
-    let editing = shared.edits.get().map(|edits| {
+    let editing = shared.web.edits.get().map(|edits| {
         let (id, receiver) = edits.connect(&host);
         (Arc::clone(edits), id, receiver)
     });
-    let (edits, mut due) = match editing {
+    let (edits, due) = match editing {
         Some((edits, id, receiver)) => (Some((edits, id)), Some(receiver)),
         None => (None, None),
     };
-    let result = receive(
-        ws,
-        shared,
-        &host,
-        cap,
+    let state = Watched {
         logins,
-        &mut relay,
-        &mut grants,
-        &mut due,
-    )
-    .await;
+        grants: &mut grants,
+        due,
+        publication,
+        publishing,
+    };
+    let result = receive(ws, shared, &host, cap, state, &mut relay).await;
     if let Some((edits, id)) = edits {
         edits.disconnect(&host, id);
     }
@@ -391,22 +391,41 @@ async fn serve(
     result
 }
 
+/// What a host's connection watches besides its messages.
+struct Watched<'a> {
+    /// The logins of the hub's CLIProxyAPI, for a host told where the proxy is.
+    logins: Option<watch::Receiver<Option<Vec<ProviderLogin>>>>,
+    /// The Cloudflare relay, for a host that takes streams through it.
+    grants: &'a mut Option<watch::Receiver<Option<cloudflare_relay::Deployed>>>,
+    /// The artifact edits due to run on the host, once it said whose it runs.
+    due: Option<mpsc::UnboundedReceiver<ArtifactEditId>>,
+    /// The published artifacts, which an owner may turn on or off.
+    publication: watch::Receiver<Option<Arc<super::artifacts::Artifacts>>>,
+    /// Whether the hub's hello said it publishes artifacts.
+    publishing: bool,
+}
+
 /// Handles the host's messages once it is connected, keeping at most `cap` bytes of its
 /// images, until another host takes over one of its sessions: then the connection is
-/// dropped, so the host reconnects and stops that session. Sends the host `logins` as they
-/// are listed, the current ones first, and asks it to open its end of each stream `relay`
-/// gives.
-#[allow(clippy::too_many_arguments)] // Each is a separate stream the loop selects over.
+/// dropped, so the host reconnects and stops that session. It drops too when an owner turns
+/// artifact publication on or off, so the host's next hello says so. Sends the host its
+/// logins as they are listed, the current ones first, and asks it to open its end of each
+/// stream `relay` gives.
 async fn receive(
     ws: &mut Ws,
     shared: &Shared,
     host: &HostId,
     cap: Option<u64>,
-    mut logins: Option<watch::Receiver<Option<Vec<ProviderLogin>>>>,
+    watched: Watched<'_>,
     relay: &mut Option<relay::HostEnd>,
-    grants: &mut Option<watch::Receiver<Option<cloudflare_relay::Deployed>>>,
-    due: &mut Option<mpsc::UnboundedReceiver<ArtifactEditId>>,
 ) -> Result<()> {
+    let Watched {
+        mut logins,
+        grants,
+        mut due,
+        mut publication,
+        publishing,
+    } = watched;
     let mut superseded = shared.superseded.subscribe();
     let mut renew = tokio::time::interval_at(
         tokio::time::Instant::now() + cloudflare_relay::HOST_TTL / 2,
@@ -433,7 +452,7 @@ async fn receive(
                 send(ws, HubMessage::RelayGrant { grant }).await?;
                 continue;
             }
-            edit_id = next_due(due) => {
+            edit_id = next_due(&mut due) => {
                 if let Some(edit) = edit_message(shared, edit_id).await {
                     send(ws, HubMessage::EditArtifact(edit)).await?;
                 }
@@ -443,6 +462,12 @@ async fn receive(
             other = superseded.recv() => match other {
                 Ok(other) if other != *host => continue,
                 _ => bail!("another host took over one of this host's sessions"),
+            },
+            changed = publication.changed() => match changed {
+                Ok(()) if publication.borrow_and_update().is_some() == publishing => continue,
+                Ok(()) => bail!("an owner turned artifact publication on or off"),
+                // The hub is stopping.
+                Err(_) => return Ok(()),
             },
         };
         let frame = match frame {
@@ -591,7 +616,7 @@ async fn receive(
                 file,
                 edit,
             }) => {
-                let result = if let Some(artifacts) = shared.artifacts.get().cloned() {
+                let result = if let Some(artifacts) = shared.web.artifacts() {
                     // Only the ownership check holds the hub store: writing the artifact
                     // happens after, so replication never waits on artifact storage.
                     let session = file.session_id.clone();
@@ -619,7 +644,7 @@ async fn receive(
                 }
             }
             Ok(HostMessage::ArtifactEditors { people }) => {
-                if let Some(edits) = shared.edits.get().cloned() {
+                if let Some(edits) = shared.web.edits.get().cloned() {
                     let owner = host.clone();
                     let saved =
                         tokio::task::spawn_blocking(move || edits.set_editors(&owner, people))
@@ -631,7 +656,7 @@ async fn receive(
                 continue;
             }
             Ok(HostMessage::ArtifactEditStatus { edit_id, status }) => {
-                if let Some(edits) = shared.edits.get().cloned() {
+                if let Some(edits) = shared.web.edits.get().cloned() {
                     let owner = host.clone();
                     let saved =
                         tokio::task::spawn_blocking(move || edits.status(&owner, &edit_id, status))
@@ -660,7 +685,7 @@ async fn publish_edit(
     file: herder_protocol::AttachmentData,
 ) -> Result<String, herder_protocol::ArtifactPublishRefusal> {
     use herder_protocol::ArtifactPublishRefusal as Refusal;
-    let (Some(artifacts), Some(edits)) = (shared.artifacts.get(), shared.edits.get()) else {
+    let (Some(artifacts), Some(edits)) = (shared.web.artifacts(), shared.web.edits.get()) else {
         return Err(Refusal::Forbidden);
     };
     edits.authorize(host, &edit, &version, &file.session_id)?;
@@ -695,7 +720,7 @@ async fn edit_message(
     shared: &Shared,
     edit_id: ArtifactEditId,
 ) -> Option<herder_protocol::ArtifactEdit> {
-    let edits = shared.edits.get()?;
+    let edits = shared.web.edits.get()?;
     edits
         .message(&edit_id)
         .await

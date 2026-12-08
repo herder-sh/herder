@@ -1,5 +1,7 @@
 //! Plain HTTP transport for the artifact viewer hostname. Ingress terminates HTTPS.
 
+use std::collections::HashSet;
+use std::sync::{Mutex, OnceLock, PoisonError, RwLock};
 use std::{convert::Infallible, sync::Arc, time::Duration};
 
 use anyhow::{Context, Result};
@@ -14,8 +16,78 @@ use tokio_util::sync::CancellationToken;
 use tracing::{debug, info, warn};
 
 use super::artifacts::Artifacts;
+use super::edits::Edits;
 use super::sign_in::SignIn;
 use crate::config::HubWebConfig;
+
+/// What the web listener serves, as owners change it while the hub runs.
+#[derive(Default)]
+pub(crate) struct WebState {
+    /// The published artifacts, while publishing is on; hosts' connections watch it.
+    pub(super) artifacts: tokio::sync::watch::Sender<Option<Arc<Artifacts>>>,
+    /// Artifact edit requests, routed to the requesters' hosts; set once publishing is
+    /// first on.
+    pub(super) edits: OnceLock<Arc<Edits>>,
+    /// The browser sign-in pages, for the public URL in effect while publishing is on.
+    sign_in: RwLock<Option<Arc<SignIn>>>,
+    /// Tokens of HTTPS checks under way: `/healthz?check=<token>` answers with the token.
+    checks: Mutex<HashSet<String>>,
+}
+
+impl WebState {
+    /// The published artifacts, while publishing is on.
+    pub(super) fn artifacts(&self) -> Option<Arc<Artifacts>> {
+        self.artifacts.borrow().clone()
+    }
+
+    /// The browser sign-in pages, while publishing is on.
+    pub(super) fn sign_in(&self) -> Option<Arc<SignIn>> {
+        self.sign_in
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Serves the browser sign-in pages of `sign_in`, or none.
+    pub(super) fn set_sign_in(&self, sign_in: Option<Arc<SignIn>>) {
+        *self.sign_in.write().unwrap_or_else(PoisonError::into_inner) = sign_in;
+    }
+
+    /// Lets `/healthz` echo `token` until the returned guard drops.
+    pub(super) fn expect_check(self: &Arc<Self>, token: String) -> CheckGuard {
+        self.checks
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(token.clone());
+        CheckGuard {
+            state: Arc::clone(self),
+            token,
+        }
+    }
+
+    fn checking(&self, token: &str) -> bool {
+        self.checks
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains(token)
+    }
+}
+
+/// An HTTPS check under way; ends it when dropped.
+pub(super) struct CheckGuard {
+    state: Arc<WebState>,
+    token: String,
+}
+
+impl Drop for CheckGuard {
+    fn drop(&mut self) {
+        self.state
+            .checks
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&self.token);
+    }
+}
 
 pub(super) async fn bind(config: Option<&HubWebConfig>) -> Result<Option<TcpListener>> {
     let Some(config) = config else {
@@ -30,8 +102,7 @@ pub(super) async fn bind(config: Option<&HubWebConfig>) -> Result<Option<TcpList
 
 pub(super) async fn serve(
     listener: TcpListener,
-    artifacts: Option<Arc<Artifacts>>,
-    sign_in: Option<Arc<SignIn>>,
+    state: Arc<WebState>,
     shutdown: CancellationToken,
 ) {
     loop {
@@ -41,8 +112,7 @@ pub(super) async fn serve(
             accepted = listener.accept() => match accepted {
                 Ok((stream, _)) => {
                     let shutdown = shutdown.clone();
-                    let artifacts = artifacts.clone();
-                    let sign_in = sign_in.clone();
+                    let state = Arc::clone(&state);
                     tokio::spawn(async move {
                         let mut http = http1::Builder::new();
                         http.timer(TokioTimer::new())
@@ -50,7 +120,7 @@ pub(super) async fn serve(
                             .keep_alive(false);
                         tokio::select! {
                             () = shutdown.cancelled() => {}
-                            result = http.serve_connection(TokioIo::new(stream), service_fn(move |request| route(request, artifacts.clone(), sign_in.clone()))) => {
+                            result = http.serve_connection(TokioIo::new(stream), service_fn(move |request| route(request, Arc::clone(&state)))) => {
                                 if let Err(err) = result {
                                     debug!("hub web connection closed: {err}");
                                 }
@@ -72,12 +142,11 @@ pub(super) async fn serve(
 
 async fn route(
     request: Request<Incoming>,
-    artifacts: Option<Arc<Artifacts>>,
-    sign_in: Option<Arc<SignIn>>,
+    state: Arc<WebState>,
 ) -> Result<Response<Full<Bytes>>, Infallible> {
     let mut response = Response::new(Full::default());
     *response.status_mut() = match (request.uri().path(), request.method()) {
-        ("/sign-in" | "/sign-out", _) if let Some(sign_in) = sign_in => {
+        ("/sign-in" | "/sign-out", _) if let Some(sign_in) = state.sign_in() => {
             let (parts, _) = request.into_parts();
             let now = herder_protocol::Timestamp::now();
             match tokio::task::spawn_blocking(move || {
@@ -90,7 +159,18 @@ async fn route(
             }
             StatusCode::INTERNAL_SERVER_ERROR
         }
-        ("/healthz", &Method::GET | &Method::HEAD) => StatusCode::OK,
+        ("/healthz", &Method::GET | &Method::HEAD) => {
+            // An owner's HTTPS check: the token proves the answer came from this hub.
+            if let Some(token) = request
+                .uri()
+                .query()
+                .and_then(|query| query.strip_prefix("check="))
+                .filter(|token| state.checking(token))
+            {
+                *response.body_mut() = Full::new(Bytes::from(token.to_owned()));
+            }
+            StatusCode::OK
+        }
         ("/healthz", _) => {
             response.headers_mut().insert(
                 hyper::header::ALLOW,
@@ -99,7 +179,7 @@ async fn route(
             StatusCode::METHOD_NOT_ALLOWED
         }
         (path, &Method::GET | &Method::HEAD) if path.starts_with("/a/") => {
-            if let Some(artifacts) = artifacts {
+            if let Some(artifacts) = state.artifacts() {
                 let view = request.uri().query().unwrap_or("");
                 let head = request.method() == Method::HEAD;
                 match artifact_response(&artifacts, path, view, head).await {
@@ -439,7 +519,9 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let shutdown = CancellationToken::new();
-        let task = tokio::spawn(serve(listener, Some(artifacts), None, shutdown.clone()));
+        let state = Arc::new(WebState::default());
+        state.artifacts.send_replace(Some(artifacts));
+        let task = tokio::spawn(serve(listener, state, shutdown.clone()));
         let latest = request(addr, "GET", &format!("/a/{id}")).await;
         assert!(latest.contains("sandbox='allow-scripts'"));
         assert!(latest.contains("&lt;Report&gt;"));
@@ -471,7 +553,20 @@ mod tests {
         let listener = bind(Some(web)).await.unwrap().unwrap();
         let addr = listener.local_addr().unwrap();
         let shutdown = CancellationToken::new();
-        let task = tokio::spawn(serve(listener, None, None, shutdown.clone()));
+        let state = Arc::new(WebState::default());
+        let check = state.expect_check("token".to_owned());
+        let task = tokio::spawn(serve(listener, Arc::clone(&state), shutdown.clone()));
+        assert!(
+            request(addr, "GET", "/healthz?check=token")
+                .await
+                .ends_with("\r\n\r\ntoken")
+        );
+        drop(check);
+        assert!(
+            request(addr, "GET", "/healthz?check=token")
+                .await
+                .ends_with("\r\n\r\n")
+        );
         for (method, path, status) in [
             ("GET", "/healthz", "200 OK"),
             ("HEAD", "/healthz", "200 OK"),
