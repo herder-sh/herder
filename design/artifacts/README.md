@@ -37,5 +37,8 @@ bundled libraries belong in the hub implementation.
 The prototype uses a script-only iframe sandbox, a data document with an opaque origin,
 and CSP for resource loads, connections and navigation. The browser check covers those
 HTTP paths in Chromium. CSP does not cover every browser networking API, including WebRTC.
-The hub needs a verified network isolation strategy for arbitrary submitted scripts before
-using this fixture approach with untrusted artifacts.
+The hub previews remove `RTCPeerConnection` before artifact scripts run and run no scripts in
+Markdown or SVG. A `srcdoc` child frame in an HTML or React artifact still reaches WebRTC, so
+such an artifact can send out what it contains or what a viewer types into it. It never
+gets the viewer's cookies or page. See
+[docs/artifact-previews.md](../../docs/artifact-previews.md#isolation).
