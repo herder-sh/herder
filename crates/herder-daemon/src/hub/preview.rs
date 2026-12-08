@@ -113,7 +113,7 @@ impl Watched {
             data: Bytes(data),
         };
         artifacts
-            .publish(HostId::new("preview"), version.clone(), name, file)
+            .publish(HostId::new("preview"), version.clone(), name, file, false)
             .await
             .map_err(|refusal| anyhow::anyhow!("the preview store refused it: {refusal:?}"))?;
         self.head = Some(version.version_id);
