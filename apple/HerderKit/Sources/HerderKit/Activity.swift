@@ -397,12 +397,14 @@ extension JobKey {
         case (.install, .upToDate): return "\(name) on \(machine) is up to date"
         case (.install, .failed): return "\(name) on \(machine) failed"
         case (.install, _): return updating ? "Update \(name) on \(machine)" : "Install \(name) on \(machine)"
-        case (.add(let id), .added): return "Added \(name) · \(id) on \(machine)"
-        case (.add(let id), .failed): return "Sign-in to \(name) · \(id) on \(machine) failed"
-        case (.add(let id), _): return "Sign in to \(name) · \(id) on \(machine)"
-        case (.relogin(let id), .signedIn): return "Signed \(id) in again on \(machine)"
-        case (.relogin(let id), .failed): return "Logging \(id) in again on \(machine) failed"
-        case (.relogin(let id), _): return "Log \(id) in again on \(machine)"
+        // The account goes under the title (`identity`), whole: a long email cut here would
+        // hide which account it is.
+        case (.add, .added): return "Added \(name) on \(machine)"
+        case (.add, .failed): return "Sign-in to \(name) on \(machine) failed"
+        case (.add, _): return "Sign in to \(name) on \(machine)"
+        case (.relogin, .signedIn): return "Signed in to \(name) again on \(machine)"
+        case (.relogin, .failed): return "Signing in to \(name) again on \(machine) failed"
+        case (.relogin, _): return "Sign in to \(name) again on \(machine)"
         case (.awsSignIn(let profile), .signedIn): return "Signed in to AWS \(profile) on \(machine)"
         case (.awsSignIn(let profile), .failed): return "AWS sign-in to \(profile) on \(machine) failed"
         case (.awsSignIn(let profile), _): return "AWS sign-in to \(profile) on \(machine)"
@@ -417,17 +419,27 @@ extension JobKey {
     }
 }
 
+extension JobKey {
+    /// The account a login is for, shown whole under the job's title; `nil` for other jobs.
+    var identity: String? {
+        switch kind {
+        case .add(let id), .relogin(let id): id
+        case .install, .awsSignIn, .hub, .updateHerder: nil
+        }
+    }
+}
+
 extension JobProgress {
     /// The line under a job's title: its step, the versions it went between, or why it failed.
     /// `before` is an install's CLI version when it started.
     func detail(machine: String, before: String?) -> String {
         switch self {
-        case .queued: "Queued · one installer at a time on \(machine)"
-        case .starting: "Opening its terminal on \(machine)"
+        case .queued: "Waits for the install before it on \(machine)"
+        case .starting: "Starting on \(machine)"
         case .installing:
             before.map { $0.isEmpty ? "Running the vendor’s updater" : "From \($0) · running the vendor’s updater" }
                 ?? "Running the vendor’s installer"
-        case .running: "Waiting for you to finish the provider’s login"
+        case .running: "Waiting for you to finish signing in"
         case .approve(let device): "Approve code \(device.userCode) in the browser"
         case .installed(let version): version.isEmpty ? "Installed" : version
         case .updated(let from, let to): from.isEmpty || to.isEmpty ? "Updated" : "\(from) → \(to)"

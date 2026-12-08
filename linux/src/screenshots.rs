@@ -2058,3 +2058,29 @@ fn design_gallery_screenshots() {
         }
     }
 }
+
+/// A failed call's toast over the window, as the client's terse error said it and as
+/// `app::describe` says it now (the app is dark only):
+/// `cargo test -p herder-gtk error_toast_screenshots -- --ignored` writes them to
+/// `docs/screenshots/ds-12/`.
+#[gtk::test]
+#[ignore = "writes the PR's screenshots; needs a display"]
+fn error_toast_screenshots() {
+    let runtime = tokio::runtime::Runtime::new().expect("a tokio runtime");
+    let _runtime = runtime.enter();
+    let client = crate::app::open_demo().expect("the demo opens");
+    let dir = out_dir("ds-12");
+    let error = || herder_client_core::Error::Unreachable {
+        message: "connection refused".into(),
+    };
+    for (name, text) in [
+        ("error-toast-before.png", error().to_string()),
+        ("error-toast-after.png", crate::app::describe(error())),
+    ] {
+        let window = demo_window(&client);
+        window.toast(&text);
+        settle(Duration::from_millis(800));
+        capture(&window.root(), &dir.join(name));
+        window.root().close();
+    }
+}

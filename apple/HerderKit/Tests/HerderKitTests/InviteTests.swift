@@ -74,7 +74,7 @@ struct InviteTests {
         #expect(link.machines.map(\.name) == ["devbox", "studio"])
         #expect(link.role == .owner && link.label == "Lina" && link.by == "Tomas")
         #expect(maker.expiresAt == Date(timeIntervalSince1970: 100))
-        #expect(maker.failures == ["nas: No address answered: timed out"])
+        #expect(maker.failures == ["nas: Could not reach the machine (timed out). Check that it is on and online."])
         maker.reset()
         #expect(maker.link == nil && maker.failures.isEmpty)
     }

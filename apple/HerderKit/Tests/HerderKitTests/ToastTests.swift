@@ -12,6 +12,15 @@ struct ToastTests {
         #expect(!Toast(text: "Handed off to trash-can-01").failed)
     }
 
+    @Test func aFailureShowsItsFirstCauseUnderItsHeadline() {
+        let toast = Toast.failure("Could not save report.md",
+                                  HerderError.Local(detail: "cannot write the file: disk full"))
+        #expect(toast.cause == "Cannot write the file")
+        #expect(toast.causes == ["Cannot write the file", "Disk full"])
+        #expect(Toast(text: "Saved to Downloads", detail: "kept").cause == nil)
+        #expect(Toast(text: "herder cannot open that link", failed: true).cause == nil)
+    }
+
     @Test func anErrorChainGoesOneLinkALine() {
         #expect(chainLines("cannot read the session: open /tmp/x.jsonl: No such file (os error 2)")
             == "cannot read the session\nopen /tmp/x.jsonl\nNo such file (os error 2)")

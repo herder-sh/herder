@@ -110,13 +110,17 @@ struct ActivityTests {
             == "OpenCode on trash-can-01 failed")
         let login = JobKey(hostId: "box", kind: .add("claude-ops"))
         #expect(login.title(machine: "box", provider: "claude", progress: .running, updating: false)
-            == "Sign in to Claude · claude-ops on box")
+            == "Sign in to Claude on box")
+        #expect(login.identity == "claude-ops")
+        #expect(JobKey(hostId: "box", kind: .relogin("work")).title(machine: "box", provider: "claude", progress: .signedIn,
+                                                                     updating: false) == "Signed in to Claude again on box")
+        #expect(JobKey(hostId: "box", kind: .install("claude")).identity == nil)
         let aws = JobKey(hostId: "box", kind: .awsSignIn(profile: "prod"))
         #expect(aws.title(machine: "box", provider: "", progress: .signedIn, updating: false) == "Signed in to AWS prod on box")
         #expect(JobProgress.updated(from: "2.1.303", to: "2.1.310").detail(machine: "box", before: "2.1.303")
             == "2.1.303 → 2.1.310")
         #expect(JobProgress.installing.detail(machine: "box", before: "0.48.0") == "From 0.48.0 · running the vendor’s updater")
-        #expect(JobProgress.queued.detail(machine: "box", before: nil) == "Queued · one installer at a time on box")
+        #expect(JobProgress.queued.detail(machine: "box", before: nil) == "Waits for the install before it on box")
         #expect(JobProgress.failed("The installer exited with 243.").detail(machine: "box", before: nil)
             == "The installer exited with 243.")
     }
@@ -247,5 +251,15 @@ struct ActivityTests {
         #expect(fleet.activity.phase(keys[0]) == .running)
         fleet.clearFinished()
         #expect(fleet.activity.keys == [keys[0]])
+    }
+
+    @Test func aJobShowsTheStateMarkOfASessionThatStandsAlike() {
+        #expect(JobProgress.running.state == .needsYou)
+        #expect(JobProgress.installing.state == .running)
+        #expect(JobProgress.queued.state == .waiting)
+        #expect(JobProgress.installed("1.0").state == .done)
+        #expect(JobProgress.failed("x").state == .error)
+        #expect(JobProgress.needsNewerHerder.state == .error)
+        #expect(JobProgress.ended.state == .idle)
     }
 }

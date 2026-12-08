@@ -9,54 +9,22 @@ struct ToastView: View {
     var body: some View {
         ZStack {
             if let toast = fleet.toast {
-                HStack(spacing: 12) {
-                    Image(systemName: toast.failed ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                        .foregroundStyle(toast.failed ? Theme.failure : Theme.success)
-                    Text(toast.text).foregroundStyle(Theme.text).lineLimit(1)
-                    if let key = toast.undo {
-                        Button("Undo") { Task { await fleet.undoArchive(key) } }
-                            .buttonStyle(.plain)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Theme.text)
-                    }
-                    #if os(macOS)
-                    if let file = toast.reveal {
-                        Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([file]) }
-                            .buttonStyle(.plain)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Theme.text)
-                    }
-                    #endif
-                    if toast.failed {
-                        Button("Details") { details = toast }
-                            .buttonStyle(.plain)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Theme.text)
-                        Button { dismiss(toast) } label: {
-                            Image(systemName: "xmark")
-                                .font(.caption.weight(.bold))
-                                .foregroundStyle(Theme.secondary)
-                                .hitTarget()
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Dismiss")
-                    }
+                // Hugs its text, up to 520 pt; a longer headline is cut short.
+                ViewThatFits(in: .horizontal) {
+                    content(toast).fixedSize()
+                    content(toast).frame(maxWidth: 520)
                 }
-                .font(.subheadline)
-                .padding(.horizontal, 16)
-                .frame(height: 40)
-                .background(Theme.raised, in: .capsule)
-                .overlay(Capsule().strokeBorder(Theme.stroke))
-                .contentShape(.capsule)
+                .surface(radius: Radius.lg, fill: Theme.card, border: Theme.strokeStrong)
+                .floating()
+                .contentShape(.rect(cornerRadius: Radius.lg))
                 .onTapGesture { if toast.failed { details = toast } }
                 #if os(iOS)
                 .gesture(DragGesture(minimumDistance: 12).onEnded {
                     if $0.translation.height > 20 { dismiss(toast) }
                 })
                 #endif
-                .shadow(color: .black.opacity(0.4), radius: 12, y: 4)
-                .padding(.horizontal, 16)
-                .padding(.bottom, 24)
+                .padding(.horizontal, Space.p16)
+                .padding(.bottom, Space.p24)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
                 .task(id: toast.id) {
                     guard !toast.failed else { return }
@@ -65,8 +33,47 @@ struct ToastView: View {
                 }
             }
         }
-        .animation(.snappy, value: fleet.toast)
+        .animation(Motion.emphasis, value: fleet.toast)
         .sheet(item: $details) { ToastDetails(toast: $0) }
+    }
+
+    private func content(_ toast: Toast) -> some View {
+        HStack(spacing: Space.p12) {
+            Image(systemName: toast.failed ? Tone.danger.symbol : Tone.success.symbol)
+                .foregroundStyle(toast.failed ? Theme.failure : Theme.success)
+            VStack(alignment: .leading, spacing: Space.p2) {
+                Text(toast.text).font(Theme.label).foregroundStyle(Theme.text).lineLimit(1)
+                // Wraps rather than cuts the reason (a sentence or two, up to four lines on an
+                // iPhone); Details has the rest of the chain.
+                if let cause = toast.cause {
+                    Text(cause).font(Theme.meta).foregroundStyle(Theme.secondary).lineLimit(4)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            HStack(spacing: Space.p4) {
+                if let key = toast.undo {
+                    Button("Undo") { Task { await fleet.undoArchive(key) } }
+                }
+                #if os(macOS)
+                if let file = toast.reveal {
+                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([file]) }
+                }
+                #endif
+                if toast.failed {
+                    Button("Details") { details = toast }
+                }
+            }
+            .buttonStyle(.secondary)
+            .controlSize(.small)
+            if toast.failed {
+                IconButton(symbol: "xmark", help: "Dismiss") { dismiss(toast) }
+                    .controlSize(.small)
+            }
+        }
+        .padding(.leading, Space.p16)
+        .padding(.trailing, toast.failed ? Space.p8 : Space.p12)
+        .padding(.vertical, Space.p8)
+        .frame(minHeight: 48)
     }
 
     private func dismiss(_ toast: Toast) {
@@ -74,52 +81,62 @@ struct ToastView: View {
     }
 }
 
-/// A failure toast's headline and whole error, selectable and wrapped, with its causes one a line.
-private struct ToastDetails: View {
+extension Toast {
+    /// Why a failure failed, its first cause, on the toast's second line; Details has the rest.
+    var cause: String? {
+        guard failed, let detail else { return nil }
+        return causes.first
+    }
+
+    /// The error's causes, outermost first, each as a sentence starts: "Cannot write the file".
+    var causes: [String] {
+        guard let detail else { return [] }
+        return chainLines(detail).split(separator: "\n").map { $0.prefix(1).uppercased() + $0.dropFirst() }
+    }
+}
+
+/// A failure toast's whole story: what failed as the title, then why, a cause a line,
+/// selectable and wrapped, to read or copy.
+struct ToastDetails: View {
     let toast: Toast
     @Environment(\.dismiss) private var dismiss
-    @State private var copied = false
 
     private var message: String {
-        [toast.text, toast.detail.map(chainLines)].compactMap { $0 }.joined(separator: "\n\n")
+        ([toast.text] + toast.causes).joined(separator: "\n")
+    }
+
+    private var cause: some View {
+        Text(toast.causes.isEmpty ? "No more detail." : toast.causes.joined(separator: "\n"))
+            .font(Theme.body).foregroundStyle(Theme.secondary).textSelection(.enabled)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(Space.p16)
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.failure)
-                Text("Error").font(.headline).foregroundStyle(Theme.text)
-                Spacer()
-                IconButton(symbol: copied ? "checkmark" : "doc.on.doc", help: copied ? "Copied" : "Copy") {
-                    Clipboard.string = message
-                    copied = true
-                }
+            HStack(alignment: .firstTextBaseline, spacing: Space.p8) {
+                Image(systemName: Tone.danger.symbol).foregroundStyle(Theme.failure)
+                Text(toast.text).font(Theme.heading).foregroundStyle(Theme.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: Space.p8)
+                CopyButton(text: message)
                 IconButton(symbol: "xmark", help: "Close") { dismiss() }
                     .keyboardShortcut(.cancelAction)
             }
-            .padding(16)
+            .padding(Space.p16)
             Rectangle().fill(Theme.stroke).frame(height: 1)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    TranscriptText(toast.text, weight: .semibold)
-                    if let detail = toast.detail {
-                        TranscriptText(chainLines(detail), style: .callout, color: Theme.secondary)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(16)
+            // Scrolls only once the error outgrows the sheet.
+            ViewThatFits(in: .vertical) {
+                cause
+                ScrollView { cause }
             }
+            .frame(maxHeight: .infinity, alignment: .top)
         }
         .layer(.sheet)
         #if os(macOS)
-        .frame(minWidth: 420, idealWidth: 560, minHeight: 240, idealHeight: 360)
+        .frame(minWidth: 420, idealWidth: 560, minHeight: 200, idealHeight: 320)
         #else
         .presentationDetents([.medium, .large])
         #endif
-        .task(id: copied) {
-            guard copied else { return }
-            try? await Task.sleep(for: .seconds(1.5))
-            copied = false
-        }
     }
 }
