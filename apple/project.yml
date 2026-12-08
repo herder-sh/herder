@@ -103,6 +103,8 @@ targets:
     sources:
       - path: WatchWidgets
         excludes: ["Info.plist", "*.entitlements"]
+      # The watch's colours, which its faces share with the app.
+      - path: Watch/Palette.swift
     dependencies:
       - package: WatchLink
       - sdk: WidgetKit.framework

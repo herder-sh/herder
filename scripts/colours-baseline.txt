@@ -7,7 +7,6 @@ apple/HerderKit/Sources/HerderKit/Mermaid.swift:13
 apple/HerderKit/Sources/HerderKit/ProjectSettings.swift:4
 apple/HerderKit/Sources/HerderKit/Providers.swift:4
 apple/Watch/Demo.swift:1
-apple/WatchWidgets/NeedsYouViews.swift:3
 linux/src/integrations.rs:1
 linux/src/project_settings.rs:4
 linux/src/style.css:16
