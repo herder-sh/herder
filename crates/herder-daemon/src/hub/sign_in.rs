@@ -611,12 +611,16 @@ mod tests {
     fn previews_get_an_opaque_origin_without_network() {
         // Without `allow-same-origin` the preview's origin is opaque, so it has no cookies,
         // and with no `connect-src` it cannot send requests either.
-        let csp = super::super::web::PREVIEW_CSP;
-        assert!(csp.starts_with("sandbox allow-scripts;"));
-        assert!(!csp.contains("allow-same-origin"));
-        assert!(csp.contains("default-src 'none'"));
-        assert!(!csp.contains("connect-src"));
-        assert!(!csp.contains("allow-forms") && !csp.contains("allow-top-navigation"));
+        for csp in [
+            super::super::preview::SCRIPTED_CSP,
+            super::super::preview::STATIC_CSP,
+        ] {
+            assert!(csp.starts_with("sandbox"));
+            assert!(!csp.contains("allow-same-origin"));
+            assert!(csp.contains("default-src 'none'"));
+            assert!(!csp.contains("connect-src"));
+            assert!(!csp.contains("allow-forms") && !csp.contains("allow-top-navigation"));
+        }
     }
 
     #[tokio::test]
