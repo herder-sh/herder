@@ -161,3 +161,78 @@ fn failure_to_advance_the_head_rolls_back_the_new_version() {
     );
     assert_eq!(store.artifact_head(artifact).unwrap(), Some(edit));
 }
+
+#[test]
+fn expiry_removes_past_versions_but_never_a_head_or_an_unexpiring_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("store.db");
+    let mut store = Store::open(&path).unwrap();
+    let at = |second| Some(Timestamp::from_second(second).unwrap());
+    let mut a = record("a", None);
+    a.retain_until = at(150);
+    let mut b = record("b", Some("a"));
+    b.retain_until = at(300);
+    let mut c = record("c", Some("b"));
+    c.retain_until = at(200);
+    let mut d = record("d", Some("c"));
+    d.retain_until = at(100);
+    let mut forever = record("forever", None);
+    forever.version.artifact_id = ArtifactId::new("other");
+    let mut other_head = record("other-head", Some("forever"));
+    other_head.version.artifact_id = ArtifactId::new("other");
+    for version in [&a, &b, &c, &d, &forever, &other_head] {
+        assert_eq!(
+            store.publish_artifact_version(version).unwrap(),
+            ArtifactPublication::Published
+        );
+    }
+
+    assert!(
+        store
+            .expire_artifact_versions(Timestamp::from_second(149).unwrap())
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        store
+            .expire_artifact_versions(Timestamp::from_second(200).unwrap())
+            .unwrap(),
+        [a.clone(), c.clone()]
+    );
+    drop(store);
+
+    let mut store = Store::open(&path).unwrap();
+    let artifact = &a.version.artifact_id;
+    b.version.base_version_id = None;
+    d.version.base_version_id = None;
+    // The head stays even though its own time passed.
+    assert_eq!(store.artifact_head(artifact).unwrap(), Some(d.clone()));
+    assert_eq!(
+        store.artifact_versions(artifact).unwrap(),
+        [d.clone(), b.clone()]
+    );
+    assert_eq!(
+        store
+            .artifact_version(artifact, &a.version.version_id)
+            .unwrap(),
+        None
+    );
+    assert_eq!(
+        store.artifact_versions(&ArtifactId::new("other")).unwrap(),
+        [other_head, forever]
+    );
+    assert_eq!(
+        store
+            .expire_artifact_versions(Timestamp::from_second(1_000).unwrap())
+            .unwrap(),
+        [b]
+    );
+    assert_eq!(store.artifact_versions(artifact).unwrap(), [d]);
+    let conn = Connection::open(&path).unwrap();
+    let dangling: i64 = conn
+        .query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(dangling, 0);
+}

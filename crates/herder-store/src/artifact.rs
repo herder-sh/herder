@@ -129,6 +129,56 @@ impl Store {
         let rows = stmt.query_map([artifact.as_str()], read_record)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
+
+    /// Removes every version whose `retain_until` is at or before `now`, except each
+    /// artifact's head, and returns them so the caller can then reclaim their bytes.
+    ///
+    /// A remaining version whose base was removed keeps no base, as the history before it is
+    /// gone. An exact retry of such a version's publication then reports
+    /// [`ArtifactPublication::VersionConflict`].
+    pub fn expire_artifact_versions(
+        &mut self,
+        now: Timestamp,
+    ) -> Result<Vec<StoredArtifactVersion>> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        // Timestamps are text with varying precision, so they are compared here, not in SQL.
+        let expired: Vec<_> = {
+            let mut stmt = tx.prepare(
+                "SELECT v.artifact_id, v.version_id, v.base_version_id, v.storage_ref,
+                        v.published_at, v.retain_until
+                 FROM artifact_versions v
+                 LEFT JOIN artifact_heads h
+                    ON h.artifact_id = v.artifact_id AND h.version_id = v.version_id
+                 WHERE v.retain_until IS NOT NULL AND h.version_id IS NULL
+                 ORDER BY v.ordinal",
+            )?;
+            let rows = stmt
+                .query_map([], read_record)?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            rows.into_iter()
+                .filter(|record| record.retain_until.is_some_and(|at| at <= now))
+                .collect()
+        };
+        for record in &expired {
+            let (artifact, version) = (
+                record.version.artifact_id.as_str(),
+                record.version.version_id.as_str(),
+            );
+            tx.execute(
+                "UPDATE artifact_versions SET base_version_id = NULL
+                 WHERE artifact_id = ?1 AND base_version_id = ?2",
+                params![artifact, version],
+            )?;
+            tx.execute(
+                "DELETE FROM artifact_versions WHERE artifact_id = ?1 AND version_id = ?2",
+                params![artifact, version],
+            )?;
+        }
+        tx.commit()?;
+        Ok(expired)
+    }
 }
 
 fn read_version(

@@ -38,6 +38,7 @@
 //! hosts ([`SecretsKey`]). A host fetches their values over its replication connection, for its
 //! sessions or for its own use, and keeps them in memory only ([`HostSecrets`]).
 
+mod artifact_storage;
 pub(crate) mod artifacts;
 mod client;
 pub mod cliproxyapi;
@@ -440,7 +441,14 @@ async fn serve_with(
         .hub_web
         .as_ref()
         .map(|web| {
-            artifacts::Artifacts::open(data_dir.root(), web.public_url.clone()).map(Arc::new)
+            let objects = artifact_storage::open(&web.storage, data_dir.root())?;
+            artifacts::Artifacts::open(
+                data_dir.root(),
+                objects,
+                web.public_url.clone(),
+                web.retention_days,
+            )
+            .map(Arc::new)
         })
         .transpose()?;
     if let Some(artifacts) = &artifacts {
@@ -448,6 +456,7 @@ async fn serve_with(
             server.shared.artifacts.set(Arc::clone(artifacts)).is_ok(),
             "artifact store already set"
         );
+        tokio::spawn(Arc::clone(artifacts).retain(shutdown.clone()));
     }
     if let Some(url) = &config.cliproxyapi {
         let management = cliproxyapi::Management::from_env(url)?;
@@ -687,6 +696,85 @@ mod tests {
         }
     }
 
+    /// Storage whose writes wait until the test lets them through.
+    #[derive(Debug)]
+    struct GatedStorage {
+        inner: object_store::memory::InMemory,
+        writing: tokio::sync::Notify,
+        open: tokio::sync::Semaphore,
+    }
+
+    impl std::fmt::Display for GatedStorage {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            write!(f, "GatedStorage")
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl object_store::ObjectStore for GatedStorage {
+        async fn put_opts(
+            &self,
+            location: &object_store::path::Path,
+            payload: object_store::PutPayload,
+            opts: object_store::PutOptions,
+        ) -> object_store::Result<object_store::PutResult> {
+            self.writing.notify_one();
+            self.open.acquire().await.unwrap().forget();
+            self.inner.put_opts(location, payload, opts).await
+        }
+
+        async fn put_multipart_opts(
+            &self,
+            location: &object_store::path::Path,
+            opts: object_store::PutMultipartOptions,
+        ) -> object_store::Result<Box<dyn object_store::MultipartUpload>> {
+            self.inner.put_multipart_opts(location, opts).await
+        }
+
+        async fn get_opts(
+            &self,
+            location: &object_store::path::Path,
+            options: object_store::GetOptions,
+        ) -> object_store::Result<object_store::GetResult> {
+            self.inner.get_opts(location, options).await
+        }
+
+        fn delete_stream(
+            &self,
+            locations: futures_util::stream::BoxStream<
+                'static,
+                object_store::Result<object_store::path::Path>,
+            >,
+        ) -> futures_util::stream::BoxStream<'static, object_store::Result<object_store::path::Path>>
+        {
+            self.inner.delete_stream(locations)
+        }
+
+        fn list(
+            &self,
+            prefix: Option<&object_store::path::Path>,
+        ) -> futures_util::stream::BoxStream<'static, object_store::Result<object_store::ObjectMeta>>
+        {
+            self.inner.list(prefix)
+        }
+
+        async fn list_with_delimiter(
+            &self,
+            prefix: Option<&object_store::path::Path>,
+        ) -> object_store::Result<object_store::ListResult> {
+            self.inner.list_with_delimiter(prefix).await
+        }
+
+        async fn copy_opts(
+            &self,
+            from: &object_store::path::Path,
+            to: &object_store::path::Path,
+            options: object_store::CopyOptions,
+        ) -> object_store::Result<()> {
+            self.inner.copy_opts(from, to, options).await
+        }
+    }
+
     #[tokio::test]
     async fn publish_uses_the_paired_hub_and_the_link_survives_host_shutdown() {
         use herder_protocol::{
@@ -720,9 +808,19 @@ mod tests {
             Retention::default(),
             None,
         );
+        let storage = Arc::new(GatedStorage {
+            inner: object_store::memory::InMemory::new(),
+            writing: tokio::sync::Notify::new(),
+            open: tokio::sync::Semaphore::new(0),
+        });
         let artifacts = Arc::new(
-            artifacts::Artifacts::open(root, url::Url::parse("https://web.example.com").unwrap())
-                .unwrap(),
+            artifacts::Artifacts::open(
+                root,
+                Arc::clone(&storage) as Arc<dyn object_store::ObjectStore>,
+                url::Url::parse("https://web.example.com").unwrap(),
+                None,
+            )
+            .unwrap(),
         );
         assert!(hub.shared.artifacts.set(Arc::clone(&artifacts)).is_ok());
         let hub_store = Arc::clone(&hub.shared.store);
@@ -847,17 +945,39 @@ mod tests {
         .await
         .unwrap();
         let html = r#"<button onclick="this.textContent='clicked'">Click</button>"#;
-        let result = sessions
-            .publish(
-                session_id.clone(),
-                herder_tasktools::PublishInput {
-                    title: "Test artifact".into(),
-                    html: Some(html.into()),
-                    path: None,
-                },
-            )
+        let publishing = tokio::spawn({
+            let (sessions, session_id) = (sessions.clone(), session_id.clone());
+            async move {
+                sessions
+                    .publish(
+                        session_id,
+                        herder_tasktools::PublishInput {
+                            title: "Test artifact".into(),
+                            html: Some(html.into()),
+                            path: None,
+                        },
+                    )
+                    .await
+            }
+        });
+        // While the artifact is being written, the hub store stays free for replication.
+        tokio::time::timeout(Duration::from_secs(10), storage.writing.notified())
             .await
             .unwrap();
+        let free = tokio::time::timeout(Duration::from_secs(5), async {
+            while hub_store.try_lock().is_err() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await;
+        storage
+            .open
+            .add_permits(tokio::sync::Semaphore::MAX_PERMITS);
+        assert!(
+            free.is_ok(),
+            "the hub store was held while the artifact was written"
+        );
+        let result = publishing.await.unwrap().unwrap();
         let link = url::Url::parse(&result.url.unwrap()).unwrap();
         let artifact_id = link.path().strip_prefix("/a/").unwrap();
         projects[0].private_artifacts = true;
@@ -876,7 +996,7 @@ mod tests {
         assert_eq!(private.url, None);
         stop_host.cancel();
         host_task.await.unwrap();
-        let (content, versions) = artifacts.get(artifact_id, None).unwrap().unwrap();
+        let (content, versions) = artifacts.get(artifact_id, None).await.unwrap().unwrap();
         assert_eq!(content.file.session_id, session_id);
         assert_eq!(content.file.data.0, html.as_bytes());
         assert_eq!(versions.len(), 1);

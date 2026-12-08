@@ -485,6 +485,17 @@ enum Pending {
     Fetch(oneshot::Sender<Result<Vec<FetchedSecret>, SecretError>>),
 }
 
+impl Pending {
+    /// Whether the requester stopped waiting for the answer.
+    fn abandoned(&self) -> bool {
+        match self {
+            Self::Artifact(answer) => answer.is_closed(),
+            Self::List(answer) => answer.is_closed(),
+            Self::Fetch(answer) => answer.is_closed(),
+        }
+    }
+}
+
 impl Link {
     fn new(acked: Vec<Cursor>) -> Self {
         let acked: HashMap<_, _> = acked
@@ -501,13 +512,20 @@ impl Link {
         }
     }
 
+    /// The id of a new request whose answer goes to `waiting`. Requests whose requester gave
+    /// up, such as a publication that timed out, are forgotten here.
+    fn request(&mut self, waiting: Pending) -> u64 {
+        self.pending.retain(|_, waiting| !waiting.abandoned());
+        self.requested += 1;
+        self.pending.insert(self.requested, waiting);
+        self.requested
+    }
+
     /// The message asking the hub for `ask`, whose answer goes where `ask` says.
     fn ask(&mut self, ask: Ask) -> HostMessage {
-        self.requested += 1;
-        let request_id = self.requested;
         match ask {
             Ask::List(answer) => {
-                self.pending.insert(request_id, Pending::List(answer));
+                let request_id = self.request(Pending::List(answer));
                 HostMessage::ListSecrets { request_id }
             }
             Ask::Fetch {
@@ -515,7 +533,7 @@ impl Link {
                 secrets,
                 answer,
             } => {
-                self.pending.insert(request_id, Pending::Fetch(answer));
+                let request_id = self.request(Pending::Fetch(answer));
                 match used {
                     SecretUse::Session(session_id) => HostMessage::FetchSecrets(SecretFetch {
                         request_id,
@@ -533,10 +551,7 @@ impl Link {
     }
 
     fn upload(&mut self, upload: super::artifacts::Upload) -> HostMessage {
-        self.requested += 1;
-        let request_id = self.requested;
-        self.pending
-            .insert(request_id, Pending::Artifact(upload.answer));
+        let request_id = self.request(Pending::Artifact(upload.answer));
         HostMessage::PublishArtifact {
             request_id,
             version: upload.version,
@@ -689,5 +704,44 @@ mod tests {
         let waits: Vec<_> = (0..8).map(|attempt| backoff(attempt).as_secs()).collect();
         assert_eq!(waits, [1, 2, 4, 8, 16, 32, 60, 60]);
         assert_eq!(backoff(u32::MAX), BACKOFF_CAP);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_publication_that_timed_out_leaves_nothing_waiting() {
+        use herder_protocol::{
+            ArtifactId, ArtifactVersion, ArtifactVersionId, Attachment, AttachmentData,
+            AttachmentId, Bytes as FileBytes, FILE_MEDIA_TYPE,
+        };
+
+        let publications = super::super::artifacts::HostPublications::default();
+        let mut uploads = publications.connect();
+        let file = AttachmentData {
+            session_id: SessionId::new("session"),
+            attachment: Attachment {
+                attachment_id: AttachmentId::new("attachment"),
+                media_type: FILE_MEDIA_TYPE.to_owned(),
+                size: 0,
+                name: None,
+            },
+            data: FileBytes(Vec::new()),
+        };
+        let version = ArtifactVersion {
+            artifact_id: ArtifactId::new("artifact"),
+            version_id: ArtifactVersionId::new("version"),
+            base_version_id: None,
+        };
+        let mut link = Link::new(Vec::new());
+        for _ in 0..2 {
+            let publication =
+                publications.publish(version.clone(), "Title".to_owned(), file.clone());
+            let (answer, ()) = tokio::join!(publication, async {
+                link.upload(uploads.recv().await.unwrap());
+                assert_eq!(link.pending.len(), 1);
+            });
+            assert!(answer.is_err());
+        }
+        let (answer, _waiting) = oneshot::channel();
+        link.ask(Ask::List(answer));
+        assert_eq!(link.pending.len(), 1);
     }
 }

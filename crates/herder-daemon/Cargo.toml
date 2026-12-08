@@ -12,6 +12,7 @@ test-authenticator = []
 
 [dependencies]
 anyhow.workspace = true
+async-trait.workspace = true
 base64.workspace = true
 flate2.workspace = true
 frankenstein.workspace = true
@@ -30,6 +31,7 @@ hyper-rustls.workspace = true
 hyper-util.workspace = true
 jiff.workspace = true
 nix = { workspace = true, features = ["user"] }
+object_store.workspace = true
 portable-pty.workspace = true
 pulldown-cmark.workspace = true
 rcgen.workspace = true

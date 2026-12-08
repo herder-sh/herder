@@ -83,17 +83,11 @@ async fn route(
         }
         (path, &Method::GET | &Method::HEAD) if path.starts_with("/a/") => {
             if let Some(artifacts) = artifacts {
-                let view = request.uri().query().unwrap_or("").to_owned();
-                let path = path.to_owned();
+                let view = request.uri().query().unwrap_or("");
                 let head = request.method() == Method::HEAD;
-                match tokio::task::spawn_blocking(move || {
-                    artifact_response(&artifacts, &path, &view, head)
-                })
-                .await
-                {
-                    Ok(Ok(response)) => return Ok(response),
-                    Ok(Err(err)) => warn!("reading a web artifact failed: {err:#}"),
-                    Err(err) => warn!("artifact reader stopped: {err}"),
+                match artifact_response(&artifacts, path, view, head).await {
+                    Ok(response) => return Ok(response),
+                    Err(err) => warn!("reading a web artifact failed: {err:#}"),
                 }
                 StatusCode::INTERNAL_SERVER_ERROR
             } else {
@@ -108,7 +102,7 @@ async fn route(
 /// Serve preview bytes under a CSP sandbox even when someone opens the preview route directly.
 const PREVIEW_CSP: &str = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; form-action 'none'; base-uri 'none'";
 
-fn artifact_response(
+async fn artifact_response(
     artifacts: &Artifacts,
     path: &str,
     view: &str,
@@ -123,7 +117,7 @@ fn artifact_response(
         ["", "a", id, "v", version] => (*id, Some(*version)),
         _ => return Ok(not_found()),
     };
-    let Some((content, versions)) = artifacts.get(id, version)? else {
+    let Some((content, versions)) = artifacts.get(id, version).await? else {
         return Ok(not_found());
     };
     let exact = match version {
@@ -317,7 +311,11 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         std::fs::create_dir(tmp.path().join("db")).unwrap();
         let origin = url::Url::parse("https://web.example.com").unwrap();
-        let artifacts = Artifacts::open(tmp.path(), origin.clone()).unwrap();
+        let disk = || {
+            super::super::artifact_storage::open(&crate::config::ArtifactStorage::Disk, tmp.path())
+                .unwrap()
+        };
+        let artifacts = Artifacts::open(tmp.path(), disk(), origin.clone(), None).unwrap();
         let id = ArtifactId::new(ulid::Ulid::generate().to_string());
         let first = ArtifactVersionId::new(ulid::Ulid::generate().to_string());
         let second = ArtifactVersionId::new(ulid::Ulid::generate().to_string());
@@ -350,11 +348,12 @@ mod tests {
                         data: FileBytes(html.as_bytes().to_vec()),
                     },
                 )
+                .await
                 .unwrap();
             assert_eq!(url, format!("https://web.example.com/a/{id}"));
         }
         drop(artifacts);
-        let artifacts = Arc::new(Artifacts::open(tmp.path(), origin).unwrap());
+        let artifacts = Arc::new(Artifacts::open(tmp.path(), disk(), origin, None).unwrap());
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let shutdown = CancellationToken::new();
