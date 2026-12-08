@@ -1344,7 +1344,7 @@ fn the_cheat_sheet_lists_every_shortcut_by_group_with_its_key() {
         key("Collapse or Expand the Sidebar"),
         Some("<Shift><Control>backslash")
     );
-    assert_eq!(key("Board"), Some("<Control>1"));
+    assert_eq!(key("Sessions"), Some("<Control>1"));
     assert_eq!(key("Integrations"), Some("<Control>4"));
     assert_eq!(key("Send"), Some("Return"));
     assert_eq!(key("New Line"), Some("<Shift>Return"));
@@ -1480,7 +1480,7 @@ fn the_go_and_view_shortcuts_pick_their_section_and_fold_the_sidebar() {
     assert_eq!(window.main_page(), "tasks");
     assert_eq!(window.list_title().0, "Chats");
     window.act("win.go-board");
-    assert_eq!(window.list_title().0, "Board");
+    assert_eq!(window.list_title().0, "Sessions");
     let shown = window.shows_sidebar();
     window.act("win.toggle-sidebar");
     assert_eq!(window.shows_sidebar(), !shown);
@@ -2057,7 +2057,7 @@ fn bots_list_the_bots_conversations_by_bot() {
     settle(Duration::from_millis(200));
     assert_eq!(window.list_title().0, "Bots");
     let texts = window.list_texts();
-    for wanted in ["TRASH-CAN", "Title of b1", "Kim · #general"] {
+    for wanted in ["trash-can", "Title of b1", "Kim · #general"] {
         assert!(has(&texts, wanted), "{wanted} in {texts:?}");
     }
     let sidebar = window.sidebar_texts();

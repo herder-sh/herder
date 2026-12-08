@@ -2,8 +2,8 @@ import Herder
 import SwiftUI
 
 /// iPad and the Mac: herder's own sidebar and panes, edge to edge, with no system chrome
-/// around them. The Board and projects show their sessions beside the open one;
-/// Machines fills the width. An object opens as a page over the section, under a breadcrumb
+/// around them. Sessions, Chats, Bots and projects show their sessions beside the open one;
+/// the other sections fill the width. An object opens as a page over the section, under a breadcrumb
 /// back to it.
 // screen: shell
 struct DesktopShell: View {
@@ -21,7 +21,10 @@ struct DesktopShell: View {
     @AppStorage("sidebarCollapsed") private var sidebarCollapsed = true
     @AppStorage(ProjectOrder.sortKey) private var projectSort = ProjectSort.manual
     @AppStorage(ProjectOrder.manualKey) private var projectOrder = ""
+    /// The sidebar's search, which every list of sessions filters by.
     @State private var query = ""
+    /// Puts the keyboard in the sidebar's search once it shows, as the rail's search asks.
+    @State private var searching = false
     /// The open draft's prompt as typed, for its card.
     @State private var typed = ""
 
@@ -30,13 +33,16 @@ struct DesktopShell: View {
             Group {
                 if sidebarCollapsed {
                     SidebarRail(fleet: fleet, item: section, session: $session,
-                                collapsed: $sidebarCollapsed, order: order, newSession: newSession)
-                        .frame(width: 76)
+                                collapsed: $sidebarCollapsed, order: order) {
+                        searching = true
+                        sidebarCollapsed = false
+                    }
+                    .frame(width: 76)
                 } else {
-                    Sidebar(fleet: fleet, item: section, session: $session, sheet: $sheet,
-                            collapsed: $sidebarCollapsed, sort: $projectSort, manual: $projectOrder,
-                            newSession: newSession)
-                        .frame(width: 228)
+                    Sidebar(fleet: fleet, item: section, session: $session, sheet: $sheet, query: $query,
+                            searching: $searching, collapsed: $sidebarCollapsed, sort: $projectSort,
+                            manual: $projectOrder)
+                        .frame(width: 220)
                 }
             }
             .layer(.pane)
@@ -45,7 +51,7 @@ struct DesktopShell: View {
                 if let page = pages.top {
                     VStack(spacing: 0) {
                         PageTrail(crumbs: crumbs) { pages.back(to: $0) }
-                            .overlay(alignment: .trailing) { ActivityChip(fleet: fleet).padding(.trailing, 20) }
+                            .overlay(alignment: .trailing) { ActivityChip(fleet: fleet).padding(.trailing, Theme.margin) }
                         page.view(fleet: fleet, sheet: $sheet).id(page)
                     }
                 } else {
@@ -76,7 +82,8 @@ struct DesktopShell: View {
     private var crumbs: [String] {
         let lists = fleet.lists
         let root = switch item {
-        case .board: "Board"
+        case .board: "Sessions"
+        case .machines: "Machines"
         case .chats: "Chats"
         case .skills: "Skills"
         case .providers: "Providers"
@@ -99,12 +106,13 @@ struct DesktopShell: View {
         switch item {
         case .project(let id):
             let project = lists.projects.first { $0.id == id }
-            ListAndSession(fleet: fleet, session: $session, draft: $draft, typed: $typed, opened: opened) {
+            ListAndSession(fleet: fleet, session: $session, draft: $draft, typed: $typed, opened: opened,
+                           newSession: { perform(.newSession) }) {
                 Pane(fleet: fleet, title: project?.name ?? "Project",
                      status: project.map { ProjectSessions.status(live: $0.live, archived: $0.archived) } ?? "",
                      shortStatus: project.map { ProjectSessions.shortStatus(live: $0.live, archived: $0.archived) },
                      state: project?.state, icon: ProjectIcon(projectId: project?.projectId, name: project?.name, image: fleet.projectIcon(project?.projectId), size: 30),
-                     switcher: switcher, query: $query) {
+                     switcher: switcher) {
                     drafting({ $0.projectId == id }) {
                         if let project {
                             ProjectSessions(fleet: fleet, live: project.live, archived: project.archived,
@@ -120,8 +128,12 @@ struct DesktopShell: View {
                 }
             }
         case .chats:
-            ListAndSession(fleet: fleet, session: $session, draft: $draft, typed: $typed, opened: opened) {
-                Pane(fleet: fleet, title: "Chats", switcher: switcher, query: $query) {
+            ListAndSession(fleet: fleet, session: $session, draft: $draft, typed: $typed, opened: opened,
+                           newSession: { perform(.newSession) }) {
+                Pane(fleet: fleet, title: "Chats",
+                     status: ProjectSessions.status(live: lists.chats, archived: lists.archivedChats),
+                     shortStatus: ProjectSessions.shortStatus(live: lists.chats, archived: lists.archivedChats),
+                     switcher: switcher) {
                     drafting(\.isChat) {
                         ProjectSessions(fleet: fleet, live: lists.chats, archived: lists.archivedChats,
                                         query: query, selection: $session)
@@ -135,9 +147,10 @@ struct DesktopShell: View {
             }
         case .bots(let id):
             let groups = lists.bots(id)
-            ListAndSession(fleet: fleet, session: $session, draft: $draft, typed: $typed, opened: opened) {
+            ListAndSession(fleet: fleet, session: $session, draft: $draft, typed: $typed, opened: opened,
+                           newSession: { perform(.newSession) }) {
                 Pane(fleet: fleet, title: id == nil ? "Bots" : groups.first.map(fleet.botName) ?? "Bots",
-                     status: BotSessions.status(groups), switcher: switcher, query: $query) {
+                     status: BotSessions.status(groups), switcher: switcher) {
                     BotSessions(fleet: fleet, groups: groups, query: query, selection: $session)
                 } actions: {
                     // One bot's opens its own page; every bot's, the bots' settings.
@@ -156,13 +169,25 @@ struct DesktopShell: View {
                 }
             }
         case .board:
-            ListAndSession(fleet: fleet, session: $session, draft: $draft, typed: $typed, opened: opened) {
-                Pane(fleet: fleet, title: "Board", status: boardStatus(lists), switcher: switcher, query: $query) {
+            ListAndSession(fleet: fleet, session: $session, draft: $draft, typed: $typed, opened: opened,
+                           newSession: { perform(.newSession) }) {
+                Pane(fleet: fleet, title: "Sessions", status: boardStatus(lists), switcher: switcher) {
                     drafting { BoardView(fleet: fleet, selection: $session, query: query) }
                 } actions: {
                     BoardSortMenu(inHeader: true)
                     PaneButton(title: "New Session", symbol: "plus", prominent: true) { sheet = .newSession }
                 }
+            }
+        case .machines:
+            Pane(fleet: fleet, title: "Machines", status: MachinesView.connections(lists.machines), switcher: switcher) {
+                ScrollView {
+                    MachinesView(fleet: fleet, sheet: $sheet).pageColumn(width: .infinity)
+                }
+                .background(.ground)
+                .refreshable { fleet.wake() }
+            } actions: {
+                PaneButton(title: "Add Machine", symbol: "plus", prominent: true) { sheet = .addMachine() }
+                    .accessibilityIdentifier("add-machine")
             }
         case .skills:
             Pane(fleet: fleet, title: "Skills", status: SkillLibrary(fleet.machines).status, switcher: switcher) {
@@ -207,11 +232,11 @@ struct DesktopShell: View {
             .filter { $0.draft.key != draft?.key && shows($0.draft) }
         let cards = (draft.map { [(draft: $0, text: typed)] } ?? []) + unsent
         let starting = fleet.starting.filter { shows($0.draft) }
-        return VStack(spacing: 8) {
+        return VStack(spacing: 0) {
             ForEach(starting) { start in
                 StartingCard(start: start, fleet: fleet)
                     .frame(maxWidth: 760)
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, Theme.paneMargin)
             }
             ForEach(cards, id: \.draft.key) { card in
                 DraftCard(draft: card.draft, fleet: fleet, text: card.text, open: card.draft.key == draft?.key) {
@@ -221,28 +246,23 @@ struct DesktopShell: View {
                     if draft?.key == card.draft.key { draft = nil }
                 }
                 .frame(maxWidth: 760)
-                .padding(.horizontal, 16)
+                .padding(.horizontal, Theme.paneMargin)
             }
-            list().padding(.top, cards.isEmpty && starting.isEmpty ? 0 : 2)
+            list().padding(.top, cards.isEmpty && starting.isEmpty ? 0 : Space.p4)
         }
     }
-
-    /// ⌘N, as the menu bar's New Session.
-    private func newSession() { perform(.newSession) }
 
     private var order: ProjectOrder { ProjectOrder(sort: projectSort, stored: projectOrder) }
 
     private var switcher: Switcher { Switcher(fleet: fleet, item: section, session: $session, order: order) }
 
-    /// How many tasks are open and how many of them work, then the machines while one is not
-    /// connected.
+    /// How many tasks are open and how many of them work. The machines say their own state
+    /// above the list, so the line keeps one shape and is never cut.
     private func boardStatus(_ lists: ShownLists) -> String {
         let tasks = lists.board()
         let working = tasks.filter { $0.state == .working }.count
-        let line = "\(tasks.count) open · \(working) working"
-        let hosts = lists.machines.filter { !$0.hub }
-        let connected = hosts.filter(\.connected).count
-        return connected < hosts.count || hosts.isEmpty ? "\(line) · \(MachinesView.connections(lists.machines))" : line
+        // "0 working" says nothing; the count shows only while something works.
+        return working > 0 ? "\(tasks.count) open · \(working) working" : "\(tasks.count) open"
     }
 }
 
@@ -254,6 +274,8 @@ private struct ListAndSession<List: View>: View {
     @Binding var draft: Draft?
     @Binding var typed: String
     let opened: (SessionKey) -> Void
+    /// Starts a session from the empty detail, as ⌘N does.
+    let newSession: () -> Void
     @ViewBuilder var list: List
     @AppStorage("listHidden") private var listHidden = false
     /// The session the list moved on to after archiving the open one: it opens with the keyboard
@@ -287,13 +309,10 @@ private struct ListAndSession<List: View>: View {
                         if !wide {
                             Button { session = nil; draft = nil } label: {
                                 Label("Back", systemImage: "chevron.left")
-                                    .font(.body.weight(.medium))
-                                    .foregroundStyle(Theme.text)
-                                    .frame(minHeight: 44)
-                                    .contentShape(.rect)
                             }
-                            .buttonStyle(.plain)
-                            .padding(.horizontal, 16)
+                            .buttonStyle(.ghost)
+                            .padding(.horizontal, Space.p8)
+                            .padding(.vertical, Space.p4)
                         }
                         detail
                     }
@@ -319,17 +338,17 @@ private struct ListAndSession<List: View>: View {
             SessionView(fleet: fleet, key: session) { self.session = $0 }
                 .environment(\.focusesPrompt, session != movedOn)
         } else {
-            VStack(spacing: 10) {
-                Image(systemName: "text.bubble").font(.largeTitle).foregroundStyle(Theme.tertiary)
-                Text("Select a session").font(.headline).foregroundStyle(Theme.secondary)
+            EmptyState(symbol: "text.bubble", title: "No session open", message: "Pick one from the list.") {
+                Button("New Session", systemImage: "plus", action: newSession)
+                    .buttonStyle(.secondary)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 }
 
-/// A pane: its `PageHeader` with the Activity chip, a search field when it has one, then the
-/// content.
+/// A pane: its `PageHeader` with the Activity chip, then the content. Its search is the
+/// sidebar's.
 struct Pane<Content: View, Actions: View>: View {
     /// For the Activity chip, before the page's actions.
     let fleet: Fleet
@@ -344,11 +363,8 @@ struct Pane<Content: View, Actions: View>: View {
     var icon: ProjectIcon?
     /// Makes the title a menu of the app's sections and projects.
     var switcher: Switcher?
-    /// Shows a search field under the header.
-    var query: Binding<String>?
     @ViewBuilder var content: Content
     @ViewBuilder var actions: Actions
-    @Environment(\.pageMargin) private var margin
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -356,26 +372,6 @@ struct Pane<Content: View, Actions: View>: View {
                        switcher: switcher) {
                 ActivityChip(fleet: fleet)
                 actions
-            }
-            if let query {
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(Theme.tertiary)
-                    TextField("Search sessions, branches, PRs", text: query)
-                        .textFieldStyle(.plain)
-                        .foregroundStyle(Theme.text)
-                    if !query.wrappedValue.isEmpty {
-                        Button { query.wrappedValue = "" } label: {
-                            Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.tertiary)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .font(.subheadline)
-                .padding(.horizontal, 12)
-                .frame(height: 34)
-                .background(.card, in: .rect(cornerRadius: Radius.lg))
-                .padding(.horizontal, margin)
-                .padding(.bottom, 8)
             }
             content
         }
@@ -385,12 +381,18 @@ struct Pane<Content: View, Actions: View>: View {
 
 /// The sections and projects, for a pane title's menu, so the sidebar can stay collapsed.
 struct Switcher {
+    /// The symbol of Sessions.
+    static let sessionsSymbol = "text.bubble"
+    /// The symbol of Machines.
+    static let machinesSymbol = "desktopcomputer"
+    /// The symbol of Providers.
+    static let providersSymbol = "person.2"
     /// The symbol of Chats, wherever it is listed.
-    static let chatSymbol = "bubble.left.and.bubble.right"
+    static let chatSymbol = "bubble.left"
     /// The symbol of Bots.
-    static let botsSymbol = "ellipsis.bubble"
+    static let botsSymbol = "bubble.left.and.bubble.right"
     /// The symbol of Hub, the hub card's mark.
-    static let hubSymbol = "point.3.connected.trianglepath.dotted"
+    static let hubSymbol = "point.3.filled.connected.trianglepath.dotted"
     /// The symbol of Integrations.
     static let integrationsSymbol = "puzzlepiece.extension"
     let fleet: Fleet
@@ -400,17 +402,13 @@ struct Switcher {
     let order: ProjectOrder
 
     @MainActor @ViewBuilder var items: some View {
-        Button("Board", systemImage: "checklist") { go(.board) }
-        Button("Chats", systemImage: Self.chatSymbol) { go(.chats) }
+        Button("Sessions", systemImage: Self.sessionsSymbol) { go(.board) }
+        Button("Machines", systemImage: Self.machinesSymbol) { go(.machines) }
+        Button("Providers", systemImage: Self.providersSymbol) { go(.providers) }
+        Button("Hub", systemImage: Self.hubSymbol) { go(.hub) }
         Button("Bots", systemImage: Self.botsSymbol) { go(.bots(nil)) }
         Divider()
-        Button("Providers", systemImage: "person.2") { go(.providers) }
-        Button("Skills", systemImage: "book.closed") { go(.skills) }
-        Button("Hub", systemImage: Self.hubSymbol) { go(.hub) }
-        if fleet.showsIntegrations {
-            Button("Integrations", systemImage: Self.integrationsSymbol) { go(.integrations) }
-        }
-        Divider()
+        Button("Chats", systemImage: Self.chatSymbol) { go(.chats) }
         ForEach(order.sorted(fleet.lists.projects)) { project in
             Button(project.name, systemImage: "shippingbox") { go(.project(project.id)) }
         }
@@ -422,9 +420,9 @@ struct Switcher {
     }
 }
 
-/// The sidebar: what the user works on, then the workspace's setup, the projects in the order
-/// the user chose, and at the bottom, only while open work waits on an offline machine, a line
-/// that says so.
+/// The sidebar, as the Mac's own: the search, the sections, then Chats and the projects in
+/// the order the user chose; at its foot, only while open work waits on an offline machine, a
+/// line that says so, and on the Mac, Settings.
 // screen: sidebar
 struct Sidebar: View {
     #if os(macOS)
@@ -433,68 +431,81 @@ struct Sidebar: View {
     static let topBar: CGFloat = 44
     #endif
     /// The sidebar's grid: a row's icon `inset` from the row's edge in a column `icon` wide, its
-    /// label `gap` after it; a heading starts where the labels do (`labelInset`).
-    static let inset: CGFloat = 10
-    static let icon: CGFloat = 20
-    static let gap: CGFloat = 10
-    static var labelInset: CGFloat { inset + icon + gap }
+    /// label `gap` after it; a heading starts where the icons do.
+    static let inset = Space.p8
+    static let icon: CGFloat = 18
+    static let gap = Space.p8
+    /// A section's row: where it goes, its title and its symbol.
+    struct Entry {
+        let item: SidebarItem
+        let title: String
+        let symbol: String
+    }
+
+    /// The sections, in order.
+    static let sections: [Entry] = [
+        Entry(item: .board, title: "Sessions", symbol: Switcher.sessionsSymbol),
+        Entry(item: .machines, title: "Machines", symbol: Switcher.machinesSymbol),
+        Entry(item: .providers, title: "Providers", symbol: Switcher.providersSymbol),
+        Entry(item: .hub, title: "Hub", symbol: Switcher.hubSymbol),
+        Entry(item: .bots(nil), title: "Bots", symbol: Switcher.botsSymbol),
+    ]
     let fleet: Fleet
     @Binding var item: SidebarItem
     @Binding var session: SessionKey?
     @Binding var sheet: AppSheet?
+    /// What the lists of sessions are filtered by.
+    @Binding var query: String
+    /// Asks for the keyboard in the search; set back once it has it.
+    @Binding var searching: Bool
     @Binding var collapsed: Bool
     @Binding var sort: ProjectSort
     /// The manual order, as `ProjectOrder` keeps it.
     @Binding var manual: String
-    let newSession: () -> Void
     @State private var showsQuiet = false
+    @FocusState private var searchFocused: Bool
     @Environment(\.pages) private var pages
+    #if os(macOS)
+    @Environment(\.openSettings) private var openSettings
+    #endif
 
     private func select(_ next: SidebarItem) {
         if item != next { session = nil }
         item = next
     }
 
-    /// Hub, with the machine's page over it when the line names one.
+    /// Machines, with the machine's page over it when the line names one.
     private func openMachine(_ hostId: HostId?) {
-        select(.hub)
+        select(.machines)
         if let hostId { pages.open(.machine(hostId)) }
     }
 
     var body: some View {
         let lists = fleet.lists
         let (shown, quiet) = ProjectOrder(sort: sort, stored: manual).folded(lists.projects, open: item)
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: Space.p2) {
+            // The collapse toggle alone: New Session is each list's own button and ⌘N, Reconnect
+            // the menu bar's ⌘R and a list's pull to refresh.
+            HStack {
                 Spacer()
-                // Their keys are the menu bar's (`HerderCommands`).
                 IconButton(symbol: "sidebar.left", help: "Collapse the sidebar", shortcut: .sidebar) { collapsed = true }
-                IconButton(symbol: "arrow.clockwise", help: "Reconnect", shortcut: .reconnect) { fleet.wake() }
-                IconButton(symbol: "square.and.pencil", help: "New Session", shortcut: .newSession, action: newSession)
             }
             // Room for the window's traffic lights on the Mac.
             .frame(height: Self.topBar)
-            .padding(.horizontal, 10)
+            .padding(.horizontal, Space.p4)
 
-            SidebarRow(title: "Board", symbol: "checklist", selected: item == .board) { select(.board) }
-            SidebarRow(title: "Chats", symbol: Switcher.chatSymbol, selected: item == .chats) { select(.chats) }
-            SidebarRow(title: "Bots", symbol: Switcher.botsSymbol, selected: item == .bots(nil)) {
-                select(.bots(nil))
+            search
+                .padding(.bottom, Space.p12)
+
+            ForEach(Self.sections, id: \.title) { section in
+                SidebarRow(title: section.title, symbol: section.symbol, selected: item == section.item) {
+                    select(section.item)
+                }
             }
             // Each bot filters Bots to its own conversations.
             ForEach(lists.bots) { group in
                 SidebarRow(title: fleet.botName(group), symbol: "", selected: item == .bots(group.id),
                            indented: true) { select(.bots(group.id)) }
-            }
-
-            heading("Workspace")
-            SidebarRow(title: "Providers", symbol: "person.2", selected: item == .providers) { select(.providers) }
-            SidebarRow(title: "Skills", symbol: "book.closed", selected: item == .skills) { select(.skills) }
-            SidebarRow(title: "Hub", symbol: Switcher.hubSymbol, selected: item == .hub) { select(.hub) }
-            if fleet.showsIntegrations {
-                SidebarRow(title: "Integrations", symbol: Switcher.integrationsSymbol, selected: item == .integrations) {
-                    select(.integrations)
-                }
             }
 
             heading("Projects") {
@@ -504,79 +515,125 @@ struct Sidebar: View {
                     }
                     .pickerStyle(.inline)
                 } label: {
-                    Image(systemName: "arrow.up.arrow.down").font(.caption.weight(.bold)).foregroundStyle(Theme.secondary)
-                        .frame(width: 24, height: 24).contentShape(.rect)
+                    Image(systemName: "arrow.up.arrow.down")
                 }
-                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                .buttonStyle(IconButtonStyle())
+                .menuStyle(.button).menuIndicator(.hidden).fixedSize()
                 .help("Sort Projects")
                 .accessibilityLabel("Sort Projects")
-                Button { sheet = .newProject } label: {
-                    Image(systemName: "plus").font(.caption.weight(.bold)).foregroundStyle(Theme.secondary)
-                        .frame(width: 24, height: 24).contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .help("Add Project")
+                IconButton(symbol: "plus", help: "Add Project") { sheet = .newProject }
             }
+            .controlSize(.small)
             ScrollView {
-                VStack(spacing: 2) {
+                VStack(spacing: Space.p2) {
+                    // The sessions about no project, first among the places sessions live.
+                    SidebarRow(title: "Chats", symbol: Switcher.chatSymbol, selected: item == .chats) { select(.chats) }
                     ForEach(shown) { project in row(project, among: shown + quiet) }
                     if !quiet.isEmpty {
-                        Button { showsQuiet.toggle() } label: {
+                        Button { withAnimation(Motion.standard) { showsQuiet.toggle() } } label: {
                             HStack(spacing: Self.gap) {
-                                Image(systemName: "chevron.down")
-                                    .rotationEffect(.degrees(showsQuiet ? 0 : -90))
+                                Image(systemName: "chevron.right")
+                                    .font(Theme.caption)
+                                    .rotationEffect(.degrees(showsQuiet ? 90 : 0))
                                     .frame(width: Self.icon)
-                                Text(showsQuiet ? "Fewer" : "\(quiet.count) more")
+                                Text(showsQuiet ? "Hide quiet projects" : "\(quiet.count) quiet")
                                 Spacer()
                             }
-                            .font(.subheadline)
-                            .foregroundStyle(Theme.secondary)
+                            .font(Theme.body)
+                            .foregroundStyle(Theme.tertiary)
                             .padding(.horizontal, Self.inset)
-                            .frame(height: 30)
+                            .frame(height: SidebarRow.height)
                             .contentShape(.rect)
                         }
                         .buttonStyle(.plain)
-                        .help("Projects quiet for 30 days")
+                        .help("Projects with nothing done in them for 30 days")
                         if showsQuiet {
                             ForEach(quiet) { project in row(project, among: shown + quiet) }
                         }
                     }
                 }
             }
+            .scrollIndicators(.never)
             Spacer(minLength: 0)
             StalledWork(machines: lists.machines, open: openMachine)
+            #if os(macOS)
+            SidebarRow(title: "Settings", symbol: "gearshape", selected: false) { openSettings() }
+                .padding(.top, Space.p8)
+            #endif
         }
-        .padding(.horizontal, 8)
+        .padding(.horizontal, Space.p8)
+        .padding(.bottom, Space.p12)
         .frame(maxHeight: .infinity, alignment: .top)
+        .onChange(of: searching, initial: true) { _, asked in
+            guard asked else { return }
+            searchFocused = true
+            searching = false
+        }
+    }
+
+    /// The search, as the Mac's sidebar has it: what it finds shows in Sessions unless a list of
+    /// sessions is open.
+    private var search: some View {
+        HStack(spacing: Space.p6) {
+            Image(systemName: "magnifyingglass").foregroundStyle(Theme.tertiary)
+            // The prompt in the tertiary colour, so it never reads as typed text.
+            TextField("Search", text: $query, prompt: Text("Search").foregroundStyle(Theme.tertiary))
+                .textFieldStyle(.plain)
+                .foregroundStyle(Theme.text)
+                .focused($searchFocused)
+                .onChange(of: query) { _, typed in
+                    switch item {
+                    case .board, .chats, .project, .bots: break
+                    default: if !typed.isEmpty { select(.board) }
+                    }
+                }
+            if !query.isEmpty {
+                Button { query = "" } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.tertiary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear Search")
+            }
+        }
+        .font(Theme.body)
+        .padding(.horizontal, Self.inset)
+        .frame(height: ControlHeight.md)
+        .background(Theme.raised.opacity(0.6), in: .rect(cornerRadius: Radius.sm))
     }
 
     private func heading<Actions: View>(
         _ title: String, @ViewBuilder actions: () -> Actions = { EmptyView() }
     ) -> some View {
-        HStack(spacing: 2) {
+        HStack(spacing: Space.p2) {
             SectionHeading(title: title)
             Spacer()
             actions()
         }
-        .frame(minHeight: 24)
-        .padding(.leading, Self.labelInset)
-        .padding(.trailing, 6)
-        .padding(.top, 18)
-        .padding(.bottom, 4)
+        .frame(minHeight: ControlHeight.sm)
+        .padding(.leading, Self.inset)
+        .padding(.trailing, Space.p4)
+        .padding(.top, Space.p20)
+        .padding(.bottom, Space.p4)
     }
 
     /// A project's row; dragging it onto another puts it there and sorts the projects by hand
-    /// from the order shown. `all` is that order, the folded ones included.
+    /// from the order shown. `all` is that order, the folded ones included. Its settings are in
+    /// its context menu, and the project's own header.
     private func row(_ project: ProjectGroup, among all: [ProjectGroup]) -> some View {
         SidebarRow(
             title: project.name, symbol: "shippingbox",
-            icon: ProjectIcon(projectId: project.projectId, name: project.name, image: fleet.projectIcon(project.projectId)),
-            selected: item == .project(project.id),
-            settings: project.projectId == nil ? nil : {
-                select(.project(project.id))
-                pages.open(.projectSettings(projectId: project.id))
-            }
+            icon: ProjectIcon(projectId: project.projectId, name: project.name, image: fleet.projectIcon(project.projectId),
+                              size: Self.icon),
+            selected: item == .project(project.id)
         ) { select(.project(project.id)) }
+        .contextMenu {
+            if project.projectId != nil {
+                Button("Project Settings", systemImage: "gearshape") {
+                    select(.project(project.id))
+                    pages.open(.projectSettings(projectId: project.id))
+                }
+            }
+        }
         .draggable(project.id)
         .dropDestination(for: String.self) { ids, _ in
             guard let moved = ids.first, project.projectId != nil else { return false }
@@ -589,51 +646,62 @@ struct Sidebar: View {
 }
 
 /// The sidebar collapsed to a rail of icons, leaving the room to the session. It lists what the
-/// sidebar does, in the same order, the quiet projects folded away.
+/// sidebar does, in the same order, the quiet projects folded away; its search opens the
+/// sidebar to type in.
 private struct SidebarRail: View {
     let fleet: Fleet
     @Binding var item: SidebarItem
     @Binding var session: SessionKey?
     @Binding var collapsed: Bool
     let order: ProjectOrder
-    let newSession: () -> Void
+    let search: () -> Void
     @Environment(\.pages) private var pages
+    #if os(macOS)
+    @Environment(\.openSettings) private var openSettings
+    #endif
 
     var body: some View {
         let lists = fleet.lists
-        VStack(spacing: 10) {
-            Spacer().frame(height: Sidebar.topBar - 8)
+        // The sidebar's rows and gaps, icons alone: the same order, rhythm and selection.
+        VStack(spacing: Space.p2) {
+            // The collapse toggle where the sidebar's is, under the traffic lights.
             IconButton(symbol: "sidebar.left", help: "Expand the sidebar", shortcut: .sidebar) { collapsed = false }
-            IconButton(symbol: "square.and.pencil", help: "New Session", shortcut: .newSession, action: newSession)
-            Rectangle().fill(Theme.stroke).frame(width: 28, height: 1)
-            rail("checklist", "Board", .board)
-            rail(Switcher.chatSymbol, "Chats", .chats)
-            rail(Switcher.botsSymbol, "Bots", .bots(nil))
-            Rectangle().fill(Theme.stroke).frame(width: 28, height: 1)
-            rail("person.2", "Providers", .providers)
-            rail("book.closed", "Skills", .skills)
-            rail(Switcher.hubSymbol, "Hub", .hub)
-            if fleet.showsIntegrations { rail(Switcher.integrationsSymbol, "Integrations", .integrations) }
-            Rectangle().fill(Theme.stroke).frame(width: 28, height: 1)
+                .frame(height: Sidebar.topBar, alignment: .bottom)
+            IconButton(symbol: "magnifyingglass", help: "Search", action: search)
+                .padding(.bottom, Space.p12)
+            ForEach(Sidebar.sections, id: \.title) { section in
+                rail(section.symbol, section.title, section.item)
+            }
+            divider
             ScrollView {
-                VStack(spacing: 10) {
+                VStack(spacing: Space.p2) {
+                    rail(Switcher.chatSymbol, "Chats", .chats)
                     ForEach(order.folded(lists.projects, open: item).shown) { project in
                         rail("shippingbox", project.name, .project(project.id),
                              icon: ProjectIcon(projectId: project.projectId, name: project.name,
-                                               image: fleet.projectIcon(project.projectId), size: 22))
+                                               image: fleet.projectIcon(project.projectId), size: Sidebar.icon))
                     }
                 }
             }
             .scrollIndicators(.never)
             Spacer(minLength: 0)
             StalledWork(machines: lists.machines, compact: true) { hostId in
-                if item != .hub { session = nil }
-                item = .hub
+                if item != .machines { session = nil }
+                item = .machines
                 if let hostId { pages.open(.machine(hostId)) }
             }
+            #if os(macOS)
+            IconButton(symbol: "gearshape", help: "Settings") { openSettings() }
+                .padding(.top, Space.p8)
+            #endif
         }
-        .padding(.bottom, 14)
+        .padding(.bottom, Space.p12)
         .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    /// The gap between the sections and the projects, where the sidebar has a heading.
+    private var divider: some View {
+        Rectangle().fill(Theme.stroke).frame(width: Space.p20, height: 1).padding(.vertical, Space.p12)
     }
 
     /// A section or project's button.
@@ -647,9 +715,10 @@ private struct SidebarRail: View {
             Group {
                 if let icon { icon } else { Image(systemName: symbol) }
             }
+                .font(Theme.body)
                 .foregroundStyle(item == target ? Theme.text : Theme.secondary)
-                .frame(width: 38, height: 34)
-                .background(item == target ? Theme.raised : .clear, in: .rect(cornerRadius: 8))
+                .frame(width: SidebarRow.height + Space.p8, height: SidebarRow.height)
+                .background(item == target ? Theme.raised : .clear, in: .rect(cornerRadius: Radius.sm))
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -659,8 +728,11 @@ private struct SidebarRail: View {
     }
 }
 
-/// A section or project in the sidebar: its icon and title, with no counts.
+/// A section or project in the sidebar, as a Mac source list's: its icon and title, with no
+/// counts; the selected one filled.
 private struct SidebarRow: View {
+    /// A row's height: the Mac's sidebar rows are a little shorter than a list's.
+    static let height = Theme.rowHeight - Space.p6
     let title: String
     let symbol: String
     /// A project's tile, in the symbol's place.
@@ -668,8 +740,6 @@ private struct SidebarRow: View {
     let selected: Bool
     /// A sub-item of the row above: no icon, its label under that row's.
     var indented = false
-    /// Opens the row's settings, from a gear shown on hover and when selected.
-    var settings: (() -> Void)?
     let action: () -> Void
     @State private var hovering = false
 
@@ -681,23 +751,14 @@ private struct SidebarRow: View {
                 }
                     .frame(width: Sidebar.icon)
                     .foregroundStyle(selected ? Theme.text : Theme.secondary)
-                Text(title).foregroundStyle(Theme.text).lineLimit(1)
-                    .font(indented ? .subheadline.weight(selected ? .semibold : .regular) : nil)
-                Spacer()
-                if let settings, hovering || selected {
-                    Button(action: settings) {
-                        Image(systemName: "gearshape").foregroundStyle(Theme.secondary)
-                            .frame(width: 22, height: 22).contentShape(.rect)
-                    }
-                    .buttonStyle(.plain)
-                    .help("Project Settings")
-                }
+                Text(title).foregroundStyle(indented && !selected ? Theme.secondary : Theme.text).lineLimit(1)
+                Spacer(minLength: 0)
             }
-            .font(.body.weight(selected ? .semibold : .regular))
+            .font(Theme.body)
             .padding(.horizontal, Sidebar.inset)
-            .frame(height: indented ? 28 : 34)
-            .background(selected ? Theme.raised : hovering ? Theme.raised.opacity(0.5) : .clear,
-                        in: .rect(cornerRadius: 8))
+            .frame(height: indented ? ControlHeight.md : Self.height)
+            .background(selected ? Theme.raised : hovering ? Theme.hover : .clear,
+                        in: .rect(cornerRadius: Radius.sm))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -733,10 +794,14 @@ struct ProjectSessions: View {
         List {
             ForEach(starting) { StartingCard(start: $0, fleet: fleet).taskListRow() }
             if open.isEmpty && archived.isEmpty && starting.isEmpty {
-                Text("No sessions match.")
-                    .foregroundStyle(Theme.tertiary)
-                    .padding(.vertical, 24)
-                    .taskListRow()
+                Group {
+                    if query.isEmpty {
+                        EmptyState(symbol: "tray", title: "No sessions yet")
+                    } else {
+                        EmptyState(symbol: "magnifyingglass", title: "No results", message: "No session matches “\(query)”.")
+                    }
+                }
+                .taskListRow()
             }
             ForEach(sections) { section in
                 if !section.title.isEmpty {
@@ -745,7 +810,7 @@ struct ProjectSessions: View {
                 ForEach(section.trees) { row($0, machines: machines) }
             }
             if !archived.isEmpty {
-                archivedLine(archived.count)
+                ArchivedDisclosure(count: archived.count, shown: $showsArchived)
                 if showsArchived {
                     ForEach(archived) { row($0, machines: machines) }
                 }
@@ -769,28 +834,6 @@ struct ProjectSessions: View {
             tree.toggleArchived(fleet: fleet, undoManager: undoManager)
         }
         .equatable()
-    }
-
-    /// "Archived · N", which shows or hides the archived tasks.
-    private func archivedLine(_ count: Int) -> some View {
-        Button {
-            withAnimation(.snappy) { showsArchived.toggle() }
-        } label: {
-            HStack(spacing: 6) {
-                Text("Archived · \(count)")
-                Image(systemName: "chevron.right")
-                    .font(.caption2.weight(.bold))
-                    .rotationEffect(.degrees(showsArchived ? 90 : 0))
-                Spacer()
-            }
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .font(.caption)
-        .foregroundStyle(Theme.tertiary)
-        .padding(.vertical, 10)
-        .accessibilityLabel(showsArchived ? "Hide Archived" : "Show Archived")
-        .taskListRow()
     }
 
     /// Whether `sessions` run on more than one machine, so their rows name theirs.

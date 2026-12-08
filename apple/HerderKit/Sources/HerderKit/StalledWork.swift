@@ -3,15 +3,15 @@ import SwiftUI
 
 /// The one thing the chrome says about the machines: that open work waits on one that is
 /// offline. Nothing while all is well; a machine asleep with nothing open, one still
-/// connecting, or a hub, say nothing either. It opens the machine's page in Hub, or Hub when it
-/// names more than one. At the foot of the sidebar, as a mark alone on the rail, and at the foot
-/// of the iPhone's Board.
+/// connecting, or a hub, say nothing either. It opens the machine's page over Machines (Hub on
+/// iPhone), or the list alone when it names more than one. At the foot of the sidebar, as a
+/// mark alone on the rail, and at the foot of the iPhone's Sessions.
 // screen: stalled-work
 struct StalledWork: View {
     let machines: [MachineSummary]
     /// The mark alone, the line in its tooltip, for the rail.
     var compact = false
-    /// Opens the machine's page, or Hub for `nil`.
+    /// Opens the machine's page, or Machines for `nil`.
     let open: (HostId?) -> Void
 
     /// The machines that run sessions, are offline, and had work open on them.
@@ -39,8 +39,13 @@ struct StalledWork: View {
             Button { open(stalled.count == 1 ? first.hostId : nil) } label: {
                 Group {
                     if compact {
-                        ConnectionMark(state: first.connection)
-                            .frame(width: 38, height: 28)
+                        // The mark says what it is under it, as the rail has no room for the line.
+                        VStack(spacing: Space.p2) {
+                            ConnectionMark(state: first.connection)
+                            Text("Offline").font(Theme.caption).foregroundStyle(Theme.secondary)
+                        }
+                        .frame(width: 60)
+                        .padding(.vertical, Space.p4)
                     } else {
                         HStack(alignment: .firstTextBaseline, spacing: Space.p8) {
                             ConnectionMark(state: first.connection)

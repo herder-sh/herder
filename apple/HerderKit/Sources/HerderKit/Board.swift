@@ -40,11 +40,14 @@ struct TaskTree: Hashable, Identifiable {
         return .idle
     }
 
-    /// What its row says: what the session waiting for you waits for, else what the top is doing.
-    var activity: String {
-        guard state == .waitingForYou else { return lead.activity }
-        return ([lead] + live).first { TaskState($0.state) == .waitingForYou }?.activity ?? lead.activity
+    /// The session of the tree waiting for you, the top first; `nil` while none waits.
+    var waiting: SessionSummary? {
+        guard state == .waitingForYou else { return nil }
+        return ([lead] + live).first { TaskState($0.state) == .waitingForYou }
     }
+
+    /// What its row says: what the session waiting for you waits for, else what the top is doing.
+    var activity: String { waiting?.activity ?? lead.activity }
 
     /// Whether a search finds the tree: its top or any session under it matches.
     func matches(_ query: String) -> Bool {
@@ -297,6 +300,9 @@ private struct NeedsYou: View {
             .padding(.horizontal, margin)
             .padding(.bottom, 4)
             .background(.ground)
+            // For the UI tests: the tasks it covers as they scroll under it can't be tapped.
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("needs-you")
         }
     }
 }
@@ -323,10 +329,11 @@ struct BoardView: View {
         let archived = lists.archivedToday(matching: query)
         let rows = sections.flatMap(\.trees) + (showsArchived ? archived : [])
         List {
+            // Only while a machine is not connected, on every device: the header's status keeps
+            // to the tasks.
+            ConnectionLine(machines: lists.machines.filter { !$0.hub }).taskListRow()
             #if os(iOS)
-            // On the phone; iPad's shell says it under the Board's title.
             if selection == nil {
-                ConnectionLine(machines: lists.machines).taskListRow()
                 // The phone shows no draft cards beside the Board, as the iPad and the Mac do.
                 ForEach(fleet.starting.filter { !$0.draft.isChat }) { StartingCard(start: $0, fleet: fleet).taskListRow() }
             }
@@ -347,14 +354,11 @@ struct BoardView: View {
                 ForEach(section.trees, content: row)
             }
             if !archived.isEmpty {
-                archivedLine(archived.count)
+                ArchivedDisclosure(title: "Archived today", count: archived.count, shown: $showsArchived)
                 if showsArchived {
                     ForEach(archived, content: row)
                 }
             }
-            #if os(macOS)
-            if !rows.isEmpty { keys }
-            #endif
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
@@ -374,49 +378,21 @@ struct BoardView: View {
         })
         .background(.ground)
         .refreshable { fleet.wake() }
-        .navigationTitle("Board")
+        .navigationTitle("Sessions")
     }
 
     private func row(_ tree: TaskTree) -> some View {
-        TaskListRow(tree: tree, fleet: fleet, selection: selection, context: tree.project) {
+        // Needs you above shows what the task's sessions ask, an agent it spawned's too: the row
+        // doesn't again.
+        let keys = Set(([tree.lead] + tree.children).map(\.key))
+        let asked = tree.waiting != nil
+            && fleet.lists.requests.contains { keys.contains($0.session.key) && $0.session.matches(query) }
+        return TaskListRow(tree: tree, fleet: fleet, selection: selection, context: tree.project, asked: asked) {
             tree.toggleArchived(fleet: fleet, undoManager: undoManager)
         }
         .equatable()
         .onAppear { Launch.mark(.content) }
     }
-
-    /// "Archived today", with the button that shows or hides those tasks.
-    private func archivedLine(_ count: Int) -> some View {
-        HStack(spacing: 8) {
-            Text("Archived today · \(count)")
-            Button(showsArchived ? "Hide Archived" : "Show Archived") {
-                withAnimation(.snappy) { showsArchived.toggle() }
-            }
-            .buttonStyle(.plain)
-            .underline()
-            .foregroundStyle(Theme.secondary)
-            Spacer()
-        }
-        .font(.caption)
-        .foregroundStyle(Theme.tertiary)
-        .padding(.vertical, 10)
-        .taskListRow()
-    }
-
-    #if os(macOS)
-    private var keys: some View {
-        HStack(spacing: 4) {
-            KeyCap("J"); KeyCap("K"); Text("move ·")
-            KeyCap("↩"); Text("open ·")
-            KeyCap("E"); Text("archive ·")
-            KeyCap("⌘Z"); Text("undo")
-        }
-        .font(.caption)
-        .foregroundStyle(Theme.tertiary)
-        .padding(.vertical, 14)
-        .taskListRow()
-    }
-    #endif
 }
 
 extension TaskTree {
@@ -614,9 +590,11 @@ struct UnfoldedTasks {
 }
 
 extension TaskTree {
-    /// What its row's second line says: `context`, then what the task is doing.
-    func line(context: String) -> String {
-        [context, activity].filter { !$0.isEmpty }.joined(separator: " · ")
+    /// What its row's second line says: `context`, then what the task is doing. With `asked`,
+    /// the request its waiting session asks shows as a card above the list, so the row says
+    /// only that it waits, rather than the request a second time.
+    func line(context: String, asked: Bool = false) -> String {
+        [context, asked ? TaskState.waitingForYou.label : activity].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     /// "1 agent", "3 agents".
@@ -643,6 +621,8 @@ struct TaskListRow: View {
     /// What its line says before what the task is doing: the Board's project, a project's
     /// branch.
     let context: String
+    /// Whether the request its waiting session asks shows as a card above the list.
+    let asked: Bool
     let toggle: () -> Void
     /// The open task as the row was made, which its highlight follows: the binding's value is
     /// the same for the row before and after a change, so it cannot tell them apart.
@@ -652,12 +632,13 @@ struct TaskListRow: View {
     @Environment(\.pages) private var pages
     @Environment(\.sessionPath) private var path
 
-    init(tree: TaskTree, fleet: Fleet, selection: Binding<SessionKey?>?, context: String,
+    init(tree: TaskTree, fleet: Fleet, selection: Binding<SessionKey?>?, context: String, asked: Bool = false,
          toggle: @escaping () -> Void) {
         self.tree = tree
         self.fleet = fleet
         self.selection = selection
         self.context = context
+        self.asked = asked
         self.toggle = toggle
         // The open session's row is the copy the lists show of it.
         opened = selection?.wrappedValue.map { fleet.listed($0) }
@@ -667,7 +648,7 @@ struct TaskListRow: View {
         let archived = tree.lead.state == .archived
         let current = cursor == tree.id
         let open = tree.agentCount > 0 && UnfoldedTasks(unfolded).contains(tree.id)
-        TaskRow(tree: tree, fleet: fleet, selection: selection, context: context, current: current,
+        TaskRow(tree: tree, fleet: fleet, selection: selection, context: context, asked: asked, current: current,
                 unfolded: open, unfold: unfold, toggle: toggle)
             .taskListRow(highlighted: current || opened == tree.id)
             #if os(iOS)
@@ -719,7 +700,7 @@ struct TaskListRow: View {
 extension TaskListRow: Equatable {
     nonisolated static func == (a: Self, b: Self) -> Bool {
         MainActor.assumeIsolated {
-            a.tree == b.tree && a.context == b.context && a.fleet === b.fleet && a.opened == b.opened
+            a.tree == b.tree && a.context == b.context && a.asked == b.asked && a.fleet === b.fleet && a.opened == b.opened
         }
     }
 }
@@ -733,6 +714,7 @@ private struct TaskRow: View {
     let fleet: Fleet
     let selection: Binding<SessionKey?>?
     let context: String
+    let asked: Bool
     /// Whether it is the Mac's keyboard row.
     let current: Bool
     let unfolded: Bool
@@ -743,7 +725,7 @@ private struct TaskRow: View {
 
     var body: some View {
         let state = tree.state
-        let line = tree.line(context: context)
+        let line = tree.line(context: context, asked: asked)
         HStack(alignment: .top, spacing: 10) {
             TaskGlyph(state: state).padding(.top, 1).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
@@ -823,15 +805,15 @@ private struct TaskRow: View {
         }
     }
 
-    /// "· ▸ 3 agents", which unfolds the task's agents under its row.
+    /// "· 3 agents ›", which unfolds the task's agents under its row, its chevron turning down.
     private func agents(after line: Bool) -> some View {
         Button(action: unfold) {
             HStack(spacing: 4) {
-                if line { Text("·") }
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 9, weight: .bold))
-                    .rotationEffect(.degrees(unfolded ? 90 : 0))
+                if line { Text("·").foregroundStyle(Theme.tertiary) }
                 Text(tree.agentsLabel)
+                Image(systemName: "chevron.right")
+                    .font(Theme.caption.weight(.semibold))
+                    .rotationEffect(.degrees(unfolded ? 90 : 0))
             }
             .font(Theme.body)
             .foregroundStyle(Theme.secondary)
@@ -885,7 +867,7 @@ private struct TaskAgentRow: View {
             TaskGlyph(state: state)
         }
         .padding(.vertical, 4)
-        .background(hovering ? Theme.raised.opacity(0.6) : .clear, in: .rect(cornerRadius: 7))
+        .background(hovering ? Theme.raised.opacity(0.6) : .clear, in: .rect(cornerRadius: Radius.sm))
         .contentShape(.rect)
         .onHover { hovering = $0 }
         .accessibilityElement(children: .combine)
@@ -929,22 +911,6 @@ private struct ArchiveCircle: View {
     }
 }
 
-#if os(macOS)
-/// A key as the Board's legend shows it.
-private struct KeyCap: View {
-    let key: String
-
-    init(_ key: String) { self.key = key }
-
-    var body: some View {
-        Text(key)
-            .font(.caption2.monospaced())
-            .padding(.horizontal, 4)
-            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Theme.stroke))
-    }
-}
-#endif
-
 extension View {
     /// A row of a task list, on the page's margins, with no separator. A task's row is
     /// `highlighted` while it is the keyboard's or open, its fill reaching half the margin out.
@@ -966,12 +932,44 @@ private struct TaskListInsets: ViewModifier {
     func body(content: Content) -> some View {
         let inset = margin - listInset
         content
+            // Where a list draws a separator anyway, it ends where the row's content does.
+            .alignmentGuide(.listRowSeparatorTrailing) { $0[.trailing] }
             .listRowInsets(EdgeInsets(top: 0, leading: inset, bottom: 0, trailing: inset))
             .listRowSeparator(.hidden)
             .listRowBackground(
-                RoundedRectangle(cornerRadius: Radius.lg - 2)
+                RoundedRectangle(cornerRadius: Radius.md)
                     .fill(highlighted ? Theme.raised : .clear)
                     .padding(.horizontal, margin / 2))
+    }
+}
+
+/// The line under a task list's open tasks that shows or hides its archived ones: "Archived ·
+/// 3 ›", the chevron turning down while they show. The Board's says "Archived today".
+struct ArchivedDisclosure: View {
+    var title = "Archived"
+    let count: Int
+    @Binding var shown: Bool
+
+    var body: some View {
+        Button {
+            withAnimation(Motion.standard) { shown.toggle() }
+        } label: {
+            HStack(spacing: Space.p6) {
+                Text("\(title) · \(count)")
+                Image(systemName: "chevron.right")
+                    .font(Theme.caption)
+                    .rotationEffect(.degrees(shown ? 90 : 0))
+                Spacer()
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .font(Theme.meta)
+        .foregroundStyle(Theme.tertiary)
+        .padding(.vertical, Space.p12)
+        .accessibilityLabel(shown ? "Hide Archived" : "Show Archived")
+        .accessibilityValue("\(count)")
+        .taskListRow()
     }
 }
 

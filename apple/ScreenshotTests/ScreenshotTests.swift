@@ -300,16 +300,19 @@ final class ScreenshotTests: XCTestCase {
     /// list on the Mac, pushed on the iPhone.
     private func agents() {
         let title = "Roll out 30-day log retention"
-        guard section("Board") else { return }
+        guard section("Sessions") else { return }
         let task = row(title)
         guard listed(task, "\(title) on the Board") else { return }
         reveal(task)
         let fold = app.buttons["Agents of \(title)"].firstMatch
         guard wait(fold, "\(title)'s agents") else { return }
         press(fold)
+        let child = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Open sub-session: '")).firstMatch
+        // A tap while the open session's composer holds the focus can be lost: one more, only
+        // while the fold still offers to show them, so a second never folds them away again.
+        if !child.waitForExistence(timeout: 3), fold.label.hasPrefix("Show") { press(fold) }
         settle()
         shoot(platform("task-agents"))
-        let child = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Open sub-session: '")).firstMatch
         guard wait(child, "a sub-session row") else { return }
         press(child)
         settle()
@@ -321,7 +324,7 @@ final class ScreenshotTests: XCTestCase {
     /// opening the next task, and ⌘Z; on the iPhone with a swipe and the toast's Undo.
     private func archiving() {
         let title = "Tidy the README badges"
-        guard section("Board") else { return }
+        guard section("Sessions") else { return }
         let task = row(title)
         guard listed(task, "\(title) on the Board") else { return }
         reveal(task)
@@ -339,11 +342,11 @@ final class ScreenshotTests: XCTestCase {
         reveal(first)
         // Opening the task puts its cursor on it, and its composer takes the keyboard; a click on
         // the Board's first row, a day's heading, which opens nothing, gives the keyboard back to
-        // the Board. The Board is the list with the key legend under its tasks.
+        // the Board, the list that holds the task.
         press(first)
         settle()
-        let board = app.outlines.containing(NSPredicate(format: "value == 'archive ·'")).firstMatch
-        guard wait(board, "the Board's key legend") else { return }
+        let board = app.outlines.containing(NSPredicate(format: "label == %@", first.label)).firstMatch
+        guard wait(board, "the Board's list") else { return }
         board.outlineRows.firstMatch.click()
         var archived = first
         for step in 1...3 {
@@ -511,16 +514,13 @@ final class ScreenshotTests: XCTestCase {
 
     /// The Skills page: the library, a switch per machine, one skill off on `studio`.
     private func skills() {
-        #if os(macOS)
-        guard section("Skills") else { return }
-        #else
-        // On the iPhone, Skills is a link at the foot of Hub, not a tab.
+        // Skills is Hub's: a button in its header on the Mac and iPad, a link at its foot on
+        // the iPhone.
         guard section("Hub") else { return }
         let link = app.descendants(matching: .any)["skills-link"].firstMatch
         guard wait(link, "Skills link") else { return }
         reveal(link)
         press(link)
-        #endif
         guard wait(app.staticTexts["review-pr"].firstMatch, "the skill library") else { return }
         settle()
         shoot(platform("skills"))
@@ -724,10 +724,21 @@ final class ScreenshotTests: XCTestCase {
         // Escape would go to a focused terminal; a click outside the popover closes it, on the
         // sidebar's empty space under the projects, as a page's rows reach any spot of the pane.
         app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.75)).click()
-        #else
-        app.swipeDown(velocity: .fast)
-        #endif
         settle()
+        #else
+        // A swipe while a login's terminal holds the keyboard can put the keyboard away and leave
+        // the sheet up: the sheet is pulled down by its top until its terminal and list are gone.
+        for _ in 0..<3 {
+            app.swipeDown(velocity: .fast)
+            settle()
+            let terminal = app.descendants(matching: .any)["job-terminal"].firstMatch
+            guard terminal.exists || app.buttons["Copy log"].firstMatch.exists
+                || app.navigationBars["Activity"].exists else { return }
+            let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.07))
+            top.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
+            settle()
+        }
+        #endif
     }
 
     /// Cancels the login whose detail is open, from its Cancel Login button, and waits for it to
@@ -880,7 +891,7 @@ final class ScreenshotTests: XCTestCase {
 
     /// Opens the session titled `title` from the Board, scrolling its row into view.
     private func open(_ title: String) -> Bool {
-        _ = section("Board")
+        _ = section("Sessions")
         let row = row(title)
         guard listed(row, title) else { return false }
         reveal(row)
@@ -896,14 +907,18 @@ final class ScreenshotTests: XCTestCase {
 
     /// Whether the Board lists `row`; when it does not, records `what` as missed. The iPhone's
     /// list holds only the rows near the screen, so the walk scrolls to find one further off: down
-    /// first, then back up. A row it holds under the navigation bar or the tab bar counts as
-    /// hittable, yet a tap on it goes to the bar: the walk scrolls that one out from under it.
+    /// first, then back up. A row it holds under the navigation bar, the requests pinned over the
+    /// Board or the tab bar counts as hittable, yet a tap on it goes to them: the walk scrolls that
+    /// one out from under it.
     private func listed(_ row: XCUIElement, _ what: String) -> Bool {
         #if os(iOS)
         for step in 0..<10 {
             let middle = row.waitForExistence(timeout: 3) ? row.frame.midY : nil
             let bar = app.navigationBars.firstMatch, tabs = app.tabBars.firstMatch
-            let top = bar.exists ? bar.frame.maxY : 0, bottom = tabs.exists ? tabs.frame.minY : .infinity
+            // The requests pinned over the list cover its top as the bar does.
+            let pinned = app.descendants(matching: .any)["needs-you"].firstMatch
+            let top = max(bar.exists ? bar.frame.maxY : 0, pinned.exists ? pinned.frame.maxY : 0)
+            let bottom = tabs.exists ? tabs.frame.minY : .infinity
             if let middle, middle > top, middle < bottom { break }
             let down = middle.map { $0 > bottom } ?? (step < 4)
             if down { app.swipeUp(velocity: .slow) } else { app.swipeDown(velocity: .slow) }
@@ -990,13 +1005,20 @@ final class ScreenshotTests: XCTestCase {
     /// Closes the sheet on screen.
     private func dismiss() {
         #if os(macOS)
-        // A sheet's close button: Escape would go to a focused terminal instead.
-        let close = app.sheets.firstMatch.buttons["Close"].firstMatch
-        if close.exists { close.click() } else { app.typeKey(.escape, modifierFlags: []) }
+        // A sheet's close button: Escape would go to a focused terminal, or a focused field,
+        // instead. A query can time out on a busy window, so it is waited for and tried again
+        // until the sheet is gone.
+        let sheet = app.sheets.firstMatch
+        for _ in 0..<3 where sheet.exists {
+            let close = sheet.buttons["Close"].firstMatch
+            if close.waitForExistence(timeout: 5) { close.click() } else { app.typeKey(.escape, modifierFlags: []) }
+            settle()
+        }
+        if sheet.exists { missed.append("the sheet closed") }
         #else
         app.swipeDown(velocity: .fast)
-        #endif
         settle()
+        #endif
     }
 
     /// Back from a page: ⌘[ on the Mac, the navigation bar's back button on the iPhone.
