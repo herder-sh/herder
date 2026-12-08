@@ -8,11 +8,15 @@ use adw::prelude::*;
 use gtk::glib;
 use herder_protocol::{
     BotFact, BotId, BotKind, BotPlace, BotUser, CommandBody, CommandResult, FactId, HostId,
-    MAX_BOT_FACTS, MAX_BOT_INSTRUCTIONS_BYTES, SessionOrigin, Timestamp, UserId,
+    MAX_BOT_INSTRUCTIONS_BYTES, SessionOrigin, Timestamp, UserId,
 };
 
-use crate::destructive::{Removal, Scope};
+use crate::design::{DestructiveAction, Scope, confirm_destructive};
 use crate::integrations::{BotRole, IntegrationsPage};
+
+/// What clearing a bot's memory loses for good.
+const CLEARING_LOSS: &str =
+    "herder keeps no copy. The bot knows these facts again only if someone tells it.";
 
 /// What a bot remembers, as last asked: `None` while asking.
 pub type Facts = Option<Result<Vec<BotFact>, String>>;
@@ -36,27 +40,24 @@ pub fn origin_line(origin: &SessionOrigin) -> String {
         .join(" · ")
 }
 
-/// "Instructions · 3 facts", for the row that opens the sheet.
-pub fn summary(instructions: Option<&str>, facts: &Facts) -> String {
-    let facts = match facts {
+/// The instructions' first line, or "None", for the bot page's Instructions row.
+pub fn instructions_summary(instructions: Option<&str>) -> String {
+    instructions
+        .and_then(|text| text.lines().find(|line| !line.trim().is_empty()))
+        .map_or_else(|| "None".to_owned(), |line| line.trim().to_owned())
+}
+
+/// "3 facts", for the bot page's Memory row; empty while it is asked.
+pub fn memory_summary(facts: &Facts) -> String {
+    match facts {
         None => String::new(),
-        Some(Err(_)) => "Memory unavailable".to_owned(),
+        Some(Err(_)) => "Unavailable".to_owned(),
         Some(Ok(facts)) => match facts.len() {
-            0 => "No facts yet".to_owned(),
+            0 => "Nothing yet".to_owned(),
             1 => "1 fact".to_owned(),
             n => format!("{n} facts"),
         },
-    };
-    let instructions = if instructions.is_none_or(str::is_empty) {
-        "No instructions"
-    } else {
-        "Instructions"
-    };
-    [instructions.to_owned(), facts]
-        .into_iter()
-        .filter(|part| !part.is_empty())
-        .collect::<Vec<_>>()
-        .join(" · ")
+    }
 }
 
 /// How long ago `at` was, in words: "just now", "14 min. ago", "3 days ago".
@@ -239,9 +240,7 @@ pub fn person_sheet(
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
     let pick = adw::ComboRow::builder()
         .title("herder user")
-        .subtitle(glib::markup_escape_text(&format!(
-            "Agents run herder commands for {name}’s prompts with this user’s role"
-        )))
+        .subtitle("Agents act for them with this user’s role")
         .subtitle_lines(0)
         .model(&gtk::StringList::new(&names))
         .selected(u32::from(user.user_id.is_some()))
@@ -301,8 +300,7 @@ pub fn person_sheet(
     content.append(&linked);
     content.append(&role);
 
-    let remove = gtk::Button::with_label(&format!("Remove {name}"));
-    remove.add_css_class("destructive-action");
+    let remove = crate::design::button("Remove…", crate::design::Kind::Danger);
     let done = gtk::Button::with_label("Done");
     done.add_css_class("suggested-action");
     let gap = gtk::Box::builder().hexpand(true).build();
@@ -318,10 +316,34 @@ pub fn person_sheet(
     let closing = dialog.clone();
     let page = page.clone();
     let (host, id, person) = (host_id.clone(), bot_id.clone(), person.to_owned());
-    remove.connect_clicked(move |_| {
-        closing.close();
-        page.change(&host, &id, |bot| {
-            bot.allow.retain(|u| u.external_user_id != person);
+    let bot_name = bot.name.clone();
+    let machine = page.machine_name(host_id);
+    remove.connect_clicked(move |button| {
+        let removal = DestructiveAction {
+            verb: "Remove".to_owned(),
+            object: "person".to_owned(),
+            identity: name.clone(),
+            detail: person.clone(),
+            scope: Scope::Bot(bot_name.clone(), machine.clone()),
+            preposition: "from".to_owned(),
+            consequences: vec![format!(
+                "{name} can no longer start sessions or approve requests through {bot_name}."
+            )],
+            recovery: Some(format!("Add them again with member ID {person}.")),
+            irreversible: None,
+        };
+        let (closing, page, host, id, person) = (
+            closing.clone(),
+            page.clone(),
+            host.clone(),
+            id.clone(),
+            person.clone(),
+        );
+        confirm_destructive(button, &removal, move || {
+            closing.close();
+            page.change(&host, &id, |bot| {
+                bot.allow.retain(|u| u.external_user_id != person);
+            });
         });
     });
     Some(dialog)
@@ -515,15 +537,20 @@ impl KnowledgeSheet {
             .build();
         footnote.add_css_class("caption");
         footnote.add_css_class("dim-label");
-        let clear = gtk::Button::with_label("Clear memory…");
-        clear.add_css_class("destructive-action");
+        let clear = crate::design::button("Clear Memory…", crate::design::Kind::Danger);
         let done = gtk::Button::with_label("Done");
         done.add_css_class("suggested-action");
         let bar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         bar.append(&footnote);
         bar.append(&clear);
         bar.append(&done);
-        let dialog = sheet("Instructions & memory", &bot.name, &scroll, &bar);
+        let machine = page.machine_name(host_id);
+        let dialog = sheet(
+            "Instructions & memory",
+            &format!("{} on {machine}", bot.name),
+            &scroll,
+            &bar,
+        );
         dialog.set_content_height(680);
         let closing = dialog.clone();
         done.connect_clicked(move |_| {
@@ -542,19 +569,28 @@ impl KnowledgeSheet {
         };
         let clearing = this.clone();
         let name = bot.name.clone();
-        let machine = page.machine_name(host_id);
         clear.connect_clicked(move |button| {
-            let removal = Removal::new(
-                "Clear",
-                "the memory of",
-                &name,
-                Scope::Machine(machine.clone()),
-            )
-            .on()
-            .also("What it learned is deleted. Its instructions stay.")
-            .also("New conversations start knowing nothing else.");
+            let count = match clearing.facts() {
+                Some(Ok(facts)) => facts.len(),
+                _ => 0,
+            };
+            let removal = DestructiveAction {
+                verb: "Delete".to_owned(),
+                object: "memory".to_owned(),
+                identity: name.clone(),
+                detail: String::new(),
+                scope: Scope::Machine(machine.clone()),
+                preposition: "from".to_owned(),
+                consequences: vec![if count == 1 {
+                    "The 1 fact it remembers. Its instructions stay.".to_owned()
+                } else {
+                    format!("All {count} facts it remembers. Its instructions stay.")
+                }],
+                recovery: None,
+                irreversible: Some(CLEARING_LOSS.to_owned()),
+            };
             let clearing = clearing.clone();
-            crate::destructive::confirm(button, &removal, move || {
+            confirm_destructive(button, &removal, move || {
                 clearing.run(CommandBody::ClearBotMemory {
                     bot_id: clearing.bot_id.clone(),
                 });
@@ -613,7 +649,7 @@ impl KnowledgeSheet {
         self.memory.set_title(&if list.is_empty() {
             "Memory".to_owned()
         } else {
-            format!("Memory · {} of {MAX_BOT_FACTS}", list.len())
+            format!("Memory · {}", list.len())
         });
         self.clear.set_sensitive(!list.is_empty());
         let mut rows: Vec<gtk::Widget> = Vec::new();
@@ -713,10 +749,39 @@ impl KnowledgeSheet {
         delete.add_css_class("flat");
         let deleting = self.clone();
         let id = fact.id.clone();
-        delete.connect_clicked(move |_| {
-            deleting.run(CommandBody::DeleteBotFact {
-                bot_id: deleting.bot_id.clone(),
-                fact_id: id.clone(),
+        let text = fact.text.clone();
+        delete.connect_clicked(move |button| {
+            let Some(bot) = deleting.page.bot(&deleting.host_id, &deleting.bot_id) else {
+                return;
+            };
+            let short = if text.chars().count() > 60 {
+                format!("{}…", text.chars().take(60).collect::<String>().trim_end())
+            } else {
+                text.clone()
+            };
+            let removal = DestructiveAction {
+                verb: "Delete".to_owned(),
+                object: "fact".to_owned(),
+                identity: format!("“{short}”"),
+                detail: String::new(),
+                scope: Scope::Bot(
+                    bot.name.clone(),
+                    deleting.page.machine_name(&deleting.host_id),
+                ),
+                preposition: "from".to_owned(),
+                consequences: vec![format!(
+                    "What new conversations with {} know of it.",
+                    bot.name
+                )],
+                recovery: Some("Add it again under Memory, or tell the bot in chat.".to_owned()),
+                irreversible: None,
+            };
+            let (deleting, id) = (deleting.clone(), id.clone());
+            confirm_destructive(button, &removal, move || {
+                deleting.run(CommandBody::DeleteBotFact {
+                    bot_id: deleting.bot_id.clone(),
+                    fact_id: id.clone(),
+                });
             });
         });
         row.add_suffix(&delete);
@@ -797,20 +862,16 @@ mod tests {
     }
 
     #[test]
-    fn the_knowledge_row_sums_up_instructions_and_facts() {
-        assert_eq!(summary(None, &None), "No instructions");
+    fn the_knowledge_rows_say_what_each_holds() {
+        assert_eq!(instructions_summary(None), "None");
         assert_eq!(
-            summary(Some("Be brief"), &Some(Ok(Vec::new()))),
-            "Instructions · No facts yet"
+            instructions_summary(Some("\nBe brief.\nAnswer in English.")),
+            "Be brief."
         );
-        assert_eq!(
-            summary(None, &Some(Ok(vec![fact(None, None)]))),
-            "No instructions · 1 fact"
-        );
-        assert_eq!(
-            summary(Some("x"), &Some(Err("gone".to_owned()))),
-            "Instructions · Memory unavailable"
-        );
+        assert_eq!(memory_summary(&None), "");
+        assert_eq!(memory_summary(&Some(Ok(Vec::new()))), "Nothing yet");
+        assert_eq!(memory_summary(&Some(Ok(vec![fact(None, None)]))), "1 fact");
+        assert_eq!(memory_summary(&Some(Err("gone".to_owned()))), "Unavailable");
         assert_eq!(
             instructions_problem(&"x".repeat(MAX_BOT_INSTRUCTIONS_BYTES + 3)).as_deref(),
             Some("3 bytes over the 8 KB limit.")
