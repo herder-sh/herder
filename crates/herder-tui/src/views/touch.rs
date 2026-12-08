@@ -86,6 +86,7 @@ fn buttons(app: &App) -> Vec<Button> {
         && panel.secrets.is_none()
         && panel.usage.is_none()
         && panel.remote.is_none()
+        && panel.web.is_none()
     {
         let mut buttons = vec![
             button("a", "add", char('a')),
@@ -98,6 +99,7 @@ fn buttons(app: &App) -> Vec<Button> {
                 button("s", "secrets", char('s')),
                 button("u", "usage", char('u')),
                 button("w", "remote", char('w')),
+                button("l", "web", char('l')),
             ]);
         } else {
             buttons.push(button("b", "backup", char('b')));
@@ -130,6 +132,25 @@ fn buttons(app: &App) -> Vec<Button> {
             button("⏎", "use here", enter()),
             button("w", "WireGuard", char('w')),
             button("c", "Cloudflare", char('c')),
+            button("r", "reload", char('r')),
+            esc(),
+        ];
+    }
+    if let Some(web) = app
+        .machine_panel
+        .as_ref()
+        .and_then(|panel| panel.web.as_ref())
+    {
+        if web.prompt.is_some() {
+            return vec![button("⏎", "go on", enter()), esc()];
+        }
+        if web.unpublishing.is_some() {
+            return vec![button("y", "unpublish", char('y')), esc()];
+        }
+        return vec![
+            button("e", "on/off", char('e')),
+            button("c", "check", char('c')),
+            button("d", "unpublish", char('d')),
             button("r", "reload", char('r')),
             esc(),
         ];

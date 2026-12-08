@@ -87,6 +87,8 @@ pub enum Origin {
     HubUsage(crate::hub_usage::Sent),
     /// A command of the remote access screen to a hub.
     RemoteAccess(crate::remote_access::Sent),
+    /// A command of the web artifacts screen.
+    WebArtifacts(crate::web_artifacts::Sent),
     /// Fetching a transcript's image: which one, its file name, and whether to open it or
     /// only save it.
     Image {
@@ -580,6 +582,7 @@ impl App {
             Origin::Secrets(sent) => return self.secrets_sent(sent, result),
             Origin::HubUsage(sent) => self.hub_usage_sent(sent, result),
             Origin::RemoteAccess(sent) => return self.remote_access_sent(sent, result),
+            Origin::WebArtifacts(sent) => return self.web_artifacts_sent(sent, result),
             Origin::Supply(sent) => return self.supply_sent(sent, result),
             Origin::Fork(host_id) => {
                 let forked = result.and_then(|result| match result {

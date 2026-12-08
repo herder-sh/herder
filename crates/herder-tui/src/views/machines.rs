@@ -70,6 +70,9 @@ pub(super) fn draw(
     if let Some(remote) = &panel.remote {
         return super::remote_access::draw(frame, area, app, remote, hits);
     }
+    if let Some(web) = &panel.web {
+        return super::web_artifacts::draw(frame, area, app, web);
+    }
     list(frame, area, app, panel, hits);
     match (&panel.account, &panel.add, &panel.backup) {
         (Some(account), _, _) => account_dialog(frame, area, app, account),

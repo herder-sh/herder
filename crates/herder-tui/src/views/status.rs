@@ -161,6 +161,44 @@ fn hints(app: &App) -> Vec<(Hint, Option<Click>)> {
             help,
         ];
     }
+    if let Some(web) = app
+        .machine_panel
+        .as_ref()
+        .and_then(|panel| panel.web.as_ref())
+        && app.mode().is_none()
+    {
+        if web.prompt.is_some() {
+            return vec![
+                tap("enter", "go on", KeyCode::Enter),
+                tap("esc", "cancel", KeyCode::Esc),
+            ];
+        }
+        if web.unpublishing.is_some() {
+            return vec![
+                tap("y", "unpublish", char('y')),
+                tap("n", "keep", char('n')),
+            ];
+        }
+        let mut hints = Vec::new();
+        if !web.deployment() {
+            hints.extend([
+                tap("e", "on/off", char('e')),
+                tap("l", "listener", char('l')),
+                tap("u", "URL", char('u')),
+                tap("t", "retention", char('t')),
+                tap("s", "storage", char('s')),
+            ]);
+        }
+        hints.extend([
+            tap("c", "check", char('c')),
+            hint("j/k", "move"),
+            tap("d", "unpublish", char('d')),
+            tap("r", "reload", char('r')),
+            tap("esc", "back", KeyCode::Esc),
+            help,
+        ]);
+        return hints;
+    }
     match app.mode() {
         // The fleet and the accounts are views, whose keys the bar shows.
         None if app.machine_panel.as_ref().is_some_and(|panel| {
@@ -170,6 +208,7 @@ fn hints(app: &App) -> Vec<(Hint, Option<Click>)> {
                 && panel.secrets.is_none()
                 && panel.usage.is_none()
                 && panel.remote.is_none()
+                && panel.web.is_none()
         }) =>
         {
             match app
@@ -209,6 +248,7 @@ fn hints(app: &App) -> Vec<(Hint, Option<Click>)> {
                         hints.push(tap("s", "secrets", char('s')));
                         hints.push(tap("u", "usage", char('u')));
                         hints.push(tap("w", "remote", char('w')));
+                        hints.push(tap("l", "web", char('l')));
                     } else {
                         hints.push(tap("b", "backup", char('b')));
                     }

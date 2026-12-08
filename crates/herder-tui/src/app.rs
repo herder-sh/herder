@@ -736,6 +736,7 @@ impl App {
             Action::Secrets(input) => return self.secrets_input(input),
             Action::HubUsage(input) => return self.hub_usage_input(input),
             Action::RemoteAccess(input) => return self.remote_access_input(input),
+            Action::WebArtifacts(input) => return self.web_artifacts_input(input),
             Action::OpenMachines => return self.open_machines(false),
             Action::AddMachine => return self.open_machines(true),
             Action::ToggleHelp => self.help = !self.help,

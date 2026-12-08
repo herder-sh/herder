@@ -2043,3 +2043,104 @@ pub fn remote_access() -> App {
     }
     app
 }
+
+/// The web artifacts screen of [`backups`]' hub: links on at its public URL with a year's
+/// retention, kept in an R2 bucket whose keys are in the hub's environment, a check whose
+/// HTTPS passed and storage failed, and two published artifacts.
+pub fn web_artifacts() -> App {
+    use herder_protocol::{
+        ArtifactId, ArtifactVersionId, CommandBody, CommandResult, PublishedArtifact,
+        WebArtifactSettings, WebArtifactStorage, WebArtifacts, WebArtifactsCheck,
+        WebArtifactsProbe,
+    };
+    let mut app = backups();
+    let press = |app: &mut App, c: char| {
+        app.update(Msg::Key(ratatui::crossterm::event::KeyEvent::new(
+            ratatui::crossterm::event::KeyCode::Char(c),
+            ratatui::crossterm::event::KeyModifiers::NONE,
+        )))
+    };
+    press(&mut app, 'j');
+    press(&mut app, 'j');
+    let web = WebArtifacts {
+        settings: WebArtifactSettings {
+            enabled: true,
+            listen: Some("127.0.0.1:8080".into()),
+            public_url: Some("https://artifacts.example.com".into()),
+            retention_days: Some(365),
+            storage: WebArtifactStorage::S3 {
+                bucket: "herder-artifacts".into(),
+                endpoint: Some("https://0123456789abcdef.r2.cloudflarestorage.com".into()),
+                region: Some("auto".into()),
+                path_style: true,
+            },
+        },
+        deployment: false,
+        storage_keys: true,
+    };
+    let published = vec![
+        PublishedArtifact {
+            artifact_id: ArtifactId::new("01JEXAMPLEPLAN"),
+            title: Some("Quarterly plan".into()),
+            url: "https://artifacts.example.com/a/01JEXAMPLEPLAN".into(),
+            latest_version_id: ArtifactVersionId::new("01JEXAMPLEV3"),
+            versions: 3,
+            updated_at: "2026-12-08T10:00:00Z".parse().unwrap(),
+        },
+        PublishedArtifact {
+            artifact_id: ArtifactId::new("01JEXAMPLECHART"),
+            title: Some("Latency by region".into()),
+            url: "https://artifacts.example.com/a/01JEXAMPLECHART".into(),
+            latest_version_id: ArtifactVersionId::new("01JEXAMPLEV1"),
+            versions: 1,
+            updated_at: "2026-12-02T16:30:00Z".parse().unwrap(),
+        },
+    ];
+    let answer = |app: &mut App, effects: Vec<crate::app::Effect>| -> Vec<crate::app::Effect> {
+        let mut next = Vec::new();
+        for effect in effects {
+            if let crate::app::Effect::Send {
+                origin, command, ..
+            } = effect
+            {
+                let result = match command {
+                    CommandBody::GetWebArtifacts => CommandResult::WebArtifacts {
+                        web_artifacts: Box::new(web.clone()),
+                    },
+                    CommandBody::ListPublishedArtifacts => CommandResult::PublishedArtifacts {
+                        artifacts: published.clone(),
+                    },
+                    CommandBody::CheckWebArtifacts { .. } => CommandResult::WebArtifactsCheck {
+                        check: WebArtifactsCheck {
+                            https: WebArtifactsProbe {
+                                ok: true,
+                                message: "https://artifacts.example.com reaches this hub over \
+                                          HTTPS"
+                                    .into(),
+                            },
+                            storage: WebArtifactsProbe {
+                                ok: false,
+                                message: "storage refused the hub's keys: they need to read, \
+                                          write and delete objects in the bucket"
+                                    .into(),
+                            },
+                        },
+                    },
+                    _ => continue,
+                };
+                next.extend(app.update(Msg::Sent {
+                    origin,
+                    result: Ok(result),
+                }));
+            }
+        }
+        next
+    };
+    let mut effects = press(&mut app, 'l');
+    while !effects.is_empty() {
+        effects = answer(&mut app, effects);
+    }
+    let effects = press(&mut app, 'c');
+    answer(&mut app, effects);
+    app
+}

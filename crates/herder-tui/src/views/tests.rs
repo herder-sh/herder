@@ -1290,7 +1290,7 @@ fn the_help_scrolls_on_a_small_screen() {
 fn the_help_lists_every_section() {
     let mut app = fake::tree();
     press(&mut app, KeyCode::Char('?'));
-    let terminal = render(&mut app, 100, 260);
+    let terminal = render(&mut app, 100, 280);
     let screen = terminal.backend().to_string();
     for section in crate::keys::sections() {
         assert!(
@@ -2840,6 +2840,161 @@ fn the_fleet_offers_usage_on_a_hub_only() {
     press(&mut app, KeyCode::Char('j'));
     let screen = render(&mut app, 160, 30).backend().to_string();
     assert!(screen.contains("u usage"), "{screen}");
+}
+
+#[test]
+fn the_web_artifacts_screen_at_three_widths() {
+    let mut app = fake::web_artifacts();
+    at_three_widths("web_artifacts", &mut app);
+    let screen = render(&mut app, 100, 40).backend().to_string();
+    for shown in [
+        "on at https://artifacts.example.com",
+        "listener   127.0.0.1:8080",
+        "retention  365 days",
+        "bucket herder-artifacts at https://0123456789abcdef.r2.cloudflare",
+        "keys in the hub's environment",
+        "reaches this hub over HTTPS",
+        "storage refused the hub's keys",
+        "Quarterly plan  3 versions · 2026-12-08",
+        "Latency by region  1 version",
+    ] {
+        assert!(screen.contains(shown), "{shown} in {screen}");
+    }
+}
+
+/// The settings `effects` set on the hub, if they set any.
+fn web_set(effects: &[crate::app::Effect]) -> Option<herder_protocol::WebArtifactSettings> {
+    effects.iter().find_map(|effect| match effect {
+        crate::app::Effect::Send {
+            command: herder_protocol::CommandBody::SetWebArtifacts { settings },
+            ..
+        } => Some((**settings).clone()),
+        _ => None,
+    })
+}
+
+#[test]
+fn the_web_artifacts_screen_turns_links_off_and_sets_a_bucket_without_keys() {
+    let mut app = fake::web_artifacts();
+    let settings = web_set(&app.update(key(KeyCode::Char('e')))).expect("set_web_artifacts");
+    assert!(!settings.enabled);
+    assert_eq!(
+        settings.public_url.as_deref(),
+        Some("https://artifacts.example.com")
+    );
+
+    press(&mut app, KeyCode::Char('s'));
+    let screen = render(&mut app, 100, 40).backend().to_string();
+    assert!(screen.contains("S3-compatible bucket"), "{screen}");
+    let clear = || Msg::Key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL));
+    app.update(clear());
+    for c in "other-bucket".chars() {
+        press(&mut app, KeyCode::Char(c));
+    }
+    assert!(app.update(key(KeyCode::Enter)).is_empty());
+    // The endpoint and region the hub has are there to keep.
+    assert!(app.update(key(KeyCode::Enter)).is_empty());
+    let settings = web_set(&app.update(key(KeyCode::Enter))).expect("set_web_artifacts");
+    assert_eq!(
+        settings.storage,
+        herder_protocol::WebArtifactStorage::S3 {
+            bucket: "other-bucket".into(),
+            endpoint: Some("https://0123456789abcdef.r2.cloudflarestorage.com".into()),
+            region: Some("auto".into()),
+            path_style: true,
+        }
+    );
+
+    // An empty bucket keeps files on the hub's disk.
+    press(&mut app, KeyCode::Char('s'));
+    app.update(clear());
+    let settings = web_set(&app.update(key(KeyCode::Enter))).expect("set_web_artifacts");
+    assert_eq!(settings.storage, herder_protocol::WebArtifactStorage::Disk);
+}
+
+#[test]
+fn the_web_artifacts_screen_unpublishes_only_once_confirmed() {
+    use herder_protocol::{CommandBody, CommandResult};
+    let mut app = fake::web_artifacts();
+    press(&mut app, KeyCode::Char('j'));
+    assert!(app.update(key(KeyCode::Char('d'))).is_empty());
+    let screen = render(&mut app, 100, 40).backend().to_string();
+    assert!(screen.contains("Unpublish Latency by region?"), "{screen}");
+    assert!(app.update(key(KeyCode::Char('n'))).is_empty());
+    press(&mut app, KeyCode::Char('d'));
+    let effects = app.update(key(KeyCode::Char('y')));
+    let (origin, artifact) = effects
+        .into_iter()
+        .find_map(|effect| match effect {
+            crate::app::Effect::Send {
+                origin,
+                command: CommandBody::UnpublishArtifact { artifact_id },
+                ..
+            } => Some((origin, artifact_id)),
+            _ => None,
+        })
+        .expect("unpublish_artifact");
+    assert_eq!(artifact.as_str(), "01JEXAMPLECHART");
+    app.update(Msg::Sent {
+        origin,
+        result: Ok(CommandResult::Applied),
+    });
+    let screen = render(&mut app, 100, 40).backend().to_string();
+    assert!(!screen.contains("Latency by region"), "{screen}");
+    assert!(screen.contains("Quarterly plan"), "{screen}");
+}
+
+#[test]
+fn deployment_config_shows_the_web_artifacts_screen_read_only() {
+    use herder_protocol::{CommandBody, CommandResult, WebArtifactSettings, WebArtifacts};
+    let mut app = fake::web_artifacts();
+    let effects = app.update(key(KeyCode::Char('r')));
+    let origin = effects
+        .into_iter()
+        .find_map(|effect| match effect {
+            crate::app::Effect::Send {
+                origin,
+                command: CommandBody::GetWebArtifacts,
+                ..
+            } => Some(origin),
+            _ => None,
+        })
+        .expect("get_web_artifacts");
+    app.update(Msg::Sent {
+        origin,
+        result: Ok(CommandResult::WebArtifacts {
+            web_artifacts: Box::new(WebArtifacts {
+                settings: WebArtifactSettings::default(),
+                deployment: true,
+                storage_keys: false,
+            }),
+        }),
+    });
+    let screen = render(&mut app, 100, 40).backend().to_string();
+    assert!(screen.contains("set in the hub's config file"), "{screen}");
+    assert!(!screen.contains("e on/off"), "{screen}");
+    assert!(app.update(key(KeyCode::Char('e'))).is_empty());
+    assert!(app.update(key(KeyCode::Char('l'))).is_empty());
+    let screen = render(&mut app, 100, 40).backend().to_string();
+    assert!(!screen.contains("web listener ("), "{screen}");
+}
+
+#[test]
+fn only_a_hubs_owners_open_its_web_artifacts() {
+    let mut app = fake::backups();
+    press(&mut app, KeyCode::Char('j'));
+    press(&mut app, KeyCode::Char('j'));
+    let mut machines = app.machines.clone();
+    for machine in &mut machines {
+        machine.role = Some(herder_protocol::Role::Member);
+    }
+    app.update(Msg::Machines(machines));
+    assert!(app.update(key(KeyCode::Char('l'))).is_empty());
+    assert!(
+        app.machine_panel
+            .as_ref()
+            .is_some_and(|panel| panel.web.is_none())
+    );
 }
 
 #[test]

@@ -58,6 +58,7 @@ mod terminals;
 mod tools;
 mod touch;
 mod transcript;
+mod web_artifacts;
 
 pub(crate) use transcript::Cache as TranscriptCache;
 pub(crate) use transcript::{Join, Row as TranscriptRow};

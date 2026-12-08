@@ -668,6 +668,10 @@ pub const FLEET: &[Keys] = &[
         &[ch('w')],
         "remote access: your VPN's WireGuard configs, a hub's WireGuard and Cloudflare relay and tunnel, each machine's route in use",
     ),
+    keys(
+        &[ch('l')],
+        "a hub's web artifacts: links, storage and retention, checks, and unpublishing",
+    ),
     keys(&[ch('r')], "reconnect"),
     keys(&[ch('?')], "this help"),
     keys(&[ESC, BACKSPACE, ch('m'), ch('q')], "close"),

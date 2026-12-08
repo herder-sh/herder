@@ -70,6 +70,8 @@ pub enum Action {
     HubUsage(crate::hub_usage::Input),
     /// Input to the fleet's remote access screen.
     RemoteAccess(crate::remote_access::Input),
+    /// An input to the web artifacts screen.
+    WebArtifacts(crate::web_artifacts::Input),
     /// Open the selected session's terminal picker, or close it.
     Terminals,
     /// Something in the inbox.

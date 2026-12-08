@@ -51,6 +51,7 @@ mod switch;
 mod terminal;
 pub mod ui;
 mod views;
+mod web_artifacts;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
