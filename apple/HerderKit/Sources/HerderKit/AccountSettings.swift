@@ -336,7 +336,7 @@ struct AddAccountSheet: View {
     /// The sheet's height on the Mac, to hug its form: the fields the kind asks for and a row
     /// for each machine.
     static func height(_ draft: AccountDraft, machines: Int) -> CGFloat {
-        let fields: CGFloat = draft.usesEndpoint ? 205 : draft.usesHub ? 60 : 70
+        let fields: CGFloat = draft.usesEndpoint ? 235 : draft.usesHub ? 60 : 100
         let kind: CGFloat = AccountDraft.supportsEndpoint(draft.provider) ? 70 : 0
         return 290 + kind + fields + CGFloat(max(machines, 1)) * Theme.rowHeight
     }
