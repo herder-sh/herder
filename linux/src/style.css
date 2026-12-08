@@ -1278,6 +1278,9 @@ image.danger { color: @herder_danger; }
 .ds-mark { border-radius: 16px; background-color: @herder_raised; color: @herder_text_secondary; }
 .ds-initial { font-weight: 700; font-size: 13px; }
 
+/* A data row's own title and subtitle, as libadwaita draws a row's. */
+.ds-row-subtitle { font-size: smaller; color: @herder_text_secondary; }
+
 /* A callout and a tool run: cards padded as a row is. */
 .ds-callout, .ds-tool { padding: 12px; }
 

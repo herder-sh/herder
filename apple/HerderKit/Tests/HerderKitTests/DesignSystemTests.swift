@@ -153,8 +153,9 @@ import Testing
     /// A name too long to keep whole breaks after its separators, never before one.
     @Test func aNameTooLongForALineBreaksAfterItsHyphens() {
         let invisible: Set<Character> = ["\u{2060}", "\u{200B}"]
-        let name = "build-runner-eu-west-1.example.com".breakable
-        #expect(name.filter { !invisible.contains($0) } == "build-runner-eu-west-1.example.com")
+        let name = "build-runner_eu-west-1.example.com".breakable
+        #expect(name.filter { !invisible.contains($0) } == "build-runner_eu-west-1.example.com")
+        #expect(name.contains("runner\u{2060}_\u{200B}eu"))
         #expect(name.contains("build\u{2060}-\u{200B}runner"))
         #expect(name.contains("1\u{2060}.\u{200B}example"))
         #expect(!name.contains("\u{200B}-"))

@@ -72,6 +72,8 @@ mod markdown;
 #[cfg(target_os = "linux")]
 mod mcp;
 #[cfg(target_os = "linux")]
+mod name_label;
+#[cfg(target_os = "linux")]
 mod new_session;
 #[cfg(target_os = "linux")]
 mod project_settings;
