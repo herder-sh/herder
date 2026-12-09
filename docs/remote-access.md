@@ -233,6 +233,38 @@ home, without Tailscale, could reach no machine of the link. So the link also ca
   with it), and keeps peers in memory only, so a restart drops them too. The relay refuses the
   token once it expired.
 
+### From a device nearby (P28.14, Apple only)
+
+A new Mac or iPhone can get the same link from a device of yours next to it, without a QR code
+or a paste. On Welcome it chooses **Set up from your iPhone nearby** (or Mac) and browses with
+Apple's Multipeer Connectivity (Bluetooth and peer-to-peer Wi-Fi; no server, no iCloud), with
+Multipeer's encryption required. The device of yours advertises only while its **Add a Device**
+sheet is open: no background listener, ever.
+
+- **Pairing**: the new device sends its name, an X25519 public key and a commitment (a hash) to
+  a random nonce; the other answers with its key and nonce; the new device reveals its nonce.
+  Both screens then show six digits of the hash of both keys and both nonces, and the person
+  checks they match, as Bluetooth's numeric comparison. A device in the middle would hold two
+  pairings, one with each side, and the commitment keeps it from choosing its nonce after
+  seeing the other's, so the two screens show different codes all but one time in a million.
+- **Approving**: the request card names the new device and shows the code, with Decline and
+  Approve. Approve asks for the person's passkey (Face ID), then calls `share()`, pass
+  included, and sends the link sealed (ChaCha20-Poly1305) with a key derived from the pairing's
+  shared secret. The new device opens it and runs the join sheet as if it had scanned it.
+- **Code**: `apple/HerderKit/Sources/HerderKit/Nearby.swift` (`NearbyApproval`, `NearbyJoin`,
+  over a `NearbyTransport`; tests drive both over a fake one) and `NearbyMultipeer.swift`.
+
+Linux keeps the QR link: Bluetooth is not worth its attack surface there.
+
+**Relayed passkey assertions.** A device that hands a new one a fake link, with its own
+machine's fingerprint, could fetch the real hub's sign-in challenge, have the new device sign
+it with the person's passkey, and hand the assertion to the real hub under a device key of its
+own: a challenge is a random value from the daemon's pool, not bound to the connection, the
+device key or the fingerprint the signer pinned, and the passkey's origin is always
+`https://herder.sh`. That holds for any fleet link someone is tricked into using; the nearby
+channel only makes handing one over easier. P28.15 binds a passkey sign-in to the device and
+the pinned hub.
+
 ## Choosing a route
 
 One connection per machine; ranked routes raced with head starts only when a new
@@ -273,6 +305,7 @@ connection is needed; never a move mid-use.
 | Relays refuse unauthenticated use | The hub relay forwards only for devices paired with it (P24). The Durable Object Worker forwards only for bearer tokens the hub signed, by kind and path. The hub's WireGuard endpoint answers enrolled keys only. |
 | Private keys never leave the device | Device keys, imported WireGuard private keys and hub-enrollment private keys stay in the device's profile (0600). Only public keys travel: `EnrollWireGuard`. The one exception is a sign-in pass's temporary key, which the hub makes and the fleet link carries (below). |
 | A fleet link grants network reach only | A sign-in pass (P28.13) lets whoever holds the link reach the hub's herder port through WireGuard, or knock on the relay, for 15 minutes: the same as anyone on the home network has. Inside, the hub's TLS, the device certificate and the person's passkey guard everything, as on the LAN. The link is shown only to the person sharing it, the temporary peer is limited like an enrolled device's key, kept in memory only and dropped after 15 minutes or at a restart, and the new device replaces the pass with routes of its own and saves none of it. |
+| A device nearby gets a link only when you approve it | The device of yours listens only while its Add a Device sheet is open; a request shows the new device's name and a six-digit code from a committed key agreement that both screens show, to be matched by eye; approving takes the person's passkey; the link goes sealed with the agreed key, and its sign-in pass grants only 15 minutes of reach, as above. Until P28.15, a passkey assertion is not bound to the device or the pinned hub, so the matching code is what stops a device in the middle. |
 | Revocation | Revoking a device on the hub drops its WireGuard peer and refuses its relay token renewals; revoking it on a machine refuses it inside every route, as today. |
 | No clash with other VPNs | herder's WireGuard is userspace and herder-only: no system profile, routes or DNS. |
 | Provider login tokens | Untouched by every route. The Cloudflare API token is a hub secret, used by the hub only. |
