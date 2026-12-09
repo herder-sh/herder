@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::task::{Context, Poll, ready};
 
 use anyhow::Context as _;
-use herder_protocol::{HostId, RelayError, RelayRoute};
+use herder_protocol::{HostId, RelayError, RelayRoute, SignInPass};
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio_rustls::TlsConnector;
 use tokio_rustls::client::TlsStream;
@@ -51,6 +51,10 @@ pub(crate) struct Via {
     tunnels: Option<Arc<Tunnels>>,
     /// The machine's tunnel addresses whose login proxy turned the upgrade away to its login.
     front_doors: FrontDoors,
+    /// The way in a fleet link gave, for a hub being signed in to from it: its `wg://hub/`
+    /// route goes through the pass's WireGuard peer, and its relay route sends the pass's
+    /// token.
+    pass: Option<Arc<SignInPass>>,
 }
 
 /// A machine's tunnel addresses whose login proxy last turned the upgrade away to its login,
@@ -77,7 +81,31 @@ impl Via {
             headers,
             tunnels,
             front_doors,
+            pass: None,
         }
+    }
+
+    /// The routes of a machine being signed in to: `machine`, when the link that names it
+    /// gave its host id, reached through `machines`' hubs and their relays, or through
+    /// `pass`, a hub's.
+    pub(crate) fn signing_in(
+        machine: Option<HostId>,
+        machines: Weak<Mutex<Vec<Arc<Supervisor>>>>,
+        tunnels: Arc<Tunnels>,
+        pass: Option<SignInPass>,
+    ) -> Self {
+        Self {
+            machine,
+            machines,
+            tunnels: Some(tunnels),
+            pass: pass.map(Arc::new),
+            ..Self::default()
+        }
+    }
+
+    /// The WireGuard peer of the sign-in pass, for a hub being signed in to with one.
+    pub(crate) fn pass_wireguard(&self) -> Option<&herder_protocol::WireGuardPass> {
+        self.pass.as_ref()?.wireguard.as_ref()
     }
 
     /// Notes whether the login proxy in front of `address` turned its upgrade away to its
@@ -154,6 +182,7 @@ impl Via {
             tunnels: self.tunnels.clone(),
             // The hub's tunnels' sign-ins are noted on the hub, where the apps show them.
             front_doors: hub_machine.front_doors_set(),
+            pass: None,
         };
         let reaching = |address: String| {
             let (connector, via) = (connector.clone(), via.clone());
@@ -198,22 +227,15 @@ impl Via {
             .clone()
             .context("a machine is first signed in to at an address of its own")?;
         let relay = address::relay(address).context("not a route through a relay")?;
-        let grant = self
-            .machines
-            .upgrade()
-            .and_then(|machines| {
-                // Every update leaves the list whole, so a poisoned list is consistent.
-                let machines = machines.lock().unwrap_or_else(PoisonError::into_inner);
-                machines.iter().find_map(|machine| {
-                    machine.relay_grant().filter(|grant| {
-                        address::through_relay(&grant.url).as_deref() == Some(address)
-                    })
-                })
-            })
-            .context(
-                "no hub this device is signed in to gave it a token for this relay; it gets \
+        let passed = self
+            .pass
+            .as_ref()
+            .and_then(|pass| pass.relay.clone())
+            .filter(|grant| address::through_relay(&grant.url).as_deref() == Some(address));
+        let grant = passed.or_else(|| self.held_grant(address)).context(
+            "no hub this device is signed in to gave it a token for this relay; it gets \
                  one once connected to its hub",
-            )?;
+        )?;
         if grant.expires_at <= herder_protocol::Timestamp::now() {
             anyhow::bail!(
                 "this device's token for the relay expired; it renews on the next connection \
@@ -228,6 +250,20 @@ impl Via {
         tunnel::open(&format!("{relay}/machines/{host_id}"), &headers)
             .await
             .context("the Cloudflare relay")
+    }
+
+    /// The token for the relay `address` goes through, as a hub this device is signed in to
+    /// gave it.
+    fn held_grant(&self, address: &str) -> Option<herder_protocol::RelayGrant> {
+        self.machines.upgrade().and_then(|machines| {
+            // Every update leaves the list whole, so a poisoned list is consistent.
+            let machines = machines.lock().unwrap_or_else(PoisonError::into_inner);
+            machines.iter().find_map(|machine| {
+                machine
+                    .relay_grant()
+                    .filter(|grant| address::through_relay(&grant.url).as_deref() == Some(address))
+            })
+        })
     }
 }
 

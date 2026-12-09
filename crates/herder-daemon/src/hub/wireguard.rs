@@ -3,8 +3,9 @@
 //!
 //! Its peers are the WireGuard keys paired client devices enrolled (`enroll_wireguard`),
 //! kept on each device's record ([`crate::auth::WireGuardPeer`]), so revoking a device drops
-//! its key within [`PEERS_EVERY`] and cuts its connections. The endpoint answers no one
-//! else. Inside the tunnel it takes TCP connections to the hub's herder port at
+//! its key within [`PEERS_EVERY`] and cuts its connections, and the temporary peers sign-in
+//! passes made (`get_sign_in_pass`, [`Passes`]), each for [`PASS_TTL`] and in memory only. The
+//! endpoint answers no one else. Inside the tunnel it takes TCP connections to the hub's herder port at
 //! [`HUB_ADDRESS`] and nothing more, and serves each as a connection to that port: the
 //! hub's TLS, the device's certificate, the hello, and relay streams to every machine
 //! (`hub://`). It forwards no packet to any network.
@@ -12,11 +13,16 @@
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use herder_protocol::{ErrorCode, ErrorInfo, WireGuardEnrollment, WireGuardSettings};
+use herder_protocol::{
+    ErrorCode, ErrorInfo, SIGN_IN_PASS_TTL_SECONDS, WireGuardEnrollment, WireGuardPass,
+    WireGuardSettings,
+};
 use herder_wireguard::{Endpoint, IpCidr, Key, Peer};
+use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
 
@@ -30,6 +36,53 @@ pub const HUB_ADDRESS: Ipv4Addr = Ipv4Addr::new(10, 247, 0, 1);
 /// How often the endpoint takes the enrolled keys afresh.
 const PEERS_EVERY: Duration = Duration::from_secs(1);
 
+/// How long a sign-in pass's peer lasts.
+const PASS_TTL: Duration = Duration::from_secs(SIGN_IN_PASS_TTL_SECONDS);
+
+/// The temporary peers sign-in passes made, each with when it expires. Kept in memory only, so
+/// a restart drops them.
+///
+/// A pass's address is taken from the top of the network down, and an enrolled device's from
+/// the bottom up ([`crate::auth::Auth::enroll_wireguard`]), so a device enrolling meanwhile
+/// does not take the address of a pass it does not know of.
+#[derive(Default)]
+struct Passes(Mutex<Vec<(Peer, Instant)>>);
+
+impl Passes {
+    /// The peers of the passes that have not expired, forgetting the rest.
+    fn live(&self) -> Vec<Peer> {
+        let now = Instant::now();
+        let mut passes = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        passes.retain(|(_, until)| *until > now);
+        passes.iter().map(|(peer, _)| peer.clone()).collect()
+    }
+
+    /// A new peer, at the highest address of the network neither `enrolled` nor another pass
+    /// has, lasting [`PASS_TTL`]: its private key and address.
+    fn issue(&self, enrolled: &[Ipv4Addr]) -> Option<(Key, Ipv4Addr)> {
+        let key = Key::generate()
+            .map_err(|err| warn!("cannot make a sign-in pass's key: {err}"))
+            .ok()?;
+        let live = self.live();
+        let base = u32::from(WIREGUARD_NETWORK.0);
+        let size = 1u32 << (32 - WIREGUARD_NETWORK.1);
+        // .0 is the network, .1 the hub, the last the broadcast address.
+        let address = (2..size - 1)
+            .rev()
+            .map(|n| Ipv4Addr::from(base + n))
+            .find(|address| {
+                !enrolled.contains(address) && !live.iter().any(|peer| peer.address == *address)
+            })?;
+        let peer = Peer {
+            public_key: key.public(),
+            address: address.into(),
+        };
+        let mut passes = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        passes.push((peer, Instant::now() + PASS_TTL));
+        Some((key, address))
+    }
+}
+
 /// The hub's WireGuard: its key, and the endpoint while it is on.
 pub struct HubWireGuard {
     key: Key,
@@ -38,6 +91,7 @@ pub struct HubWireGuard {
     shared: Weak<Shared>,
     shutdown: CancellationToken,
     running: tokio::sync::Mutex<Option<Running>>,
+    passes: Arc<Passes>,
 }
 
 struct Running {
@@ -60,6 +114,7 @@ impl HubWireGuard {
             shared,
             shutdown,
             running: tokio::sync::Mutex::new(None),
+            passes: Arc::default(),
         })
     }
 
@@ -134,7 +189,12 @@ impl HubWireGuard {
             }
         };
         let stop = self.shutdown.child_token();
-        tokio::spawn(serve(Arc::new(endpoint), self.shared.clone(), stop.clone()));
+        tokio::spawn(serve(
+            Arc::new(endpoint),
+            self.shared.clone(),
+            Arc::clone(&self.passes),
+            stop.clone(),
+        ));
         Ok(Running {
             settings: settings.clone(),
             stop,
@@ -154,6 +214,27 @@ impl HubWireGuard {
         })
     }
 
+    /// A sign-in pass's peer, while the endpoint is on: a key the hub makes now, at an address
+    /// no enrolled device has, that the endpoint takes for [`PASS_TTL`]. The hub keeps only its
+    /// public half.
+    pub async fn pass(&self) -> Option<WireGuardPass> {
+        self.settings().await?;
+        let enrolled: Vec<Ipv4Addr> = self
+            .shared
+            .upgrade()?
+            .auth
+            .wireguard_peers()
+            .into_iter()
+            .map(|peer| peer.address)
+            .collect();
+        let (key, address) = self.passes.issue(&enrolled)?;
+        let enrollment = self.enrollment(address).await?;
+        Some(WireGuardPass {
+            private_key: key.to_base64(),
+            enrollment,
+        })
+    }
+
     /// The endpoint's settings while it is on.
     pub async fn settings(&self) -> Option<WireGuardSettings> {
         let running = self.running.lock().await;
@@ -161,9 +242,14 @@ impl HubWireGuard {
     }
 }
 
-/// Serves the endpoint until `stop`: its peers kept to the enrolled keys, each connection it
-/// takes served as one to the hub's herder port.
-async fn serve(endpoint: Arc<Endpoint>, shared: Weak<Shared>, stop: CancellationToken) {
+/// Serves the endpoint until `stop`: its peers kept to the enrolled keys and the live
+/// `passes`, each connection it takes served as one to the hub's herder port.
+async fn serve(
+    endpoint: Arc<Endpoint>,
+    shared: Weak<Shared>,
+    passes: Arc<Passes>,
+    stop: CancellationToken,
+) {
     let mut every = tokio::time::interval(PEERS_EVERY);
     let mut peers: Vec<Peer> = Vec::new();
     loop {
@@ -179,6 +265,7 @@ async fn serve(endpoint: Arc<Endpoint>, shared: Weak<Shared>, stop: Cancellation
                         let public_key = peer.public_key.parse().ok()?;
                         Some(Peer { public_key, address: peer.address.into() })
                     })
+                    .chain(passes.live())
                     .collect();
                 if now != peers {
                     endpoint.set_peers(now.clone());
@@ -383,6 +470,27 @@ mod tests {
         // The hub's own endpoint, on while it restarts on the same port.
         let root = machine(&socket(51900, 4242), "", &[], &[4242]);
         assert_eq!(holder(&root, 51900), None);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_passs_peer_lasts_fifteen_minutes_at_an_address_no_device_has() {
+        let passes = Passes::default();
+        let enrolled = [Ipv4Addr::new(10, 247, 255, 254)];
+        let (key, address) = passes.issue(&enrolled).unwrap();
+        assert_eq!(address, Ipv4Addr::new(10, 247, 255, 253));
+        let (_, second) = passes.issue(&enrolled).unwrap();
+        assert_eq!(second, Ipv4Addr::new(10, 247, 255, 252));
+        let peers = passes.live();
+        assert_eq!(peers.len(), 2);
+        assert_eq!(peers[0].public_key, key.public());
+        assert_eq!(peers[0].address, std::net::IpAddr::from(address));
+
+        tokio::time::advance(PASS_TTL - Duration::from_secs(1)).await;
+        assert_eq!(passes.live().len(), 2, "still a peer before 15 minutes");
+        tokio::time::advance(Duration::from_secs(1)).await;
+        assert_eq!(passes.live(), Vec::new(), "refused from 15 minutes on");
+        // Its address is free again.
+        assert_eq!(passes.issue(&enrolled).unwrap().1, address);
     }
 
     #[test]

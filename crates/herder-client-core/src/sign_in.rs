@@ -5,20 +5,28 @@
 //! [`SignIn`] names: an app with the person's passkey ([`Client::sign_in`]), or a terminal,
 //! which holds none, by waiting until an app approves the code it shows ([`Client::log_in`]).
 //! Once the daemon says hello the machine is saved, as pairing saves it.
+//!
+//! A hub signed in to through a fleet link's sign-in pass ([`herder_protocol::SignInPass`]) is
+//! reached through the pass's routes too. Once it says hello, this device sets up its own on
+//! the same connection: it enrolls a WireGuard key of its own where the pass had a WireGuard
+//! peer, and asks for a relay token where the pass had one. The pass itself is never saved.
 
 use std::time::Duration;
 
 use futures_util::SinkExt;
 use herder_protocol::{
-    ClientHello, ClientMessage, ErrorCode, ErrorInfo, PROTOCOL_VERSION, PasskeyChallenge,
-    PasskeyCreation, ServerMessage, SignIn, Timestamp,
+    ClientHello, ClientMessage, Command, CommandBody, CommandResult, ErrorCode, ErrorInfo,
+    PROTOCOL_VERSION, PasskeyChallenge, PasskeyCreation, ServerMessage, SignIn, SignInPass,
+    Timestamp,
 };
 use tokio::sync::Mutex;
 use tokio_tungstenite::tungstenite::Message;
+use tracing::warn;
 
-use crate::profile::SavedMachine;
+use crate::profile::{HubEnrollment, SavedMachine};
+use crate::relay::Via;
 use crate::supervisor::{self, Opened, Ws};
-use crate::{Client, Error, Machine, unsaved};
+use crate::{Client, Error, FleetMachine, Machine, address, new_command_id, unsaved, wireguard};
 
 /// Time the daemon gets to answer a sign-in that needs nobody's approval.
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(30);
@@ -32,21 +40,26 @@ pub struct PendingSignIn {
     connection: Mutex<Option<Connection>>,
 }
 
-/// The connection a sign-in goes on, and the machine it saves.
+/// The connection a sign-in goes on, the machine it saves, and the pass it was reached with.
 struct Connection {
     ws: Ws,
     saved: SavedMachine,
+    pass: Option<SignInPass>,
 }
 
-/// [`Client::sign_in`].
+/// [`Client::sign_in_shared`]: `machine`'s hosts, and its pass's routes.
 pub(crate) async fn start(
     client: &Client,
-    hosts: &[String],
-    fingerprint: &str,
+    machine: FleetMachine,
     passkeys: Vec<String>,
 ) -> Result<PendingSignIn, Error> {
+    let mut hosts = machine.hosts;
+    hosts.extend(machine.pass.iter().flat_map(routes));
+    if machine.host_id.is_some() {
+        hosts.extend(relays(client, &hosts));
+    }
     let (saved, device) =
-        unsaved(hosts, fingerprint).map_err(|message| Error::Local { message })?;
+        unsaved(&hosts, &machine.fingerprint).map_err(|message| Error::Local { message })?;
     let hello = ClientHello {
         protocol_version: PROTOCOL_VERSION,
         client: client.inner.client.clone(),
@@ -56,9 +69,16 @@ pub(crate) async fn start(
         passkey: false,
         deflate: false,
     };
-    let (ws, opened, _) = supervisor::open(&saved.addresses, &saved.fingerprint, &device, hello)
-        .await
-        .map_err(|message| Error::Unreachable { message })?;
+    let via = Via::signing_in(
+        machine.host_id,
+        std::sync::Arc::downgrade(&client.inner.machines),
+        std::sync::Arc::clone(&client.inner.tunnels),
+        machine.pass.clone(),
+    );
+    let (ws, opened, _) =
+        supervisor::open(&saved.addresses, &saved.fingerprint, &device, hello, &via)
+            .await
+            .map_err(|message| Error::Unreachable { message })?;
     let Opened::SignIn {
         mut challenge,
         registration,
@@ -74,8 +94,37 @@ pub(crate) async fn start(
         client: client.clone(),
         challenge,
         registration,
-        connection: Mutex::new(Some(Connection { ws, saved })),
+        connection: Mutex::new(Some(Connection {
+            ws,
+            saved,
+            pass: machine.pass,
+        })),
     })
+}
+
+/// The routes through the Cloudflare relays of the hubs `hosts` goes through (`hub://`), as
+/// this device holds tokens for them: a hub relays to its machines through its relay too.
+fn relays(client: &Client, hosts: &[String]) -> Vec<String> {
+    let machines = client.lock();
+    hosts
+        .iter()
+        .filter_map(|host| address::hub(host))
+        .filter_map(|hub| machines.iter().find(|m| m.saved.host_id == hub))
+        .filter_map(|hub| hub.relay_grant())
+        .filter_map(|grant| address::through_relay(&grant.url))
+        .collect()
+}
+
+/// The routes through a hub that `pass` gives, as addresses.
+fn routes(pass: &SignInPass) -> Vec<String> {
+    let wireguard = pass.wireguard.iter().map(|wireguard| {
+        address::through_tunnel(wireguard::HUB, &wireguard.enrollment.hub_address)
+    });
+    let relay = pass
+        .relay
+        .iter()
+        .filter_map(|grant| address::through_relay(&grant.url));
+    wireguard.chain(relay).collect()
 }
 
 /// [`Client::log_in`].
@@ -85,7 +134,14 @@ pub(crate) async fn log_in(
     fingerprint: &str,
     shown: impl FnOnce(&str, Timestamp) + Send,
 ) -> Result<Machine, Error> {
-    let pending = start(client, hosts, fingerprint, Vec::new()).await?;
+    let machine = FleetMachine {
+        hosts: hosts.to_vec(),
+        fingerprint: fingerprint.to_owned(),
+        name: None,
+        host_id: None,
+        pass: None,
+    };
+    let pending = start(client, machine, Vec::new()).await?;
     let Some(mut connection) = pending.connection.into_inner() else {
         return Err(Error::Closed);
     };
@@ -98,7 +154,7 @@ pub(crate) async fn log_in(
     // The daemon says when the request ends; it answers by then.
     let left = expires_at.duration_since(Timestamp::now()).unsigned_abs();
     let answer = connection.answer(left + ANSWER_TIMEOUT).await?;
-    connection.welcomed(client, answer)
+    connection.welcomed(client, answer).await
 }
 
 impl PendingSignIn {
@@ -131,16 +187,19 @@ impl PendingSignIn {
         };
         connection.send(sign_in).await?;
         let answer = connection.answer(ANSWER_TIMEOUT).await?;
-        connection.welcomed(&self.client, answer)
+        connection.welcomed(&self.client, answer).await
     }
 }
 
 impl Connection {
     async fn send(&mut self, sign_in: SignIn) -> Result<(), Error> {
-        let text =
-            serde_json::to_string(&ClientMessage::SignIn(sign_in)).map_err(|err| Error::Local {
-                message: format!("encoding the sign-in: {err}"),
-            })?;
+        self.write(&ClientMessage::SignIn(sign_in)).await
+    }
+
+    async fn write(&mut self, message: &ClientMessage) -> Result<(), Error> {
+        let text = serde_json::to_string(message).map_err(|err| Error::Local {
+            message: format!("encoding a message: {err}"),
+        })?;
         self.ws
             .send(Message::text(text))
             .await
@@ -162,18 +221,96 @@ impl Connection {
         }
     }
 
-    /// The machine as saved once `answer`, its hello, says this device is signed in.
-    fn welcomed(self, client: &Client, answer: ServerMessage) -> Result<Machine, Error> {
+    /// The machine as saved once `answer`, its hello, says this device is signed in, with
+    /// the routes of its own it set up in place of a pass's.
+    async fn welcomed(mut self, client: &Client, answer: ServerMessage) -> Result<Machine, Error> {
         let ServerMessage::Hello(hello) = answer else {
             return Err(unexpected(answer));
         };
+        self.saved.host_id = hello.host_id;
+        self.saved.name = hello.host_name;
+        if let Some(pass) = self.pass.take() {
+            self.own_routes(&pass).await;
+        }
         // The supervisor opens its own connection; this one only signed in.
-        let mut saved = self.saved;
-        saved.host_id = hello.host_id;
-        saved.name = hello.host_name;
         client
-            .add(saved)
+            .add(self.saved)
             .map_err(|(_, message)| Error::Local { message })
+    }
+
+    /// Sets up this device's own routes to the hub it signed in to through `pass`, on this
+    /// connection: its own WireGuard key where the pass had a peer, which replaces the pass's
+    /// route, and a relay token of its own where the pass had one. A route the hub refuses is
+    /// left out, and the device signed in all the same.
+    async fn own_routes(&mut self, pass: &SignInPass) {
+        let host_id = self.saved.host_id.clone();
+        if pass.wireguard.is_some() {
+            let hub = |address: &String| matches!(address::wireguard(address), Some((tunnel, _)) if tunnel == wireguard::HUB);
+            self.saved.addresses.retain(|address| !hub(address));
+            match self.enroll().await {
+                Ok(enrollment) => {
+                    let route = address::through_tunnel(wireguard::HUB, &enrollment.hub_address);
+                    address::insert_ranked(&mut self.saved.addresses, route);
+                    self.saved.wireguard = Some(enrollment);
+                }
+                Err(err) => warn!(hub = %host_id, "cannot enroll with the hub's WireGuard: {err}"),
+            }
+        }
+        if pass.relay.is_some() {
+            match self.command(CommandBody::GetRelayToken).await {
+                Ok(CommandResult::RelayToken { grant }) => self.saved.relay_grant = Some(grant),
+                Ok(other) => warn!(hub = %host_id, "a relay token was answered with {other:?}"),
+                Err(err) => warn!(hub = %host_id, "cannot get a relay token: {err}"),
+            }
+        }
+    }
+
+    /// Enrolls a WireGuard key made now with the hub: the enrollment, its private key in it.
+    async fn enroll(&mut self) -> Result<HubEnrollment, Error> {
+        let key = herder_wireguard::Key::generate().map_err(|message| Error::Local { message })?;
+        let body = CommandBody::EnrollWireGuard {
+            public_key: key.public().to_base64(),
+        };
+        let enrollment = match self.command(body).await? {
+            CommandResult::WireGuardEnrolled { enrollment } => enrollment,
+            other => {
+                return Err(Error::Local {
+                    message: format!("the hub answered enroll_wireguard with {other:?}"),
+                });
+            }
+        };
+        Ok(HubEnrollment {
+            private_key: key.to_base64(),
+            hub_public_key: enrollment.hub_public_key,
+            endpoint: enrollment.endpoint,
+            address: enrollment.address,
+            hub_address: enrollment.hub_address,
+        })
+    }
+
+    /// Sends `body` on the connection and waits for its answer, passing over whatever else
+    /// the daemon sends meanwhile, as the lists that follow a hello.
+    async fn command(&mut self, body: CommandBody) -> Result<CommandResult, Error> {
+        let id = new_command_id();
+        self.write(&ClientMessage::Command(Command {
+            id: id.clone(),
+            body,
+            trace: None,
+        }))
+        .await?;
+        let deadline = tokio::time::Instant::now() + ANSWER_TIMEOUT;
+        loop {
+            let left = deadline.saturating_duration_since(tokio::time::Instant::now());
+            match self.answer(left).await? {
+                ServerMessage::CommandAccepted { command_id, result } if command_id == id => {
+                    return Ok(result);
+                }
+                ServerMessage::CommandRejected { command_id, error } if command_id == id => {
+                    return Err(Error::Rejected { info: error });
+                }
+                _ => {}
+            }
+        }
     }
 }
 

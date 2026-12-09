@@ -23,7 +23,7 @@ use herder_daemon::hub::{HubStore, LIVENESS_TIMEOUT, Server};
 use herder_daemon::ws::{Host, Tls};
 use herder_protocol::{
     AccountId, CommandBody, CommandResult, EventBody, HostId, PermissionMode, Provider, Role,
-    SessionId, Timestamp,
+    SessionId, SignIn, Timestamp,
 };
 use herder_store::{NewEvent, Store};
 use tokio::net::TcpListener;
@@ -427,5 +427,76 @@ async fn a_token_half_used_is_renewed_once_connected_to_the_hub() {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     drop(client);
+    hub.shutdown.cancel();
+}
+
+/// "Add a device" with the hub's relay up: the link carries a relay token for 15 minutes, so
+/// a new device that reaches none of the hub's own addresses signs in through the relay, and
+/// gets a token of its own on the same connection.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_new_device_signs_in_to_the_hub_through_the_relay_token_in_its_link() {
+    let Some(relay) = LocalRelay::start() else {
+        return;
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let hub = Hub::start(&tmp.path().join("hub"), &relay).await;
+    let client = Client::open(
+        tmp.path().join("client").to_str().unwrap().to_owned(),
+        "herder-test".into(),
+    )
+    .unwrap();
+    let (passkey, on_hub) = Join::open(&hub.auth, Role::Owner)
+        .join(
+            &client,
+            vec![hub.addr.to_string()],
+            &hub.fingerprint,
+            "alice",
+        )
+        .await;
+    let hub_id = on_hub.host_id;
+    machine_when(&client, |m| {
+        m.host_id == hub_id && m.connection == ConnectionState::Connected && m.hub.is_some()
+    })
+    .await;
+
+    // The hub as on a home network the new device is away from: a link leaves out the
+    // loopback address it really has, and no device reaches this one.
+    let home = "192.0.2.1:7447".to_owned();
+    client
+        .set_addresses(hub_id.clone(), vec![hub.addr.to_string(), home.clone()])
+        .unwrap();
+    let link = client.share().await.unwrap();
+    let on_link = &link.machines[0];
+    assert_eq!(on_link.host_id.as_ref(), Some(&hub_id));
+    let pass = on_link.pass.clone().expect("the hub's pass");
+    assert_eq!(pass.wireguard, None, "the hub runs no WireGuard");
+    let token = pass.relay.expect("a relay token");
+    let left = token.expires_at.as_second() - Timestamp::now().as_second();
+    assert!((14 * 60..=15 * 60).contains(&left), "{left} s");
+
+    assert_eq!(on_link.hosts, [home]);
+    let other_dir = tmp.path().join("other");
+    let other = Client::open(other_dir.to_str().unwrap().to_owned(), "herder-test".into()).unwrap();
+    let pending = other
+        .sign_in_shared(on_link.clone(), link.person.passkeys.clone())
+        .await
+        .unwrap();
+    let assertion = passkey.assert(&pending.challenge());
+    let signed_in = pending.finish(SignIn::Passkey { assertion }).await.unwrap();
+    assert!(signed_in.addresses.contains(&relay.route()));
+    let own = saved_grant(&other_dir, &hub_id).expect("a token of its own");
+    assert_ne!(own["token"], token.token.as_str());
+
+    // The hub is reached through the relay with that token.
+    other
+        .set_route(hub_id.clone(), relay.route(), RouteChoice::Pinned)
+        .unwrap();
+    machine_when(&other, |m| {
+        m.host_id == hub_id
+            && m.connection == ConnectionState::Connected
+            && m.address.as_ref() == Some(&relay.route())
+    })
+    .await;
+    drop((client, other));
     hub.shutdown.cancel();
 }

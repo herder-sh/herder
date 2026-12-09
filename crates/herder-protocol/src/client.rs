@@ -1324,6 +1324,13 @@ pub enum CommandBody {
     /// any client device. Answered with `relay_token`. Refused with `unsupported` while the
     /// relay is not up.
     GetRelayToken,
+    /// On a hub, a short-lived way in through the routes it runs, for a device this one
+    /// shares its machines with to sign in from anywhere (`docs/remote-access.md`): a
+    /// temporary WireGuard peer while herder's WireGuard is on, a relay token while the
+    /// Durable Object relay is up, nothing of a route it does not run. A device of a person,
+    /// or of an owner. Answered with `sign_in_pass`. Refused with `forbidden` for any other
+    /// device, and `unsupported` on a daemon that is not a hub.
+    GetSignInPass,
     /// On a hub, push notifications about sessions to this device through APNs
     /// ([`crate::push`]), replacing any registration it made before; any client device.
     /// Answered with `applied`. Revoking the device drops it. Refused with `bad_request` for

@@ -265,6 +265,8 @@ impl Form {
             hosts: vec![with_port(host)],
             fingerprint,
             name: None,
+            host_id: None,
+            pass: None,
         })
     }
 }
@@ -1050,6 +1052,8 @@ mod tests {
             hosts: vec!["127.0.0.1:7447".into()],
             fingerprint: FP.into(),
             name: None,
+            host_id: None,
+            pass: None,
         }
     }
 
@@ -1348,6 +1352,8 @@ mod tests {
                 hosts: vec!["box.lan:7447".into()],
                 fingerprint: FP.into(),
                 name: None,
+                host_id: None,
+                pass: None,
             })
         );
     }

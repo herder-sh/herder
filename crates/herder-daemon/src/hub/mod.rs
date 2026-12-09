@@ -45,6 +45,8 @@ mod client;
 pub mod cliproxyapi;
 pub mod cloudflare;
 mod cloudflare_relay;
+/// How long a token `get_relay_token` gives a device lasts.
+pub(crate) use cloudflare_relay::CLIENT_TTL as RELAY_CLIENT_TTL;
 mod conn;
 pub(crate) mod edits;
 mod fleet;
@@ -195,12 +197,8 @@ impl Server {
             host,
         );
         let tokens = Arc::clone(&cloudflare_relay);
-        let issued = clients.issue_relay_tokens(Arc::new(move |device| {
-            tokens.grant(
-                device.as_str(),
-                cloudflare_relay::Kind::Client,
-                cloudflare_relay::CLIENT_TTL,
-            )
+        let issued = clients.issue_relay_tokens(Arc::new(move |device, ttl| {
+            tokens.grant(device.as_str(), cloudflare_relay::Kind::Client, ttl)
         }));
         if let Err(err) = issued {
             warn!("{err:#}");

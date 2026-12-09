@@ -235,8 +235,9 @@ struct Shared<B> {
     browsers: OnceLock<Arc<BrowserLogins>>,
 }
 
-/// A device's token for the hub's Cloudflare relay, while the relay is up.
-pub(crate) type RelayTokens = Arc<dyn Fn(&DeviceId) -> Option<RelayGrant> + Send + Sync>;
+/// A device's token for the hub's Cloudflare relay lasting the time given, while the relay is
+/// up.
+pub(crate) type RelayTokens = Arc<dyn Fn(&DeviceId, Duration) -> Option<RelayGrant> + Send + Sync>;
 
 impl<B: Backend> Shared<B> {
     /// Applies command `command_id` from the connection with `outbox`: terminal commands and
@@ -487,13 +488,30 @@ impl<B: Backend> Shared<B> {
             }
             CommandBody::RevokeDevice { device_id, .. } => self.revoke_device(&device_id)?,
             CommandBody::GetRelayToken if let Some(tokens) = self.relay_tokens.get() => {
-                return match tokens(&identity.device_id) {
+                return match tokens(&identity.device_id, crate::hub::RELAY_CLIENT_TTL) {
                     Some(grant) => Ok(CommandResult::RelayToken { grant }),
                     None => Err(ErrorInfo {
                         code: ErrorCode::Unsupported,
                         message: "this hub's Cloudflare relay is not up".to_owned(),
                     }),
                 };
+            }
+            CommandBody::GetSignInPass => {
+                // The backend gives the WireGuard part, and says who may have a pass.
+                let answer = self
+                    .backend
+                    .device_command(identity, CommandBody::GetSignInPass)
+                    .await?;
+                let CommandResult::SignInPass { mut pass } = answer else {
+                    return Ok(answer);
+                };
+                pass.relay = self.relay_tokens.get().and_then(|tokens| {
+                    tokens(
+                        &identity.device_id,
+                        Duration::from_secs(herder_protocol::SIGN_IN_PASS_TTL_SECONDS),
+                    )
+                });
+                return Ok(CommandResult::SignInPass { pass });
             }
             command @ (CommandBody::GetRemoteAccess
             | CommandBody::EnrollWireGuard { .. }

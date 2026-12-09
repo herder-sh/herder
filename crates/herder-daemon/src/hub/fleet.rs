@@ -434,6 +434,28 @@ impl Backend for Fleet {
                     .await?;
                 Ok(CommandResult::WireGuardEnrolled { enrollment })
             }
+            CommandBody::GetSignInPass => {
+                // A pass is for another device of the same person, or of an owner.
+                if identity.person_id.is_none() && identity.role != Role::Owner {
+                    return Err(error(
+                        ErrorCode::Forbidden,
+                        "only a person's device, or an owner's, shares the hub with another \
+                         device"
+                            .into(),
+                    ));
+                }
+                // The relay's token is added where relay tokens are issued.
+                let wireguard = match remote_access {
+                    Some(remote_access) => remote_access.wireguard().pass().await,
+                    None => None,
+                };
+                Ok(CommandResult::SignInPass {
+                    pass: herder_protocol::SignInPass {
+                        wireguard,
+                        relay: None,
+                    },
+                })
+            }
             CommandBody::UnenrollWireGuard => {
                 self.auth.unenroll_wireguard(&identity.device_id)?;
                 Ok(CommandResult::Applied)
@@ -659,6 +681,7 @@ fn target(command: &CommandBody) -> Option<&SessionId> {
         | CommandBody::EnrollWireGuard { .. }
         | CommandBody::UnenrollWireGuard
         | CommandBody::GetRelayToken
+        | CommandBody::GetSignInPass
         | CommandBody::RegisterPush { .. }
         | CommandBody::UnregisterPush
         | CommandBody::GetUsageSummary { .. }

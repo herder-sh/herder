@@ -140,6 +140,38 @@ pub struct WireGuardEnrollment {
     pub hub_address: String,
 }
 
+/// A short-lived way in to a hub from anywhere, answering `get_sign_in_pass`: what a device
+/// that shares its machines ("Add a device") puts in its `herder://fleet` link, so the new
+/// device reaches the hub to sign in with the person's passkey, wherever it is. It grants
+/// network reach only: the hub's TLS, the device's certificate and the passkey still guard
+/// everything inside. Each part is there while the hub runs that route.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct SignInPass {
+    /// A temporary peer of herder's WireGuard on the hub, while it is on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wireguard: Option<WireGuardPass>,
+    /// A client token for the Durable Object relay, lasting [`SIGN_IN_PASS_TTL_SECONDS`],
+    /// while the relay is up.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relay: Option<RelayGrant>,
+}
+
+/// How long a [`SignInPass`] lasts, in seconds: its WireGuard peer is dropped and its relay
+/// token expires after it.
+pub const SIGN_IN_PASS_TTL_SECONDS: u64 = 15 * 60;
+
+/// A temporary peer of a hub's WireGuard endpoint, which the hub made for a [`SignInPass`]:
+/// limited as an enrolled device's key is, to TCP to the hub's herder port, and dropped after
+/// [`SIGN_IN_PASS_TTL_SECONDS`] or when the hub restarts.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct WireGuardPass {
+    /// The peer's private key, base64 as WireGuard writes keys; the hub made it, and keeps
+    /// only its public half.
+    pub private_key: String,
+    /// The rest of the peer's config, as an enrollment gives it.
+    pub enrollment: WireGuardEnrollment,
+}
+
 /// A token for the Durable Object relay, answering `get_relay_token`, or sent to a host on
 /// its replication connection.
 ///

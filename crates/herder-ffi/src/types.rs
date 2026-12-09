@@ -29,12 +29,12 @@ use herder_protocol::{
     RegistrationResponse, Relay, RelayGrant, RemoteAccess, RemoteAccessSettings, ResourceSettings,
     ReviewStatus, Role, Route, RouteState, RouteStatus, SecretAccess, SecretInfo, SecretRef,
     SecretRequest, SecretSet, SecretStoreRequest, SecretValue, SessionHead, SessionId,
-    SessionOrigin, SessionSkill, SessionStatus, SessionUsage, SignIn, SignInRefusal, SkillFile,
-    SkillReload, SkillSource, SkillsStatus, TelemetrySettings, Terminal, TerminalId,
+    SessionOrigin, SessionSkill, SessionStatus, SessionUsage, SignIn, SignInPass, SignInRefusal,
+    SkillFile, SkillReload, SkillSource, SkillsStatus, TelemetrySettings, Terminal, TerminalId,
     TerminalPurpose, ThreadLink, Timestamp, TitleSettings, TitleSource, TurnError, TurnId,
     TurnUsage, UpdateStage, UpdateWhen, UsagePeriod, UsageTotal, UsageWindow, UserDevice, UserId,
     UserInfo, WebArtifactSettings, WebArtifactStorage, WebArtifacts, WebArtifactsCheck,
-    WebArtifactsProbe, WireGuardEnrollment, WireGuardOffer, WireGuardSettings,
+    WebArtifactsProbe, WireGuardEnrollment, WireGuardOffer, WireGuardPass, WireGuardSettings,
 };
 use serde_json::Value as Json;
 
@@ -251,6 +251,12 @@ pub struct FleetMachine {
     pub fingerprint: String,
     #[uniffi(default = None)]
     pub name: Option<String>,
+    // Defaulted, so Swift and Kotlin code that builds a machine, as tests do, need not name
+    // them.
+    #[uniffi(default = None)]
+    pub host_id: Option<HostId>,
+    #[uniffi(default = None)]
+    pub pass: Option<SignInPass>,
 }
 
 #[uniffi::remote(Record)]
@@ -1076,6 +1082,7 @@ pub enum CommandBody {
     },
     UnenrollWireGuard,
     GetRelayToken,
+    GetSignInPass,
     RegisterPush {
         registration: PushRegistration,
     },
@@ -1276,6 +1283,9 @@ pub enum CommandResult {
     },
     RelayToken {
         grant: RelayGrant,
+    },
+    SignInPass {
+        pass: SignInPass,
     },
     WebArtifacts {
         web_artifacts: Box<WebArtifacts>,
@@ -1727,6 +1737,20 @@ pub struct RelayGrant {
     pub url: String,
     pub token: String,
     pub expires_at: Timestamp,
+}
+
+#[uniffi::remote(Record)]
+pub struct SignInPass {
+    #[uniffi(default = None)]
+    pub wireguard: Option<WireGuardPass>,
+    #[uniffi(default = None)]
+    pub relay: Option<RelayGrant>,
+}
+
+#[uniffi::remote(Record)]
+pub struct WireGuardPass {
+    pub private_key: String,
+    pub enrollment: WireGuardEnrollment,
 }
 
 #[uniffi::remote(Record)]

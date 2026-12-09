@@ -68,7 +68,8 @@ pub use push::{PUSH_CATEGORY, PUSH_HOST_KEY, PUSH_SESSION_KEY, PushEnvironment, 
 pub use relay::{RelayError, RelayErrorCode, RelayRoute};
 pub use remote::{
     CloudflareSettings, DEFAULT_WIREGUARD_PORT, RelayGrant, RemoteAccess, RemoteAccessSettings,
-    RouteState, RouteStatus, WireGuardEnrollment, WireGuardOffer, WireGuardSettings,
+    RouteState, RouteStatus, SIGN_IN_PASS_TTL_SECONDS, SignInPass, WireGuardEnrollment,
+    WireGuardOffer, WireGuardPass, WireGuardSettings,
 };
 pub use replication::{
     ArtifactEdit, ArtifactEditStatus, ArtifactEditVersion, ArtifactPublishRefusal, AttachmentData,

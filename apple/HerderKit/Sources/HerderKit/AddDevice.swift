@@ -151,8 +151,17 @@ final class FleetJoin {
             try await reach(rows[index].machine)
             rows[index].state = .ready
         } catch {
-            rows[index].state = Self.state(of: error)
+            let state = Self.state(of: error)
+            // A machine behind the hub the link brings is reached once this device is on that
+            // hub, which comes first: it is tried then.
+            rows[index].state = state == .unreachable && behindHub(rows[index].machine) ? .ready : state
         }
+    }
+
+    /// Whether `machine` is reached through a hub this device signs in to from the link.
+    private func behindHub(_ machine: FleetMachine) -> Bool {
+        machine.hosts.contains { $0.hasPrefix("hub://") }
+            && rows.contains { $0.machine.pass != nil && $0.state != .unreachable }
     }
 
     /// Signs in to each machine reached, in the link's order.
@@ -334,14 +343,15 @@ extension Fleet {
     /// Reaches `machine` of a shared fleet without signing in: throws `Unreachable` when no
     /// address answers. The connection opened to check closes at once.
     func reach(_ machine: FleetMachine) async throws {
-        _ = try await client.signIn(hosts: machine.hosts, fingerprint: machine.fingerprint, passkeys: [])
+        _ = try await client.signInShared(machine: machine, passkeys: [])
     }
 
     /// Signs this device in to `machine` of a shared fleet with one of `person`'s passkeys: its
-    /// name.
+    /// name. The hub's sign-in pass, and the routes through the hub, go with it.
     func join(_ machine: FleetMachine, as person: FleetPerson, with authenticator: Authenticator) async throws -> String {
-        let hostId = try await signIn(hosts: machine.hosts, fingerprint: machine.fingerprint, passkeys: person.passkeys,
-                                      with: authenticator)
+        let pending = try await client.signInShared(machine: machine, passkeys: person.passkeys)
+        let assertion = try await authenticator.sign(pending.challenge())
+        let hostId = try await pending.finish(signIn: .passkey(assertion: assertion)).hostId
         return client.machines().first { $0.hostId == hostId }?.name ?? FleetJoin.name(machine)
     }
 

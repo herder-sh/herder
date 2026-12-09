@@ -1,6 +1,7 @@
 //! herder's WireGuard on the hub: its owner turns it on, a device enables it with one call
 //! and then reaches the hub through it alone, and every machine through the hub; a key the
-//! hub does not have gets no answer, and revoking the device takes its key away.
+//! hub does not have gets no answer, and revoking the device takes its key away. A device
+//! added with a fleet link signs in through the hub's sign-in pass from anywhere.
 //!
 //! The hub and the host are `herder_daemon::hub::serve` and `herder_daemon::serve`, in this
 //! process. The client reaches the host through [`Door`], a forwarder that can be shut, as a
@@ -12,12 +13,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use herder_client_core::{Client, ConnectionState, Machine, RouteKind, WireGuardKind, route_kind};
+use herder_client_core::{
+    Client, ConnectionState, FleetLink, Machine, RouteKind, WireGuardKind, route_kind,
+};
 use herder_daemon::auth::authenticator::Join;
 use herder_daemon::auth::control::{self, Request, Response};
 use herder_protocol::{
     AccountId, CommandBody, CommandResult, DeviceId, EventBody, HostId, PermissionMode, Provider,
-    RemoteAccessSettings, SessionId, Timestamp, WireGuardSettings,
+    RemoteAccessSettings, SessionId, SignIn, Timestamp, WireGuardSettings,
 };
 use herder_store::{NewEvent, Store};
 use herder_wireguard::{Key, Tunnel, TunnelConfig};
@@ -495,6 +498,154 @@ async fn a_host_reaches_its_hub_through_the_hubs_wireguard_when_its_address_fail
     );
 
     drop(client);
+    host.stop().await;
+    hub.stop().await;
+}
+
+/// "Add a device" for a device away from home, without a VPN: the link starts with the hub and
+/// carries its sign-in pass, so the new device, which reaches no machine's own address, signs
+/// in to the hub through the pass's WireGuard peer, enrolls a key of its own there, and signs
+/// in to the host through the hub. The pass's key is never saved.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_new_device_signs_in_to_every_machine_through_the_hubs_sign_in_pass() {
+    let tmp = tempfile::tempdir().unwrap();
+    let hub = Daemon::start(&tmp.path().join("hub"), true).await;
+    let host_dir = tmp.path().join("host");
+    seed(&host_dir.join("data"), "s1");
+    let host = Daemon::start(&host_dir, false).await;
+    let client = Client::open(
+        tmp.path().join("client").to_str().unwrap().to_owned(),
+        "herder-test".into(),
+    )
+    .unwrap();
+    let (code, addresses, fingerprint) = hub.claim_code().await;
+    let (hub_passkey, on_hub) = Join::claim(code)
+        .join(&client, addresses, &fingerprint, "alice")
+        .await;
+    let (code, addresses, fingerprint) = host.claim_code().await;
+    let (host_passkey, on_host) = Join::claim(code)
+        .join(&client, addresses, &fingerprint, "alice")
+        .await;
+    let (hub_id, host_id) = (on_hub.host_id.clone(), on_host.host_id.clone());
+    machine_when(&client, |m| m.host_id == hub_id && m.role.is_some()).await;
+    machine_when(&client, |m| m.host_id == host_id && m.role.is_some()).await;
+    let pairing = CommandBody::PairHubHost {
+        host_name: "devbox".into(),
+    };
+    let CommandResult::HostPairing { code, .. } = send(&client, &hub_id, pairing).await else {
+        panic!("no host code");
+    };
+    let linking = CommandBody::LinkHub {
+        addresses: on_hub.addresses.clone(),
+        fingerprint: on_hub.fingerprint.clone(),
+        pairing_code: code,
+        backup: true,
+        secrets: true,
+    };
+    assert_eq!(
+        send(&client, &host_id, linking).await,
+        CommandResult::Applied
+    );
+    let through_hub = format!("hub://{hub_id}");
+    machine_when(&client, |m| {
+        m.host_id == host_id && m.addresses.contains(&through_hub)
+    })
+    .await;
+
+    // Without herder's WireGuard on, the hub gives no pass, and the link goes without one.
+    let link = client.share().await.unwrap();
+    assert!(link.machines.iter().all(|m| m.pass.is_none()), "{link:?}");
+
+    let port = free_udp_port().await;
+    let set = CommandBody::SetRemoteAccess {
+        settings: Box::new(RemoteAccessSettings {
+            wireguard: Some(WireGuardSettings {
+                port,
+                endpoint: format!("127.0.0.1:{port}"),
+            }),
+            cloudflare: None,
+        }),
+    };
+    assert!(matches!(
+        send(&client, &hub_id, set).await,
+        CommandResult::RemoteAccess { .. }
+    ));
+
+    // Each machine as on a home network the new device is away from: a link leaves out the
+    // loopback addresses they really have, and no device reaches these.
+    let (hub_home, host_home) = ("192.0.2.1:7447".to_owned(), "192.0.2.2:7447".to_owned());
+    let mut hub_addresses = on_hub.addresses.clone();
+    hub_addresses.push(hub_home.clone());
+    client.set_addresses(hub_id.clone(), hub_addresses).unwrap();
+    let mut host_addresses = client
+        .machines()
+        .into_iter()
+        .find(|m| m.host_id == host_id)
+        .unwrap()
+        .addresses;
+    host_addresses.insert(1, host_home.clone());
+    client
+        .set_addresses(host_id.clone(), host_addresses)
+        .unwrap();
+
+    // The link: the hub first, with its pass; the host also by its route through the hub.
+    let text = client.share().await.unwrap().to_string();
+    assert!(text.len() < 1000, "{} bytes: {text}", text.len());
+    let link: FleetLink = text.parse().unwrap();
+    let (on_link_hub, on_link_host) = (&link.machines[0], &link.machines[1]);
+    assert_eq!(on_link_hub.fingerprint, on_hub.fingerprint);
+    assert_eq!(on_link_hub.hosts, [hub_home]);
+    let pass = on_link_hub.pass.clone().expect("the hub's pass");
+    let peer = pass.wireguard.clone().expect("a WireGuard peer");
+    assert_eq!(pass.relay, None);
+    assert_eq!(on_link_hub.host_id.as_ref(), Some(&hub_id));
+    assert_eq!(on_link_host.hosts, [host_home, through_hub.clone()]);
+    assert_eq!(on_link_host.host_id.as_ref(), Some(&host_id));
+
+    // A new device signs in to the hub through the pass alone.
+    let other_dir = tmp.path().join("other");
+    let other = Client::open(other_dir.to_str().unwrap().to_owned(), "herder-test".into()).unwrap();
+    let pending = other
+        .sign_in_shared(on_link_hub.clone(), link.person.passkeys.clone())
+        .await
+        .unwrap();
+    let assertion = hub_passkey.assert(&pending.challenge());
+    let signed_in = pending.finish(SignIn::Passkey { assertion }).await.unwrap();
+    assert_eq!(signed_in.host_id, hub_id);
+
+    // It enrolled a key of its own, at an address of its own, and kept nothing of the pass.
+    let wireguard_route = format!("wg://hub/{}", peer.enrollment.hub_address);
+    let profile = std::fs::read_to_string(other_dir.join("machines.json")).unwrap();
+    assert!(
+        !profile.contains(&peer.private_key),
+        "the pass's key is saved"
+    );
+    let (address, _) = enrolled_key(&other_dir);
+    assert_ne!(address, peer.enrollment.address);
+    let on_other = machine_when(&other, |m| {
+        m.host_id == hub_id
+            && m.connection == ConnectionState::Connected
+            && m.address.as_ref() == Some(&wireguard_route)
+    })
+    .await;
+    assert!(on_other.addresses.contains(&wireguard_route));
+
+    // Then to the host, through the hub.
+    let pending = other
+        .sign_in_shared(on_link_host.clone(), link.person.passkeys.clone())
+        .await
+        .unwrap();
+    let assertion = host_passkey.assert(&pending.challenge());
+    pending.finish(SignIn::Passkey { assertion }).await.unwrap();
+    machine_when(&other, |m| {
+        m.host_id == host_id
+            && m.connection == ConnectionState::Connected
+            && m.address.as_ref() == Some(&through_hub)
+            && m.sessions.iter().any(|s| s.session_id.as_str() == "s1")
+    })
+    .await;
+
+    drop((client, other));
     host.stop().await;
     hub.stop().await;
 }

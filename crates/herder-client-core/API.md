@@ -1,6 +1,6 @@
 # herder-client-core public API
 
-`CLIENT_API_VERSION = 25`
+`CLIENT_API_VERSION = 26`
 
 This is the reviewed reference for the API the TUI, the `herder` CLI and the native apps
 (SwiftUI, GTK4, Compose) build on. The rustdoc of each item is the detailed contract; this file
@@ -192,6 +192,7 @@ everything stops once the last clone is dropped.
 | `async reconnect(host_id: HostId) -> Result<String, Error>` | Drops a machine's connection, if up, and connects again at once, racing its addresses in order: the address the new connection uses, or `Unreachable` when none answered. |
 | `forget(host_id: HostId) -> Result<(), Error>` | Unpairs a machine on this device. |
 | `async sign_in(hosts: Vec<String>, fingerprint: String, passkeys: Vec<String>) -> Result<PendingSignIn, Error>` | Connects to a machine under a new device key to sign in as a person: the `PendingSignIn` holds what the person's passkey signs, restricted to the credential ids `passkeys` (a fleet link's person's; empty for any passkey). Fails with `Unreachable` when no address answered. See [Signing in](#signing-in). |
+| `async sign_in_shared(machine: FleetMachine, passkeys: Vec<String>) -> Result<PendingSignIn, Error>` | `sign_in` to a machine of a fleet link, also through the routes the link gives it: `hub://` through a hub this device is signed in to by now, the hub's relay, and, for the hub, its sign-in pass. Sign in to the hub first. Signed in to the hub through its pass, the device enrolls its own WireGuard key and gets its own relay token on the same connection before the hub is saved; the pass is never saved. See [Fleet links](#fleet-links). |
 | `async log_in(hosts: Vec<String>, fingerprint: String, shown: impl FnOnce(&str, Timestamp) + Send) -> Result<Machine, Error>` | Rust-only, for `herder login`: signs this device in without a passkey. `shown` gets the code to show and when it expires; once an app of a person approves it, the machine is saved as theirs. Fails with `Rejected` when the request expires or is refused. |
 | `async synced(host_id: HostId) -> Result<(), Error>` | Waits until a machine is connected and has sent everything owed for what was sent before. |
 | `suspend()` | The app went to the background: saves the offline cache (blocking) and stops retrying lost connections. |
@@ -250,7 +251,9 @@ everything stops once the last clone is dropped.
   `streaming: Vec<Item>` (every item streaming now; replaces the previous list).
 - `NewAccount` — `account_id`, `provider`, `label: Option<String>`, `config_dir: Option<String>`.
 - `FleetMachine` — one machine of a fleet link: `hosts: Vec<String>`, `fingerprint: String`,
-  `name: Option<String>` (its name on the sharing device, to show before signing in).
+  `name: Option<String>` (its name on the sharing device, to show before signing in),
+  `host_id: Option<HostId>` (for a machine reached through a hub or its relay, which name it
+  by it) and `pass: Option<SignInPass>` (the hub's sign-in pass, for the hub).
 - `FleetPerson` — who shares a fleet link: `name: String`, and `passkeys: Vec<String>`, their
   passkeys' credential ids, base64url, never empty.
 - `FleetLink` — `person: FleetPerson` and `machines: Vec<FleetMachine>`, never empty;
@@ -471,10 +474,20 @@ herder://fleet?person=alice&passkey=<id>&host=192.168.1.5%3A7447&fp=<hex>&name=d
 
 A link without its person, as shared before version 20, does not parse.
 
+A machine reached through a hub (a `hub://` host, written `hub://` alone for the link's own
+hub, the machine with a pass) also has `id`, its host id. The hub has its sign-in pass (`get_sign_in_pass`; `docs/remote-access.md`,
+Adding a device from anywhere): `wgkey`, `wgpeer`, `wgip`, `wghub`, `wgend` for a temporary
+WireGuard peer, and `relay`, `token`, `until` for a 15-minute relay token. Like `name`, these
+belong to the group they follow; a pass in part does not parse. A link without them, as shared
+before version 26, parses with none.
+
 `Client::share` makes one of every machine the device has saved, named as this device names
-it, without the loopback addresses no other device reaches it at. It holds no code and grants
+it, without the loopback addresses no other device reaches it at, nor this device's own
+WireGuard routes. With a hub connected, it asks the hub for its sign-in pass and puts the hub
+first with it; a hub that gives none leaves the link without one. It holds no code and grants
 nothing: another device of the same person signs in to each machine with one of the person's
-passkeys (`sign_in` with `link.person.passkeys`, then `finish(SignIn::Passkey)`), synced to it,
+passkeys (`sign_in_shared` with each machine, in the link's order, and `link.person.passkeys`,
+then `finish(SignIn::Passkey)`), synced to it,
 and gets a key of its own on each, revocable on its own. Its challenge allows only those
 passkeys (`allow_credentials`), so the device can name the passkey before Face ID and offers
 no other. A machine that does not know the person refuses the sign-in.

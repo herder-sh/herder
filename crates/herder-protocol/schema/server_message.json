@@ -2350,6 +2350,24 @@
           ]
         },
         {
+          "description": "A short-lived way in to the hub, answering `get_sign_in_pass`.",
+          "type": "object",
+          "properties": {
+            "pass": {
+              "description": "What the hub runs of it.",
+              "$ref": "#/$defs/SignInPass"
+            },
+            "type": {
+              "type": "string",
+              "const": "sign_in_pass"
+            }
+          },
+          "required": [
+            "type",
+            "pass"
+          ]
+        },
+        {
           "description": "A hub's web artifact settings, answering `get_web_artifacts` and\n`set_web_artifacts`.",
           "type": "object",
           "properties": {
@@ -6010,6 +6028,34 @@
         "containers"
       ]
     },
+    "SignInPass": {
+      "description": "A short-lived way in to a hub from anywhere, answering `get_sign_in_pass`: what a device\nthat shares its machines (\"Add a device\") puts in its `herder://fleet` link, so the new\ndevice reaches the hub to sign in with the person's passkey, wherever it is. It grants\nnetwork reach only: the hub's TLS, the device's certificate and the passkey still guard\neverything inside. Each part is there while the hub runs that route.",
+      "type": "object",
+      "properties": {
+        "relay": {
+          "description": "A client token for the Durable Object relay, lasting [`SIGN_IN_PASS_TTL_SECONDS`],\nwhile the relay is up.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RelayGrant"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "wireguard": {
+          "description": "A temporary peer of herder's WireGuard on the hub, while it is on.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WireGuardPass"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
     "SignInRefusal": {
       "description": "Why a daemon refused a sign-in by passkey, so the device can say what to do. It comes\nwith the `forbidden` error of the refused sign-in.",
       "oneOf": [
@@ -6973,6 +7019,24 @@
       "required": [
         "endpoint",
         "enrolled"
+      ]
+    },
+    "WireGuardPass": {
+      "description": "A temporary peer of a hub's WireGuard endpoint, which the hub made for a [`SignInPass`]:\nlimited as an enrolled device's key is, to TCP to the hub's herder port, and dropped after\n[`SIGN_IN_PASS_TTL_SECONDS`] or when the hub restarts.",
+      "type": "object",
+      "properties": {
+        "enrollment": {
+          "description": "The rest of the peer's config, as an enrollment gives it.",
+          "$ref": "#/$defs/WireGuardEnrollment"
+        },
+        "private_key": {
+          "description": "The peer's private key, base64 as WireGuard writes keys; the hub made it, and keeps\nonly its public half.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "private_key",
+        "enrollment"
       ]
     },
     "WireGuardSettings": {

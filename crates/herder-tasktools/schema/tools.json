@@ -1418,6 +1418,7 @@
                   "enroll_wire_guard",
                   "unenroll_wire_guard",
                   "get_relay_token",
+                  "get_sign_in_pass",
                   "register_push",
                   "unregister_push",
                   "get_web_artifacts",

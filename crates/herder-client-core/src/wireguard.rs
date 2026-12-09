@@ -386,6 +386,35 @@ impl Tunnels {
         self.reach(hub_key(hub), opened_with, config, address).await
     }
 
+    /// A connection to `address`, `ip:port`, through `pass`'s temporary peer of a hub's
+    /// WireGuard, for signing in to the hub. The tunnel is never saved: it closes once idle.
+    pub(crate) async fn connect_pass(
+        &self,
+        pass: &herder_protocol::WireGuardPass,
+        address: &str,
+    ) -> anyhow::Result<TcpStream> {
+        let enrollment = &pass.enrollment;
+        let key = |text: &str| text.parse::<Key>().map_err(|err| anyhow!(err));
+        let config = TunnelConfig {
+            private_key: key(&pass.private_key)?,
+            peer_public_key: key(&enrollment.hub_public_key)?,
+            preshared_key: None,
+            endpoint: enrollment.endpoint.clone(),
+            addresses: vec![(
+                enrollment
+                    .address
+                    .parse()
+                    .with_context(|| format!("{} is not an IP address", enrollment.address))?,
+                32,
+            )],
+            persistent_keepalive: KEEPALIVE,
+        };
+        let opened_with = serde_json::to_string(pass)?;
+        // No imported id has a `/`, nor a hub's key a `:`.
+        let id = format!("pass:{}/{}", enrollment.endpoint, enrollment.address);
+        self.reach(id, opened_with, config, address).await
+    }
+
     /// A connection to `address` through the tunnel `key`, opened with `config` unless it is
     /// up with the same `opened_with`.
     async fn reach(

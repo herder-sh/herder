@@ -49,6 +49,8 @@ impl Hub {
                 hosts: vec![listener.local_addr()?.to_string()],
                 fingerprint: tls.fingerprint().to_owned(),
                 name: Some("fake-hub".into()),
+                host_id: None,
+                pass: None,
             }],
         }
         .to_string();

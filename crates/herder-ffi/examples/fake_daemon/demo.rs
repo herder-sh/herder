@@ -2076,6 +2076,8 @@ pub fn shared_link(client: &Client, person: &str) -> Option<FleetLink> {
             hosts: machine.addresses,
             fingerprint: machine.fingerprint,
             name: Some(machine.name),
+            host_id: None,
+            pass: None,
         })
         .collect();
     let person = FleetPerson {

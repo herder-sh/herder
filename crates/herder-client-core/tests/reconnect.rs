@@ -1043,6 +1043,8 @@ async fn a_tunnel_behind_a_proxy_that_wants_headers_gets_them_from_this_device_o
             hosts: machine.addresses.clone(),
             fingerprint: machine.fingerprint.clone(),
             name: None,
+            host_id: None,
+            pass: None,
         }],
     };
     assert!(!link.to_string().contains("s3cret"));

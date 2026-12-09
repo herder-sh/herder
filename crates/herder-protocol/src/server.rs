@@ -913,6 +913,11 @@ pub enum CommandResult {
         /// The relay and the token.
         grant: crate::RelayGrant,
     },
+    /// A short-lived way in to the hub, answering `get_sign_in_pass`.
+    SignInPass {
+        /// What the hub runs of it.
+        pass: crate::SignInPass,
+    },
     /// A hub's web artifact settings, answering `get_web_artifacts` and
     /// `set_web_artifacts`.
     WebArtifacts {

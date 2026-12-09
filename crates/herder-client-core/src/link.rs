@@ -14,14 +14,24 @@
 //!   the machines a device shares with another device of the same person, which signs in to
 //!   each with that person's passkey: `person` names them once, and each `passkey` is the
 //!   credential id of one of their passkeys, base64url. Neither belongs to a machine's group.
-//!   It carries no code, so it grants nothing by itself.
+//!   It carries no code, so it grants nothing by itself. A machine reached through a hub (a
+//!   `hub://` host) has its host id, `id`; a route through the link's hub, the machine with a
+//!   pass, is written `hub://` alone, which saves the link a host id per machine. The hub has its
+//!   sign-in pass ([`SignInPass`]): a temporary WireGuard peer as `wgkey` (its private key),
+//!   `wgpeer` (the hub's public key), `wgip` (its address in the tunnel), `wghub` (the hub's
+//!   herder port in the tunnel) and `wgend` (the endpoint), and a relay token as `relay` (the
+//!   relay's URL), `token` and `until` (when it expires, in Unix seconds). Like `name`, these
+//!   belong to the group they follow.
 
 use std::fmt;
 use std::str::FromStr;
 
+use herder_protocol::{
+    HostId, RelayGrant, SignInPass, Timestamp, WireGuardEnrollment, WireGuardPass,
+};
 use url::Url;
 
-use crate::Error;
+use crate::{Error, address};
 
 /// The `herder://fleet` link [`crate::Client::share`] makes: the person who shares it, and
 /// machines by address and fingerprint, for another device of theirs to sign in to with one of
@@ -54,6 +64,12 @@ pub struct FleetMachine {
     /// The machine's name on the sharing device, to show until signed in; `None` when the
     /// link has none.
     pub name: Option<String>,
+    /// The machine's host id, for one reached through a hub or its relay: what those routes
+    /// name it by. `None` for one reached at its own addresses only.
+    pub host_id: Option<HostId>,
+    /// A short-lived way in to a hub through the routes it runs, which the sharing device got
+    /// from it (`get_sign_in_pass`); `None` for any other machine, and when the hub runs none.
+    pub pass: Option<SignInPass>,
 }
 
 /// The `herder://login` link `herder login` shows: the machine a terminal waits on, and the
@@ -90,7 +106,15 @@ struct Group {
     fingerprint: Option<String>,
     code: Option<String>,
     name: Option<String>,
+    /// The fleet link's other parameters of the machine ([`ATTACHED`]), in their order.
+    attached: Vec<(String, String)>,
 }
+
+/// A fleet link's parameters of a machine besides its hosts, fingerprint and name, which
+/// belong to the group they follow.
+const ATTACHED: [&str; 9] = [
+    "id", "wgkey", "wgpeer", "wgip", "wghub", "wgend", "relay", "token", "until",
+];
 
 /// Formats the link, `herder://fleet?…`, with the person first.
 impl fmt::Display for FleetLink {
@@ -102,14 +126,23 @@ impl fmt::Display for FleetLink {
                 .iter()
                 .map(|id| ("passkey", id.as_str())),
         );
+        let through = self.hub().map(|hub| address::through_hub(&hub));
         let groups: Vec<Group> = self
             .machines
             .iter()
             .map(|machine| Group {
-                hosts: machine.hosts.clone(),
+                hosts: machine
+                    .hosts
+                    .iter()
+                    .map(|host| match &through {
+                        Some(through) if host == through => THROUGH_HUB.to_owned(),
+                        _ => host.clone(),
+                    })
+                    .collect(),
                 fingerprint: Some(machine.fingerprint.clone()),
                 code: None,
                 name: machine.name.clone(),
+                attached: attached(machine),
             })
             .collect();
         format(FLEET, &person, &groups, f)
@@ -145,18 +178,45 @@ impl FromStr for FleetLink {
         }
         let machines = groups(FLEET, &url, false)?
             .into_iter()
-            .map(|group| FleetMachine {
-                hosts: group.hosts,
-                fingerprint: group.fingerprint.unwrap_or_default(),
-                name: group.name,
+            .map(|group| {
+                let (host_id, pass) = detach(&group.attached)?;
+                Ok(FleetMachine {
+                    hosts: group.hosts,
+                    fingerprint: group.fingerprint.unwrap_or_default(),
+                    name: group.name,
+                    host_id,
+                    pass,
+                })
             })
-            .collect();
-        Ok(Self {
+            .collect::<Result<Vec<_>, Error>>()?;
+        let mut link = Self {
             person: FleetPerson { name, passkeys },
             machines,
-        })
+        };
+        let through = link.hub().map(|hub| address::through_hub(&hub));
+        for host in link.machines.iter_mut().flat_map(|m| m.hosts.iter_mut()) {
+            if host == THROUGH_HUB {
+                *host = through
+                    .clone()
+                    .ok_or_else(|| invalid("the link names no hub to go through"))?;
+            }
+        }
+        Ok(link)
     }
 }
+
+impl FleetLink {
+    /// The link's hub: the machine with a sign-in pass, by its host id.
+    fn hub(&self) -> Option<HostId> {
+        self.machines
+            .iter()
+            .find(|machine| machine.pass.is_some())
+            .and_then(|machine| machine.host_id.clone())
+    }
+}
+
+/// How a fleet link writes a route through its own hub.
+const THROUGH_HUB: &str = "hub://";
 
 /// Formats the link, `herder://login?…`.
 impl fmt::Display for LoginUri {
@@ -166,6 +226,7 @@ impl fmt::Display for LoginUri {
             fingerprint: Some(self.fingerprint.clone()),
             code: Some(self.code.clone()),
             name: None,
+            attached: Vec::new(),
         };
         format(LOGIN, &[], &[group], f)
     }
@@ -198,6 +259,7 @@ impl fmt::Display for OwnUri {
             fingerprint: Some(self.fingerprint.clone()),
             code: Some(self.code.clone()),
             name: self.name.clone(),
+            attached: Vec::new(),
         };
         format(OWN, &[], &[group], f)
     }
@@ -214,6 +276,7 @@ impl FromStr for OwnUri {
             fingerprint,
             code,
             name,
+            ..
         } = one(OWN, text)?;
         Ok(Self {
             hosts,
@@ -265,6 +328,7 @@ fn format(
         if let Some(name) = &group.name {
             query.append_pair("name", name);
         }
+        query.extend_pairs(&group.attached);
     }
     query.finish();
     f.write_str(&url)
@@ -305,18 +369,25 @@ fn groups(kind: &str, url: &Url, coded: bool) -> Result<Vec<Group>, Error> {
     let mut machines = Vec::new();
     let mut group = Group::default();
     for (key, value) in url.query_pairs() {
-        if !matches!(&*key, "host" | "fp" | "code" | "name") {
+        let attached = kind == FLEET && ATTACHED.contains(&&*key);
+        if !attached && !matches!(&*key, "host" | "fp" | "code" | "name") {
             continue;
         }
         if !coded && key == "code" {
             return Err(invalid(&format!("a {kind} link carries no code")));
         }
-        // A name belongs to the group it follows, so it never starts the next one.
-        if key != "name" && group.complete(coded) {
+        // A name belongs to the group it follows, so it never starts the next one; nor does
+        // anything else attached to the machine.
+        if key != "name" && !attached && group.complete(coded) {
             machines.push(std::mem::take(&mut group).finish(coded)?);
         }
         let value = value.into_owned();
         let repeated = match &*key {
+            _ if attached => {
+                let repeated = group.attached.iter().any(|(held, _)| *held == key);
+                group.attached.push((key.clone().into_owned(), value));
+                repeated
+            }
             "host" => {
                 group.hosts.push(value);
                 false
@@ -331,6 +402,86 @@ fn groups(kind: &str, url: &Url, coded: bool) -> Result<Vec<Group>, Error> {
     }
     machines.push(group.finish(coded)?);
     Ok(machines)
+}
+
+/// What a fleet link carries of `machine` besides its hosts, fingerprint and name.
+fn attached(machine: &FleetMachine) -> Vec<(String, String)> {
+    let mut attached = Vec::new();
+    let mut add = |key: &str, value: &str| attached.push((key.to_owned(), value.to_owned()));
+    if let Some(host_id) = &machine.host_id {
+        add("id", host_id.as_str());
+    }
+    let pass = machine.pass.as_ref();
+    if let Some(wireguard) = pass.and_then(|pass| pass.wireguard.as_ref()) {
+        add("wgkey", &wireguard.private_key);
+        add("wgpeer", &wireguard.enrollment.hub_public_key);
+        add("wgip", &wireguard.enrollment.address);
+        add("wghub", &wireguard.enrollment.hub_address);
+        add("wgend", &wireguard.enrollment.endpoint);
+    }
+    if let Some(relay) = pass.and_then(|pass| pass.relay.as_ref()) {
+        add("relay", &relay.url);
+        add("token", &relay.token);
+        add("until", &relay.expires_at.as_second().to_string());
+    }
+    attached
+}
+
+/// A machine's host id and sign-in pass, from what a fleet link `attached` to it.
+fn detach(attached: &[(String, String)]) -> Result<(Option<HostId>, Option<SignInPass>), Error> {
+    let get = |key: &str| {
+        attached
+            .iter()
+            .find(|(held, _)| held == key)
+            .map(|(_, value)| value.clone())
+    };
+    let all = |keys: &[&str], what: &str| -> Result<Option<Vec<String>>, Error> {
+        let values: Vec<Option<String>> = keys.iter().map(|key| get(key)).collect();
+        if values.iter().all(Option::is_none) {
+            return Ok(None);
+        }
+        values
+            .into_iter()
+            .collect::<Option<Vec<_>>>()
+            .map(Some)
+            .ok_or_else(|| invalid(&format!("the link has part of a machine's {what}")))
+    };
+    let wireguard = all(
+        &["wgkey", "wgpeer", "wgip", "wghub", "wgend"],
+        "WireGuard pass",
+    )?
+    .map(|values| {
+        let [private_key, hub_public_key, address, hub_address, endpoint] =
+            <[String; 5]>::try_from(values).map_err(|_| invalid("a WireGuard pass"))?;
+        Ok::<_, Error>(WireGuardPass {
+            private_key,
+            enrollment: WireGuardEnrollment {
+                endpoint,
+                hub_public_key,
+                address,
+                hub_address,
+            },
+        })
+    })
+    .transpose()?;
+    let relay = all(&["relay", "token", "until"], "relay pass")?
+        .map(|values| {
+            let [url, token, until] =
+                <[String; 3]>::try_from(values).map_err(|_| invalid("a relay pass"))?;
+            let expires_at = until
+                .parse::<i64>()
+                .ok()
+                .and_then(|seconds| Timestamp::from_second(seconds).ok())
+                .ok_or_else(|| invalid(&format!("{until} is not a time in Unix seconds")))?;
+            Ok::<_, Error>(RelayGrant {
+                url,
+                token,
+                expires_at,
+            })
+        })
+        .transpose()?;
+    let pass = (wireguard.is_some() || relay.is_some()).then_some(SignInPass { wireguard, relay });
+    Ok((get("id").map(HostId::new), pass))
 }
 
 fn invalid(message: &str) -> Error {
@@ -357,6 +508,8 @@ mod tests {
             hosts: vec![host.into()],
             fingerprint: fingerprint.repeat(32),
             name: None,
+            host_id: None,
+            pass: None,
         }
     }
 
@@ -389,6 +542,8 @@ mod tests {
                 hosts: vec!["c".into()],
                 fingerprint: "a".into(),
                 name: None,
+                host_id: None,
+                pass: None,
             }]
         );
         let fp = "ab".repeat(32);
@@ -489,6 +644,96 @@ mod tests {
             format!("herder://fleet?person=&passkey=p1&host=a&fp={fp}"),
             format!("herder://fleet?person=alice&passkey=&host=a&fp={fp}"),
             format!("herder://fleet?person=a&person=b&passkey=p1&host=a&fp={fp}"),
+        ] {
+            assert!(
+                matches!(text.parse::<FleetLink>(), Err(Error::InvalidLink { .. })),
+                "{text}"
+            );
+        }
+    }
+
+    /// A hub's sign-in pass, with both routes.
+    fn pass() -> SignInPass {
+        SignInPass {
+            wireguard: Some(WireGuardPass {
+                private_key: "yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk=".into(),
+                enrollment: WireGuardEnrollment {
+                    endpoint: "home.example.net:51900".into(),
+                    hub_public_key: "HIgo9xNzJMWLKASShiTqIybxZ0U3wGLiUeJ1PKf8ykw=".into(),
+                    address: "10.247.255.254".into(),
+                    hub_address: "10.247.0.1:7447".into(),
+                },
+            }),
+            relay: Some(RelayGrant {
+                url: "https://herder-relay.example.workers.dev".into(),
+                token: "v1.eyJzdWIiOiJkMSJ9.bWFj".into(),
+                expires_at: Timestamp::from_second(1_765_000_000).unwrap(),
+            }),
+        }
+    }
+
+    #[test]
+    fn a_fleet_link_carries_the_hubs_pass_and_the_routes_through_it() {
+        let mut hub = machine("192.168.1.2:7447", "cd");
+        hub.host_id = Some(HostId::new("hub-1"));
+        hub.pass = Some(pass());
+        let mut host = machine("192.168.1.5:7447", "ab");
+        host.hosts.push("hub://hub-1".into());
+        host.host_id = Some(HostId::new("host-1"));
+        host.name = Some("devbox".into());
+        let link = FleetLink {
+            person: alice(),
+            machines: vec![hub, host, machine("10.0.0.9:7447", "ef")],
+        };
+        let text = link.to_string();
+        assert_eq!(text.parse::<FleetLink>().unwrap(), link);
+        assert!(
+            text.contains("&id=hub-1&wgkey=yAnz5TF%2BlXXJ"),
+            "the pass follows its machine: {text}"
+        );
+        assert!(
+            text.contains("&until=1765000000&host=192.168.1.5"),
+            "{text}"
+        );
+        assert!(
+            text.contains("&host=hub%3A%2F%2F&fp="),
+            "a route through the link's hub names it by the link: {text}"
+        );
+        // A route through a hub the link does not carry names it.
+        let mut elsewhere = link.clone();
+        elsewhere.machines[1].hosts[1] = "hub://hub-2".into();
+        let text = elsewhere.to_string();
+        assert!(text.contains("hub%3A%2F%2Fhub-2"), "{text}");
+        assert_eq!(text.parse::<FleetLink>().unwrap(), elsewhere);
+
+        // Only the relay, or only WireGuard.
+        for (wireguard, relay) in [(true, false), (false, true)] {
+            let mut only = link.clone();
+            let pass = only.machines[0].pass.as_mut().unwrap();
+            if !wireguard {
+                pass.wireguard = None;
+            }
+            if !relay {
+                pass.relay = None;
+            }
+            assert_eq!(only.to_string().parse::<FleetLink>().unwrap(), only);
+        }
+
+        // A link shared before passes, or by a device without a hub, has none.
+        let fp = "ab".repeat(32);
+        let old: FleetLink = format!("herder://fleet?{ALICE}&host=a&fp={fp}&name=x")
+            .parse()
+            .unwrap();
+        assert_eq!(old.machines[0].pass, None);
+        assert_eq!(old.machines[0].host_id, None);
+
+        // A pass in part, or twice, is no pass.
+        for text in [
+            format!("herder://fleet?{ALICE}&host=a&fp={fp}&wgkey=k"),
+            format!("herder://fleet?{ALICE}&host=a&fp={fp}&relay=r&token=t"),
+            format!("herder://fleet?{ALICE}&host=a&fp={fp}&relay=r&token=t&until=soon"),
+            format!("herder://fleet?{ALICE}&host=a&fp={fp}&id=a&id=b"),
+            format!("herder://fleet?{ALICE}&host=a&host=hub%3A%2F%2F&fp={fp}&id=a"),
         ] {
             assert!(
                 matches!(text.parse::<FleetLink>(), Err(Error::InvalidLink { .. })),

@@ -1177,6 +1177,7 @@ impl SessionManager {
             | CommandBody::EnrollWireGuard { .. }
             | CommandBody::UnenrollWireGuard
             | CommandBody::GetRelayToken
+            | CommandBody::GetSignInPass
             | CommandBody::RegisterPush { .. }
             | CommandBody::UnregisterPush => {
                 return Err(error(

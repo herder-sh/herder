@@ -56,6 +56,34 @@ import Testing
         #expect(FleetJoin.name(Self.machine(2)) == "10.0.4.2")
     }
 
+    /// A machine reached only through the hub waits ready while the hub's sign-in pass takes
+    /// this device to the hub first; it says it can't be reached only once that was tried.
+    @Test func aMachineBehindTheHubIsTriedOnceOnTheHub() async {
+        var hub = Self.machine(1)
+        hub.pass = SignInPass(wireguard: nil, relay: RelayGrant(url: "https://relay.example.workers.dev", token: "t",
+                                                                expiresAt: "2096-10-02T07:06:40Z"))
+        var behind = Self.machine(2)
+        behind.hosts.append("hub://hub-1")
+        let alone = Self.machine(3)
+        var onHub = false
+        let join = FleetJoin(FleetLink(person: Self.person, machines: [hub, behind, alone]), known: { _ in nil },
+                             check: { machine in
+                                 if machine.hosts[0] != "10.0.4.1:7447" && !onHub {
+                                     throw HerderError.Unreachable(detail: "timed out")
+                                 }
+                             }) { machine in
+            if machine.hosts[0] == "10.0.4.1:7447" { onHub = true }
+            if machine.hosts.contains(where: { $0.hasPrefix("hub://") }) && !onHub {
+                throw HerderError.Unreachable(detail: "the hub first")
+            }
+            return "host-\(machine.hosts[0])"
+        }
+        await join.check()
+        #expect(join.rows.map(\.state) == [.ready, .ready, .unreachable])
+        await join.run()
+        #expect(join.rows.map(\.state) == [.signedIn("host-10.0.4.1:7447"), .signedIn("host-10.0.4.2:7447"), .unreachable])
+    }
+
     /// Reachability is known before Face ID: the machine that cannot be reached says so, with
     /// its cause, while the rest wait ready, and signing in asks only for those.
     @Test func reachesEachMachineBeforeFaceID() async {

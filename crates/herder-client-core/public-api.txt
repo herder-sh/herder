@@ -1,4 +1,4 @@
-pub const CLIENT_API_VERSION: u32 = 25;
+pub const CLIENT_API_VERSION: u32 = 26;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewAccount {
@@ -145,6 +145,14 @@ impl Client {
         &self,
         hosts: Vec<String>,
         fingerprint: String,
+        passkeys: Vec<String>,
+    ) -> Result<PendingSignIn, Error> {}
+}
+
+impl Client {
+    pub async fn sign_in_shared(
+        &self,
+        machine: FleetMachine,
         passkeys: Vec<String>,
     ) -> Result<PendingSignIn, Error> {}
 }
@@ -517,6 +525,8 @@ pub struct FleetMachine {
     pub hosts: Vec<String>,
     pub fingerprint: String,
     pub name: Option<String>,
+    pub host_id: Option<HostId>,
+    pub pass: Option<SignInPass>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

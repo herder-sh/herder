@@ -933,6 +933,7 @@ fn client_fixtures() -> Vec<ClientMessage> {
             artifact_id: ArtifactId::new("01J9ARTIFACT"),
         }),
         command(CommandBody::GetRelayToken),
+        command(CommandBody::GetSignInPass),
         command(CommandBody::RegisterPush {
             registration: herder_protocol::PushRegistration {
                 token: "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90".into(),
@@ -1735,6 +1736,29 @@ fn server_fixtures() -> Vec<ServerMessage> {
             command_id: CommandId::new("01J9COMMAND"),
             result: CommandResult::RelayToken {
                 grant: relay_grant(),
+            },
+        },
+        ServerMessage::CommandAccepted {
+            command_id: CommandId::new("01J9COMMAND"),
+            result: CommandResult::SignInPass {
+                pass: herder_protocol::SignInPass {
+                    wireguard: Some(herder_protocol::WireGuardPass {
+                        private_key: "yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk=".into(),
+                        enrollment: WireGuardEnrollment {
+                            endpoint: "home.example.net:51900".into(),
+                            hub_public_key: "HIgo9xNzJMWLKASShiTqIybxZ0U3wGLiUeJ1PKf8ykw=".into(),
+                            address: "10.247.255.254".into(),
+                            hub_address: "10.247.0.1:7447".into(),
+                        },
+                    }),
+                    relay: Some(relay_grant()),
+                },
+            },
+        },
+        ServerMessage::CommandAccepted {
+            command_id: CommandId::new("01J9COMMAND"),
+            result: CommandResult::SignInPass {
+                pass: herder_protocol::SignInPass::default(),
             },
         },
         ServerMessage::CommandAccepted {

@@ -194,7 +194,7 @@ use herder_protocol::{
     CommandResult, ErrorCode, ErrorInfo, Event, FailoverSettings, FleetHost, HostId, HostResources,
     HubStatus, Item, PasskeyAssertion, PasskeyChallenge, PersonId, Project, Provider,
     PushRegistration, RelayGrant, Role, SessionHead, SessionId, SessionSkill, SessionUsage,
-    SignInRefusal, SkillsStatus, Terminal, TerminalId, Timestamp, UpdateStage, UserId,
+    SignInPass, SignInRefusal, SkillsStatus, Terminal, TerminalId, Timestamp, UpdateStage, UserId,
 };
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
@@ -219,7 +219,7 @@ pub use wireguard::{WireGuardKind, WireGuardTunnel};
 /// The version of this crate's public API, `API.md`. It goes up by one with every change
 /// that can break a client: anything removed, renamed or changed in what is listed there.
 /// Additions keep it.
-pub const CLIENT_API_VERSION: u32 = 25;
+pub const CLIENT_API_VERSION: u32 = 26;
 
 /// An account to add with [`Client::add_account`].
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -704,8 +704,30 @@ impl Client {
         fingerprint: String,
         passkeys: Vec<String>,
     ) -> Result<PendingSignIn, Error> {
+        let machine = FleetMachine {
+            hosts,
+            fingerprint,
+            name: None,
+            host_id: None,
+            pass: None,
+        };
+        self.sign_in_shared(machine, passkeys).await
+    }
+
+    /// [`Client::sign_in`] to `machine` of a [`FleetLink`], also through the routes the link
+    /// gives it: through a hub this device is signed in to by now (`hub://`), and that hub's
+    /// relay, for a machine whose host id the link has, and through the hub's sign-in pass, for
+    /// the hub. Sign in to the hub first, so the machines behind it are reached. Signed in to
+    /// the hub through its pass, the device sets up routes of its own before the machine is
+    /// saved: it enrolls its own WireGuard key where the pass had a WireGuard peer, and gets
+    /// its own relay token where it had a token. The pass is never saved.
+    pub async fn sign_in_shared(
+        &self,
+        machine: FleetMachine,
+        passkeys: Vec<String>,
+    ) -> Result<PendingSignIn, Error> {
         self.live()?;
-        sign_in::start(self, &hosts, &fingerprint, passkeys).await
+        sign_in::start(self, machine, passkeys).await
     }
 
     /// Signs this device in to the machine at `hosts` with certificate `fingerprint` without
@@ -808,9 +830,16 @@ impl Client {
 
     /// The link that shares this device's machines with another device of the person's: the
     /// person's name and passkeys, and each machine's name, addresses and fingerprint, which
-    /// that device signs in to with one of those passkeys ([`Client::sign_in`]). It carries no
-    /// code, so it grants nothing by itself. It leaves out loopback addresses, and so a
-    /// machine with no other, as no other device reaches them.
+    /// that device signs in to with one of those passkeys ([`Client::sign_in_shared`]). It
+    /// carries no code, so it grants nothing by itself. It leaves out loopback addresses, and so
+    /// a machine with no other, as no other device reaches them, and this device's own WireGuard
+    /// routes.
+    ///
+    /// With a hub connected, the link starts with the hub and carries the hub's sign-in pass
+    /// (`get_sign_in_pass`), a short-lived way in through the routes the hub runs, so the other
+    /// device signs in to the hub from anywhere; the machines the hub relays to keep their
+    /// route through it (`hub://`), with their host ids. A hub that gives no pass leaves the
+    /// link without one.
     ///
     /// The person is the one this device acts for on its first connected machine that has
     /// one, as `list_people` there and on every other connected machine of the same person
@@ -824,7 +853,18 @@ impl Client {
                 message: "a demo has no machines to share".to_owned(),
             });
         }
-        let machines: Vec<FleetMachine> = self
+        let hub = self
+            .machines()
+            .into_iter()
+            .find(|machine| {
+                machine.hub.is_some() && machine.connection == ConnectionState::Connected
+            })
+            .map(|machine| machine.host_id);
+        let pass = match &hub {
+            Some(hub) => self.sign_in_pass(hub).await,
+            None => None,
+        };
+        let mut machines: Vec<FleetMachine> = self
             .lock()
             .iter()
             .filter_map(|machine| {
@@ -832,20 +872,25 @@ impl Client {
                 let hosts: Vec<String> = saved
                     .addresses
                     .into_iter()
-                    // A route through a hub, its Cloudflare relay or a WireGuard tunnel is this
-                    // client's own: the device that takes the link gets its own once it is
-                    // signed in to the hub.
+                    // A route through a WireGuard tunnel or a hub's relay is this client's own:
+                    // the device that takes the link gets its own once it is signed in to the
+                    // hub, through the hub's pass.
                     .filter(|host| {
                         !address::is_loopback(host)
-                            && address::hub(host).is_none()
-                            && address::relay(host).is_none()
                             && address::wireguard(host).is_none()
+                            && address::relay(host).is_none()
                     })
                     .collect();
-                (!hosts.is_empty()).then_some(FleetMachine {
+                let pass = pass
+                    .clone()
+                    .filter(|_| hub.as_ref() == Some(&saved.host_id));
+                let routed = hosts.iter().any(|host| address::hub(host).is_some());
+                (!hosts.is_empty()).then(|| FleetMachine {
                     hosts,
                     fingerprint: saved.fingerprint,
                     name: Some(saved.name),
+                    host_id: (routed || pass.is_some()).then_some(saved.host_id),
+                    pass,
                 })
             })
             .collect();
@@ -854,8 +899,36 @@ impl Client {
                 message: "this device has no machine another device can reach".to_owned(),
             });
         }
+        // The hub first: the machines behind it are reached once the other device is on it.
+        machines.sort_by_key(|machine| machine.pass.is_none());
         let person = self.person().await?;
         Ok(FleetLink { person, machines })
+    }
+
+    /// The sign-in pass of `hub`, for [`Client::share`]; `None` when it runs no route a pass
+    /// is for, and when it gives none, as an older hub or a failure.
+    async fn sign_in_pass(&self, hub: &HostId) -> Option<SignInPass> {
+        let asked = tokio::time::timeout(
+            SHARE_TIMEOUT,
+            self.send(hub.clone(), CommandBody::GetSignInPass),
+        )
+        .await;
+        match asked {
+            Ok(Ok(CommandResult::SignInPass { pass }))
+                if pass.wireguard.is_some() || pass.relay.is_some() =>
+            {
+                Some(pass)
+            }
+            Ok(Ok(_)) => None,
+            Ok(Err(err)) => {
+                warn!(%hub, "the link goes without the hub's sign-in pass: {err}");
+                None
+            }
+            Err(_) => {
+                warn!(%hub, "the link goes without the hub's sign-in pass: no answer in {SHARE_TIMEOUT:?}");
+                None
+            }
+        }
     }
 
     /// The person this device acts for, for [`Client::share`].

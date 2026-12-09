@@ -2912,15 +2912,17 @@ pub(crate) enum Opened {
     },
 }
 
-/// [`connect`] by itself, also taking a daemon's request to sign in as an answer.
+/// [`connect`] by itself, through the routes `via` has, also taking a daemon's request to sign
+/// in as an answer.
 pub(crate) async fn open(
     addresses: &[String],
     fingerprint: &str,
     device: &DeviceKey,
     hello: ClientHello,
+    via: &Via,
 ) -> Result<(Ws, Opened, String), String> {
-    let (turn, via) = (Turn::default(), Via::default());
-    let (ws, opened, address, _) = open_in_turn(addresses, fingerprint, device, hello, &turn, &via)
+    let turn = Turn::default();
+    let (ws, opened, address, _) = open_in_turn(addresses, fingerprint, device, hello, &turn, via)
         .await
         .map_err(|failed| failed.message)?;
     Ok((ws, opened, address))
@@ -3252,7 +3254,12 @@ pub(crate) async fn dial(
         let tunnels = via
             .tunnels()
             .context("a machine is first signed in to at an address of its own")?;
-        if tunnel == crate::wireguard::HUB {
+        if let Some(pass) = via
+            .pass_wireguard()
+            .filter(|_| tunnel == crate::wireguard::HUB)
+        {
+            Box::new(tunnels.connect_pass(pass, inner).await?)
+        } else if tunnel == crate::wireguard::HUB {
             let hub = via
                 .machine()
                 .context("a machine is first signed in to at an address of its own")?;

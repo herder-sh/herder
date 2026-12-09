@@ -509,6 +509,8 @@ pub fn targets(link: &str, address: &str, fingerprint: &str) -> Result<Vec<Fleet
                     hosts: login.hosts,
                     fingerprint: login.fingerprint,
                     name: None,
+                    host_id: None,
+                    pass: None,
                 }]
             })
             .map_err(|err| err.to_string());
@@ -529,6 +531,8 @@ pub fn targets(link: &str, address: &str, fingerprint: &str) -> Result<Vec<Fleet
         hosts: vec![address.to_owned()],
         fingerprint,
         name: None,
+        host_id: None,
+        pass: None,
     }])
 }
 

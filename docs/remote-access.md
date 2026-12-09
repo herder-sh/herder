@@ -197,6 +197,42 @@ laptop, a few hours a day, stays well inside it: **free**. Only a household stre
 sessions all day would need Workers Paid, $5 a month. Outgoing messages and bandwidth are
 not billed.
 
+## Adding a device from anywhere (P28.13)
+
+"Add a device" shares a `herder://fleet` link (`Client::share`). Every route above but the
+home network and a system VPN needs a per-device credential (a WireGuard enrollment, a relay
+token), which a new device gets only once it is signed in to the hub: a new laptop away from
+home, without Tailscale, could reach no machine of the link. So the link also carries a
+**sign-in pass** for the hub: a short-lived way in through the routes the hub runs.
+
+- **Asked for**: `share()` asks its connected hub with `GetSignInPass` (a device of a person,
+  or of an owner). The hub answers with what it runs: with herder's WireGuard on, a
+  **temporary peer** (`WireGuardPass`): the hub generates a keypair, takes the public half as a
+  peer limited exactly as an enrolled device's key (TCP to `10.247.0.1` on its herder port
+  only), at an address taken from the top of `10.247.0.0/16` down while enrollments take them
+  from the bottom up, and returns the private half with the tunnel address, its public key and
+  the endpoint; with the Durable Object relay up, a **client token** (`RelayGrant`) lasting 15
+  minutes. Nothing of a route it does not run. A device without a hub, or a hub that gives
+  nothing or fails, shares the link without a pass, as before.
+- **In the link**: the hub comes first, with its pass (`wgkey`, `wgpeer`, `wgip`, `wghub`,
+  `wgend`; `relay`, `token`, `until`) and its host id (`id`). The machines the hub relays to
+  keep their route through it, written `hub://` alone for the link's own hub, with their host
+  ids (`id`), which that route and the relay name them by; their `relay+wss://` route is not in
+  the link, since the new device adds it from the relay token it gets on the hub. A hub with
+  both parts of a pass and five machines behind it make a link of about 1.6 KB, which a QR
+  code at the apps' error correction (M, up to 2.3 KB) still carries. A link without a pass
+  parses as before.
+- **Used**: `Client::sign_in_shared` (the apps' join sheet) signs in to the hub first, racing
+  its own addresses with the pass's routes (`wg://hub/<hub address>` through the temporary
+  peer, the relay route with the pass's token), then to the other machines: their own
+  addresses first, then `hub://` through the hub it is now on, and its relay. Once the hub says hello, on the
+  same connection, the device enrolls a WireGuard key of its own (`EnrollWireGuard`) where the
+  pass had a peer, and gets a relay token of its own (`GetRelayToken`) where it had a token,
+  then saves the hub. The pass's key and token are never saved to `machines.json`.
+- **Expiry**: the hub drops a temporary peer 15 minutes after making it (its connections end
+  with it), and keeps peers in memory only, so a restart drops them too. The relay refuses the
+  token once it expired.
+
 ## Choosing a route
 
 One connection per machine; ranked routes raced with head starts only when a new
@@ -235,7 +271,8 @@ connection is needed; never a move mid-use.
 | --- | --- |
 | End-to-end herder TLS on every route | Every carrier carries the same inner TLS 1.3 with the pinned machine certificate and the device certificate; the WireGuard endpoint, the hub relay, the Durable Object and Cloudflare's edge see ciphertext. |
 | Relays refuse unauthenticated use | The hub relay forwards only for devices paired with it (P24). The Durable Object Worker forwards only for bearer tokens the hub signed, by kind and path. The hub's WireGuard endpoint answers enrolled keys only. |
-| Private keys never leave the device | Device keys, imported WireGuard private keys and hub-enrollment private keys stay in the device's profile (0600). Only public keys travel: `EnrollWireGuard`. |
+| Private keys never leave the device | Device keys, imported WireGuard private keys and hub-enrollment private keys stay in the device's profile (0600). Only public keys travel: `EnrollWireGuard`. The one exception is a sign-in pass's temporary key, which the hub makes and the fleet link carries (below). |
+| A fleet link grants network reach only | A sign-in pass (P28.13) lets whoever holds the link reach the hub's herder port through WireGuard, or knock on the relay, for 15 minutes: the same as anyone on the home network has. Inside, the hub's TLS, the device certificate and the person's passkey guard everything, as on the LAN. The link is shown only to the person sharing it, the temporary peer is limited like an enrolled device's key, kept in memory only and dropped after 15 minutes or at a restart, and the new device replaces the pass with routes of its own and saves none of it. |
 | Revocation | Revoking a device on the hub drops its WireGuard peer and refuses its relay token renewals; revoking it on a machine refuses it inside every route, as today. |
 | No clash with other VPNs | herder's WireGuard is userspace and herder-only: no system profile, routes or DNS. |
 | Provider login tokens | Untouched by every route. The Cloudflare API token is a hub secret, used by the hub only. |
@@ -269,6 +306,7 @@ answers `unsupported`):
 | `EnrollWireGuard { public_key }` | any client device (a host enrolls on its replication hello instead) | `CommandResult::WireGuardEnrolled { enrollment: WireGuardEnrollment { endpoint, hub_public_key, address, hub_address } }` |
 | `UnenrollWireGuard` | any client device | `Applied` |
 | `GetRelayToken` | any client device | `CommandResult::RelayToken { grant: RelayGrant { url, token, expires_at } }` |
+| `GetSignInPass` (P28.13) | a person's or an owner's device | `CommandResult::SignInPass { pass: SignInPass { wireguard: Option<WireGuardPass { private_key, enrollment }>, relay: Option<RelayGrant> } }` |
 
 `RemoteAccessSettings { wireguard: Option<WireGuardSettings { port, endpoint }>,
 cloudflare: Option<CloudflareSettings { account_id, api_token: SecretRef, relay: bool,

@@ -446,6 +446,25 @@ impl Client {
         }))
     }
 
+    /// [`Client::sign_in`] to `machine` of a fleet link, also through the routes the link
+    /// gives it: through the hub, once signed in to it, and through the hub's sign-in pass, for
+    /// the hub. Sign in to the hub first.
+    pub async fn sign_in_shared(
+        &self,
+        machine: client_core::FleetMachine,
+        passkeys: Vec<String>,
+    ) -> Result<Arc<PendingSignIn>, HerderError> {
+        let client = self.inner.clone();
+        let inner = call(&self.handle, async move {
+            client.sign_in_shared(machine, passkeys).await
+        })
+        .await?;
+        Ok(Arc::new(PendingSignIn {
+            inner: Arc::new(inner),
+            handle: self.handle.clone(),
+        }))
+    }
+
     /// Shows a machine as `name` on this device.
     pub fn rename(&self, host_id: HostId, name: String) -> Result<(), HerderError> {
         Ok(self.inner.rename(host_id, name)?)

@@ -220,6 +220,8 @@ impl FakeDaemon {
                 hosts: vec![listener.local_addr()?.to_string()],
                 fingerprint: tls.fingerprint().to_owned(),
                 name: Some(name.into()),
+                host_id: None,
+                pass: None,
             }],
         }
         .to_string();
