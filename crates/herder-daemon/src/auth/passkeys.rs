@@ -9,11 +9,18 @@
 //! assertion or registration names its challenge in its client data, which is how it finds its
 //! ceremony. Challenges live in memory only, so a restart voids them.
 //!
+//! An assertion signs its challenge bound to the connection ([`bind_passkey_challenge`]): to
+//! this daemon's certificate and the certificate of the device that asked for it. It is
+//! accepted only from a connection with that device's certificate, so an assertion a fake
+//! daemon relayed here, or one handed in by another device, verifies nowhere. Registrations
+//! sign the creation challenge itself.
+//!
 //! A claim, or a merge of a duplicate person, may sign several daemons' challenges at once
-//! ([`Passkeys::verify_batch`]): what lets one Face ID claim, or merge on, every machine. The signed challenge is then the daemons' challenges, each
-//! [`CHALLENGE_LEN`] bytes, one after the other. A daemon accepts it only when its own challenge
-//! is among them, unexpired and unused, and uses it up; every other check is the same. Any other
-//! assertion signs exactly one challenge of this daemon's.
+//! ([`Passkeys::verify_batch`]): what lets one Face ID claim, or merge on, every machine. The
+//! signed challenge is then the daemons' bound challenges, each [`CHALLENGE_LEN`] bytes, one
+//! after the other. A daemon accepts it only when its own is among them, unexpired and unused,
+//! and uses it up; every other check is the same. Any other assertion signs exactly one bound
+//! challenge of this daemon's.
 
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -25,6 +32,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use herder_protocol::{
     ErrorCode, ErrorInfo, PASSKEY_CHALLENGE_SECS, PASSKEY_RP_ID, PasskeyAssertion,
     PasskeyChallenge, PasskeyCreation, PasskeyKey, PasskeyRegistration, PersonId, Timestamp,
+    bind_passkey_challenge,
 };
 use serde::{Deserialize, Serialize};
 use serde_cbor_2::Value;
@@ -51,7 +59,7 @@ const BACKUP_ELIGIBLE: u8 = 0x08;
 /// Backed up, in the authenticator data's flags.
 const BACKED_UP: u8 = 0x10;
 
-/// The length of a challenge webauthn-rs mints, and of each in a batch.
+/// The length of a bound challenge, a SHA-256, and so of each in a batch.
 const CHALLENGE_LEN: usize = 32;
 
 /// Offset of the flags in the authenticator data, after the RP id hash.
@@ -251,6 +259,23 @@ pub fn person_of(uuid: Uuid) -> PersonId {
     PersonId::new(uuid.hyphenated().to_string())
 }
 
+/// The connection an assertion is bound to: this daemon's certificate fingerprint and the
+/// device's.
+#[derive(Clone, Copy, Debug)]
+pub struct Binding<'a> {
+    /// This daemon's TLS certificate fingerprint.
+    pub daemon: &'a str,
+    /// The connection's device certificate fingerprint.
+    pub device: &'a str,
+}
+
+impl Binding<'_> {
+    /// What a passkey signs for `challenge` on this connection.
+    pub fn bind(&self, challenge: &str) -> String {
+        bind_passkey_challenge(challenge, self.daemon, self.device)
+    }
+}
+
 /// A verified assertion: who made it, and how to note it on their stored passkeys.
 pub struct Asserted {
     /// The person whose passkey signed.
@@ -267,8 +292,8 @@ pub struct Passkeys {
     webauthn: Webauthn,
     /// How long a challenge stays valid.
     ttl: Duration,
-    /// Assertion challenges.
-    assertions: Open<DiscoverableAuthentication>,
+    /// Assertion challenges, by their bound form, each with the challenge as minted.
+    assertions: Open<(DiscoverableAuthentication, String)>,
     /// Registration challenges, with the person each is for.
     registrations: Open<(Registering, Uuid)>,
 }
@@ -297,8 +322,8 @@ impl Passkeys {
         Timestamp::now().checked_add(self.ttl).map_err(internal)
     }
 
-    /// A fresh challenge for any known passkey to sign.
-    pub fn challenge(&self) -> Result<PasskeyChallenge, ErrorInfo> {
+    /// A fresh challenge for any known passkey to sign, bound to `binding`'s connection.
+    pub fn challenge(&self, binding: Binding<'_>) -> Result<PasskeyChallenge, ErrorInfo> {
         let (request, state) = self
             .webauthn
             .start_discoverable_authentication()
@@ -307,7 +332,10 @@ impl Passkeys {
         let now = Instant::now();
         let mut open = lock(&self.assertions);
         open.retain(|_, (_, expires)| *expires > now);
-        open.insert(challenge.clone(), (state, now + self.ttl));
+        open.insert(
+            binding.bind(&challenge),
+            ((state, challenge.clone()), now + self.ttl),
+        );
         Ok(PasskeyChallenge {
             rp_id: PASSKEY_RP_ID.to_owned(),
             challenge,
@@ -347,37 +375,41 @@ impl Passkeys {
         })
     }
 
-    /// Verifies `assertion` over one of this daemon's unexpired challenges, using it up,
-    /// against the passkeys `keys` gives for the person it names.
+    /// Verifies `assertion`, handed in on `binding`'s connection, over one of this daemon's
+    /// unexpired challenges bound to it, using it up, against the passkeys `keys` gives for the
+    /// person it names.
     pub fn verify(
         &self,
         assertion: &PasskeyAssertion,
+        binding: Binding<'_>,
         keys: impl FnOnce(&PersonId) -> Vec<Key>,
     ) -> Result<Asserted, Refused> {
-        self.verify_signed(assertion, keys, false)
+        self.verify_signed(assertion, binding, keys, false)
     }
 
-    /// [`Passkeys::verify`], for an assertion that may sign a batch of daemons' challenges,
-    /// this daemon's among them: a claim, or a merge, on every machine at once.
+    /// [`Passkeys::verify`], for an assertion that may sign a batch of daemons' bound
+    /// challenges, this daemon's among them: a claim, or a merge, on every machine at once.
     pub fn verify_batch(
         &self,
         assertion: &PasskeyAssertion,
+        binding: Binding<'_>,
         keys: impl FnOnce(&PersonId) -> Vec<Key>,
     ) -> Result<Asserted, Refused> {
-        self.verify_signed(assertion, keys, true)
+        self.verify_signed(assertion, binding, keys, true)
     }
 
     fn verify_signed(
         &self,
         assertion: &PasskeyAssertion,
+        binding: Binding<'_>,
         keys: impl FnOnce(&PersonId) -> Vec<Key>,
         batch: bool,
     ) -> Result<Asserted, Refused> {
         let credential: PublicKeyCredential = convert(assertion)?;
         let signed = challenge_of(&credential.response.client_data_json)?;
         let state = match batch {
-            true => self.take_batch(&signed)?,
-            false => take(&self.assertions, &signed)?,
+            true => self.take_batch(&signed, binding)?,
+            false => self.take(&signed, &signed, binding)?,
         };
         self.finish(&credential, state, keys)
     }
@@ -446,6 +478,7 @@ impl Passkeys {
     /// One proves who the caller is, the other that they hold another passkey.
     pub fn verify_both(
         &self,
+        binding: Binding<'_>,
         first: (&PasskeyAssertion, impl FnOnce(&PersonId) -> Vec<Key>),
         second: (&PasskeyAssertion, impl FnOnce(&PersonId) -> Vec<Key>),
     ) -> Result<(Asserted, Asserted), ErrorInfo> {
@@ -459,22 +492,24 @@ impl Passkeys {
         if signed != second_signed {
             return Err(bad_request("the two passkeys signed different challenges"));
         }
-        let state = take(&self.assertions, &signed)?;
+        let state = self.take(&signed, &signed, binding)?;
         Ok((
             self.finish(&first_credential, state.clone(), first.1)?,
             self.finish(&second_credential, state, second.1)?,
         ))
     }
 
-    /// The ceremony of this daemon's challenge within `signed`, used up, as the ceremony of all
-    /// of `signed`: the challenges an assertion signed, of this daemon and of others.
-    fn take_batch(&self, signed: &str) -> Result<DiscoverableAuthentication, ErrorInfo> {
+    /// The ceremony of this daemon's bound challenge within `signed`, used up, as the ceremony
+    /// of all of `signed`: the bound challenges an assertion signed, of this daemon and of
+    /// others.
+    fn take_batch(
+        &self,
+        signed: &str,
+        binding: Binding<'_>,
+    ) -> Result<DiscoverableAuthentication, ErrorInfo> {
         let bytes = URL_SAFE_NO_PAD
             .decode(signed)
             .map_err(|_| bad_request("the passkey's challenge is not base64url"))?;
-        if bytes.len() == CHALLENGE_LEN {
-            return take(&self.assertions, signed);
-        }
         if bytes.is_empty() || bytes.len() % CHALLENGE_LEN != 0 {
             return Err(bad_request(
                 "the passkey's challenge is no batch of challenges",
@@ -485,9 +520,42 @@ impl Passkeys {
             .map(|chunk| URL_SAFE_NO_PAD.encode(chunk))
             .find(|challenge| lock(&self.assertions).contains_key(challenge))
             .unwrap_or_default();
-        let state = take(&self.assertions, &ours)?;
-        // webauthn-rs checks the client data's challenge against its state's, which is ours
-        // alone; the state is the same ceremony over all that was signed.
+        self.take(&ours, signed, binding)
+    }
+
+    /// The ceremony of this daemon's bound challenge `ours`, used up, as the ceremony of
+    /// `signed`, what the assertion signed: `ours`, or a batch with it. Refused unless `ours`
+    /// is the challenge bound to `binding`, the connection the assertion came on.
+    fn take(
+        &self,
+        ours: &str,
+        signed: &str,
+        binding: Binding<'_>,
+    ) -> Result<DiscoverableAuthentication, ErrorInfo> {
+        let mut open = lock(&self.assertions);
+        let (state, challenge) = match open.remove(ours) {
+            Some((ceremony, expires)) if expires > Instant::now() => ceremony,
+            // An app from before bound challenges signs the challenge itself.
+            _ if open.values().any(|((_, challenge), _)| challenge == signed) => {
+                return Err(forbidden(
+                    "this device signed the passkey challenge the old way; update herder on it",
+                ));
+            }
+            _ => {
+                return Err(forbidden(
+                    "the passkey challenge is unknown, used or expired; ask for a new one",
+                ));
+            }
+        };
+        drop(open);
+        if binding.bind(&challenge) != ours {
+            return Err(forbidden(
+                "this passkey signed for another device or another machine; sign in again on \
+                 this device",
+            ));
+        }
+        // webauthn-rs checks the client data's challenge against its state's, which is the
+        // challenge as minted; the state is the same ceremony over what was signed.
         let mut value = serde_json::to_value(state).map_err(internal)?;
         value["ast"]["challenge"] = signed.into();
         serde_json::from_value(value).map_err(internal)
@@ -501,7 +569,7 @@ impl Passkeys {
     ) -> Result<(PersonId, Key), ErrorInfo> {
         let credential: RegisterPublicKeyCredential = convert(registration)?;
         let challenge = challenge_of(&credential.response.client_data_json)?;
-        let (state, uuid) = take(&self.registrations, &challenge)?;
+        let (state, uuid) = take_registration(&self.registrations, &challenge)?;
         let passkey = self
             .webauthn
             .finish_passkey_registration(&credential, &state)
@@ -525,8 +593,8 @@ fn challenge_of(client_data_json: &[u8]) -> Result<String, ErrorInfo> {
         .map_err(|_| bad_request("the passkey's client data names no challenge"))
 }
 
-/// The ceremony of `challenge`, used up; refused once expired or unknown.
-fn take<S>(open: &Open<S>, challenge: &str) -> Result<S, ErrorInfo> {
+/// The registration of `challenge`, used up; refused once expired or unknown.
+fn take_registration<S>(open: &Open<S>, challenge: &str) -> Result<S, ErrorInfo> {
     match lock(open).remove(challenge) {
         Some((state, expires)) if expires > Instant::now() => Ok(state),
         _ => Err(forbidden(
@@ -578,7 +646,7 @@ mod tests {
     use herder_protocol::{PasskeyKey, PersonId};
     use serde_cbor_2::Value;
 
-    use super::{Key, Passkeys};
+    use super::{Binding, Key, Passkeys};
     use crate::auth::authenticator::Authenticator;
 
     #[test]
@@ -610,50 +678,120 @@ mod tests {
             Passkeys::new().unwrap(),
             Passkeys::new().unwrap(),
         );
+        // Each daemon has its own certificate; the phone has one key for all of them here.
+        let on = |daemon| Binding {
+            daemon,
+            device: "fp-phone",
+        };
+        let (on_here, on_there, on_elsewhere) = (on("fp-here"), on("fp-there"), on("fp-elsewhere"));
         let (passkey, registration) = Authenticator::register("tomas", &here.creation().unwrap());
         let (person_id, key) = here.register(&registration).unwrap();
         let keys = |id: &PersonId| {
             assert_eq!(id, &person_id);
             vec![key.clone()]
         };
-        let decode = |passkeys: &Passkeys| {
-            URL_SAFE_NO_PAD
-                .decode(passkeys.challenge().unwrap().challenge)
-                .unwrap()
+        // A daemon's fresh challenge, bound as the phone signs it.
+        let decode = |passkeys: &Passkeys, binding: Binding<'_>| {
+            let challenge = passkeys.challenge(binding).unwrap().challenge;
+            URL_SAFE_NO_PAD.decode(binding.bind(&challenge)).unwrap()
         };
-        let signed = URL_SAFE_NO_PAD.encode([decode(&here), decode(&there)].concat());
-        let assertion = passkey.assert_raw(&signed, "https://herder.sh");
+        let batch = || {
+            let both = [decode(&here, on_here), decode(&there, on_there)].concat();
+            URL_SAFE_NO_PAD.encode(both)
+        };
+        let assertion = passkey.assert_raw(&batch(), "https://herder.sh");
 
         // Only a claim takes a batch.
-        assert!(here.verify(&assertion, keys).is_err());
-        let signed = URL_SAFE_NO_PAD.encode([decode(&here), decode(&there)].concat());
-        let assertion = passkey.assert_raw(&signed, "https://herder.sh");
+        assert!(here.verify(&assertion, on_here, keys).is_err());
+        let assertion = passkey.assert_raw(&batch(), "https://herder.sh");
         assert_eq!(
-            here.verify_batch(&assertion, keys).unwrap().person_id,
+            here.verify_batch(&assertion, on_here, keys)
+                .unwrap()
+                .person_id,
             person_id
         );
         assert_eq!(
-            there.verify_batch(&assertion, keys).unwrap().person_id,
+            there
+                .verify_batch(&assertion, on_there, keys)
+                .unwrap()
+                .person_id,
             person_id
         );
         // Each daemon's challenge works once, and a daemon whose challenge is not among them
         // refuses it.
-        assert!(here.verify_batch(&assertion, keys).is_err());
-        assert!(there.verify_batch(&assertion, keys).is_err());
-        decode(&elsewhere);
-        assert!(elsewhere.verify_batch(&assertion, keys).is_err());
+        assert!(here.verify_batch(&assertion, on_here, keys).is_err());
+        assert!(there.verify_batch(&assertion, on_there, keys).is_err());
+        decode(&elsewhere, on_elsewhere);
+        assert!(
+            elsewhere
+                .verify_batch(&assertion, on_elsewhere, keys)
+                .is_err()
+        );
+
+        // A batch handed in by another device than the one it was bound to is refused.
+        let assertion = passkey.assert_raw(&batch(), "https://herder.sh");
+        let laptop = Binding {
+            daemon: "fp-here",
+            device: "fp-laptop",
+        };
+        assert!(here.verify_batch(&assertion, laptop, keys).is_err());
 
         // A signature over another batch than the client data names is refused.
-        let signed = URL_SAFE_NO_PAD.encode([decode(&here), decode(&there)].concat());
-        let mut forged = passkey.assert_raw(&signed, "https://herder.sh");
+        let mut forged = passkey.assert_raw(&batch(), "https://herder.sh");
         forged.response.signature = passkey
             .assert_raw(
-                &URL_SAFE_NO_PAD.encode(decode(&elsewhere)),
+                &URL_SAFE_NO_PAD.encode(decode(&elsewhere, on_elsewhere)),
                 "https://herder.sh",
             )
             .response
             .signature;
-        assert!(here.verify_batch(&forged, keys).is_err());
+        assert!(here.verify_batch(&forged, on_here, keys).is_err());
+    }
+
+    /// The relay a fake fleet link sets up: a fake hub asks the real one for a challenge under
+    /// the attacker's device key, has the victim's passkey sign it, and hands the assertion in
+    /// on the attacker's own connection.
+    #[test]
+    fn an_assertion_works_only_for_the_device_and_daemon_it_was_bound_to() {
+        let hub = Passkeys::new().unwrap();
+        let (passkey, registration) = Authenticator::register("tomas", &hub.creation().unwrap());
+        let (person_id, key) = hub.register(&registration).unwrap();
+        let keys = |_: &PersonId| vec![key.clone()];
+        let at = |daemon, device| Binding { daemon, device };
+        let (victim, attacker) = (at("fp-hub", "fp-victim"), at("fp-hub", "fp-attacker"));
+        // What the victim's device signs for a challenge `asked` got, bound to `signed`.
+        let sign = |asked: Binding<'_>, signed: Binding<'_>| {
+            let challenge = hub.challenge(asked).unwrap().challenge;
+            passkey.assert_raw(&signed.bind(&challenge), "https://herder.sh")
+        };
+
+        // The victim pinned the fake hub's certificate, so its device binds the challenge to
+        // that: refused on the attacker's connection.
+        let relayed = sign(attacker, at("fp-fake-hub", "fp-victim"));
+        assert!(hub.verify(&relayed, attacker, keys).is_err());
+        // Bound to the real hub but the victim's device, as the attacker asked: refused too.
+        let relayed = sign(attacker, victim);
+        assert!(hub.verify(&relayed, attacker, keys).is_err());
+        // The victim's own challenge, handed in by the attacker.
+        let stolen = sign(victim, victim);
+        let refused = hub.verify(&stolen, attacker, keys).err().unwrap();
+        assert!(refused.error.message.contains("another device"));
+        // The victim's device, but bound to another daemon's certificate.
+        let elsewhere = sign(victim, at("fp-fake-hub", "fp-victim"));
+        assert!(hub.verify(&elsewhere, victim, keys).is_err());
+
+        // An app from before signs the challenge itself, and is told to update.
+        let challenge = hub.challenge(victim).unwrap().challenge;
+        let old = passkey.assert_raw(&challenge, "https://herder.sh");
+        let refused = hub.verify(&old, victim, keys).err().unwrap();
+        assert!(refused.error.message.contains("update herder"));
+
+        // The device that asked, bound to the daemon it pinned, signs in.
+        let signed = sign(victim, victim);
+        assert_eq!(
+            hub.verify(&signed, victim, keys).unwrap().person_id,
+            person_id
+        );
     }
 
     #[test]

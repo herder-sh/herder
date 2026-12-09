@@ -56,7 +56,7 @@ pub(crate) type Ws =
 
 use crate::auth::browser::BrowserLogins;
 use crate::auth::control::advertised;
-use crate::auth::{self, Auth};
+use crate::auth::{self, Auth, Binding};
 use crate::aws::Aws;
 use crate::bots::Bots;
 use crate::config::AccountSettings;
@@ -80,6 +80,8 @@ pub struct Identity {
     pub user_id: UserId,
     /// The device the connection comes from.
     pub device_id: DeviceId,
+    /// Its certificate's fingerprint, which its passkey assertions are bound to.
+    pub fingerprint: String,
     /// The user's role on this daemon.
     pub role: Role,
     /// The person, for a device signed in as one; `None` for a per-daemon user.
@@ -392,15 +394,20 @@ impl<B: Backend> Shared<B> {
             }
             CommandBody::AddPasskey { passkey, assertion } => {
                 let person_id = self.caller(identity)?;
-                self.auth.add_passkey(&person_id, &passkey, &assertion)?;
+                self.auth
+                    .add_passkey(&person_id, &passkey, &assertion, self.binding(identity))?;
             }
             CommandBody::RemovePasskey {
                 credential_id,
                 assertion,
             } => {
                 let person_id = self.caller(identity)?;
-                self.auth
-                    .remove_passkey(&person_id, &credential_id, &assertion)?;
+                self.auth.remove_passkey(
+                    &person_id,
+                    &credential_id,
+                    &assertion,
+                    self.binding(identity),
+                )?;
             }
             CommandBody::ApproveLogin { code, assertion } => {
                 self.assert(identity, &assertion)?;
@@ -413,7 +420,10 @@ impl<B: Backend> Shared<B> {
                     warn!(user_id = %identity.user_id, "claim refused: {}", err.message);
                     err
                 };
-                let proven = self.auth.verify_claimer(&person).map_err(refused)?;
+                let proven = self
+                    .auth
+                    .verify_claimer(&person, self.binding(identity))
+                    .map_err(refused)?;
                 let person_id = proven.person_id.clone();
                 let claimed = self
                     .claim(&identity.user_id, proven, &also)
@@ -437,7 +447,8 @@ impl<B: Backend> Shared<B> {
                         message: "claim this daemon with your passkey first".to_owned(),
                     });
                 };
-                self.auth.verify_assertion(&person_id, &assertion)?;
+                self.auth
+                    .verify_assertion(&person_id, &assertion, self.binding(identity))?;
                 match decision {
                     LeftoverDecision::ItsMe => self.auth.claim_leftover(&user_id, &person_id)?,
                     LeftoverDecision::Remove => self.auth.remove_user(&user_id)?,
@@ -450,7 +461,8 @@ impl<B: Backend> Shared<B> {
                         message: "claim this daemon with your passkey first".to_owned(),
                     });
                 };
-                self.auth.merge_person(&from, &person_id, &assertion)?;
+                self.auth
+                    .merge_person(&from, &person_id, &assertion, self.binding(identity))?;
                 self.sign_browsers_out(&from);
             }
             CommandBody::InspectBrowserLogin { code } => {
@@ -588,7 +600,17 @@ impl<B: Backend> Shared<B> {
     /// Refuses unless `assertion`, over a fresh challenge, is by `identity`'s person.
     fn assert(&self, identity: &Identity, assertion: &PasskeyAssertion) -> Result<(), ErrorInfo> {
         let person_id = self.caller(identity)?;
-        self.auth.verify_assertion(&person_id, assertion)
+        self.auth
+            .verify_assertion(&person_id, assertion, self.binding(identity))
+    }
+
+    /// What `identity`'s connection binds its passkey assertions to: this daemon's certificate
+    /// and the device's.
+    fn binding<'a>(&'a self, identity: &'a Identity) -> Binding<'a> {
+        Binding {
+            daemon: self.tls.fingerprint(),
+            device: &identity.fingerprint,
+        }
     }
 
     /// The browser sign-ins, on a hub with a web hostname.
@@ -650,7 +672,7 @@ impl<B: Backend> Shared<B> {
             }
         };
         Ok(CommandResult::PasskeyChallenge {
-            challenge: self.auth.challenge()?,
+            challenge: self.auth.challenge(self.binding(identity))?,
             registration,
         })
     }

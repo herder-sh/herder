@@ -21,10 +21,22 @@ use herder_client_core::{Client, Error, Machine};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::Auth;
+use super::{Auth, Binding};
 use crate::ws::Identity;
 
 const FIXTURES: &str = include_str!("fixtures/passkeys.json");
+
+/// The daemon certificate fingerprint a test binds challenges to where it signs in on an
+/// [`Auth`] directly, with no TLS connection.
+pub const DAEMON: &str = "test-daemon";
+
+/// The connection of the device with certificate `device` to a test's [`Auth`].
+pub fn on(device: &str) -> Binding<'_> {
+    Binding {
+        daemon: DAEMON,
+        device,
+    }
+}
 
 /// User verified, in the authenticator data's flags.
 const VERIFIED: u8 = 0x04;
@@ -117,9 +129,9 @@ impl Authenticator {
     /// Signs the device with certificate `fingerprint` in to `auth` as this passkey's person,
     /// with a fresh assertion.
     pub fn sign_in(&self, auth: &Auth, fingerprint: &str) -> Identity {
-        let assertion = self.assert(&auth.challenge().unwrap());
+        let assertion = self.fresh(auth, fingerprint);
         auth.sign_in(
-            fingerprint,
+            on(fingerprint),
             "test",
             SignIn::Passkey { assertion },
             &CancellationToken::new(),
@@ -155,7 +167,26 @@ impl Authenticator {
         )
     }
 
-    /// Signs `challenge`.
+    /// Signs a fresh challenge of `auth` for the device with certificate `device`, bound to
+    /// its connection as `herder-client-core` binds it.
+    pub fn fresh(&self, auth: &Auth, device: &str) -> PasskeyAssertion {
+        self.assert_on(&auth.challenge(on(device)).unwrap(), on(device))
+    }
+
+    /// Signs `challenge`, a daemon's own, bound to `binding`'s connection.
+    pub fn assert_on(
+        &self,
+        challenge: &PasskeyChallenge,
+        binding: Binding<'_>,
+    ) -> PasskeyAssertion {
+        let bound = PasskeyChallenge {
+            challenge: binding.bind(&challenge.challenge),
+            ..challenge.clone()
+        };
+        self.assert(&bound)
+    }
+
+    /// Signs `challenge` as it is: one `herder-client-core` bound already.
     pub fn assert(&self, challenge: &PasskeyChallenge) -> PasskeyAssertion {
         assert!(
             self.allowed(challenge),
@@ -330,10 +361,10 @@ pub async fn sign_in(
 /// `role` and the recorded passkey `name`: how a test puts someone on a daemon without a client.
 pub fn enroll(auth: &Auth, name: &str, role: Role, fingerprint: &str) -> (Authenticator, Identity) {
     let join = Join::open(auth, role);
-    let (_, creation) = auth.sign_in_challenge().unwrap();
+    let (_, creation) = auth.sign_in_challenge(on(fingerprint)).unwrap();
     let (passkey, sign_in) = join.sign_in(name, &creation.unwrap());
     let identity = auth
-        .sign_in(fingerprint, "test", sign_in, &CancellationToken::new())
+        .sign_in(on(fingerprint), "test", sign_in, &CancellationToken::new())
         .unwrap();
     (passkey, identity)
 }
@@ -349,13 +380,13 @@ pub fn enroll_known(
 ) -> (Authenticator, Identity) {
     let passkey = Authenticator::known(name);
     let join = Join::open(auth, role);
-    let (challenge, _) = auth.sign_in_challenge().unwrap();
+    let (challenge, _) = auth.sign_in_challenge(on(fingerprint)).unwrap();
     let person = NewPerson {
         name: name.to_owned(),
         passkey: PersonPasskey::Existing {
             person_id: PersonId::new(known_person(name).to_string()),
             key: passkey.key(),
-            assertion: passkey.assert(&challenge),
+            assertion: passkey.assert_on(&challenge, on(fingerprint)),
         },
     };
     let sign_in = match join.claim {
@@ -369,7 +400,7 @@ pub fn enroll_known(
         },
     };
     let identity = auth
-        .sign_in(fingerprint, "test", sign_in, &CancellationToken::new())
+        .sign_in(on(fingerprint), "test", sign_in, &CancellationToken::new())
         .unwrap();
     (passkey, identity)
 }

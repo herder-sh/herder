@@ -17,7 +17,7 @@ use futures_util::SinkExt;
 use herder_protocol::{
     ClientHello, ClientMessage, Command, CommandBody, CommandResult, ErrorCode, ErrorInfo,
     PROTOCOL_VERSION, PasskeyChallenge, PasskeyCreation, ServerMessage, SignIn, SignInPass,
-    Timestamp,
+    Timestamp, bind_passkey_challenge,
 };
 use tokio::sync::Mutex;
 use tokio_tungstenite::tungstenite::Message;
@@ -90,6 +90,11 @@ pub(crate) async fn start(
         });
     };
     challenge.allow_credentials = passkeys;
+    challenge.challenge = bind_passkey_challenge(
+        &challenge.challenge,
+        &saved.fingerprint,
+        &device.fingerprint(),
+    );
     Ok(PendingSignIn {
         client: client.clone(),
         challenge,
@@ -158,8 +163,9 @@ pub(crate) async fn log_in(
 }
 
 impl PendingSignIn {
-    /// What an existing passkey signs, for every way of signing in but a login; its
-    /// `allow_credentials` are the passkeys [`Client::sign_in`] was given.
+    /// What an existing passkey signs, for every way of signing in but a login, bound to this
+    /// connection ([`herder_protocol::bind_passkey_challenge`]); its `allow_credentials` are
+    /// the passkeys [`Client::sign_in`] was given.
     pub fn challenge(&self) -> PasskeyChallenge {
         self.challenge.clone()
     }

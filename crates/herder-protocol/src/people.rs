@@ -9,9 +9,17 @@
 //!
 //! Passkey messages follow WebAuthn's JSON encoding (`PublicKeyCredential.toJSON()`): camelCase
 //! names, and binary values as base64url without padding.
+//!
+//! A passkey never signs a daemon's challenge itself: it signs the challenge bound to the
+//! connection ([`bind_passkey_challenge`]), so an assertion only ever works for the device that
+//! asked for it, on the daemon whose certificate that device pinned. A relying party's origin
+//! cannot do that here, as every herder passkey's is `https://herder.sh`.
 
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use crate::{PersonId, Role, Timestamp, UserDevice};
 
@@ -20,6 +28,32 @@ pub const PASSKEY_RP_ID: &str = "herder.sh";
 
 /// Seconds an assertion over a `passkey_challenge` stays acceptable.
 pub const PASSKEY_CHALLENGE_SECS: u64 = 60;
+
+/// What [`bind_passkey_challenge`] hashes first, so its hash is never another's.
+const BOUND_CHALLENGE_LABEL: &[u8] = b"herder passkey challenge v1";
+
+/// What a device's passkey signs for `challenge`, a daemon's [`PasskeyChallenge::challenge`]:
+/// SHA-256 over a fixed label then, each prefixed by its length as eight big-endian bytes, the
+/// challenge as the daemon sent it, `daemon`, the certificate fingerprint the device pinned for
+/// that daemon, and `device`, the fingerprint of the device's own certificate, as base64url.
+/// Fingerprints are SHA-256 as hex, compared in lowercase.
+///
+/// The daemon computes the same from its own certificate and the certificate of the connection
+/// that hands the assertion in, and refuses any other. So an assertion a fake daemon had signed
+/// signs it in nowhere, and nor does one handed in by another device than the one that asked.
+pub fn bind_passkey_challenge(challenge: &str, daemon: &str, device: &str) -> String {
+    let mut hash = Sha256::new();
+    hash.update(BOUND_CHALLENGE_LABEL);
+    for field in [
+        challenge.to_owned(),
+        daemon.to_ascii_lowercase(),
+        device.to_ascii_lowercase(),
+    ] {
+        hash.update((field.len() as u64).to_be_bytes());
+        hash.update(field.as_bytes());
+    }
+    URL_SAFE_NO_PAD.encode(hash.finalize())
+}
 
 /// How a device the daemon does not know signs in, answering `sign_in_challenge`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -122,7 +156,8 @@ pub enum PersonPasskey {
 pub struct PasskeyChallenge {
     /// Relying party; always [`PASSKEY_RP_ID`].
     pub rp_id: String,
-    /// The challenge, base64url.
+    /// The challenge, base64url. A passkey signs it bound to the connection
+    /// ([`bind_passkey_challenge`]): `herder-client-core` hands apps that instead.
     pub challenge: String,
     /// When the daemon stops accepting an assertion over it.
     #[schemars(with = "crate::TimestampSchema")]

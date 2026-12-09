@@ -94,7 +94,7 @@ use herder_protocol::{
     ApprovalRequest, ClientHello, ClientMessage, Command, CommandBody, CommandId, CommandResult,
     Cursor, ErrorInfo, FailoverSettings, MAX_MESSAGE_BYTES, PROTOCOL_VERSION, PasskeyAssertion,
     PasskeyChallenge, PasskeyCreation, PersonId, Project, Role, ServerHello, ServerMessage,
-    SessionId, TerminalId, Timestamp, UserId, deflate,
+    SessionId, TerminalId, Timestamp, UserId, bind_passkey_challenge, deflate,
 };
 use ring::rand::{SecureRandom, SystemRandom};
 use rustls::pki_types::ServerName;
@@ -1033,7 +1033,8 @@ impl Supervisor {
     }
 
     /// [`Self::send`], also saying how long the command waited for a connection and how long
-    /// on it.
+    /// on it. A passkey challenge comes back bound to this connection, ready to sign
+    /// ([`herder_protocol::bind_passkey_challenge`]).
     pub(crate) async fn send_measured(&self, command: Command) -> Result<(Answer, Sent), Error> {
         if self.demo.is_some() {
             let answer = self.demo_answer(&command.body)?;
@@ -1048,10 +1049,21 @@ impl Supervisor {
         self.ops
             .send(Op::Command(command, reply))
             .map_err(|_| Error::Closed)?;
-        let answer = tokio::select! {
+        let mut answer = tokio::select! {
             () = self.stop.cancelled() => Err(Error::Closed),
             answer = answer => answer.map_err(|_| Error::Closed),
         }?;
+        if let Ok(CommandResult::PasskeyChallenge { challenge, .. }) = &mut answer {
+            let device =
+                DeviceKey::from_pem(&self.saved.device_key).map_err(|err| Error::Local {
+                    message: format!("the device key of {}: {err:#}", self.saved.name),
+                })?;
+            challenge.challenge = bind_passkey_challenge(
+                &challenge.challenge,
+                &self.saved.fingerprint,
+                &device.fingerprint(),
+            );
+        }
         let answered = Instant::now();
         let (made, now) = {
             let state = self.lock();

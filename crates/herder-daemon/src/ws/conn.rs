@@ -913,7 +913,11 @@ async fn sign_in<B: Backend>(
     client: &str,
     cancel: &CancellationToken,
 ) -> Result<Identity, auth::SignInRefused> {
-    let (challenge, registration) = shared.auth.sign_in_challenge()?;
+    let binding = auth::Binding {
+        daemon: shared.tls.fingerprint(),
+        device,
+    };
+    let (challenge, registration) = shared.auth.sign_in_challenge(binding)?;
     outbox.push(ServerMessage::SignInChallenge {
         challenge,
         registration,
@@ -939,7 +943,7 @@ async fn sign_in<B: Backend>(
         None => return Err(refused("the connection closed")),
     };
     if method != SignIn::StartLogin {
-        return shared.auth.sign_in(device, client, method, cancel);
+        return shared.auth.sign_in(binding, client, method, cancel);
     }
     let request = shared.auth.start_login(device, client)?;
     outbox.push(ServerMessage::LoginRequest {
@@ -1100,7 +1104,8 @@ mod tests {
                 name: "Tomas".into(),
                 passkey: PersonPasskey::Register { registration },
             };
-            let assertion = passkey.assert(&passkeys.challenge().unwrap());
+            let stranger = crate::auth::authenticator::on("fp-stranger");
+            let assertion = passkey.assert_on(&passkeys.challenge(stranger).unwrap(), stranger);
             [
                 ClientMessage::Hello(ClientHello {
                     protocol_version: PROTOCOL_VERSION,

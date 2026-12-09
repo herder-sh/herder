@@ -493,6 +493,9 @@ struct Client {
     /// Bytes of the frames' payloads read so far, and how many frames were compressed.
     received: usize,
     compressed: usize,
+    /// The daemon certificate fingerprint pinned and the device's own, which every passkey
+    /// challenge the client reads is bound to, as `herder-client-core` binds it.
+    binding: (String, String),
 }
 
 impl Client {
@@ -512,7 +515,9 @@ impl Client {
             socket.set_recv_buffer_size(size).unwrap();
         }
         let tcp = socket.connect(addr).await.unwrap();
-        Self::over(Transport::Tcp(tcp), addr, &config, code).await
+        let mut client = Self::over(Transport::Tcp(tcp), addr, &config, code).await?;
+        client.binding = (fingerprint.to_owned(), device.fingerprint());
+        Ok(client)
     }
 
     /// Connects through the tunnel listener at `tunnel`, as `cloudflared` relays a client that
@@ -525,7 +530,9 @@ impl Client {
     ) -> anyhow::Result<Self> {
         let config = client_config(fingerprint, device).unwrap();
         let frames = Transport::Tunnel(Box::new(tunnel_from(tunnel, CLIENT_IP, origin).await?));
-        Ok(Self::over(frames, tunnel, &config, None).await?)
+        let mut client = Self::over(frames, tunnel, &config, None).await?;
+        client.binding = (fingerprint.to_owned(), device.fingerprint());
+        Ok(client)
     }
 
     /// The TLS and WebSocket handshakes over `transport`.
@@ -555,6 +562,7 @@ impl Client {
             inbox: VecDeque::new(),
             received: 0,
             compressed: 0,
+            binding: Default::default(),
         })
     }
 
@@ -599,9 +607,21 @@ impl Client {
     }
 
     async fn recv(&mut self) -> ServerMessage {
-        self.try_recv()
+        let mut message = self
+            .try_recv()
             .await
-            .expect("the server closed the connection")
+            .expect("the server closed the connection");
+        if let ServerMessage::SignInChallenge { challenge, .. }
+        | ServerMessage::CommandAccepted {
+            result: CommandResult::PasskeyChallenge { challenge, .. },
+            ..
+        } = &mut message
+        {
+            let (daemon, device) = &self.binding;
+            challenge.challenge =
+                herder_protocol::bind_passkey_challenge(&challenge.challenge, daemon, device);
+        }
+        message
     }
 
     /// Says hello and reads the server hello and the lists that follow it.
@@ -653,6 +673,24 @@ impl Client {
         };
         self.lists(&hello).await;
         hello
+    }
+
+    /// Says hello with `sign_in` and returns the daemon's challenge as it sent it, unbound.
+    async fn raw_sign_in_challenge(&mut self) -> PasskeyChallenge {
+        self.send(&ClientMessage::Hello(ClientHello {
+            protocol_version: PROTOCOL_VERSION,
+            client: "test".into(),
+            resume: Vec::new(),
+            pairing_code: None,
+            sign_in: true,
+            passkey: true,
+            deflate: false,
+        }))
+        .await;
+        let Some(ServerMessage::SignInChallenge { challenge, .. }) = self.try_recv().await else {
+            panic!("expected a sign-in challenge");
+        };
+        challenge
     }
 
     /// Reads the lists that follow the server hello.
@@ -3254,6 +3292,55 @@ async fn an_owner_signs_the_host_in_to_aws() {
     assert!(matches!(member.recv().await, ServerMessage::Synced { .. }));
 }
 
+/// The relay a fake fleet link sets up: a fake hub signs in to the real one under the
+/// attacker's device key, has the victim's passkey sign the challenge it got, and hands the
+/// assertion in on its own connection. However the victim's device signed it, nothing is signed
+/// in; the victim's own sign-in works.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_passkey_sign_in_relayed_for_another_device_is_refused() {
+    let daemon = Daemon::start_fresh().await;
+    let (passkey, _) =
+        crate::auth::authenticator::enroll(&daemon.auth, "tomas", Role::Owner, "fp-mac");
+    let (victim, attacker) = (
+        DeviceKey::generate().unwrap(),
+        DeviceKey::generate().unwrap(),
+    );
+    let bind = herder_protocol::bind_passkey_challenge;
+    let signed_as: [&dyn Fn(&str) -> String; 3] = [
+        // The challenge itself, as every app signed it before.
+        &|challenge| challenge.to_owned(),
+        // Bound by the victim's device to the fake hub it pinned.
+        &|challenge| bind(challenge, "fake-hub", &victim.fingerprint()),
+        // Bound to the real hub, but for the victim's device.
+        &|challenge| bind(challenge, &daemon.fingerprint, &victim.fingerprint()),
+    ];
+    for signed in signed_as {
+        let mut relay = daemon.client_on(&attacker, None).await;
+        let challenge = relay.raw_sign_in_challenge().await;
+        let assertion = passkey.assert_raw(&signed(&challenge.challenge), "https://herder.sh");
+        relay
+            .send(&ClientMessage::SignIn(SignIn::Passkey { assertion }))
+            .await;
+        let answer = relay.try_recv().await;
+        assert!(
+            matches!(answer, Some(ServerMessage::Error { .. })),
+            "the relayed sign-in was answered {answer:?}"
+        );
+        assert!(!daemon.auth.is_paired(&attacker.fingerprint()));
+    }
+
+    // The victim's device signs in with the challenge bound to its own connection.
+    let signed_in = daemon
+        .client_on(&victim, None)
+        .await
+        .sign_in(|challenge, _| SignIn::Passkey {
+            assertion: passkey.assert(&challenge),
+        })
+        .await;
+    assert_eq!(signed_in.role, Role::Owner);
+    assert!(daemon.auth.is_paired(&victim.fingerprint()));
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_fresh_daemon_gets_its_first_owner_by_an_assertion_and_their_devices_need_no_code() {
     let daemon = Daemon::start_fresh().await;
@@ -3881,7 +3968,11 @@ async fn a_member_adds_a_passkey_and_removes_their_old_one() {
     assert!(
         daemon
             .auth
-            .verify_assertion(&sam_id, &old.assert(&daemon.auth.challenge().unwrap()))
+            .verify_assertion(
+                &sam_id,
+                &old.fresh(&daemon.auth, "fp-sam"),
+                crate::auth::authenticator::on("fp-sam")
+            )
             .is_err()
     );
 }

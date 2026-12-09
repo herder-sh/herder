@@ -57,6 +57,7 @@ use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
 use webauthn_rs::prelude::AuthenticationResult;
 
+pub use passkeys::Binding;
 use passkeys::{Key, Passkeys, Reason, Refused};
 
 use crate::data_dir::write_private;
@@ -650,6 +651,7 @@ impl Auth {
         Ok(Identity {
             user_id: user.user_id,
             device_id: device.device_id,
+            fingerprint: device.fingerprint,
             role: user.role,
             person_id: None,
         })
@@ -1043,10 +1045,10 @@ impl Auth {
         Ok((code, expires_at))
     }
 
-    /// A fresh challenge for a passkey to sign: for a sign-in, or for a command that needs a
-    /// fresh assertion.
-    pub fn challenge(&self) -> Result<PasskeyChallenge, ErrorInfo> {
-        self.passkeys.challenge()
+    /// A fresh challenge for a passkey to sign, bound to `binding`'s connection: for a
+    /// sign-in, or for a command that needs a fresh assertion.
+    pub fn challenge(&self, binding: Binding<'_>) -> Result<PasskeyChallenge, ErrorInfo> {
+        self.passkeys.challenge(binding)
     }
 
     /// A fresh challenge to create a passkey for a new person from.
@@ -1059,10 +1061,11 @@ impl Auth {
         self.passkeys.creation_of(person_id)
     }
 
-    /// What a device signing in signs, and what a new passkey is created from while the
-    /// daemon takes a claim or an invite.
+    /// What a device signing in on `binding`'s connection signs, and what a new passkey is
+    /// created from while the daemon takes a claim or an invite.
     pub fn sign_in_challenge(
         &self,
+        binding: Binding<'_>,
     ) -> Result<(PasskeyChallenge, Option<PasskeyCreation>), ErrorInfo> {
         let creating = {
             let mut state = self.lock();
@@ -1078,22 +1081,35 @@ impl Auth {
             true => Some(self.passkeys.creation()?),
             false => None,
         };
-        Ok((self.passkeys.challenge()?, creation))
+        Ok((self.passkeys.challenge(binding)?, creation))
     }
 
     /// Verifies the passkey `person` holds, by its registration or by an assertion over a
-    /// fresh challenge, without adding them to this daemon.
-    pub fn verify_new_person(&self, person: &NewPerson) -> Result<ProvenPerson, ErrorInfo> {
-        Ok(self.prove(person, false)?)
+    /// fresh challenge bound to `binding`'s connection, without adding them to this daemon.
+    pub fn verify_new_person(
+        &self,
+        person: &NewPerson,
+        binding: Binding<'_>,
+    ) -> Result<ProvenPerson, ErrorInfo> {
+        Ok(self.prove(person, binding, false)?)
     }
 
     /// [`Auth::verify_new_person`] for a claim, whose assertion may sign a batch of daemons'
     /// challenges, this daemon's among them: one Face ID claims every machine.
-    pub fn verify_claimer(&self, person: &NewPerson) -> Result<ProvenPerson, ErrorInfo> {
-        Ok(self.prove(person, true)?)
+    pub fn verify_claimer(
+        &self,
+        person: &NewPerson,
+        binding: Binding<'_>,
+    ) -> Result<ProvenPerson, ErrorInfo> {
+        Ok(self.prove(person, binding, true)?)
     }
 
-    fn prove(&self, person: &NewPerson, batch: bool) -> Result<ProvenPerson, Refused> {
+    fn prove(
+        &self,
+        person: &NewPerson,
+        binding: Binding<'_>,
+        batch: bool,
+    ) -> Result<ProvenPerson, Refused> {
         let name = user_name(&person.name)
             .map_err(|err| bad_request(&err.to_string()))?
             .to_owned();
@@ -1113,8 +1129,8 @@ impl Auth {
                     }
                 };
                 let asserted = match batch {
-                    true => self.passkeys.verify_batch(assertion, keys)?,
-                    false => self.passkeys.verify(assertion, keys)?,
+                    true => self.passkeys.verify_batch(assertion, binding, keys)?,
+                    false => self.passkeys.verify(assertion, binding, keys)?,
                 };
                 passkey.note(&asserted.result);
                 (asserted.person_id, passkey)
@@ -1127,14 +1143,16 @@ impl Auth {
         })
     }
 
-    /// Verifies that `assertion`, over a fresh challenge, is by a passkey of `person_id`.
+    /// Verifies that `assertion`, over a fresh challenge bound to `binding`'s connection, is by
+    /// a passkey of `person_id`.
     pub fn verify_assertion(
         &self,
         person_id: &PersonId,
         assertion: &PasskeyAssertion,
+        binding: Binding<'_>,
     ) -> Result<(), ErrorInfo> {
         let mut state = self.lock();
-        let asserted = self.passkeys.verify(assertion, |id| {
+        let asserted = self.passkeys.verify(assertion, binding, |id| {
             if id == person_id {
                 state.users.keys(id)
             } else {
@@ -1145,15 +1163,16 @@ impl Auth {
         Ok(())
     }
 
-    /// Signs in the device with certificate `fingerprint` as a person, by `method`, and lists
-    /// it under them. `connection` is cancelled if the device or person is revoked.
+    /// Signs in the device of `binding`'s connection as a person, by `method`, and lists it
+    /// under them. `connection` is cancelled if the device or person is revoked.
     pub fn sign_in(
         &self,
-        fingerprint: &str,
+        binding: Binding<'_>,
         client: &str,
         method: SignIn,
         connection: &CancellationToken,
     ) -> Result<Identity, SignInRefused> {
+        let fingerprint = binding.device;
         let mut state = self.lock();
         if state.users.device(fingerprint).is_some() {
             return Err(bad_request("this device is paired already").into());
@@ -1173,7 +1192,7 @@ impl Auth {
             SignIn::Passkey { assertion } => {
                 let asserted = self
                     .passkeys
-                    .verify(&assertion, |id| users.keys(id))
+                    .verify(&assertion, binding, |id| users.keys(id))
                     .map_err(|refused| SignInRefused {
                         refusal: refused.reason.map(|reason| users.refusal(reason)),
                         error: refused.error,
@@ -1207,7 +1226,7 @@ impl Auth {
                     )
                     .into());
                 }
-                let proven = self.prove(&person, false).map_err(unverified)?;
+                let proven = self.prove(&person, binding, false).map_err(unverified)?;
                 let person_id = proven.person_id.clone();
                 add_person(&mut users, proven, Role::Owner);
                 person_id
@@ -1222,7 +1241,7 @@ impl Auth {
                         );
                     }
                 };
-                let proven = self.prove(&person, false).map_err(unverified)?;
+                let proven = self.prove(&person, binding, false).map_err(unverified)?;
                 if users.person(&proven.person_id).is_some() {
                     return Err(conflict(
                         "you are on this daemon already; sign in with your passkey",
@@ -1262,6 +1281,7 @@ impl Auth {
         Ok(Identity {
             user_id: person.user_id(),
             device_id: device.device_id,
+            fingerprint: device.fingerprint,
             role: person.role,
             person_id: Some(person.person_id),
         })
@@ -1432,6 +1452,7 @@ impl Auth {
         person_id: &PersonId,
         passkey: &PersonPasskey,
         assertion: &PasskeyAssertion,
+        binding: Binding<'_>,
     ) -> Result<(), ErrorInfo> {
         let mut state = self.lock();
         let Some(person) = state.users.person(person_id).cloned() else {
@@ -1443,7 +1464,7 @@ impl Auth {
         };
         let (asserted, key) = match passkey {
             PersonPasskey::Register { registration } => {
-                let asserted = self.passkeys.verify(assertion, theirs)?;
+                let asserted = self.passkeys.verify(assertion, binding, theirs)?;
                 let (created_for, key) = self.passkeys.register(registration)?;
                 if &created_for != person_id {
                     return Err(bad_request("that passkey was created for another person"));
@@ -1466,9 +1487,9 @@ impl Auth {
                     true => vec![key.clone()],
                     false => Vec::new(),
                 };
-                let (asserted, proven) = self
-                    .passkeys
-                    .verify_both((assertion, theirs), (by_key, new))?;
+                let (asserted, proven) =
+                    self.passkeys
+                        .verify_both(binding, (assertion, theirs), (by_key, new))?;
                 key.note(&proven.result);
                 (asserted, key)
             }
@@ -1495,6 +1516,7 @@ impl Auth {
         person_id: &PersonId,
         credential_id: &str,
         assertion: &PasskeyAssertion,
+        binding: Binding<'_>,
     ) -> Result<(), ErrorInfo> {
         let mut state = self.lock();
         let Some(person) = state.users.person(person_id).cloned() else {
@@ -1514,7 +1536,7 @@ impl Auth {
         }
         let asserted = self
             .passkeys
-            .verify(assertion, |id| match id == person_id {
+            .verify(assertion, binding, |id| match id == person_id {
                 true => person.passkeys.clone(),
                 false => Vec::new(),
             })?;
@@ -1785,6 +1807,7 @@ fn identity(users: &Users, fingerprint: &str) -> Option<(Identity, DeviceRole)> 
     let identity = Identity {
         user_id: device.user_id.clone(),
         device_id: device.device_id.clone(),
+        fingerprint: device.fingerprint.clone(),
         role,
         person_id,
     };
@@ -2524,7 +2547,7 @@ mod people_tests {
 
     use herder_protocol::CommandBody;
 
-    use super::authenticator::{self, Authenticator};
+    use super::authenticator::{self, Authenticator, on};
     use super::passkeys::Passkeys;
     use super::{Auth, DeviceRole, Identity};
 
@@ -2543,7 +2566,7 @@ mod people_tests {
         fingerprint: &str,
         method: SignIn,
     ) -> Result<Identity, super::SignInRefused> {
-        auth.sign_in(fingerprint, "test", method, &CancellationToken::new())
+        auth.sign_in(on(fingerprint), "test", method, &CancellationToken::new())
     }
 
     use herder_protocol::ErrorInfo;
@@ -2551,7 +2574,7 @@ mod people_tests {
     /// Claims a fresh `auth` as Tomas with a passkey created now, from the Mac.
     fn claim(auth: &Auth) -> (Identity, Authenticator) {
         let (code, _) = auth.open_claim().unwrap();
-        let (_, creation) = auth.sign_in_challenge().unwrap();
+        let (_, creation) = auth.sign_in_challenge(on("fp-mac")).unwrap();
         let (passkey, registration) = Authenticator::register("tomas", &creation.unwrap());
         let method = SignIn::ClaimOwnership {
             code,
@@ -2595,15 +2618,37 @@ mod people_tests {
         let refused = sign_in(&auth, "fp-mac", claim_with(&auth, &code)).unwrap_err();
         assert_eq!(refused.code, ErrorCode::Forbidden);
         assert_eq!(auth.owner(), None);
-        assert!(auth.sign_in_challenge().unwrap().1.is_none());
+        assert!(auth.sign_in_challenge(on("fp-mac")).unwrap().1.is_none());
         // A new window takes the owner.
         let (code, _) = auth.open_claim().unwrap();
         assert!(sign_in(&auth, "fp-mac", claim_with(&auth, &code)).is_ok());
     }
 
-    /// Asks `passkey` to sign a fresh challenge of `auth`.
+    /// The device Tomas claims from, and signs his commands on.
+    const MAC: &str = "fp-mac";
+
+    /// Asks `passkey` to sign a fresh challenge of `auth` on Tomas's Mac.
     fn fresh(auth: &Auth, passkey: &Authenticator) -> herder_protocol::PasskeyAssertion {
-        passkey.assert(&auth.challenge().unwrap())
+        fresh_on(auth, passkey, MAC)
+    }
+
+    /// Asks `passkey` to sign a fresh challenge of `auth` for the device `device`.
+    fn fresh_on(
+        auth: &Auth,
+        passkey: &Authenticator,
+        device: &str,
+    ) -> herder_protocol::PasskeyAssertion {
+        passkey.fresh(auth, device)
+    }
+
+    /// A fresh challenge of `auth` as an app on the device `device` gets it: bound to its
+    /// connection.
+    fn bound(auth: &Auth, device: &str) -> herder_protocol::PasskeyChallenge {
+        let challenge = auth.challenge(on(device)).unwrap();
+        herder_protocol::PasskeyChallenge {
+            challenge: on(device).bind(&challenge.challenge),
+            ..challenge
+        }
     }
 
     #[test]
@@ -2625,30 +2670,37 @@ mod people_tests {
         );
 
         let keys = |_: &herder_protocol::PersonId| vec![key.clone()];
-        let assertion = passkey.assert(&passkeys.challenge().unwrap());
+        let assertion = passkey.assert_on(&passkeys.challenge(on(MAC)).unwrap(), on(MAC));
         assert_eq!(
-            passkeys.verify(&assertion, keys).unwrap().person_id,
+            passkeys
+                .verify(&assertion, on(MAC), keys)
+                .unwrap()
+                .person_id,
             person_id
         );
         // So does an assertion's challenge.
-        assert!(passkeys.verify(&assertion, keys).is_err());
+        assert!(passkeys.verify(&assertion, on(MAC), keys).is_err());
 
         // Another origin, another key, or a forged signature does not verify.
-        let challenge = passkeys.challenge().unwrap().challenge;
+        let challenge = on(MAC).bind(&passkeys.challenge(on(MAC)).unwrap().challenge);
         let phished = passkey.assert_raw(&challenge, "https://herder.example");
-        assert!(passkeys.verify(&phished, keys).is_err());
+        assert!(passkeys.verify(&phished, on(MAC), keys).is_err());
         let sam = Authenticator::new("sam", &passkey.user_handle);
         assert!(
             passkeys
-                .verify(&sam.assert(&passkeys.challenge().unwrap()), keys)
+                .verify(
+                    &sam.assert_on(&passkeys.challenge(on(MAC)).unwrap(), on(MAC)),
+                    on(MAC),
+                    keys
+                )
                 .is_err()
         );
-        let mut forged = passkey.assert(&passkeys.challenge().unwrap());
+        let mut forged = passkey.assert_on(&passkeys.challenge(on(MAC)).unwrap(), on(MAC));
         forged.response.signature = sam
-            .assert(&passkeys.challenge().unwrap())
+            .assert_on(&passkeys.challenge(on(MAC)).unwrap(), on(MAC))
             .response
             .signature;
-        assert!(passkeys.verify(&forged, keys).is_err());
+        assert!(passkeys.verify(&forged, on(MAC), keys).is_err());
     }
 
     #[test]
@@ -2660,9 +2712,9 @@ mod people_tests {
         let person_id = tomas.person_id.clone().unwrap();
 
         let (_tmp, auth) = open();
-        assert!(auth.sign_in_challenge().unwrap().1.is_none());
+        assert!(auth.sign_in_challenge(on(MAC)).unwrap().1.is_none());
         let (code, _) = auth.open_claim().unwrap();
-        assert!(auth.sign_in_challenge().unwrap().1.is_some());
+        assert!(auth.sign_in_challenge(on(MAC)).unwrap().1.is_some());
         let claim = |code: &str| SignIn::ClaimOwnership {
             code: code.to_owned(),
             person: NewPerson {
@@ -2685,13 +2737,13 @@ mod people_tests {
         assert_eq!(owner.user_id, UserId::new(person_id.as_str()));
         assert_eq!(auth.owner(), Some(owner.user_id.clone()));
         // The window closed with its first owner.
-        assert!(auth.sign_in_challenge().unwrap().1.is_none());
+        assert!(auth.sign_in_challenge(on(MAC)).unwrap().1.is_none());
         assert!(sign_in(&auth, "fp-other", claim(&code)).is_err());
         assert!(auth.open_claim().is_err());
 
         // His iPhone holds the same passkey: an assertion is all it needs.
         let phone = SignIn::Passkey {
-            assertion: fresh(&auth, &passkey),
+            assertion: fresh_on(&auth, &passkey, "fp-phone"),
         };
         let phone = sign_in(&auth, "fp-phone", phone).unwrap();
         assert_eq!(phone.user_id, owner.user_id);
@@ -2713,7 +2765,7 @@ mod people_tests {
         // A passkey of nobody here signs nothing in.
         let stranger = Authenticator::new("sam", &uuid::Uuid::now_v7().into_bytes());
         let refused = SignIn::Passkey {
-            assertion: fresh(&auth, &stranger),
+            assertion: fresh_on(&auth, &stranger, "fp-stranger"),
         };
         assert_eq!(
             sign_in(&auth, "fp-stranger", refused).unwrap_err().code,
@@ -2731,8 +2783,12 @@ mod people_tests {
 
         let wrong = auth.approve_login(&tomas, "ZZZ-ZZZ").unwrap_err();
         assert_eq!(wrong.code, ErrorCode::NotFound);
-        auth.verify_assertion(tomas.person_id.as_ref().unwrap(), &fresh(&auth, &passkey))
-            .unwrap();
+        auth.verify_assertion(
+            tomas.person_id.as_ref().unwrap(),
+            &fresh(&auth, &passkey),
+            on(MAC),
+        )
+        .unwrap();
         let (device_id, client) = auth.approve_login(&tomas, &request.code).unwrap();
         assert_eq!(client, "herder-tui/0.7.0");
         request.approved.await.unwrap();
@@ -2785,7 +2841,7 @@ mod people_tests {
         let (tomas, _) = claim(&auth);
         let tomas_id = tomas.person_id.clone().unwrap();
         let (invite, _) = auth.invite(Role::Member).unwrap();
-        let (_, creation) = auth.sign_in_challenge().unwrap();
+        let (_, creation) = auth.sign_in_challenge(on(MAC)).unwrap();
         let (_, registration) = Authenticator::register("sam", &creation.unwrap());
         let accept = |registration| SignIn::AcceptInvite {
             invite: invite.clone(),
@@ -2798,7 +2854,7 @@ mod people_tests {
         assert_eq!(sam.role, Role::Member);
         let sam_id = sam.person_id.clone().unwrap();
         // An invite works once.
-        let (_, creation) = auth.sign_in_challenge().unwrap();
+        let (_, creation) = auth.sign_in_challenge(on(MAC)).unwrap();
         assert!(creation.is_none());
         let (_tmp2, other) = open();
         let (_, registration) = Authenticator::register("sam", &other.creation().unwrap());
@@ -2859,12 +2915,12 @@ mod people_tests {
         let (_tmp, auth) = open();
         let (tomas, passkey) = claim(&auth);
         let (invite, _) = auth.invite(Role::Owner).unwrap();
-        let (_, creation) = auth.sign_in_challenge().unwrap();
+        let (_, creation) = auth.sign_in_challenge(on(MAC)).unwrap();
         let (sam_passkey, registration) = Authenticator::register("sam", &creation.unwrap());
         let connection = CancellationToken::new();
         let sam = auth
             .sign_in(
-                "fp-sam",
+                on("fp-sam"),
                 "test",
                 SignIn::AcceptInvite {
                     invite,
@@ -2879,10 +2935,10 @@ mod people_tests {
         let phone = CancellationToken::new();
         let tomas_phone = auth
             .sign_in(
-                "fp-phone",
+                on("fp-phone"),
                 "test",
                 SignIn::Passkey {
-                    assertion: fresh(&auth, &passkey),
+                    assertion: fresh_on(&auth, &passkey, "fp-phone"),
                 },
                 &phone,
             )
@@ -2895,7 +2951,7 @@ mod people_tests {
         assert!(connection.is_cancelled());
         assert!(!auth.is_paired("fp-sam"));
         let gone = SignIn::Passkey {
-            assertion: fresh(&auth, &sam_passkey),
+            assertion: fresh_on(&auth, &sam_passkey, "fp-sam"),
         };
         assert!(sign_in(&auth, "fp-sam", gone).is_err());
         assert_eq!(auth.people().len(), 1);
@@ -2908,27 +2964,34 @@ mod people_tests {
         let (tomas, passkey) = claim(&auth);
         let tomas_id = tomas.person_id.unwrap();
         let assertion = fresh(&auth, &passkey);
-        auth.verify_assertion(&tomas_id, &assertion).unwrap();
+        auth.verify_assertion(&tomas_id, &assertion, on(MAC))
+            .unwrap();
         // Used once.
-        assert!(auth.verify_assertion(&tomas_id, &assertion).is_err());
+        assert!(
+            auth.verify_assertion(&tomas_id, &assertion, on(MAC))
+                .is_err()
+        );
         // Never minted here.
         assert!(
             auth.verify_assertion(
                 &tomas_id,
-                &passkey.assert_raw("bm90LW1pbnRlZA", "https://herder.sh")
+                &passkey.assert_raw("bm90LW1pbnRlZA", "https://herder.sh"),
+                on(MAC)
             )
             .is_err()
         );
         // By someone else's passkey.
         let other = herder_protocol::PersonId::new(uuid::Uuid::now_v7().to_string());
         assert!(
-            auth.verify_assertion(&other, &fresh(&auth, &passkey))
+            auth.verify_assertion(&other, &fresh(&auth, &passkey), on(MAC))
                 .is_err()
         );
         // Expired: challenges here last no time at all.
         auth.passkeys = Passkeys::with_ttl(Duration::ZERO).unwrap();
         let stale = fresh(&auth, &passkey);
-        let refused = auth.verify_assertion(&tomas_id, &stale).unwrap_err();
+        let refused = auth
+            .verify_assertion(&tomas_id, &stale, on(MAC))
+            .unwrap_err();
         assert!(refused.message.contains("expired"), "{}", refused.message);
     }
 
@@ -2951,15 +3014,15 @@ mod people_tests {
         let register = PersonPasskey::Register { registration };
 
         // Only one of his passkeys authorizes it.
-        let by_itself = second.assert(&auth.challenge().unwrap());
+        let by_itself = second.assert(&bound(&auth, MAC));
         let refused = auth
-            .add_passkey(&tomas_id, &register, &by_itself)
+            .add_passkey(&tomas_id, &register, &by_itself, on(MAC))
             .unwrap_err();
         assert_eq!(refused.code, ErrorCode::Forbidden);
 
         let (second, registration) = second_passkey(&auth, &tomas_id);
         let register = PersonPasskey::Register { registration };
-        auth.add_passkey(&tomas_id, &register, &fresh(&auth, &first))
+        auth.add_passkey(&tomas_id, &register, &fresh(&auth, &first), on(MAC))
             .unwrap();
         let keys = &auth.people()[0].passkeys;
         assert_eq!(keys.len(), 2);
@@ -2987,7 +3050,7 @@ mod people_tests {
 
         // A passkey of nobody here: the device is told whom to ask.
         let stranger = Authenticator::new("sam", &uuid::Uuid::now_v7().into_bytes());
-        let unknown = by_passkey(fresh(&auth, &stranger));
+        let unknown = by_passkey(fresh_on(&auth, &stranger, "fp-phone"));
         assert_eq!(unknown.error.code, ErrorCode::Forbidden);
         assert_eq!(
             unknown.refusal,
@@ -2999,7 +3062,7 @@ mod people_tests {
         // A passkey of Tomas's this daemon was never given: it names the one it knows him by,
         // and where that one lives.
         let (other, _) = second_passkey(&auth, &tomas_id);
-        let other_passkey = by_passkey(fresh(&auth, &other));
+        let other_passkey = by_passkey(fresh_on(&auth, &other, "fp-phone"));
         assert_eq!(other_passkey.error.code, ErrorCode::Forbidden);
         assert_eq!(
             other_passkey.refusal,
@@ -3012,13 +3075,13 @@ mod people_tests {
         );
 
         // His own passkey, signed without Face ID.
-        let skipped = by_passkey(first.assert_unverified(&auth.challenge().unwrap()));
+        let skipped = by_passkey(first.assert_unverified(&bound(&auth, "fp-phone")));
         assert_eq!(skipped.error.code, ErrorCode::Forbidden);
         assert_eq!(skipped.refusal, Some(SignInRefusal::UserNotVerified));
 
         // A bad signature by his passkey is refused with no reason to give.
-        let mut forged = fresh(&auth, &first);
-        forged.response.signature = fresh(&auth, &other).response.signature;
+        let mut forged = fresh_on(&auth, &first, "fp-phone");
+        forged.response.signature = fresh_on(&auth, &other, "fp-phone").response.signature;
         let forged = by_passkey(forged);
         assert_eq!(forged.error.code, ErrorCode::Forbidden);
         assert_eq!(forged.refusal, None);
@@ -3042,7 +3105,7 @@ mod people_tests {
         let skipped = refused(
             &auth,
             "fp-sam",
-            accept(newcomer.assert_unverified(&auth.challenge().unwrap())),
+            accept(newcomer.assert_unverified(&bound(&auth, "fp-sam"))),
         )
         .map(|_| ())
         .unwrap_err();
@@ -3066,6 +3129,7 @@ mod people_tests {
                 &tomas_id,
                 &PersonPasskey::Register { registration },
                 &fresh(&auth, &first),
+                on(MAC),
             )
             .unwrap_err();
         assert_eq!(refused.code, ErrorCode::BadRequest);
@@ -3083,6 +3147,7 @@ mod people_tests {
             &tomas_id,
             &PersonPasskey::Register { registration },
             &fresh(&mac, &first),
+            on(MAC),
         )
         .unwrap();
         let listed = mac.people()[0].passkeys.clone();
@@ -3107,7 +3172,7 @@ mod people_tests {
                 &hub,
                 "fp-phone",
                 SignIn::Passkey {
-                    assertion: fresh(&hub, &second)
+                    assertion: fresh_on(&hub, &second, "fp-phone")
                 }
             )
             .is_err()
@@ -3119,54 +3184,59 @@ mod people_tests {
             assertion: by_key,
         };
         // Both sign the same challenge.
-        let challenge = hub.challenge().unwrap();
+        let challenge = bound(&hub, MAC);
         let refused = hub
             .add_passkey(
                 &tomas_id,
                 &existing(&tomas_id, fresh(&hub, &second)),
                 &first.assert(&challenge),
+                on(MAC),
             )
             .unwrap_err();
         assert_eq!(refused.code, ErrorCode::BadRequest);
         // The key is the caller's own.
-        let challenge = hub.challenge().unwrap();
+        let challenge = bound(&hub, MAC);
         let someone = herder_protocol::PersonId::new(uuid::Uuid::now_v7().to_string());
         let refused = hub
             .add_passkey(
                 &tomas_id,
                 &existing(&someone, second.assert(&challenge)),
                 &first.assert(&challenge),
+                on(MAC),
             )
             .unwrap_err();
         assert_eq!(refused.code, ErrorCode::BadRequest);
         // The caller proves who they are with a passkey this daemon has.
-        let challenge = hub.challenge().unwrap();
+        let challenge = bound(&hub, MAC);
         let refused = hub
             .add_passkey(
                 &tomas_id,
                 &existing(&tomas_id, second.assert(&challenge)),
                 &second.assert(&challenge),
+                on(MAC),
             )
             .unwrap_err();
         assert_eq!(refused.code, ErrorCode::Forbidden);
         // And holds the new one: Sam's signature is no proof.
         let sam = Authenticator::new("sam", &first.user_handle);
-        let challenge = hub.challenge().unwrap();
+        let challenge = bound(&hub, MAC);
         let refused = hub
             .add_passkey(
                 &tomas_id,
                 &existing(&tomas_id, sam.assert(&challenge)),
                 &first.assert(&challenge),
+                on(MAC),
             )
             .unwrap_err();
         assert_eq!(refused.code, ErrorCode::Forbidden);
         assert_eq!(hub.people()[0].passkeys.len(), 1);
 
-        let challenge = hub.challenge().unwrap();
+        let challenge = bound(&hub, MAC);
         hub.add_passkey(
             &tomas_id,
             &existing(&tomas_id, second.assert(&challenge)),
             &first.assert(&challenge),
+            on(MAC),
         )
         .unwrap();
         // It keeps what the Mac knows of it.
@@ -3176,10 +3246,11 @@ mod people_tests {
             &tomas_id,
             &existing(&tomas_id, second.assert(&challenge)),
             &first.assert(&challenge),
+            on(MAC),
         );
         assert_eq!(replay.unwrap_err().code, ErrorCode::Conflict);
         assert_eq!(
-            hub.verify_assertion(&tomas_id, &first.assert(&challenge))
+            hub.verify_assertion(&tomas_id, &first.assert(&challenge), on(MAC))
                 .unwrap_err()
                 .code,
             ErrorCode::Forbidden
@@ -3199,27 +3270,27 @@ mod people_tests {
         let tomas_key = people[0].passkeys[0].clone();
 
         // Tomas's own, again.
-        let challenge = auth.challenge().unwrap();
+        let challenge = bound(&auth, MAC);
         let again = PersonPasskey::Existing {
             person_id: tomas_id.clone(),
             key: tomas_key,
             assertion: first.assert(&challenge),
         };
         let refused = auth
-            .add_passkey(&tomas_id, &again, &first.assert(&challenge))
+            .add_passkey(&tomas_id, &again, &first.assert(&challenge), on(MAC))
             .unwrap_err();
         assert_eq!(refused.code, ErrorCode::Conflict);
 
         // Sam's, whoever signs for it.
         let sam_as_tomas = Authenticator::new("sam", &first.user_handle);
-        let challenge = auth.challenge().unwrap();
+        let challenge = bound(&auth, MAC);
         let theirs = PersonPasskey::Existing {
             person_id: tomas_id.clone(),
             key: sams_key,
             assertion: sam_as_tomas.assert(&challenge),
         };
         let refused = auth
-            .add_passkey(&tomas_id, &theirs, &first.assert(&challenge))
+            .add_passkey(&tomas_id, &theirs, &first.assert(&challenge), on(MAC))
             .unwrap_err();
         assert_eq!(refused.code, ErrorCode::Conflict);
         // Sam's credential, created anew under Tomas's handle, is Sam's all the same.
@@ -3230,6 +3301,7 @@ mod people_tests {
                 &tomas_id,
                 &PersonPasskey::Register { registration },
                 &fresh(&auth, &first),
+                on(MAC),
             )
             .unwrap_err();
         assert_eq!(refused.code, ErrorCode::Conflict);
@@ -3249,42 +3321,43 @@ mod people_tests {
             &tomas_id,
             &PersonPasskey::Register { registration },
             &fresh(&auth, &first),
+            on(MAC),
         )
         .unwrap();
         let keys = auth.people()[0].passkeys.clone();
         let (first_id, second_id) = (&keys[0].credential_id, &keys[1].credential_id);
 
         let unknown = auth
-            .remove_passkey(&tomas_id, "bm8tc3VjaA", &fresh(&auth, &first))
+            .remove_passkey(&tomas_id, "bm8tc3VjaA", &fresh(&auth, &first), on(MAC))
             .unwrap_err();
         assert_eq!(unknown.code, ErrorCode::NotFound);
         // Not with the passkey being removed.
         let by_itself = auth
-            .remove_passkey(&tomas_id, first_id, &fresh(&auth, &first))
+            .remove_passkey(&tomas_id, first_id, &fresh(&auth, &first), on(MAC))
             .unwrap_err();
         assert_eq!(by_itself.code, ErrorCode::Forbidden);
         assert_eq!(auth.people()[0].passkeys.len(), 2);
 
-        auth.remove_passkey(&tomas_id, first_id, &fresh(&auth, &second))
+        auth.remove_passkey(&tomas_id, first_id, &fresh(&auth, &second), on(MAC))
             .unwrap();
         assert_eq!(&auth.people()[0].passkeys[0].credential_id, second_id);
         // The removed passkey signs nothing any more; the other still does.
         let gone = SignIn::Passkey {
-            assertion: fresh(&auth, &first),
+            assertion: fresh_on(&auth, &first, "fp-old"),
         };
         assert_eq!(
             sign_in(&auth, "fp-old", gone).unwrap_err().code,
             ErrorCode::Forbidden
         );
         assert!(
-            auth.verify_assertion(&tomas_id, &fresh(&auth, &first))
+            auth.verify_assertion(&tomas_id, &fresh(&auth, &first), on(MAC))
                 .is_err()
         );
-        auth.verify_assertion(&tomas_id, &fresh(&auth, &second))
+        auth.verify_assertion(&tomas_id, &fresh(&auth, &second), on(MAC))
             .unwrap();
 
         let last = auth
-            .remove_passkey(&tomas_id, second_id, &fresh(&auth, &second))
+            .remove_passkey(&tomas_id, second_id, &fresh(&auth, &second), on(MAC))
             .unwrap_err();
         assert_eq!(last.code, ErrorCode::Conflict);
         assert_eq!(auth.people()[0].passkeys.len(), 1);
@@ -3370,7 +3443,7 @@ mod people_tests {
             ) {
                 let (_tmp, auth) = open();
                 let (_, passkey) = claim(&auth);
-                let sent = fresh(&auth, &passkey);
+                let sent = fresh_on(&auth, &passkey, "fp-stranger");
                 let mut changed = sent.clone();
                 let response = &mut changed.response;
                 match field {
@@ -3398,7 +3471,7 @@ mod people_tests {
             ) {
                 let (_tmp, auth) = open();
                 let invite = auth.invite(Role::Member).unwrap().0;
-                let (_, creation) = auth.sign_in_challenge().unwrap();
+                let (_, creation) = auth.sign_in_challenge(on(MAC)).unwrap();
                 let (_, mut registration) = Authenticator::register("sam", &creation.unwrap());
                 match field {
                     0 => change(&mut registration.response.client_data_json, &edits, cut),

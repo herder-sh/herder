@@ -27,8 +27,8 @@ use serde::{Deserialize, Serialize};
 use tracing::info;
 
 use super::{
-    Auth, DeviceRole, Person, ProvenPerson, State, Users, bad_request, conflict, devices_of,
-    disconnect, forbidden, not_found, saving,
+    Auth, Binding, DeviceRole, Person, ProvenPerson, State, Users, bad_request, conflict,
+    devices_of, disconnect, forbidden, not_found, saving,
 };
 
 /// A user id a claim moved: history attributed to it reads as `person`'s.
@@ -199,6 +199,7 @@ impl Auth {
         from: &PersonId,
         into: &PersonId,
         assertion: &PasskeyAssertion,
+        binding: Binding<'_>,
     ) -> Result<(), ErrorInfo> {
         if from == into {
             return Err(bad_request("you cannot merge yourself into yourself"));
@@ -211,7 +212,7 @@ impl Auth {
             return Err(forbidden("you are no longer on this daemon"));
         }
         // Only `from`'s passkeys may sign: nobody absorbs a person whose passkey they lack.
-        self.passkeys.verify_batch(assertion, |id| {
+        self.passkeys.verify_batch(assertion, binding, |id| {
             if id == from {
                 duplicate.passkeys.clone()
             } else {

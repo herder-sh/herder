@@ -4501,7 +4501,7 @@
           }
         },
         "challenge": {
-          "description": "The challenge, base64url.",
+          "description": "The challenge, base64url. A passkey signs it bound to the connection\n([`bind_passkey_challenge`]): `herder-client-core` hands apps that instead.",
           "type": "string"
         },
         "expires_at": {

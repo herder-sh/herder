@@ -1,6 +1,6 @@
 # herder-client-core public API
 
-`CLIENT_API_VERSION = 26`
+`CLIENT_API_VERSION = 27`
 
 This is the reviewed reference for the API the TUI, the `herder` CLI and the native apps
 (SwiftUI, GTK4, Compose) build on. The rustdoc of each item is the detailed contract; this file
@@ -500,7 +500,7 @@ key with `sign_in` set, and returns a `PendingSignIn` once the machine answers:
 
 | Method | Does |
 | ------ | ---- |
-| `challenge() -> PasskeyChallenge` | What an existing passkey signs (`rp_id`, `challenge`, `expires_at`), and the passkeys `sign_in` allowed (`allow_credentials`, the platform's `allowCredentials`). |
+| `challenge() -> PasskeyChallenge` | What an existing passkey signs (`rp_id`, `challenge`, `expires_at`), bound to this connection (see Passkeys), and the passkeys `sign_in` allowed (`allow_credentials`, the platform's `allowCredentials`). |
 | `registration() -> Option<PasskeyCreation>` | What a new passkey is created from, to claim the machine or accept an invite with one; `None` while the machine takes neither. |
 | `async finish(sign_in: SignIn) -> Result<Machine, Error>` | Sends `sign_in` (`Passkey`, `ClaimOwnership` or `AcceptInvite`), and once the machine says hello saves it, replacing it if paired before. Fails with `Rejected` when the machine refuses (e.g. `forbidden` for a bad assertion or code), `Local` for `StartLogin`, and `Closed` when called again. |
 
@@ -576,6 +576,21 @@ change to secrets need a fresh passkey assertion.
 | Rust | Does |
 | ---- | ---- |
 | `trait Authenticator: Send + Sync { fn assert(&self, host_id: HostId, challenge: PasskeyChallenge) -> Assertion }` | Signs `challenge`, asking the user; `Assertion` is a boxed `Send` future of `Result<PasskeyAssertion, Error>`. |
+
+Every challenge the client hands out is bound to its connection already: the
+`passkey_challenge` answer from `send`, `PendingSignIn::challenge`, and what `Authenticator`
+is given. Its `challenge` is `herder_protocol::bind_passkey_challenge` of the machine's
+challenge, the machine certificate fingerprint this device pinned, and this device's own
+certificate fingerprint. An app passes it to the platform authenticator as it is, and a batch
+(one Face ID over several machines) is the bound challenges one after the other. A machine
+refuses an assertion handed in by any other device, or bound to another certificate, so a fake
+machine that relays a real one's challenge signs nobody in there.
+
+## Changes in version 27
+
+| Before | Now | Why |
+| ------ | --- | --- |
+| `PasskeyChallenge::challenge` from `send(PasskeyChallenge)` and `PendingSignIn::challenge` is the machine's own | It is bound to the connection (Passkeys) | A passkey sign-in could be relayed from a fake machine to a real one. An app that signs what it is given keeps working; one that rebuilt the challenge breaks. |
 
 ## Changes in version 21
 

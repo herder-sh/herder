@@ -160,6 +160,12 @@
 //! ([`Machine::approvals`]; [`Client::approve_action`], [`Client::refuse_action`]). A client
 //! without one, such as the TUI, has the daemon ask those devices instead: the command is
 //! answered once one of them approves it, or refused once refused or expired.
+//!
+//! Every passkey challenge the client hands out, a `passkey_challenge` answer from
+//! [`Client::send`] or [`PendingSignIn::challenge`], is bound already to the connection it came
+//! on: to the machine's certificate this device pinned and to this device's key
+//! ([`herder_protocol::bind_passkey_challenge`]). An app signs it as it is; the machine refuses
+//! it from any other device, and a fake machine's challenge signs nobody in on a real one.
 
 #![warn(missing_docs)]
 
@@ -219,7 +225,7 @@ pub use wireguard::{WireGuardKind, WireGuardTunnel};
 /// The version of this crate's public API, `API.md`. It goes up by one with every change
 /// that can break a client: anything removed, renamed or changed in what is listed there.
 /// Additions keep it.
-pub const CLIENT_API_VERSION: u32 = 26;
+pub const CLIENT_API_VERSION: u32 = 27;
 
 /// An account to add with [`Client::add_account`].
 #[derive(Clone, Debug, PartialEq, Eq)]

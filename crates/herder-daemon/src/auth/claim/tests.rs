@@ -2,6 +2,7 @@ use herder_protocol::{ErrorCode, Event, EventBody, QueuedPrompt, SessionId};
 use tokio_util::sync::CancellationToken;
 
 use super::*;
+use crate::auth::authenticator::on;
 use crate::ws::Identity;
 
 /// A hub as the claim finds it, recorded from a real one's `auth.json` with ids and
@@ -283,7 +284,7 @@ fn herder_claim_opens_the_owner_window_on_a_daemon_with_an_owner() {
     let v = hub();
     // `herder service install` offers the window only while there is no owner.
     assert!(v.auth.open_claim().is_err());
-    let (_, creation) = v.auth.sign_in_challenge().unwrap();
+    let (_, creation) = v.auth.sign_in_challenge(on("fp-new-phone")).unwrap();
     assert!(
         creation.is_none(),
         "no window, nothing to create a passkey from"
@@ -291,14 +292,14 @@ fn herder_claim_opens_the_owner_window_on_a_daemon_with_an_owner() {
 
     let (code, _) = v.auth.open_recovery().unwrap();
     assert_eq!(code.len(), "XXX-XXX".len());
-    let (_, creation) = v.auth.sign_in_challenge().unwrap();
+    let (_, creation) = v.auth.sign_in_challenge(on("fp-new-phone")).unwrap();
     assert!(creation.is_some(), "the window takes a new owner");
 
     // A wrong code is refused before any passkey is looked at.
     let refused = v
         .auth
         .sign_in(
-            "fp-new-phone",
+            on("fp-new-phone"),
             "herder-ios/0.1.0",
             herder_protocol::SignIn::ClaimOwnership {
                 code: "000-000".into(),
@@ -326,6 +327,7 @@ fn herder_claim_opens_the_owner_window_on_a_daemon_with_an_owner() {
 #[test]
 fn a_person_folds_their_duplicate_in_with_its_passkey_on_every_machine() {
     use super::super::authenticator::enroll_known;
+    const MAC: &str = "fp-mac";
     use base64::Engine;
     use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 
@@ -357,33 +359,35 @@ fn a_person_folds_their_duplicate_in_with_its_passkey_on_every_machine() {
         super::super::authenticator::Authenticator::known("carol"),
         super::super::authenticator::Authenticator::known("sam"),
     );
-    let fresh = |passkey: &super::super::authenticator::Authenticator| {
-        passkey.assert(&auth.challenge().unwrap())
-    };
+    let fresh = |passkey: &super::super::authenticator::Authenticator| passkey.fresh(auth, MAC);
 
     // Nobody absorbs a person whose passkey they lack: not with their own, nor another's.
     for (from, passkey) in [(&sam, &tomas_key), (&sam, &carol_key), (&carol, &sam_key)] {
-        let refused = auth.merge_person(from, &into, &fresh(passkey)).unwrap_err();
+        let refused = auth
+            .merge_person(from, &into, &fresh(passkey), on(MAC))
+            .unwrap_err();
         assert_eq!(refused.code, ErrorCode::Forbidden, "{}", refused.message);
     }
     assert_eq!(
-        auth.merge_person(&into, &into, &fresh(&tomas_key))
+        auth.merge_person(&into, &into, &fresh(&tomas_key), on(MAC))
             .unwrap_err()
             .code,
         ErrorCode::BadRequest
     );
     let nobody = PersonId::new(uuid::Uuid::now_v7().to_string());
     assert_eq!(
-        auth.merge_person(&nobody, &into, &fresh(&carol_key))
+        auth.merge_person(&nobody, &into, &fresh(&carol_key), on(MAC))
             .unwrap_err()
             .code,
         ErrorCode::NotFound
     );
     // An assertion used once is not used again.
     let used = fresh(&carol_key);
-    auth.verify_assertion(&carol, &used).unwrap();
+    auth.verify_assertion(&carol, &used, on(MAC)).unwrap();
     assert_eq!(
-        auth.merge_person(&carol, &into, &used).unwrap_err().code,
+        auth.merge_person(&carol, &into, &used, on(MAC))
+            .unwrap_err()
+            .code,
         ErrorCode::Forbidden
     );
     assert_eq!(auth.people().len(), 3);
@@ -393,10 +397,10 @@ fn a_person_folds_their_duplicate_in_with_its_passkey_on_every_machine() {
     let phone = CancellationToken::new();
     auth.authenticate("fp-phone", None, "test", DeviceRole::Client, &phone)
         .unwrap();
+    // Each machine's challenge, bound as the Mac signs it.
     let challenge = |auth: &Auth| {
-        URL_SAFE_NO_PAD
-            .decode(auth.challenge().unwrap().challenge)
-            .unwrap()
+        let challenge = auth.challenge(on(MAC)).unwrap().challenge;
+        URL_SAFE_NO_PAD.decode(on(MAC).bind(&challenge)).unwrap()
     };
     let signed = URL_SAFE_NO_PAD.encode(
         machines
@@ -407,7 +411,8 @@ fn a_person_folds_their_duplicate_in_with_its_passkey_on_every_machine() {
     );
     let assertion = carol_key.assert_raw(&signed, "https://herder.sh");
     for (tmp, auth, tomas) in &machines {
-        auth.merge_person(&carol, &into, &assertion).unwrap();
+        auth.merge_person(&carol, &into, &assertion, on(MAC))
+            .unwrap();
         let people = auth.people();
         let names: Vec<_> = people.iter().map(|person| person.name.as_str()).collect();
         assert_eq!(names, ["tomas", "sam"]);
@@ -428,10 +433,10 @@ fn a_person_folds_their_duplicate_in_with_its_passkey_on_every_machine() {
         assert_eq!(auth.resolve(&UserId::new(carol.as_str())), tomas.user_id);
         // The duplicate's passkey signs nothing in any more.
         let gone = herder_protocol::SignIn::Passkey {
-            assertion: carol_key.assert(&auth.challenge().unwrap()),
+            assertion: carol_key.fresh(auth, "fp-new"),
         };
         assert!(
-            auth.sign_in("fp-new", "test", gone, &CancellationToken::new())
+            auth.sign_in(on("fp-new"), "test", gone, &CancellationToken::new())
                 .is_err()
         );
         // So it stays after a restart.

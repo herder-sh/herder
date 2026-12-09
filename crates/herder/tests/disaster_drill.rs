@@ -466,6 +466,9 @@ struct Client {
     events: Vec<Event>,
     /// The passkey of the person who claimed the daemon on this connection.
     passkey: Option<Authenticator>,
+    /// The daemon certificate fingerprint pinned and the device's, which a passkey challenge
+    /// is bound to before it is signed.
+    binding: (String, String),
 }
 
 impl Client {
@@ -492,6 +495,7 @@ impl Client {
             ws,
             events: Vec::new(),
             passkey: None,
+            binding: (fingerprint.to_owned(), device.fingerprint()),
         };
         client
             .send(&ClientMessage::Hello(ClientHello {
@@ -575,7 +579,16 @@ impl Client {
         else {
             panic!("expected a passkey challenge");
         };
-        let assertion = self.passkey.as_ref().unwrap().assert(&challenge);
+        let (daemon, device) = &self.binding;
+        let bound = herder_protocol::PasskeyChallenge {
+            challenge: herder_protocol::bind_passkey_challenge(
+                &challenge.challenge,
+                daemon,
+                device,
+            ),
+            ..challenge
+        };
+        let assertion = self.passkey.as_ref().unwrap().assert(&bound);
         let approve = CommandBody::ApproveLogin {
             code,
             assertion: Box::new(assertion),
