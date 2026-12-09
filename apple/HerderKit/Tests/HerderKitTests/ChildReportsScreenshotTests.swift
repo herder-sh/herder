@@ -62,6 +62,10 @@ import Testing
         #expect(lines.map(\.count) == [5])
         #expect(!blocks().contains { if case .report = $0 { true } else { false } })
         #expect(!blocks().contains { $0.searchText.contains("ping timer") })
+        // The lists rebuild a moment after the sessions change.
+        for _ in 0..<40 where fleet.lists.requests(under: Self.lead).isEmpty {
+            try await Task.sleep(for: .milliseconds(100))
+        }
         #expect(fleet.lists.requests(under: Self.lead).map(\.session.key) == [
             SessionKey(hostId: "studio", sessionId: Self.children[4].id),
         ])
