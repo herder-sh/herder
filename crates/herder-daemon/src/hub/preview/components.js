@@ -30,13 +30,13 @@
   const variants = (base, options, defaults) => ({ className, ...chosen } = {}) =>
     cn(base, ...Object.keys(options).map(key => options[key][chosen[key] ?? defaults[key]]), className);
 
-  const svg = (body, className) => h('svg', {
+  const svg = (d, className) => h('svg', {
     xmlns: 'http://www.w3.org/2000/svg', width: 24, height: 24, viewBox: '0 0 24 24', fill: 'none',
     stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round',
-    className, 'aria-hidden': 'true', dangerouslySetInnerHTML: { __html: body },
-  });
-  const chevronDown = className => svg('<path d="m6 9 6 6 6-6"/>', className);
-  const check = className => svg('<path d="M20 6 9 17l-5-5"/>', className);
+    className, 'aria-hidden': 'true',
+  }, h('path', { d }));
+  const chevronDown = className => svg('m6 9 6 6 6-6', className);
+  const check = className => svg('M20 6 9 17l-5-5', className);
 
   const buttonVariants = variants(
     'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0',

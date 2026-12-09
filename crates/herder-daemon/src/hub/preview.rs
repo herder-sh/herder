@@ -268,6 +268,7 @@ mod tests {
         let icons = &icons[..icons.find("</script>").unwrap()];
         let icons: serde_json::Value = serde_json::from_str(icons).unwrap();
         assert_eq!(icons["TrendingUp"][0], "trending-up");
+        assert_eq!(icons["TrendingUp"][1][0][0], "path");
         // `LineChart` is also a lucide alias; over-matching only costs bytes.
         assert!(icons.get("ResponsiveContainer").is_none());
         // React runs before the libraries that need it, and the artifact runs last.

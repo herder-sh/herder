@@ -79,14 +79,15 @@ pub fn svg(icon: &Icon, class: &str, attributes: &str) -> String {
 
 /// The icons a React artifact can import from `lucide-react`: every PascalCase identifier
 /// in `source` that names one, as a JSON object of each name to its file name and SVG
-/// elements. Over-matching (a component named `Table`) only adds a few hundred bytes.
+/// elements, each `[tag, {attribute: value}]` for `React.createElement`. Over-matching (a
+/// component named `Table`) only adds a few hundred bytes.
 pub fn react_icons(source: &str) -> String {
     let mut found = BTreeMap::new();
     for word in source.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '$')) {
         if word.starts_with(|c: char| c.is_ascii_uppercase())
             && let Some(icon) = by_react_name(word)
         {
-            found.insert(word, [icon.name, icon.body]);
+            found.insert(word, (icon.name, elements(icon.body)));
         }
     }
     serde_json::to_string(&found)
@@ -94,6 +95,30 @@ pub fn react_icons(source: &str) -> String {
         // `<` only occurs inside JSON strings, so escaping it keeps the data from closing
         // its script element without changing the parsed value.
         .replace('<', "\\u003c")
+}
+
+/// The elements of an icon's `body`, as lucide.cjs writes them: `<tag name="value"/>` each,
+/// with `&`, `"` and `<` escaped in values.
+fn elements(body: &str) -> Vec<(&str, BTreeMap<&str, String>)> {
+    body.split("/>")
+        .filter_map(|element| {
+            let element = element.trim().strip_prefix('<')?;
+            let (tag, mut rest) = element.split_once(' ').unwrap_or((element, ""));
+            let mut attributes = BTreeMap::new();
+            while let Some((name, after)) = rest.split_once("=\"") {
+                let Some((value, after)) = after.split_once('"') else {
+                    break;
+                };
+                let value = value
+                    .replace("&quot;", "\"")
+                    .replace("&lt;", "<")
+                    .replace("&amp;", "&");
+                attributes.insert(name.trim(), value);
+                rest = after;
+            }
+            Some((tag, attributes))
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -127,6 +152,21 @@ mod tests {
     }
 
     #[test]
+    fn every_icon_parses_into_elements() {
+        for line in ICONS.lines() {
+            let body = line.rsplit('\t').next().unwrap();
+            let parsed = elements(body);
+            assert_eq!(parsed.len(), body.matches("/>").count(), "{line}");
+            assert!(
+                parsed.iter().all(|(tag, attributes)| {
+                    tag.chars().all(|c| c.is_ascii_lowercase()) && !attributes.is_empty()
+                }),
+                "{line}"
+            );
+        }
+    }
+
+    #[test]
     fn svg_keeps_lucides_attributes_and_adds_the_authors() {
         let icon = by_html_name("check").unwrap();
         let svg = svg(icon, "size-4 text-emerald-600", " id=\"ok\"");
@@ -141,11 +181,17 @@ mod tests {
             "import { Check, AlertTriangle as Warn } from 'lucide-react';\n\
              const x = <Check /> ; function Dashboard() {} // TrendingUp",
         );
-        let icons: BTreeMap<String, [String; 2]> = serde_json::from_str(&icons).unwrap();
-        let names: Vec<_> = icons.keys().map(String::as_str).collect();
+        let icons: serde_json::Value = serde_json::from_str(&icons).unwrap();
+        let names: Vec<_> = icons.as_object().unwrap().keys().collect();
         assert_eq!(names, ["AlertTriangle", "Check", "TrendingUp"]);
-        assert_eq!(icons["Check"][0], "check");
-        assert!(icons["Check"][1].starts_with("<path"));
-        assert!(!react_icons("Check").contains('<'));
+        assert_eq!(
+            icons["Check"],
+            serde_json::json!(["check", [["path", { "d": "M20 6 9 17l-5-5" }]]])
+        );
+        let circle = &react_icons("CircleCheck")["{\"CircleCheck\":[\"circle-check\",".len()..];
+        assert!(
+            circle
+                .starts_with("[[\"circle\",{\"cx\":\"12\",\"cy\":\"12\",\"r\":\"10\"}],[\"path\"")
+        );
     }
 }

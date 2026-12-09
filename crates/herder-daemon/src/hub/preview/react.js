@@ -14,7 +14,7 @@
   // lucide-react, with the icons the hub found named in the source.
   const lucide = icons => {
     const made = {};
-    const component = (name, [file, body]) => {
+    const component = (name, [file, elements]) => {
       const Icon = React.forwardRef(({ color = 'currentColor', size = 24, strokeWidth = 2, absoluteStrokeWidth, className, children, ...rest }, ref) =>
         React.createElement('svg', {
           ref,
@@ -30,8 +30,7 @@
           className: ['lucide', `lucide-${file}`, className].filter(Boolean).join(' '),
           'aria-hidden': rest['aria-label'] || rest.title ? undefined : 'true',
           ...rest,
-          dangerouslySetInnerHTML: { __html: body },
-        }));
+        }, ...elements.map(([tag, attributes], key) => React.createElement(tag, { key, ...attributes })), children));
       Icon.displayName = name;
       return Icon;
     };
