@@ -87,10 +87,16 @@ import Testing
         while Date() < deadline {
             host.layoutSubtreeIfNeeded()
             if condition() { return true }
-            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            spin()
             await Task.yield()
         }
         return condition()
+    }
+
+    /// Turns the main run loop for 50 ms, as AppKit's sheet animation needs. Synchronous:
+    /// `run(until:)` is unavailable from async code itself.
+    private func spin() {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
     }
 
     func press(_ identifier: String) async throws {
