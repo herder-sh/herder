@@ -116,6 +116,17 @@ jobs:
           (sleep 3600 | target/debug/examples/fake_daemon --demo > "$RUNNER_TEMP/ios-demo.out" &)
           for _ in $(seq 120); do [ "$(wc -l < "$RUNNER_TEMP/ios-demo.out")" -ge 2 ] && break; sleep 1; done
           [ "$(wc -l < "$RUNNER_TEMP/ios-demo.out")" -ge 2 ] || { echo "the demo did not start"; exit 1; }
+          # The iPhone app has hung mid-tour, scrolling a transcript, with nothing to say where:
+          # its stacks every minute, the last few kept, show what its main thread was doing.
+          mkdir -p "$RUNNER_TEMP/ios-samples"
+          while sleep 60; do
+            pid=$(pgrep -f '/herder\.app/herder$' | head -1 || true)
+            [ -n "$pid" ] || continue
+            sample "$pid" 3 -mayDie -file "$RUNNER_TEMP/ios-samples/$(date +%H%M%S).txt" > /dev/null 2>&1 || true
+            ls -t "$RUNNER_TEMP"/ios-samples/*.txt 2>/dev/null | tail -n +6 | xargs rm -f || true
+          done &
+          # Not into the iPad's walk, whose app has the same name.
+          trap "kill $! 2>/dev/null" EXIT
           TEST_RUNNER_HERDER_PAIR_LINK=$(head -1 "$RUNNER_TEMP/ios-demo.out") \
           TEST_RUNNER_HERDER_PASSKEY=$(sed -n 2p "$RUNNER_TEMP/ios-demo.out") \
             xcodebuild test-without-building -quiet -skipPackagePluginValidation -project apple/herder.xcodeproj \
@@ -188,4 +199,10 @@ jobs:
         with:
           name: screenshots-xcresult
           path: ${{ runner.temp }}/*.xcresult
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: screenshots-ios-samples
+          path: ${{ runner.temp }}/ios-samples
           if-no-files-found: ignore
