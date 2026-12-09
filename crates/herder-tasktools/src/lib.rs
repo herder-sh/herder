@@ -193,7 +193,8 @@ impl Tool {
                  exactly one of `path`, a regular file (absolute, or relative to your \
                  working directory) of any type, or `html`, one complete HTML document. A \
                  `.jsx` or `.tsx` file is a React artifact: default-export a component. A \
-                 page has no network: inline all data, images and scripts. Style \
+                 page has no network and cannot submit a form: inline all data, images and \
+                 scripts, and act on input with click and key handlers. Style \
                  HTML and React with Tailwind classes; herder generates the CSS (Tailwind v4 \
                  utilities, v3 names also work) and shadcn tokens such as `bg-card`, \
                  `text-muted-foreground` and `border-input`. Use lucide icons, never emoji: \

@@ -22,6 +22,10 @@ herder supplies the rest offline:
   name lucide does not have. In React, `import { CircleCheck } from "lucide-react"`. Use
   icons, never emoji, for status and actions.
 
+The page runs in a sandbox. A `<form>` cannot submit, so neither `onSubmit` nor a submit
+event fires: act on a button's click and on Enter in a field's key handler. `localStorage`
+and `sessionStorage` keep their contents only while the page is open.
+
 ## React artifacts
 
 A `.jsx` or `.tsx` file whose default export is a component. Available imports:
