@@ -74,7 +74,7 @@ enum Command {
         #[command(subcommand)]
         command: hub::Command,
     },
-    /// Build HTML artifacts: the design kit, its guide, and a local preview.
+    /// Build web artifacts: the guide, and a local preview in the published viewer.
     Artifact {
         #[command(subcommand)]
         command: artifact::Command,

@@ -2354,7 +2354,7 @@ async fn publish_accepts_a_temporary_report_and_refuses_devices() {
 }
 
 #[tokio::test]
-async fn a_published_page_carries_the_kit_its_placeholder_asks_for() {
+async fn a_published_page_carries_its_tailwind_css_and_icons() {
     let dir = tempfile::tempdir().unwrap();
     let daemon = Daemon::open(dir.path()).await;
     discover_artifact_project(&daemon, false).await;
@@ -2362,21 +2362,30 @@ async fn a_published_page_carries_the_kit_its_placeholder_asks_for() {
     daemon.manager.publish_with(links.clone()).unwrap();
     let primary = daemon.primary(PermissionMode::Ask).await;
     let worktree = daemon.worktree(&primary).await;
-    let head = "<link rel=\"stylesheet\" href=\"herder:kit\">";
-    std::fs::write(worktree.join("page.html"), format!("{head}<p>file</p>")).unwrap();
+    let head = "<p class=\"p-4 text-sm\"><i data-lucide=\"check\"></i>";
+    std::fs::write(worktree.join("page.html"), format!("{head}file</p>")).unwrap();
     std::fs::write(worktree.join("notes.txt"), head).unwrap();
     let mut tools = daemon.connect(&primary);
     for call in [
-        json!({ "title": "Inline", "html": format!("{head}<p>inline</p>") }),
+        json!({ "title": "Inline", "html": format!("{head}inline</p>") }),
         json!({ "title": "File", "path": "page.html" }),
         json!({ "title": "Notes", "path": "notes.txt" }),
     ] {
         tools.ok("publish", call).await;
     }
-    let kit = format!("<style>\n{}</style>", herder_daemon::artifact_kit::KIT_CSS);
     let uploads = links.uploads();
-    assert_eq!(uploads[0].2, format!("{kit}<p>inline</p>").into_bytes());
-    assert_eq!(uploads[1].2, format!("{kit}<p>file</p>").into_bytes());
+    for (upload, text) in [(&uploads[0].2, "inline"), (&uploads[1].2, "file")] {
+        let page = String::from_utf8(upload.clone()).unwrap();
+        assert!(
+            page.starts_with("<style>\n@layer theme, base, utilities;"),
+            "{page}"
+        );
+        assert!(page.contains(".p-4 {"));
+        assert!(page.contains("class=\"lucide lucide-check\""));
+        assert!(page.ends_with(&format!("</svg>{text}</p>")));
+    }
+    let unknown = json!({ "title": "Bad", "html": "<i data-lucide=\"no-such\"></i>" });
+    assert_eq!(tools.fails("publish", unknown).await, "invalid_arguments");
     assert_eq!(uploads[2].2, head.as_bytes());
     let published = artifacts(&daemon.journal(&primary).await);
     assert_eq!(
