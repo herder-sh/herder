@@ -471,6 +471,7 @@ async fn a_session_hands_off_to_another_machine_through_the_client() {
                 CommandBody::GetAttachment {
                     session_id: fork.clone(),
                     attachment_id,
+                    preview: false,
                 },
             )
             .await
@@ -607,6 +608,7 @@ async fn a_session_of_an_offline_machine_hands_off_through_a_hub_the_client_reac
     let get_image = CommandBody::GetAttachment {
         session_id: session_id.clone(),
         attachment_id: first_image(&a_journal),
+        preview: false,
     };
     let deadline = tokio::time::Instant::now() + TIMEOUT;
     while client
@@ -659,6 +661,7 @@ async fn a_session_of_an_offline_machine_hands_off_through_a_hub_the_client_reac
             CommandBody::GetAttachment {
                 session_id: fork.clone(),
                 attachment_id: first_image(&copy),
+                preview: false,
             },
         )
         .await

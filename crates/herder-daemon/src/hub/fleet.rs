@@ -268,6 +268,7 @@ impl Fleet {
         &self,
         session_id: SessionId,
         attachment_id: AttachmentId,
+        preview: bool,
     ) -> Result<CommandResult, ErrorInfo> {
         let found = {
             let (session_id, attachment_id) = (session_id.clone(), attachment_id.clone());
@@ -275,15 +276,21 @@ impl Fleet {
                 let Some(host) = store.host_of(&session_id)? else {
                     return Ok(None);
                 };
-                store.attachment(&host, &session_id, &attachment_id)
+                let Some(image) = store.attachment(&host, &session_id, &attachment_id)? else {
+                    return Ok(None);
+                };
+                let name = match preview {
+                    true => store.artifact_name(&host, &session_id, &attachment_id)?,
+                    false => None,
+                };
+                Ok(Some((image, name)))
             })
             .await
         };
         match found {
-            Ok(Some(image)) => Ok(CommandResult::Attachment {
-                media_type: image.media_type,
-                data: image.data,
-            }),
+            Ok(Some((image, name))) => {
+                super::preview::answer(image.media_type, image.data, name).await
+            }
             Ok(None) => Err(error(
                 ErrorCode::NotFound,
                 format!(
@@ -512,7 +519,8 @@ impl Backend for Fleet {
             CommandBody::GetAttachment {
                 session_id,
                 attachment_id,
-            } => return self.attachment(session_id, attachment_id).await,
+                preview,
+            } => return self.attachment(session_id, attachment_id, preview).await,
             CommandBody::GetHubLink => {
                 let volume = blocking(&self.store, |store| {
                     Ok(store.path().parent().and_then(volume))

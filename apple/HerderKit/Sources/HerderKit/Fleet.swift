@@ -1002,7 +1002,7 @@ public final class Fleet {
         fetching.insert(id)
         defer { fetching.remove(id) }
         if case .attachment(_, let data)? = try? await client.send(
-            hostId: key.hostId, command: .getAttachment(sessionId: key.sessionId, attachmentId: id)) {
+            hostId: key.hostId, command: .getAttachment(sessionId: key.sessionId, attachmentId: id, preview: false)) {
             attachments[id] = data
         }
     }

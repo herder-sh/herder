@@ -131,6 +131,7 @@ async fn read(
             let command = CommandBody::GetAttachment {
                 session_id: session_id.clone(),
                 attachment_id: attachment.attachment_id.clone(),
+                preview: false,
             };
             match send(source, command).await {
                 Ok(CommandResult::Attachment { data, .. }) => {

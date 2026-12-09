@@ -694,6 +694,7 @@ pub enum CommandBody {
     GetAttachment {
         session_id: SessionId,
         attachment_id: AttachmentId,
+        preview: bool,
     },
     GetLatestEvents {
         session_id: SessionId,

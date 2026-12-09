@@ -2157,6 +2157,7 @@ async fn fetched(daemon: &Daemon, session_id: &SessionId, attachment: &Attachmen
     let fetch = CommandBody::GetAttachment {
         session_id: session_id.clone(),
         attachment_id: attachment.attachment_id.clone(),
+        preview: false,
     };
     match daemon.manager.handle(alice(), fetch).await.unwrap() {
         CommandResult::Attachment { data, .. } => data.0,
@@ -2286,6 +2287,66 @@ async fn a_project_that_keeps_artifacts_private_shows_them_without_a_link() {
     assert_eq!(
         fetched(&daemon, &primary, &published[0].1).await,
         b"<p>internal</p>"
+    );
+}
+
+#[tokio::test]
+async fn apps_fetch_a_react_or_markdown_artifact_rendered_as_the_hub_previews_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = Daemon::open(dir.path()).await;
+    // Private: the preview needs no link, nor a hub.
+    discover_artifact_project(&daemon, true).await;
+    let primary = daemon.primary(PermissionMode::Ask).await;
+    let worktree = daemon.worktree(&primary).await;
+    let react = "import { Check } from 'lucide-react';\n\
+                 export default () => <p className=\"p-4\"><Check />Done</p>;";
+    std::fs::write(worktree.join("App.tsx"), react).unwrap();
+    std::fs::write(
+        worktree.join("notes.md"),
+        "# Plan\n\n<script>alert(1)</script>",
+    )
+    .unwrap();
+    let mut tools = daemon.connect(&primary);
+    for (title, path) in [("Card", "App.tsx"), ("Plan", "notes.md")] {
+        let input = json!({ "title": title, "path": path });
+        assert_eq!(tools.ok("publish", input).await, json!({}));
+    }
+    let page = json!({ "title": "Page", "html": "<p>as is</p>" });
+    assert_eq!(tools.ok("publish", page).await, json!({}));
+    let published = artifacts(&daemon.journal(&primary).await);
+    let fetch = async |attachment: &Attachment, preview: bool| {
+        let fetch = CommandBody::GetAttachment {
+            session_id: primary.clone(),
+            attachment_id: attachment.attachment_id.clone(),
+            preview,
+        };
+        match daemon.manager.handle(alice(), fetch).await.unwrap() {
+            CommandResult::Attachment { media_type, data } => {
+                (media_type, String::from_utf8(data.0).unwrap())
+            }
+            other => panic!("expected an attachment, got {other:?}"),
+        }
+    };
+
+    let (media_type, page) = fetch(&published[0].1, true).await;
+    assert_eq!(media_type, "text/html");
+    assert!(page.starts_with("<!doctype html>"), "{page}");
+    assert!(page.contains(
+        "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline';"
+    ));
+    assert!(page.contains(".p-4 {") && page.contains("lucide") && page.contains("Done"));
+    let (media_type, page) = fetch(&published[1].1, true).await;
+    assert_eq!(media_type, "text/html");
+    assert!(page.contains("<h1>Plan</h1>"));
+    assert!(!page.contains("script-src"));
+    // Download and the Code view still get the source; other files come as they are.
+    assert_eq!(
+        fetch(&published[0].1, false).await,
+        (FILE_MEDIA_TYPE.to_owned(), react.to_owned())
+    );
+    assert_eq!(
+        fetch(&published[2].1, true).await,
+        (FILE_MEDIA_TYPE.to_owned(), "<p>as is</p>".to_owned())
     );
 }
 

@@ -1202,6 +1202,7 @@ mod tests {
             command: CommandBody::GetAttachment {
                 session_id: SessionId::new("s2"),
                 attachment_id: herder_protocol::AttachmentId::new(id),
+                preview: false,
             },
             origin: Origin::Image {
                 key: key("h1", "s2"),

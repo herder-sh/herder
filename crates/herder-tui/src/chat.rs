@@ -186,6 +186,7 @@ impl App {
                 command: CommandBody::GetAttachment {
                     session_id: key.session_id.clone(),
                     attachment_id: image.attachment_id.clone(),
+                    preview: false,
                 },
                 origin: Origin::Image {
                     key: key.clone(),

@@ -1059,6 +1059,10 @@
               "description": "The image or file, as the prompt's `user_message` names it.",
               "$ref": "#/$defs/AttachmentId"
             },
+            "preview": {
+              "description": "For a published Markdown or React artifact, fetch the page the hub's web viewer\npreviews it with instead of its source: one self-contained `text/html` document\nwith the libraries it uses inline and the viewer's content security policy, less\nits `sandbox`, in a `meta` element. The app shows it in a web view that runs\nscripts but loads nothing. Any other file comes as without it.",
+              "type": "boolean"
+            },
             "session_id": {
               "description": "Session whose prompt carried it.",
               "$ref": "#/$defs/SessionId"

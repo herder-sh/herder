@@ -27,10 +27,10 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use herder_protocol::{
-    AccountId, AttachmentData, AttachmentId, Batch, Bytes, Cursor, DeviceId, FILE_MEDIA_TYPE,
-    HostId, HostReplication, HubStatus, IMAGE_MEDIA_TYPES, Image, JournalRecord, MAX_BATCH_EVENTS,
-    MAX_FILE_BYTES, MAX_IMAGE_BYTES, RawEventBody, RejectReason, Seq, SessionHead, SessionId,
-    SessionStatus, SessionSummary, Timestamp, UserId,
+    AccountId, AttachmentData, AttachmentId, Batch, Bytes, Cursor, DeviceId, EventBody,
+    FILE_MEDIA_TYPE, HostId, HostReplication, HubStatus, IMAGE_MEDIA_TYPES, Image, JournalRecord,
+    MAX_BATCH_EVENTS, MAX_FILE_BYTES, MAX_IMAGE_BYTES, RawEventBody, RejectReason, Seq,
+    SessionHead, SessionId, SessionStatus, SessionSummary, Timestamp, UserId,
 };
 use herder_store::SqlTime;
 use rusqlite::types::Type;
@@ -837,6 +837,30 @@ impl HubStore {
             .optional()?)
     }
 
+    /// The file name of the artifact `attachment_id` that `host`'s `session` published, if it
+    /// published one.
+    pub fn artifact_name(
+        &self,
+        host: &HostId,
+        session: &SessionId,
+        attachment_id: &AttachmentId,
+    ) -> Result<Option<String>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT body FROM events
+             WHERE host_id = ?1 AND session_id = ?2 AND event_type = 'artifact_published'",
+        )?;
+        let mut rows = stmt.query([host.as_str(), session.as_str()])?;
+        while let Some(row) = rows.next()? {
+            let body: String = row.get(0)?;
+            if let Ok(EventBody::ArtifactPublished { attachment, .. }) = serde_json::from_str(&body)
+                && attachment.attachment_id == *attachment_id
+            {
+                return Ok(attachment.name);
+            }
+        }
+        Ok(None)
+    }
+
     /// Stores a batch of `host`'s events in one transaction: skips the ones already held when
     /// they are equal, rejects it whole on a gap or a conflict.
     pub fn append(&mut self, host: &HostId, batch: &Batch) -> Result<Outcome> {
@@ -1191,6 +1215,39 @@ mod tests {
             body: RawEventBody::from_value(body).unwrap(),
             ..record(seq, "")
         }
+    }
+
+    #[test]
+    fn an_artifact_is_named_by_the_event_that_published_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = HubStore::open(dir.path().join("hub.db")).unwrap();
+        let (host, session) = (HostId::new("h1"), SessionId::new("s1"));
+        let published = |id: &str, name: &str| {
+            serde_json::json!({
+                "type": "artifact_published", "title": "Card",
+                "attachment": {
+                    "attachment_id": id, "media_type": FILE_MEDIA_TYPE, "size": 3, "name": name
+                }
+            })
+        };
+        let batch = Batch {
+            session_id: session.clone(),
+            events: vec![
+                event(1, published("a1", "App.tsx")),
+                record(2, "x"),
+                event(3, published("a2", "notes.md")),
+            ],
+        };
+        store.append(&host, &batch).unwrap();
+        let name = |host: &str, id: &str| {
+            store
+                .artifact_name(&HostId::new(host), &session, &AttachmentId::new(id))
+                .unwrap()
+        };
+        assert_eq!(name("h1", "a1").as_deref(), Some("App.tsx"));
+        assert_eq!(name("h1", "a2").as_deref(), Some("notes.md"));
+        assert_eq!(name("h1", "a3"), None);
+        assert_eq!(name("h2", "a1"), None);
     }
 
     #[test]

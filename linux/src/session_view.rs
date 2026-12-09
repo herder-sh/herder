@@ -286,6 +286,7 @@ impl SessionView {
                     let command = CommandBody::GetAttachment {
                         session_id: key.session_id,
                         attachment_id,
+                        preview: false,
                     };
                     match sender(key.host_id, command).await? {
                         CommandResult::Attachment { data, .. } => Ok(data.0),
