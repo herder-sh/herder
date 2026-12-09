@@ -1,0 +1,246 @@
+import AuthenticationServices
+import Foundation
+import Herder
+@testable import HerderKit
+import Testing
+
+/// Approving a new device from one nearby, over fake transports: no radio.
+@MainActor struct NearbyTests {
+    static let link = FleetLink(
+        person: FleetPerson(name: "Tomas", passkeys: ["Y3JlZC0x"]),
+        machines: [FleetMachine(hosts: ["192.168.1.20:7447"], fingerprint: String(repeating: "ab", count: 32), name: "devbox")])
+
+    /// Your iPhone with Add a device open, and a new Mac on Welcome, in the air between them.
+    @MainActor final class Pair {
+        let air = FakeAir()
+        let phone: FakeTransport
+        let mac: FakeTransport
+        let approval: NearbyApproval
+        let join: NearbyJoin
+        var joined: [FleetLink] = []
+        var confirmed = 0
+        var shared = 0
+
+        /// `approver` is the device of yours, `joiner` the new one, by the names they give.
+        init(approver: String = "Tomas’s iPhone", joiner: String = "Studio Mac", confirm: NearbyApproval.Confirm? = nil) {
+            phone = air.transport(approver)
+            mac = air.transport(joiner)
+            var me: Pair?
+            approval = NearbyApproval(transport: phone, confirm: {
+                me?.confirmed += 1
+                try await confirm?()
+            }, share: {
+                me?.shared += 1
+                return fleetLinkToString(link: NearbyTests.link)
+            })
+            join = NearbyJoin(transport: mac, name: joiner) { me?.joined.append($0) }
+            me = self
+        }
+
+        func meet() {
+            approval.start()
+            join.start()
+            air.connect(phone, mac)
+            air.flush()
+        }
+    }
+
+    @Test func bothScreensShowTheSameCodeAndApprovingSignsInFromTheLink() async throws {
+        let pair = Pair()
+        pair.meet()
+        let request = try #require(pair.approval.request)
+        #expect(request.name == "Studio Mac")
+        #expect(pair.join.state == .matching(name: "Tomas’s iPhone", code: request.code))
+        #expect(request.code.wholeMatch(of: /\d{3} \d{3}/) != nil)
+        #expect(pair.joined.isEmpty && pair.shared == 0, "nothing goes before you approve")
+
+        await pair.approval.approve()
+        pair.air.flush()
+        #expect(pair.confirmed == 1 && pair.shared == 1)
+        #expect(pair.approval.state == .sent("Studio Mac"))
+        #expect(pair.join.state == .joined("Tomas’s iPhone"))
+        #expect(pair.joined.map { $0.machines.map(\.name) } == [["devbox"]])
+        #expect(pair.mac.stops == 1, "the new device stops searching once it has the link")
+    }
+
+    @Test func aClosedSheetHearsNoRequest() {
+        let pair = Pair()
+        // Add a device not open: the new device searches, and nobody answers.
+        pair.join.start()
+        pair.air.connect(pair.phone, pair.mac)
+        pair.air.flush()
+        #expect(pair.approval.state == .off)
+        #expect(pair.phone.sent.isEmpty && pair.phone.starts == 0)
+        #expect(pair.join.state == .searching)
+
+        // Opened, then closed: a hello still delivered gets no reply.
+        pair.approval.start()
+        pair.approval.stop()
+        #expect(pair.phone.stops == 1)
+        let hello = NearbyHalf()
+        pair.approval.handle(.received(NearbyMessage.hello(name: "Studio Mac", key: hello.publicKey, commitment: hello.commitment).encoded,
+                                       from: pair.mac.peer))
+        #expect(pair.phone.sent.isEmpty && pair.approval.state == .off)
+    }
+
+    @Test func closingTheSheetWhileAskingSendsNothing() async {
+        let pair = Pair()
+        pair.meet()
+        pair.approval.stop()
+        await pair.approval.approve()
+        #expect(pair.shared == 0 && pair.approval.state == .off)
+    }
+
+    @Test func closingFaceIDLeavesTheRequestAndSendsNothing() async {
+        let pair = Pair { throw ASAuthorizationError(.canceled) }
+        pair.meet()
+        let request = pair.approval.request
+        await pair.approval.approve()
+        pair.air.flush()
+        #expect(pair.shared == 0, "no link without your passkey")
+        #expect(pair.approval.state == .asking(request!))
+        #expect(pair.joined.isEmpty)
+    }
+
+    @Test func decliningTellsTheNewDevice() {
+        let pair = Pair()
+        pair.meet()
+        pair.approval.decline()
+        pair.air.flush()
+        #expect(pair.approval.state == .listening)
+        #expect(pair.join.state == .declined("Tomas’s iPhone"))
+        #expect(pair.shared == 0 && pair.joined.isEmpty)
+    }
+
+    /// A new device that reveals a nonce other than the one it committed to could steer the
+    /// code: no request comes of it.
+    @Test func aNonceThatIsNotTheCommittedOneIsRefused() throws {
+        let pair = Pair()
+        pair.approval.start()
+        let mac = pair.mac.peer
+        let mine = NearbyHalf()
+        pair.approval.handle(.received(NearbyMessage.hello(name: "Studio Mac", key: mine.publicKey, commitment: mine.commitment).encoded, from: mac))
+        #expect(pair.phone.sent.count == 1, "the reply")
+        pair.approval.handle(.received(NearbyMessage.reveal(nonce: NearbyHalf().nonce).encoded, from: mac))
+        #expect(pair.approval.state == .listening)
+    }
+
+    @Test func aLinkSealedWithAnotherKeyIsRefused() throws {
+        let pair = Pair()
+        pair.meet()
+        let stranger = NearbyHalf(), other = NearbyHalf()
+        let wrong = try #require(NearbyAgreement(mine: stranger, theirs: other.publicKey, joiner: (other.publicKey, other.nonce),
+                                                 approver: (stranger.publicKey, stranger.nonce)))
+        let sealed = try wrong.seal(fleetLinkToString(link: Self.link))
+        pair.join.handle(.received(NearbyMessage.link(sealed: sealed).encoded, from: pair.phone.peer))
+        #expect(pair.join.state == .failed("Tomas’s iPhone sent something that is not a link to your machines."))
+        #expect(pair.joined.isEmpty)
+    }
+
+    /// A device between the two, posing as each to the other, completes two pairings of its
+    /// own: the two screens then show different codes, which is what you check.
+    @Test func aDeviceInTheMiddleGetsTwoDifferentCodes() {
+        let air = FakeAir()
+        let phone = air.transport("Tomas’s iPhone"), mac = air.transport("Studio Mac")
+        let towardPhone = air.transport("Studio Mac"), towardMac = air.transport("Tomas’s iPhone")
+        let approval = NearbyApproval(transport: phone, confirm: {}, share: { "" })
+        let join = NearbyJoin(transport: mac, name: "Studio Mac") { _ in }
+        let fakeJoin = NearbyJoin(transport: towardPhone, name: "Studio Mac") { _ in }
+        let fakeApproval = NearbyApproval(transport: towardMac, confirm: {}, share: { "" })
+        approval.start()
+        join.start()
+        fakeJoin.start()
+        fakeApproval.start()
+        air.connect(phone, towardPhone)
+        air.connect(towardMac, mac)
+        air.flush()
+        guard case .matching(_, let onMac) = join.state, let onPhone = approval.request?.code else {
+            Issue.record("both pairings should reach their codes")
+            return
+        }
+        // One in a million they match by chance; the commitment keeps the middle from choosing.
+        #expect(onMac != onPhone)
+    }
+
+    @Test func aDeviceThatGoesAwayEndsItsRequest() {
+        let pair = Pair()
+        pair.meet()
+        pair.air.lose(pair.phone, pair.mac)
+        #expect(pair.approval.state == .listening)
+        #expect(pair.join.state == .searching)
+    }
+
+    @Test func theCodeIsSixDigitsInTwoGroups() {
+        #expect(Nearby.code(Data(repeating: 0, count: 32)) == "000 000")
+        #expect(Nearby.code(Data([0, 0, 0x03, 0xe8]) + Data(count: 28)) == "001 000")
+        #expect(Nearby.code(Data([0, 0x0f, 0x42, 0x3f]) + Data(count: 28)) == "999 999")
+    }
+
+    @Test func welcomeWaitsOnANearbyDeviceAndGoesBack() {
+        let flow = WelcomeFlow(name: "")
+        flow.findNearby()
+        #expect(flow.step == .nearby && flow.progress == nil)
+        #expect(flow.yieldsToAMachine, "machines signed in from the link end Welcome")
+        flow.back()
+        #expect(flow.step == .choice)
+    }
+}
+
+/// Fake transports in one room: what one sends, the peer it names receives on `flush()`.
+final class FakeAir: @unchecked Sendable {
+    fileprivate var queue: [(data: Data, from: FakeTransport, to: NearbyPeer)] = []
+    private var transports: [FakeTransport] = []
+
+    func transport(_ name: String) -> FakeTransport {
+        let transport = FakeTransport(air: self, peer: NearbyPeer(id: "\(transports.count)", name: name))
+        transports.append(transport)
+        return transport
+    }
+
+    @MainActor func connect(_ one: FakeTransport, _ other: FakeTransport) {
+        one.events?(.connected(other.peer))
+        other.events?(.connected(one.peer))
+    }
+
+    @MainActor func lose(_ one: FakeTransport, _ other: FakeTransport) {
+        one.events?(.lost(other.peer))
+        other.events?(.lost(one.peer))
+    }
+
+    /// Delivers every message sent, and those sent in answer, in order.
+    @MainActor func flush() {
+        while !queue.isEmpty {
+            let next = queue.removeFirst()
+            transports.first { $0.peer == next.to }?.events?(.received(next.data, from: next.from.peer))
+        }
+    }
+}
+
+final class FakeTransport: NearbyTransport, @unchecked Sendable {
+    let peer: NearbyPeer
+    private unowned let air: FakeAir
+    fileprivate(set) var events: (@MainActor @Sendable (NearbyEvent) -> Void)?
+    private(set) var sent: [NearbyMessage] = []
+    private(set) var starts = 0
+    private(set) var stops = 0
+
+    fileprivate init(air: FakeAir, peer: NearbyPeer) {
+        self.air = air
+        self.peer = peer
+    }
+
+    func start(_ events: @escaping @MainActor @Sendable (NearbyEvent) -> Void) {
+        self.events = events
+        starts += 1
+    }
+
+    func send(_ data: Data, to peer: NearbyPeer) {
+        if let message = NearbyMessage(data) { sent.append(message) }
+        air.queue.append((data, self, peer))
+    }
+
+    func stop() {
+        events = nil
+        stops += 1
+    }
+}

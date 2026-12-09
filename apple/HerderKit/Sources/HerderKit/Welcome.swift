@@ -9,7 +9,8 @@ import UIKit
 /// or already using it. Someone new goes through three steps, each with one button forward:
 /// their name (the person's and the passkey's), installing herder on a machine, and approving
 /// it with a passkey made then. Someone who already uses herder scans a code from another of
-/// their devices, so they never become a second person with a second passkey.
+/// their devices, or asks one nearby for its machines, so they never become a second person
+/// with a second passkey.
 @MainActor @Observable
 final class WelcomeFlow {
     enum Step: Equatable {
@@ -23,6 +24,8 @@ final class WelcomeFlow {
         case approve
         /// The machine is yours: one next step.
         case done
+        /// Waiting on a device of yours nearby to send its machines (`NearbyJoin`).
+        case nearby
     }
 
     /// Where the first machine's herder comes from, which decides what to run there.
@@ -60,7 +63,7 @@ final class WelcomeFlow {
     /// Which of You · Machine · Approve the step is, and 3 once all are done; nil for the choice.
     var progress: Int? {
         switch step {
-        case .choice: nil
+        case .choice, .nearby: nil
         case .name: 0
         case .machine: 1
         case .approve: 2
@@ -74,6 +77,9 @@ final class WelcomeFlow {
 
     func begin() { go(.name) }
 
+    /// Asks a device of yours nearby for its machines.
+    func findNearby() { go(.nearby) }
+
     func confirmName() {
         guard !person.isEmpty else { return }
         go(.machine)
@@ -82,7 +88,7 @@ final class WelcomeFlow {
     func back() {
         switch step {
         case .choice, .done: break
-        case .name: go(.choice)
+        case .name, .nearby: go(.choice)
         case .machine: go(.name)
         case .approve: go(.machine)
         }
@@ -177,6 +183,8 @@ struct WelcomeView: View {
     var invite: (() -> Void)?
     let finish: (AppSheet?) -> Void
     @State private var scanning = false
+    /// Asking a device nearby, while Welcome waits on one.
+    @State private var nearby: NearbyJoin?
 
     var body: some View {
         Group {
@@ -191,10 +199,25 @@ struct WelcomeView: View {
             #endif
         }
         .onAppear { Launch.mark(.content) }
+        .onChange(of: flow.step) { _, step in search(step == .nearby) }
+        .onDisappear { search(false) }
+    }
+
+    /// Starts asking devices nearby, or stops.
+    private func search(_ on: Bool) {
+        if on, nearby == nil {
+            let name = MultipeerTransport.deviceName
+            let search = NearbyJoin(transport: MultipeerTransport(.search, name: name), name: name) { join($0) }
+            nearby = search
+            search.start()
+        } else if !on {
+            nearby?.stop()
+            nearby = nil
+        }
     }
 
     private var screen: some View {
-        WelcomeScreen(flow: flow, invite: invite, existing: existing, scan: scan, paste: { paste() },
+        WelcomeScreen(flow: flow, invite: invite, existing: existing, nearby: nearby, scan: scan, paste: { paste() },
                       approve: { await flow.approve { request, name in
                           try await fleet.approve(request, with: passkeyAuthenticator(), newPasskey: name)
                       } },
@@ -224,6 +247,8 @@ struct WelcomeScreen: View {
     let flow: WelcomeFlow
     var invite: (() -> Void)?
     let existing: () -> Void
+    /// Asking a device of yours nearby, while the nearby step is on.
+    var nearby: NearbyJoin?
     /// Opens the camera, where there is one.
     var scan: (() -> Void)?
     let paste: () -> Void
@@ -246,6 +271,7 @@ struct WelcomeScreen: View {
         case .machine: machineStep
         case .approve: approveStep
         case .done: doneStep
+        case .nearby: nearbyStep
         }
     }
 
@@ -311,6 +337,8 @@ struct WelcomeScreen: View {
                 .accessibilityIdentifier("welcome-new")
             WelcomeButton(title: "I already use herder", kind: .secondary, wide: true) { existing() }
                 .accessibilityIdentifier("welcome-existing")
+            WelcomeButton(title: "Set up from your \(other) nearby", kind: .secondary, wide: true) { flow.findNearby() }
+                .accessibilityIdentifier("welcome-nearby")
             if invite != nil || explore != nil {
                 HStack(spacing: Space.p4) {
                     if let invite {
@@ -325,6 +353,52 @@ struct WelcomeScreen: View {
                 .buttonStyle(.ghost)
                 .padding(.top, Space.p4)
             }
+        }
+    }
+
+    // MARK: Nearby
+
+    /// Waiting on a device of yours nearby: looking for it, then the code to check against its
+    /// screen while you approve there, then the machines it sent, which open to sign in to.
+    private var nearbyStep: some View {
+        WelcomePage(title: "Set up from your \(other)",
+                    subtitle: "On your \(other), open herder and choose Add a Device in Hub. Keep it close to this \(here).",
+                    back: { flow.back() }) {
+            switch nearby?.state ?? .searching {
+            case .off, .searching:
+                HStack(spacing: Space.p8) {
+                    ProgressView().controlSize(.small)
+                    Text("Looking for your \(other)…").font(Theme.body).foregroundStyle(Theme.secondary)
+                }
+                .accessibilityIdentifier("nearby-searching")
+            case .matching(let name, let code):
+                KeyValueList(keyWidth: 88) {
+                    KeyValueRow(key: "Code") {
+                        Text(code)
+                            .font(.system(.title3, design: .monospaced).weight(.semibold))
+                            .foregroundStyle(Theme.text)
+                            .accessibilityIdentifier("nearby-code")
+                    }
+                    KeyValueRow(key: "Device") { WelcomeValue(text: name) }
+                }
+                .padding(Theme.cellPadding)
+                .surface()
+                Text("Approve on \(name) if it shows the same code.")
+                    .font(Theme.meta).foregroundStyle(Theme.tertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            case .joined(let name):
+                HStack(spacing: Space.p6) {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.success)
+                    Text("\(name) sent your machines.").foregroundStyle(Theme.secondary)
+                }
+                .font(Theme.body)
+            case .declined(let name):
+                Callout(.warning, title: "\(name) declined", message: "Go back to ask again, or use I already use herder to scan its code.")
+            case .failed(let why):
+                Callout(.danger, title: "Couldn’t get your machines", message: why)
+            }
+        } dock: {
+            EmptyView()
         }
     }
 
