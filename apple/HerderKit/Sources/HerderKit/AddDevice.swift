@@ -400,11 +400,13 @@ extension FleetJoin {
 
 /// Add a device: the `herder://fleet` link of every machine this device has, as a large QR
 /// code for your other device to scan, with the machines it shares by name. The link is read
-/// from your connected machines as the sheet opens.
+/// from your connected machines as the sheet opens. While it is open, and only then, a new Mac
+/// or iPhone nearby can ask for the link instead (`NearbyApproval`).
 // screen: add-device
 struct AddDeviceSheet: View {
     let fleet: Fleet
     @State private var link: Result<FleetLink, Error>?
+    @State private var nearby: NearbyApproval?
 
     static let title = "Add a device"
     static let subtitle = "Scan this with your other device’s camera, or in herder there with Scan Its Code."
@@ -412,6 +414,7 @@ struct AddDeviceSheet: View {
 
     var body: some View {
         SheetScaffold(title: Self.title, subtitle: Self.subtitle, height: 760, hint: shared == nil ? "" : Self.hint) {
+            if let nearby { NearbyRequestCard(approval: nearby) }
             switch link {
             case .success(let link)?: AddDeviceContent(link: link)
             case .failure(let error)?: Callout(.danger, title: "Couldn’t make the link", message: describe(error))
@@ -423,6 +426,13 @@ struct AddDeviceSheet: View {
         .task {
             do { link = .success(try await fleet.client.share()) } catch { link = .failure(error) }
         }
+        .onAppear {
+            let approval = NearbyApproval(transport: MultipeerTransport(.listen, name: MultipeerTransport.deviceName),
+                                          confirm: NearbyApproval.passkey(), share: { try await fleet.shareLink() })
+            nearby = approval
+            approval.start()
+        }
+        .onDisappear { nearby?.stop() }
     }
 
     private var shared: FleetLink? {
@@ -456,6 +466,60 @@ struct AddDeviceContent: View {
                 .font(Theme.meta).foregroundStyle(Theme.tertiary)
                 .fixedSize(horizontal: false, vertical: true)
         }
+    }
+}
+
+/// A new device nearby, on Add a device: while none asks, that one can; then its request, the
+/// code both screens show, and Decline or Approve; then that the link went, or why not.
+// screen: nearby-request
+struct NearbyRequestCard: View {
+    let approval: NearbyApproval
+    var biometry = Biometry.name
+
+    var body: some View {
+        switch approval.state {
+        case .asking(let request), .approving(let request):
+            card(request)
+        case .listening:
+            Label("A new Mac or iPhone nearby can ask to join from its welcome screen.", systemImage: "wave.3.right")
+                .font(Theme.meta).foregroundStyle(Theme.tertiary)
+                .fixedSize(horizontal: false, vertical: true)
+        case .sent(let name):
+            Callout(.success, title: "Sent to \(name)", message: "Finish on \(name): each machine lets it in with your passkey.")
+        case .failed(let why):
+            Callout(.danger, title: "Couldn’t answer the device nearby", message: why)
+        case .off:
+            EmptyView()
+        }
+    }
+
+    private func card(_ request: NearbyRequest) -> some View {
+        VStack(alignment: .leading, spacing: Space.p12) {
+            Text("\(request.name) wants to join your machines")
+                .font(Theme.label).foregroundStyle(Theme.text)
+                .fixedSize(horizontal: false, vertical: true)
+            KeyValueList(keyWidth: 88) {
+                KeyValueRow(key: "Code") {
+                    Text(request.code)
+                        .font(.system(.title3, design: .monospaced).weight(.semibold))
+                        .foregroundStyle(Theme.text)
+                        .accessibilityIdentifier("nearby-code")
+                }
+            }
+            Text("Approve only if \(request.name) shows the same code. It gets your machines’ names and addresses; each machine still asks it for your passkey.")
+                .font(Theme.meta).foregroundStyle(Theme.tertiary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: Space.p8) {
+                Spacer()
+                ActionButton(title: "Decline", style: .secondary) { approval.decline() }
+                    .accessibilityIdentifier("nearby-decline")
+                ActionButton(title: "Approve with \(biometry)", style: .primary) { await approval.approve() }
+                    .accessibilityIdentifier("nearby-approve")
+            }
+        }
+        .padding(Theme.cellPadding)
+        .surface()
+        .accessibilityElement(children: .contain)
     }
 }
 

@@ -8,7 +8,8 @@ import Testing
 
 /// Draws each step of Welcome, the first launch of a device with no machines, as the Mac's
 /// window and an iPhone's screen show it: the choice, then the new path's name, machine,
-/// approve and done, and approve and done again with long names, in light and dark. With `HERDER_SCREENSHOT_DIR` set, also writes them
+/// approve and done, and approve and done again with long names, and waiting on a device
+/// nearby, in light and dark. With `HERDER_SCREENSHOT_DIR` set, also writes them
 /// there, as `welcome-<step>-<mac|iphone>-<light|dark>.png`.
 @MainActor struct WelcomeScreenshotTests {
     nonisolated static let devices = ["mac", "iphone"]
@@ -71,17 +72,38 @@ import Testing
         try shoot(flow, device: device, named: "4-done")
     }
 
-    private func shoot(_ flow: WelcomeFlow, device: String, named step: String) throws {
+    /// Waiting on a device of yours nearby: looking for it.
+    @Test(arguments: devices)
+    func drawsLookingForADeviceNearby(device: String) throws {
+        let flow = WelcomeFlow()
+        flow.findNearby()
+        let pair = NearbyTests.Pair()
+        pair.join.start()
+        try shoot(flow, nearby: pair.join, device: device, named: "nearby-searching")
+    }
+
+    /// Found it: the code to check against its screen while you approve there.
+    @Test(arguments: devices)
+    func drawsTheCodeOfADeviceNearby(device: String) throws {
+        let flow = WelcomeFlow()
+        flow.findNearby()
+        let phone = device == "iphone"
+        let pair = NearbyTests.Pair(approver: phone ? "Tomas’s MacBook Pro" : "iPhone", joiner: phone ? "iPhone" : "Studio Mac")
+        pair.meet()
+        try shoot(flow, nearby: pair.join, device: device, named: "nearby-code")
+    }
+
+    private func shoot(_ flow: WelcomeFlow, nearby: NearbyJoin? = nil, device: String, named step: String) throws {
         for scheme in [ColorScheme.light, .dark] {
-            try shoot(flow, device: device, scheme: scheme, named: step)
+            try shoot(flow, nearby: nearby, device: device, scheme: scheme, named: step)
         }
     }
 
-    private func shoot(_ flow: WelcomeFlow, device: String, scheme: ColorScheme, named step: String) throws {
+    private func shoot(_ flow: WelcomeFlow, nearby: NearbyJoin?, device: String, scheme: ColorScheme, named step: String) throws {
         let phone = device == "iphone"
         // The Mac's window at its smallest comfortable size; an iPhone 17 Pro's screen in points.
         let (width, height) = phone ? (402.0, 874.0) : (960.0, 680.0)
-        let screen = WelcomeScreen(flow: flow, existing: {}, scan: phone ? {} : nil, paste: {}, approve: {},
+        let screen = WelcomeScreen(flow: flow, existing: {}, nearby: nearby, scan: phone ? {} : nil, paste: {}, approve: {},
                                    finish: { _ in }, biometry: phone ? "Face ID" : "Touch ID")
             .environment(\.touchLayout, phone)
             .environment(\.welcomeDevice, phone ? "iPhone" : "Mac")

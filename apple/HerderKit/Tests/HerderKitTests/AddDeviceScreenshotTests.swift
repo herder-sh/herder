@@ -60,6 +60,21 @@ import Testing
         }, width: width, height: 860, named: "\(platform)-add-device.png")
     }
 
+    /// A new device nearby asks while Add a device is open: its request, with the code both
+    /// screens show, over the QR code.
+    @Test(arguments: widths)
+    func drawsANearbyDevicesRequest(width: Double, platform: String) throws {
+        let mac = platform == "mac"
+        let pair = NearbyTests.Pair(approver: mac ? "Tomas’s MacBook Pro" : "iPhone", joiner: mac ? "iPhone" : "Studio Mac")
+        pair.meet()
+        try shoot(SheetPreview(title: AddDeviceSheet.title, subtitle: AddDeviceSheet.subtitle, hint: AddDeviceSheet.hint) {
+            NearbyRequestCard(approval: pair.approval, biometry: Self.device(platform).biometry)
+            AddDeviceContent(link: Self.link)
+        } footer: {
+            AddDeviceButtons(link: Self.link)
+        }, width: width, height: 1060, named: "\(platform)-add-device-nearby.png")
+    }
+
     /// Before Face ID: every machine reached but mini-k8s, which says why; the link's person
     /// signs in.
     @Test(arguments: widths)
