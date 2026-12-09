@@ -17,13 +17,13 @@ import WebKit
 @MainActor @Suite(.serialized) struct ArtifactScreenshotTests {
     @Test func showsTheWideMockupWholeAtFitWidth() async throws {
         let (fleet, key) = try sampleFleet()
-        try await shoot(ArtifactViewer(fleet: fleet, key: key, start: 3), size: CGSize(width: 1280, height: 800),
+        try await shoot(ArtifactViewer(fleet: fleet, key: key, start: 4), size: CGSize(width: 1280, height: 800),
                         named: "artifact-mac.png")
     }
 
     @Test func showsTheWideMockupWholeInANarrowWindow() async throws {
         let (fleet, key) = try sampleFleet()
-        try await shoot(ArtifactViewer(fleet: fleet, key: key, start: 3), size: CGSize(width: 430, height: 800),
+        try await shoot(ArtifactViewer(fleet: fleet, key: key, start: 4), size: CGSize(width: 430, height: 800),
                         named: "artifact-narrow.png")
     }
 
@@ -33,6 +33,27 @@ import WebKit
         let card = ArtifactBlock(artifact: artifact, fleet: fleet, key: key)
             .padding(24).frame(width: 720).background(Theme.canvas)
         try await shoot(card, size: CGSize(width: 720, height: 470), named: "artifact-card.png", titled: false)
+    }
+
+    /// A React artifact, a shadcn card with lucide icons, as its machine renders it: in its card
+    /// in the thread at Mac and iPhone widths, and in the viewer.
+    @Test func showsAReactArtifactRenderedInTheThread() async throws {
+        let (fleet, key) = try sampleFleet()
+        let artifact = try #require(fleet.artifacts(of: key).first { $0.rendered })
+        for (width, name) in [(CGFloat(720), "artifact-react-card-mac.png"), (390, "artifact-react-card-iphone.png")] {
+            let card = ArtifactBlock(artifact: artifact, fleet: fleet, key: key)
+                .padding(16).frame(width: width).background(Theme.canvas)
+            try await shoot(card, size: CGSize(width: width, height: 520), named: name, titled: false)
+        }
+    }
+
+    @Test func showsAReactArtifactRenderedInTheViewer() async throws {
+        let (fleet, key) = try sampleFleet()
+        let artifact = try #require(fleet.artifacts(of: key).first { $0.rendered })
+        try await shoot(ArtifactViewer(fleet: fleet, key: key, start: artifact.id), size: CGSize(width: 1000, height: 700),
+                        named: "artifact-react-mac.png")
+        try await shoot(ArtifactViewer(fleet: fleet, key: key, start: artifact.id), size: CGSize(width: 430, height: 800),
+                        named: "artifact-react-narrow.png")
     }
 
     @Test func showsTheCardsActionsAtMacWidth() async throws {
@@ -166,7 +187,9 @@ import WebKit
         return view.subviews.flatMap(pages(in:))
     }
 
-    /// A session that published a screenshot, then the demo's wide mockup.
+    /// A session that published a screenshot, a React card, then the demo's wide mockup. The
+    /// card's page is the daemon's rendering of `deploy-card.tsx`, as `get_attachment` with
+    /// `preview` answers it.
     private func sampleFleet() throws -> (Fleet, SessionKey) {
         guard case .opened(let fleet) = Profile.open(at: temporaryProfile(), client: "test") else {
             throw CancellationError()
@@ -176,18 +199,27 @@ import WebKit
             .deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("crates/herder-ffi/fixtures/demo/invoices-mockup.html")
         let html = try Data(contentsOf: page)
+        let demo = page.deletingLastPathComponent()
+        let react = try Data(contentsOf: demo.appendingPathComponent("deploy-card.tsx"))
+        let rendered = try Data(contentsOf: demo.appendingPathComponent("deploy-card-preview.html"))
         var script = Script("01ART", host: "studio")
         let shot = Attachment(attachmentId: "01SHOT", mediaType: "application/octet-stream", size: 1, name: "s.png")
+        let card = Attachment(attachmentId: "01TSX", mediaType: "application/octet-stream", size: UInt64(react.count),
+                              name: "deploy-card.tsx")
         let mockup = Attachment(attachmentId: "01PAGE", mediaType: "application/octet-stream", size: UInt64(html.count),
                                 name: "invoices-on-the-ledger-list-mockup.html")
         let events = [
             script.event(created()),
             script.event(.artifactPublished(title: "Settings screen", attachment: shot, version: nil, url: nil, expiresAt: nil)),
+            script.event(.artifactPublished(title: "Release 0.29 deploy card", attachment: card, version: nil, url: nil,
+                                            expiresAt: nil)),
             script.event(.artifactPublished(title: "Invoices on the ledger — list (mockup)", attachment: mockup, version: nil,
                                             url: "https://krowk.com/a/demo-invoices", expiresAt: nil)),
         ]
         fleet.applyForTesting(SessionUpdate(events: events, streaming: []), to: script.key)
         fleet.setAttachmentForTesting("01PAGE", html)
+        fleet.setAttachmentForTesting("01TSX", react)
+        fleet.setPreviewForTesting("01TSX", rendered)
         return (fleet, script.key)
     }
 }

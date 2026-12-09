@@ -4,7 +4,8 @@
 //!
 //! The viewer shows pictures (fitting, zoomed with Ctrl+plus, Ctrl+minus, Ctrl+0 for actual
 //! size and Ctrl+9 to fit), recordings and text. Pages and PDFs open in the browser: the app
-//! has no web or PDF engine. Ctrl+[ and Ctrl+] step through the session's other artifacts;
+//! has no web or PDF engine. A React or Markdown artifact is a page too: the browser opens it
+//! as its machine renders it, as the hub's viewer previews it, and the viewer shows its source. Ctrl+[ and Ctrl+] step through the session's other artifacts;
 //! Escape closes.
 
 use std::cell::RefCell;
@@ -57,13 +58,20 @@ impl Artifact {
         match self.extension().as_str() {
             "png" | "jpg" | "jpeg" | "gif" | "webp" | "heic" => Kind::Image,
             "mp4" | "m4v" | "mov" | "webm" => Kind::Video,
-            "html" | "htm" | "svg" => Kind::Page,
+            "html" | "htm" | "svg" | "md" | "markdown" | "tsx" | "jsx" => Kind::Page,
             "pdf" => Kind::Pdf,
-            "txt" | "log" | "md" | "markdown" | "json" | "csv" | "diff" | "patch" | "xml"
-            | "yaml" | "yml" | "toml" | "swift" | "rs" | "py" | "js" | "ts" | "tsx" | "jsx"
-            | "go" | "java" | "c" | "cpp" | "rb" | "sh" => Kind::Text,
+            "txt" | "log" | "json" | "csv" | "diff" | "patch" | "xml" | "yaml" | "yml" | "toml"
+            | "swift" | "rs" | "py" | "js" | "ts" | "go" | "java" | "c" | "cpp" | "rb" | "sh" => {
+                Kind::Text
+            }
             _ => Kind::File,
         }
+    }
+
+    /// Whether its page is rendered by its machine, as the hub's viewer previews it: React
+    /// and Markdown. Download still saves the source, which the viewer shows.
+    pub fn rendered(&self) -> bool {
+        matches!(self.extension().as_str(), "md" | "markdown" | "tsx" | "jsx")
     }
 
     /// What it is and how big: "HTML · 24 KB".
@@ -110,11 +118,23 @@ impl Artifact {
     /// `data` as a file of its own name, for what opens files: the browser, a player. The
     /// same artifact always lands on the same file.
     fn file(&self, data: &[u8]) -> Result<PathBuf, String> {
+        self.file_named(Path::new(self.name()).file_name().unwrap_or_default(), data)
+    }
+
+    /// Its rendered page as a file the browser opens: its name with `.html` added.
+    fn page_file(&self, page: &[u8]) -> Result<PathBuf, String> {
+        let name = Path::new(self.name()).file_name().unwrap_or_default();
+        let mut name = name.to_os_string();
+        name.push(".html");
+        self.file_named(&name, page)
+    }
+
+    fn file_named(&self, name: &std::ffi::OsStr, data: &[u8]) -> Result<PathBuf, String> {
         let dir = glib::tmp_dir()
             .join("herder-artifacts")
             .join(self.attachment.attachment_id.as_str());
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let file = dir.join(Path::new(self.name()).file_name().unwrap_or_default());
+        let file = dir.join(name);
         std::fs::write(&file, data).map_err(|e| e.to_string())?;
         Ok(file)
     }
@@ -222,6 +242,8 @@ impl Store {
 #[derive(Clone)]
 pub struct Hooks {
     pub store: Store,
+    /// The pages of React and Markdown artifacts, as their machine renders them.
+    pub previews: Store,
     /// Opens the viewer on the artifact.
     pub open: Rc<dyn Fn(AttachmentId)>,
     pub toast: Rc<dyn Fn(String)>,
@@ -242,19 +264,40 @@ fn download(artifact: &Artifact, hooks: &Hooks) {
     });
 }
 
-/// Opens the public link in the browser, or without one a copy of the file in its app.
+/// Opens the public link in the browser, or without one a copy of the file in its app: of a
+/// React or Markdown artifact, its rendered page.
 fn browse(widget: &gtk::Widget, artifact: &Artifact, hooks: &Hooks) {
     let window = widget.root().and_downcast::<gtk::Window>();
     if let Some(link) = artifact.link(Timestamp::now()) {
         gtk::UriLauncher::new(link).launch(window.as_ref(), gio::Cancellable::NONE, |_| {});
         return;
     }
+    if artifact.rendered() {
+        let (shown, opener) = (artifact.clone(), hooks.clone());
+        hooks
+            .previews
+            .load(&artifact.attachment.attachment_id, move |page| {
+                let file = page.clone().and_then(|page| shown.page_file(&page));
+                launch(window.as_ref(), file, &shown, &opener);
+            });
+        return;
+    }
     let Some(Ok(data)) = hooks.store.get(&artifact.attachment.attachment_id) else {
         return;
     };
-    match artifact.file(&data) {
+    launch(window.as_ref(), artifact.file(&data), artifact, hooks);
+}
+
+/// Opens `file`, a copy of `artifact`, in its app.
+fn launch(
+    window: Option<&gtk::Window>,
+    file: Result<PathBuf, String>,
+    artifact: &Artifact,
+    hooks: &Hooks,
+) {
+    match file {
         Ok(file) => gtk::FileLauncher::new(Some(&gio::File::for_path(file))).launch(
-            window.as_ref(),
+            window,
             gio::Cancellable::NONE,
             |_| {},
         ),
@@ -905,7 +948,8 @@ impl Viewer {
                 )
                 .upcast(),
             },
-            Kind::Text => {
+            // A rendered page opens in the browser; the viewer shows its source.
+            kind if kind == Kind::Text || artifact.rendered() => {
                 let text = String::from_utf8_lossy(&bytes[..bytes.len().min(512 * 1024)]);
                 gtk::Label::builder()
                     .label(text.as_ref())
@@ -994,6 +1038,16 @@ mod tests {
         let now = Timestamp::from_second(1_000).unwrap();
         let page = artifact("report.HTML", Some("https://x/a"), Some(2_000));
         assert_eq!(page.kind(), Kind::Page);
+        assert!(!page.rendered());
+        for name in ["Card.tsx", "chart.JSX", "notes.md", "plan.markdown"] {
+            let rendered = artifact(name, None, None);
+            assert_eq!(
+                (rendered.kind(), rendered.rendered()),
+                (Kind::Page, true),
+                "{name}"
+            );
+        }
+        assert_eq!(artifact("app.ts", None, None).kind(), Kind::Text);
         assert_eq!(page.meta(now), "HTML · 24 KB · Public link");
         assert_eq!(artifact("a.png", None, None).kind(), Kind::Image);
         assert_eq!(artifact("a.log", None, None).kind(), Kind::Text);

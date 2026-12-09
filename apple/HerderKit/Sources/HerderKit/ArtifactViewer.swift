@@ -11,8 +11,9 @@ import AppKit
 
 /// A session's artifact on its own: a large window of its own on the Mac, full screen on iOS.
 /// Pages, pictures and PDFs open fitting the width and zoom (⌘+ ⌘− ⌘0 for actual size, ⌘9 to
-/// fit); the toolbar opens it in the browser, copies its link, saves or shares it, and steps
-/// through the session's other artifacts. Esc closes it.
+/// fit); a React or Markdown artifact shows its rendered page, or its source as Code. The
+/// toolbar opens it in the browser, copies its link, saves or shares it, and steps through the
+/// session's other artifacts. Esc closes it.
 // screen: artifacts
 struct ArtifactViewer: View {
     /// Which artifact a Mac window shows.
@@ -37,6 +38,8 @@ struct ArtifactViewer: View {
     @State private var scale: CGFloat = 1
     @State private var file: URL?
     @State private var saving = false
+    /// Shows a rendered artifact's source rather than its page.
+    @State private var code = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
 
@@ -50,14 +53,15 @@ struct ArtifactViewer: View {
     private var index: Int? { artifacts.firstIndex { $0.id == current } }
     private var artifact: Artifact? { index.map { artifacts[$0] } }
     private var data: Data? { artifact.flatMap { fleet.attachments[$0.attachment.attachmentId] } }
-    private var zooms: Bool { [.page, .image, .pdf].contains(artifact?.kind) }
+    private var page: Data? { artifact?.page(in: fleet) }
+    private var zooms: Bool { [.page, .image, .pdf].contains(artifact?.kind) && !code }
 
     var body: some View {
         NavigationStack {
             Group {
-                if let artifact, let data {
-                    ArtifactContent(artifact: artifact, data: data, request: request, scaled: { scale = $0 },
-                                    save: { saving = true })
+                if let artifact, let data, let page {
+                    ArtifactContent(artifact: artifact, data: data, page: page, code: code, request: request,
+                                    scaled: { scale = $0 }, save: { saving = true })
                         .id(artifact.id)
                 } else if artifact != nil {
                     ProgressView().tint(Theme.tertiary)
@@ -78,9 +82,11 @@ struct ArtifactViewer: View {
         .task(id: current) {
             request = ZoomRequest(zoom: .fit, id: request.id + 1)
             file = nil
+            code = false
             guard let artifact else { return }
             await fleet.fetchAttachment(artifact.attachment.attachmentId, of: key)
             file = data.flatMap { try? artifact.file($0) }
+            if artifact.rendered { await fleet.fetchPreview(artifact.attachment.attachmentId, of: key) }
         }
         .fileExporter(isPresented: $saving, document: data.map(ArtifactDocument.init), contentType: contentType,
                       defaultFilename: artifact?.name) { _ in }
@@ -112,6 +118,7 @@ struct ArtifactViewer: View {
         #if os(macOS)
         ToolbarItemGroup(placement: .navigation) { stepping }
         ToolbarItemGroup(placement: .primaryAction) {
+            if artifact?.rendered == true { showing }
             if zooms { zooming }
             browserButton
             copyButton
@@ -133,7 +140,8 @@ struct ArtifactViewer: View {
         ToolbarItemGroup(placement: .bottomBar) {
             if artifacts.count > 1 { previousButton }
             Spacer()
-            if zooms { zooming }
+            // A pinch still zooms a rendered page; the bar has room for Preview and Code only.
+            if artifact?.rendered == true { showing } else if zooms { zooming }
             Spacer()
             if artifacts.count > 1 { nextButton }
         }
@@ -159,6 +167,18 @@ struct ArtifactViewer: View {
             .keyboardShortcut(.nextArtifact)
             .disabled(index.map { $0 + 1 >= artifacts.count } ?? true)
             .help(Keymap.shared.help("Next artifact", .nextArtifact))
+    }
+
+    /// Preview or Code, as the web viewer offers them.
+    private var showing: some View {
+        Picker("Show", selection: $code) {
+            Text("Preview").tag(false)
+            Text("Code").tag(true)
+        }
+        .pickerStyle(.segmented)
+        .fixedSize()
+        .help("Show the rendered page or its source")
+        .accessibilityIdentifier("artifact-show")
     }
 
     @ViewBuilder private var zooming: some View {
@@ -218,18 +238,23 @@ struct ArtifactViewer: View {
     }
 }
 
-/// The artifact rendered as what it is.
+/// The artifact rendered as what it is: `page` for a page, which is `data` unless its machine
+/// rendered it, or with `code` its source.
 private struct ArtifactContent: View {
     let artifact: Artifact
     let data: Data
+    let page: Data
+    let code: Bool
     let request: ZoomRequest
     let scaled: (CGFloat) -> Void
     let save: () -> Void
 
     var body: some View {
         switch artifact.kind {
+        case .page where code:
+            CodeText(artifact: artifact, data: data)
         case .page:
-            SandboxedWebView(html: String(decoding: data, as: UTF8.self), request: request, scaled: scaled)
+            SandboxedWebView(html: String(decoding: page, as: UTF8.self), request: request, scaled: scaled)
         case .image:
             ZoomableImage(data: data, request: request, scaled: scaled)
         case .pdf:
