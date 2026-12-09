@@ -282,18 +282,20 @@ fn page(status: StatusCode, title: &str, body: &str, waits: bool) -> Response<Fu
 <style>
 {THEME}
 *{{box-sizing:border-box}}
-body{{margin:0;min-height:100dvh;display:grid;place-items:center;padding:24px;background:var(--canvas);color:var(--text)}}
-main{{width:min(100%,360px);padding:28px;background:var(--card);border:1px solid var(--stroke);border-radius:10px}}
-.mark{{display:block;width:32px;height:32px;margin-bottom:16px;overflow:hidden;border-radius:6px}}
+body{{margin:0;min-height:100dvh;display:grid;place-items:center;padding:24px 16px;background:var(--canvas);color:var(--text)}}
+main{{width:min(100%,380px);padding:32px 28px 28px;background:var(--card);border:1px solid var(--stroke);border-radius:14px;box-shadow:0 1px 2px rgba(0,0,0,.04),0 4px 16px rgba(0,0,0,.04)}}
+.mark{{display:block;width:28px;height:28px;margin-bottom:20px;overflow:hidden;border-radius:7px}}
 .mark svg{{display:block;width:100%;height:100%}}
-h1{{font-size:17px;font-weight:600;margin:0 0 8px}} p{{margin:0 0 12px}}
-.code{{font:600 28px/1.2 ui-monospace,monospace;letter-spacing:.06em;margin:16px 0}}
-.qr{{display:block;width:168px;height:168px;margin:20px 0 0;border-radius:6px}}
-a{{color:var(--accent)}}
-.quiet{{color:var(--secondary);font-size:13px;margin:0}}
-form{{margin:20px 0 0}}
-button{{font:inherit;font-weight:500;width:100%;min-height:36px;border:0;border-radius:6px;background:var(--accent);color:#fff;cursor:pointer}}
+h1{{font-size:18px;font-weight:600;margin:0 0 8px}} p{{margin:0 0 12px;color:var(--secondary)}}
+.code{{font:600 26px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.08em;color:var(--text);margin:20px 0 16px}}
+.qr{{display:block;width:160px;height:160px;margin:20px 0 0;border:1px solid var(--stroke);border-radius:10px;background:#fff}}
+a{{color:var(--text);text-underline-offset:2px}}
+.quiet{{font-size:13px;margin:0}}
+form{{margin:24px 0 0}}
+button{{font:inherit;font-weight:500;width:100%;min-height:44px;border:0;border-radius:10px;background:var(--text);color:var(--card);cursor:pointer}}
+button:hover{{opacity:.88}}
 :focus-visible{{outline:2px solid var(--accent);outline-offset:2px}}
+@media(max-width:420px){{main{{padding:28px 20px 24px}}}}
 </style></head><body><main><span class="mark" role="img" aria-label="herder">{MARK}</span>
 <h1>{title}</h1>{body}</main></body></html>"#
     );

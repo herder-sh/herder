@@ -237,6 +237,7 @@ pub(super) const THEME: &str = r":root{
   --canvas:#f2f2f7;--pane:#e8e8ed;--card:#fff;--raised:#e5e5ea;
   --stroke:#e5e5ea;--stroke-strong:#d4d4d4;--text:#1d1d1f;--secondary:#6e6e73;
   --accent:#007aff;--accent-subtle:#e8f1fe;
+  --tertiary:#aeaeb2;--hover:rgba(0,0,0,.05);
   font:15px/1.45 system-ui,sans-serif;
 }
 @media(prefers-color-scheme:dark) {
@@ -245,6 +246,7 @@ pub(super) const THEME: &str = r":root{
     --canvas:#161616;--pane:#1c1c1c;--card:#262626;--raised:#3a3a3a;
     --stroke:#363636;--stroke-strong:#474747;--text:#ececec;--secondary:#9a9a9a;
     --accent:#0a84ff;--accent-subtle:#1b2a3d;
+    --tertiary:#6b6b6b;--hover:rgba(255,255,255,.07);
   }
 }";
 
@@ -287,13 +289,6 @@ async fn artifact_response(
         .iter()
         .find(|(key, _)| key == "view")
         .map(|(_, value)| value.as_str());
-    // The chat beside the preview stays open as the person moves between views and versions.
-    let chat_open = chat && params.iter().any(|(key, _)| key == "chat");
-    let (keep, also_keep) = if chat_open {
-        ("?chat", "&amp;chat")
-    } else {
-        ("", "")
-    };
     let format = Format::of(content.file.attachment.name.as_deref());
     let mut response = Response::builder()
         .header("X-Content-Type-Options", "nosniff")
@@ -314,118 +309,35 @@ async fn artifact_response(
             content.file.data.0
         }
         _ => {
-            response = response.header(CONTENT_TYPE, "text/html; charset=utf-8")
-                .header(CONTENT_SECURITY_POLICY, "default-src 'none'; style-src 'unsafe-inline'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
-            let title = escape(&content.title);
-            let mut list = String::new();
-            for (index, record) in versions.iter().enumerate() {
-                let number = versions.len() - index;
-                let id_version = escape(record.version.version_id.as_str());
-                let selected = if record.version.version_id.as_str() == exact {
-                    " aria-current='page'"
-                } else {
-                    ""
-                };
-                list.push_str(&format!(
-                    "<li><a href='/a/{id}/v/{id_version}{keep}'{selected}>Version {number}</a></li>"
-                ));
-            }
-            let is_preview = format.is_some() && view != Some("code");
-            let panel = if is_preview {
-                format!(
-                    "<iframe title='Artifact preview' sandbox='allow-scripts' src='{exact_url}?view=preview'></iframe>"
-                )
-            } else {
-                format!(
-                    "<pre>{}</pre>",
-                    escape(&String::from_utf8_lossy(&content.file.data.0))
-                )
+            response = response
+                .header(CONTENT_TYPE, "text/html; charset=utf-8")
+                .header(CONTENT_SECURITY_POLICY, viewer_csp());
+            let current = versions
+                .iter()
+                .position(|record| record.version.version_id.as_str() == exact)
+                .context("artifact version is not in its history")?;
+            let viewer = Viewer {
+                id,
+                here: match version {
+                    Some(_) => exact_url.clone(),
+                    None => format!("/a/{id}"),
+                },
+                exact_url,
+                pinned: version,
+                versions: versions
+                    .iter()
+                    .map(|record| record.version.version_id.as_str())
+                    .collect(),
+                current,
+                previews: format.is_some(),
+                code: format.is_none() || view == Some("code"),
+                // The chat beside the preview stays open as the person moves between views
+                // and versions.
+                chat: chat.then_some(params.iter().any(|(key, _)| key == "chat")),
             };
-            let panel = if chat_open {
-                let from =
-                    version.map_or_else(String::new, |version| format!("?v={}", escape(version)));
-                format!(
-                    "<div class='split'>{panel}<iframe class='chat' title='Chat' src='/a/{id}/chat{from}'></iframe></div>"
-                )
-            } else {
-                panel
-            };
-            let here = match version {
-                Some(_) => exact_url.clone(),
-                None => format!("/a/{id}"),
-            };
-            let chat_link = match (chat, chat_open, is_preview || format.is_none()) {
-                (false, ..) => String::new(),
-                (true, true, true) => format!("<a href='{here}' aria-current='page'>Chat</a>"),
-                (true, true, false) => {
-                    format!("<a href='{here}?view=code' aria-current='page'>Chat</a>")
-                }
-                (true, false, true) => format!("<a href='{here}?chat'>Chat</a>"),
-                (true, false, false) => format!("<a href='{here}?view=code&amp;chat'>Chat</a>"),
-            };
-            // On a phone the chat takes the preview's place, so no view shows as current.
-            let body_class = if chat_open { " class='chat-open'" } else { "" };
-            let tabs = if format.is_some() {
-                let (preview_current, code_current) = if is_preview {
-                    (" aria-current='page'", "")
-                } else {
-                    ("", " aria-current='page'")
-                };
-                format!(
-                    "<nav class='views' aria-label='Artifact view'><a href='{exact_url}{keep}'{preview_current}>Preview</a><a href='{exact_url}?view=code{also_keep}'{code_current}>Code</a></nav>"
-                )
-            } else {
-                "<nav class='views' aria-label='Artifact view'><span aria-current='page'>Code</span></nav>".to_owned()
-            };
-            format!(r#"<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{title} · herder</title>
-<style>
-{THEME}
-*{{box-sizing:border-box}}
-body{{margin:0;display:grid;grid-template-rows:auto minmax(0,1fr);height:100dvh;background:var(--canvas);color:var(--text)}}
-header{{display:flex;align-items:center;gap:14px;min-height:44px;padding:0 12px;border-bottom:1px solid var(--stroke);background:var(--pane)}}
-.identity{{display:flex;align-items:center;gap:10px;min-width:0}}
-.mark{{display:flex;flex:none;width:24px;height:24px;overflow:hidden;border-radius:4px}}
-.mark svg{{display:block;width:100%;height:100%}}
-h1{{font-size:13px;font-weight:600;line-height:1.35;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
-.views,.actions{{display:flex;align-items:center;flex:none}}
-.views{{border-left:1px solid var(--stroke-strong);padding-left:6px}}
-.actions{{margin-left:auto}}
-a,summary,.views span{{display:flex;align-items:center;justify-content:center;min-height:42px;padding:0 9px;font-size:13px;color:var(--text);text-decoration:none;white-space:nowrap}}
-.views a{{color:var(--secondary)}}
-.views [aria-current=page]{{color:var(--text);font-weight:600;box-shadow:inset 0 -2px var(--accent)}}
-a:hover:not([aria-current=page]),summary:hover{{background:var(--raised)}}
-:focus-visible{{outline:2px solid var(--accent);outline-offset:-2px}}
-details{{position:relative}} summary{{cursor:pointer;gap:8px;list-style:none}} summary::-webkit-details-marker{{display:none}}
-summary::after{{content:'';width:5px;height:5px;border-right:1px solid currentColor;border-bottom:1px solid currentColor;transform:rotate(45deg);margin-top:-3px}}
-ul{{position:absolute;right:0;top:calc(100% + 1px);z-index:1;min-width:152px;max-height:50vh;overflow:auto;background:var(--card);border:1px solid var(--stroke-strong);border-radius:4px;padding:3px;margin:0;list-style:none}}
-ul a{{justify-content:flex-start}}
-ul [aria-current=page]{{background:var(--accent-subtle)}}
-main{{min-width:0;min-height:0;overflow:hidden;background:var(--card)}}
-iframe{{display:block;width:100%;height:100%;border:0;background:white}}
-.split{{display:grid;grid-template-columns:minmax(0,1fr) 360px;height:100%}}
-.split .chat{{border-left:1px solid var(--stroke);background:var(--card)}}
-.actions [aria-current=page]{{font-weight:600;box-shadow:inset 0 -2px var(--accent)}}
-pre{{height:100%;margin:0;padding:16px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.6 ui-monospace,monospace}}
-@media(max-width:600px) {{
-  header{{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 8px;padding:0 8px}}
-  .identity{{grid-column:1/-1;min-height:36px;padding:0 4px;border-bottom:1px solid var(--stroke)}}
-  .views{{border-left:0;padding-left:0}}
-  a,summary,.views span{{min-height:44px;padding:0 8px}}
-  pre{{padding:14px}}
-  .split{{grid-template-columns:1fr}}
-  .chat-open .views [aria-current=page]{{color:var(--secondary);font-weight:400;box-shadow:none}}
-  .split>:first-child{{display:none}}
-  .split .chat{{border-left:0}}
-}}
-</style></head><body{body_class}><header>
-<div class="identity"><span class="mark" role="img" aria-label="herder">{MARK}</span><h1>{title}</h1></div>
-{tabs}
-<nav class="actions" aria-label="Artifact actions">
-{chat_link}<details><summary>Versions</summary><ul><li><a href='/a/{id}{keep}'>Latest</a></li>{list}</ul></details>
-<a href='{exact_url}?view=download'>Download</a></nav>
-</header><main>{panel}</main></body></html>"#).into_bytes()
+            viewer
+                .page(&content.title, &content.file.data.0)
+                .into_bytes()
         }
     };
     Ok(response.body(if head {
@@ -434,6 +346,245 @@ pre{{height:100%;margin:0;padding:16px;overflow:auto;white-space:pre-wrap;overfl
         Full::new(Bytes::from(bytes))
     })?)
 }
+
+/// The viewer's one script: Copy link copies the page's link instead of opening it. Without
+/// it, the button is a plain link to the same page.
+const COPY_SCRIPT: &str = "const copy=document.getElementById('copy');\
+copy.addEventListener('click',event=>{event.preventDefault();\
+navigator.clipboard.writeText(copy.href).then(()=>{copy.classList.add('done');\
+document.getElementById('status').textContent='Link copied';\
+setTimeout(()=>{copy.classList.remove('done');\
+document.getElementById('status').textContent='';},1600);});});";
+
+/// The viewer page's policy: its styles, its frames, and only [`COPY_SCRIPT`] by its hash.
+fn viewer_csp() -> &'static str {
+    static CSP: OnceLock<String> = OnceLock::new();
+    CSP.get_or_init(|| {
+        use base64::Engine;
+        use sha2::Digest;
+
+        let hash = base64::engine::general_purpose::STANDARD
+            .encode(sha2::Sha256::digest(COPY_SCRIPT.as_bytes()));
+        format!(
+            "default-src 'none'; script-src 'sha256-{hash}'; style-src 'unsafe-inline'; \
+             frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+        )
+    })
+}
+
+/// One artifact version in the viewer.
+struct Viewer<'a> {
+    id: &'a str,
+    /// The page's own link: the latest link, or the pinned version's.
+    here: String,
+    exact_url: String,
+    /// The version the link pins, if it does.
+    pinned: Option<&'a str>,
+    /// Version ids, newest first.
+    versions: Vec<&'a str>,
+    /// The shown version's index in `versions`.
+    current: usize,
+    /// Whether the format has a preview.
+    previews: bool,
+    /// Whether the source shows instead of the preview.
+    code: bool,
+    /// For a signed-in browser, whether the chat is open.
+    chat: Option<bool>,
+}
+
+impl Viewer<'_> {
+    /// The query of a link that shows the source if `code`, and the chat if `chat`.
+    fn query(code: bool, chat: bool) -> &'static str {
+        match (code, chat) {
+            (false, false) => "",
+            (true, false) => "?view=code",
+            (false, true) => "?chat",
+            (true, true) => "?view=code&amp;chat",
+        }
+    }
+
+    /// The query that keeps the current view and chat.
+    fn keep(&self) -> &'static str {
+        Self::query(self.code && self.previews, self.chat == Some(true))
+    }
+
+    fn page(&self, title: &str, source: &[u8]) -> String {
+        use super::icons::{
+            CHECK, CHEVRON_LEFT, CHEVRON_RIGHT, CLOSE, CODE, DOWNLOAD, LINK, MESSAGE,
+        };
+
+        let id = self.id;
+        let title = escape(title);
+        let keep = self.keep();
+        let total = self.versions.len();
+        let number = total - self.current;
+        let step = |index: Option<usize>, icon: &str, label: &str| match index
+            .and_then(|index| self.versions.get(index).map(|version| (index, version)))
+        {
+            Some((index, version)) => format!(
+                "<a class='button' href='/a/{id}/v/{}{keep}' aria-label='{label}: version {}' \
+                 data-tip='{label}'>{icon}</a>",
+                escape(version),
+                total - index,
+            ),
+            None => format!("<span class='button' aria-hidden='true'>{icon}</span>"),
+        };
+        let older = step(Some(self.current + 1), CHEVRON_LEFT, "Older");
+        let newer = step(self.current.checked_sub(1), CHEVRON_RIGHT, "Newer");
+        let latest = if self.current == 0 {
+            "<span class='latest'>Latest</span>".to_owned()
+        } else {
+            format!("<a class='latest' href='/a/{id}{keep}'>View latest</a>")
+        };
+        let versions = format!(
+            "<nav class='versions' aria-label='Versions'>{older}\
+             <span class='version' aria-current='page'>v{number} of {total}</span>\
+             {newer}{latest}</nav>"
+        );
+
+        let here = &self.here;
+        let chat_open = self.chat == Some(true);
+        let code_toggle = if self.previews {
+            let (on, label) = if self.code {
+                (" on", "Show preview")
+            } else {
+                ("", "Show code")
+            };
+            format!(
+                "<a class='button{on}' href='{here}{}' aria-label='{label}' data-tip='{label}'>\
+                 {CODE}</a>",
+                Self::query(!self.code, chat_open)
+            )
+        } else {
+            String::new()
+        };
+        let chat_toggle = match self.chat {
+            None => String::new(),
+            Some(open) => {
+                let (on, label) = if open {
+                    (" on", "Hide chat")
+                } else {
+                    ("", "Chat")
+                };
+                format!(
+                    "<a class='button{on}' href='{here}{}' aria-label='{label}' \
+                     data-tip='{label}'>{MESSAGE}</a>",
+                    Self::query(self.code && self.previews, !open)
+                )
+            }
+        };
+        let exact_url = &self.exact_url;
+        let actions = format!(
+            "<nav class='actions' aria-label='Artifact actions'>{code_toggle}\
+             <a class='button' id='copy' href='{here}' aria-label='Copy link' \
+             data-tip='Copy link'>{LINK}{CHECK}</a>\
+             <a class='button' href='{exact_url}?view=download' download aria-label='Download' \
+             data-tip='Download'>{DOWNLOAD}</a>{chat_toggle}</nav>"
+        );
+
+        let artifact = if self.code {
+            code_view(source)
+        } else {
+            format!(
+                "<iframe title='Artifact preview' sandbox='allow-scripts' \
+                 src='{exact_url}?view=preview'></iframe>"
+            )
+        };
+        let chat = if chat_open {
+            let from = self
+                .pinned
+                .map_or_else(String::new, |version| format!("?v={}", escape(version)));
+            format!(
+                "<aside class='chat' aria-label='Chat'><div class='bar'><h2>Chat</h2>\
+                 <a class='button' href='{here}{}' aria-label='Close chat'>{CLOSE}</a></div>\
+                 <iframe title='Chat' src='/a/{id}/chat{from}'></iframe></aside>",
+                Self::query(self.code && self.previews, false)
+            )
+        } else {
+            String::new()
+        };
+        let body_class = if chat_open { " class='chat-open'" } else { "" };
+        format!(
+            r#"<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{title} · herder</title>
+<style>
+{THEME}
+{VIEWER_STYLE}
+</style></head><body{body_class}><header>
+<h1 title="{title}">{title}</h1>{versions}{actions}
+</header><main><div class="artifact">{artifact}</div>{chat}</main>
+<p class="sr" id="status" role="status"></p><script>{COPY_SCRIPT}</script></body></html>"#
+        )
+    }
+}
+
+/// `source` as numbered lines, wrapping long ones under their own text.
+fn code_view(source: &[u8]) -> String {
+    let source = String::from_utf8_lossy(source);
+    let lines: Vec<&str> = source.lines().collect();
+    let digits = lines.len().max(1).to_string().len();
+    let mut code = format!("<pre class='code' style='--digits:{digits}'><code>");
+    for line in lines {
+        code.push_str("<span class='line'>");
+        code.push_str(&escape(line));
+        code.push_str("\n</span>");
+    }
+    code.push_str("</code></pre>");
+    code
+}
+
+/// The viewer's layout: the artifact as a card on the canvas under a slim header, and the
+/// chat as a side panel, or a bottom sheet on a phone.
+const VIEWER_STYLE: &str = r"*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;display:grid;grid-template-rows:auto minmax(0,1fr);overflow:hidden;background:var(--canvas);color:var(--text)}
+header{display:flex;align-items:center;gap:6px;min-width:0;height:52px;padding:0 12px 0 20px}
+h1{flex:0 1 auto;min-width:0;margin:0 6px 0 0;font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+h2{margin:0;font-size:13px;font-weight:600}
+nav{display:flex;align-items:center;flex:none}
+.versions{gap:2px;font-size:13px;color:var(--secondary)}
+.version{min-width:4.2em;text-align:center;color:var(--text);font-variant-numeric:tabular-nums}
+.latest{margin-left:4px;color:var(--secondary)}
+a.latest{color:var(--accent);text-decoration:none;padding:6px 4px;border-radius:6px}
+a.latest:hover{text-decoration:underline}
+.actions{gap:2px;margin-left:auto}
+.button{position:relative;display:inline-grid;place-items:center;width:32px;height:32px;border-radius:8px;color:var(--secondary);text-decoration:none}
+span.button{opacity:.35}
+a.button:hover{background:var(--hover);color:var(--text)}
+.button.on{background:var(--accent-subtle);color:var(--accent)}
+.icon{display:block;width:18px;height:18px}
+#copy .icon+.icon,#copy.done .icon:first-child{display:none}
+#copy.done .icon+.icon{display:block;color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+@media(hover:hover){
+  .button[data-tip]:hover::after,.button[data-tip]:focus-visible::after{content:attr(data-tip);position:absolute;top:calc(100% + 6px);left:50%;transform:translateX(-50%);z-index:2;padding:4px 8px;border-radius:6px;background:var(--text);color:var(--card);font-size:12px;line-height:1.3;white-space:nowrap;pointer-events:none}
+  .actions .button:last-child::after{left:auto;right:0;transform:none}
+}
+main{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-height:0;padding:0 12px 12px}
+.chat-open main{grid-template-columns:minmax(0,1fr) 380px}
+.artifact,.chat{min-width:0;min-height:0;overflow:hidden;background:var(--card);border:1px solid var(--stroke);border-radius:12px;box-shadow:0 1px 2px rgba(0,0,0,.04),0 2px 8px rgba(0,0,0,.03)}
+iframe{display:block;width:100%;height:100%;border:0}
+.artifact iframe{background:#fff}
+.chat{display:grid;grid-template-rows:auto minmax(0,1fr)}
+.bar{display:flex;align-items:center;justify-content:space-between;height:44px;padding:0 6px 0 16px;border-bottom:1px solid var(--stroke)}
+.code{height:100%;margin:0;padding:14px 0;overflow:auto;font:12.5px/1.65 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;tab-size:4;counter-reset:line}
+.line{position:relative;display:block;padding:0 20px 0 calc(var(--digits)*1ch + 36px);white-space:pre-wrap;overflow-wrap:anywhere}
+.line::before{counter-increment:line;content:counter(line);position:absolute;left:0;width:calc(var(--digits)*1ch + 20px);text-align:right;color:var(--tertiary);user-select:none}
+.sr{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%)}
+@media(max-width:600px){
+  header{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:'title actions' 'versions versions';height:auto;padding:0 4px 0 16px;column-gap:0}
+  h1{grid-area:title}
+  .actions{grid-area:actions}
+  .versions{grid-area:versions;margin-left:-12px}
+  .button{width:44px;height:44px}
+  a.latest{padding:12px 6px}
+  main{padding:0}
+  .artifact{border-width:1px 0 0;border-radius:0;box-shadow:none}
+  .chat-open main{grid-template-columns:minmax(0,1fr)}
+  .chat{position:fixed;inset:auto 0 0;height:min(72dvh,600px);z-index:3;border-width:1px 0 0;border-radius:16px 16px 0 0;box-shadow:0 -8px 32px rgba(0,0,0,.14)}
+  .bar{height:52px}
+}";
 
 fn not_found() -> Response<Full<Bytes>> {
     let mut response = Response::new(Full::default());
@@ -561,7 +712,7 @@ mod tests {
                 None,
                 "<script>document.body.textContent='Original'</script>",
             ),
-            (second, Some(first.clone()), "<p>Updated</p>"),
+            (second.clone(), Some(first.clone()), "<p>Updated</p>"),
         ] {
             let url = artifacts
                 .publish(
@@ -603,7 +754,7 @@ mod tests {
             .await
             .unwrap();
         let closed = body(closed).await;
-        assert!(closed.contains(&format!("<a href='{path}?chat'>Chat</a>")));
+        assert!(closed.contains(&format!("href='{path}?chat' aria-label='Chat'")));
         assert!(!closed.contains("class='chat'"));
         let open = artifact_response(&artifacts, &path, "chat", false, true)
             .await
@@ -611,18 +762,77 @@ mod tests {
         let open = body(open).await;
         assert!(open.contains(&format!("src='/a/{id}/chat?v={first}'")));
         assert!(open.contains(&format!("href='{path}?view=code&amp;chat'")));
+        assert!(open.contains(&format!(
+            "class='button on' href='{path}' aria-label='Hide chat'"
+        )));
         let without = artifact_response(&artifacts, &path, "chat", false, false)
             .await
             .unwrap();
         let without = body(without).await;
         assert!(!without.contains("Chat"));
+
+        // The latest version steps back to the older one and is marked; there is no newer.
+        let latest = body(
+            artifact_response(&artifacts, &format!("/a/{id}"), "", false, false)
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert!(latest.contains("aria-current='page'>v2 of 2</span>"));
+        assert!(latest.contains("<span class='latest'>Latest</span>"));
+        assert!(latest.contains(&format!(
+            "href='/a/{id}/v/{first}' aria-label='Older: version 1'"
+        )));
+        assert!(!latest.contains("aria-label='Newer"));
+        assert!(latest.contains(&format!("href='/a/{id}?view=code' aria-label='Show code'")));
+        assert!(latest.contains(&format!("href='/a/{id}' aria-label='Copy link'")));
+        assert!(latest.contains(&format!("href='/a/{id}/v/{second}?view=download' download")));
+
+        // An older version's source steps forward and back to the latest, staying in code,
+        // and its toggle goes back to the preview.
+        let old = artifact_response(&artifacts, &path, "view=code", false, false)
+            .await
+            .unwrap();
+        let csp = old.headers()[hyper::header::CONTENT_SECURITY_POLICY]
+            .to_str()
+            .unwrap()
+            .to_owned();
+        let old = body(old).await;
+        assert!(old.contains("aria-current='page'>v1 of 2</span>"));
+        assert!(old.contains(&format!(
+            "href='/a/{id}/v/{second}?view=code' aria-label='Newer: version 2'"
+        )));
+        assert!(!old.contains("aria-label='Older"));
+        assert!(old.contains(&format!(
+            "<a class='latest' href='/a/{id}?view=code'>View latest</a>"
+        )));
+        assert!(old.contains(&format!(
+            "class='button on' href='{path}' aria-label='Show preview'"
+        )));
+        assert!(old.contains("<span class='line'>&lt;script&gt;"));
+        assert!(!old.contains("<iframe"));
+
+        // The page runs only its own script, which its policy allows by hash.
+        assert_eq!(old.matches("<script").count(), 1);
+        let script = old
+            .split_once("<script>")
+            .and_then(|(_, rest)| rest.split_once("</script>"))
+            .unwrap()
+            .0;
+        let hash = {
+            use base64::Engine;
+            use sha2::Digest;
+            base64::engine::general_purpose::STANDARD.encode(sha2::Sha256::digest(script))
+        };
+        assert!(csp.contains(&format!("script-src 'sha256-{hash}';")));
+        assert!(csp.starts_with("default-src 'none';"));
         let state = Arc::new(WebState::default());
         state.artifacts.send_replace(Some(artifacts));
         let task = tokio::spawn(serve(listener, state, shutdown.clone()));
         let latest = request(addr, "GET", &format!("/a/{id}")).await;
         assert!(latest.contains("sandbox='allow-scripts'"));
         assert!(latest.contains("&lt;Report&gt;"));
-        assert!(latest.contains("Version 2"));
+        assert!(latest.contains("v2 of 2"));
         let latest_source = request(addr, "GET", &format!("/a/{id}?view=code")).await;
         assert!(latest_source.contains("&lt;p&gt;Updated&lt;/p&gt;"));
         let exact = request(addr, "GET", &format!("/a/{id}/v/{first}?view=preview")).await;
