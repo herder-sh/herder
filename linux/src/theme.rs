@@ -110,11 +110,18 @@ pub fn provider_colour(provider: &str) -> Option<&'static str> {
 }
 
 /// herder's own symbolic icons, for what Adwaita has no icon of: the hub's three connected
-/// nodes, as the Mac's `point.3.filled.connected.trianglepath.dotted`.
-const ICONS: &[(&str, &str)] = &[(
-    "herder-hub-symbolic",
-    include_str!("icons/herder-hub-symbolic.svg"),
-)];
+/// nodes, as the Mac's `point.3.filled.connected.trianglepath.dotted`, and Bots' two speech
+/// bubbles, as its `bubble.left.and.bubble.right`.
+const ICONS: &[(&str, &str)] = &[
+    (
+        "herder-hub-symbolic",
+        include_str!("icons/herder-hub-symbolic.svg"),
+    ),
+    (
+        "herder-bots-symbolic",
+        include_str!("icons/herder-bots-symbolic.svg"),
+    ),
+];
 
 /// The splash wordmark's bands, top to bottom, as the site's gradient stops fall.
 pub const WORDMARK: [u32; 5] = [0xBB9AF7, 0x7AA2F7, 0x7DCFFF, 0x9ECE6A, 0xE0AF68];

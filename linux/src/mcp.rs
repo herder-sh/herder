@@ -873,7 +873,7 @@ impl McpServers {
             .map(|m| (format!("Copy to {}", m.name), vec![m.clone()]))
             .collect();
         if others.len() > 1 {
-            targets.push(("Copy to All Other Machines".to_owned(), others.clone()));
+            targets.push(("Copy to all other machines".to_owned(), others.clone()));
         }
         for (label, to) in targets {
             let this = self.clone();
@@ -1036,7 +1036,7 @@ impl McpServers {
         for group in &form.groups {
             page.add(group);
         }
-        let save = gtk::Button::builder().label("Add Server").build();
+        let save = gtk::Button::builder().label("Add server").build();
         save.add_css_class("suggested-action");
         let status = gtk::Label::builder()
             .xalign(0.0)
@@ -1151,10 +1151,10 @@ impl McpServers {
                 };
                 save.set_label(&match (&editing, picked.len()) {
                     (Some(_), _) => "Save".to_owned(),
-                    (None, 1) if !replacing.is_empty() => "Replace Server".to_owned(),
-                    (None, _) if !replacing.is_empty() => "Add and Replace".to_owned(),
+                    (None, 1) if !replacing.is_empty() => "Replace server".to_owned(),
+                    (None, _) if !replacing.is_empty() => "Add and replace".to_owned(),
                     (None, n) if n > 1 => format!("Add to {n} Machines"),
-                    (None, _) => "Add Server".to_owned(),
+                    (None, _) => "Add server".to_owned(),
                 });
                 match problem {
                     Some(problem) if !draft.name.is_empty() || editing.is_some() => {
@@ -1268,7 +1268,7 @@ impl McpServers {
         let paste = gtk::Button::builder()
             .child(
                 &adw::ButtonContent::builder()
-                    .label("Paste from Clipboard")
+                    .label("Paste from clipboard")
                     .icon_name("edit-paste-symbolic")
                     .build(),
             )

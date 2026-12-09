@@ -736,7 +736,7 @@ fn window(
         ("Machines", "computer-symbolic"),
         ("Providers", "system-users-symbolic"),
         ("Hub", "herder-hub-symbolic"),
-        ("Bots", "chat-message-new-symbolic"),
+        ("Bots", "herder-bots-symbolic"),
     ] {
         let line = row(10);
         line.append(&gtk::Image::from_icon_name(icon));

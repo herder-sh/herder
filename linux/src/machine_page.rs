@@ -67,7 +67,7 @@ pub struct Sections {
 struct State {
     sender: Option<Sender>,
     ops: Option<Rc<dyn MachineOps>>,
-    /// What **Add hub…** does: Add a Machine.
+    /// What **Add hub…** does: Add a machine.
     add_hub: Option<Rc<dyn Fn()>>,
     /// What **Open secrets** does with the hub's host id.
     open_hub: Option<OpenHub>,
@@ -1276,7 +1276,7 @@ impl Sections {
                 }
             }
             Some(Asked::Failed(why)) => {
-                let again = design::button("Try Again", Kind::Secondary);
+                let again = design::button("Try again", Kind::Secondary);
                 let this = self.clone();
                 let host_id = machine.host_id.clone();
                 again.connect_clicked(move |_| this.settings_addresses(&host_id, None));
@@ -1360,10 +1360,10 @@ impl Sections {
             }
             line.append(&gtk::Box::builder().hexpand(true).build());
             for (icon, tooltip, to) in [
-                ("go-up-symbolic", "Move Up", index.checked_sub(1)),
+                ("go-up-symbolic", "Move up", index.checked_sub(1)),
                 (
                     "go-down-symbolic",
-                    "Move Down",
+                    "Move down",
                     (index + 1 < addresses.len()).then_some(index + 1),
                 ),
             ] {
@@ -1497,9 +1497,9 @@ impl Sections {
         } else if door.sign_in {
             let sign_in = gtk::Button::builder()
                 .label(if door.expires_at.is_none() {
-                    "Sign In…"
+                    "Sign in…"
                 } else {
-                    "Sign In Again…"
+                    "Sign in again…"
                 })
                 .tooltip_text(
                     "Sign in to the login proxy in front of this tunnel, such as Cloudflare Access",
@@ -1705,12 +1705,12 @@ impl Sections {
                 (
                     "now",
                     if running == 1 {
-                        "Update Now and End It"
+                        "Update now and end it"
                     } else {
-                        "Update Now and End Them"
+                        "Update now and end them"
                     },
                 ),
-                ("idle", "Update When Idle"),
+                ("idle", "Update when idle"),
             ]);
             dialog.set_response_appearance("now", adw::ResponseAppearance::Destructive);
             dialog.set_response_appearance("idle", adw::ResponseAppearance::Suggested);

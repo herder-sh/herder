@@ -145,7 +145,7 @@ impl MainWindow {
         // Only owners see it, once a machine says so.
         integrations_row.set_visible(false);
         sections.append(&integrations_row);
-        sections.append(&nav_row("mail-send-receive-symbolic", "Bots"));
+        sections.append(&nav_row("herder-bots-symbolic", "Bots"));
         let bots = nav_list();
         let chats = nav_list();
         chats.append(&nav_row("chat-message-new-symbolic", "Chats"));
@@ -172,10 +172,10 @@ impl MainWindow {
         let menu = gtk::gio::Menu::new();
         menu.append(Some("Reconnect"), Some("app.reconnect"));
         menu.append(Some("Settings"), Some("win.settings"));
-        menu.append(Some("Keyboard Shortcuts"), Some("win.cheat-sheet"));
+        menu.append(Some("Keyboard shortcuts"), Some("win.cheat-sheet"));
         let main_menu = gtk::MenuButton::builder()
             .icon_name("open-menu-symbolic")
-            .tooltip_text("Main Menu")
+            .tooltip_text("Main menu")
             .menu_model(&menu)
             .build();
         main_menu.add_css_class("flat");
@@ -225,17 +225,17 @@ impl MainWindow {
         titles.append(&list_status);
         let show_sidebar = gtk::Button::builder()
             .icon_name("sidebar-show-symbolic")
-            .tooltip_text("Show the Sidebar")
+            .tooltip_text("Show the sidebar")
             .visible(false)
             .build();
         show_sidebar.add_css_class("flat");
-        let add_label = gtk::Label::new(Some("New Session"));
+        let add_label = gtk::Label::new(Some("New session"));
         let add_content = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         add_content.append(&gtk::Image::from_icon_name("list-add-symbolic"));
         add_content.append(&add_label);
         let add_session = gtk::Button::builder()
             .child(&add_content)
-            .tooltip_text("New Session")
+            .tooltip_text("New session")
             .action_name("win.new-session")
             .build();
         add_session.add_css_class("header-action");
@@ -258,10 +258,10 @@ impl MainWindow {
             .child(
                 &adw::ButtonContent::builder()
                     .icon_name("list-add-symbolic")
-                    .label("Add Bot")
+                    .label("Add bot")
                     .build(),
             )
-            .tooltip_text("Add Bot")
+            .tooltip_text("Add bot")
             .visible(false)
             .build();
         add_bot.add_css_class("header-action");
@@ -317,7 +317,7 @@ impl MainWindow {
         let draft = DraftPage::new();
         let empty_header = adw::HeaderBar::builder().show_title(false).build();
         let start = gtk::Button::builder()
-            .label("New Session")
+            .label("New session")
             .action_name("win.new-session")
             .halign(gtk::Align::Center)
             .build();
@@ -568,7 +568,7 @@ impl MainWindow {
         this.hub
             .set_add(Rc::new(move || adder.hub.add_machine(&adder.window, "")));
         let adder = this.clone();
-        let add_first = gtk::Button::builder().label("Add a Machine").build();
+        let add_first = gtk::Button::builder().label("Add a machine").build();
         add_first.add_css_class("pill");
         add_first.add_css_class("suggested-action");
         add_first.set_halign(gtk::Align::Center);
@@ -1258,7 +1258,7 @@ impl MainWindow {
                 )),
             );
         }
-        menu.append_section(Some("Sort By"), &section);
+        menu.append_section(Some("Sort by"), &section);
         self.sort_button.set_menu_model(Some(&menu));
         self.sort_button
             .set_tooltip_text(Some(&format!("Sort the list: {}", sort.title())));
@@ -2630,7 +2630,7 @@ mod tests {
         // Someone who uses herder signs in with a link or a code an app of theirs approves.
         window.welcome_choose("I already use herder");
         settle(Duration::from_millis(50));
-        assert!(window.window_texts().iter().any(|t| t == "Add a Machine"));
+        assert!(window.window_texts().iter().any(|t| t == "Add a machine"));
         // Someone new installs herder on a machine first.
         window.welcome_choose("Get started");
         settle(Duration::from_millis(50));
@@ -2639,7 +2639,7 @@ mod tests {
             texts.iter().any(|t| t == "Install herder on a machine"),
             "{texts:?}"
         );
-        // A link opened with the app fills in Add a Machine.
+        // A link opened with the app fills in Add a machine.
         window.open_link("herder://fleet?x");
         settle(Duration::from_millis(50));
         let mut entries: Vec<gtk::Entry> = Vec::new();

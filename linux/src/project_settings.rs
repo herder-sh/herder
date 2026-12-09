@@ -362,7 +362,7 @@ impl ProjectSettings {
             icon.add_suffix(&reset);
         }
         let choose = gtk::Button::builder()
-            .label("Choose Image…")
+            .label("Choose image…")
             .valign(gtk::Align::Center)
             .build();
         let page = self.clone();
@@ -456,7 +456,7 @@ impl ProjectSettings {
         let filters = gtk::gio::ListStore::new::<gtk::FileFilter>();
         filters.append(&filter);
         let dialog = gtk::FileDialog::builder()
-            .title("Choose Image…")
+            .title("Choose image…")
             .filters(&filters)
             .build();
         let page = self.clone();
@@ -670,7 +670,7 @@ impl ProjectSettings {
             if let Some(path) = clone.paths.first() {
                 let copy = gtk::Button::builder()
                     .icon_name("edit-copy-symbolic")
-                    .tooltip_text("Copy Path")
+                    .tooltip_text("Copy path")
                     .valign(gtk::Align::Center)
                     .build();
                 copy.add_css_class("flat");

@@ -72,10 +72,10 @@ impl Shortcut {
 
     pub fn title(self) -> &'static str {
         match self {
-            Shortcut::NewSession => "New Session",
+            Shortcut::NewSession => "New session",
             Shortcut::Reconnect => "Reconnect",
-            Shortcut::CheatSheet => "Keyboard Shortcuts",
-            Shortcut::Sidebar => "Collapse or Expand the Sidebar",
+            Shortcut::CheatSheet => "Keyboard shortcuts",
+            Shortcut::Sidebar => "Collapse or expand the sidebar",
             Shortcut::Board => "Sessions",
             Shortcut::Chats => "Chats",
             Shortcut::Hub => "Hub",
@@ -131,7 +131,7 @@ pub const SETTINGS_KEY: &str = "<Control>comma";
 
 /// Keys that are not commands and stay as they are: typing in the composer. Settings and the
 /// cheat sheet list them with the rest.
-pub const COMPOSER: [(&str, &str); 2] = [("Send", "Return"), ("New Line", "<Shift>Return")];
+pub const COMPOSER: [(&str, &str); 2] = [("Send", "Return"), ("New line", "<Shift>Return")];
 
 /// "Ctrl+Shift+\\": a key as the desktop writes it.
 pub fn label(key: &str) -> String {
@@ -446,7 +446,7 @@ impl ShortcutsSettings {
         }
         page.add(&composer);
         let restore = gtk::Button::builder()
-            .label("Restore Defaults")
+            .label("Restore defaults")
             .halign(gtk::Align::End)
             .build();
         let footer = adw::PreferencesGroup::new();
@@ -569,13 +569,13 @@ impl ShortcutsSettings {
             let key = keymap.key(*shortcut);
             if recording == Some(*shortcut) {
                 recorder.record.set_child(None::<&gtk::Widget>);
-                recorder.record.set_label("Press Shortcut");
+                recorder.record.set_label("Press shortcut");
                 recorder.record.add_css_class("suggested-action");
             } else {
                 recorder.record.remove_css_class("suggested-action");
                 match key {
                     Some(key) => recorder.record.set_child(Some(&caps(Some(key)))),
-                    None => recorder.record.set_label("Record Shortcut"),
+                    None => recorder.record.set_label("Record shortcut"),
                 }
             }
             recorder
@@ -609,7 +609,7 @@ mod tests {
 
         assert_eq!(
             keymap.set(Shortcut::Reconnect, Some("<Control>n".to_owned())),
-            Err("Ctrl+N is New Session’s. Change that one first.".to_owned())
+            Err("Ctrl+N is New session’s. Change that one first.".to_owned())
         );
         keymap
             .set(Shortcut::Reconnect, Some("<Shift><Control>r".to_owned()))

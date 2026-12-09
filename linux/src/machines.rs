@@ -246,7 +246,7 @@ impl Machines {
             suffixes.push(design::scope_tag(&design::Scope::Hub(String::new())).upcast());
         }
         if owner && account.hub_login.is_none() {
-            let remove = design::icon_button("user-trash-symbolic", "Remove Account…");
+            let remove = design::icon_button("user-trash-symbolic", "Remove account…");
             let page = self.clone();
             let host_id = machine.host_id.clone();
             let machine = machine.name.clone();
@@ -297,7 +297,7 @@ impl Machines {
                     .activates_default(true)
                     .build();
                 let dialog = adw::AlertDialog::builder()
-                    .heading("Rename Machine")
+                    .heading("Rename machine")
                     .body("The name this device shows the machine by.")
                     .extra_child(&entry)
                     .default_response("rename")
@@ -371,7 +371,7 @@ impl Machines {
         fields.append(&expander);
         fields.append(&message);
         let dialog = adw::AlertDialog::builder()
-            .heading("Add a Machine")
+            .heading("Add a machine")
             .body(
                 "Paste the link an app of yours shares (You › Share). An app of yours then \
                  approves this device with its passkey.",
@@ -380,7 +380,7 @@ impl Machines {
             .default_response("sign-in")
             .close_response("close")
             .build();
-        dialog.add_responses(&[("close", "Close"), ("sign-in", "Sign In")]);
+        dialog.add_responses(&[("close", "Close"), ("sign-in", "Sign in")]);
         dialog.set_response_appearance("sign-in", adw::ResponseAppearance::Suggested);
         dialog.set_response_enabled("sign-in", targets(opened, "", "").is_ok());
         let enable = {

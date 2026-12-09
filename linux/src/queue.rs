@@ -90,7 +90,7 @@ impl QueueTray {
             .hexpand(true)
             .css_classes(["dim-label", "numeric"])
             .build();
-        let merge = design::button("Merge into One", Kind::Ghost);
+        let merge = design::button("Merge into one", Kind::Ghost);
         merge.set_tooltip_text(Some(
             "Merge your queued messages into one, so they run as one turn",
         ));
@@ -342,15 +342,15 @@ impl QueueTray {
                 )
             };
             let first = gio::Menu::new();
-            first.append_item(&item("Send Now", "send-now"));
+            first.append_item(&item("Send now", "send-now"));
             if at > 0 {
-                first.append_item(&item("Move Up", "up"));
+                first.append_item(&item("Move up", "up"));
             }
             if at < last {
-                first.append_item(&item("Move Down", "down"));
+                first.append_item(&item("Move down", "down"));
             }
             if merging.contains(&prompt.prompt_id) {
-                first.append_item(&item("Merge into One Message", "merge"));
+                first.append_item(&item("Merge into one message", "merge"));
             }
             menu.append_section(None, &first);
             let second = gio::Menu::new();
@@ -415,12 +415,12 @@ impl QueueTray {
                 row.append(&label);
             }
         }
-        let send = design::button("Send Now", Kind::Secondary);
+        let send = design::button("Send now", Kind::Secondary);
         send.set_tooltip_text(Some("Stop the running turn and run this message next"));
         send.set_valign(gtk::Align::Center);
         send.set_action_name(Some("queue.send-now"));
         send.set_action_target_value(Some(&(at as u32).to_variant()));
-        let remove = design::icon_button("window-close-symbolic", "Remove from Queue");
+        let remove = design::icon_button("window-close-symbolic", "Remove from queue");
         remove.set_valign(gtk::Align::Center);
         remove.set_action_name(Some("queue.remove"));
         remove.set_action_target_value(Some(&(at as u32).to_variant()));

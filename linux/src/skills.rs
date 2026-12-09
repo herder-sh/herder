@@ -733,13 +733,13 @@ impl SkillsPage {
             .tooltip_text("Import")
             .build();
         import.add_css_class("flat");
-        let new_label = gtk::Label::new(Some("New Skill"));
+        let new_label = gtk::Label::new(Some("New skill"));
         let new_content = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         new_content.append(&gtk::Image::from_icon_name("list-add-symbolic"));
         new_content.append(&new_label);
         let new_skill = gtk::Button::builder()
             .child(&new_content)
-            .tooltip_text("New Skill")
+            .tooltip_text("New skill")
             .build();
         new_skill.add_css_class("header-action");
         let header = adw::HeaderBar::builder()
@@ -1429,7 +1429,7 @@ fn skill_editor(page: &SkillsPage, editing: Option<(String, String)>) -> adw::Di
     let (name, description) = editing.unwrap_or_default();
     let sheet = Sheet::new(
         &if is_new {
-            "New Skill".to_owned()
+            "New skill".to_owned()
         } else {
             format!("Replace {name}")
         },
@@ -1530,7 +1530,7 @@ fn skill_import(page: &SkillsPage) -> adw::Dialog {
     const GIT_HINT: &str = "The machine clones it with its own git access. A skill of the same \
                             name already in the library is replaced.";
     let sheet = Sheet::new(
-        "Import Skill",
+        "Import skill",
         "Copied into the library on your machines",
         "Import",
     );
@@ -1555,7 +1555,7 @@ fn skill_import(page: &SkillsPage) -> adw::Dialog {
     let folder_fields = adw::PreferencesGroup::new();
     let choose = adw::ActionRow::builder()
         .title("Folder")
-        .subtitle("Choose a Folder…")
+        .subtitle("Choose a folder…")
         .activatable(true)
         .build();
     choose.add_prefix(&gtk::Image::from_icon_name("folder-symbolic"));
@@ -1643,7 +1643,7 @@ fn skill_import(page: &SkillsPage) -> adw::Dialog {
             sheet.error.clone(),
         );
         choose.connect_activated(move |row| {
-            let dialog = gtk::FileDialog::builder().title("Choose a Folder").build();
+            let dialog = gtk::FileDialog::builder().title("Choose a folder").build();
             let (check, files, name_row, error, row) = (
                 Rc::clone(&check),
                 Rc::clone(&files),
@@ -1722,7 +1722,7 @@ fn pick_folder(
             error.set_visible(false);
         }
         Err(err) => {
-            row.set_subtitle("Choose a Folder…");
+            row.set_subtitle("Choose a folder…");
             name_row.set_visible(false);
             files.borrow_mut().clear();
             error.set_label(&err);

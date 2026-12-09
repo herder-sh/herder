@@ -1,7 +1,7 @@
 //! Hub, as the Mac app's: what needs you, each with its fix; each hub with the machines that
 //! sync to it under it, then the machines that sync to none; each hub's remote access; the
 //! updates that are out, and your devices. A hub's page and a machine's are a click away.
-//! **Add a Machine** signs this device in, as [`crate::machines`] does.
+//! **Add a machine** signs this device in, as [`crate::machines`] does.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -273,7 +273,7 @@ impl HubPage {
             .child(&{
                 let content = gtk::Box::new(gtk::Orientation::Horizontal, 6);
                 content.append(&gtk::Image::from_icon_name("list-add-symbolic"));
-                content.append(&gtk::Label::new(Some("Add a Machine")));
+                content.append(&gtk::Label::new(Some("Add a machine")));
                 content
             })
             .build();
@@ -346,7 +346,7 @@ impl HubPage {
         self.refresh();
     }
 
-    /// What the header's Add a Machine does.
+    /// What the header's Add a machine does.
     pub fn set_add(&self, add: Rc<dyn Fn()>) {
         self.sections.set_add_hub(Rc::clone(&add));
         self.state.borrow_mut().add = Some(add);
@@ -459,7 +459,7 @@ impl HubPage {
     fn fix(&self, fix: &Fix) {
         let sender = self.state.borrow().sender.clone();
         match fix {
-            // Add a Device's sheet is not on Linux yet: its button does not show.
+            // Add a device's sheet is not on Linux yet: its button does not show.
             Fix::AddDevice => {}
             Fix::UpdateHerder(hosts) => {
                 let Some(sender) = sender else {
@@ -722,9 +722,7 @@ impl HubPage {
             }
             group.add(&self.hub_row(hub));
             for row in &hub.machines {
-                let row = self.machine_row(row);
-                row.add_css_class("under-hub");
-                group.add(&row);
+                group.add(&self.machine_row(row));
             }
             groups.push(group);
         }
@@ -774,7 +772,7 @@ impl HubPage {
             .activatable(true)
             .build();
         row.add_css_class("hub-row");
-        row.add_prefix(&gtk::Image::from_icon_name("network-workgroup-symbolic"));
+        row.add_prefix(&crate::design::mark(Some("network-workgroup-symbolic"), ""));
         let settings = crate::design::icon_button("emblem-system-symbolic", "Machine settings");
         let (page, host_id) = (self.clone(), hub.host_id.clone());
         settings.connect_clicked(move |_| page.open(&host_id));
@@ -804,7 +802,15 @@ impl HubPage {
             "Connecting…" => "connecting",
             _ => "connected",
         });
-        row.add_prefix(&dot);
+        // In a slot as wide as the hub's mark, so every name in the group lines up.
+        let slot = gtk::Box::builder()
+            .width_request(32)
+            .valign(gtk::Align::Center)
+            .build();
+        // Centred in the slot: the dot is 8 px wide.
+        dot.set_margin_start(12);
+        slot.append(&dot);
+        row.add_prefix(&slot);
         if machine.running > 0 {
             let running = gtk::Label::new(Some(&format!("{} running", machine.running)));
             running.add_css_class("dim-label");

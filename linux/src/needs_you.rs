@@ -15,7 +15,7 @@ use crate::provider_versions::{self, is_newer, provider_name};
 /// What a problem's button does.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Fix {
-    /// Add a Device's code, which another device of yours scans.
+    /// Add a device's code, which another device of yours scans.
     AddDevice,
     /// Update herder on these machines when they are idle.
     UpdateHerder(Vec<HostId>),
@@ -90,7 +90,7 @@ pub fn found(machines: &[Machine], directory: Option<&Directory>) -> Vec<Problem
                     machine.name
                 ),
                 detail: "Sessions there can’t use it until it signs in again.".to_owned(),
-                action: "Sign In…".to_owned(),
+                action: "Sign in…".to_owned(),
                 fix: Fix::SignIn {
                     host_id: machine.host_id.clone(),
                 },
@@ -127,7 +127,7 @@ pub fn found(machines: &[Machine], directory: Option<&Directory>) -> Vec<Problem
             action: if behind.len() == 1 {
                 "Update".to_owned()
             } else {
-                format!("Update All {}", behind.len())
+                format!("Update all {}", behind.len())
             },
             fix: Fix::UpdateHerder(behind.iter().map(|(m, _)| m.host_id.clone()).collect()),
         });
@@ -156,7 +156,7 @@ pub fn found(machines: &[Machine], directory: Option<&Directory>) -> Vec<Problem
             action: if clis.len() == 1 {
                 "Update"
             } else {
-                "Update All"
+                "Update all"
             }
             .to_owned(),
             fix: Fix::UpdateClis,
@@ -192,7 +192,7 @@ pub fn missing_devices(directory: &Directory) -> Vec<Problem> {
                     "Show the code here, and scan it on your {} to sign in to the rest.",
                     device.title()
                 ),
-                action: "Add a Device".to_owned(),
+                action: "Add a device".to_owned(),
                 fix: Fix::AddDevice,
             })
         })
@@ -208,7 +208,7 @@ pub fn status(problems: &[Problem]) -> String {
     }
 }
 
-/// Whether Hub can run `fix` here: Add a Device comes with its sheet.
+/// Whether Hub can run `fix` here: Add a device comes with its sheet.
 pub type CanFix = Rc<dyn Fn(&Fix) -> bool>;
 
 /// The top of Hub: each thing that needs you as a callout, with the button that fixes it.
@@ -333,7 +333,7 @@ mod tests {
                 (
                     "Your iPhone isn’t on trash-can-01 yet",
                     "Show the code here, and scan it on your iPhone to sign in to the rest.",
-                    "Add a Device"
+                    "Add a device"
                 ),
                 (
                     "herder 0.21.0 is out",

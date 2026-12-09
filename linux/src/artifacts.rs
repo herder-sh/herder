@@ -1,6 +1,6 @@
 //! What an agent published with herder's `publish` tool to show its work, as the Mac's
 //! `Artifact`: a card in the thread with its title, type and size, Open, and Download, Copy
-//! Link and Open in Browser in its menu; Open shows it in the viewer, the Mac's `ArtifactViewer`.
+//! Link and Open in browser in its menu; Open shows it in the viewer, the Mac's `ArtifactViewer`.
 //!
 //! The viewer shows pictures (fitting, zoomed with Ctrl+plus, Ctrl+minus, Ctrl+0 for actual
 //! size and Ctrl+9 to fit), recordings and text. Pages and PDFs open in the browser: the app
@@ -276,7 +276,7 @@ fn save_as(widget: &gtk::Widget, artifact: &Artifact, hooks: &Hooks) {
     };
     let window = widget.root().and_downcast::<gtk::Window>();
     let dialog = gtk::FileDialog::builder()
-        .title("Save As…")
+        .title("Save as…")
         .initial_name(artifact.name())
         .build();
     let name = artifact.name().to_owned();
@@ -378,7 +378,7 @@ pub fn card(artifact: &Artifact, hooks: &Hooks) -> gtk::Box {
     download_action.connect_activate(move |_, _| download(&shown, &saver));
     actions.add_action(&download_action);
     if linked {
-        menu.append(Some("Copy Link"), Some("artifact.copy-link"));
+        menu.append(Some("Copy link"), Some("artifact.copy-link"));
         let copy = gio::SimpleAction::new("copy-link", None);
         let (shown, card, toast) = (artifact.clone(), frame.downgrade(), Rc::clone(&hooks.toast));
         copy.connect_activate(move |_, _| {
@@ -389,7 +389,7 @@ pub fn card(artifact: &Artifact, hooks: &Hooks) -> gtk::Box {
         });
         actions.add_action(&copy);
     }
-    menu.append(Some("Open in Browser"), Some("artifact.browse"));
+    menu.append(Some("Open in browser"), Some("artifact.browse"));
     let (shown, card, hooks) = (artifact.clone(), frame.downgrade(), hooks.clone());
     browse_action.connect_activate(move |_, _| {
         if let Some(card) = card.upgrade() {
@@ -936,7 +936,7 @@ impl Viewer {
                 buttons.set_halign(gtk::Align::Center);
                 if matches!(kind, Kind::Page | Kind::Pdf) {
                     let open = gtk::Button::builder()
-                        .label("Open in Browser")
+                        .label("Open in browser")
                         .css_classes(["pill", "suggested-action"])
                         .build();
                     let (shown, hooks) = (artifact.clone(), self.hooks.clone());
@@ -944,7 +944,7 @@ impl Viewer {
                     buttons.append(&open);
                 }
                 let save = gtk::Button::builder()
-                    .label("Save As…")
+                    .label("Save as…")
                     .css_classes(if kind == Kind::File {
                         &["pill", "suggested-action"][..]
                     } else {

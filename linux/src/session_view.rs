@@ -208,8 +208,8 @@ impl SessionView {
         let status = gtk::Label::new(None);
         let header = adw::HeaderBar::builder().title_widget(&title).build();
         let menu = gio::Menu::new();
-        menu.append(Some("Find in Transcript"), Some("session.find"));
-        menu.append(Some("Link Pull Request…"), Some("session.link-pr"));
+        menu.append(Some("Find in transcript"), Some("session.find"));
+        menu.append(Some("Link pull request…"), Some("session.link-pr"));
         header.pack_end(
             &gtk::MenuButton::builder()
                 .icon_name("view-more-symbolic")
@@ -1831,7 +1831,7 @@ impl SessionView {
         let filters = gio::ListStore::new::<gtk::FileFilter>();
         filters.append(&filter);
         let dialog = gtk::FileDialog::builder()
-            .title("Attach Images")
+            .title("Attach images")
             .accept_label("Attach")
             .filters(&filters)
             .default_filter(&filter)

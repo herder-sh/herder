@@ -633,7 +633,7 @@ fn an_owner_removes_an_account_after_confirming_and_sees_a_refusal() {
         );
     }
     // The hub's login has no remove: it is removed on the hub.
-    let removes = window.machines_buttons("Remove Account…");
+    let removes = window.machines_buttons("Remove account…");
     assert_eq!(removes.len(), 3);
 
     // Cancelling sends nothing.
@@ -681,7 +681,7 @@ fn an_owner_removes_an_account_after_confirming_and_sees_a_refusal() {
     fleet[0].role = Some(herder_protocol::Role::Member);
     window.show_machines(&fleet);
     assert!(has(&plain(window.hub_texts()), "Claude (work)"));
-    assert!(window.machines_buttons("Remove Account…").is_empty());
+    assert!(window.machines_buttons("Remove account…").is_empty());
 }
 
 /// A fleet of two hubs, each with its machines, and a machine that syncs to neither.
@@ -1345,17 +1345,17 @@ fn the_cheat_sheet_lists_every_shortcut_by_group_with_its_key() {
             .find(|(each, _)| each == title)
             .map(|(_, key)| key.as_str())
     };
-    assert_eq!(key("New Session"), Some("<Control>n"));
+    assert_eq!(key("New session"), Some("<Control>n"));
     assert_eq!(key("Reconnect"), Some("<Control>r"));
-    assert_eq!(key("Keyboard Shortcuts"), Some("<Control>slash"));
+    assert_eq!(key("Keyboard shortcuts"), Some("<Control>slash"));
     assert_eq!(
-        key("Collapse or Expand the Sidebar"),
+        key("Collapse or expand the sidebar"),
         Some("<Shift><Control>backslash")
     );
     assert_eq!(key("Sessions"), Some("<Control>1"));
     assert_eq!(key("Integrations"), Some("<Control>4"));
     assert_eq!(key("Send"), Some("Return"));
-    assert_eq!(key("New Line"), Some("<Shift>Return"));
+    assert_eq!(key("New line"), Some("<Shift>Return"));
 
     window.act("win.cheat-sheet");
     let texts = window.window_texts();
@@ -1404,8 +1404,8 @@ fn settings_rebinds_clears_resets_and_refuses_a_key_another_has() {
         crate::window::find_all_for_test(settings.upcast_ref(), &mut buttons);
         buttons
             .into_iter()
-            .find(|button| button.label().as_deref() == Some("Restore Defaults"))
-            .expect("Restore Defaults")
+            .find(|button| button.label().as_deref() == Some("Restore defaults"))
+            .expect("Restore defaults")
     };
     let (record, _, reset) = row_buttons("Reconnect");
     assert!(!reset.is_sensitive());
@@ -1413,12 +1413,12 @@ fn settings_rebinds_clears_resets_and_refuses_a_key_another_has() {
 
     // Ctrl+N is New Session's: refused, saying so.
     record.emit_clicked();
-    assert_eq!(record.label().as_deref(), Some("Press Shortcut"));
+    assert_eq!(record.label().as_deref(), Some("Press shortcut"));
     press(gdk::Key::n, gdk::ModifierType::CONTROL_MASK);
     assert!(
         has(
             &window.window_texts(),
-            "Ctrl+N is New Session’s. Change that one first."
+            "Ctrl+N is New session’s. Change that one first."
         ),
         "{:?}",
         window.window_texts()
@@ -1449,12 +1449,12 @@ fn settings_rebinds_clears_resets_and_refuses_a_key_another_has() {
     crate::window::find_all_for_test(hub.upcast_ref(), &mut buttons);
     // Clear: Hub has no key, and its recorder offers to record one.
     buttons[1].emit_clicked();
-    assert_eq!(buttons[0].label().as_deref(), Some("Record Shortcut"));
+    assert_eq!(buttons[0].label().as_deref(), Some("Record shortcut"));
     assert!(!buttons[1].is_sensitive());
     settings.close();
     assert!(cheat_sheet_keys(&window).contains(&("Hub".to_owned(), String::new())));
 
-    // Reset puts Reconnect back; Restore Defaults puts back the rest.
+    // Reset puts Reconnect back; Restore defaults puts back the rest.
     window.act("win.settings");
     let settings: adw::PreferencesDialog = shown_dialog(&window);
     let mut buttons: Vec<gtk::Button> = Vec::new();
@@ -1470,8 +1470,8 @@ fn settings_rebinds_clears_resets_and_refuses_a_key_another_has() {
     its[2].emit_clicked();
     buttons
         .iter()
-        .find(|button| button.label().as_deref() == Some("Restore Defaults"))
-        .expect("Restore Defaults")
+        .find(|button| button.label().as_deref() == Some("Restore defaults"))
+        .expect("Restore defaults")
         .emit_clicked();
     settings.close();
     let keys = cheat_sheet_keys(&window);
@@ -2018,7 +2018,7 @@ fn a_bots_instructions_and_memory_open_in_one_sheet() {
         "Memory · 1",
         "Learned from Ada in #infra",
         "People can also tell the bot to remember or forget things in chat.",
-        "Clear Memory…",
+        "Clear memory…",
     ] {
         assert!(has(&texts, wanted), "{wanted} in {texts:?}");
     }
@@ -2042,8 +2042,8 @@ fn a_bots_instructions_and_memory_open_in_one_sheet() {
     crate::window::find_all_for_test(sheet.upcast_ref(), &mut buttons);
     buttons
         .iter()
-        .find(|button| button.label().as_deref() == Some("Clear Memory…"))
-        .expect("Clear Memory…")
+        .find(|button| button.label().as_deref() == Some("Clear memory…"))
+        .expect("Clear memory…")
         .emit_clicked();
     settle(Duration::from_millis(50));
     let ask = top_dialog(&window);
@@ -2335,7 +2335,7 @@ fn remote_access_reads_the_fleets_reach_and_changes_its_routes() {
         "Sends cf-access-client-id, cf-access-client-secret",
         "Open herder-hub-0",
         "Home router",
-        "Import Another…",
+        "Import another…",
     ] {
         assert!(has(&texts, wanted), "{wanted} in {texts:?}");
     }
@@ -2363,8 +2363,8 @@ fn remote_access_reads_the_fleets_reach_and_changes_its_routes() {
     let import: Vec<gtk::Button> = all_in(&window);
     import
         .iter()
-        .find(|b| b.label().as_deref() == Some("Import Another…"))
-        .expect("Import Another…")
+        .find(|b| b.label().as_deref() == Some("Import another…"))
+        .expect("Import another…")
         .emit_clicked();
     settle(Duration::from_millis(50));
     let views: Vec<gtk::TextView> = all_in(&window);
@@ -2775,7 +2775,7 @@ fn the_queue_shows_over_the_composer_and_sends_merges_and_moves_its_messages() {
     for wanted in [
         "Runs after this turn",
         "3",
-        "Merge into One",
+        "Merge into one",
         "Then add a metrics endpoint",
         "2",
         // The agent that sent it, by its session's title.
@@ -2960,8 +2960,8 @@ fn an_artifact_is_a_card_whose_viewer_steps_through_them_and_zooms() {
     assert_eq!(
         view.transcript_menus(),
         [
-            vec!["Download", "Copy Link", "Open in Browser"],
-            vec!["Download", "Open in Browser"],
+            vec!["Download", "Copy link", "Open in browser"],
+            vec!["Download", "Open in browser"],
         ]
     );
     // Each is fetched once, the log's first lines shown on its card.
@@ -3569,7 +3569,7 @@ fn hub_says_what_needs_you_the_updates_and_your_devices() {
         "Needs you",
         "Claude · ops is signed out on trash-can-01",
         "Sessions there can’t use it until it signs in again.",
-        "Sign In…",
+        "Sign in…",
         "Hub and machines",
         "herder-hub-0",
         "Other machines",
@@ -3580,7 +3580,7 @@ fn hub_says_what_needs_you_the_updates_and_your_devices() {
         "trash-can-01 runs 0.20.0.",
         "Claude and Codex have updates",
         "On trash-can-01.",
-        "Update All",
+        "Update all",
         "Your devices",
         "Linux",
         "On 3 machines",
@@ -3590,9 +3590,9 @@ fn hub_says_what_needs_you_the_updates_and_your_devices() {
     let places: Vec<usize> = order.iter().map(|wanted| at(wanted)).collect();
     assert!(places.is_sorted(), "{order:?} in order in {texts:?}");
 
-    // Update updates herder when the machine is idle; Update All each CLI that can be.
+    // Update updates herder when the machine is idle; Update all each CLI that can be.
     buttons(&window, "Update")[0].emit_clicked();
-    buttons(&window, "Update All")[0].emit_clicked();
+    buttons(&window, "Update all")[0].emit_clicked();
     settle(Duration::from_millis(50));
     assert!(sent.borrow().iter().any(|(host, command)| {
         *host == HostId::new("trash-can-01")
@@ -3605,8 +3605,8 @@ fn hub_says_what_needs_you_the_updates_and_your_devices() {
         *ops.borrow(),
         ["install claude trash-can-01", "install codex trash-can-01"]
     );
-    // Sign In… opens the account's machine.
-    buttons(&window, "Sign In…")[0].emit_clicked();
+    // Sign in… opens the account's machine.
+    buttons(&window, "Sign in…")[0].emit_clicked();
     settle(Duration::from_millis(50));
     assert!(has(&window.hub_texts(), "trash-can-01"));
     assert!(!has(&window.hub_texts(), "Needs you"));

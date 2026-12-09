@@ -968,7 +968,7 @@ impl IntegrationsPage {
             .default_response("add")
             .close_response("cancel")
             .build();
-        dialog.add_responses(&[("cancel", "Cancel"), ("add", "Add Bot")]);
+        dialog.add_responses(&[("cancel", "Cancel"), ("add", "Add bot")]);
         dialog.set_response_appearance("add", adw::ResponseAppearance::Suggested);
         let page = self.clone();
         dialog.connect_response(Some("add"), move |dialog, _| {

@@ -167,7 +167,7 @@ fn first_a_hub() -> SetupOption {
     SetupOption {
         title: "First, a hub",
         steps: vec![
-            "Add one with **Add a Machine › Kubernetes**, or turn a machine that is always on \
+            "Add one with **Add a machine › Kubernetes**, or turn a machine that is always on \
              into one."
                 .to_owned(),
         ],
@@ -196,11 +196,11 @@ fn own_vpn_steps(reach: &Reach) -> Vec<SetupOption> {
                 .to_owned(),
             // The button as it reads above the steps.
             format!(
-                "Click **{}**, then **Choose File…** for its `.conf`, or paste the config’s text.",
+                "Click **{}**, then **Choose file…** for its `.conf`, or paste the config’s text.",
                 if reach.options.imported().is_empty() {
                     "Import WireGuard config…"
                 } else {
-                    "Import Another…"
+                    "Import another…"
                 }
             ),
             format!(
@@ -262,7 +262,7 @@ fn front_door_steps(reach: &Reach) -> Vec<SetupOption> {
             "Add a policy that **Allow**s the people who may sign in: their emails, a domain or \
              a group."
                 .to_owned(),
-            "On each device, **Sign In…** shows here once the login asks for it.".to_owned(),
+            "On each device, **Sign in…** shows here once the login asks for it.".to_owned(),
         ],
     }]
 }
@@ -689,7 +689,7 @@ impl RemotePage {
     /// What the hub runs could not be read: why, and Try Again.
     fn problem(&self, reach: &Reach, problem: &str) -> gtk::Box {
         let name = reach.hub.name.as_deref().unwrap_or("the hub");
-        let again = design::button("Try Again", Kind::Secondary);
+        let again = design::button("Try again", Kind::Secondary);
         if let Some(hub) = reach.options.hub.clone() {
             let actions = self.actions();
             again.connect_clicked(move |_| (actions.ask)(&hub, CommandBody::GetRemoteAccess));
@@ -825,15 +825,15 @@ impl RemotePage {
         let choices = gio::Menu::new();
         for (title, value) in [
             ("Automatic", "auto"),
-            ("Use Only This", "pinned"),
+            ("Use only this", "pinned"),
             ("Don’t Use", "disabled"),
         ] {
             choices.append(Some(title), Some(&format!("route.choice::{value}")));
         }
         menu.append_section(None, &choices);
         let moves = gio::Menu::new();
-        moves.append(Some("Try Earlier"), Some("route.earlier"));
-        moves.append(Some("Try Later"), Some("route.later"));
+        moves.append(Some("Try earlier"), Some("route.earlier"));
+        moves.append(Some("Try later"), Some("route.later"));
         menu.append_section(None, &moves);
         let button = gtk::MenuButton::builder()
             .label(MachineRoutes::choice_label(choice))
@@ -998,7 +998,7 @@ impl RemotePage {
             if imported.is_empty() {
                 "Import WireGuard config…"
             } else {
-                "Import Another…"
+                "Import another…"
             },
             Kind::Secondary,
         );
@@ -1023,7 +1023,7 @@ impl RemotePage {
                 if trying.as_ref() == Some(&tunnel.id) {
                     "Trying…"
                 } else {
-                    "Try It Now"
+                    "Try it now"
                 },
                 Kind::Secondary,
             );
@@ -1075,7 +1075,7 @@ impl RemotePage {
         let page = self.clone();
         let id = tunnel.id.clone();
         accessories.push(
-            removal_menu("Remove from This Device…", &removal, move || {
+            removal_menu("Remove from this device…", &removal, move || {
                 let Some(ops) = page.actions().ops else {
                     return;
                 };
@@ -1116,7 +1116,7 @@ impl RemotePage {
     fn import_config(&self, anchor: &gtk::Button) {
         let name = entry_row("Name", "");
         let text = text_area("[Interface]\nPrivateKey = …\n\n[Peer]\nEndpoint = …", 160);
-        let choose = design::button("Choose File…", Kind::Secondary);
+        let choose = design::button("Choose file…", Kind::Secondary);
         let message = label("", &["error", "caption"]);
         message.set_visible(false);
         let form = form(&[
@@ -1226,7 +1226,7 @@ impl RemotePage {
         }
         if options.owner && options.answered {
             let on = options.hub_wireguard.is_some();
-            let change = design::button(if on { "Change…" } else { "Turn On…" }, Kind::Secondary);
+            let change = design::button(if on { "Change…" } else { "Turn on…" }, Kind::Secondary);
             {
                 let (page, hub, options) = (self.clone(), hub.clone(), options.clone());
                 change.connect_clicked(move |button| page.wireguard_form(button, &hub, &options));
@@ -1271,7 +1271,7 @@ impl RemotePage {
         )
         .upcast()]);
         let on = options.hub_wireguard.is_some();
-        let save = design::button(if on { "Save" } else { "Turn On" }, Kind::Primary);
+        let save = design::button(if on { "Save" } else { "Turn on" }, Kind::Primary);
         save.set_sensitive(options.wireguard_endpoint.contains(':'));
         {
             let save = save.clone();
@@ -1323,7 +1323,7 @@ impl RemotePage {
                 if set_up.is_some() {
                     "Change…"
                 } else {
-                    "Set Up…"
+                    "Set up…"
                 },
                 Kind::Secondary,
             );
@@ -1406,7 +1406,7 @@ impl RemotePage {
             )
             .upcast(),
         ]);
-        let save = design::button("Set Up", Kind::Primary);
+        let save = design::button("Set up", Kind::Primary);
         let complete: Rc<dyn Fn()> = {
             let (account, token, hostname, relay, save) = (
                 account.clone(),
@@ -1508,7 +1508,7 @@ impl RemotePage {
         });
     }
 
-    /// The browser sign-in: Sign In… while the login in front of the hub's tunnel asks for
+    /// The browser sign-in: Sign in… while the login in front of the hub's tunnel asks for
     /// one, opening it in the browser.
     fn front_door(&self, reach: &Reach) -> Vec<gtk::Widget> {
         let (Some(title), Some(address), Some(hub)) =
@@ -1824,6 +1824,6 @@ mod tests {
             up: false,
             hub: None,
         };
-        assert!(import(&reach(vec![tunnel])).starts_with("Click **Import Another…**"));
+        assert!(import(&reach(vec![tunnel])).starts_with("Click **Import another…**"));
     }
 }

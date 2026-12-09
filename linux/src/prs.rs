@@ -173,8 +173,8 @@ pub fn row(pr: &PullRequest, size: Size, unlink: Option<Unlink>) -> gtk::ListBox
     }
 
     let menu = gio::Menu::new();
-    menu.append(Some("Open in Browser"), Some("pr.open"));
-    menu.append(Some("Copy Link"), Some("pr.copy"));
+    menu.append(Some("Open in browser"), Some("pr.open"));
+    menu.append(Some("Copy link"), Some("pr.copy"));
     if unlink.is_some() {
         let section = gio::Menu::new();
         section.append(Some("Unlink…"), Some("pr.unlink"));
@@ -276,7 +276,7 @@ pub fn link_dialog(parent: &impl IsA<gtk::Widget>, title: &str, link: impl Fn(u6
         .activates_default(true)
         .build();
     let dialog = adw::AlertDialog::builder()
-        .heading("Link a Pull Request")
+        .heading("Link a pull request")
         .body(format!(
             "To {title}, by its number in the session's repository or by its link."
         ))

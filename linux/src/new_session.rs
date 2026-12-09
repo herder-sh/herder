@@ -115,7 +115,7 @@ pub fn dialog(
     picked: Picked,
 ) -> adw::Dialog {
     let dialog = adw::Dialog::builder()
-        .title("New Session")
+        .title("New session")
         .content_width(520)
         .build();
     let targets = targets(machines);
@@ -324,7 +324,7 @@ fn add_project(
     }
 
     let add = gtk::Button::builder()
-        .label("Add Project")
+        .label("Add project")
         .css_classes(["suggested-action"])
         .sensitive(false)
         .halign(gtk::Align::End)

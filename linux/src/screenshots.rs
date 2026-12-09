@@ -1051,7 +1051,7 @@ fn machine_page_screenshots() {
     window.set_ops(std::rc::Rc::new(crate::view_tests::RemoteOps(
         std::rc::Rc::default(),
     )));
-    if let Some(remove) = window.machines_buttons("Remove Account…").first() {
+    if let Some(remove) = window.machines_buttons("Remove account…").first() {
         remove.emit_clicked();
         settle(Duration::from_millis(600));
         shoot_dialog("machine-remove-account.png");
@@ -2199,7 +2199,7 @@ fn destructive_screenshots() {
         dialog.close();
         settle(Duration::from_millis(400));
     };
-    window.machines_buttons("Remove Account…")[0].emit_clicked();
+    window.machines_buttons("Remove account…")[0].emit_clicked();
     dialog("linux-remove-machine-login.png");
 
     window.show_machines(&skills_fleet());

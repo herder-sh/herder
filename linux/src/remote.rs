@@ -651,7 +651,7 @@ pub struct HubReach {
     pub address: Option<String>,
     /// The headers this device sends a proxy in front of that address.
     pub front_door: Vec<String>,
-    /// "Sign In…" or "Sign In Again…" while a login proxy in front of that address wants a
+    /// "Sign in…" or "Sign in again…" while a login proxy in front of that address wants a
     /// browser sign-in.
     pub sign_in: Option<String>,
     pub signed_in: bool,
@@ -779,9 +779,9 @@ impl Reach {
                 let sign_in = door.and_then(|door| {
                     door.sign_in.then(|| {
                         if door.expires_at.is_none() {
-                            "Sign In…".to_owned()
+                            "Sign in…".to_owned()
                         } else {
-                            "Sign In Again…".to_owned()
+                            "Sign in again…".to_owned()
                         }
                     })
                 });
@@ -1718,7 +1718,7 @@ mod tests {
             Options::default(),
             now(),
         );
-        assert_eq!(reach.hub.sign_in.as_deref(), Some("Sign In…"));
+        assert_eq!(reach.hub.sign_in.as_deref(), Some("Sign in…"));
         assert_eq!(reach.front_door_state(), State::Unseen);
         assert_eq!(Way::FrontDoor.value(&reach), "Sign-in needed");
     }

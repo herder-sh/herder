@@ -336,7 +336,7 @@ impl DraftPage {
         view.add_top_bar(&header);
         view.set_content(Some(&clamp));
         let page = adw::NavigationPage::builder()
-            .title("New Session")
+            .title("New session")
             .tag("draft")
             .child(&view)
             .build();

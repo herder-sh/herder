@@ -537,7 +537,7 @@ impl KnowledgeSheet {
             .build();
         footnote.add_css_class("caption");
         footnote.add_css_class("dim-label");
-        let clear = crate::design::button("Clear Memory…", crate::design::Kind::Danger);
+        let clear = crate::design::button("Clear memory…", crate::design::Kind::Danger);
         let done = gtk::Button::with_label("Done");
         done.add_css_class("suggested-action");
         let bar = gtk::Box::new(gtk::Orientation::Horizontal, 8);

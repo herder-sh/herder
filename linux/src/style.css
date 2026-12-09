@@ -850,10 +850,6 @@ button.request-session {
 }
 
 /* Hub: the machines that sync to a hub are set in under it. */
-row.under-hub {
-  padding-left: 24px;
-}
-
 /* A machine away is expected: a ring, never red. */
 .dot.away {
   background-color: transparent;

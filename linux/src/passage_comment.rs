@@ -143,7 +143,7 @@ pub fn attach(widget: &gtk::Widget, bottom: &gtk::Stack) {
         group.add_action(&action);
         label.insert_action_group("passage", Some(&group));
         let menu = gio::Menu::new();
-        menu.append(Some("Comment on Selection"), Some("passage.comment"));
+        menu.append(Some("Comment on selection"), Some("passage.comment"));
         label.set_extra_menu(Some(&menu));
     }
     let mut child = widget.first_child();
@@ -159,7 +159,7 @@ fn show_editor(label: &gtk::Label, quote: String) {
     let parent = label.clone();
     let label = label.clone();
     let dialog = adw::AlertDialog::builder()
-        .heading("Comment on Selection")
+        .heading("Comment on selection")
         .build();
     let entry = gtk::Entry::builder()
         .placeholder_text("Add a comment…")
@@ -167,7 +167,7 @@ fn show_editor(label: &gtk::Label, quote: String) {
         .build();
     dialog.set_extra_child(Some(&entry));
     dialog.set_focus(Some(&entry));
-    dialog.add_responses(&[("cancel", "Cancel"), ("add", "Add Comment")]);
+    dialog.add_responses(&[("cancel", "Cancel"), ("add", "Add comment")]);
     dialog.set_default_response(Some("add"));
     dialog.set_close_response("cancel");
     let editor = dialog.downgrade();
