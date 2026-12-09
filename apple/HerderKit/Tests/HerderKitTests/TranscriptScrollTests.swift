@@ -115,7 +115,7 @@ func childReport(_ script: inout Script, child: Int, pass: Int, lines: Int = 8) 
 }
 
 /// The owner's coordinator that went blank on their iPhone: some 300 events of prose and
-/// commands, 20 agents spawned, then `reports` tall reports, each folded behind Show more and
+/// commands, 20 agents spawned, then `reports` tall reports, each a line in its transcript and
 /// answered in a turn of its own.
 func tallCoordinator(_ script: inout Script, reports: Int = 25) -> [Event] {
     var events = coordinatorSession(&script, turns: 25, children: 20)
@@ -407,7 +407,7 @@ final class TranscriptScrollTests {
     private func reportCard(lines: Int) -> some View {
         let report = ChildReport(id: 1, sessionId: "01C0", turnId: "c1", summary: "## Policy 0\n\n"
             + String(repeating: "- Checked a compliance rule and wrapped it.\n", count: lines))
-        return ChildReportCard(report: report, superseded: false, id: "report-1", fleet: fleet, hostId: "h", open: { _ in })
+        return ChildReportCard(report: report, id: "report-1", fleet: fleet, hostId: "h", open: { _ in })
             .frame(width: 600)
     }
 

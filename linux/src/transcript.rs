@@ -47,6 +47,8 @@ pub struct Context<'a> {
     pub artifacts: &'a crate::artifacts::Hooks,
     /// Opens a sub-agent's page, from its card.
     pub open_agent: &'a Rc<dyn Fn(ItemId)>,
+    /// Opens the inspector on the session's agents, the child's reports open.
+    pub show_agents: &'a Rc<dyn Fn(SessionId)>,
 }
 
 /// What an entry's drawing depends on beyond the entry itself, which never changes: a
@@ -183,11 +185,17 @@ pub fn entry(cx: &Context, entry: &Entry) -> Option<gtk::Widget> {
             let children = crate::children::run(&cx.session.entries, at?)?;
             crate::children::card(&children, cx.heads, cx.open_child).upcast()
         }
-        Entry::Report { summary } => {
+        Entry::Report { summary, .. }
+            if crate::children::stands(&cx.session.entries, at?, cx.heads) =>
+        {
             let label = line_label(&format!("↳ report: {}", first_line(summary)));
             label.add_css_class("notice");
             label.set_margin_start(18);
             label.upcast()
+        }
+        Entry::Report { .. } => {
+            let children = crate::children::reports_run(&cx.session.entries, at?, cx.heads)?;
+            crate::children::reported(&children, cx.heads, cx.show_agents).upcast()
         }
         Entry::Pr(number) => {
             let pr = cx.session.prs.iter().find(|pr| pr.number == *number)?;

@@ -148,7 +148,10 @@ pub enum Entry {
     /// The session spawned a child for a task.
     Child { session_id: SessionId, task: String },
     /// A child finished a turn and reported back.
-    Report { summary: String },
+    Report {
+        session_id: SessionId,
+        summary: String,
+    },
     /// A pull request was linked; drawn as it stands now, from [`Session::prs`].
     Pr(u64),
     /// The agent published an artifact.
@@ -502,7 +505,12 @@ impl Session {
                 session_id: child_session_id.clone(),
                 task: task.clone(),
             }),
-            EventBody::ChildReported { summary, .. } => Some(Entry::Report {
+            EventBody::ChildReported {
+                child_session_id,
+                summary,
+                ..
+            } => Some(Entry::Report {
+                session_id: child_session_id.clone(),
                 summary: summary.clone(),
             }),
             EventBody::ModelSwitched { model } => {

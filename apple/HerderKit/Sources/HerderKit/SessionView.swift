@@ -39,6 +39,9 @@ private struct SessionPane: View {
     @AppStorage("inspectorShown") private var inspectorShown = false
     /// The inspector as a sheet, on compact width; not kept, unlike the pane.
     @State private var inspectorSheet = false
+    @AppStorage("inspectorTab") private var inspectorTab = InspectorTab.activity
+    /// The agent the inspector shows open on its Agents tab.
+    @State private var inspectedAgent: SessionId?
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
     private var compact: Bool { sizeClass == .compact }
@@ -153,7 +156,7 @@ private struct SessionPane: View {
             .environment(\.transcriptScroll) { id, anchor in jump(to: id, anchor: anchor, proxy) }
             .onChange(of: find.current) {
                 guard let id = find.current else { return }
-                // A match in a turn's folded work, or in earlier reports, opens it.
+                // A match in a turn's folded work opens it.
                 if let block = blocks.first(where: { $0.id == id }) { expanded.formUnion(find.opens(block)) }
                 jump(to: id, anchor: .center, proxy)
             }
@@ -193,6 +196,14 @@ private struct SessionPane: View {
         }
         .environment(\.prLinks, PRLinks(linkablePRs))
         .environment(\.transcriptExpanded, $expanded)
+        .environment(\.showAgents) { child in
+            inspectedAgent = child
+            inspectorTab = InspectorTab.agents
+            switch inspector {
+            case .pane: inspectorShown = true
+            case .sheet: inspectorSheet = true
+            }
+        }
         .environment(\.pageHeights, pageHeights)
         .environment(\.passageComments, passageComments)
         .background(.ground)
@@ -200,7 +211,7 @@ private struct SessionPane: View {
             if inspector == .pane && inspectorShown {
                 HStack(spacing: 0) {
                     Rectangle().fill(Theme.stroke).frame(width: 1)
-                    SessionInspector(fleet: fleet, key: key).frame(width: 300)
+                    SessionInspector(fleet: fleet, key: key, agent: $inspectedAgent, open: openChild).frame(width: 300)
                 }
             }
         }
@@ -210,6 +221,7 @@ private struct SessionPane: View {
             showsTerminal = false
             find = TranscriptFind()
             expanded = []
+            inspectedAgent = nil
             pageHeights = PageHeights()
             showsPRs = false
             fleet.unwatch(old)
@@ -226,7 +238,7 @@ private struct SessionPane: View {
             if let key = pushedFork { SessionView(fleet: fleet, key: key, drafts: drafts) }
         }
         .sheet(isPresented: $inspectorSheet) {
-            SessionInspector(fleet: fleet, key: key)
+            SessionInspector(fleet: fleet, key: key, agent: $inspectedAgent, open: openChild)
                 .presentationDetents([.medium, .large])
                 .layer(.sheet)
                 .presentationBackground(Theme.sheet)
@@ -399,6 +411,12 @@ private struct SessionPane: View {
         let project = fleet.lists.projects.first { $0.sessions.contains { $0.key == key } }?
             .sessions.flatMap(\.prs) ?? []
         return tree + project
+    }
+
+    /// Opens a child from the inspector: beside the list, else pushed, closing the sheet.
+    private func openChild(_ child: SessionKey) {
+        inspectorSheet = false
+        if let open { open(child) } else { pushedFork = child }
     }
 
     private func showInspector() {

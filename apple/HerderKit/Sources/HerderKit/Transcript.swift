@@ -44,10 +44,11 @@ enum TranscriptBlock: Hashable, Identifiable {
     /// What the agent published with `publish`, in its own card.
     case artifact(Artifact)
     case children(id: String, [ChildRef])
-    /// A child's report; `superseded` once the same child has reported again since.
-    case report(ChildReport, superseded: Bool)
-    /// Superseded reports next to each other, in order, behind one line.
-    case earlierReports(id: String, [ChildReport])
+    /// A child's report in full: one the owner has to see, as a failed or interrupted turn's.
+    case report(ChildReport)
+    /// Plain reports next to each other, in order, as one line that opens the inspector's
+    /// agents, where they read in full.
+    case reports(id: String, [ChildReport])
     case agents(id: String, [NativeAgent])
     case notice(Notice)
     /// A failed turn: its card while it stands, else a line.
@@ -63,7 +64,7 @@ enum TranscriptBlock: Hashable, Identifiable {
         switch self {
         case .user(let id, _, _, _, _, _), .assistant(let id, _, _), .reasoning(let id, _, _), .tools(let id, _),
              .children(let id, _): id
-        case .agents(let id, _), .earlierReports(let id, _): id
+        case .agents(let id, _), .reports(let id, _): id
         case .artifact(let artifact): "artifact-\(artifact.id)"
         case .working: "working"
         case .notice(let notice): "notice-\(notice.id)"
@@ -71,7 +72,7 @@ enum TranscriptBlock: Hashable, Identifiable {
         case .held(let id, _): "held-\(id)"
         case .question(let question): "question-\(question.seq)"
         case .handoff(let handoff): "handoff-\(handoff.id)"
-        case .report(let report, _): "report-\(report.id)"
+        case .report(let report): "report-\(report.id)"
         case .work(let work): work.id
         }
     }
@@ -164,23 +165,24 @@ enum Transcript {
             if let work = folds[index] { result.append(.work(work)) }
             if !folded.contains(index) { result.append(block) }
         }
-        return groupingEarlierReports(result)
+        return result
     }
 
-    /// Each run of two or more superseded reports as one `.earlierReports` block, where the run
-    /// was. A child's latest report and a lone earlier one stay as they are.
-    static func groupingEarlierReports(_ blocks: [TranscriptBlock]) -> [TranscriptBlock] {
+    /// The transcript as the owner's conversation with the lead: each run of plain reports as
+    /// one `.reports` line where the run was, and only a report that `stands` in full. `stands`
+    /// is asked of each report with whether it is its child's latest.
+    static func quietingReports(_ blocks: [TranscriptBlock],
+                                stands: (ChildReport, _ latest: Bool) -> Bool) -> [TranscriptBlock] {
+        var latest: [SessionId: UInt64] = [:]
+        for case .report(let report) in blocks { latest[report.sessionId] = report.id }
         var result: [TranscriptBlock] = []
         var run: [ChildReport] = []
         func flush() {
-            if let first = run.first {
-                result.append(run.count == 1 ? .report(first, superseded: true)
-                              : .earlierReports(id: "earlier-reports-\(first.id)", run))
-            }
+            if let first = run.first { result.append(.reports(id: "reports-\(first.id)", run)) }
             run = []
         }
         for block in blocks {
-            if case .report(let report, superseded: true) = block {
+            if case .report(let report) = block, !stands(report, latest[report.sessionId] == report.id) {
                 run.append(report)
             } else {
                 flush()
@@ -290,8 +292,6 @@ enum Transcript {
             }
         }
 
-        var latestReports: [SessionId: UInt64] = [:]
-        for case .report(let report) in model.log { latestReports[report.sessionId] = report.id }
         for entry in model.log {
             switch entry {
             case .item(let item): add(item, streaming: false)
@@ -315,7 +315,7 @@ enum Transcript {
             case .report(let report):
                 guard parent == nil else { continue }
                 flushCalls(); flushChildren(); flushAgents()
-                append(.report(report, superseded: latestReports[report.sessionId] != report.id))
+                append(.report(report))
             case .artifact(let artifact):
                 guard parent == nil else { continue }
                 flushCalls(); flushChildren(); flushAgents()

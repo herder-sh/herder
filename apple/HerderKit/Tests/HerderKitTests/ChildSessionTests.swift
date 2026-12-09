@@ -16,7 +16,7 @@ struct ChildSessionTests {
         ])
         let blocks = Transcript.blocks(model).filter { if case .working = $0 { false } else { true } }
         guard blocks.count == 4, case .children(_, let children) = blocks[0],
-              case .report(let first, _) = blocks[2], case .report(let second, _) = blocks[3] else {
+              case .report(let first) = blocks[2], case .report(let second) = blocks[3] else {
             Issue.record("unexpected blocks: \(blocks)")
             return
         }
@@ -24,22 +24,6 @@ struct ChildSessionTests {
         #expect((first.sessionId, first.turnId, first.summary) == ("01D", "c1", "## Docs\n\nFixed the typos.\n- README"))
         #expect(second.sessionId == "01C")
         #expect(!blocks.contains { if case .notice = $0 { true } else { false } })
-    }
-
-    @Test func aReportIsSupersededOnceTheSameChildReportsAgain() {
-        var script = Script("01P")
-        let model = script.model([
-            created(task: "Lead"),
-            .childReported(childSessionId: "01C", turnId: "c1", summary: "First pass."),
-            .childReported(childSessionId: "01D", turnId: "d1", summary: "Docs fixed."),
-            .childReported(childSessionId: "01C", turnId: "c2", summary: "Second pass."),
-        ])
-        let reports = Transcript.blocks(model).compactMap { block -> (String, Bool)? in
-            guard case .report(let report, let superseded) = block else { return nil }
-            return (report.summary, superseded)
-        }
-        #expect(reports.map(\.0) == ["First pass.", "Docs fixed.", "Second pass."])
-        #expect(reports.map(\.1) == [true, false, false])
     }
 
     @Test func anEarlierReportPreviewsItsFirstLinePastTheHeadings() {
@@ -121,30 +105,31 @@ struct ChildSessionTests {
         ChildReport(id: id, sessionId: child, turnId: "t\(id)", summary: "Report \(id).")
     }
 
-    @Test func aRunOfEarlierReportsGroupsIntoOneBlockWhereItWas() {
+    @Test func eachRunOfPlainReportsIsOneLineWhereItWas() {
         let reply = TranscriptBlock.assistant(id: "a", text: "Waiting.", streaming: false)
-        let earlier = [report(1, "01C"), report(2, "01D"), report(3, "01C")]
-        let latest = [report(4, "01C"), report(5, "01D")]
-        let blocks = Transcript.groupingEarlierReports(
-            [reply] + earlier.map { .report($0, superseded: true) } + latest.map { .report($0, superseded: false) })
-        #expect(blocks == [reply, .earlierReports(id: "earlier-reports-1", earlier),
-                           .report(latest[0], superseded: false), .report(latest[1], superseded: false)])
+        let reports = [report(1, "01C"), report(2, "01D"), report(3, "01C"), report(4, "01E")]
+        let blocks = Transcript.quietingReports(
+            [.report(reports[0]), .report(reports[1]), reply, .report(reports[2]), .report(reports[3])]) { _, _ in false }
+        #expect(blocks == [.reports(id: "reports-1", Array(reports[0...1])), reply,
+                           .reports(id: "reports-3", Array(reports[2...3]))])
     }
 
-    @Test func aLoneEarlierReportAndBlocksBetweenReportsStayAsTheyAre() {
-        let reply = TranscriptBlock.assistant(id: "a", text: "Waiting.", streaming: false)
-        let blocks: [TranscriptBlock] = [
-            .report(report(1, "01C"), superseded: true), reply,
-            .report(report(2, "01C"), superseded: true), .report(report(3, "01D"), superseded: true),
-            .report(report(4, "01C"), superseded: false), .report(report(5, "01D"), superseded: true),
-        ]
-        #expect(Transcript.groupingEarlierReports(blocks) == [
-            blocks[0], reply, .earlierReports(id: "earlier-reports-2", [report(2, "01C"), report(3, "01D")]),
-            blocks[4], blocks[5],
-        ])
+    @Test func aReportThatStandsStaysInFullAndSplitsTheRun() {
+        let reports = [report(1, "01C"), report(2, "01D"), report(3, "01C"), report(4, "01E")]
+        var asked: [(UInt64, Bool)] = []
+        // 01D's report stands: its turn failed.
+        let blocks = Transcript.quietingReports(reports.map { .report($0) }) { report, latest in
+            asked.append((report.id, latest))
+            return report.sessionId == "01D"
+        }
+        #expect(blocks == [.reports(id: "reports-1", [reports[0]]), .report(reports[1]),
+                           .reports(id: "reports-3", [reports[2], reports[3]])])
+        // Asked with whether it is its child's latest: 01C's first is not.
+        #expect(asked.map(\.0) == [1, 2, 3, 4])
+        #expect(asked.map(\.1) == [false, true, true, true])
     }
 
-    @Test func aParentsTranscriptGroupsTheReportsItsFoldedWorkLeavesSideBySide() {
+    @Test func aParentsTranscriptKeepsTheReportsItsFoldedWorkLeavesSideBySideOnOneLine() {
         var script = Script("01P")
         func item(_ id: String, _ body: ItemBody) -> EventBody {
             .itemAdded(item: Item(agentMessage: nil, parentCallId: nil, id: id, turnId: "t1", body: body))
@@ -161,13 +146,13 @@ struct ChildSessionTests {
             .turnCompleted(turnId: "t1", usage: nil),
             .childReported(childSessionId: "01C", turnId: "c3", summary: "Third pass."),
         ])
-        let blocks = Transcript.collapsed(model)
-        guard blocks.count == 4, case .earlierReports(_, let earlier) = blocks[0],
-              case .work = blocks[1], case .assistant = blocks[2], case .report(let latest, superseded: false) = blocks[3] else {
+        let blocks = Transcript.quietingReports(Transcript.collapsed(model)) { _, _ in false }
+        guard blocks.count == 4, case .reports(_, let earlier) = blocks[0],
+              case .work = blocks[1], case .assistant = blocks[2], case .reports(_, let latest) = blocks[3] else {
             Issue.record("unexpected blocks: \(blocks)")
             return
         }
         #expect(earlier.map(\.summary) == ["First pass.", "Second pass."])
-        #expect(latest.summary == "Third pass.")
+        #expect(latest.map(\.summary) == ["Third pass."])
     }
 }

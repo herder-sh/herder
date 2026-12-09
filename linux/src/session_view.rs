@@ -735,6 +735,7 @@ impl SessionView {
         ask_failure: &'a Rc<dyn Fn(usize, Asked)>,
         artifacts: &'a crate::artifacts::Hooks,
         open_agent: &'a Rc<dyn Fn(ItemId)>,
+        show_agents: &'a Rc<dyn Fn(SessionId)>,
     ) -> Context<'a> {
         Context {
             bottom: &self.bottom,
@@ -748,6 +749,7 @@ impl SessionView {
             ask_failure,
             artifacts,
             open_agent,
+            show_agents,
         }
     }
 
@@ -818,7 +820,12 @@ impl SessionView {
             return;
         }
         let state = self.state.borrow();
-        self.inspector.show(&state.session, &state.machine_name);
+        self.inspector.show(
+            &state.session,
+            &state.machine_name,
+            &state.heads,
+            &self.child_opener(),
+        );
     }
 
     /// Sends `prompt` again, as the composer sends one.
@@ -896,6 +903,22 @@ impl SessionView {
         self.viewer.replace(Some(viewer));
     }
 
+    fn agents_shower(&self) -> Rc<dyn Fn(SessionId)> {
+        let view = self.clone();
+        Rc::new(move |child| {
+            let view = view.clone();
+            // After the click, with the transcript's state free.
+            glib::idle_add_local_once(move || view.show_agents(&child));
+        })
+    }
+
+    /// Opens the inspector on the session's agents, with `child`'s reports open.
+    pub fn show_agents(&self, child: &SessionId) {
+        self.inspector.open_agent(child);
+        self.inspector_pane.set_show_sidebar(true);
+        self.redraw_inspector();
+    }
+
     fn agent_opener(&self) -> Rc<dyn Fn(ItemId)> {
         let view = self.clone();
         Rc::new(move |call| {
@@ -927,7 +950,8 @@ impl SessionView {
         let state = self.state.borrow();
         let asker = self.failure_asker();
         let (hooks, agents) = (self.artifact_hooks(&state.artifacts), self.agent_opener());
-        let cx = self.context(&state, &opener, &asker, &hooks, &agents);
+        let shower = self.agents_shower();
+        let cx = self.context(&state, &opener, &asker, &hooks, &agents, &shower);
         page.show(&cx);
     }
 
@@ -939,13 +963,15 @@ impl SessionView {
         let mut drawn = std::mem::take(&mut state.drawn);
         let asker = self.failure_asker();
         let (hooks, agents) = (self.artifact_hooks(&state.artifacts), self.agent_opener());
-        let cx = self.context(state, &opener, &asker, &hooks, &agents);
+        let shower = self.agents_shower();
+        let cx = self.context(state, &opener, &asker, &hooks, &agents, &shower);
         let mut previous: Option<gtk::Widget> = None;
         for (at, entry) in cx.session.entries.iter().enumerate() {
             let signature = format!(
-                "{}{}{}",
+                "{}{}{}{}",
                 transcript::signature(cx.session, entry),
                 crate::children::signature(&cx.session.entries, at, cx.heads),
+                crate::children::report_signature(&cx.session.entries, at, cx.heads),
                 failure_signature(&cx, at),
             );
             if let Some((known, widget)) = drawn.get(at)
@@ -984,7 +1010,8 @@ impl SessionView {
         let state = self.state.borrow();
         let asker = self.failure_asker();
         let (hooks, agents) = (self.artifact_hooks(&state.artifacts), self.agent_opener());
-        let cx = self.context(&state, &opener, &asker, &hooks, &agents);
+        let shower = self.agents_shower();
+        let cx = self.context(&state, &opener, &asker, &hooks, &agents, &shower);
         // A sub-agent's items show on its page.
         for item in cx
             .session
@@ -2249,6 +2276,12 @@ impl SessionView {
     pub fn submit(&self, text: &str) {
         self.composer.text.buffer().set_text(text);
         self.send_prompt();
+    }
+
+    /// The transcript itself, all of it, for a shot of it past what the window shows.
+    #[cfg(test)]
+    pub fn transcript_box(&self) -> &gtk::Box {
+        &self.transcript
     }
 
     /// The transcript's widget with the style class `class`.

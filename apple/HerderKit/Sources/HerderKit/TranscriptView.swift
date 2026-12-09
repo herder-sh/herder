@@ -10,6 +10,8 @@ extension EnvironmentValues {
     @Entry var pageHeights: PageHeights?
     /// Scrolls the transcript to put a block's anchor point at the same point of the view.
     @Entry var transcriptScroll: @MainActor (String, UnitPoint) -> Void = { _, _ in }
+    /// Opens the session's inspector on its agents, with the child's reports open.
+    @Entry var showAgents: @MainActor (SessionId) -> Void = { _ in }
 }
 
 /// The heights artifact cards' pages measured, by attachment. A plain box, not observed: a
@@ -103,10 +105,10 @@ struct TranscriptBlockView: View {
             NativeAgentGroup(agents: agents, fleet: fleet, key: key)
         case .children(_, let children):
             ChildrenCard(children: children, fleet: fleet, hostId: hostId, open: open)
-        case .report(let report, let superseded):
-            ChildReportCard(report: report, superseded: superseded, id: block.id, fleet: fleet, hostId: hostId, open: open)
-        case .earlierReports(let id, let reports):
-            EarlierReports(id: id, reports: reports, fleet: fleet, hostId: hostId, open: open)
+        case .report(let report):
+            ChildReportCard(report: report, id: block.id, fleet: fleet, hostId: hostId, open: open)
+        case .reports(_, let reports):
+            AgentsReported(reports: reports, fleet: fleet, hostId: hostId)
         case .notice(let notice):
             NoticeLine(notice: notice)
         case .failure(let failure):
