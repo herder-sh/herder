@@ -21,6 +21,7 @@ use tracing::warn;
 
 use super::artifacts::Artifacts;
 use super::edits::{Edit, Edits, EligibleHost, MAX_REQUEST_BYTES, Outcome, Refused};
+use super::icons::ARROW_UP;
 use super::sign_in::SignIn;
 use super::store::HubStore;
 use super::web::{THEME, escape};
@@ -226,11 +227,11 @@ impl Chat {
             });
         let footer = match (historical, hosts.is_empty()) {
             (Some(number), _) => format!(
-                "<div class='footer note'><p>You're viewing version {number}. Changes start \
+                "<div class='note'><p>You're viewing version {number}. Changes start \
                  from the latest version.</p><a class='button' href='/a/{artifact}?chat' \
                  target='_top'>Edit latest</a></div>"
             ),
-            (None, true) => "<div class='footer note'><p>None of your hosts takes edits. \
+            (None, true) => "<div class='note'><p>None of your hosts takes edits. \
                  Link a host you own to this hub to ask for changes.</p></div>"
                 .to_owned(),
             (None, false) => view.composer(&head, notice.map(|notice| notice.draft.as_str())),
@@ -386,8 +387,8 @@ impl View<'_> {
             format!("<div class='actions'>{actions}</div>")
         };
         format!(
-            "<li><p class='ask'>{}</p><p class='state'><span class='dot {dot}' \
-             aria-hidden='true'></span><span>{state}</span></p>{reply}{actions}</li>",
+            "<li><p class='ask'>{}</p><div class='answer'><p class='state'><span class='dot {dot}' \
+             aria-hidden='true'></span><span>{state}</span></p>{reply}{actions}</div></li>",
             escape(&edit.request)
         )
     }
@@ -397,13 +398,14 @@ impl View<'_> {
         let message = match &notice.refused {
             Refused::Stale => {
                 return format!(
-                    "<li><p class='ask'>{}</p><p class='state'><span class='dot warn' \
-                     aria-hidden='true'></span>A newer version was published while you wrote \
-                     this</p><div class='actions'><form method='post' class='inline'>\
+                    "<li><p class='ask'>{}</p><div class='answer'><p class='state'><span \
+                     class='dot warn' aria-hidden='true'></span>A newer version was published \
+                     while you wrote this</p><div class='actions'><form method='post' \
+                     class='inline'>\
                      <input type='hidden' name='action' value='send'>\
                      <input type='hidden' name='base' value='{}'>\
                      <input type='hidden' name='text' value='{}'>\
-                     <button class='link'>Retry on latest</button></form></div></li>",
+                     <button class='link'>Retry on latest</button></form></div></div></li>",
                     escape(&notice.draft),
                     escape(head.as_str()),
                     escape(&notice.draft),
@@ -422,7 +424,8 @@ impl View<'_> {
             }
         };
         format!(
-            "<li><p class='state'><span class='dot fail' aria-hidden='true'></span>{}</p></li>",
+            "<li><div class='answer'><p class='state'><span class='dot fail' \
+             aria-hidden='true'></span>{}</p></div></li>",
             escape(&message)
         )
     }
@@ -439,10 +442,10 @@ impl View<'_> {
             "<form method='post' class='footer composer'>\
              <input type='hidden' name='action' value='send'>\
              <input type='hidden' name='base' value='{}'>\
-             <textarea name='text' rows='3' maxlength='{MAX_REQUEST_BYTES}' required \
-             aria-label='Change to make' placeholder='Describe a change'>{}</textarea>\
+             <div class='box'><textarea name='text' rows='2' maxlength='{MAX_REQUEST_BYTES}' \
+             required aria-label='Change to make' placeholder='Describe a change'>{}</textarea>\
              <div class='row'><label>Run on <select name='host'>{options}</select></label>\
-             <button>Send</button></div></form>",
+             <button class='send' aria-label='Send'>{ARROW_UP}</button></div></div></form>",
             escape(head.as_str()),
             escape(draft.unwrap_or_default()),
         )
@@ -525,32 +528,44 @@ fn page(body: &str, waits: bool) -> Response<Full<Bytes>> {
 html,body{{height:100%}}
 body{{margin:0;display:flex;flex-direction:column;background:var(--card);color:var(--text);font-size:14px}}
 .thread{{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column-reverse}}
-ol{{list-style:none;margin:0;padding:4px 0}}
-li{{padding:12px 16px;border-bottom:1px solid var(--stroke)}}
-li:last-child{{border-bottom:0}}
+ol{{list-style:none;margin:0;padding:12px 16px 4px}}
+li{{display:flex;flex-direction:column;gap:6px;margin-bottom:20px}}
 p{{margin:0}}
-.ask{{white-space:pre-wrap;overflow-wrap:anywhere;font-weight:500}}
-.state{{display:flex;align-items:center;gap:6px;margin-top:6px;color:var(--secondary);font-size:13px}}
-.state a{{text-decoration:none}}
-.reply{{margin-top:6px;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--secondary)}}
-.dot{{flex:none;width:7px;height:7px;border-radius:50%;background:var(--secondary)}}
-.dot.run{{background:var(--accent)}} .dot.done{{background:#34c759}}
+.ask{{align-self:flex-end;max-width:85%;padding:8px 12px;border-radius:14px;background:var(--canvas);white-space:pre-wrap;overflow-wrap:anywhere}}
+.answer{{display:flex;flex-direction:column;gap:6px}}
+.state{{display:flex;align-items:center;gap:7px;color:var(--secondary);font-size:13px}}
+.state a,.answer a{{color:inherit;text-decoration:underline;text-decoration-color:var(--stroke-strong);text-underline-offset:2px}}
+.state a:hover{{color:var(--text)}}
+.reply{{white-space:pre-wrap;overflow-wrap:anywhere}}
+.dot{{flex:none;width:6px;height:6px;border-radius:50%;background:var(--secondary)}}
+.dot.run,.dot.wait{{background:var(--accent)}} .dot.done{{background:#34c759}}
 .dot.warn{{background:#ff9f0a}} .dot.fail{{background:#ff3b30}}
 .dot.idle{{background:var(--stroke-strong)}}
-.actions{{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin-top:6px}}
+.actions{{display:flex;flex-wrap:wrap;align-items:center;gap:6px}}
 .inline{{display:flex;align-items:center;gap:6px;margin:0}}
-.empty{{justify-content:center;padding:24px 16px;color:var(--secondary)}}
-.empty p{{max-width:30em}}
-.footer{{flex:none;padding:10px 12px;border-top:1px solid var(--stroke);background:var(--pane)}}
-.note{{display:flex;flex-direction:column;align-items:flex-start;gap:8px;color:var(--secondary);font-size:13px}}
-textarea{{display:block;width:100%;resize:none;padding:8px 10px;font:inherit;color:var(--text);background:var(--card);border:1px solid var(--stroke-strong);border-radius:6px}}
-.row{{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px}}
-label{{display:flex;align-items:center;gap:6px;min-width:0;color:var(--secondary);font-size:13px}}
-select{{min-width:0;max-width:100%;font:inherit;font-size:13px;color:var(--text);background:var(--card);border:1px solid var(--stroke-strong);border-radius:6px;padding:3px 6px}}
-button,.button{{font:inherit;font-size:13px;font-weight:500;min-height:30px;padding:0 14px;border:0;border-radius:6px;background:var(--accent);color:#fff;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center}}
-button.link{{min-height:0;padding:0;background:none;color:var(--accent);font-weight:400}}
-a{{color:var(--accent)}}
+.empty{{justify-content:center;align-items:center;padding:24px;color:var(--secondary);text-align:center}}
+.empty p{{max-width:26em}}
+.footer{{flex:none;padding:8px 12px 12px}}
+.note{{display:flex;flex-direction:column;align-items:flex-start;gap:10px;margin:0 12px 12px;padding:12px 14px;border-radius:12px;background:var(--canvas);color:var(--secondary);font-size:13px}}
+.box{{border:1px solid var(--stroke-strong);border-radius:14px;background:var(--card);padding:4px}}
+.box:focus-within{{border-color:var(--accent)}}
+textarea{{display:block;width:100%;resize:none;padding:8px 10px;font:inherit;color:var(--text);background:none;border:0;outline:none}}
+textarea::placeholder{{color:var(--tertiary)}}
+.row{{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 2px 2px 8px}}
+label{{display:flex;align-items:center;gap:4px;min-width:0;color:var(--secondary);font-size:12px}}
+select{{min-width:0;max-width:100%;min-height:28px;font:inherit;color:var(--text);background:none;border:0;border-radius:6px;padding:0 2px;cursor:pointer}}
+select:hover{{background:var(--hover)}}
+button,.button{{display:inline-flex;align-items:center;justify-content:center;min-height:30px;padding:0 12px;font:inherit;font-size:13px;font-weight:500;color:var(--text);background:var(--card);border:1px solid var(--stroke-strong);border-radius:8px;cursor:pointer;text-decoration:none}}
+button:hover,.button:hover{{background:var(--hover)}}
+.send{{flex:none;width:32px;height:32px;padding:0;border:0;border-radius:50%;background:var(--text);color:var(--card)}}
+.send:hover{{background:var(--text);opacity:.85}}
+.icon{{display:block;width:16px;height:16px}}
 :focus-visible{{outline:2px solid var(--accent);outline-offset:2px}}
+@media(max-width:600px){{
+  button,.button,select{{min-height:44px}}
+  .send{{width:44px;height:44px}}
+  textarea{{font-size:16px}}
+}}
 </style></head><body>{body}</body></html>"#
     );
     let mut response = Response::new(Full::new(Bytes::from(html)));
@@ -611,6 +626,16 @@ mod tests {
         artifact: &ArtifactId,
         base: Option<&ArtifactVersionId>,
     ) -> ArtifactVersionId {
+        publish_file(artifacts, artifact, base, "Report", b"<p>").await
+    }
+
+    async fn publish_file(
+        artifacts: &Artifacts,
+        artifact: &ArtifactId,
+        base: Option<&ArtifactVersionId>,
+        title: &str,
+        data: &[u8],
+    ) -> ArtifactVersionId {
         let version = ArtifactVersionId::new(id());
         artifacts
             .publish(
@@ -620,16 +645,16 @@ mod tests {
                     version_id: version.clone(),
                     base_version_id: base.cloned(),
                 },
-                "Report".to_owned(),
+                title.to_owned(),
                 AttachmentData {
                     session_id: SessionId::new("author"),
                     attachment: Attachment {
                         attachment_id: AttachmentId::new(id()),
                         media_type: FILE_MEDIA_TYPE.to_owned(),
-                        size: 3,
+                        size: data.len() as u64,
                         name: Some("page.html".to_owned()),
                     },
-                    data: FileBytes(b"<p>".to_vec()),
+                    data: FileBytes(data.to_vec()),
                 },
                 false,
             )
@@ -950,12 +975,109 @@ mod tests {
         };
         let signed_out = viewer(None).await;
         assert!(signed_out.starts_with("HTTP/1.1 200"));
-        assert!(!signed_out.contains(">Chat</a>"));
+        assert!(!signed_out.contains("aria-label='Chat'"));
         assert!(!signed_out.contains("/chat'"));
         let signed_in = viewer(Some(cookie)).await;
-        assert!(signed_in.contains("aria-current='page'>Chat</a>"));
+        assert!(signed_in.contains("aria-label='Hide chat'"));
         assert!(signed_in.contains(&format!("src='/a/{artifact}/chat'")));
         shutdown.cancel();
         task.await.unwrap();
+    }
+
+    /// Serves an artifact with three versions and a chat history, for screenshots of the
+    /// viewer, until the process is killed. `$VIEWER_FIXTURE` names an HTML file to publish;
+    /// each version appends a comment to it.
+    #[tokio::test]
+    #[ignore = "run by hand for screenshots"]
+    async fn serve_viewer_fixture() {
+        let html = std::env::var("VIEWER_FIXTURE")
+            .map(|path| std::fs::read(path).unwrap())
+            .unwrap_or_else(|_| b"<p>".to_vec());
+        let hub = hub().await;
+        let (alice, artifact) = (hub.alice.clone(), hub.artifact.clone());
+        let title = "Weekly signups dashboard";
+        let mut versions = vec![
+            hub.first.clone(),
+            publish_file(
+                &hub.chat.artifacts,
+                &artifact,
+                Some(&hub.first),
+                title,
+                &html,
+            )
+            .await,
+        ];
+        for (ask, reply, running) in [
+            (
+                "Make the chart taller",
+                "The chart is now 320 px tall.",
+                false,
+            ),
+            (
+                "Use a softer palette",
+                "Switched the bars to a muted blue.",
+                false,
+            ),
+            ("Add a legend under the chart", "", true),
+        ] {
+            let base = versions.last().unwrap().clone();
+            let edit = hub
+                .chat
+                .edits
+                .request(&alice, &artifact, &base, None, ask)
+                .await
+                .unwrap();
+            let session = SessionId::new(id());
+            let started = herder_protocol::ArtifactEditStatus::Started {
+                session_id: session.clone(),
+            };
+            hub.chat
+                .edits
+                .status(&hub.laptop, &edit.edit_id, started)
+                .unwrap();
+            if running {
+                break;
+            }
+            let mut data = html.clone();
+            data.extend_from_slice(format!("\n<!-- {ask} -->\n").as_bytes());
+            let next =
+                publish_file(&hub.chat.artifacts, &artifact, Some(&base), title, &data).await;
+            hub.chat
+                .edits
+                .published(&edit.edit_id, &next, Ok(()))
+                .unwrap();
+            let finished = herder_protocol::ArtifactEditStatus::Finished {
+                reply: Some(reply.to_owned()),
+            };
+            hub.chat
+                .edits
+                .status(&hub.laptop, &edit.edit_id, finished)
+                .unwrap();
+            versions.push(next);
+        }
+        let cookie = signed_in(&hub, &alice);
+        let now = Timestamp::now();
+        let claim = hub
+            .browsers
+            .start(HOSTNAME, "Safari on macOS", now)
+            .unwrap();
+        let Hub { chat, _dir, .. } = hub;
+        let state = Arc::new(super::super::web::WebState::default());
+        state
+            .artifacts
+            .send_replace(Some(Arc::clone(&chat.artifacts)));
+        state.set_pages(Some(Arc::new(chat)));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        println!(
+            "viewer fixture: {}",
+            serde_json::json!({
+                "origin": format!("http://{}", listener.local_addr().unwrap()),
+                "artifact": artifact.as_str(),
+                "versions": versions.iter().map(ArtifactVersionId::as_str).collect::<Vec<_>>(),
+                "cookie": cookie,
+                "claim": format!("__Host-herder-sign-in={}", claim.claim),
+            })
+        );
+        super::super::web::serve(listener, state, tokio_util::sync::CancellationToken::new()).await;
     }
 }

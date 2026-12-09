@@ -186,7 +186,7 @@ mod tests {
             tokio::time::sleep(POLL).await;
         }
         assert!(latest.contains("Second draft"), "{latest}");
-        assert!(get(&url).await.contains("Version 2"));
+        assert!(get(&url).await.contains("v2 of 2"));
 
         shutdown.cancel();
         task.await.unwrap();
