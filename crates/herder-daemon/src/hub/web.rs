@@ -289,7 +289,12 @@ async fn artifact_response(
         .iter()
         .find(|(key, _)| key == "view")
         .map(|(_, value)| value.as_str());
-    let format = Format::of(content.file.attachment.name.as_deref());
+    let format = Format::of(
+        content.file.attachment.name.as_deref(),
+        &content.file.data.0,
+    );
+    // Only text has a source worth reading; binary files never show as code.
+    let source = format.is_none_or(Format::has_source) && preview::is_text(&content.file.data.0);
     let mut response = Response::builder()
         .header("X-Content-Type-Options", "nosniff")
         .header("Referrer-Policy", "no-referrer")
@@ -330,13 +335,20 @@ async fn artifact_response(
                     .collect(),
                 current,
                 previews: format.is_some(),
-                code: format.is_none() || view == Some("code"),
+                source,
+                code: source && (format.is_none() || view == Some("code")),
                 // The chat beside the preview stays open as the person moves between views
                 // and versions.
                 chat: chat.then_some(params.iter().any(|(key, _)| key == "chat")),
             };
+            let name = content
+                .file
+                .attachment
+                .name
+                .as_deref()
+                .unwrap_or(&content.title);
             viewer
-                .page(&content.title, &content.file.data.0)
+                .page(&content.title, name, &content.file.data.0)
                 .into_bytes()
         }
     };
@@ -386,6 +398,8 @@ struct Viewer<'a> {
     current: usize,
     /// Whether the format has a preview.
     previews: bool,
+    /// Whether the file is text, so it can show as code.
+    source: bool,
     /// Whether the source shows instead of the preview.
     code: bool,
     /// For a signed-in browser, whether the chat is open.
@@ -408,7 +422,8 @@ impl Viewer<'_> {
         Self::query(self.code && self.previews, self.chat == Some(true))
     }
 
-    fn page(&self, title: &str, source: &[u8]) -> String {
+    /// The page for `data`, a file named `name`, published as `title`.
+    fn page(&self, title: &str, name: &str, data: &[u8]) -> String {
         use super::icons::{
             CHECK, CHEVRON_LEFT, CHEVRON_RIGHT, CLOSE, CODE, DOWNLOAD, LINK, MESSAGE,
         };
@@ -444,7 +459,7 @@ impl Viewer<'_> {
 
         let here = &self.here;
         let chat_open = self.chat == Some(true);
-        let code_toggle = if self.previews {
+        let code_toggle = if self.previews && self.source {
             let (on, label) = if self.code {
                 (" on", "Show preview")
             } else {
@@ -483,7 +498,14 @@ impl Viewer<'_> {
         );
 
         let artifact = if self.code {
-            code_view(source)
+            code_view(data)
+        } else if !self.previews {
+            format!(
+                "<div class='empty'><h2>No preview for this file type</h2>\
+                 <p>{} · {}</p><a href='{exact_url}?view=download' download>{DOWNLOAD}Download</a></div>",
+                escape(name),
+                size(data.len()),
+            )
         } else {
             format!(
                 "<iframe title='Artifact preview' sandbox='allow-scripts' \
@@ -517,6 +539,18 @@ impl Viewer<'_> {
 <p class="sr" id="status" role="status"></p><script>{COPY_SCRIPT}</script></body></html>"#
         )
     }
+}
+
+/// `bytes` as people read file sizes, in decimal units to one place.
+fn size(bytes: usize) -> String {
+    let Some((divisor, unit)) = [(1_000_000_000, "GB"), (1_000_000, "MB"), (1_000, "KB")]
+        .into_iter()
+        .find(|(divisor, _)| bytes >= *divisor)
+    else {
+        return format!("{bytes} bytes");
+    };
+    let tenths = (bytes * 10 + divisor / 2) / divisor;
+    format!("{}.{} {unit}", tenths / 10, tenths % 10)
 }
 
 /// `source` as numbered lines, wrapping long ones under their own text.
@@ -571,6 +605,11 @@ iframe{display:block;width:100%;height:100%;border:0}
 .code{height:100%;margin:0;padding:14px 0;overflow:auto;font:12.5px/1.65 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;tab-size:4;counter-reset:line}
 .line{position:relative;display:block;padding:0 20px 0 calc(var(--digits)*1ch + 36px);white-space:pre-wrap;overflow-wrap:anywhere}
 .line::before{counter-increment:line;content:counter(line);position:absolute;left:0;width:calc(var(--digits)*1ch + 20px);text-align:right;color:var(--tertiary);user-select:none}
+.empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;height:100%;padding:24px;text-align:center}
+.empty h2{font-size:15px}
+.empty p{margin:0 0 12px;max-width:100%;color:var(--secondary);font-size:13px;overflow-wrap:anywhere}
+.empty a{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 14px;border:1px solid var(--stroke-strong);border-radius:8px;color:var(--text);font-size:13px;font-weight:500;text-decoration:none}
+.empty a:hover{background:var(--hover)}
 .sr{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%)}
 @media(max-width:600px){
   header{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:'title actions' 'versions versions';height:auto;padding:0 4px 0 16px;column-gap:0}
@@ -679,9 +718,9 @@ mod tests {
                 )
                 .await
                 .unwrap();
-            let mut response = String::new();
-            socket.read_to_string(&mut response).await.unwrap();
-            response
+            let mut response = Vec::new();
+            socket.read_to_end(&mut response).await.unwrap();
+            String::from_utf8_lossy(&response).into_owned()
         })
         .await
         .unwrap()
@@ -958,6 +997,89 @@ mod tests {
         }
         shutdown.cancel();
         task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn media_previews_and_binary_files_never_show_as_code() {
+        // A 1x1 PNG, published without an extension: the bytes say what it is.
+        const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x06\0\0\0\x1f\x15\xc4\x89\0\0\0\rIDATx\x9cc\xf8\xcf\xc0\xf0\x1f\0\x05\0\x01\xff\x89\x99=\x1d\0\0\0\0IEND\xaeB`\x82";
+        let tmp = tempfile::tempdir().unwrap();
+        let artifacts = open_artifacts(tmp.path());
+        let png = publish_file(&artifacts, "screenshot", PNG).await;
+        let jpeg = publish_file(&artifacts, "photo.jpg", b"\xFF\xD8\xFF\xE0\0\x10JFIF\0").await;
+        let video = publish_file(&artifacts, "clip.mov", b"\0\0\0\x14ftypqt  \0\0\0\0qt  ").await;
+        let binary = publish_file(&artifacts, "trace.bin", b"\x00\x01\xFFbinary\x00").await;
+        let text = publish_file(&artifacts, "notes.xyz", b"hello <world>\n").await;
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let shutdown = CancellationToken::new();
+        let state = Arc::new(WebState::default());
+        state.artifacts.send_replace(Some(artifacts));
+        let task = tokio::spawn(serve(listener, state, shutdown.clone()));
+
+        for (path, media) in [
+            (&png, "<img src=\"data:image/png;base64,iVBORw0KGgo"),
+            (&jpeg, "<img src=\"data:image/jpeg;base64,/9j/4A"),
+            (
+                &video,
+                "<video controls preload=\"metadata\" src=\"data:video/mp4;base64,",
+            ),
+        ] {
+            // Media previews in the sandbox, with no source to toggle to, even when asked.
+            for view in ["", "?view=code"] {
+                let viewer = request(addr, "GET", &format!("{path}{view}")).await;
+                assert!(
+                    viewer.contains("<iframe title='Artifact preview'"),
+                    "{path}{view}"
+                );
+                assert!(!viewer.contains("class='code'") && !viewer.contains("Show code"));
+            }
+            let preview = request(addr, "GET", &format!("{path}?view=preview")).await;
+            assert!(preview.contains("content-type: text/html; charset=utf-8\r\n"));
+            assert!(preview.contains(&format!(
+                "content-security-policy: {}\r\n",
+                preview::STATIC_CSP
+            )));
+            assert!(preview.contains("x-content-type-options: nosniff\r\n"));
+            assert!(preview.contains(media), "{path}");
+            assert!(!preview.contains("<script"));
+        }
+
+        // A binary file with no preview offers its download instead of its bytes as text.
+        for view in ["", "?view=code", "?view=preview"] {
+            let page = request(addr, "GET", &format!("{binary}{view}")).await;
+            assert!(
+                page.contains("<h2>No preview for this file type</h2>"),
+                "{view}"
+            );
+            assert!(page.contains("<p>trace.bin · 10 bytes</p>"));
+            assert!(page.contains("?view=download' download>"));
+            assert!(!page.contains("class='code'") && !page.contains("<iframe"));
+            assert!(!page.contains("Show code") && !page.contains("binary"));
+        }
+        let download = request(addr, "GET", &format!("{binary}?view=download")).await;
+        assert!(download.contains("content-type: application/octet-stream\r\n"));
+
+        // Text in an unknown format still shows as code.
+        let page = request(addr, "GET", &text).await;
+        assert!(page.contains("<span class='line'>hello &lt;world&gt;"));
+        assert!(!page.contains("No preview"));
+        shutdown.cancel();
+        task.await.unwrap();
+    }
+
+    #[test]
+    fn sizes_read_in_decimal_units() {
+        for (bytes, shown) in [
+            (0, "0 bytes"),
+            (999, "999 bytes"),
+            (1_000, "1.0 KB"),
+            (48_213, "48.2 KB"),
+            (10_485_760, "10.5 MB"),
+            (2_000_000_000, "2.0 GB"),
+        ] {
+            assert_eq!(size(bytes), shown);
+        }
     }
 
     /// Serves each file in `$PREVIEW_FIXTURES` as an artifact for the browser check in

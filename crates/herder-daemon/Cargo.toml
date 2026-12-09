@@ -30,6 +30,7 @@ httparse.workspace = true
 hyper.workspace = true
 hyper-rustls.workspace = true
 hyper-util.workspace = true
+infer.workspace = true
 jiff.workspace = true
 lol_html.workspace = true
 nix = { workspace = true, features = ["user"] }

@@ -1,7 +1,9 @@
 # Artifact previews
 
-The hub's web viewer (`[hub.web]`) previews a published artifact by the extension of its one
-entry file. Every other file shows its source under **Code** and offers **Download**.
+The hub's web viewer (`[hub.web]`) previews a published artifact by the content or the
+extension of its one entry file. Every other text file shows its source under **Code**; any
+other binary file shows "No preview for this file type" with its name and size. Every file
+offers **Download**.
 
 | Extension | Preview |
 | --- | --- |
@@ -9,6 +11,12 @@ entry file. Every other file shows its source under **Code** and offers **Downlo
 | `.md`, `.markdown` | Rendered to HTML on the hub with `pulldown-cmark` (tables, task lists, footnotes, strikethrough), with light and dark typography. Raw HTML renders, but scripts never run. |
 | `.svg` | The image as published, served as `image/svg+xml`. Scripts in it do not run; CSS and SMIL animation do. |
 | `.jsx`, `.tsx` | A React component, run in the browser with bundled libraries. |
+| PNG, JPEG, GIF, WebP, AVIF | The image, fitted to the frame on a neutral backdrop; a click shows it at full size. Known by its bytes, whatever its name. |
+| MP4, WebM, MOV | The video, with the browser's controls. Known by its bytes. |
+| MP3, AAC, M4A, Ogg, Opus, FLAC, WAV | The audio, with the browser's controls. Known by its bytes. |
+
+Images, video and audio have no **Code** view. Their preview inlines the file as a `data:`
+URL, so it runs no scripts and loads nothing, as Markdown and SVG previews do.
 
 ## Styling: Tailwind, theme tokens and icons
 

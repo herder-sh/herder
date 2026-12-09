@@ -25,18 +25,29 @@ const CN: &str = include_str!("../../vendor/preview/cn.min.js");
 const COMPONENTS: &str = include_str!("preview/components.js");
 const GUARD: &str = include_str!("preview/guard.js");
 const MARKDOWN_STYLE: &str = include_str!("preview/markdown.css");
+const MEDIA_STYLE: &str = include_str!("preview/media.css");
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Format {
     Html,
     Markdown,
     Svg,
-    React { typescript: bool },
+    React {
+        typescript: bool,
+    },
+    /// An image browsers show, by its media type.
+    Image(&'static str),
+    Video(&'static str),
+    Audio(&'static str),
 }
 
 impl Format {
-    /// The previewable format of a file named `name`, if any.
-    pub(super) fn of(name: Option<&str>) -> Option<Self> {
+    /// The previewable format of `bytes`, a file named `name`, if any. Images, video and
+    /// audio are known by their content, whatever their name; other formats by extension.
+    pub(super) fn of(name: Option<&str>, bytes: &[u8]) -> Option<Self> {
+        if let Some(media) = Self::media(bytes) {
+            return Some(media);
+        }
         let extension = std::path::Path::new(name?)
             .extension()?
             .to_str()?
@@ -50,6 +61,34 @@ impl Format {
             _ => return None,
         })
     }
+
+    /// The media format of `bytes`, for the types every current browser plays.
+    fn media(bytes: &[u8]) -> Option<Self> {
+        Some(match infer::get(bytes)?.mime_type() {
+            mime @ ("image/png" | "image/jpeg" | "image/gif" | "image/webp" | "image/avif") => {
+                Self::Image(mime)
+            }
+            mime @ ("video/mp4" | "video/webm") => Self::Video(mime),
+            // Chromium plays H.264 QuickTime and M4V files only when they are called MP4.
+            "video/x-m4v" | "video/quicktime" => Self::Video("video/mp4"),
+            mime @ ("audio/mpeg" | "audio/ogg" | "audio/aac") => Self::Audio(mime),
+            "audio/opus" => Self::Audio("audio/ogg"),
+            "audio/m4a" => Self::Audio("audio/mp4"),
+            "audio/x-flac" => Self::Audio("audio/flac"),
+            "audio/x-wav" => Self::Audio("audio/wav"),
+            _ => return None,
+        })
+    }
+
+    /// Whether the file has a source to show as text.
+    pub(super) fn has_source(self) -> bool {
+        !matches!(self, Self::Image(_) | Self::Video(_) | Self::Audio(_))
+    }
+}
+
+/// Whether `bytes` read as text: UTF-8 without NUL bytes.
+pub(super) fn is_text(bytes: &[u8]) -> bool {
+    !bytes.contains(&0) && std::str::from_utf8(bytes).is_ok()
 }
 
 pub(super) struct Preview {
@@ -93,6 +132,37 @@ pub(super) fn render(format: Format, title: &str, bytes: Vec<u8>) -> Preview {
             }
         }
         Format::React { typescript } => react(title, &String::from_utf8_lossy(&bytes), typescript),
+        Format::Image(mime) => media(title, mime, &bytes),
+        Format::Video(mime) => media(title, mime, &bytes),
+        Format::Audio(mime) => media(title, mime, &bytes),
+    }
+}
+
+/// Images, video and audio, centered on a neutral backdrop. The file is inline as a `data:`
+/// URL, so the preview keeps no network. A click on an image toggles between fitting the
+/// frame and its full size, with a checkbox instead of a script.
+fn media(title: &str, mime: &str, bytes: &[u8]) -> Preview {
+    use base64::Engine;
+
+    let src = format!(
+        "data:{mime};base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(bytes)
+    );
+    let alt = super::web::escape(title);
+    let body = if mime.starts_with("image/") {
+        format!(
+            "<input type=\"checkbox\" id=\"zoom\" aria-label=\"Full size\">\
+             <label for=\"zoom\"><img src=\"{src}\" alt=\"{alt}\"></label>"
+        )
+    } else if mime.starts_with("video/") {
+        format!("<label><video controls preload=\"metadata\" src=\"{src}\"></video></label>")
+    } else {
+        format!("<label><audio controls preload=\"metadata\" src=\"{src}\"></audio></label>")
+    };
+    Preview {
+        content_type: "text/html; charset=utf-8",
+        csp: STATIC_CSP,
+        body: document(title, &format!("<style>{MEDIA_STYLE}</style>"), &body),
     }
 }
 
@@ -211,8 +281,79 @@ mod tests {
             (Some("Makefile"), None),
             (None, None),
         ] {
-            assert_eq!(Format::of(name), format, "{name:?}");
+            assert_eq!(Format::of(name, b"text"), format, "{name:?}");
         }
+    }
+
+    #[test]
+    fn media_formats_follow_the_content_whatever_the_name() {
+        let ftyp = |brand: &[u8]| [b"\0\0\0\x14ftyp".as_slice(), brand, b"\0\0\0\0isom"].concat();
+        for (bytes, format) in [
+            (
+                b"\x89PNG\r\n\x1a\n".to_vec(),
+                Some(Format::Image("image/png")),
+            ),
+            (
+                b"\xFF\xD8\xFF\xE0".to_vec(),
+                Some(Format::Image("image/jpeg")),
+            ),
+            (b"GIF89a".to_vec(), Some(Format::Image("image/gif"))),
+            (
+                b"RIFF\0\0\0\0WEBPVP8 ".to_vec(),
+                Some(Format::Image("image/webp")),
+            ),
+            (ftyp(b"avif"), Some(Format::Image("image/avif"))),
+            (ftyp(b"isom"), Some(Format::Video("video/mp4"))),
+            (ftyp(b"qt  "), Some(Format::Video("video/mp4"))),
+            (
+                [
+                    b"\x1A\x45\xDF\xA3\x93\x42\x82\x84webm".as_slice(),
+                    &[0; 256],
+                ]
+                .concat(),
+                Some(Format::Video("video/webm")),
+            ),
+            (
+                b"ID3\x04\0\0\0\0\0\0".to_vec(),
+                Some(Format::Audio("audio/mpeg")),
+            ),
+            (
+                b"RIFF\0\0\0\0WAVEfmt ".to_vec(),
+                Some(Format::Audio("audio/wav")),
+            ),
+            // Formats browsers do not show have no preview.
+            (b"BM\0\0\0\0\0\0\0\0\0\0\0\0".to_vec(), None),
+        ] {
+            assert_eq!(Format::of(Some("capture"), &bytes), format, "{bytes:?}");
+        }
+        assert!(!Format::Image("image/png").has_source() && Format::Svg.has_source());
+        assert!(is_text("plain <text>\n".as_bytes()) && is_text("ünïcode".as_bytes()));
+        assert!(!is_text(b"bin\0ary") && !is_text(b"\xFF\xFE"));
+    }
+
+    #[test]
+    fn media_previews_inline_the_file_without_scripts_or_network() {
+        let png = render(Format::Image("image/png"), "<Shot>", b"\x89PNG".to_vec());
+        let body = String::from_utf8(png.body).unwrap();
+        assert_eq!(png.content_type, "text/html; charset=utf-8");
+        assert_eq!(png.csp, STATIC_CSP);
+        assert!(body.contains("<img src=\"data:image/png;base64,iVBORw==\" alt=\"&lt;Shot&gt;\">"));
+        assert!(body.contains("<input type=\"checkbox\" id=\"zoom\""));
+        assert!(!body.contains("<script"));
+        let video = render(Format::Video("video/webm"), "Clip", b"\x1A\x45".to_vec());
+        let body = String::from_utf8(video.body).unwrap();
+        assert!(
+            body.contains(
+                "<video controls preload=\"metadata\" src=\"data:video/webm;base64,GkU=\">"
+            )
+        );
+        let audio = render(Format::Audio("audio/mpeg"), "Song", b"ID3".to_vec());
+        let body = String::from_utf8(audio.body).unwrap();
+        assert!(
+            body.contains(
+                "<audio controls preload=\"metadata\" src=\"data:audio/mpeg;base64,SUQz\">"
+            )
+        );
     }
 
     #[test]
