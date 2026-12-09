@@ -298,6 +298,13 @@ pub enum CommandBody {
         session_id: SessionId,
         /// The image or file, as the prompt's `user_message` names it.
         attachment_id: AttachmentId,
+        /// For a published Markdown or React artifact, fetch the page the hub's web viewer
+        /// previews it with instead of its source: one self-contained `text/html` document
+        /// with the libraries it uses inline and the viewer's content security policy, less
+        /// its `sandbox`, in a `meta` element. The app shows it in a web view that runs
+        /// scripts but loads nothing. Any other file comes as without it.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        preview: bool,
     },
     /// Fetch the session's latest events, for an app to show the end of a long session at
     /// once while its journal replays from the start; answered with `latest_events`, ahead

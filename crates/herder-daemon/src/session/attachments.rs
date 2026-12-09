@@ -171,13 +171,21 @@ pub(super) async fn load(
     Ok(Bytes(data))
 }
 
-/// The media type and bytes of the attachment `attachment_id` of `session_id`, as kept under
-/// `dir`, whatever it is.
+/// An attachment as [`fetch`] finds it.
+#[derive(Debug)]
+pub(super) struct Fetched {
+    pub(super) media_type: String,
+    pub(super) data: Bytes,
+    /// A file's name; `None` for an image.
+    pub(super) name: Option<String>,
+}
+
+/// The attachment `attachment_id` of `session_id`, as kept under `dir`, whatever it is.
 pub(super) async fn fetch(
     dir: &Path,
     session_id: &SessionId,
     attachment_id: &AttachmentId,
-) -> Result<(String, Bytes), ErrorInfo> {
+) -> Result<Fetched, ErrorInfo> {
     let dir = dir.join(session_id.as_str());
     let read = |path: PathBuf| async move {
         match tokio::fs::read(&path).await {
@@ -195,7 +203,11 @@ pub(super) async fn fetch(
                 continue;
             };
             if let Some(data) = read(dir.join(format!("{id}.{extension}"))).await? {
-                return Ok((media_type.to_owned(), data));
+                return Ok(Fetched {
+                    media_type: media_type.to_owned(),
+                    data,
+                    name: None,
+                });
             }
         }
         // A file's folder holds just that file.
@@ -203,7 +215,11 @@ pub(super) async fn fetch(
             && let Ok(Some(entry)) = entries.next_entry().await
             && let Some(data) = read(entry.path()).await?
         {
-            return Ok((FILE_MEDIA_TYPE.to_owned(), data));
+            return Ok(Fetched {
+                media_type: FILE_MEDIA_TYPE.to_owned(),
+                data,
+                name: Some(entry.file_name().to_string_lossy().into_owned()),
+            });
         }
     }
     // Kept before its prompt is journaled, so one a prompt names is missing only from a
@@ -410,9 +426,10 @@ mod tests {
                 image.data
             );
             let fetched = fetch(tmp.path(), &session, &attachment.attachment_id).await;
+            let fetched = fetched.unwrap();
             assert_eq!(
-                fetched.unwrap(),
-                (image.media_type.clone(), image.data.clone())
+                (fetched.media_type, fetched.data, fetched.name),
+                (image.media_type.clone(), image.data.clone(), None)
             );
         }
         let missing = async |session: &str, id: &str| {
@@ -469,9 +486,14 @@ mod tests {
                 data
             );
             let fetched = fetch(tmp.path(), &session, &attachment.attachment_id).await;
+            let fetched = fetched.unwrap();
             assert_eq!(
-                fetched.unwrap(),
-                (FILE_MEDIA_TYPE.to_owned(), Bytes(data.to_vec()))
+                (fetched.media_type, fetched.data, fetched.name),
+                (
+                    FILE_MEDIA_TYPE.to_owned(),
+                    Bytes(data.to_vec()),
+                    Some("report.xlsx".to_owned())
+                )
             );
         }
         // A forked session's file named anything but a plain name is refused.

@@ -897,7 +897,8 @@ impl SessionManager {
             CommandBody::GetAttachment {
                 session_id,
                 attachment_id,
-            } => return self.attachment(&session_id, &attachment_id).await,
+                preview,
+            } => return self.attachment(&session_id, &attachment_id, preview).await,
             CommandBody::UnarchiveSession { session_id } => (session_id, Request::Unarchive),
             CommandBody::ListDirectory { path } => {
                 return tokio::task::spawn_blocking(move || crate::browse::list(&path))
@@ -1507,11 +1508,13 @@ impl SessionManager {
         attachments::load(&self.inner.attachments, session_id, attachment).await
     }
 
-    /// The bytes of the image or file `attachment_id` a prompt of `session_id` carried.
+    /// The bytes of the image or file `attachment_id` a prompt of `session_id` carried, or
+    /// with `preview` a published artifact's preview ([`crate::hub::preview::for_app`]).
     async fn attachment(
         &self,
         session_id: &SessionId,
         attachment_id: &AttachmentId,
+        preview: bool,
     ) -> Result<CommandResult, ErrorInfo> {
         self.inner
             .journal
@@ -1519,9 +1522,14 @@ impl SessionManager {
             .await
             .map_err(internal)?
             .ok_or_else(|| not_found(session_id))?;
-        let (media_type, data) =
+        let fetched =
             attachments::fetch(&self.inner.attachments, session_id, attachment_id).await?;
-        Ok(CommandResult::Attachment { media_type, data })
+        crate::hub::preview::answer(
+            fetched.media_type,
+            fetched.data,
+            fetched.name.filter(|_| preview),
+        )
+        .await
     }
 
     /// Declares the repository at `path` as a project ([`Overrides::add`]).

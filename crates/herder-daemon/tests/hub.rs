@@ -1002,6 +1002,7 @@ async fn a_host_device_replicates_and_resumes_but_reads_nothing() {
             body: CommandBody::GetAttachment {
                 session_id: SessionId::new("s1"),
                 attachment_id: AttachmentId::new("a1"),
+                preview: false,
             },
             trace: None,
         }),
@@ -1135,6 +1136,7 @@ async fn images_are_not_backed_up_unless_the_host_says_so_and_never_fail_it() {
     let fetch = CommandBody::GetAttachment {
         session_id: SessionId::new("s1"),
         attachment_id: AttachmentId::new("img1x0"),
+        preview: false,
     };
     let Err(Error::Rejected { info }) = client.send(hub_id, fetch).await else {
         panic!("expected a refusal");
@@ -1250,6 +1252,89 @@ async fn a_hosts_images_stay_within_its_cap_and_the_hosts_list_shows_usage() {
         })
     );
     host.runtime.kill().await;
+    hub.runtime.kill().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_hub_previews_a_react_artifact_of_an_offline_host() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (host_dir, hub_dir) = (tmp.path().join("host"), tmp.path().join("hub"));
+    std::fs::create_dir_all(&host_dir).unwrap();
+    seed(&host_dir, 1, 1);
+    let source = b"export default () => <p className=\"p-4\">Done</p>;";
+    let folder = host_dir.join("attachments/s1/card1");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("App.tsx"), source).unwrap();
+    let mut store = Store::open(host_dir.join("herder.db")).unwrap();
+    let attachment = Attachment {
+        attachment_id: AttachmentId::new("card1"),
+        media_type: herder_protocol::FILE_MEDIA_TYPE.into(),
+        size: source.len() as u64,
+        name: Some("App.tsx".into()),
+    };
+    let published = EventBody::ArtifactPublished {
+        title: "Card".into(),
+        attachment,
+        version: None,
+        url: None,
+        expires_at: None,
+    };
+    append(&mut store, &SessionId::new("s1"), published);
+    drop(store);
+    let hub = Hub::start(&hub_dir, 0).await;
+    let config = HubConfig {
+        attachments: true,
+        attachments_cap: 1 << 20,
+        ..hub.config()
+    };
+    let host = HostDaemon::start(&host_dir, config).await;
+    caught_up(&host_dir, &hub_dir).await;
+    let held = || {
+        HubStore::open(hub_dir.join("hub.db"))
+            .unwrap()
+            .attachment(
+                &host_id(),
+                &SessionId::new("s1"),
+                &AttachmentId::new("card1"),
+            )
+            .unwrap()
+    };
+    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    while held().is_none() {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the hub never got the artifact"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    host.runtime.kill().await;
+
+    let client = Client::open(
+        tmp.path().join("client").display().to_string(),
+        "test".into(),
+    )
+    .unwrap();
+    let hub_id = hub.join(&client).await.1.host_id;
+    let fetch = |preview| CommandBody::GetAttachment {
+        session_id: SessionId::new("s1"),
+        attachment_id: AttachmentId::new("card1"),
+        preview,
+    };
+    let Ok(CommandResult::Attachment { media_type, data }) =
+        client.send(hub_id.clone(), fetch(true)).await
+    else {
+        panic!("expected the preview");
+    };
+    assert_eq!(media_type, "text/html");
+    let page = String::from_utf8(data.0).unwrap();
+    assert!(
+        page.contains("<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none';")
+    );
+    assert!(page.contains(".p-4 {") && page.contains("Done"));
+    let Ok(CommandResult::Attachment { data, .. }) = client.send(hub_id, fetch(false)).await else {
+        panic!("expected the source");
+    };
+    assert_eq!(data.0, source);
     hub.runtime.kill().await;
 }
 

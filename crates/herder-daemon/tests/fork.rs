@@ -370,6 +370,7 @@ impl HostDaemon {
                     .handle(CommandBody::GetAttachment {
                         session_id: session_id.clone(),
                         attachment_id: attachment.attachment_id.clone(),
+                        preview: false,
                     })
                     .await;
                 let Ok(CommandResult::Attachment { media_type, data }) = fetched else {

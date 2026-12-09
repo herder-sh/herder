@@ -166,6 +166,61 @@ fn media(title: &str, mime: &str, bytes: &[u8]) -> Preview {
     }
 }
 
+/// The format of `bytes`, the file `name`, when apps get its preview: Markdown or React.
+/// Apps show HTML, SVG and media as they are.
+fn app_format(name: &str, bytes: &[u8]) -> Option<Format> {
+    Format::of(Some(name), bytes)
+        .filter(|format| matches!(format, Format::Markdown | Format::React { .. }))
+}
+
+/// The preview of the Markdown or React artifact `name`, of `format`, for an app to show in
+/// its own web view, which runs scripts but loads nothing: the page the viewer's frame loads,
+/// with that frame's policy, less the `sandbox` a `meta` element cannot set, first in its head.
+fn app_page(format: Format, name: &str, bytes: Vec<u8>) -> Vec<u8> {
+    let preview = render(format, name, bytes);
+    // Both policies start with their `sandbox` directive.
+    let policy = preview
+        .csp
+        .split_once("; ")
+        .map_or(preview.csp, |(_, rest)| rest);
+    let meta = format!("<meta http-equiv=\"Content-Security-Policy\" content=\"{policy}\">");
+    let mut body = preview.body;
+    // `document` writes the head first, before anything of the artifact's.
+    let head = body
+        .windows(6)
+        .position(|tag| tag == b"<head>")
+        .map_or(0, |at| at + 6);
+    body.splice(head..head, meta.into_bytes());
+    body
+}
+
+/// What `get_attachment` answers for a file of `media_type` holding `data`: when `preview`
+/// names a Markdown or React file, its preview for an app ([`app_page`]), else the file.
+pub(crate) async fn answer(
+    media_type: String,
+    data: herder_protocol::Bytes,
+    preview: Option<String>,
+) -> Result<herder_protocol::CommandResult, herder_protocol::ErrorInfo> {
+    let (media_type, data) =
+        match preview.and_then(|name| Some((app_format(&name, &data.0)?, name))) {
+            // Tailwind and the icons take a while for a large component.
+            Some((format, name)) => {
+                let page = tokio::task::spawn_blocking(move || app_page(format, &name, data.0))
+                    .await
+                    .map_err(|err| herder_protocol::ErrorInfo {
+                        code: herder_protocol::ErrorCode::Internal,
+                        message: format!("rendering the preview stopped: {err}"),
+                    })?;
+                ("text/html".to_owned(), page)
+            }
+            None => (media_type, data.0),
+        };
+    Ok(herder_protocol::CommandResult::Attachment {
+        media_type,
+        data: herder_protocol::Bytes(data),
+    })
+}
+
 /// The modules a React artifact imports, by their specifiers.
 fn imports(source: &str) -> std::collections::BTreeSet<&str> {
     static IMPORT: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
@@ -470,6 +525,54 @@ mod tests {
         assert!(REACT_BOOT.contains("removeEventListener('error', capture, true)"));
         assert!(REACT_BOOT.contains("getDerivedStateFromError"));
         assert!(REACT_BOOT.contains("render(bounded(React.createElement(App)))"));
+    }
+
+    #[test]
+    fn apps_get_markdown_and_react_previews_with_their_policy() {
+        let page = |name: &str, source: &[u8]| {
+            let format = app_format(name, source).unwrap();
+            String::from_utf8(app_page(format, name, source.to_vec())).unwrap()
+        };
+        let markdown = page("notes.md", b"# Plan\n\n<script>alert(1)</script>");
+        let policy = &STATIC_CSP["sandbox; ".len()..];
+        assert!(markdown.starts_with(&format!(
+            "<!doctype html><html lang=\"en\"><head><meta http-equiv=\"Content-Security-Policy\" content=\"{policy}\">"
+        )));
+        assert!(!policy.contains("sandbox") && !policy.contains("script-src"));
+        assert!(markdown.contains("<h1>Plan</h1>"));
+        assert!(markdown.contains("<title>notes.md</title>"));
+
+        let react = page(
+            "App.tsx",
+            b"import { Check } from 'lucide-react';\nexport default () => <p className=\"p-4\"><Check /></p>",
+        );
+        let policy = &SCRIPTED_CSP["sandbox allow-scripts; ".len()..];
+        assert!(react.contains(&format!(
+            "<head><meta http-equiv=\"Content-Security-Policy\" content=\"{policy}\">"
+        )));
+        assert!(policy.starts_with("default-src 'none'; script-src 'unsafe-inline';"));
+        assert!(
+            react.contains(".p-4 {")
+                && react.contains(SUCRASE)
+                && react.contains("id=\"herder-icons\"")
+        );
+
+        assert_eq!(
+            app_format("notes.markdown", b"# Hi"),
+            Some(Format::Markdown)
+        );
+        assert_eq!(
+            app_format("App.jsx", b"export default () => null"),
+            Some(Format::React { typescript: false })
+        );
+        for name in ["page.html", "logo.svg", "data.json", "App"] {
+            assert_eq!(app_format(name, b"<p>hi</p>"), None, "{name}");
+        }
+        // A picture is shown as it is, whatever it is called.
+        assert_eq!(
+            app_format("shot.md", b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR"),
+            None
+        );
     }
 
     #[test]

@@ -56,7 +56,7 @@ pub mod install;
 mod link;
 pub mod local_preview;
 pub mod pin;
-mod preview;
+pub(crate) mod preview;
 mod push;
 mod relay;
 pub mod remote_access;

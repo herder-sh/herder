@@ -276,8 +276,8 @@ impl SessionManager {
         for event in &events {
             for attachment in event.body.attachments() {
                 let id = &attachment.attachment_id;
-                let (_, data) = attachments::fetch(&self.inner.attachments, session_id, id).await?;
-                kept.push((attachment.clone(), data));
+                let fetched = attachments::fetch(&self.inner.attachments, session_id, id).await?;
+                kept.push((attachment.clone(), fetched.data));
             }
         }
         Ok(Source {

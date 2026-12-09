@@ -330,6 +330,12 @@ fn client_fixtures() -> Vec<ClientMessage> {
         command(CommandBody::GetAttachment {
             session_id: session_id(),
             attachment_id: AttachmentId::new("01J9ATTACHMENT"),
+            preview: false,
+        }),
+        command(CommandBody::GetAttachment {
+            session_id: session_id(),
+            attachment_id: AttachmentId::new("01J9ATTACHMENT"),
+            preview: true,
         }),
         command(CommandBody::GetLatestEvents {
             session_id: session_id(),

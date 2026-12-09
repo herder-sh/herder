@@ -5697,6 +5697,7 @@ async fn a_prompts_images_reach_the_agent_and_clients_fetch_them() {
     let fetch = |attachment_id: AttachmentId| CommandBody::GetAttachment {
         session_id: session.clone(),
         attachment_id,
+        preview: false,
     };
     let fetched = CommandResult::Attachment {
         media_type: "image/png".into(),
@@ -5716,6 +5717,7 @@ async fn a_prompts_images_reach_the_agent_and_clients_fetch_them() {
     let elsewhere = CommandBody::GetAttachment {
         session_id: SessionId::new("nope"),
         attachment_id: kept[0].attachment_id.clone(),
+        preview: false,
     };
     let error = daemon.manager.handle(bob(), elsewhere).await.unwrap_err();
     assert_eq!(error.code, ErrorCode::NotFound);
@@ -5889,6 +5891,7 @@ async fn a_prompts_files_are_kept_outside_the_worktree_and_their_paths_reach_the
             CommandBody::GetAttachment {
                 session_id: session.clone(),
                 attachment_id: kept[1].attachment_id.clone(),
+                preview: false,
             },
         )
         .await;
