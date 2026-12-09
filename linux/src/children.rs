@@ -1,6 +1,8 @@
 //! The child sessions an agent spawned, live, as the Mac's `ChildrenCard`: how many, where
-//! they stand together, and a row per child with its title and state that opens it.
+//! they stand together, and a row per child with its title and state that opens it. Their
+//! reports: a quiet line per run in the transcript, and in full on the inspector's Agents page.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use adw::prelude::*;
@@ -234,6 +236,221 @@ pub fn card(
     frame
 }
 
+/// What stands for a report in a line: its first line past any headings, which name a section
+/// rather than say anything; a heading's own text when there is nothing else.
+pub fn preview(summary: &str) -> &str {
+    fn heading(line: &str) -> Option<&str> {
+        let marks = line.chars().take_while(|c| *c == '#').count();
+        ((1..=6).contains(&marks) && line[marks..].starts_with(' ')).then(|| line[marks..].trim())
+    }
+    let mut lines = summary
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty());
+    let first = lines.clone().next();
+    lines
+        .find(|line| heading(line).is_none())
+        .or_else(|| first.map(|line| heading(line).unwrap_or(line)))
+        .unwrap_or("")
+}
+
+/// Whether the report at `at` stays in the transcript as it is: its child's latest, from a
+/// child that failed, so it stands there until the owner sees to it. Any other report is
+/// plain, and moves to the inspector's agents behind one line per run.
+pub fn stands(entries: &[Entry], at: usize, heads: &[SessionHead]) -> bool {
+    let Some(Entry::Report { session_id, .. }) = entries.get(at) else {
+        return false;
+    };
+    let later = entries[at + 1..].iter().any(
+        |entry| matches!(entry, Entry::Report { session_id: other, .. } if other == session_id),
+    );
+    !later
+        && Progress::of(heads.iter().find(|head| head.session_id == *session_id))
+            == Progress::Failed
+}
+
+/// The children of the plain reports in a row with the one at `at`, when it is the first of
+/// them; `None` for any other entry, which the first one's line draws.
+pub fn reports_run(entries: &[Entry], at: usize, heads: &[SessionHead]) -> Option<Vec<SessionId>> {
+    let plain = |at: usize| {
+        matches!(entries.get(at), Some(Entry::Report { .. })) && !stands(entries, at, heads)
+    };
+    if !plain(at) || (at > 0 && plain(at - 1)) {
+        return None;
+    }
+    Some(
+        (at..entries.len())
+            .take_while(|at| plain(*at))
+            .filter_map(|at| match &entries[at] {
+                Entry::Report { session_id, .. } => Some(session_id.clone()),
+                _ => None,
+            })
+            .collect(),
+    )
+}
+
+/// What a report's drawing depends on beyond the entry: whether it stands, and the run its
+/// line counts.
+pub fn report_signature(entries: &[Entry], at: usize, heads: &[SessionHead]) -> String {
+    format!(
+        "{} {:?}",
+        stands(entries, at, heads),
+        reports_run(entries, at, heads)
+    )
+}
+
+/// A run of plain reports as one quiet line, "3 agents reported ›": the transcript stays the
+/// owner's conversation with the lead. A click opens the inspector on the agents, the last one
+/// to report open, as the Mac's `AgentsReported`.
+// screen: agents-reported
+pub fn reported(
+    children: &[SessionId],
+    heads: &[SessionHead],
+    show: &Rc<dyn Fn(SessionId)>,
+) -> gtk::Button {
+    let mut distinct: Vec<&SessionId> = Vec::new();
+    for child in children {
+        if !distinct.contains(&child) {
+            distinct.push(child);
+        }
+    }
+    let title = if distinct.len() == 1 {
+        "1 agent reported".to_owned()
+    } else {
+        format!("{} agents reported", distinct.len())
+    };
+    let names: Vec<String> = distinct
+        .iter()
+        .map(|id| {
+            heads
+                .iter()
+                .find(|head| head.session_id == **id)
+                .and_then(|head| head.title.clone())
+                .unwrap_or_else(|| {
+                    format!(
+                        "Session …{}",
+                        &id.as_str()[id.as_str().len().saturating_sub(6)..]
+                    )
+                })
+        })
+        .collect();
+    let line = hbox(4);
+    line.append(&gtk::Label::new(Some(&title)));
+    let chevron = gtk::Image::from_icon_name("go-next-symbolic");
+    chevron.set_pixel_size(12);
+    line.append(&chevron);
+    let button = gtk::Button::builder()
+        .child(&line)
+        .halign(gtk::Align::Start)
+        .tooltip_text(format!("Read the reports of {}", names.join(", ")))
+        .css_classes(["flat", "agents-reported", "dim-label", "caption"])
+        .build();
+    let last = children.last().cloned();
+    let show = Rc::clone(show);
+    button.connect_clicked(move |_| {
+        if let Some(child) = last.clone() {
+            show(child);
+        }
+    });
+    button
+}
+
+/// The session's agents in its inspector, an expander row each, as the Mac's `AgentReports`:
+/// its name and where it stands, opening on its latest report, with the earlier ones a row
+/// each under it and a row that opens the child. `open` keeps the agent shown open.
+// screen: agent-reports
+pub fn agents(
+    entries: &[Entry],
+    heads: &[SessionHead],
+    open: &Rc<RefCell<Option<SessionId>>>,
+    open_child: &Rc<dyn Fn(SessionId)>,
+) -> adw::PreferencesGroup {
+    let children: Vec<(&SessionId, &String)> = entries
+        .iter()
+        .filter_map(|entry| match entry {
+            Entry::Child { session_id, task } => Some((session_id, task)),
+            _ => None,
+        })
+        .collect();
+    let group = crate::design::group("Agents", None);
+    for (id, task) in children {
+        let head = heads.iter().find(|head| head.session_id == *id);
+        let state = Progress::of(head);
+        let reports: Vec<&String> = entries
+            .iter()
+            .filter_map(|entry| match entry {
+                Entry::Report {
+                    session_id,
+                    summary,
+                } if session_id == id => Some(summary),
+                _ => None,
+            })
+            .collect();
+        let row = adw::ExpanderRow::builder()
+            .title(
+                head.and_then(|head| head.title.clone())
+                    .unwrap_or_else(|| task.clone()),
+            )
+            .subtitle(state.label())
+            .use_markup(false)
+            .title_lines(0)
+            .build();
+        row.add_prefix(&dot(state));
+        match reports.split_last() {
+            Some((latest, earlier)) => {
+                row.add_row(&report_row(latest));
+                for summary in earlier.iter().rev() {
+                    let earlier = adw::ExpanderRow::builder()
+                        .title("Earlier report")
+                        .subtitle(preview(summary))
+                        .use_markup(false)
+                        .build();
+                    earlier.add_row(&report_row(summary));
+                    row.add_row(&earlier);
+                }
+            }
+            None => row.add_row(
+                &adw::ActionRow::builder()
+                    .title("No report yet")
+                    .css_classes(["dim-label"])
+                    .build(),
+            ),
+        }
+        let session = adw::ActionRow::builder()
+            .title("Open session")
+            .activatable(true)
+            .build();
+        session.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+        let (child, opener) = (id.clone(), Rc::clone(open_child));
+        session.connect_activated(move |_| opener(child.clone()));
+        row.add_row(&session);
+        row.set_expanded(open.borrow().as_ref() == Some(id));
+        let (child, open) = (id.clone(), Rc::clone(open));
+        row.connect_expanded_notify(move |row| {
+            if row.is_expanded() {
+                open.replace(Some(child.clone()));
+            } else if open.borrow().as_ref() == Some(&child) {
+                open.replace(None);
+            }
+        });
+        group.add(&row);
+    }
+    group
+}
+
+/// A report in full, as the transcript draws the agent's Markdown.
+fn report_row(summary: &str) -> gtk::ListBoxRow {
+    let text = crate::transcript::assistant(summary, false);
+    text.set_margin_top(10);
+    text.set_margin_bottom(10);
+    text.set_margin_start(12);
+    text.set_margin_end(12);
+    gtk::ListBoxRow::builder()
+        .child(&text)
+        .activatable(false)
+        .build()
+}
+
 /// A child's state as a coloured dot.
 fn dot(state: Progress) -> gtk::Label {
     gtk::Label::builder()
@@ -257,6 +474,7 @@ mod tests {
             child("a"),
             child("b"),
             Entry::Report {
+                session_id: SessionId::new("a"),
                 summary: "done".to_owned(),
             },
             child("c"),
@@ -283,5 +501,16 @@ mod tests {
             ]),
             "1 needs you · 2 running · 1 done"
         );
+    }
+
+    #[test]
+    fn a_reports_preview_is_its_first_line_past_the_headings() {
+        assert_eq!(preview("## Docs\n\nFixed the typos."), "Fixed the typos.");
+        assert_eq!(preview("# Done"), "Done");
+        assert_eq!(
+            preview("\n#13 is still a draft.\nMore."),
+            "#13 is still a draft."
+        );
+        assert_eq!(preview("Tests pass."), "Tests pass.");
     }
 }

@@ -199,6 +199,18 @@ apple = "ChildrenCard"
 linux = "linux/src/children.rs:card"
 
 [[screen]]
+id = "agents-reported"
+name = "Agents reported line"
+apple = "AgentsReported"
+linux = "linux/src/children.rs:reported"
+
+[[screen]]
+id = "agent-reports"
+name = "Inspector's agents and their reports"
+apple = "AgentReports"
+linux = "linux/src/children.rs:agents"
+
+[[screen]]
 id = "failure-card"
 name = "Failure card"
 apple = "FailureCardView"

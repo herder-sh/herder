@@ -2,30 +2,54 @@ import Charts
 import Herder
 import SwiftUI
 
-/// A session's details beside its chat: what happened, turn by turn, and its statistics.
+/// A session's details beside its chat: what happened, turn by turn, the agents it started with
+/// their reports, and its statistics.
 // screen: inspector
 struct SessionInspector: View {
     let fleet: Fleet
     let key: SessionKey
-    @AppStorage("inspectorTab") private var tab = 0
+    /// The agent shown open on the Agents tab.
+    @Binding var agent: SessionId?
+    /// Opens a child session.
+    let open: (SessionKey) -> Void
+    @AppStorage("inspectorTab") private var tab = InspectorTab.activity
     @AppStorage("inspectorShowAll") private var showAll = false
 
     var body: some View {
         let model = fleet.session(key)
+        let children = model?.log.compactMap { entry -> ChildRef? in
+            if case .child(let sessionId, let task) = entry { ChildRef(sessionId: sessionId, task: task) } else { nil }
+        } ?? []
+        // Agents only for a session that started some; another's keeps the tab it was on.
+        let shown = tab == InspectorTab.agents && children.isEmpty ? InspectorTab.activity : tab
         VStack(spacing: 0) {
-            Picker("Inspector", selection: $tab) {
-                Text("Activity").tag(0)
-                Text("Details").tag(1)
+            Picker("Inspector", selection: Binding(get: { shown }, set: { tab = $0 })) {
+                Text("Activity").tag(InspectorTab.activity)
+                if !children.isEmpty { Text("Agents").tag(InspectorTab.agents) }
+                Text("Details").tag(InspectorTab.details)
             }
             .pickerStyle(.segmented)
             .labelsHidden()
             .padding(Space.p12)
             Rectangle().fill(Theme.stroke).frame(height: 1)
             if let model {
-                if tab == 0 { events(model) } else { InspectorStats(fleet: fleet, key: key, model: model) }
+                switch shown {
+                case InspectorTab.agents: agents(model, children)
+                case InspectorTab.details: InspectorStats(fleet: fleet, key: key, model: model)
+                default: events(model)
+                }
             }
         }
         .layer(.pane)
+    }
+
+    private func agents(_ model: SessionModel, _ children: [ChildRef]) -> some View {
+        var reports: [SessionId: [ChildReport]] = [:]
+        for case .report(let report) in model.log { reports[report.sessionId, default: []].append(report) }
+        return ScrollView {
+            AgentReports(fleet: fleet, key: key, children: children, reports: reports, agent: $agent, open: open)
+                .padding(Space.p12)
+        }
     }
 
     @ViewBuilder
@@ -82,6 +106,13 @@ struct SessionInspector: View {
             }
         }
     }
+}
+
+/// The inspector's tabs, as kept between launches.
+enum InspectorTab {
+    static let activity = 0
+    static let details = 1
+    static let agents = 2
 }
 
 /// A turn's moments under its heading, or the moments between turns, on a rail.

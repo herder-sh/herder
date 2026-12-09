@@ -181,115 +181,137 @@ private struct RunTime: View {
     }
 }
 
-/// What a child reported when it ended a turn: who, where the child stands now, and its message
-/// as Markdown, folded to a few lines; the header opens the child. A report the same child has
-/// since followed with another shows as one quiet line, which opens it in place.
+/// What a child reported when it ended a turn, in full in the transcript: only a report the
+/// owner has to see, as a failed or interrupted turn's (`Fleet.reportStands`). Who, where the
+/// child stands now, and its message as Markdown, folded to a few lines; the header opens the
+/// child.
 struct ChildReportCard: View {
     let report: ChildReport
-    let superseded: Bool
-    /// The block's id, which keeps a superseded report open.
+    /// The block's id, which keeps the report shown in full when its row is drawn again.
     let id: String
     let fleet: Fleet
     let hostId: HostId
     let open: ((SessionKey) -> Void)?
-    @Environment(\.transcriptExpanded) private var opened
 
     var body: some View {
-        if superseded {
-            let shown = opened.wrappedValue.contains(id)
-            VStack(alignment: .leading, spacing: Space.p8) {
-                EarlierReportLine(report: report, child: fleet.session(key), shown: shown) {
-                    if shown { opened.wrappedValue.remove(id) } else { opened.wrappedValue.insert(id) }
-                }
-                if shown { card }
-            }
-        } else {
-            card
-        }
-    }
-
-    private var key: SessionKey { SessionKey(hostId: hostId, sessionId: report.sessionId) }
-
-    private var card: some View {
+        let key = SessionKey(hostId: hostId, sessionId: report.sessionId)
         ReportCard(report: report, id: id, key: key, child: fleet.session(key), open: open)
     }
 }
 
-/// A run of earlier reports as one line: how many, and from which children, "12 earlier reports ·
-/// OAuth sign-in, Signed-in tools"; a click lists them, each as its own line that opens it.
-struct EarlierReports: View {
-    /// The block's id, which keeps the run open.
-    let id: String
+/// A run of plain reports as one quiet line, "3 agents reported ›": the transcript stays the
+/// owner's conversation with the lead. A click opens the inspector on the agents, the last
+/// one to report open, where each report reads in full.
+// screen: agents-reported
+struct AgentsReported: View {
     let reports: [ChildReport]
     let fleet: Fleet
     let hostId: HostId
-    let open: ((SessionKey) -> Void)?
-    @Environment(\.transcriptExpanded) private var opened
+    @Environment(\.showAgents) private var showAgents
 
     var body: some View {
-        let shown = opened.wrappedValue.contains(id)
         let children = reports.reduce(into: [SessionId]()) { if !$0.contains($1.sessionId) { $0.append($1.sessionId) } }
-        let titles = children.map { fleet.session(key($0))?.title ?? "Session …\($0.suffix(6))" }.joined(separator: ", ")
-        VStack(alignment: .leading, spacing: Space.p16) {
-            Button {
-                if shown { opened.wrappedValue.remove(id) } else { opened.wrappedValue.insert(id) }
-            } label: {
-                HStack(spacing: Space.p6) {
-                    HStack(spacing: -6) {
-                        ForEach(children.prefix(3), id: \.self) { child in
-                            ChildAvatar(session: fleet.session(key(child)), size: 18, showsState: false)
-                        }
-                    }
-                    Text("\(reports.count) earlier reports").foregroundStyle(Theme.secondary).fixedSize()
-                    Text("·").foregroundStyle(Theme.tertiary)
-                    Text(titles).foregroundStyle(Theme.secondary).lineLimit(1).truncationMode(.tail)
-                    Image(systemName: "chevron.right")
-                        .font(Theme.caption)
-                        .foregroundStyle(Theme.tertiary)
-                        .rotationEffect(.degrees(shown ? 90 : 0))
-                }
-                .font(Theme.meta)
-                .contentShape(.rect)
+        let title = children.count == 1 ? "1 agent reported" : "\(children.count) agents reported"
+        let names = children.map { fleet.session(SessionKey(hostId: hostId, sessionId: $0))?.title ?? "Session …\($0.suffix(6))" }
+            .joined(separator: ", ")
+        Button {
+            if let last = reports.last { showAgents(last.sessionId) }
+        } label: {
+            HStack(spacing: Space.p4) {
+                Text(title)
+                Image(systemName: "chevron.right").font(.caption2.weight(.semibold))
             }
-            .buttonStyle(.plain)
-            .help(shown ? "Hide the earlier reports" : "Show the earlier reports")
-            .accessibilityLabel("\(reports.count) earlier reports from \(titles)")
-            .accessibilityValue(shown ? "Expanded" : "Collapsed")
-            if shown {
-                VStack(alignment: .leading, spacing: Space.p16) {
-                    ForEach(reports, id: \.id) { report in
-                        ChildReportCard(report: report, superseded: true,
-                                        id: TranscriptBlock.report(report, superseded: true).id,
-                                        fleet: fleet, hostId: hostId, open: open)
-                    }
-                }
-                .padding(.leading, Space.p12)
-                .overlay(alignment: .leading) { Rectangle().fill(Theme.stroke).frame(width: 2) }
-                .padding(.leading, Space.p8)
-            }
+            .font(Theme.meta)
+            .foregroundStyle(Theme.secondary)
+            .contentShape(.rect)
         }
+        .buttonStyle(.plain)
+        .help("Read the reports of \(names)")
+        .accessibilityLabel("\(title): \(names)")
+        .accessibilityHint("Opens the agents in the inspector")
+        .accessibilityIdentifier("agents-reported")
         .frame(maxWidth: .infinity, alignment: .leading)
     }
-
-    private func key(_ child: SessionId) -> SessionKey { SessionKey(hostId: hostId, sessionId: child) }
 }
 
-/// An earlier report as one line: "Earlier report", the child's title and the report's first
-/// line, with a chevron.
+/// The session's agents in its inspector, one `DisclosureRow` each: its name and where it
+/// stands, opening on its latest report, with the earlier ones a line each under it.
+// screen: agent-reports
+struct AgentReports: View {
+    let fleet: Fleet
+    let key: SessionKey
+    let children: [ChildRef]
+    /// Each child's reports, oldest first.
+    let reports: [SessionId: [ChildReport]]
+    /// The agent shown open.
+    @Binding var agent: SessionId?
+    let open: (SessionKey) -> Void
+    /// The earlier reports shown in full, by id.
+    @State private var earlier: Set<UInt64> = []
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.p8) {
+            SectionHeader("Agents", count: children.count)
+            SettingsGroup {
+                ForEach(Array(children.enumerated()), id: \.element.sessionId) { index, child in
+                    if index > 0 { RowDivider() }
+                    row(child)
+                }
+            }
+            // A narrow pane: the name wraps whole and the state goes under it, as on a phone.
+            .environment(\.touchLayout, true)
+        }
+    }
+
+    private func row(_ child: ChildRef) -> some View {
+        let childKey = SessionKey(hostId: key.hostId, sessionId: child.sessionId)
+        let session = fleet.session(childKey)
+        let own = reports[child.sessionId] ?? []
+        let status = ReportStatus(progress: session?.progress, prs: session?.prs ?? [],
+                                  end: own.last.flatMap { session?.turnEnds[$0.turnId] })
+        let expanded = Binding(get: { agent == child.sessionId }, set: { agent = $0 ? child.sessionId : nil })
+        return DisclosureRow(title: session?.title ?? child.task, value: status.text, isExpanded: expanded) {
+            ChildAvatar(session: session, size: 24)
+        } content: {
+            VStack(alignment: .leading, spacing: Space.p12) {
+                if let latest = own.last {
+                    MarkdownText(text: latest.summary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .messageCopy(latest.summary, inside: true)
+                } else {
+                    Text("No report yet").font(Theme.meta).foregroundStyle(Theme.tertiary)
+                }
+                ForEach(Array(own.dropLast().reversed()), id: \.id) { report in
+                    let shown = earlier.contains(report.id)
+                    EarlierReportLine(report: report, shown: shown) {
+                        if shown { earlier.remove(report.id) } else { earlier.insert(report.id) }
+                    }
+                    if shown {
+                        MarkdownText(text: report.summary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .messageCopy(report.summary, inside: true)
+                    }
+                }
+                Button("Open session") { open(childKey) }
+                    .buttonStyle(.ghost)
+                    .controlSize(.small)
+                    .padding(.leading, -Space.p8)
+            }
+        }
+    }
+}
+
+/// An earlier report as one line: "Earlier report" and the report's first line, with a
+/// chevron that shows it in full.
 private struct EarlierReportLine: View {
     let report: ChildReport
-    let child: SessionModel?
     let shown: Bool
     let toggle: () -> Void
 
     var body: some View {
-        let title = child?.title ?? "Session …\(report.sessionId.suffix(6))"
         Button(action: toggle) {
             HStack(spacing: Space.p6) {
-                ChildAvatar(session: child, size: 18, showsState: false)
                 Text("Earlier report").foregroundStyle(Theme.secondary).fixedSize()
-                Text("·").foregroundStyle(Theme.tertiary)
-                Text(title).foregroundStyle(Theme.secondary).lineLimit(1).layoutPriority(1)
                 Text("·").foregroundStyle(Theme.tertiary)
                 Text(report.preview).foregroundStyle(Theme.tertiary).lineLimit(1).truncationMode(.tail)
                 Image(systemName: "chevron.right")
@@ -301,8 +323,7 @@ private struct EarlierReportLine: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .help("Earlier report from \(title)")
-        .accessibilityLabel("Earlier report from \(title): \(report.preview)")
+        .accessibilityLabel("Earlier report: \(report.preview)")
         .accessibilityValue(shown ? "Expanded" : "Collapsed")
     }
 }
@@ -488,7 +509,7 @@ struct ReportStatus: Equatable {
 }
 
 extension ChildReport {
-    /// What stands for an earlier report: its first line past any headings, which name a
+    /// What stands for an earlier report in the inspector, and for a report in its activity: its first line past any headings, which name a
     /// section rather than say anything; a heading's own text when there is nothing else.
     var preview: String { Self.preview(summary) }
 

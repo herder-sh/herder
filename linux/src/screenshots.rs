@@ -276,6 +276,36 @@ Which should the first version ship?
 - **Standalone Watch app**: The Watch talks to the hub over Wi-Fi or cellular itself
 - **Mock only**: A clickable mock in the Mac app, to decide before building anything";
 
+/// The agents the `reports` moment spawns after the tests' child: when, and their tasks.
+pub const REPORTING_CHILDREN: [(i64, &str, &str); 4] = [
+    (190, "s-changelog", "Update the changelog"),
+    (189, "s-cargo", "Bump the cargo group"),
+    (188, "s-notes", "Write the release notes"),
+    (187, "s-ios", "Check the iOS build on a simulator"),
+];
+
+/// The fleet of the `reports` moment: the api session's five agents idle, the iOS build's in
+/// `ios`.
+pub fn reports_fleet(ios: SessionStatus) -> Vec<Machine> {
+    let mut machines = machines(SessionStatus::Idle);
+    machines[0].sessions[1].status = SessionStatus::Idle;
+    machines[0].sessions[1].title = Some("Write the tests".to_owned());
+    for (_, id, task) in REPORTING_CHILDREN {
+        machines[0].sessions.push(SessionHead {
+            status: if id == "s-ios" {
+                ios
+            } else {
+                SessionStatus::Idle
+            },
+            parent: Some(SessionId::new("s-api")),
+            task: Some(task.to_owned()),
+            title: Some(task.to_owned()),
+            ..head(id, Some("github.com/acme/app"))
+        });
+    }
+    machines
+}
+
 /// The api session at one of the moments the screenshots show.
 pub fn moment(name: &str) -> (SessionStatus, SessionUpdate) {
     let mut bodies = first_turn();
@@ -671,6 +701,58 @@ pub fn moment(name: &str) -> (SessionStatus, SessionUpdate) {
                     model: "gpt-5-codex".to_owned(),
                 },
             ));
+            SessionStatus::Idle
+        }
+        "reports" => {
+            for (ago, id, task) in REPORTING_CHILDREN {
+                bodies.push((
+                    ago,
+                    None,
+                    EventBody::ChildSpawned {
+                        child_session_id: SessionId::new(id),
+                        host_id: None,
+                        task: task.to_owned(),
+                    },
+                ));
+            }
+            // The changelog's first report comes first; its second, after the tests'.
+            for (ago, id, summary) in [
+                (
+                    100,
+                    "s-changelog",
+                    "Drafted the 0.29 entries from the PRs merged since 0.28.0.",
+                ),
+                (
+                    90,
+                    "s-tests",
+                    "## Tests\n\nAdded a test for `GET /health`; `cargo test` passes.",
+                ),
+                (
+                    80,
+                    "s-changelog",
+                    "## Changelog\n\n- Added the 0.29 section\n- Grouped the fixes by app\n- Linked every PR",
+                ),
+                (
+                    70,
+                    "s-cargo",
+                    "Bumped 14 crates; `cargo test --workspace` passes. Opened #13.",
+                ),
+                (
+                    60,
+                    "s-notes",
+                    "The release notes are in docs/releases/0.29.md, ready for review.",
+                ),
+            ] {
+                bodies.push((
+                    ago,
+                    None,
+                    EventBody::ChildReported {
+                        child_session_id: SessionId::new(id),
+                        turn_id: TurnId::new("c1"),
+                        summary: summary.to_owned(),
+                    },
+                ));
+            }
             SessionStatus::Idle
         }
         _ => SessionStatus::Idle,
@@ -1924,6 +2006,56 @@ fn session_extras_screenshots() {
         },
         "inspector-stats.png",
     );
+}
+
+/// The api session after five reports from four of its agents, while the fifth waits on the
+/// user: `cargo test -p herder-gtk child_reports_screenshots -- --ignored` writes the window,
+/// and its inspector on the agents, to `docs/screenshots/linux-child-reports/`.
+#[gtk::test]
+#[ignore = "writes the PR's screenshots; needs a display"]
+fn child_reports_screenshots() {
+    adw::init().expect("libadwaita initializes");
+    crate::theme::load();
+    if let Some(settings) = gtk::Settings::default() {
+        settings.set_gtk_enable_animations(false);
+    }
+    let dir = out_dir("linux-child-reports");
+    let key = SessionKey {
+        host_id: herder_protocol::HostId::new("h1"),
+        session_id: SessionId::new("s-api"),
+    };
+    let window = MainWindow::new(None);
+    window.set_sender(std::rc::Rc::new(|_, _| {
+        Box::pin(async { Ok(herder_protocol::CommandResult::Applied) })
+    }));
+    let (_, update) = moment("reports");
+    window.show_machines(&reports_fleet(SessionStatus::NeedsYou));
+    window.apply(&key, &update);
+    window.open(&key);
+    window.present();
+    window.set_size(1000, 740);
+    settle(Duration::from_millis(800));
+    // The whole transcript, past the window's height: the reports are at its end.
+    let shot = std::env::var("HERDER_SHOT").unwrap_or_default();
+    // Its window's ground behind it, which the window draws, not the transcript.
+    window
+        .session_view()
+        .transcript_box()
+        .add_css_class("background");
+    settle(Duration::from_millis(300));
+    capture(
+        window.session_view().transcript_box(),
+        &dir.join(format!("transcript-{shot}.png")),
+    );
+    if shot == "after" {
+        window
+            .session_view()
+            .transcript_button("Read the reports")
+            .emit_clicked();
+        settle(Duration::from_millis(1200));
+        capture(&window.root(), &dir.join("inspector-agents.png"));
+    }
+    window.root().close();
 }
 
 /// The api session's artifacts and sub-agents, and the viewer and page they open:

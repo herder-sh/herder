@@ -327,10 +327,21 @@ public final class Fleet {
     func session(_ key: SessionKey) -> SessionModel? { boxes[key]?.model }
 
     /// `key`'s transcript with each turn's work folded, as its view shows it; observed as
-    /// `session(_:)` is, and built again only when the session or its queue changes.
+    /// `session(_:)` is, and built again only when the session or its queue changes. Its
+    /// children's plain reports are a line each run; see `reportStands`.
     func transcript(_ key: SessionKey) -> [TranscriptBlock] {
-        if let latest = latest[key] { return latest.transcript(queue: []) }
-        return boxes[key]?.transcript(queue: queue(of: key)) ?? []
+        let blocks = if let latest = latest[key] { latest.transcript(queue: []) }
+            else { boxes[key]?.transcript(queue: queue(of: key)) ?? [] }
+        return Transcript.quietingReports(blocks) { reportStands($0, latest: $1, hostId: key.hostId) }
+    }
+
+    /// Whether a child's report stays in its parent's transcript in full: the child's latest,
+    /// from a turn that failed or was interrupted, so the child stands there until the owner
+    /// sees to it. What it asks the owner shows above the composer.
+    func reportStands(_ report: ChildReport, latest: Bool, hostId: HostId) -> Bool {
+        guard latest, let child = session(SessionKey(hostId: hostId, sessionId: report.sessionId)) else { return false }
+        let end = child.turnEnds[report.turnId]
+        return end == .failed || end == .interrupted
     }
 
     /// Whether `key`'s transcript shows only its latest events, while the earlier ones load.

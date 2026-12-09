@@ -38,15 +38,12 @@ struct TranscriptFindTests {
             == ["Trails", "trails"])
     }
 
-    @Test func aMatchInEarlierReportsOpensTheRunAndTheReportsThatMatch() {
+    @Test func aReportStandingInFullMatchesAndTheLineOfPlainOnesDoesNot() {
         let reports = [ChildReport(id: 1, sessionId: "01C", turnId: "c1", summary: "CI is running."),
-                       ChildReport(id: 2, sessionId: "01C", turnId: "c2", summary: "The base moved."),
-                       ChildReport(id: 3, sessionId: "01D", turnId: "d1", summary: "CI passed.")]
-        let block = TranscriptBlock.earlierReports(id: "earlier-reports-1", reports)
+                       ChildReport(id: 2, sessionId: "01D", turnId: "d1", summary: "CI failed.")]
         let find = TranscriptFind(shown: true, query: "ci")
-        #expect(find.matches([block]) == ["earlier-reports-1"])
-        #expect(find.opens(block) == ["earlier-reports-1", "report-1", "report-3"])
-        #expect(find.opens(.report(reports[0], superseded: true)) == ["report-1"])
-        #expect(find.opens(.report(reports[0], superseded: false)) == [])
+        // The plain ones read in the inspector, not behind their line.
+        #expect(find.matches([.reports(id: "reports-1", [reports[0]]), .report(reports[1])]) == ["report-2"])
+        #expect(find.opens(.report(reports[1])) == [])
     }
 }

@@ -1,10 +1,12 @@
 //! A session's details beside its chat, as the Mac's `SessionInspector`: what happened, turn
-//! by turn, and its statistics.
+//! by turn, the agents it started with their reports, and its statistics.
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::rc::Rc;
 
 use adw::prelude::*;
-use herder_protocol::{Item, ItemBody};
+use herder_protocol::{Item, ItemBody, SessionHead, SessionId};
 
 use crate::failures::summary;
 use crate::session::{Entry, Session, duration, first_line};
@@ -96,7 +98,9 @@ pub fn groups(entries: &[Entry]) -> Vec<Group> {
                 text: text.clone(),
             }),
             Entry::Child { task, .. } => Some(Moment::Spawned(first_line(task).to_owned())),
-            Entry::Report { summary } => Some(Moment::Reported(first_line(summary).to_owned())),
+            Entry::Report { summary, .. } => Some(Moment::Reported(
+                crate::children::preview(summary).to_owned(),
+            )),
             Entry::Pr(number) => Some(Moment::Pr(*number)),
         };
         if let Some(moment) = moment {
@@ -170,8 +174,12 @@ pub fn stats(entries: &[Entry]) -> Stats {
 #[derive(Clone)]
 pub struct Inspector {
     frame: gtk::Box,
+    stack: gtk::Stack,
     events: gtk::Box,
+    agents: gtk::Box,
     stats: gtk::Box,
+    /// The agent shown open on the Agents page.
+    open: Rc<RefCell<Option<SessionId>>>,
 }
 
 impl Inspector {
@@ -179,10 +187,13 @@ impl Inspector {
         let stack = gtk::Stack::new();
         let events = vbox(20);
         events.add_css_class("inspector-content");
+        let agents = vbox(18);
+        agents.add_css_class("inspector-content");
         let stats = vbox(18);
         stats.add_css_class("inspector-content");
         for (name, title, content) in [
             ("events", "Activity", &events),
+            ("agents", "Agents", &agents),
             ("stats", "Details", &stats),
         ] {
             let scroller = gtk::ScrolledWindow::builder()
@@ -208,17 +219,53 @@ impl Inspector {
         frame.append(&stack);
         Self {
             frame,
+            stack,
             events,
+            agents,
             stats,
+            open: Rc::default(),
         }
+    }
+
+    /// Shows the Agents page with `child`'s reports open.
+    pub fn open_agent(&self, child: &SessionId) {
+        self.open.replace(Some(child.clone()));
+        self.stack.set_visible_child_name("agents");
     }
 
     pub fn widget(&self) -> &gtk::Box {
         &self.frame
     }
 
-    /// Shows `session`, which runs on `machine`, as it stands.
-    pub fn show(&self, session: &Session, machine: &str) {
+    /// Shows `session`, which runs on `machine`, as it stands; its children as `heads` list
+    /// them, each opening with `open_child`.
+    pub fn show(
+        &self,
+        session: &Session,
+        machine: &str,
+        heads: &[SessionHead],
+        open_child: &Rc<dyn Fn(SessionId)>,
+    ) {
+        clear(&self.agents);
+        // Agents only for a session that started some.
+        let spawned = session
+            .entries
+            .iter()
+            .any(|entry| matches!(entry, Entry::Child { .. }));
+        if let Some(page) = self.agents.parent().and_then(|viewport| viewport.parent()) {
+            self.stack.page(&page).set_visible(spawned);
+        }
+        if spawned {
+            self.agents.append(&crate::children::agents(
+                &session.entries,
+                heads,
+                &self.open,
+                open_child,
+            ));
+        } else if self.stack.visible_child_name().as_deref() == Some("agents") {
+            self.stack.set_visible_child_name("events");
+        }
+
         clear(&self.events);
         let groups = groups(&session.entries);
         let stats = stats(&session.entries);
@@ -374,12 +421,22 @@ impl Inspector {
         crate::transcript::texts(self.stats.upcast_ref())
     }
 
-    /// Shows `name`: `events` or `stats`.
+    /// The Agents page's texts.
+    #[cfg(test)]
+    pub fn agent_texts(&self) -> Vec<String> {
+        crate::transcript::texts(self.agents.upcast_ref())
+    }
+
+    /// The page shown: `events`, `agents` or `stats`.
+    #[cfg(test)]
+    pub fn page(&self) -> Option<String> {
+        self.stack.visible_child_name().map(|name| name.to_string())
+    }
+
+    /// Shows `name`: `events`, `agents` or `stats`.
     #[cfg(test)]
     pub fn pick(&self, name: &str) {
-        if let Some(stack) = self.frame.last_child().and_downcast::<gtk::Stack>() {
-            stack.set_visible_child_name(name);
-        }
+        self.stack.set_visible_child_name(name);
     }
 }
 

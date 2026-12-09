@@ -15,7 +15,9 @@ use herder_protocol::{
 
 use crate::images::tests::png;
 use crate::lists::SessionKey;
-use crate::screenshots::{IMAGE_GONE, IMAGE_NARROW, IMAGE_WIDE, machines, moment, settle};
+use crate::screenshots::{
+    IMAGE_GONE, IMAGE_NARROW, IMAGE_WIDE, machines, moment, reports_fleet, settle,
+};
 use crate::window::MainWindow;
 
 fn api() -> SessionKey {
@@ -2854,6 +2856,83 @@ fn spawned_children_are_one_card_with_their_states() {
     ] {
         assert!(has(&texts, wanted), "{wanted} in {texts:?}");
     }
+}
+
+/// The api session after five reports from four of its agents, with the iOS build's in `ios`.
+fn reports(ios: SessionStatus) -> MainWindow {
+    adw::init().expect("libadwaita initializes");
+    let window = MainWindow::new(None);
+    window.set_sender(Rc::new(|_, _| {
+        Box::pin(async { Ok(CommandResult::Applied) })
+    }));
+    window.show_machines(&reports_fleet(ios));
+    window.apply(&api(), &moment("reports").1);
+    window.open(&api());
+    window
+}
+
+#[gtk::test]
+fn plain_reports_are_one_line_that_opens_the_agents_in_the_inspector() {
+    let window = reports(SessionStatus::NeedsYou);
+    let view = window.session_view();
+    let texts = view.transcript_texts();
+    // The five reports, the changelog's two among them, are one line; none of their text.
+    assert!(has(&texts, "4 agents reported"), "{texts:?}");
+    for report in ["Drafted the 0.29 entries", "Bumped 14 crates", "report:"] {
+        assert!(!has(&texts, report), "{report} in {texts:?}");
+    }
+    // The agents that need the owner still show where they stand.
+    assert!(has(&texts, "Needs you"), "{texts:?}");
+
+    view.transcript_button("Read the reports").emit_clicked();
+    until("the inspector on the agents", || {
+        view.open_inspector().page().as_deref() == Some("agents")
+    });
+    let agents = view.open_inspector().agent_texts();
+    for wanted in [
+        "Update the changelog",
+        "Check the iOS build on a simulator",
+        // The last to report is open, on its latest report.
+        "The release notes are in docs/releases/0.29.md, ready for review.",
+    ] {
+        assert!(has(&agents, wanted), "{wanted} in {agents:?}");
+    }
+    assert!(!has(&agents, "Grouped the fixes by app"), "{agents:?}");
+    // The changelog's first report is a row under its latest.
+    view.show_agents(&SessionId::new("s-changelog"));
+    let agents = view.open_inspector().agent_texts();
+    for wanted in [
+        "Grouped the fixes by app",
+        "Earlier report",
+        "Drafted the 0.29 entries from the PRs merged since 0.28.0.",
+    ] {
+        assert!(has(&agents, wanted), "{wanted} in {agents:?}");
+    }
+}
+
+#[gtk::test]
+fn a_failed_childs_report_stays_in_the_transcript() {
+    let window = reports(SessionStatus::Idle);
+    let mut machines = reports_fleet(SessionStatus::Idle);
+    // The release notes' child failed after its report: the report stands; the rest are a line.
+    if let Some(head) = machines[0]
+        .sessions
+        .iter_mut()
+        .find(|head| head.session_id.as_str() == "s-notes")
+    {
+        head.status = SessionStatus::Error;
+    }
+    window.show_machines(&machines);
+    settle(Duration::from_millis(100));
+    let texts = window.session_view().transcript_texts();
+    assert!(
+        has(
+            &texts,
+            "report: The release notes are in docs/releases/0.29.md"
+        ),
+        "{texts:?}"
+    );
+    assert!(has(&texts, "3 agents reported"), "{texts:?}");
 }
 
 #[gtk::test]
