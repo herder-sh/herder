@@ -108,7 +108,7 @@ import Herder
 
 /// How a passkey held in software signs: assertions encoded exactly as a platform
 /// authenticator encodes them, for the passkeys tests sign with in place of Face ID.
-@MainActor enum SoftwareSigning {
+enum SoftwareSigning {
     /// User present, user verified, backup eligible and backed up: a synced passkey.
     static let flags: UInt8 = 0x01 | 0x04 | 0x08 | 0x10
 
