@@ -6,7 +6,7 @@ import SwiftUI
 struct SheetScaffold<Content: View, Footer: View>: View {
     let title: String
     var subtitle = ""
-    /// The sheet's height on the Mac, at most: it shrinks to a smaller window, scrolling.
+    /// The sheet's height on the Mac; its content scrolls within it.
     var height: CGFloat = 620
     /// The sheet's one line of hint, beside its button.
     var hint = ""
@@ -54,11 +54,12 @@ struct SheetScaffold<Content: View, Footer: View>: View {
         .layer(.sheet)
         .interactiveDismissDisabled(busy)
         #if os(macOS)
-        // A test drawing the iPhone's sheet on the Mac sets `touchLayout`: full width, as there.
-        // Its height, or less where the window has less room: the header and the footer's
-        // button stay, and the content between them scrolls.
-        .frame(width: touch ? nil : 560)
-        .frame(minHeight: 240, idealHeight: height, maxHeight: height)
+        // A size of its own: AppKit sizes the sheet's window from it. With only a flexible
+        // height (0.28.0), Add a machine opened from Welcome on a fresh Mac dimmed the window
+        // and showed nothing. A test drawing the iPhone's sheet on the Mac sets `touchLayout`:
+        // full width and up to its height, as there.
+        .frame(width: touch ? nil : 560, height: touch ? nil : height)
+        .frame(minHeight: touch ? 240 : nil, idealHeight: touch ? height : nil, maxHeight: touch ? height : nil)
         #else
         // The sheet's own glass would show the screen behind it under the footer, by the home
         // indicator.
