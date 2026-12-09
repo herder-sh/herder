@@ -335,6 +335,30 @@ async fn an_install_prints_its_command_before_its_output() {
     );
 }
 
+#[tokio::test]
+async fn an_exit_hook_can_spawn_on_the_runtime() {
+    let f = fixture();
+    let outbox = Arc::new(Outbox::default());
+    let mut command = CommandBuilder::new("/bin/sh");
+    command.args(["-c", "exit 0"]);
+    let (spawned, done) = tokio::sync::oneshot::channel();
+    f.terminals
+        .open_install(
+            Provider::Codex,
+            command,
+            80,
+            24,
+            &outbox,
+            // As a login's adds its account, which pulls the skill library in the background.
+            Box::new(move |_| {
+                tokio::spawn(async move { spawned.send(()) });
+                String::new()
+            }),
+        )
+        .unwrap();
+    tokio::time::timeout(TIMEOUT, done).await.unwrap().unwrap();
+}
+
 #[test]
 fn a_command_line_quotes_what_the_shell_would_split() {
     let argv =

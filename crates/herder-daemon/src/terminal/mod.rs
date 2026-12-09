@@ -290,9 +290,15 @@ impl Terminals {
         info!(%terminal_id, ?purpose, "terminal opened");
         let terminals = self.clone();
         let id = terminal_id.clone();
+        // The exit hook runs on the reader's thread: a login's adds its account, which pulls
+        // the skill library on the runtime, and panicked there without one.
+        let runtime = tokio::runtime::Handle::try_current().ok();
         let spawned = std::thread::Builder::new()
             .name(format!("terminal-{terminal_id}"))
-            .spawn(move || terminals.pump(&id, &term, reader, child, hooks));
+            .spawn(move || {
+                let _runtime = runtime.as_ref().map(tokio::runtime::Handle::enter);
+                terminals.pump(&id, &term, reader, child, hooks);
+            });
         if let Err(err) = spawned {
             if let Some(term) = self.inner.remove(&terminal_id) {
                 term.hang_up();
