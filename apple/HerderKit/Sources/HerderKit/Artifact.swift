@@ -42,12 +42,24 @@ struct Artifact: Hashable, Identifiable {
         switch pathExtension {
         case "png", "jpg", "jpeg", "gif", "webp", "heic": .image
         case "mp4", "m4v", "mov": .video
-        case "html", "htm", "svg": .page
+        case "html", "htm", "svg", "md", "markdown", "tsx", "jsx": .page
         case "pdf": .pdf
-        case "txt", "log", "md", "markdown", "json", "csv", "diff", "patch", "xml", "yaml", "yml", "toml", "swift",
-             "rs", "py", "js", "ts", "tsx", "jsx", "go", "java", "c", "cpp", "rb", "sh": .text
+        case "txt", "log", "json", "csv", "diff", "patch", "xml", "yaml", "yml", "toml", "swift",
+             "rs", "py", "js", "ts", "go", "java", "c", "cpp", "rb", "sh": .text
         default: .file
         }
+    }
+
+    /// Whether the page it shows is rendered by its machine, as the hub's viewer previews it
+    /// (`Fleet.previews`): React and Markdown. Download still saves the source, and the viewer
+    /// shows it as Code.
+    var rendered: Bool { ["md", "markdown", "tsx", "jsx"].contains(pathExtension) }
+
+    /// What its page shows, once fetched to `fleet`: the rendered page of a React or Markdown
+    /// artifact, the file itself for any other.
+    @MainActor func page(in fleet: Fleet) -> Data? {
+        let id = attachment.attachmentId
+        return rendered ? fleet.previews[id] : fleet.attachments[id]
     }
 
     /// The language `CodeHighlight` colours a text artifact as: its extension, which it names
@@ -230,7 +242,10 @@ struct ArtifactBlock: View {
         }
         .surface()
         .clipShape(.rect(cornerRadius: Radius.lg))
-        .task { await fleet.fetchAttachment(artifact.attachment.attachmentId, of: key) }
+        .task {
+            await fleet.fetchAttachment(artifact.attachment.attachmentId, of: key)
+            if artifact.rendered { await fleet.fetchPreview(artifact.attachment.attachmentId, of: key) }
+        }
         #if os(iOS)
         .fullScreenCover(isPresented: $viewing) { ArtifactViewer(fleet: fleet, key: key, start: artifact.id) }
         #endif
@@ -247,7 +262,7 @@ struct ArtifactBlock: View {
     }
 
     @ViewBuilder private var thumbnail: some View {
-        if let data {
+        if let data, let page = artifact.page(in: fleet) {
             switch artifact.kind {
             case .image:
                 Picture(data: data, height: 280)
@@ -262,7 +277,7 @@ struct ArtifactBlock: View {
             case .page:
                 // A picture of the page, not a page to use: swipes scroll the thread, a click opens it.
                 let id = artifact.attachment.attachmentId
-                SandboxedWebView(html: String(decoding: data, as: UTF8.self), thumbnail: true, measured: { height in
+                SandboxedWebView(html: String(decoding: page, as: UTF8.self), thumbnail: true, measured: { height in
                     measured = height
                     heights?.heights[id] = height
                 })

@@ -46,12 +46,39 @@ struct ArtifactTests {
         let kinds: [(String, Artifact.Kind)] = [
             ("shot.PNG", .image), ("flow.mov", .video), ("report.html", .page), ("spec.pdf", .pdf),
             ("test.log", .text), ("diff.patch", .text), ("main.rs", .text), ("bundle.zip", .file),
+            ("Card.tsx", .page), ("chart.JSX", .page), ("notes.md", .page), ("plan.markdown", .page),
+            ("app.ts", .text),
         ]
         for (name, kind) in kinds {
             guard case .artifactPublished(let title, let attachment, _, let url, let expiresAt) = published(name) else { continue }
             let artifact = Artifact(id: 1, title: title, attachment: attachment, url: url, expiresAt: expiresAt)
             #expect(artifact.kind == kind, "\(name)")
+            #expect(artifact.rendered == ["Card.tsx", "chart.JSX", "notes.md", "plan.markdown"].contains(name), "\(name)")
         }
+    }
+
+    /// The card and viewer show a React or Markdown artifact's page as its machine renders it,
+    /// never its source; a page of HTML as it is.
+    @MainActor @Test func showsTheRenderedPageOfAReactArtifact() throws {
+        guard case .opened(let fleet) = Profile.open(at: temporaryProfile(), client: "test") else {
+            Issue.record("no profile")
+            return
+        }
+        let artifact = { (id: String, name: String) in
+            Artifact(id: 1, title: "Card", attachment: Attachment(attachmentId: id, mediaType: "application/octet-stream",
+                                                                  size: 3, name: name), url: nil, expiresAt: nil)
+        }
+        let react = artifact("01TSX", "Card.tsx")
+        let source = Data("export default () => <p/>".utf8)
+        fleet.setAttachmentForTesting("01TSX", source)
+        #expect(react.page(in: fleet) == nil)
+        let rendered = Data("<!doctype html><div id=\"root\"></div>".utf8)
+        fleet.setPreviewForTesting("01TSX", rendered)
+        #expect(react.page(in: fleet) == rendered)
+
+        let html = Data("<p>as is</p>".utf8)
+        fleet.setAttachmentForTesting("01HTML", html)
+        #expect(artifact("01HTML", "page.html").page(in: fleet) == html)
     }
 
     @Test func offersTheLinkUntilItExpires() {

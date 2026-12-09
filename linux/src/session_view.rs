@@ -180,6 +180,8 @@ struct State {
     gallery: Gallery,
     /// The bytes of the session's artifacts.
     artifacts: crate::artifacts::Store,
+    /// The pages of its React and Markdown artifacts, as their machine renders them.
+    previews: crate::artifacts::Store,
     /// The request the card shows, so a redraw keeps what the user typed.
     request: Option<String>,
     /// The request card's age label, and when the request was put.
@@ -270,30 +272,34 @@ impl SessionView {
         let composer = Composer::new();
         let request = vbox(0);
         let state: Rc<RefCell<State>> = Rc::new_cyclic(|weak: &std::rc::Weak<RefCell<State>>| {
-            let weak = weak.clone();
-            let fetch: images::Fetch = Rc::new(move |attachment_id| {
-                let state = weak.clone();
-                // Asked while the transcript is drawn, with the state borrowed: it sends
-                // once that is done.
-                Box::pin(async move {
-                    let target = state.upgrade().and_then(|state| {
-                        let state = state.borrow();
-                        state.sender.clone().zip(state.key.clone())
-                    });
-                    let Some((sender, key)) = target else {
-                        return Err("This session is closed.".to_owned());
-                    };
-                    let command = CommandBody::GetAttachment {
-                        session_id: key.session_id,
-                        attachment_id,
-                        preview: false,
-                    };
-                    match sender(key.host_id, command).await? {
-                        CommandResult::Attachment { data, .. } => Ok(data.0),
-                        _ => Err("The machine sent no image.".to_owned()),
-                    }
+            // Fetches an attachment, or with `preview` an artifact's rendered page.
+            let fetcher = |preview: bool| -> images::Fetch {
+                let weak = weak.clone();
+                Rc::new(move |attachment_id| {
+                    let state = weak.clone();
+                    // Asked while the transcript is drawn, with the state borrowed: it sends
+                    // once that is done.
+                    Box::pin(async move {
+                        let target = state.upgrade().and_then(|state| {
+                            let state = state.borrow();
+                            state.sender.clone().zip(state.key.clone())
+                        });
+                        let Some((sender, key)) = target else {
+                            return Err("This session is closed.".to_owned());
+                        };
+                        let command = CommandBody::GetAttachment {
+                            session_id: key.session_id,
+                            attachment_id,
+                            preview,
+                        };
+                        match sender(key.host_id, command).await? {
+                            CommandResult::Attachment { data, .. } => Ok(data.0),
+                            _ => Err("The machine sent no image.".to_owned()),
+                        }
+                    })
                 })
-            });
+            };
+            let fetch = fetcher(false);
             RefCell::new(State {
                 key: None,
                 session: Session::default(),
@@ -327,6 +333,7 @@ impl SessionView {
                 drafts: HashMap::new(),
                 gallery: Gallery::new(Rc::clone(&fetch)),
                 artifacts: crate::artifacts::Store::new(fetch),
+                previews: crate::artifacts::Store::new(fetcher(true)),
                 request: None,
                 ages: Vec::new(),
                 compact: false,
@@ -579,6 +586,7 @@ impl SessionView {
                 state.situation.waiting.clear();
                 state.gallery.clear();
                 state.artifacts.clear();
+                state.previews.clear();
                 // Another session's artifact or sub-agent does not stay open.
                 let viewer = self.viewer.borrow().as_ref().map(|v| v.dialog().clone());
                 let page = self
@@ -865,11 +873,12 @@ impl SessionView {
     }
 
     /// What an artifact's card needs: the bytes, the viewer and toasts.
-    fn artifact_hooks(&self, store: &crate::artifacts::Store) -> crate::artifacts::Hooks {
+    fn artifact_hooks(&self, state: &State) -> crate::artifacts::Hooks {
         let view = self.clone();
         let toaster = self.clone();
         crate::artifacts::Hooks {
-            store: store.clone(),
+            store: state.artifacts.clone(),
+            previews: state.previews.clone(),
             open: Rc::new(move |id| {
                 let view = view.clone();
                 // After the click, with the transcript's state free.
@@ -895,7 +904,7 @@ impl SessionView {
 
     /// Opens the viewer on the artifact `id`.
     pub fn open_artifact(&self, id: herder_protocol::AttachmentId) {
-        let hooks = self.artifact_hooks(&self.state.borrow().artifacts);
+        let hooks = self.artifact_hooks(&self.state.borrow());
         let viewer = crate::artifacts::Viewer::open(&self.page, self.artifact_list(), id, hooks);
         let open = Rc::clone(&self.viewer);
         viewer.dialog().connect_closed(move |_| {
@@ -950,7 +959,7 @@ impl SessionView {
         let opener = self.child_opener();
         let state = self.state.borrow();
         let asker = self.failure_asker();
-        let (hooks, agents) = (self.artifact_hooks(&state.artifacts), self.agent_opener());
+        let (hooks, agents) = (self.artifact_hooks(&state), self.agent_opener());
         let shower = self.agents_shower();
         let cx = self.context(&state, &opener, &asker, &hooks, &agents, &shower);
         page.show(&cx);
@@ -963,7 +972,7 @@ impl SessionView {
         let state = &mut *state;
         let mut drawn = std::mem::take(&mut state.drawn);
         let asker = self.failure_asker();
-        let (hooks, agents) = (self.artifact_hooks(&state.artifacts), self.agent_opener());
+        let (hooks, agents) = (self.artifact_hooks(state), self.agent_opener());
         let shower = self.agents_shower();
         let cx = self.context(state, &opener, &asker, &hooks, &agents, &shower);
         let mut previous: Option<gtk::Widget> = None;
@@ -1010,7 +1019,7 @@ impl SessionView {
         let opener = self.child_opener();
         let state = self.state.borrow();
         let asker = self.failure_asker();
-        let (hooks, agents) = (self.artifact_hooks(&state.artifacts), self.agent_opener());
+        let (hooks, agents) = (self.artifact_hooks(&state), self.agent_opener());
         let shower = self.agents_shower();
         let cx = self.context(&state, &opener, &asker, &hooks, &agents, &shower);
         // A sub-agent's items show on its page.
