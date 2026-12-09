@@ -89,6 +89,8 @@ private struct SessionPane: View {
             // it would be, a scroll view lays its whole content out to answer, at each size the
             // stack tries: on every token a turn streams.
             Color.clear.overlay {
+            // The transcript's width, for its column's insets, from its first layout.
+            GeometryReader { column in
             ScrollViewReader { proxy in
             ScrollView {
                 // Lazy, with each block under its own id: a long session draws only the rows in
@@ -96,8 +98,6 @@ private struct SessionPane: View {
                 // Its jumps (the rail, Find, the arrow to the end) go unanimated: an animated one lands by
                 // estimated heights, and with a row resizing as it lands, on rows the stack never
                 // draws, blank until the reader scrolls.
-                // In the session's column, so a user's message ends on the composer's right edge.
-                SessionColumnLayout {
                 LazyVStack(alignment: .leading, spacing: Space.p16) {
                     if fleet.loadingEarlier(key) {
                         HStack(spacing: Space.p8) {
@@ -137,7 +137,11 @@ private struct SessionPane: View {
                     Color.clear.frame(height: 1).id(TranscriptEnd.id)
                 }
                 .scrollTargetLayout()
-                }
+                // In the session's column, so a user's message ends on the composer's right edge.
+                // By padding, with nothing between the scroll view and its lazy stack: put inside
+                // `SessionColumnLayout`, a long session opened blank on the Mac.
+                .padding(.leading, SessionColumn.insets(in: column.size.width).leading)
+                .padding(.trailing, SessionColumn.insets(in: column.size.width).trailing)
                 .padding(.top, SessionColumn.transcriptMargin)
                 .coordinateSpace(.named(TranscriptPlace.space))
             }
@@ -163,6 +167,7 @@ private struct SessionPane: View {
                 if !compact && checkpoints.items.count > 1 {
                     CheckpointRail(checkpoints: checkpoints, top: top) { id in jump(to: id, anchor: .top, proxy) }
                 }
+            }
             }
             }
             }
