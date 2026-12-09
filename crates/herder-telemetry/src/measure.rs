@@ -96,12 +96,22 @@ pub(crate) fn restart(telemetry: Option<&Telemetry>, host: &str) {
     };
     // PostHog's HTTP client takes the process's TLS provider; herder's is ring. One installed
     // already, ring or not, is left as it is.
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = ring_provider().install_default();
     *measurer = Some(Measurer {
         client: Arc::new(posthog::client((token, host))),
         install_id: telemetry.install_id.clone(),
         component: telemetry.component,
     });
+}
+
+/// rustls's *ring* provider, which herder uses everywhere.
+///
+/// rustls 0.23.48 deprecated it for lacking post-quantum key exchange, with no undeprecated
+/// *ring* replacement; the only alternative, aws-lc-rs, builds C with cmake, which herder's
+/// static musl, iOS and Flatpak builds avoid.
+#[expect(deprecated)]
+fn ring_provider() -> rustls::crypto::CryptoProvider {
+    rustls::crypto::ring::default_provider()
 }
 
 /// Records `event` with `properties`, while diagnostics are on with PostHog: `event` and

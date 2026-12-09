@@ -60,7 +60,7 @@ impl DeviceKey {
 /// A TLS config that authenticates as `device` and accepts only the daemon certificate whose
 /// SHA-256 is `daemon_fingerprint` (lowercase hex, as `herder pair` prints it).
 pub fn client_config(daemon_fingerprint: &str, device: &DeviceKey) -> Result<ClientConfig> {
-    let provider = rustls::crypto::ring::default_provider();
+    let provider = crate::auth::ring_provider();
     let verifier = PinnedServer {
         fingerprint: daemon_fingerprint.to_ascii_lowercase(),
         algorithms: provider.signature_verification_algorithms,
@@ -151,6 +151,16 @@ fn fingerprint(cert_der: &[u8]) -> String {
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect()
+}
+
+/// rustls's *ring* provider, which herder uses everywhere.
+///
+/// rustls 0.23.48 deprecated it for lacking post-quantum key exchange, with no undeprecated
+/// *ring* replacement; the only alternative, aws-lc-rs, builds C with cmake, which herder's
+/// static musl, iOS and Flatpak builds avoid.
+#[expect(deprecated)]
+pub(crate) fn ring_provider() -> rustls::crypto::CryptoProvider {
+    rustls::crypto::ring::default_provider()
 }
 
 #[cfg(test)]
