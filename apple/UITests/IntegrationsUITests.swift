@@ -37,7 +37,9 @@ final class IntegrationsUITests: XCTestCase {
         let sam = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Sam'")).firstMatch
         XCTAssertTrue(sam.waitForExistence(timeout: 10), "trash-can's page lists none of its people")
         shoot(app, "ios-integrations-slack-bot")
-        app.navigationBars.buttons.firstMatch.tap()
+        let back = app.navigationBars.buttons["BackButton"].firstMatch
+        XCTAssertTrue(back.isHittable, "the demo banner covers trash-can's back button")
+        back.tap()
 
         let install = app.descendants(matching: .any)["install-telegram"].firstMatch
         XCTAssertTrue(install.waitForExistence(timeout: 5), "the catalog offers no Telegram")

@@ -40,10 +40,19 @@ public struct HerderScene: Scene {
             case .opened(let fleet):
                 Group {
                     if let demo {
+                        #if os(iOS)
+                        // Stacked, not a safe-area inset: the iPhone's navigation bars ignore a
+                        // top inset, so the banner would cover every pushed page's back button.
+                        VStack(spacing: 0) {
+                            DemoBanner { self.demo = nil }
+                            FleetView(fleet: demo)
+                        }
+                        #else
                         FleetView(fleet: demo)
                             .safeAreaInset(edge: .top, spacing: 0) {
                                 DemoBanner { self.demo = nil }
                             }
+                        #endif
                     } else {
                         FleetView(fleet: fleet)
                             .safeAreaInset(edge: .bottom, spacing: 0) {
