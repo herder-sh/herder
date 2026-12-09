@@ -30,7 +30,8 @@ const DEFAULT_VERSION: &str = "2025-06-18";
 /// The `initialize` result's `instructions`, which clients such as Claude Code show the model
 /// up front, so it delegates through `spawn` before trying a built-in subagent that the Claude
 /// adapter's PreToolUse hook would deny, proves its work with `publish` unasked, and knows
-/// `publish` delivers the file itself into a chat that drives the session. A chat bot's session
+/// `publish` delivers the file itself into a chat that drives the session, and reads how to
+/// style a page before writing it, since a client may load `publish`'s description only later. A chat bot's session
 /// is told what the bot knows after them ([`super::ToolHandler::bot_brief`]).
 const INSTRUCTIONS: &str = "herder runs this session. To delegate work that edits files, \
 builds, or opens pull requests, call `spawn`: one child per independent piece of work, each \
@@ -46,6 +47,11 @@ without being asked: publish a screenshot or screen recording of a UI change, th
 output of a CLI or API change, or the test run of a refactor with `publish`, before your \
 final reply. It shows the artifact in this thread and returns a public link; put that link \
 in your reply as a Markdown link, never a local path.
+
+Before you write a page to publish, an HTML document or a `.jsx`/`.tsx` React component, \
+read the `publish` tool's description and follow it over other styling or charting guidance: \
+style the page with Tailwind classes and lucide icons, never emoji; herder inlines the CSS and \
+icons, and React can import `recharts` and shadcn's `@/components/ui`.
 
 When this session is driven from a chat, such as Slack or Telegram, `publish` also posts the \
 file itself into the chat's thread: images show as images, other files as files. You can send \

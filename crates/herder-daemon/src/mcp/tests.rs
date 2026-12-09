@@ -177,6 +177,8 @@ async fn a_session_lists_and_calls_the_tools_through_the_shim() {
     }
     // An agent driven from a chat knows publish delivers files into it.
     assert!(instructions.contains("posts the file itself into the chat"));
+    // It knows how to style a page before writing it, not only once `publish` is loaded.
+    assert!(instructions.contains("Tailwind classes and lucide icons"));
     client
         .write(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }))
         .await;
