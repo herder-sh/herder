@@ -246,25 +246,25 @@ linux = "linux/src/hub.rs:HubPage"
 id = "needs-you"
 name = "Hub: what needs you"
 apple = "NeedsYouSection"
-linux = { todo = "P26.46" }
+linux = "linux/src/needs_you.rs:section"
 
 [[screen]]
 id = "updates"
 name = "Hub: updates"
 apple = "UpdatesSection"
-linux = { todo = "P26.46" }
+linux = "linux/src/needs_you.rs:updates"
 
 [[screen]]
 id = "devices"
 name = "Hub: your devices"
 apple = "DevicesSection"
-linux = { todo = "P26.46" }
+linux = "linux/src/needs_you.rs:devices"
 
 [[screen]]
 id = "hub-page"
 name = "A hub's page: overview, secrets, logins, usage"
 apple = "HubPage"
-linux = { todo = "P26.46" }
+linux = "linux/src/hub_page.rs:HubPage"
 
 [[screen]]
 id = "hub-secrets"

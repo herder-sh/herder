@@ -16,10 +16,22 @@ extension Fleet {
         for link in links.split(whereSeparator: \.isWhitespace).map(String.init) {
             guard let parsed = try? parseFleetLink(link: link) else { continue }
             for machine in parsed.machines where !known.contains(machine.fingerprint) {
-                _ = try? await signIn(hosts: machine.hosts, fingerprint: machine.fingerprint,
-                                     passkeys: parsed.person.passkeys, with: passkey)
+                _ = try? await Self.signIn(client, hosts: machine.hosts, fingerprint: machine.fingerprint,
+                                          passkeys: parsed.person.passkeys, with: passkey)
             }
         }
+    }
+
+    /// Signs `client` in to the machine at `hosts` with a recorded passkey, as
+    /// `signIn(hosts:fingerprint:passkeys:with:)` does, but away from the main actor: the machine
+    /// refuses a challenge left unanswered for `PASSKEY_CHALLENGE_SECS` (60 s), and a parallel test
+    /// run can keep the main actor busy longer than that.
+    @concurrent nonisolated static func signIn(_ client: Client, hosts: [String], fingerprint: String,
+                                              passkeys: [String] = [], with passkey: RecordedPasskey) async throws -> HostId {
+        let pending = try await client.signIn(hosts: hosts, fingerprint: fingerprint, passkeys: passkeys)
+        let (challenge, credentials) = try decoded(pending.challenge())
+        let assertion = try passkey.signed(challenge, allowing: credentials)
+        return try await pending.finish(signIn: .passkey(assertion: assertion)).hostId
     }
 }
 
@@ -46,6 +58,11 @@ struct RecordedPasskey: Authenticator {
     }
 
     func assert(challenge: Data, allowing credentials: [Data]) async throws -> PasskeyAssertion {
+        try signed(challenge, allowing: credentials)
+    }
+
+    /// `assert`, on any actor.
+    nonisolated func signed(_ challenge: Data, allowing credentials: [Data]) throws -> PasskeyAssertion {
         if let error = notAllowed(credentialId, credentials) { throw error }
         return try SoftwareSigning.assertion(key: key, credentialId: credentialId, userHandle: userHandle, challenge: challenge)
     }

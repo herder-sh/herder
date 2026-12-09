@@ -332,6 +332,9 @@ fn acceptor(dir: &Path) -> (TlsAcceptor, String) {
         .to_owned();
     let cert = CertificateDer::from_pem_file(dir.join("cert.pem")).unwrap();
     let key = PrivateKeyDer::from_pem_file(dir.join("key.pem")).unwrap();
+    // The daemon's provider, *ring*, which rustls deprecated without a replacement
+    // (`ring_provider` in herder-daemon says why herder keeps it).
+    #[expect(deprecated)]
     let provider = rustls::crypto::ring::default_provider();
     let devices = Arc::new(AnyDevice(provider.signature_verification_algorithms));
     let config = ServerConfig::builder_with_provider(Arc::new(provider))

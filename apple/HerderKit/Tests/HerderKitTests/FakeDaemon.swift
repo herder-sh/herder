@@ -68,7 +68,7 @@ extension Fleet {
         guard let passkey = RecordedPasskey(member ? daemon.memberPasskey : daemon.passkey) else {
             throw HerderError.Local(detail: "the fake daemon printed no passkey")
         }
-        let hostId = try await signIn(hosts: at.hosts, fingerprint: at.fingerprint, with: passkey)
+        let hostId = try await Self.signIn(client, hosts: at.hosts, fingerprint: at.fingerprint, with: passkey)
         update(client.machines())
         guard let machine = client.machines().first(where: { $0.hostId == hostId }) else {
             throw HerderError.UnknownMachine(hostId: hostId)

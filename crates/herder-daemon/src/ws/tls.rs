@@ -51,7 +51,7 @@ impl Tls {
             .and_then(|pem| Ok(PrivateKeyDer::from_pem_slice(&pem)?))
             .with_context(|| format!("reading {}", key_path.display()))?;
         let fingerprint = fingerprint(&cert);
-        let provider = rustls::crypto::ring::default_provider();
+        let provider = crate::ring_provider();
         let devices = Arc::new(DeviceCerts {
             algorithms: provider.signature_verification_algorithms,
         });

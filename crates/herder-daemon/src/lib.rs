@@ -1,7 +1,7 @@
 //! Daemon runtime: the WebSocket server and the agent sessions it hosts.
 
 pub mod accounts;
-pub mod artifact_kit;
+pub mod artifact_web;
 pub mod auth;
 pub mod aws;
 pub mod bots;
@@ -43,6 +43,16 @@ use tracing::{error, info, warn};
 pub use config::Config;
 pub use data_dir::DataDir;
 pub use fanout::Fanout;
+
+/// rustls's *ring* provider, which herder uses everywhere.
+///
+/// rustls 0.23.48 deprecated it for lacking post-quantum key exchange, with no undeprecated
+/// *ring* replacement; the only alternative, aws-lc-rs, builds C with cmake, which herder's
+/// static musl, iOS and Flatpak builds avoid.
+#[expect(deprecated)]
+pub(crate) fn ring_provider() -> rustls::crypto::CryptoProvider {
+    rustls::crypto::ring::default_provider()
+}
 
 /// How the daemon stopped.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

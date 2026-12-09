@@ -19,6 +19,10 @@ const REACT: &str = include_str!("../../vendor/preview/react.production.min.js")
 const REACT_DOM: &str = include_str!("../../vendor/preview/react-dom.production.min.js");
 const SUCRASE: &str = include_str!("../../vendor/preview/sucrase.min.js");
 const REACT_BOOT: &str = include_str!("preview/react.js");
+const PROP_TYPES: &str = include_str!("../../vendor/preview/prop-types.min.js");
+const RECHARTS: &str = include_str!("../../vendor/preview/recharts.min.js");
+const CN: &str = include_str!("../../vendor/preview/cn.min.js");
+const COMPONENTS: &str = include_str!("preview/components.js");
 const GUARD: &str = include_str!("preview/guard.js");
 const MARKDOWN_STYLE: &str = include_str!("preview/markdown.css");
 
@@ -88,27 +92,73 @@ pub(super) fn render(format: Format, title: &str, bytes: Vec<u8>) -> Preview {
                 ),
             }
         }
-        Format::React { typescript } => {
-            let artifact = serde_json::json!({
-                "source": String::from_utf8_lossy(&bytes),
-                "typescript": typescript,
-            })
-            // `<` only occurs inside JSON strings, so escaping it keeps the source from
-            // closing the script element without changing the parsed value.
-            .to_string()
-            .replace('<', "\\u003c");
-            Preview {
-                content_type: "text/html; charset=utf-8",
-                csp: SCRIPTED_CSP,
-                body: document(
-                    title,
-                    "",
-                    &format!(
-                        "<script>{GUARD}</script><div id=\"root\"></div><script type=\"application/json\" id=\"herder-artifact\">{artifact}</script><script>{REACT}</script><script>{REACT_DOM}</script><script>{SUCRASE}</script><script>{REACT_BOOT}</script>"
-                    ),
-                ),
-            }
+        Format::React { typescript } => react(title, &String::from_utf8_lossy(&bytes), typescript),
+    }
+}
+
+/// The modules a React artifact imports, by their specifiers.
+fn imports(source: &str) -> std::collections::BTreeSet<&str> {
+    static IMPORT: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        // The pattern is a literal that compiles, as the tests check.
+        regex::Regex::new(r#"(?:\bfrom|\bimport|\brequire\s*\()\s*["']([^"'\n]+)["']"#)
+            .expect("a valid pattern")
+    });
+    IMPORT
+        .captures_iter(source)
+        .filter_map(|captures| captures.get(1))
+        .map(|module| module.as_str())
+        .collect()
+}
+
+/// A React artifact's preview: Tailwind CSS for the classes in its source, React, and the
+/// libraries it imports, each only when it does.
+fn react(title: &str, source: &str, typescript: bool) -> Preview {
+    let imports = imports(source);
+    let recharts = imports.contains("recharts");
+    let ui = imports
+        .iter()
+        .any(|module| module.starts_with("@/components/ui/"));
+    let cn = ui
+        || imports
+            .iter()
+            .any(|module| matches!(*module, "@/lib/utils" | "clsx" | "tailwind-merge"));
+    let mut sources = vec![source];
+    if ui {
+        sources.push(COMPONENTS);
+    }
+    let css = crate::artifact_web::tailwind::stylesheet(sources, source.contains("dark:"));
+    let artifact = serde_json::json!({ "source": source, "typescript": typescript })
+        // `<` only occurs inside JSON strings, so escaping it keeps the source from
+        // closing the script element without changing the parsed value.
+        .to_string()
+        .replace('<', "\\u003c");
+    let mut scripts = format!(
+        "<script>{GUARD}</script><div id=\"root\"></div><script type=\"application/json\" id=\"herder-artifact\">{artifact}</script>"
+    );
+    if imports.contains("lucide-react") {
+        let icons = crate::artifact_web::lucide::react_icons(source);
+        scripts.push_str(&format!(
+            "<script type=\"application/json\" id=\"herder-icons\">{icons}</script>"
+        ));
+    }
+    for (wanted, code) in [
+        (true, REACT),
+        (true, REACT_DOM),
+        (recharts, PROP_TYPES),
+        (recharts, RECHARTS),
+        (cn, CN),
+        (cn, COMPONENTS),
+        (true, SUCRASE),
+        (true, REACT_BOOT),
+    ] {
+        if wanted {
+            scripts.push_str(&format!("<script>{code}</script>"));
         }
+    }
+    Preview {
+        content_type: "text/html; charset=utf-8",
+        csp: SCRIPTED_CSP,
+        body: document(title, &format!("<style>{css}</style>"), &scripts),
     }
 }
 
@@ -167,7 +217,9 @@ mod tests {
 
     #[test]
     fn inlined_code_cannot_end_its_script_element() {
-        for code in [REACT, REACT_DOM, SUCRASE, REACT_BOOT, GUARD] {
+        for code in [
+            REACT, REACT_DOM, SUCRASE, REACT_BOOT, GUARD, PROP_TYPES, RECHARTS, CN, COMPONENTS,
+        ] {
             let code = code.to_ascii_lowercase();
             assert!(!code.contains("</script") && !code.contains("<!--"));
         }
@@ -180,6 +232,66 @@ mod tests {
         assert_eq!(body.matches("</script>").count(), 6);
         assert!(body.contains(&format!("<body><script>{GUARD}</script>")));
         assert!(body.contains(r"\u003c/script>\u003cscript>alert(1)\u003c/script>"));
+    }
+
+    fn react_preview(source: &str) -> String {
+        let preview = render(
+            Format::React { typescript: true },
+            "App",
+            source.as_bytes().to_vec(),
+        );
+        String::from_utf8(preview.body).unwrap()
+    }
+
+    #[test]
+    fn react_previews_carry_only_the_libraries_they_import() {
+        let bare = react_preview("export default () => <p className=\"p-4 text-sm\">Hi</p>");
+        assert!(bare.contains("<style>@layer theme, base, utilities;"));
+        assert!(bare.contains(".p-4 {"));
+        for absent in [RECHARTS, CN, COMPONENTS, "id=\"herder-icons\""] {
+            assert!(!bare.contains(absent));
+        }
+
+        let full = react_preview(
+            "import { LineChart, ResponsiveContainer } from 'recharts';\n\
+             import { Card, CardContent } from \"@/components/ui/card\";\n\
+             import { TrendingUp } from 'lucide-react';\n\
+             export default () => <Card className=\"dark:bg-black\"><TrendingUp /></Card>;",
+        );
+        for present in [PROP_TYPES, RECHARTS, CN, COMPONENTS] {
+            assert!(full.contains(present));
+        }
+        // The components' own classes get their CSS, and `dark:` turns on the dark theme.
+        assert!(full.contains(".rounded-xl {"));
+        assert!(full.contains("color-scheme: dark;"));
+        let icons = full.split("id=\"herder-icons\">").nth(1).unwrap();
+        let icons = &icons[..icons.find("</script>").unwrap()];
+        let icons: serde_json::Value = serde_json::from_str(icons).unwrap();
+        assert_eq!(icons["TrendingUp"][0], "trending-up");
+        assert_eq!(icons["TrendingUp"][1][0][0], "path");
+        // `LineChart` is also a lucide alias; over-matching only costs bytes.
+        assert!(icons.get("ResponsiveContainer").is_none());
+        // React runs before the libraries that need it, and the artifact runs last.
+        let at = |code: &str| full.find(code).unwrap();
+        assert!(at(REACT_DOM) < at(RECHARTS) && at(RECHARTS) < at(REACT_BOOT));
+        assert!(at(CN) < at(COMPONENTS) && at(COMPONENTS) < at(REACT_BOOT));
+
+        let utils = react_preview("import { cn } from '@/lib/utils'; const x = require(\"clsx\");");
+        assert!(utils.contains(CN) && !utils.contains(RECHARTS));
+    }
+
+    #[test]
+    fn imports_are_read_from_every_import_form() {
+        let found = imports(
+            "import React, { useState } from 'react';\nimport \"./side\";\n\
+             import * as R from \"recharts\"\nconst c = require( 'clsx' );\n\
+             export { x } from '@/lib/utils';\nconst from = 'not an import';",
+        );
+        let found: Vec<_> = found.into_iter().collect();
+        assert_eq!(
+            found,
+            ["./side", "@/lib/utils", "clsx", "react", "recharts"]
+        );
     }
 
     #[test]

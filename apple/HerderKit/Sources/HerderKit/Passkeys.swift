@@ -43,15 +43,21 @@ extension Authenticator {
     /// Signs a machine's challenge, with one of the passkeys it allows: what People, the
     /// approval sheets and signing in from another device's link sign with.
     func sign(_ challenge: PasskeyChallenge) async throws -> PasskeyAssertion {
-        guard let bytes = Data(base64URL: challenge.challenge) else {
-            throw HerderError.Local(detail: "the machine sent a challenge that is not base64url")
-        }
-        let credentials = challenge.allowCredentials.compactMap { Data(base64URL: $0) }
-        guard credentials.count == challenge.allowCredentials.count else {
-            throw HerderError.Local(detail: "a passkey to sign with is not base64url")
-        }
+        let (bytes, credentials) = try decoded(challenge)
         return try await assert(challenge: bytes, allowing: credentials)
     }
+}
+
+/// A machine's challenge as bytes, and the credential ids of the passkeys it allows.
+func decoded(_ challenge: PasskeyChallenge) throws -> (Data, [Data]) {
+    guard let bytes = Data(base64URL: challenge.challenge) else {
+        throw HerderError.Local(detail: "the machine sent a challenge that is not base64url")
+    }
+    let credentials = challenge.allowCredentials.compactMap { Data(base64URL: $0) }
+    guard credentials.count == challenge.allowCredentials.count else {
+        throw HerderError.Local(detail: "a passkey to sign with is not base64url")
+    }
+    return (bytes, credentials)
 }
 
 /// The error of an authenticator whose passkey `credentialId` is not among `credentials`, as
@@ -63,7 +69,7 @@ func notAllowed(_ credentialId: Data, _ credentials: [Data]) -> HerderError? {
 
 /// The passkey of the device's platform authenticator, through AuthenticationServices.
 @MainActor final class PlatformAuthenticator: NSObject, Authenticator {
-    static let relyingParty = "herder.sh"
+    nonisolated static let relyingParty = "herder.sh"
 
     /// Every passkey prompt of the app, one at a time: see `PasskeyPrompts`.
     static let prompts = PasskeyPrompts()

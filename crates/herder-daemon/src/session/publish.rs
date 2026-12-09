@@ -137,7 +137,7 @@ impl SessionManager {
             (None, Some(html)) => (page_name(title), html.into_bytes()),
             _ => return Err(invalid("pass exactly one of `path` and `html`")),
         };
-        let data = crate::artifact_kit::inline_file(&name, data);
+        let data = crate::artifact_web::prepare_file(&name, data).map_err(invalid)?;
         if data.len() > MAX_ARTIFACT_BYTES {
             return Err(invalid(format!(
                 "the artifact is {} bytes, over the 10 MiB limit ({MAX_ARTIFACT_BYTES} bytes); \

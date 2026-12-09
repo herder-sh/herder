@@ -49,6 +49,7 @@ mod conn;
 pub(crate) mod edits;
 mod fleet;
 mod host_secrets;
+mod icons;
 pub mod install;
 mod link;
 pub mod local_preview;

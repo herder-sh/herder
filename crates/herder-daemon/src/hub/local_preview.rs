@@ -87,7 +87,8 @@ impl Watched {
             .await
             .with_context(|| format!("reading {}", self.file.display()))?;
         let name = name(&self.file);
-        let data = crate::artifact_kit::inline_file(&name, data);
+        let data = crate::artifact_web::prepare_file(&name, data)
+            .map_err(|err| anyhow::anyhow!("{} {err}", self.file.display()))?;
         if data.len() > MAX_FILE_BYTES {
             bail!(
                 "{} is {} bytes, over the {MAX_FILE_BYTES}-byte limit for an artifact",
@@ -158,7 +159,7 @@ mod tests {
         let file = dir.path().join("report.html");
         std::fs::write(
             &file,
-            "<link rel=stylesheet href=herder:kit><p>First draft</p>",
+            "<p class=\"p-4 text-sm\"><i data-lucide=check></i>First draft</p>",
         )
         .unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -173,7 +174,8 @@ mod tests {
         assert!(viewer.contains("report.html"));
         let page = get(&format!("{url}?view=preview")).await;
         assert!(page.contains("content-security-policy: sandbox allow-scripts"));
-        assert!(page.contains(crate::artifact_kit::KIT_CSS));
+        assert!(page.contains(".p-4 {"));
+        assert!(page.contains("lucide-check"));
         assert!(page.contains("First draft"));
 
         std::fs::write(&file, "<p>Second draft, longer</p>").unwrap();
@@ -186,7 +188,7 @@ mod tests {
             tokio::time::sleep(POLL).await;
         }
         assert!(latest.contains("Second draft"), "{latest}");
-        assert!(get(&url).await.contains("Version 2"));
+        assert!(get(&url).await.contains("v2 of 2"));
 
         shutdown.cancel();
         task.await.unwrap();
