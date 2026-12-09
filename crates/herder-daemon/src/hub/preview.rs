@@ -456,6 +456,22 @@ mod tests {
         }
     }
 
+    // The browser checks that these strings stand for are in docs/artifact-previews.md; CI runs
+    // no browser.
+    #[test]
+    fn scripted_previews_get_storage_and_ignore_other_scripts_errors() {
+        for name in ["localStorage", "sessionStorage"] {
+            assert!(GUARD.contains(name));
+        }
+        assert!(GUARD.contains("Object.defineProperty(window, name"));
+        // The runner only catches errors while the artifact's module runs, and render errors in a
+        // boundary; a window error listener left in place would blank the page on a stranger's error.
+        assert_eq!(REACT_BOOT.matches("addEventListener('error'").count(), 1);
+        assert!(REACT_BOOT.contains("removeEventListener('error', capture, true)"));
+        assert!(REACT_BOOT.contains("getDerivedStateFromError"));
+        assert!(REACT_BOOT.contains("render(bounded(React.createElement(App)))"));
+    }
+
     #[test]
     fn markdown_renders_without_scripts_or_network() {
         let preview = render(

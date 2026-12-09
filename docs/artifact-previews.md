@@ -81,7 +81,12 @@ it with React 18.3.1 and ReactDOM 18.3.1.
   `crates/herder-daemon/src/hub/preview/components.js`. Tabs and Select take the keyboard
   as Radix's do; Select's list opens below its trigger, or above it near the bottom.
 - **Assets:** inline images, fonts and media as `data:` URLs.
-- **Errors:** a transform or uncaught render error replaces the preview with its message.
+- **Errors:** a transform error, or a render error in the artifact's components, replaces the
+  preview with its message. Errors from other scripts in the frame, such as a browser
+  extension's, leave the artifact alone.
+- **Storage:** `localStorage` and `sessionStorage` keep their contents only while the page is
+  open. The frame's opaque origin has no browser storage, so a guard script installs them in
+  HTML and React previews before the artifact's code runs.
 
 The libraries are vendored in `crates/herder-daemon/vendor/preview` and compiled into the
 binary; nothing loads from a CDN. A preview carries only the libraries its source imports

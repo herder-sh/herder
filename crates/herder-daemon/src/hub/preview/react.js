@@ -7,10 +7,15 @@
     message.textContent = 'This artifact could not run.\n\n' + (error instanceof Error ? error.message : String(error));
     document.body.replaceChildren(message);
   };
-  // React reports render errors asynchronously; show them unless the artifact still renders.
-  addEventListener('error', event => {
-    if (!root.hasChildNodes()) fail(event.error ?? event.message);
-  });
+  // Shows the artifact's own render errors. Errors from other scripts in the frame, such as a
+  // browser extension's, leave the artifact alone.
+  class Boundary extends React.Component {
+    constructor(props) { super(props); this.state = { error: null }; }
+    static getDerivedStateFromError(error) { return { error }; }
+    componentDidCatch(error) { fail(error); }
+    render() { return this.state.error ? null : this.props.children; }
+  }
+  const bounded = element => React.createElement(Boundary, null, element);
   // lucide-react, with the icons the hub found named in the source.
   const lucide = icons => {
     const made = {};
@@ -58,8 +63,12 @@
     let rendered = false;
     const dom = {
       ...ReactDOM,
-      createRoot: (...args) => { rendered = true; return ReactDOM.createRoot(...args); },
-      render: (...args) => { rendered = true; return ReactDOM.render(...args); },
+      createRoot: (...args) => {
+        rendered = true;
+        const made = ReactDOM.createRoot(...args);
+        return { render: element => made.render(bounded(element)), unmount: () => made.unmount() };
+      },
+      render: (element, ...rest) => { rendered = true; return ReactDOM.render(bounded(element), ...rest); },
     };
     const modules = {
       react: React,
@@ -96,7 +105,7 @@
     if (thrown !== undefined) return fail(thrown);
     const App = module.exports.default;
     if (typeof App === 'function' || (App !== null && typeof App === 'object' && '$$typeof' in App)) {
-      ReactDOM.createRoot(root).render(React.createElement(App));
+      ReactDOM.createRoot(root).render(bounded(React.createElement(App)));
     } else if (!rendered) {
       fail('Export a component as default, or render into #root yourself.');
     }
