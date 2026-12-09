@@ -11,6 +11,41 @@
   addEventListener('error', event => {
     if (!root.hasChildNodes()) fail(event.error ?? event.message);
   });
+  // lucide-react, with the icons the hub found named in the source.
+  const lucide = icons => {
+    const made = {};
+    const component = (name, [file, body]) => {
+      const Icon = React.forwardRef(({ color = 'currentColor', size = 24, strokeWidth = 2, absoluteStrokeWidth, className, children, ...rest }, ref) =>
+        React.createElement('svg', {
+          ref,
+          xmlns: 'http://www.w3.org/2000/svg',
+          width: size,
+          height: size,
+          viewBox: '0 0 24 24',
+          fill: 'none',
+          stroke: color,
+          strokeWidth: absoluteStrokeWidth ? (Number(strokeWidth) * 24) / Number(size) : strokeWidth,
+          strokeLinecap: 'round',
+          strokeLinejoin: 'round',
+          className: ['lucide', `lucide-${file}`, className].filter(Boolean).join(' '),
+          'aria-hidden': rest['aria-label'] || rest.title ? undefined : 'true',
+          ...rest,
+          dangerouslySetInnerHTML: { __html: body },
+        }));
+      Icon.displayName = name;
+      return Icon;
+    };
+    return new Proxy({}, {
+      get(_, name) {
+        if (name === '__esModule') return true;
+        if (typeof name !== 'string') return undefined;
+        if (Object.hasOwn(icons, name)) return (made[name] ??= component(name, icons[name]));
+        if (/^[A-Z]/.test(name)) throw new Error(`lucide-react has no icon "${name}". Check the name at lucide.dev/icons.`);
+        return undefined;
+      },
+    });
+  };
+  const UI = 'alert,badge,button,card,input,label,progress,select,separator,table,tabs,textarea';
   try {
     const { source, typescript } = JSON.parse(document.getElementById('herder-artifact').textContent);
     const { code } = Sucrase.transform(source, {
@@ -33,12 +68,22 @@
       'react-dom/client': dom,
       'react/jsx-runtime': { jsx: element, jsxs: element, Fragment: React.Fragment },
     };
+    // The hub includes each library only when the artifact imports it.
+    if (window.Recharts) modules.recharts = window.Recharts;
+    if (window.HerderCn) {
+      modules.clsx = { __esModule: true, default: HerderCn.clsx, clsx: HerderCn.clsx };
+      modules['tailwind-merge'] = { twMerge: HerderCn.twMerge };
+    }
+    if (window.herderCn) modules['@/lib/utils'] = { cn: herderCn };
+    for (const [name, exports] of Object.entries(window.herderUi ?? {})) modules[`@/components/ui/${name}`] = exports;
+    const icons = document.getElementById('herder-icons');
+    if (icons) modules['lucide-react'] = lucide(JSON.parse(icons.textContent));
     const module = { exports: {} };
     window.herderArtifact = {
       module,
       require: name => {
         if (Object.hasOwn(modules, name)) return modules[name];
-        throw new Error(`Cannot import "${name}". Previews provide react, react-dom and react-dom/client only.`);
+        throw new Error(`Cannot import "${name}". Previews provide react, react-dom, recharts, lucide-react, clsx, tailwind-merge, @/lib/utils and @/components/ui/{${UI}}.`);
       },
     };
     // An inline script element runs under the preview's 'unsafe-inline' policy, without eval.

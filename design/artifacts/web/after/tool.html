@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Artifact storage</title>
+</head>
+<body class="bg-muted/40 dark:bg-background">
+<main class="mx-auto max-w-5xl px-4 py-8 sm:px-6 sm:py-12">
+  <header>
+    <div class="flex items-center gap-2 text-sm text-muted-foreground"><i data-lucide="hard-drive" class="size-4"></i> Hub storage</div>
+    <h1 class="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">How much will artifacts take?</h1>
+    <p class="mt-2 max-w-2xl text-muted-foreground">Estimate what the hub stores once retention settles, and what it costs per month.</p>
+  </header>
+
+  <div class="mt-8 grid gap-4 md:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] md:gap-6">
+    <form id="inputs" class="space-y-5 rounded-xl border bg-card p-5 shadow-sm sm:p-6">
+      <div>
+        <div class="flex items-baseline justify-between gap-2">
+          <label for="perDay" class="text-sm font-medium">Published per day</label>
+          <output id="perDayOut" for="perDay" class="text-sm font-medium tabular-nums">40</output>
+        </div>
+        <input id="perDay" type="range" min="1" max="200" value="40" class="mt-3 w-full accent-primary">
+      </div>
+      <div>
+        <div class="flex items-baseline justify-between gap-2">
+          <label for="size" class="text-sm font-medium">Average size</label>
+          <output id="sizeOut" for="size" class="text-sm font-medium tabular-nums">350 KB</output>
+        </div>
+        <input id="size" type="range" min="10" max="2000" step="10" value="350" class="mt-3 w-full accent-primary">
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <label class="block">
+          <span class="text-sm font-medium">Versions each</span>
+          <input id="versions" type="number" min="1" max="50" value="3" class="mt-2 h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm tabular-nums shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        </label>
+        <label class="block">
+          <span class="text-sm font-medium">Keep for</span>
+          <select id="days" class="mt-2 h-9 w-full rounded-md border border-input bg-transparent px-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <option value="30">30 days</option>
+            <option value="90">90 days</option>
+            <option value="365" selected>1 year</option>
+            <option value="1095">3 years</option>
+          </select>
+        </label>
+      </div>
+      <fieldset>
+        <legend class="text-sm font-medium">Storage</legend>
+        <div class="mt-2 grid gap-2" role="radiogroup">
+          <label class="flex cursor-pointer items-center gap-3 rounded-lg border p-3 text-sm transition-colors hover:bg-accent has-[:checked]:border-primary has-[:checked]:bg-accent">
+            <input type="radio" name="storage" value="0" class="accent-primary" checked>
+            <i data-lucide="server" class="size-4 text-muted-foreground"></i>
+            <span class="flex-1">Local disk</span><span class="text-muted-foreground">your hardware</span>
+          </label>
+          <label class="flex cursor-pointer items-center gap-3 rounded-lg border p-3 text-sm transition-colors hover:bg-accent has-[:checked]:border-primary has-[:checked]:bg-accent">
+            <input type="radio" name="storage" value="0.015" class="accent-primary">
+            <i data-lucide="cloud" class="size-4 text-muted-foreground"></i>
+            <span class="flex-1">Cloudflare R2</span><span class="tabular-nums text-muted-foreground">$0.015/GB</span>
+          </label>
+          <label class="flex cursor-pointer items-center gap-3 rounded-lg border p-3 text-sm transition-colors hover:bg-accent has-[:checked]:border-primary has-[:checked]:bg-accent">
+            <input type="radio" name="storage" value="0.023" class="accent-primary">
+            <i data-lucide="database" class="size-4 text-muted-foreground"></i>
+            <span class="flex-1">Amazon S3</span><span class="tabular-nums text-muted-foreground">$0.023/GB</span>
+          </label>
+        </div>
+      </fieldset>
+    </form>
+
+    <section class="flex flex-col gap-4" aria-live="polite">
+      <div class="rounded-xl border bg-card p-5 shadow-sm sm:p-6">
+        <div class="text-sm text-muted-foreground">Stored once retention settles</div>
+        <div class="mt-2 flex items-baseline gap-2">
+          <span id="total" class="text-4xl font-semibold tracking-tight tabular-nums sm:text-5xl">14.6</span>
+          <span id="unit" class="text-lg text-muted-foreground">GB</span>
+        </div>
+        <p id="answer" class="mt-3 text-sm text-muted-foreground">Free on your own disk.</p>
+        <div class="mt-5">
+          <div class="flex justify-between text-xs text-muted-foreground"><span>Fill over the retention window</span><span id="fillLabel">100 GB disk</span></div>
+          <div class="mt-2 h-2 overflow-hidden rounded-full bg-muted"><div id="fill" class="h-full rounded-full bg-primary transition-all" style="width: 15%"></div></div>
+        </div>
+      </div>
+      <div class="grid grid-cols-2 gap-4">
+        <div class="rounded-xl border bg-card p-5 shadow-sm">
+          <div class="flex items-center justify-between text-sm text-muted-foreground">Per month <i data-lucide="calendar" class="size-4"></i></div>
+          <div id="month" class="mt-2 text-2xl font-semibold tabular-nums">$0.00</div>
+        </div>
+        <div class="rounded-xl border bg-card p-5 shadow-sm">
+          <div class="flex items-center justify-between text-sm text-muted-foreground">Files kept <i data-lucide="files" class="size-4"></i></div>
+          <div id="files" class="mt-2 text-2xl font-semibold tabular-nums">43,800</div>
+        </div>
+      </div>
+      <div class="flex gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
+        <i data-lucide="info" class="mt-0.5 size-4 shrink-0"></i>
+        <p>Versions are kept until retention removes them, so editing an artifact often costs more than publishing new ones.</p>
+      </div>
+    </section>
+  </div>
+</main>
+<script>
+  const $ = id => document.getElementById(id);
+  const number = new Intl.NumberFormat('en');
+  function update() {
+    const perDay = +$('perDay').value, size = +$('size').value;
+    const versions = Math.max(1, +$('versions').value || 1), days = +$('days').value;
+    const price = +document.querySelector('input[name=storage]:checked').value;
+    const files = perDay * versions * days;
+    const gb = (files * size) / 1024 / 1024;
+    $('perDayOut').textContent = perDay;
+    $('sizeOut').textContent = size >= 1000 ? (size / 1024).toFixed(1) + ' MB' : size + ' KB';
+    const tb = gb >= 1000;
+    $('total').textContent = tb ? (gb / 1024).toFixed(2) : gb.toFixed(1);
+    $('unit').textContent = tb ? 'TB' : 'GB';
+    $('files').textContent = number.format(files);
+    $('month').textContent = '$' + (gb * price).toFixed(2);
+    $('answer').textContent = price ? `About $${(gb * price * 12).toFixed(0)} a year in ${price === 0.015 ? 'R2' : 'S3'}.` : 'Free on your own disk.';
+    $('fill').style.width = Math.min(100, gb) + '%';
+  }
+  $('inputs').addEventListener('input', update);
+  update();
+</script>
+</body>
+</html>

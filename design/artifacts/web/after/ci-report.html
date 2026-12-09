@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CI · PR #958</title>
+</head>
+<body class="bg-muted/40 dark:bg-background">
+<main class="mx-auto max-w-5xl px-4 py-8 sm:px-6 sm:py-12">
+  <header class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+    <div class="min-w-0">
+      <div class="flex items-center gap-2 text-sm text-muted-foreground">
+        <i data-lucide="git-pull-request" class="size-4"></i>
+        <span>PR #958</span>
+        <span aria-hidden="true">·</span>
+        <span class="font-mono text-xs">a41c9e2</span>
+      </div>
+      <h1 class="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">2 tests fail in herder-daemon</h1>
+      <p class="mt-2 max-w-2xl text-muted-foreground">Run 18 734 on <span class="font-mono text-sm text-foreground">p32-27-artifact-tailwind</span>. Every other crate passes; both failures are in the new artifact code.</p>
+    </div>
+    <span class="inline-flex shrink-0 items-center gap-1.5 self-start rounded-full border border-red-200 bg-red-50 px-3 py-1 text-sm font-medium text-red-700 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-300">
+      <i data-lucide="circle-x" class="size-4"></i> Failed
+    </span>
+  </header>
+
+  <section class="mt-8 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4" aria-label="Summary">
+    <div class="rounded-xl border bg-card p-4 shadow-sm sm:p-5">
+      <div class="flex items-center justify-between text-sm text-muted-foreground">Passed <i data-lucide="circle-check" class="size-4 text-emerald-600 dark:text-emerald-400"></i></div>
+      <div class="mt-2 text-2xl font-semibold tabular-nums sm:text-3xl">1,284</div>
+      <div class="mt-1 text-xs text-muted-foreground">of 1,297 tests</div>
+    </div>
+    <div class="rounded-xl border bg-card p-4 shadow-sm sm:p-5">
+      <div class="flex items-center justify-between text-sm text-muted-foreground">Failed <i data-lucide="circle-x" class="size-4 text-red-600 dark:text-red-400"></i></div>
+      <div class="mt-2 text-2xl font-semibold tabular-nums text-red-600 dark:text-red-400 sm:text-3xl">2</div>
+      <div class="mt-1 text-xs text-muted-foreground">both in herder-daemon</div>
+    </div>
+    <div class="rounded-xl border bg-card p-4 shadow-sm sm:p-5">
+      <div class="flex items-center justify-between text-sm text-muted-foreground">Skipped <i data-lucide="circle-minus" class="size-4 text-amber-600 dark:text-amber-400"></i></div>
+      <div class="mt-2 text-2xl font-semibold tabular-nums sm:text-3xl">11</div>
+      <div class="mt-1 text-xs text-muted-foreground">ignored browser fixtures</div>
+    </div>
+    <div class="rounded-xl border bg-card p-4 shadow-sm sm:p-5">
+      <div class="flex items-center justify-between text-sm text-muted-foreground">Duration <i data-lucide="timer" class="size-4"></i></div>
+      <div class="mt-2 text-2xl font-semibold tabular-nums sm:text-3xl">6m 42s</div>
+      <div class="mt-1 flex items-center gap-1 text-xs text-emerald-700 dark:text-emerald-400"><i data-lucide="trending-down" class="size-3.5"></i> 38s faster than main</div>
+    </div>
+  </section>
+
+  <section class="mt-8">
+    <h2 class="text-base font-semibold">Failures</h2>
+    <div class="mt-3 space-y-3">
+      <article class="overflow-hidden rounded-xl border bg-card shadow-sm">
+        <div class="flex items-start gap-3 p-4 sm:p-5">
+          <i data-lucide="circle-x" class="mt-0.5 size-5 shrink-0 text-red-600 dark:text-red-400"></i>
+          <div class="min-w-0 flex-1">
+            <h3 class="break-words font-mono text-sm font-medium">hub::web::tests::preview_serves_recharts</h3>
+            <p class="mt-1 text-sm text-muted-foreground">crates/herder-daemon/src/hub/web.rs:912 · expected 4 scripts, found 3</p>
+          </div>
+        </div>
+        <pre class="overflow-x-auto border-t bg-muted/60 px-4 py-3 font-mono text-xs leading-relaxed text-muted-foreground sm:px-5">assertion `left == right` failed
+  left: 3
+ right: 4</pre>
+      </article>
+      <article class="overflow-hidden rounded-xl border bg-card shadow-sm">
+        <div class="flex items-start gap-3 p-4 sm:p-5">
+          <i data-lucide="circle-x" class="mt-0.5 size-5 shrink-0 text-red-600 dark:text-red-400"></i>
+          <div class="min-w-0 flex-1">
+            <h3 class="break-words font-mono text-sm font-medium">session::publish::tests::rejects_unknown_icon</h3>
+            <p class="mt-1 text-sm text-muted-foreground">crates/herder-daemon/src/session/publish.rs:388 · an unknown icon published</p>
+          </div>
+        </div>
+        <pre class="overflow-x-auto border-t bg-muted/60 px-4 py-3 font-mono text-xs leading-relaxed text-muted-foreground sm:px-5">expected invalid_arguments, got Ok(PublishOutput { url: None, .. })</pre>
+      </article>
+    </div>
+  </section>
+
+  <section class="mt-8">
+    <h2 class="text-base font-semibold">By crate</h2>
+    <div class="mt-3 overflow-x-auto rounded-xl border bg-card shadow-sm">
+      <table class="w-full text-sm">
+        <thead class="border-b text-left text-muted-foreground">
+          <tr>
+            <th class="px-4 py-3 font-medium sm:px-5">Crate</th>
+            <th class="px-4 py-3 text-right font-medium">Tests</th>
+            <th class="px-4 py-3 text-right font-medium">Failed</th>
+            <th class="px-4 py-3 text-right font-medium sm:px-5">Time</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y tabular-nums">
+          <tr class="bg-red-50/60 dark:bg-red-950/20">
+            <td class="px-4 py-3 sm:px-5"><span class="inline-flex items-center gap-2 whitespace-nowrap font-medium"><i data-lucide="circle-x" class="size-4 text-red-600 dark:text-red-400"></i>herder-daemon</span></td>
+            <td class="px-4 py-3 text-right">731</td><td class="px-4 py-3 text-right font-medium text-red-600 dark:text-red-400">2</td><td class="whitespace-nowrap px-4 py-3 text-right sm:px-5">4m 12s</td>
+          </tr>
+          <tr>
+            <td class="px-4 py-3 sm:px-5"><span class="inline-flex items-center gap-2 whitespace-nowrap"><i data-lucide="circle-check" class="size-4 text-emerald-600 dark:text-emerald-400"></i>herder-protocol</span></td>
+            <td class="px-4 py-3 text-right">212</td><td class="px-4 py-3 text-right text-muted-foreground">0</td><td class="whitespace-nowrap px-4 py-3 text-right sm:px-5">18s</td>
+          </tr>
+          <tr>
+            <td class="px-4 py-3 sm:px-5"><span class="inline-flex items-center gap-2 whitespace-nowrap"><i data-lucide="circle-check" class="size-4 text-emerald-600 dark:text-emerald-400"></i>herder-store</span></td>
+            <td class="px-4 py-3 text-right">164</td><td class="px-4 py-3 text-right text-muted-foreground">0</td><td class="whitespace-nowrap px-4 py-3 text-right sm:px-5">41s</td>
+          </tr>
+          <tr>
+            <td class="px-4 py-3 sm:px-5"><span class="inline-flex items-center gap-2 whitespace-nowrap"><i data-lucide="circle-check" class="size-4 text-emerald-600 dark:text-emerald-400"></i>herder-client-core</span></td>
+            <td class="px-4 py-3 text-right">98</td><td class="px-4 py-3 text-right text-muted-foreground">0</td><td class="whitespace-nowrap px-4 py-3 text-right sm:px-5">52s</td>
+          </tr>
+          <tr>
+            <td class="px-4 py-3 sm:px-5"><span class="inline-flex items-center gap-2 whitespace-nowrap"><i data-lucide="circle-check" class="size-4 text-emerald-600 dark:text-emerald-400"></i>herder-tui</span></td>
+            <td class="px-4 py-3 text-right">73</td><td class="px-4 py-3 text-right text-muted-foreground">0</td><td class="whitespace-nowrap px-4 py-3 text-right sm:px-5">36s</td>
+          </tr>
+          <tr>
+            <td class="px-4 py-3 sm:px-5"><span class="inline-flex items-center gap-2 whitespace-nowrap"><i data-lucide="circle-check" class="size-4 text-emerald-600 dark:text-emerald-400"></i>herder-tasktools</span></td>
+            <td class="px-4 py-3 text-right">17</td><td class="px-4 py-3 text-right text-muted-foreground">0</td><td class="whitespace-nowrap px-4 py-3 text-right sm:px-5">3s</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</main>
+</body>
+</html>

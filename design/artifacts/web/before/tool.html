@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Artifact Storage Calculator</title>
+<style>
+  body { font-family: Arial, sans-serif; max-width: 800px; margin: 40px auto; padding: 0 20px; background: #fafafa; }
+  h1 { text-align: center; color: #2c3e50; }
+  .calculator { background: white; padding: 25px; border-radius: 10px; box-shadow: 0 0 10px rgba(0,0,0,0.1); }
+  label { display: block; margin-top: 15px; font-weight: bold; }
+  input, select { width: 100%; padding: 8px; margin-top: 5px; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box; }
+  button { margin-top: 20px; width: 100%; padding: 12px; background: #3498db; color: white; border: none; border-radius: 5px; font-size: 16px; cursor: pointer; }
+  button:hover { background: #2980b9; }
+  .result { margin-top: 25px; padding: 20px; background: #ecf0f1; border-radius: 8px; display: none; }
+  .result h2 { margin-top: 0; }
+  .big { font-size: 32px; color: #27ae60; font-weight: bold; }
+</style>
+</head>
+<body>
+<h1>💾 Artifact Storage Calculator</h1>
+<div class="calculator">
+  <label>Artifacts published per day</label>
+  <input type="number" id="perDay" value="40">
+  <label>Average artifact size (KB)</label>
+  <input type="number" id="size" value="350">
+  <label>Versions per artifact</label>
+  <input type="number" id="versions" value="3">
+  <label>Retention (days)</label>
+  <input type="number" id="days" value="365">
+  <label>Storage</label>
+  <select id="storage">
+    <option value="disk">Local disk</option>
+    <option value="r2">Cloudflare R2 ($0.015/GB-month)</option>
+    <option value="s3">Amazon S3 ($0.023/GB-month)</option>
+  </select>
+  <button onclick="calc()">Calculate 🧮</button>
+  <div class="result" id="result">
+    <h2>📊 Results</h2>
+    <p>Total storage after retention: <span class="big" id="total"></span></p>
+    <p>Monthly cost: <b id="cost"></b></p>
+  </div>
+</div>
+<script>
+function calc() {
+  var perDay = +document.getElementById('perDay').value;
+  var size = +document.getElementById('size').value;
+  var versions = +document.getElementById('versions').value;
+  var days = +document.getElementById('days').value;
+  var storage = document.getElementById('storage').value;
+  var gb = perDay * size * versions * days / 1024 / 1024;
+  var price = storage === 'r2' ? 0.015 : storage === 's3' ? 0.023 : 0;
+  document.getElementById('total').textContent = gb.toFixed(1) + ' GB';
+  document.getElementById('cost').textContent = price ? '$' + (gb * price).toFixed(2) : 'Free (your own disk)';
+  document.getElementById('result').style.display = 'block';
+}
+</script>
+</body>
+</html>

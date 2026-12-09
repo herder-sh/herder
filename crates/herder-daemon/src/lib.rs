@@ -1,7 +1,7 @@
 //! Daemon runtime: the WebSocket server and the agent sessions it hosts.
 
 pub mod accounts;
-pub mod artifact_kit;
+pub mod artifact_web;
 pub mod auth;
 pub mod aws;
 pub mod bots;
