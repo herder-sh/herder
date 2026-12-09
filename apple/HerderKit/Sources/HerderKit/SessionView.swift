@@ -59,6 +59,8 @@ private struct SessionPane: View {
     @State private var expanded: Set<String> = []
     /// Each artifact's page height as last measured, kept for the same reason.
     @State private var pageHeights = PageHeights()
+    /// The transcript's width, for its column's insets.
+    @State private var transcriptWidth: CGFloat = 0
 
     var body: some View {
         let model = fleet.session(key)
@@ -96,8 +98,6 @@ private struct SessionPane: View {
                 // Its jumps (the rail, Find, the arrow to the end) go unanimated: an animated one lands by
                 // estimated heights, and with a row resizing as it lands, on rows the stack never
                 // draws, blank until the reader scrolls.
-                // In the session's column, so a user's message ends on the composer's right edge.
-                SessionColumnLayout {
                 LazyVStack(alignment: .leading, spacing: Space.p16) {
                     if fleet.loadingEarlier(key) {
                         HStack(spacing: Space.p8) {
@@ -137,11 +137,16 @@ private struct SessionPane: View {
                     Color.clear.frame(height: 1).id(TranscriptEnd.id)
                 }
                 .scrollTargetLayout()
-                }
+                // In the session's column, so a user's message ends on the composer's right edge.
+                // By padding from the measured width, not `SessionColumnLayout`: a layout that
+                // sizes the lazy stack itself left the end of a long session blank on the Mac.
+                .padding(.leading, SessionColumn.insets(in: transcriptWidth).leading)
+                .padding(.trailing, SessionColumn.insets(in: transcriptWidth).trailing)
                 .padding(.top, SessionColumn.transcriptMargin)
                 .coordinateSpace(.named(TranscriptPlace.space))
             }
             .scrollDismissesKeyboard(.interactively)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { transcriptWidth = $0 }
             .accessibilityIdentifier("transcript")
             .modifier(FollowsEnd(key: opened, blocks: blocks, top: top, place: place, proxy: proxy, follows: $followsEnd))
             .id(opened)
