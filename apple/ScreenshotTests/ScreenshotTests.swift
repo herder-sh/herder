@@ -152,7 +152,9 @@ final class ScreenshotTests: XCTestCase {
             shoot("ios-machines")
             #endif
             // A teammate's sheet: their role on all your machines or on each, and their devices.
-            let teammate = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'kim, '")).firstMatch
+            // A teammate's row holds their role menu, so the Mac reads it as a menu button.
+            let teammate = app.descendants(matching: .any).matching(NSPredicate(
+                format: "identifier BEGINSWITH 'person-' AND label BEGINSWITH 'kim, '")).firstMatch
             if wait(teammate, "Kim in People") {
                 reveal(teammate)
                 press(teammate)
@@ -280,7 +282,13 @@ final class ScreenshotTests: XCTestCase {
         settle()
         shoot(platform("artifact-card"))
         press(card)
-        for label in ["Fit Width", "Zoom Out", "Actual Size", "Zoom In", "Open in Browser"] {
+        // Open in Browser shows for a public link, or on the Mac; this mockup has no link.
+        #if os(macOS)
+        let labels = ["Fit Width", "Zoom Out", "Actual Size", "Zoom In", "Open in Browser"]
+        #else
+        let labels = ["Fit Width", "Zoom Out", "Actual Size", "Zoom In"]
+        #endif
+        for label in labels {
             _ = wait(app.buttons[label].firstMatch, "artifact viewer's \(label)")
         }
         settle()
@@ -591,7 +599,7 @@ final class ScreenshotTests: XCTestCase {
         press(terminal)
         app.typeKey(.return, modifierFlags: [])
         // The account in the Providers page's list, behind Activity.
-        let account = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Claude, devbox,'")).firstMatch
+        let account = app.buttons["providers.accounts.claude/id:claude"].firstMatch
         if wait(account, "Account added") {
             settle()
             shoot("mac-activity-login-added", screen: true)
@@ -600,7 +608,7 @@ final class ScreenshotTests: XCTestCase {
         // A second login, for Codex, cancelled from its detail. Its id is `codex-2`, as devbox
         // has a `codex` account already.
         if openAddAccount() {
-            let codex = app.buttons["provider-codex"].firstMatch
+            let codex = app.radioButtons["Codex"].firstMatch
             if wait(codex, "Codex choice") { press(codex) }
             onlyOnDevbox()
             if wait(start, "Log in on, for Codex") {
