@@ -1068,8 +1068,6 @@ impl SessionManager {
             | CommandBody::RemoveAccount { .. }
             | CommandBody::InstallProvider { .. }
             | CommandBody::LogInAccount { .. }
-            | CommandBody::ListAwsProfiles
-            | CommandBody::AwsSsoLogin { .. }
             | CommandBody::AttachTerminal { .. }
             | CommandBody::DetachTerminal { .. }
             | CommandBody::CloseTerminal { .. }
@@ -2838,7 +2836,6 @@ pub fn changes_nothing(command: &CommandBody) -> bool {
             | CommandBody::GetHubLink
             | CommandBody::GetUsageSummary { .. }
             | CommandBody::GetHubUsage { .. }
-            | CommandBody::ListAwsProfiles
             | CommandBody::ListBots
             | CommandBody::GetBotStatus
             | CommandBody::GetBotMemory { .. }
