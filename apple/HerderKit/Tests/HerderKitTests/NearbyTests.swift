@@ -233,6 +233,14 @@ import Testing
         #expect(approval.popsUp, "Add › A device of yours hears it again at once")
     }
 
+    /// A UI test's profile or fake fleet never listens: the system's local network prompt would
+    /// cover the app it drives.
+    @Test func aTestProfileOrFakeFleetNeverListens() {
+        #expect(NearbyApproval.listens(in: [:]))
+        #expect(!NearbyApproval.listens(in: ["HERDER_PROFILE": "ui-tests"]))
+        #expect(!NearbyApproval.listens(in: ["HERDER_FAKE_FLEET": "herder://fleet?x"]))
+    }
+
     @Test func theCodeIsSixDigitsInTwoGroups() {
         #expect(Nearby.code(Data(repeating: 0, count: 32)) == "000 000")
         #expect(Nearby.code(Data([0, 0, 0x03, 0xe8]) + Data(count: 28)) == "001 000")

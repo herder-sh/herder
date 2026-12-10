@@ -58,10 +58,10 @@ targets:
           UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown
           UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
         INFOPLIST_KEY_NSCameraUsageDescription: herder scans the QR code that herder pair prints, to pair with a machine, and takes photos you attach to a prompt.
-        # NSBonjourServices, in App/Info.plist, lists the Multipeer service of Add a device nearby.
+        # NSBonjourServices, in App/Info.plist, lists the Multipeer service of setting up a device nearby.
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: >-
           herder connects to the machines you pair with, which may be on your local network,
-          and finds your other devices nearby when you add one.
+          and finds a new device of yours nearby while herder is open.
         # As declared in App Store Connect: only standard, exempt encryption (TLS to the daemons),
         # so TestFlight builds do not wait on the export compliance question.
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
@@ -264,7 +264,7 @@ targets:
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.developer-tools
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: >-
           herder connects to the machines you pair with, which may be on your local network,
-          and finds your other devices nearby when you add one.
+          and finds a new device of yours nearby while herder is open.
         # As for iOS: only standard, exempt encryption (TLS to the daemons), so TestFlight
         # builds do not wait on the export compliance question.
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
