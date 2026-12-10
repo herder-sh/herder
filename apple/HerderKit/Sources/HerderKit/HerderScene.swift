@@ -92,8 +92,12 @@ public struct HerderScene: Scene {
         // herder draws its own window: the sidebar runs up under the traffic lights.
         .windowStyle(.hiddenTitleBar)
         // A fresh Mac's first window, Welcome, has room for the sheets it opens: sized from
-        // Welcome alone it came up 450 points tall.
-        .defaultSize(width: 1200, height: 800)
+        // Welcome alone it came up 450 points tall. Never bigger than the display, though: at
+        // 1200 points on a 1024-point screen its edges and the session's right side were off it.
+        .defaultWindowPlacement { _, context in
+            let screen = context.defaultDisplay.visibleRect.size
+            return WindowPlacement(.center, size: CGSize(width: min(1200, screen.width), height: min(800, screen.height)))
+        }
         #endif
         .commands { HerderCommands() }
         .onChange(of: scenePhase) { _, phase in

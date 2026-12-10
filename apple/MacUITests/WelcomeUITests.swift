@@ -77,8 +77,9 @@ final class WelcomeUITests: XCTestCase {
     private func expectSigningInInWelcome() {
         let button = element("join-fleet")
         XCTAssertTrue(button.waitForExistence(timeout: 10), "Welcome shows no Sign in button")
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Sign in to your'")).firstMatch.exists,
-                      "Welcome shows no sign-in title")
+        // On the Mac a text's words are its value, not its label.
+        let title = NSPredicate(format: "label BEGINSWITH %@ OR value BEGINSWITH %@", "Sign in to your", "Sign in to your")
+        XCTAssertTrue(app.staticTexts.matching(title).firstMatch.waitForExistence(timeout: 5), "Welcome shows no sign-in title")
         XCTAssertFalse(app.sheets.firstMatch.exists, "a sheet came up over Welcome")
         let window = app.windows.firstMatch.frame
         XCTAssertTrue(window.insetBy(dx: -1, dy: -1).contains(button.frame), "the Sign in button \(button.frame) is cut off")

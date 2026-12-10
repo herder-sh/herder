@@ -2,6 +2,7 @@ import CryptoKit
 import Foundation
 import Herder
 import Observation
+import os
 
 // Approving a new device from one nearby (P28.14): a Mac or iPhone with no machines asks a
 // device of yours next to it, which sends it the `herder://fleet` link Add › A device of yours
@@ -27,10 +28,13 @@ struct NearbyPeer: Hashable, Sendable {
 
 /// What a transport reports, on the main actor.
 enum NearbyEvent: Sendable {
+    /// A peer is seen and being connected to: the new device found it, or the device of yours
+    /// got its invitation. Its messages follow once it is connected.
+    case found(NearbyPeer)
     /// A peer is connected: messages to it go through from now.
     case connected(NearbyPeer)
     case received(Data, from: NearbyPeer)
-    /// A peer is gone.
+    /// A peer once connected is gone.
     case lost(NearbyPeer)
     /// The transport cannot run, such as without local network access.
     case failed(String)
@@ -66,7 +70,22 @@ enum NearbyMessage: Codable, Equatable {
         guard let message = try? JSONDecoder().decode(Self.self, from: data) else { return nil }
         self = message
     }
+
+    /// For the log: which message, without its keys or link.
+    var kind: String {
+        switch self {
+        case .hello: "hello"
+        case .reply: "reply"
+        case .reveal: "reveal"
+        case .link: "link"
+        case .declined: "declined"
+        }
+    }
 }
+
+/// Runs `action` on the main actor after the seconds given: `Nearby.after` in the apps, a fake
+/// clock in tests.
+typealias NearbyAfter = @MainActor (TimeInterval, @escaping @MainActor @Sendable () -> Void) -> Void
 
 /// One side's half of a pairing: a key and a nonce made for this one peer, never reused.
 struct NearbyHalf {
@@ -113,6 +132,18 @@ enum Nearby {
     /// apps' NSBonjourServices.
     static let service = "herder-nearby"
 
+    /// Every step of setting up a device nearby, on both sides, for Console.app: `log stream
+    /// --predicate 'subsystem == "sh.herder.Herder" AND category == "nearby"'`. Never a key, a
+    /// code or a link.
+    static let log = Logger(subsystem: "sh.herder.Herder", category: "nearby")
+
+    static let after: NearbyAfter = { seconds, action in
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(seconds))
+            action()
+        }
+    }
+
     static func commitment(_ nonce: Data) -> Data {
         Data(SHA256.hash(data: Data("herder nearby commitment".utf8) + nonce))
     }
@@ -135,7 +166,8 @@ struct NearbyRequest: Equatable {
 /// The device of yours, while herder is in the foreground on it: it listens for a new device
 /// nearby, pops up its request with the code both screens show, and once you approve with your
 /// passkey sends it the link to your machines, with a fresh sign-in pass. It never approves by
-/// itself. Not now tells the new device no and ignores it for ten minutes. Before `start()`,
+/// itself. Not now tells the new device no and ignores it for ten minutes. A device that goes
+/// away, or stops answering, before it finishes pops up a card saying so. Before `start()`,
 /// after `stop()` and in the background it hears nothing.
 @MainActor @Observable
 final class NearbyApproval {
@@ -143,12 +175,16 @@ final class NearbyApproval {
         /// Not listening: herder is in the background, or has nothing to share.
         case off
         case listening
+        /// The new device of this name is connecting: no request yet.
+        case connecting(String)
         /// A new device asks, and waits for you.
         case asking(NearbyRequest)
         /// You approved: Face ID, then the link.
         case approving(NearbyRequest)
         /// The link went to the device of this name.
         case sent(String)
+        /// The device of this name went away, or stopped answering, before it finished.
+        case dropped(String)
         /// The transport cannot run, such as without local network access.
         case failed(String)
     }
@@ -160,6 +196,8 @@ final class NearbyApproval {
 
     /// How long Not now ignores a device.
     static let ignoreFor: TimeInterval = 10 * 60
+    /// How long a device connecting has to ask, before it counts as dropped.
+    static let connectFor: TimeInterval = 10
 
     /// Whether the app listens at all: not for a profile of its own (`HERDER_PROFILE`) nor a UI
     /// test's fake fleet (`HERDER_FAKE_FLEET`), as `RequestNotifications` asks nothing there: the
@@ -175,34 +213,41 @@ final class NearbyApproval {
     private let confirm: Confirm
     private let share: Share
     private let now: () -> Date
+    private let after: NearbyAfter
     /// Each peer that said hello: its key and commitment, and this side's half for it.
     @ObservationIgnored private var hellos: [NearbyPeer: (name: String, key: Data, commitment: Data, mine: NearbyHalf)] = [:]
+    /// The peer `connecting` is about.
+    @ObservationIgnored private var connectingPeer: NearbyPeer?
     /// The agreement with the peer asking.
     @ObservationIgnored private var agreement: NearbyAgreement?
     /// The devices Not now ignores, by peer id and by the name they give, until when. By name too,
     /// as a device that searches again comes back as a new peer.
     @ObservationIgnored private var ignored: [String: Date] = [:]
+    /// Counts state changes, so a timeout armed in one state does nothing in a later one.
+    @ObservationIgnored private var epoch = 0
 
     init(transport: NearbyTransport, confirm: @escaping Confirm, share: @escaping Share,
-         now: @escaping () -> Date = Date.init) {
+         now: @escaping () -> Date = Date.init, after: @escaping NearbyAfter = Nearby.after) {
         self.transport = transport
         self.confirm = confirm
         self.share = share
         self.now = now
+        self.after = after
     }
 
     var request: NearbyRequest? {
         switch state {
         case .asking(let request), .approving(let request): request
-        case .off, .listening, .sent, .failed: nil
+        case .off, .listening, .connecting, .sent, .dropped, .failed: nil
         }
     }
 
-    /// Whether its card is up on its own: a request to answer, or the link just sent.
+    /// Whether its card is up on its own: a request to answer, the link just sent, or a request
+    /// that dropped before it finished.
     var popsUp: Bool {
         switch state {
-        case .asking, .approving, .sent: true
-        case .off, .listening, .failed: false
+        case .asking, .approving, .sent, .dropped: true
+        case .off, .listening, .connecting, .failed: false
         }
     }
 
@@ -213,37 +258,74 @@ final class NearbyApproval {
 
     func start() {
         guard state == .off else { return }
-        state = .listening
+        move(.listening)
         transport.start { [weak self] in self?.handle($0) }
     }
 
     func stop() {
         guard state != .off else { return }
-        state = .off
+        move(.off)
         problem = nil
         hellos = [:]
+        connectingPeer = nil
         agreement = nil
         transport.stop()
+    }
+
+    /// Starts listening afresh, after the transport failed.
+    func retry() {
+        stop()
+        start()
+    }
+
+    private func move(_ next: State) {
+        guard next != state else { return }
+        epoch += 1
+        Nearby.log.info("approval: \(next.kind, privacy: .public) \(next.detail, privacy: .private)")
+        state = next
+        if case .connecting(let name) = next {
+            let armed = epoch
+            after(Self.connectFor) { [weak self] in
+                guard let self, self.epoch == armed else { return }
+                Nearby.log.error("approval: no request \(Self.connectFor, privacy: .public) s after a device connected")
+                self.drop(name)
+            }
+        }
     }
 
     func handle(_ event: NearbyEvent) {
         // Stopped, it hears nothing, whatever a transport still delivers.
         guard state != .off else { return }
         switch event {
-        case .connected: break
+        case .found(let peer), .connected(let peer):
+            guard state == .listening, !isIgnored([peer.id, peer.name]) else { return }
+            connectingPeer = peer
+            move(.connecting(peer.name))
         case .received(let data, let peer):
-            guard let message = NearbyMessage(data) else { return }
+            guard let message = NearbyMessage(data) else {
+                Nearby.log.error("approval: a message that is not one, \(data.count, privacy: .public) bytes")
+                return
+            }
             received(message, from: peer)
         case .lost(let peer):
             hellos[peer] = nil
-            if request?.peer == peer, case .asking = state {
-                agreement = nil
-                problem = nil
-                state = .listening
+            switch state {
+            case .connecting(let name) where connectingPeer == peer: drop(name)
+            case .asking(let request) where request.peer == peer: drop(request.name)
+            case .approving(let request) where request.peer == peer: drop(request.name)
+            default: break
             }
         case .failed(let why):
-            state = .failed(why)
+            move(.failed(why))
         }
+    }
+
+    /// The device asking went away before it finished: its card says so.
+    private func drop(_ name: String) {
+        connectingPeer = nil
+        agreement = nil
+        problem = nil
+        move(.dropped(name))
     }
 
     private func isIgnored(_ keys: [String]) -> Bool {
@@ -253,12 +335,17 @@ final class NearbyApproval {
     }
 
     private func received(_ message: NearbyMessage, from peer: NearbyPeer) {
+        Nearby.log.info("approval: received \(message.kind, privacy: .public)")
         switch message {
         case .hello(let name, let key, let commitment):
             // One request at a time; a second one waits until the first is done.
             guard request == nil, hellos[peer] == nil, !isIgnored([peer.id, peer.name, name]) else { return }
             let mine = NearbyHalf()
             hellos[peer] = (name, key, commitment, mine)
+            if state == .listening {
+                connectingPeer = peer
+                move(.connecting(name))
+            }
             transport.send(NearbyMessage.reply(key: mine.publicKey, nonce: mine.nonce).encoded, to: peer)
         case .reveal(let nonce):
             guard request == nil, let hello = hellos.removeValue(forKey: peer) else { return }
@@ -266,10 +353,19 @@ final class NearbyApproval {
             guard Nearby.commitment(nonce) == hello.commitment,
                   let agreed = NearbyAgreement(mine: hello.mine, theirs: hello.key,
                                                joiner: (hello.key, nonce),
-                                               approver: (hello.mine.publicKey, hello.mine.nonce)) else { return }
+                                               approver: (hello.mine.publicKey, hello.mine.nonce)) else {
+                // Refused without a card: no request came of it.
+                Nearby.log.error("approval: a nonce that is not the one committed to")
+                if connectingPeer == peer {
+                    connectingPeer = nil
+                    move(.listening)
+                }
+                return
+            }
             agreement = agreed
             problem = nil
-            state = .asking(NearbyRequest(peer: peer, name: hello.name, code: agreed.code))
+            connectingPeer = nil
+            move(.asking(NearbyRequest(peer: peer, name: hello.name, code: agreed.code)))
         case .reply, .link, .declined:
             break
         }
@@ -279,7 +375,7 @@ final class NearbyApproval {
     /// the request to approve again; a failure says why, and leaves it to try again.
     func approve() async {
         guard case .asking(let request) = state, let agreement else { return }
-        state = .approving(request)
+        move(.approving(request))
         problem = nil
         do {
             try await confirm()
@@ -288,13 +384,14 @@ final class NearbyApproval {
             guard state == .approving(request) else { return }
             transport.send(NearbyMessage.link(sealed: sealed).encoded, to: request.peer)
             self.agreement = nil
-            state = .sent(request.name)
+            move(.sent(request.name))
         } catch where isCancelled(error) {
-            if state == .approving(request) { state = .asking(request) }
+            if state == .approving(request) { move(.asking(request)) }
         } catch {
             if state == .approving(request) {
                 problem = describe(error)
-                state = .asking(request)
+                Nearby.log.error("approval: approving failed: \(self.problem ?? "", privacy: .public)")
+                move(.asking(request))
             }
         }
     }
@@ -307,7 +404,7 @@ final class NearbyApproval {
         for key in [request.peer.id, request.peer.name, request.name] { ignored[key] = until }
         agreement = nil
         problem = nil
-        state = .listening
+        move(.listening)
     }
 
     /// Hears every device again: opening Add › A device of yours asks for one.
@@ -315,17 +412,21 @@ final class NearbyApproval {
         ignored = [:]
     }
 
-    /// Back to listening once the sent link's card closes.
+    /// Back to listening once the card of a link sent, or of a request dropped, closes.
     func resume() {
-        if case .sent = state { state = .listening }
+        switch state {
+        case .sent, .dropped: move(.listening)
+        case .off, .listening, .connecting, .asking, .approving, .failed: break
+        }
     }
 
-    /// The card closed without an answer: Not now for a request, done for a link sent.
+    /// The card closed without an answer: Not now for a request, done for a link sent or a
+    /// request dropped.
     func dismiss() {
         switch state {
         case .asking: notNow()
-        case .sent: resume()
-        case .off, .listening, .approving, .failed: break
+        case .sent, .dropped: resume()
+        case .off, .listening, .connecting, .approving, .failed: break
         }
     }
 }
@@ -333,48 +434,73 @@ final class NearbyApproval {
 /// The new device, while Welcome waits on a device of yours nearby: it searches, says hello
 /// to the first device of yours it finds, shows the code both screens show, and once that
 /// device sends the link, hands it to `joined`, which signs in to the machines as a scanned one
-/// would.
+/// would. Every step shows, and so does every way it ends: nothing found yet, found but not
+/// connected, declined, gone, or failed, each with what to do.
 @MainActor @Observable
 final class NearbyJoin {
     enum State: Equatable {
         case off
         case searching
+        /// Nothing found after `searchFor`: it still searches, and says what to check.
+        case notFound
+        /// Found the device of this name, and connecting to it.
+        case connecting(String)
+        /// The device of this name did not connect, or answer, within `connectFor`.
+        case unreachable(String)
         /// Found the device of this name: check it shows `code`, then approve there.
         case matching(name: String, code: String)
         /// The link came from the device of this name.
         case joined(String)
         /// The device of this name declined.
         case declined(String)
+        /// The device of this name went away before it finished.
+        case lost(String)
         case failed(String)
     }
+
+    /// How long it searches before it says what to check.
+    static let searchFor: TimeInterval = 15
+    /// How long a device found has to connect and answer.
+    static let connectFor: TimeInterval = 10
 
     private(set) var state = State.off
     /// This device's name, as the other shows it.
     let name: String
     private let transport: NearbyTransport
     private let joined: @MainActor (FleetLink) -> Void
+    private let after: NearbyAfter
     /// The device of yours being asked, and this side's half for it.
     @ObservationIgnored private var peer: NearbyPeer?
     @ObservationIgnored private var mine = NearbyHalf()
     @ObservationIgnored private var agreement: NearbyAgreement?
+    /// Counts state changes, so a timeout armed in one state does nothing in a later one.
+    @ObservationIgnored private var epoch = 0
 
-    init(transport: NearbyTransport, name: String, joined: @escaping @MainActor (FleetLink) -> Void) {
+    init(transport: NearbyTransport, name: String, after: @escaping NearbyAfter = Nearby.after,
+         joined: @escaping @MainActor (FleetLink) -> Void) {
         self.transport = transport
         self.name = name
+        self.after = after
         self.joined = joined
     }
 
     func start() {
         guard state == .off else { return }
-        state = .searching
+        move(.searching)
         transport.start { [weak self] in self?.handle($0) }
     }
 
     func stop() {
         guard state != .off else { return }
-        state = .off
+        move(.off)
         forget()
         transport.stop()
+    }
+
+    /// Searches afresh: Try Again.
+    func retry() {
+        stop()
+        start()
     }
 
     private func forget() {
@@ -383,40 +509,69 @@ final class NearbyJoin {
         mine = NearbyHalf()
     }
 
+    private func move(_ next: State) {
+        guard next != state else { return }
+        epoch += 1
+        Nearby.log.info("join: \(next.kind, privacy: .public) \(next.detail, privacy: .private)")
+        state = next
+        let armed = epoch
+        switch next {
+        case .searching:
+            after(Self.searchFor) { [weak self] in
+                guard let self, self.epoch == armed else { return }
+                self.move(.notFound)
+            }
+        case .connecting(let name):
+            after(Self.connectFor) { [weak self] in
+                guard let self, self.epoch == armed else { return }
+                self.end(.unreachable(name))
+            }
+        default:
+            break
+        }
+    }
+
+    /// Whether it still hears the transport: searching, or talking to a device found.
+    private var hears: Bool {
+        switch state {
+        case .searching, .notFound, .connecting, .matching: true
+        case .off, .unreachable, .joined, .declined, .lost, .failed: false
+        }
+    }
+
     func handle(_ event: NearbyEvent) {
-        guard state == .searching || isMatching else { return }
+        guard hears else { return }
         switch event {
+        case .found(let found):
+            // The first device found is shown; the first to connect is asked.
+            guard peer == nil, state == .searching || state == .notFound else { return }
+            move(.connecting(found.name))
         case .connected(let found):
-            // The first device found is asked; any other waits until it is gone.
+            // The first device connected is asked; any other waits until it is gone.
             guard peer == nil else { return }
             peer = found
+            move(.connecting(found.name))
             transport.send(NearbyMessage.hello(name: name, key: mine.publicKey, commitment: mine.commitment).encoded, to: found)
         case .received(let data, let from):
             guard from == peer, let message = NearbyMessage(data) else { return }
             received(message, from: from)
         case .lost(let gone):
             guard gone == peer else { return }
-            forget()
-            state = .searching
+            end(.lost(gone.name))
         case .failed(let why):
-            state = .failed(why)
-            forget()
-            transport.stop()
+            end(.failed(why))
         }
     }
 
-    private var isMatching: Bool {
-        if case .matching = state { true } else { false }
-    }
-
     private func received(_ message: NearbyMessage, from peer: NearbyPeer) {
+        Nearby.log.info("join: received \(message.kind, privacy: .public)")
         switch message {
         case .reply(let key, let nonce):
             guard agreement == nil,
                   let agreed = NearbyAgreement(mine: mine, theirs: key, joiner: (mine.publicKey, mine.nonce),
                                                approver: (key, nonce)) else { return }
             agreement = agreed
-            state = .matching(name: peer.name, code: agreed.code)
+            move(.matching(name: peer.name, code: agreed.code))
             transport.send(NearbyMessage.reveal(nonce: mine.nonce).encoded, to: peer)
         case .link(let sealed):
             guard let agreement else { return }
@@ -434,9 +589,111 @@ final class NearbyJoin {
     }
 
     private func end(_ state: State) {
-        self.state = state
+        move(state)
         forget()
         transport.stop()
+    }
+}
+
+extension NearbyJoin.State {
+    /// The status line: what it is doing, or how it ended.
+    var line: String {
+        switch self {
+        case .off, .searching: "Looking for your iPhone or Mac nearby…"
+        case .notFound: "No device found yet"
+        case .connecting(let name): "Found \(name). Connecting…"
+        case .unreachable(let name): "Couldn’t connect to \(name)"
+        case .matching: "Compare this code"
+        case .joined(let name): "\(name) sent your machines."
+        case .declined(let name): "\(name) declined"
+        case .lost(let name): "Lost \(name)"
+        case .failed: "Couldn’t get your machines"
+        }
+    }
+
+    /// What to do about it, where there is something to do.
+    var help: String? {
+        switch self {
+        case .off, .searching, .connecting, .joined: nil
+        case .notFound:
+            "Open herder on your iPhone or Mac, keep it on screen, and turn on Wi-Fi and Bluetooth on both. "
+                + "Check Settings › Privacy & Security › Local Network › herder."
+        case .unreachable(let name):
+            "Keep herder open on \(name), with both devices close and Wi-Fi and Bluetooth on, then try again. "
+                + "Check Settings › Privacy & Security › Local Network › herder on both."
+        case .matching(let name, _): "Check that \(name) shows the same code, then approve there."
+        case .declined: "Try again to ask again, or use a QR code or link instead."
+        case .lost(let name): "The connection dropped before it finished. Keep herder open on \(name), close to this device, then try again."
+        case .failed(let why): why
+        }
+    }
+
+    /// Whether Try Again helps.
+    var retries: Bool {
+        switch self {
+        case .notFound, .unreachable, .declined, .lost, .failed: true
+        case .off, .searching, .connecting, .matching, .joined: false
+        }
+    }
+
+    /// For the log: the state, without its names.
+    var kind: String {
+        switch self {
+        case .off: "off"
+        case .searching: "searching"
+        case .notFound: "not found"
+        case .connecting: "connecting"
+        case .unreachable: "unreachable"
+        case .matching: "matching"
+        case .joined: "joined"
+        case .declined: "declined"
+        case .lost: "lost"
+        case .failed: "failed"
+        }
+    }
+
+    /// For the log: the device's name, or why it failed. Never the code.
+    var detail: String {
+        switch self {
+        case .off, .searching, .notFound: ""
+        case .connecting(let name), .unreachable(let name), .joined(let name), .declined(let name), .lost(let name): name
+        case .matching(let name, _): name
+        case .failed(let why): why
+        }
+    }
+}
+
+extension NearbyApproval.State {
+    /// Whether its card ends with Done: a link sent, or a request dropped.
+    var closes: Bool {
+        switch self {
+        case .sent, .dropped: true
+        case .off, .listening, .connecting, .asking, .approving, .failed: false
+        }
+    }
+
+    /// For the log: the state, without its names.
+    var kind: String {
+        switch self {
+        case .off: "off"
+        case .listening: "listening"
+        case .connecting: "connecting"
+        case .asking: "asking"
+        case .approving: "approving"
+        case .sent: "sent"
+        case .dropped: "dropped"
+        case .failed: "failed"
+        }
+    }
+
+    /// For the log: the device's name, or why it failed. Never the code.
+    var detail: String {
+        switch self {
+        case .off, .listening: ""
+        case .connecting(let name), .sent(let name), .dropped(let name): name
+        case .asking(let request), .approving(let request): request.name
+        case .failed(let why): why
+        }
     }
 }
 

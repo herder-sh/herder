@@ -541,10 +541,10 @@ jobs:
           HERDER_SCREENSHOT_DIR: ${{ runner.temp }}/herderkit-shots
         run: |
           mkdir -p "$HERDER_SCREENSHOT_DIR"
-          swift test --disable-index-store --package-path apple/HerderKit --skip PassageSelectionTests
-          # These tests wait for AppKit layout in live windows. Parallel suites can keep the
-          # main actor busy past their viewport deadlines.
-          swift test --disable-index-store --package-path apple/HerderKit --skip-build --no-parallel --filter PassageSelectionTests
+          swift test --disable-index-store --package-path apple/HerderKit --skip PassageSelectionTests --skip NearbyMultipeerTests
+          # These tests wait for AppKit layout in live windows, and for two Multipeer transports
+          # to find each other. Parallel suites can keep the main actor busy past their deadlines.
+          swift test --disable-index-store --package-path apple/HerderKit --skip-build --no-parallel --filter 'PassageSelectionTests|NearbyMultipeerTests'
       - uses: actions/upload-artifact@v7
         if: always()
         with:

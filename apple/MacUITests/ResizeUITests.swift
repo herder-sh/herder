@@ -71,8 +71,8 @@ final class ResizeUITests: XCTestCase {
         if wide { XCTAssertGreaterThan(width, 1000, "\(step) left the window too narrow to cross") }
     }
 
-    /// Drags the window's edge to make it `width` wide; where no drag takes, Window > Move &
-    /// Resize > Left.
+    /// Drags the window's edge to make it `width` wide; where no drag takes, Move & Resize >
+    /// Left, by its keys, then from the Window menu.
     private func resize(toWidth width: CGFloat) {
         let window = app.windows.firstMatch
         XCTAssertTrue(window.waitForExistence(timeout: 30))
@@ -90,10 +90,16 @@ final class ResizeUITests: XCTestCase {
             }
         }
         if window.frame.width - width > 40 {
+            // Move & Resize > Left by its keys, fn-⌃←: hovering the menu to open its submenu
+            // failed as the menu bar went from the query.
+            app.typeKey(.leftArrow, modifierFlags: [.function, .control])
+            Thread.sleep(forTimeInterval: 2)
+        }
+        if window.frame.width - width > 40 {
             app.menuBars.menuBarItems["Window"].click()
             let move = app.menuBars.menuItems["Move & Resize"]
             if move.waitForExistence(timeout: 2) {
-                move.hover()
+                move.click()
                 let left = app.menuBars.menuItems["Left"]
                 if left.waitForExistence(timeout: 2) { left.click() } else { app.typeKey(.escape, modifierFlags: []) }
             } else {
