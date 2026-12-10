@@ -1,12 +1,12 @@
 import XCTest
 
-/// Integrations is reached from Hub, here inside the demo, whose devbox runs the Slack bots
+/// Integrations is a tab of its own, here inside the demo, whose devbox runs the Slack bots
 /// `trash-can` and `acme-ops`: opens the catalog, `trash-can`'s page from its installed row, and
 /// Add Bot from Slack's Install, attaching each as a screenshot (`ios-integrations*.png`, which
 /// the apple workflow uploads).
 final class IntegrationsUITests: XCTestCase {
     @MainActor
-    func testHubOpensIntegrationsWithTheFleetsBots() throws {
+    func testIntegrationsTabListsTheFleetsBotsAndTheCatalog() throws {
         let app = XCUIApplication()
         app.launchEnvironment["HERDER_PROFILE"] = "integrations-\(UUID().uuidString)"
         app.launch()
@@ -15,20 +15,18 @@ final class IntegrationsUITests: XCTestCase {
         XCTAssertTrue(explore.waitForExistence(timeout: 15), "the empty state offers no demo")
         explore.tap()
         // While the demo replaces the empty state, both can show a tab bar for a moment.
-        let hub = app.tabBars.buttons["Hub"].firstMatch
-        XCTAssertTrue(hub.waitForExistence(timeout: 10), "the demo has no Hub tab")
-        hub.tap()
-
-        let link = app.descendants(matching: .any)["integrations-link"].firstMatch
-        XCTAssertTrue(link.waitForExistence(timeout: 10), "Hub has no Integrations")
-        for _ in 0..<8 where !link.isHittable { app.swipeUp() }
-        link.tap()
+        // Integrations is a tab of its own for owners, as the demo's user is.
+        let tab = app.tabBars.buttons["Integrations"].firstMatch
+        XCTAssertTrue(tab.waitForExistence(timeout: 10), "the demo has no Integrations tab")
+        tab.tap()
 
         let bot = app.descendants(matching: .any)["bot-trash-can"].firstMatch
         XCTAssertTrue(bot.waitForExistence(timeout: 10), "Integrations does not list the trash-can bot")
         shoot(app, "ios-integrations")
         app.swipeUp()
         XCTAssertTrue(app.staticTexts["Coming soon"].firstMatch.exists, "the catalog has nothing coming soon")
+        XCTAssertTrue(app.descendants(matching: .any)["integration-web-artifacts"].firstMatch.exists,
+                      "the catalog has no web artifacts for the demo's hub")
         shoot(app, "ios-integrations-available")
         app.swipeDown()
 

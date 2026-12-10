@@ -484,7 +484,7 @@ private struct WorkspaceLinks: View {
             if fleet.showsIntegrations {
                 RowDivider()
                 Button { pages.open(.integrations) } label: {
-                    link("Integrations", symbol: Switcher.integrationsSymbol, summary: "Slack and Telegram bots, web artifacts")
+                    link("Integrations", symbol: Switcher.integrationsSymbol, summary: "Connected services and web artifacts")
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("integrations-link")

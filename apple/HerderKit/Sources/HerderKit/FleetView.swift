@@ -5,7 +5,7 @@ import SwiftUI
 /// menu lead to it.
 enum SidebarItem: Hashable {
     case board, machines, chats, skills, providers, hub
-    /// The fleet's bots and the catalog, for owners (`Fleet.showsIntegrations`).
+    /// Integrations: connected services and web artifacts, for owners (`Fleet.showsIntegrations`).
     case integrations
     case project(String)
     /// The bots' conversations: one bot's, by its `BotGroup.id`, or every bot's for `nil`.
@@ -13,9 +13,9 @@ enum SidebarItem: Hashable {
 }
 
 /// The tab bar's tabs on compact width: the sidebar's sections, with the projects as one tab,
-/// and Machines, Skills and Providers inside Hub.
+/// Machines, Skills and Providers inside Hub, and Integrations for owners.
 enum CompactTab: Hashable, CaseIterable {
-    case board, chats, projects, hub
+    case board, chats, projects, hub, integrations
 
     /// The tab that shows a sidebar entry.
     init(_ item: SidebarItem) {
@@ -23,7 +23,8 @@ enum CompactTab: Hashable, CaseIterable {
         case .project: self = .projects
         case .chats, .bots: self = .chats
         case .board: self = .board
-        case .machines, .skills, .providers, .hub, .integrations: self = .hub
+        case .machines, .skills, .providers, .hub: self = .hub
+        case .integrations: self = .integrations
         }
     }
 
@@ -33,7 +34,13 @@ enum CompactTab: Hashable, CaseIterable {
         case .chats: "Chats"
         case .projects: "Projects"
         case .hub: "Hub"
+        case .integrations: "Integrations"
         }
+    }
+
+    /// The tabs `fleet` shows: Integrations only for those who own a machine.
+    @MainActor static func shown(_ fleet: Fleet) -> [CompactTab] {
+        allCases.filter { $0 != .integrations || fleet.showsIntegrations }
     }
 
     var symbol: String {
@@ -42,6 +49,7 @@ enum CompactTab: Hashable, CaseIterable {
         case .chats: Switcher.chatSymbol
         case .projects: "shippingbox"
         case .hub: Switcher.hubSymbol
+        case .integrations: Switcher.integrationsSymbol
         }
     }
 }
@@ -67,6 +75,7 @@ struct FleetView: View {
     @State private var boardPath: [NavRoute] = []
     @State private var chatsPath: [NavRoute] = []
     @State private var hubPath: [NavRoute] = []
+    @State private var integrationsPath: [NavRoute] = []
     @State private var boardQuery = ""
     /// The session a `herder://session` link asked for, until its machine says whether it has it.
     @State private var linked: SessionKey?
@@ -562,7 +571,7 @@ struct FleetView: View {
     /// Closes a session's pane, and pops it and what was pushed over it on every tab.
     private func close(_ key: SessionKey) {
         if session == key { session = nil }
-        for path in [$projectsPath, $boardPath, $chatsPath, $hubPath] {
+        for path in [$projectsPath, $boardPath, $chatsPath, $hubPath, $integrationsPath] {
             if let index = path.wrappedValue.firstIndex(of: .session(key)) { path.wrappedValue.removeSubrange(index...) }
         }
     }
@@ -570,7 +579,7 @@ struct FleetView: View {
     #if os(iOS)
     private var tabs: some View {
         TabView(selection: $tab) {
-            ForEach(CompactTab.allCases, id: \.self) { tab in
+            ForEach(CompactTab.shown(fleet), id: \.self) { tab in
                 self.tab(tab)
                     .tabItem { Label(tab.title, systemImage: tab.symbol) }
                     .modifier(TabBadge(fleet: fleet, people: people, tab: tab))
@@ -589,6 +598,7 @@ struct FleetView: View {
         case .chats: $chatsPath
         case .projects: $projectsPath
         case .hub: $hubPath
+        case .integrations: $integrationsPath
         }
     }
 
@@ -639,6 +649,12 @@ struct FleetView: View {
                     .navigationDestination(for: NavRoute.self, destination: destination)
             }
             .environment(\.sessionPath, $hubPath)
+        case .integrations:
+            NavigationStack(path: $integrationsPath) {
+                IntegrationsView(fleet: fleet, sheet: $sheet)
+                    .navigationDestination(for: NavRoute.self, destination: destination)
+            }
+            .environment(\.sessionPath, $integrationsPath)
         }
     }
 
@@ -784,7 +800,6 @@ struct ChatsView: View {
     let fleet: Fleet
     @State private var query = ""
     @State private var shown = Shown.mine
-    @Environment(\.pages) private var pages
 
     var body: some View {
         let lists = fleet.lists
@@ -815,14 +830,6 @@ struct ChatsView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .alwaysSearchable(text: $query, prompt: shown == .mine ? "Chats" : "Bot conversations")
-        .toolbar {
-            if shown == .bots {
-                if fleet.showsIntegrations {
-                    Button("Integrations", systemImage: "gearshape") { pages.open(.integrations) }
-                        .accessibilityIdentifier("bots-integrations")
-                }
-            }
-        }
         .background(.ground)
         .refreshable { fleet.wake() }
         .navigationTitle("Chats")
@@ -891,7 +898,7 @@ private struct TabBadge: ViewModifier {
         let count = switch tab {
         case .board: fleet.lists.requests.count
         case .hub: HubProblem.found(fleet: fleet, directory: people.directory(fleet.machines)).needingYou.count
-        case .chats, .projects: 0
+        case .chats, .projects, .integrations: 0
         }
         return content.badge(count)
     }
