@@ -480,22 +480,11 @@ final class ScreenshotTests: XCTestCase {
         return false
     }
 
-    /// Integrations: every machine's bots and the catalog, opened from Bots' gear, then
-    /// `trash-can`'s page, then Add Bot's steps from Slack's Install. The demo's bots wait for a
-    /// hub, so none reaches Slack.
+    /// Integrations: every machine's bots and the catalog, opened from its own sidebar row or
+    /// tab, then `trash-can`'s page, then Add Bot's steps from Slack's Install. The demo's bots
+    /// wait for a hub, so none reaches Slack.
     private func integrations() {
-        #if os(macOS)
-        guard section("Bots") else { return }
-        #else
-        // On the iPhone, Bots is Chats' second switch.
-        guard section("Chats") else { return }
-        let bots = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Bots'")).firstMatch
-        guard wait(bots, "Chats' Bots switch") else { return }
-        press(bots)
-        #endif
-        let settings = app.buttons["bots-integrations"].firstMatch
-        guard wait(settings, "Bots' Integrations button") else { return }
-        press(settings)
+        guard section("Integrations") else { return }
         let bot = app.descendants(matching: .any)["bot-trash-can"].firstMatch
         guard wait(bot, "trash-can in Integrations") else { return }
         settle()

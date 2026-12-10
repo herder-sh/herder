@@ -268,7 +268,7 @@ impl MainWindow {
         list_header.pack_end(&add_bot);
         let bot_settings = gtk::Button::builder()
             .icon_name("emblem-system-symbolic")
-            .tooltip_text("Integrations")
+            .tooltip_text("Bot settings")
             .visible(false)
             .build();
         bot_settings.add_css_class("flat");
@@ -478,10 +478,10 @@ impl MainWindow {
         });
         let opened = this.clone();
         this.bot_settings.connect_clicked(move |_| {
-            // One bot's opens its own page; every bot's, Integrations.
+            // One bot's opens its own page, in Integrations.
             let section = opened.state.borrow().section.clone();
-            opened.pick(Section::Integrations);
             if let Section::Bots(Some((host_id, bot_id))) = section {
+                opened.pick(Section::Integrations);
                 opened.integrations.open(&host_id, &bot_id);
             }
         });
@@ -1125,13 +1125,9 @@ impl MainWindow {
         let owner = integrations::shows_integrations(&state.machines);
         self.add_bot
             .set_visible(bots && !integrations::bot_machines(&state.machines).is_empty());
-        self.bot_settings.set_visible(bots && owner);
+        // One bot's opens its own page; the bots' settings are in Integrations.
         self.bot_settings
-            .set_tooltip_text(Some(if matches!(section, Section::Bots(Some(_))) {
-                "Bot settings"
-            } else {
-                "Integrations"
-            }));
+            .set_visible(owner && matches!(section, Section::Bots(Some(_))));
         let view = if bots {
             lists.bot_view(&section, &self.search.text(), |host_id, bot_id| {
                 self.bot_name(host_id, bot_id)

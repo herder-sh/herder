@@ -153,16 +153,11 @@ struct DesktopShell: View {
                      status: BotSessions.status(groups), switcher: switcher) {
                     BotSessions(fleet: fleet, groups: groups, query: query, selection: $session)
                 } actions: {
-                    // One bot's opens its own page; every bot's, the bots' settings.
+                    // One bot's opens its own page; the bots' settings are in Integrations.
                     if let group = groups.first, id != nil {
                         HeaderButton(symbol: "gearshape") { pages.open(.bot(hostId: group.hostId, botId: group.botId)) }
                             .help("Bot settings")
                             .accessibilityLabel("Bot settings")
-                    } else if fleet.showsIntegrations {
-                        HeaderButton(symbol: "gearshape") { section.wrappedValue = .integrations }
-                            .help("Integrations")
-                            .accessibilityLabel("Integrations")
-                            .accessibilityIdentifier("bots-integrations")
                     }
                     PaneButton(title: "Add Bot", symbol: "plus", prominent: true) { sheet = .addBot(.slack) }
                         .disabled(fleet.botMachines.isEmpty)

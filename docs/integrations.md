@@ -168,9 +168,9 @@ attention, What it provides, What it can access (scopes, secrets, projects), Set
 
 `apple/HerderKit/Sources/HerderKit/Integrations.swift`, for anyone who owns a machine
 (`Fleet.showsIntegrations`), on a real fleet and in the demo alike: **Integrations** under
-a row of its own after Hub on the Mac (sidebar, rail, the title's switcher), **Hub ›
-Workspace › Integrations** on iPhone, at the top of Hub before the machines, and the gear of
-Bots on both. One page, no search or category chips while the catalog is this
+a top-level section of its own, not part of Bots: a row after Hub on the Mac (sidebar, rail,
+the title's switcher), a tab of its own on iPhone (and a link in Hub's Workspace), and a
+sidebar row in herder-gtk. Bots keeps its Add Bot; its settings are here. One page, no search or category chips while the catalog is this
 short:
 
 - **Installed** is the fleet's real bots (`InstalledBot`, from `FleetBots`): the tile, the name,
