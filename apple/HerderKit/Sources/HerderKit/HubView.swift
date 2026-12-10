@@ -145,8 +145,8 @@ struct HubPane: View {
 
 /// Hub: how your herder is put together. In order: what needs you, each with its fix
 /// (hidden when nothing does); the hub and the machines that sync to it, then the other
-/// machines; how they are reached from outside home; updates, when there are any; your devices; and the people. On iPhone, also the
-/// way to Skills and Providers.
+/// machines; how they are reached from outside home; updates, when there are any; your devices; and the people. On iPhone, the
+/// way to Skills, Providers and Integrations comes before the machines.
 // screen: hub
 struct HubView: View {
     let fleet: Fleet
@@ -172,6 +172,13 @@ struct HubView: View {
                 if !problems.needingYou.isEmpty {
                     NeedsYouSection(problems: problems.needingYou, fix: fix)
                 }
+                // Skills, Providers and Integrations come first: on iPhone they have no tab.
+                if showsSections {
+                    VStack(alignment: .leading, spacing: Space.p8) {
+                        SectionHeader("Workspace")
+                        WorkspaceLinks(fleet: fleet, sheet: $sheet)
+                    }
+                }
                 MachinesView(fleet: fleet, sheet: $sheet)
                 // Each hub has its own remote access: one hub's as before, several a line each.
                 let hubs = machines.filter(\.isHub).map(\.hostId)
@@ -194,12 +201,6 @@ struct HubView: View {
                 } else if !people.failures.isEmpty {
                     Callout(.warning, title: "Couldn’t list your devices and people",
                             message: people.failures.values.sorted().joined(separator: "\n"))
-                }
-                if showsSections {
-                    VStack(alignment: .leading, spacing: Space.p8) {
-                        SectionHeader("Workspace")
-                        WorkspaceLinks(fleet: fleet, sheet: $sheet)
-                    }
                 }
             }
             .pageColumn(width: .infinity)
@@ -483,7 +484,7 @@ private struct WorkspaceLinks: View {
             if fleet.showsIntegrations {
                 RowDivider()
                 Button { pages.open(.integrations) } label: {
-                    link("Integrations", symbol: Switcher.integrationsSymbol, summary: "Slack and Telegram bots, and what comes next")
+                    link("Integrations", symbol: Switcher.integrationsSymbol, summary: "Slack and Telegram bots, web artifacts")
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("integrations-link")
