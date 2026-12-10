@@ -21,12 +21,8 @@ final class TerminalConnection {
     let relogin: AccountId?
     /// The provider whose CLI this terminal installs or updates.
     let install: Provider?
-    /// The AWS profile this terminal signs in to IAM Identity Center.
-    let awsProfile: String?
     private(set) var terminalId: TerminalId?
     private(set) var state: State = .connecting
-    /// Why the machine refused to open the terminal, when it did.
-    private(set) var refusal: ErrorCode?
     @ObservationIgnored private var stream: TerminalStream?
     @ObservationIgnored private var pump: Task<Void, Never>?
     /// The emulator, made once and kept with the connection, so leaving the pane and coming
@@ -46,11 +42,10 @@ final class TerminalConnection {
     @ObservationIgnored var ended: (() -> Void)?
 
     init(hostId: HostId, terminalId: TerminalId?, account: NewAccount? = nil, relogin: AccountId? = nil,
-         install: Provider? = nil, awsProfile: String? = nil) {
+         install: Provider? = nil) {
         self.account = account
         self.relogin = relogin
         self.install = install
-        self.awsProfile = awsProfile
         self.hostId = hostId
         self.terminalId = terminalId
     }
@@ -63,7 +58,7 @@ final class TerminalConnection {
         pump = Task {
             defer { ended?() }
             do {
-                let stream = try await withTimeout(seconds: 10) { [hostId, terminalId, account, relogin, install, awsProfile] in
+                let stream = try await withTimeout(seconds: 10) { [hostId, terminalId, account, relogin, install] in
                     if let terminalId {
                         try await client.attachTerminal(hostId: hostId, terminalId: terminalId)
                     } else if let account {
@@ -75,9 +70,6 @@ final class TerminalConnection {
                     } else if let install {
                         try await client.installProvider(
                             hostId: hostId, provider: install, cols: UInt16(clamping: cols), rows: UInt16(clamping: rows))
-                    } else if let awsProfile {
-                        try await client.awsSsoLogin(
-                            hostId: hostId, profile: awsProfile, cols: UInt16(clamping: cols), rows: UInt16(clamping: rows))
                     } else if let sessionId {
                         try await client.openTerminal(
                             hostId: hostId, sessionId: sessionId, cols: UInt16(clamping: cols), rows: UInt16(clamping: rows))
@@ -102,7 +94,6 @@ final class TerminalConnection {
                 }
                 if state == .attached { state = .failed("The connection to the machine stopped.") }
             } catch let error as HerderError {
-                if case .Rejected(let info) = error { refusal = info.code }
                 if case .Rejected(let info) = error, info.code == .forbidden {
                     state = .failed("Terminals are owner-only.")
                 } else {
@@ -290,8 +281,6 @@ struct TerminalSurface: View {
             .padding(Space.p6)
             .overlay {
                 switch connection.state {
-                case .exited where connection.awsProfile != nil:
-                    EmptyView()
                 case .connecting:
                     ProgressView().tint(Theme.secondary)
                 case .attached:

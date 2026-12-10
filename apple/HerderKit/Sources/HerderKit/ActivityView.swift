@@ -170,7 +170,7 @@ struct ActivityList: View {
             Rectangle().fill(Theme.stroke).frame(height: 1)
             if items.isEmpty {
                 EmptyState(symbol: "clock.arrow.circlepath", title: "No activity",
-                           message: "Installs, updates, logins and AWS sign-ins you start show here.")
+                           message: "Installs, updates and logins you start show here.")
             }
             // Scrolls only once the jobs outgrow the Mac's popover, or the iPhone's sheet.
             ViewThatFits(in: .vertical) {
@@ -213,13 +213,12 @@ struct ActivityList: View {
 }
 
 /// A job's row: its state mark, title and step or outcome, and the one thing it asks for: open
-/// a login, approve a code, retry a failure. The row opens the job's detail.
+/// a login, retry a failure. The row opens the job's detail.
 struct ActivityRow: View {
     let item: ActivityItem
     let open: () -> Void
     let retry: () -> Void
     var fix: () -> Void = {}
-    @Environment(\.openURL) private var openURL
 
     /// The account a login is for, first so it is never the part cut; then the step or
     /// outcome, and when it ended once it has.
@@ -242,11 +241,6 @@ struct ActivityRow: View {
             Group {
                 switch progress {
                 case .running: Button("Open Login", action: open).buttonStyle(.primary)
-                case .approve(let device):
-                    Button("Approve…") {
-                        if let url = URL(string: device.verificationUrl) { openURL(url) }
-                    }
-                    .buttonStyle(.primary)
                 case .failed:
                     if item.fixable { Button("Fix with AI…", systemImage: "sparkles", action: fix).buttonStyle(.ghost) }
                     Button("Retry", action: retry).buttonStyle(.secondary)
@@ -270,7 +264,6 @@ struct ActivityDetail: View {
     let fleet: Fleet
     let key: JobKey
     let back: () -> Void
-    @Environment(\.openURL) private var openURL
     /// Set while Fix with AI asks before it starts a full-access session.
     @State private var fixing: JobKey?
 
@@ -323,14 +316,6 @@ struct ActivityDetail: View {
 
     @ViewBuilder private func actions(_ progress: JobProgress, text: JobText) -> some View {
         switch (key.kind, progress) {
-        case (_, .approve(let device)):
-            Callout(tone: .warning, title: "Approve code \(device.userCode) in the browser") {
-                Button("Approve in Browser") {
-                    if let url = URL(string: device.verificationUrl) { openURL(url) }
-                }
-                .buttonStyle(.primary)
-                CopyButton(text: device.userCode)
-            }
         case (.add, .running), (.relogin, .running):
             HStack(spacing: Space.p8) {
                 Text("Finish the provider’s login in the terminal below.").font(Theme.meta).foregroundStyle(Theme.tertiary)
@@ -399,7 +384,7 @@ extension JobText {
         case .install(let provider): provider
         case .add: job?.connection?.account?.provider ?? ""
         case .relogin(let id): found?.accounts.first { $0.accountId == id }?.provider ?? ""
-        case .awsSignIn, .hub, .updateHerder: ""
+        case .hub, .updateHerder: ""
         }
         // Read once the installer has ended: its output is whole then, and it is not read again
         // on every redraw while it streams.
@@ -425,7 +410,6 @@ extension JobKey {
         case .install(let provider): "job-install-\(provider)-\(machine)"
         case .add(let id): "job-add-\(id)-\(machine)"
         case .relogin(let id): "job-relogin-\(id)-\(machine)"
-        case .awsSignIn(let profile): "job-aws-\(profile)-\(machine)"
         case .hub: "job-hub-\(machine)"
         case .updateHerder: "job-herder-\(machine)"
         }
@@ -467,7 +451,7 @@ extension JobProgress {
         switch self {
         case .queued, .ended: .neutral
         case .starting, .installing, .settingUpHub, .claimingHub, .waitingForTurns, .downloading, .restarting: .info
-        case .running, .approve: .warning
+        case .running: .warning
         case .added, .signedIn, .installed, .updated, .upToDate, .hubReady: .success
         case .failed, .needsNewerHerder: .danger
         }
@@ -486,7 +470,6 @@ struct CancelLoginButton: View {
         switch key.kind {
         case .add(let id), .relogin(let id): id
         case .install(let provider): ModelCatalog.providerName(provider)
-        case .awsSignIn(let profile): profile
         case .hub: "the hub"
         case .updateHerder: "herder"
         }

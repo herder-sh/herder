@@ -80,7 +80,7 @@ struct FixRequest: Equatable {
         guard role == .owner, case .failed = progress else { return false }
         switch kind {
         case .install, .updateHerder, .hub: return true
-        case .add, .relogin, .awsSignIn: return false
+        case .add, .relogin: return false
         }
     }
 }
@@ -157,7 +157,7 @@ extension Fleet {
             return activity[key]?.before == nil ? "Installing the \(name) CLI failed" : "Updating the \(name) CLI failed"
         case .updateHerder: return "Updating herder failed"
         case .hub: return "Setting up a herder hub failed"
-        case .add, .relogin, .awsSignIn: return "A login failed"
+        case .add, .relogin: return "A login failed"
         }
     }
 }
