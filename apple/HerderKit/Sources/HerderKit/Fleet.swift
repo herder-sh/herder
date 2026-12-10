@@ -232,11 +232,20 @@ public final class Fleet {
     /// When the last scroll-wheel event arrived: a mouse wheel's, a trackpad's or its momentum's.
     /// A Mac scroll leaves the run loop in its default mode, so its events tell it instead.
     static var lastScroll = Date.distantPast
+    /// Whether the last scroll-wheel event moved up, towards the content's top.
+    static var lastScrollUp = false
     /// How long after its last event a scroll counts as over.
     static let scrollSettles: TimeInterval = 0.15
     private static let scrollMonitor: Any? = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
-        MainActor.assumeIsolated { lastScroll = .now }
+        let up = event.scrollingDeltaY > 0
+        MainActor.assumeIsolated { scrolled(up: up) }
         return event
+    }
+
+    /// Notes a scroll-wheel event, as the app gets each.
+    static func scrolled(up: Bool) {
+        lastScroll = .now
+        lastScrollUp = up
     }
 
     /// Whether the user is scrolling, or was a moment ago.

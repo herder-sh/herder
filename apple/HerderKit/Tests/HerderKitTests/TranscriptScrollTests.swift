@@ -671,7 +671,7 @@ final class TranscriptScrollTests {
     /// Sends a scroll-wheel event to the view as the app gets it: through the scroll monitor
     /// the app sees each wheel by, which an event sent straight to the view skips.
     private static func deliver(_ event: NSEvent, to scroll: NSScrollView) {
-        Fleet.lastScroll = .now
+        Fleet.scrolled(up: event.scrollingDeltaY > 0)
         scroll.scrollWheel(with: event)
     }
 

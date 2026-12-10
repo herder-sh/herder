@@ -679,6 +679,16 @@ private struct FollowsEnd: ViewModifier {
         #endif
     }
 
+    /// The last wheel event of the scroll that just ended went up the transcript. Its own
+    /// events only: one from before the scroll began is another's.
+    private var wheeledUp: Bool {
+        #if os(macOS)
+        Fleet.lastScrollUp && Fleet.lastScroll.timeIntervalSince(moving.began) > -Fleet.scrollSettles
+        #else
+        false
+        #endif
+    }
+
     /// Checks the reader's place once the layout under way is done: the rows and the view
     /// report their moves one at a time, the view's before or after its rows'.
     private func checkPlaceSoon() {
@@ -745,12 +755,19 @@ private struct FollowsEnd: ViewModifier {
                 // select text is not the reader leaving the end, and the arrow it showed came up
                 // under the edit menu.
                 let byReader = [ScrollPhase.interacting, .decelerating].contains(phase)
+                if phase != .idle && !moving.now { moving.began = .now }
                 moving.now = phase != .idle
                 if byReader || scrolling { handAt = .now }
                 log.phase(String(describing: phase), key: key)
                 if byReader && !scrolling { follows = false }
                 if !byReader && scrolling {
-                    follows = TranscriptScrollState(context.geometry).atEnd(within: TranscriptScrollState.endSlack)
+                    // Not after a wheel's tick up: its phase can end before the view has moved
+                    // (440 ms before, on CI), still at the end. Taken as there, the reader
+                    // followed the end again and the tick's move was lost under its anchor. The
+                    // move, once it lands, tells where they are.
+                    if !wheeledUp {
+                        follows = TranscriptScrollState(context.geometry).atEnd(within: TranscriptScrollState.endSlack)
+                    }
                     // Let go over rows never drawn: nothing else would tell of it again.
                     if latest.blank { mendBlank() }
                 }
@@ -835,6 +852,8 @@ private struct FollowsEnd: ViewModifier {
 /// Whether the transcript's view moves now, kept where setting it redraws nothing.
 @MainActor private final class Moving {
     var now = false
+    /// When the view last began to move.
+    var began = Date.distantPast
 }
 
 /// The transcript's last geometry, kept where reading it redraws nothing.
