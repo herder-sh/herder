@@ -22,6 +22,8 @@ final class MultipeerTransport: NSObject, NearbyTransport, @unchecked Sendable {
 
     private let role: Role
     private let me: MCPeerID
+    /// The Bonjour service it advertises or browses for: `Nearby.service`, or a test's own.
+    private let service: String
     /// Guards `running`, touched from Multipeer's queues and the main actor.
     private let lock = NSLock()
     private var running = Running()
@@ -41,9 +43,11 @@ final class MultipeerTransport: NSObject, NearbyTransport, @unchecked Sendable {
         var run = 0
     }
 
-    /// `name` is this device's, as the other shows it.
-    init(_ role: Role, name: String) {
+    /// `name` is this device's, as the other shows it. `service` is a test's own, so it never
+    /// meets a real device of yours.
+    init(_ role: Role, name: String, service: String = Nearby.service) {
         self.role = role
+        self.service = service
         // Multipeer takes at most 63 bytes of UTF-8.
         var name = name.isEmpty ? "herder" : name
         while name.utf8.count > 63 { name.removeLast() }
@@ -59,14 +63,14 @@ final class MultipeerTransport: NSObject, NearbyTransport, @unchecked Sendable {
         var browser: MCNearbyServiceBrowser?
         switch role {
         case .listen:
-            advertiser = MCNearbyServiceAdvertiser(peer: me, discoveryInfo: nil, serviceType: Nearby.service)
+            advertiser = MCNearbyServiceAdvertiser(peer: me, discoveryInfo: nil, serviceType: service)
             advertiser?.delegate = self
         case .search:
-            browser = MCNearbyServiceBrowser(peer: me, serviceType: Nearby.service)
+            browser = MCNearbyServiceBrowser(peer: me, serviceType: service)
             browser?.delegate = self
         }
         locked { $0 = Running(session: session, advertiser: advertiser, browser: browser, events: events, run: $0.run + 1) }
-        Nearby.log.info("\(self.side, privacy: .public): start, service \(Nearby.service, privacy: .public)")
+        Nearby.log.info("\(self.side, privacy: .public): start, service \(self.service, privacy: .public)")
         advertiser?.startAdvertisingPeer()
         browser?.startBrowsingForPeers()
     }
