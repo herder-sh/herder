@@ -161,6 +161,13 @@ final class NearbyApproval {
     /// How long Not now ignores a device.
     static let ignoreFor: TimeInterval = 10 * 60
 
+    /// Whether the app listens at all: not for a profile of its own (`HERDER_PROFILE`) nor a UI
+    /// test's fake fleet (`HERDER_FAKE_FLEET`), as `RequestNotifications` asks nothing there: the
+    /// system's prompt to find devices on the local network would cover what the test clicks.
+    nonisolated static func listens(in environment: [String: String] = ProcessInfo.processInfo.environment) -> Bool {
+        environment["HERDER_PROFILE"] == nil && environment["HERDER_FAKE_FLEET"] == nil
+    }
+
     private(set) var state = State.off
     /// Why approving the request failed, to try again.
     private(set) var problem: String?
