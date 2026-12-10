@@ -1,6 +1,6 @@
 # herder-client-core public API
 
-`CLIENT_API_VERSION = 27`
+`CLIENT_API_VERSION = 28`
 
 This is the reviewed reference for the API the TUI, the `herder` CLI and the native apps
 (SwiftUI, GTK4, Compose) build on. The rustdoc of each item is the detailed contract; this file
@@ -130,7 +130,6 @@ the daemon does not remember it, so a resend after a reconnect asks again.
 | Projects  | `Machine::projects`; a `Project`'s `remote`, the URL `CloneProject` clones it onto another machine from (none without a remote), `icon`, the hash of its icon, to cache it by, `icon_uploaded`, whether an owner uploaded it, and `icon_background`, the colour behind it | anyone: `send`: `GetProjectIcon` → `CommandResult::ProjectIcon` (`not_found` when it has none; fetch again when `icon` changes). Owners: `send`: `ListDirectory` → `CommandResult::Directory`, `AddProject` → `CommandResult::ProjectAdded`, `CloneProject` (a git URL or GitHub `owner/repo`, into a new folder, or without one into a folder named after the repository in the machine's projects dir; `conflict` when it exists) → `CommandResult::ProjectAdded`, `SetProjectSettings`, `RemoveProject` (refused with `conflict` while it has live sessions; deletes nothing on disk), `SetProjectIcon` (an `Image` of one of `PROJECT_ICON_MEDIA_TYPES`, at most `MAX_PROJECT_ICON_BYTES`, else `bad_request`; `None` goes back to the icon found in the clone) |
 | Approvals | `ApprovalRequested` / `QuestionAsked` / `…Escalated` / `…Resolved` / `QuestionAnswered` events; `SessionHead::children_need_you` | `send`: `AnswerApproval`, `AnswerQuestion`                                               |
 | Terminals | `Machine::terminals`; `TerminalStream::next` → `TerminalEvent`       | `Client::open_terminal`, `attach_terminal`, `close_terminal` (owners only); `TerminalStream::input`, `resize`; drop = detach |
-| AWS       | `Machine::terminals`: an `AwsLogin` terminal's `device` (the code to approve, once the CLI prints it); its `TerminalEvent::Closed` exit code 0 = signed in | owners: `Client::list_aws_profiles`, `aws_sso_login` (a terminal running `aws sso login --use-device-code --no-browser`) |
 | PRs       | `PrLinked` / `PrUpdated` / `PrUnlinked` events                       | `send`: `LinkPr`, `UnlinkPr`                                                              |
 | Accounts  | `Machine::accounts`, `failover` (the pin; every account takes part in rotation), `Machine::providers` (each runnable CLI on the machine); `AccountSwitched` / `ProviderSwitched` events | `Client::add_account` with `NewAccount` (a login terminal), `install_provider` (an install terminal; owners only), `log_in_account` (a login terminal for an account whose login expired), `close_terminal` (cancels a login: no account, the config dir the machine created removed); `send`: `SwitchAccount`, `SwitchProvider`. `provider_catalog`, `catalog_entry`, `next_account_id` and `provider_hints` are the shared add-account and model lists |
 | Skills    | `Machine::skills` (the library as that daemon has it: `repo`, `head`, `last_pull`, `pull_error`, each skill's `name`, `description`, whether `enabled` there and the `providers` it reaches, and per provider when a running session sees a change: `live`, `next_turn` or `next_session`), `Machine::session_skills` (per live session, the library, project and account skills its agent may use, each with its `source`); `SkillsStatus::accounts` lists each account's own skills, for a session not started yet | owners: `send`: `SetSkillsRepo`, `PutSkill`, `DeleteSkill`, `ImportSkill`, `PullSkills`, `SetSkillEnabled` (per machine); members are refused with `forbidden`. A write commits and pushes through the one daemon it is sent to. The client keeps every machine where the user is owner on one library: an accepted `SetSkillsRepo` is sent on to the others, and to any that connects later naming another repository or none (as one paired since); a repository set from another device on a connected machine becomes the library; after an accepted write every other machine gets `PullSkills`, at once or once it reconnects. Each machine's `skills` (`head`, `last_pull`, `pull_error`) shows where it stands |
@@ -205,8 +204,6 @@ everything stops once the last clone is dropped.
 | `async add_account(host_id: HostId, account: NewAccount, cols: u16, rows: u16) -> Result<TerminalStream, Error>` | Runs a provider login in a login terminal; owners only. |
 | `async install_provider(host_id: HostId, provider: Provider, cols: u16, rows: u16) -> Result<TerminalStream, Error>` | Installs or updates a provider's CLI in a terminal; owners only. Refused when this OS has no recipe or the caller is a member. |
 | `async log_in_account(host_id: HostId, account_id: AccountId, cols: u16, rows: u16) -> Result<TerminalStream, Error>` | Runs the provider login of an existing account again, in its own config dir, in a login terminal; owners only. `bad_request` for an unknown account. |
-| `async list_aws_profiles(host_id: HostId) -> Result<Vec<AwsProfile>, Error>` | The profiles of the machine's `~/.aws/config`, in its order; owners only. Empty when it has none. |
-| `async aws_sso_login(host_id: HostId, profile: String, cols: u16, rows: u16) -> Result<TerminalStream, Error>` | Signs the machine in to AWS IAM Identity Center with a device code, in a terminal; owners only. `unsupported` without the AWS CLI, `bad_request` for an unknown profile. |
 | `async attach_terminal(host_id: HostId, terminal_id: TerminalId) -> Result<TerminalStream, Error>` | Attaches to an open terminal; owners only, one stream per terminal per client. |
 | `async approve_action(host_id: HostId, request_id: String) -> Result<(), Error>` | Approves one of a machine's `approvals` with an assertion the `Authenticator` signs: the device that asked does what it asked, once. `Local` without an authenticator, `not_found` once the request is closed. |
 | `async refuse_action(host_id: HostId, request_id: String) -> Result<(), Error>` | Refuses one of a machine's `approvals`; the device that asked is told so. |
@@ -585,6 +582,12 @@ certificate fingerprint. An app passes it to the platform authenticator as it is
 (one Face ID over several machines) is the bound challenges one after the other. A machine
 refuses an assertion handed in by any other device, or bound to another certificate, so a fake
 machine that relays a real one's challenge signs nobody in there.
+
+## Changes in version 28
+
+| Before | Now | Why |
+| ------ | --- | --- |
+| `Client::list_aws_profiles`, `Client::aws_sso_login`; `CommandBody::ListAwsProfiles`, `AwsSsoLogin`; `CommandResult::AwsProfiles`; `TerminalPurpose::AwsLogin`; `AwsProfile`, `AwsDeviceCode` | — | AWS sign-in was dropped: herder no longer runs `aws sso login` for the owner. Removed variants break exhaustive matches. |
 
 ## Changes in version 27
 

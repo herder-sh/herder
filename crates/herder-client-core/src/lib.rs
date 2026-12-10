@@ -196,11 +196,11 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
 use herder_protocol::{
-    Account, AccountId, ApprovalRequest, AwsProfile, Command, CommandBody, CommandId,
-    CommandResult, ErrorCode, ErrorInfo, Event, FailoverSettings, FleetHost, HostId, HostResources,
-    HubStatus, Item, PasskeyAssertion, PasskeyChallenge, PersonId, Project, Provider,
-    PushRegistration, RelayGrant, Role, SessionHead, SessionId, SessionSkill, SessionUsage,
-    SignInPass, SignInRefusal, SkillsStatus, Terminal, TerminalId, Timestamp, UpdateStage, UserId,
+    Account, AccountId, ApprovalRequest, Command, CommandBody, CommandId, CommandResult, ErrorCode,
+    ErrorInfo, Event, FailoverSettings, FleetHost, HostId, HostResources, HubStatus, Item,
+    PasskeyAssertion, PasskeyChallenge, PersonId, Project, Provider, PushRegistration, RelayGrant,
+    Role, SessionHead, SessionId, SessionSkill, SessionUsage, SignInPass, SignInRefusal,
+    SkillsStatus, Terminal, TerminalId, Timestamp, UpdateStage, UserId,
 };
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
@@ -225,7 +225,7 @@ pub use wireguard::{WireGuardKind, WireGuardTunnel};
 /// The version of this crate's public API, `API.md`. It goes up by one with every change
 /// that can break a client: anything removed, renamed or changed in what is listed there.
 /// Additions keep it.
-pub const CLIENT_API_VERSION: u32 = 27;
+pub const CLIENT_API_VERSION: u32 = 28;
 
 /// An account to add with [`Client::add_account`].
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1589,38 +1589,6 @@ impl Client {
         self.machine(&host_id)?
             .open_terminal(CommandBody::LogInAccount {
                 account_id,
-                cols,
-                rows,
-            })
-            .await
-    }
-
-    /// The AWS profiles of a machine's `~/.aws/config`, in the file's order; owners only.
-    /// Empty when the machine has no AWS config.
-    pub async fn list_aws_profiles(&self, host_id: HostId) -> Result<Vec<AwsProfile>, Error> {
-        match self.send(host_id, CommandBody::ListAwsProfiles).await? {
-            CommandResult::AwsProfiles { profiles } => Ok(profiles),
-            _ => Err(Error::Local {
-                message: "the daemon sent an unexpected answer".to_owned(),
-            }),
-        }
-    }
-
-    /// Signs a machine in to AWS IAM Identity Center as `profile`: runs `aws sso login` with a
-    /// device code in a terminal of `cols` by `rows` and streams it, however long it takes to
-    /// connect; owners only. The terminal's purpose carries the device code to approve once
-    /// the CLI prints it, and its exit code 0 says the sign-in succeeded. Refused when the
-    /// machine has no AWS CLI or no such profile.
-    pub async fn aws_sso_login(
-        &self,
-        host_id: HostId,
-        profile: String,
-        cols: u16,
-        rows: u16,
-    ) -> Result<TerminalStream, Error> {
-        self.machine(&host_id)?
-            .open_terminal(CommandBody::AwsSsoLogin {
-                profile,
                 cols,
                 rows,
             })

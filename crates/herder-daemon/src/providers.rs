@@ -701,9 +701,16 @@ fn node_global(resolved: &Path) -> Option<InstallRecipe> {
     })
 }
 
-/// `name` on the daemon's `PATH`.
+/// `name` on the daemon's `PATH`: an executable file in one of its absolute directories.
 fn on_path(name: &str) -> Option<PathBuf> {
-    crate::aws::find(name, &std::env::var_os("PATH")?)
+    use std::os::unix::fs::PermissionsExt;
+    std::env::split_paths(&std::env::var_os("PATH")?)
+        .filter(|dir| dir.is_absolute())
+        .map(|dir| dir.join(name))
+        .find(|program| {
+            std::fs::metadata(program)
+                .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+        })
 }
 
 fn shell(script: &str) -> InstallRecipe {
