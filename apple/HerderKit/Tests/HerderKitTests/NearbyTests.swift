@@ -13,6 +13,7 @@ import Testing
     /// Your iPhone with Add a device open, and a new Mac on Welcome, in the air between them.
     @MainActor final class Pair {
         let air = FakeAir()
+        let clock = FakeClock()
         let phone: FakeTransport
         let mac: FakeTransport
         let approval: NearbyApproval
@@ -32,8 +33,8 @@ import Testing
             }, share: {
                 me?.shared += 1
                 return fleetLinkToString(link: NearbyTests.link)
-            })
-            join = NearbyJoin(transport: mac, name: joiner) { me?.joined.append($0) }
+            }, after: clock.after)
+            join = NearbyJoin(transport: mac, name: joiner, after: clock.after) { me?.joined.append($0) }
             me = self
         }
 
@@ -71,7 +72,7 @@ import Testing
         pair.air.flush()
         #expect(pair.approval.state == .off)
         #expect(pair.phone.sent.isEmpty && pair.phone.starts == 0)
-        #expect(pair.join.state == .searching)
+        #expect(pair.join.state == .connecting("Tomas’s iPhone"), "connected, and no answer")
 
         // Opened, then closed: a hello still delivered gets no reply.
         pair.approval.start()
@@ -162,12 +163,121 @@ import Testing
         #expect(onMac != onPhone)
     }
 
-    @Test func aDeviceThatGoesAwayEndsItsRequest() {
+    /// A device that goes away mid-handshake says so on both screens, rather than vanishing:
+    /// the new device offers Try Again, the device of yours pops up a card until closed.
+    @Test func aDeviceThatGoesAwayMidHandshakeSaysSoOnBothScreens() {
         let pair = Pair()
         pair.meet()
         pair.air.lose(pair.phone, pair.mac)
+        #expect(pair.join.state == .lost("Tomas’s iPhone"))
+        #expect(pair.join.state.retries && pair.mac.stops == 1)
+        #expect(pair.join.state.help?.contains("dropped before it finished") == true)
+        #expect(pair.approval.state == .dropped("Studio Mac") && pair.approval.popsUp)
+        pair.approval.dismiss()
+        #expect(pair.approval.state == .listening && !pair.approval.popsUp)
+
+        pair.join.retry()
+        #expect(pair.join.state == .searching && pair.mac.starts == 2)
+        pair.air.connect(pair.phone, pair.mac)
+        pair.air.flush()
+        #expect(pair.approval.request != nil, "asked again after Try Again")
+    }
+
+    /// Nothing found in 15 s: it says what to check, and keeps looking.
+    @Test func nothingFoundSaysWhatToCheckAndKeepsLooking() {
+        let pair = Pair()
+        pair.join.start()
+        pair.clock.pass(NearbyJoin.connectFor)
+        #expect(pair.join.state == .searching, "only after 15 s")
+        pair.clock.pass(NearbyJoin.searchFor)
+        #expect(pair.join.state == .notFound)
+        #expect(pair.join.state.line == "No device found yet")
+        #expect(pair.join.state.help == "Open herder on your iPhone or Mac, keep it on screen, and turn on Wi-Fi and Bluetooth on both. "
+            + "Check Settings › Privacy & Security › Local Network › herder.")
+        #expect(pair.mac.stops == 0, "still looking")
+        // The device of yours comes up later: it goes on from there.
+        pair.approval.start()
+        pair.air.connect(pair.phone, pair.mac)
+        pair.air.flush()
+        guard case .matching = pair.join.state else {
+            Issue.record("found after the hint, it should reach the code: \(pair.join.state)")
+            return
+        }
+    }
+
+    /// Found, but not connected within 10 s: it names the device and says what to do.
+    @Test func foundButNotConnectedSaysSo() {
+        let pair = Pair()
+        pair.join.start()
+        pair.air.find(pair.mac, pair.phone)
+        #expect(pair.join.state == .connecting("Tomas’s iPhone"))
+        #expect(pair.join.state.line == "Found Tomas’s iPhone. Connecting…")
+        pair.clock.pass(NearbyJoin.searchFor)
+        #expect(pair.join.state == .connecting("Tomas’s iPhone"), "the search's timeout is over once found")
+        pair.clock.pass(NearbyJoin.connectFor)
+        #expect(pair.join.state == .unreachable("Tomas’s iPhone"))
+        #expect(pair.join.state.line == "Couldn’t connect to Tomas’s iPhone")
+        #expect(pair.join.state.help?.contains("Keep herder open on Tomas’s iPhone") == true)
+        #expect(pair.join.state.retries && pair.mac.stops == 1)
+    }
+
+    /// Connected, but the other side never answers the hello: the same.
+    @Test func connectedWithNoAnswerSaysSo() {
+        let pair = Pair()
+        pair.join.start()
+        pair.air.connect(pair.phone, pair.mac)
+        pair.air.flush()
+        pair.clock.pass(NearbyJoin.connectFor)
+        #expect(pair.join.state == .unreachable("Tomas’s iPhone"))
+    }
+
+    /// Timeouts armed on the way do nothing once the code shows.
+    @Test func noTimeoutEndsTheCode() {
+        let pair = Pair()
+        pair.meet()
+        let code = pair.approval.request?.code
+        pair.clock.pass(NearbyJoin.connectFor)
+        pair.clock.pass(NearbyJoin.searchFor)
+        #expect(pair.join.state == .matching(name: "Tomas’s iPhone", code: code ?? ""))
+        #expect(pair.approval.state == .asking(pair.approval.request!))
+    }
+
+    @Test func aTransportThatCannotRunSaysWhyAndTriesAgain() {
+        let pair = Pair()
+        pair.join.start()
+        pair.join.handle(.failed("Can’t look for devices nearby."))
+        #expect(pair.join.state == .failed("Can’t look for devices nearby."))
+        #expect(pair.join.state.line == "Couldn’t get your machines" && pair.join.state.help == "Can’t look for devices nearby.")
+        #expect(pair.join.state.retries)
+        pair.join.retry()
+        #expect(pair.join.state == .searching && pair.mac.starts == 2)
+
+        pair.approval.start()
+        pair.approval.handle(.failed("Can’t look for devices nearby."))
+        #expect(pair.approval.state == .failed("Can’t look for devices nearby.") && !pair.approval.popsUp)
+        pair.approval.retry()
+        #expect(pair.approval.state == .listening && pair.phone.starts == 2)
+    }
+
+    /// The device of yours shows a device found while it connects, quietly, and pops up a card
+    /// when it does not ask within 10 s.
+    @Test func aDeviceFoundShowsAndOneThatNeverAsksPopsUpDropped() {
+        let pair = Pair()
+        pair.approval.start()
+        pair.air.find(pair.phone, pair.mac)
+        #expect(pair.approval.state == .connecting("Studio Mac") && !pair.approval.popsUp)
+        pair.clock.pass(NearbyApproval.connectFor)
+        #expect(pair.approval.state == .dropped("Studio Mac") && pair.approval.popsUp)
+        pair.approval.resume()
         #expect(pair.approval.state == .listening)
-        #expect(pair.join.state == .searching)
+    }
+
+    @Test func declinedOffersTryAgain() {
+        let pair = Pair()
+        pair.meet()
+        pair.approval.notNow()
+        pair.air.flush()
+        #expect(pair.join.state.line == "Tomas’s iPhone declined" && pair.join.state.retries)
     }
 
     /// In the foreground a request pops its card up by itself; nothing is approved until you do.
@@ -194,7 +304,7 @@ import Testing
         pair.air.connect(pair.phone, pair.mac)
         pair.air.flush()
         #expect(pair.phone.sent.isEmpty && !pair.approval.popsUp)
-        #expect(pair.join.state == .searching)
+        #expect(pair.join.state == .connecting("Tomas’s iPhone"), "connected, and no answer")
         // Back in the foreground it listens again.
         pair.approval.foreground(true)
         #expect(pair.approval.state == .listening && pair.phone.starts == 2)
@@ -273,6 +383,11 @@ final class FakeAir: @unchecked Sendable {
         other.events?(.connected(one.peer))
     }
 
+    /// `one` sees `other`: the new device found it, or the device of yours got its invitation.
+    @MainActor func find(_ one: FakeTransport, _ other: FakeTransport) {
+        one.events?(.found(other.peer))
+    }
+
     @MainActor func lose(_ one: FakeTransport, _ other: FakeTransport) {
         one.events?(.lost(other.peer))
         other.events?(.lost(one.peer))
@@ -313,5 +428,21 @@ final class FakeTransport: NearbyTransport, @unchecked Sendable {
     func stop() {
         events = nil
         stops += 1
+    }
+}
+
+/// Timeouts that fire only when a test says that long went by.
+@MainActor final class FakeClock {
+    private var armed: [(seconds: TimeInterval, action: @MainActor @Sendable () -> Void)] = []
+
+    var after: NearbyAfter {
+        { [weak self] seconds, action in self?.armed.append((seconds, action)) }
+    }
+
+    /// Fires every timeout of `seconds` armed so far, as though that long went by.
+    func pass(_ seconds: TimeInterval) {
+        let due = armed.filter { $0.seconds == seconds }
+        armed.removeAll { $0.seconds == seconds }
+        for timer in due { timer.action() }
     }
 }

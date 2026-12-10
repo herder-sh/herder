@@ -323,7 +323,10 @@ Hub's header and on the You page's Devices (§8.9), once a machine knows it as a
 and what to do there ("On the new device, open herder and choose Set up from my other device").
 A request from a new Mac or iPhone nearby shows right under it (`NearbyRequestCard`): the name
 the device gives itself, the six-digit code both screens show, and **Decline** or **Approve with
-Face ID**; until one asks, a spinner says it is looking nearby. Under it, the fallback, **Or scan
+Face ID**; until one asks, a spinner says "Looking for new devices nearby…", then "Found ‹name›,
+connecting…" once one is seen. A request that drops before it finishes (the device went away, or
+did not ask within 10 s) shows "Lost ‹name›" with what to do, as a card that pops up too, closed
+with **Done**; a radio that cannot run says why, with **Try Again**. Under it, the fallback, **Or scan
 this code**: the `herder://fleet` link of `Client::share()`, which names you and your passkeys as
 your connected machines list them, as a QR code (or why it could not make one), and one line: scan
 it or copy the link, it holds names and addresses, not keys, and each machine still asks for your
@@ -706,8 +709,13 @@ A device with no machines shows Welcome full screen, in place of the tabs or the
 - **I’m new to herder**: three steps, under a progress bar (`WelcomeProgress`: You · Machine ·
   Approve), each with one forward button.
 - **Set up from my other device**: nearby (P28.14). It says what to do on the other device
-  ("Open herder on your iPhone or Mac nearby. It will ask you to approve."), looks for it, then
-  shows the code to compare while you approve there. Under the button, quietly, **Use a QR
+  ("Open herder on your iPhone or Mac nearby. It will ask you to approve."), then one status
+  line per step (`NearbyJoin`): "Looking for your iPhone or Mac nearby…", "Found ‹name›.
+  Connecting…", then the code to compare while you approve there. Nothing found in 15 s keeps
+  looking and says what to check (herder open on the other device, Wi-Fi and Bluetooth, Local
+  Network access); found but not connected in 10 s, gone mid-way, declined or failed each say
+  which, with what to do and **Try Again**. Every step on both sides goes to the `nearby` log
+  category (`Nearby.log`). Under the button, quietly, **Use a QR
   code or link instead**: the code your other device shows, scanned on iPhone (§4.4) or its link
   pasted on the Mac. Either way the machines it sends are signed in to right in Welcome (the
   sign-in step, `JoinFleetContent` with **Sign in with Face ID**, then **Done**), not in a sheet

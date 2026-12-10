@@ -93,6 +93,32 @@ import Testing
         try shoot(flow, nearby: pair.join, device: device, named: "nearby-code")
     }
 
+    /// Each other way the nearby step goes, with its status line, what to do, and Try Again
+    /// where it helps: found and connecting; nothing found yet; found but not connected; the
+    /// other device gone mid-way; declined; and the radio unable to run.
+    @Test(arguments: devices)
+    func drawsEachWayANearbyDeviceGoes(device: String) throws {
+        let phone = device == "iphone"
+        let other = phone ? "Tomas’s MacBook Pro" : "Tomas’s iPhone"
+        let ways: [(String, @MainActor (NearbyTests.Pair) -> Void)] = [
+            ("nearby-found", { $0.air.find($0.mac, $0.phone) }),
+            ("nearby-not-found", { $0.clock.pass(NearbyJoin.searchFor) }),
+            ("nearby-unreachable", { $0.air.find($0.mac, $0.phone); $0.clock.pass(NearbyJoin.connectFor) }),
+            ("nearby-lost", { $0.meet(); $0.air.lose($0.phone, $0.mac) }),
+            ("nearby-declined", { $0.meet(); $0.approval.notNow(); $0.air.flush() }),
+            ("nearby-failed", { $0.join.handle(.failed("Can’t look for devices nearby: the operation couldn’t be completed. "
+                    + "Allow herder Local Network access in Settings › Privacy & Security › Local Network, then try again.")) }),
+        ]
+        for (name, go) in ways {
+            let flow = WelcomeFlow()
+            flow.findNearby()
+            let pair = NearbyTests.Pair(approver: other, joiner: phone ? "iPhone" : "Studio Mac")
+            pair.join.start()
+            go(pair)
+            try shoot(flow, nearby: pair.join, device: device, named: name)
+        }
+    }
+
     /// The way round nearby: the code your other device shows, scanned or its link pasted.
     @Test(arguments: devices)
     func drawsUsingTheCodeOfYourOtherDevice(device: String) throws {
