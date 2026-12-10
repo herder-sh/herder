@@ -42,7 +42,9 @@
 //! in it (`apple/scripts/test-mac-ui.sh`): a UI test cannot drive an app that redraws a turn
 //! streaming into a transcript that long. It adds a coordinator too, as the owner's that went
 //! blank on their iPhone: [`COORDINATOR_TURNS`] turns of work, then [`COORDINATOR_CHILDREN`]
-//! children spawned, each reporting back a long message.
+//! children spawned, each reporting back a long message. It runs on `studio`, which the link
+//! reaches over a slow link ([`SLOW_LINK`]), as the owner's phone did: a device that opens it
+//! shows its latest events while its history comes, as on a phone.
 
 use std::collections::HashMap;
 use std::ffi::OsStr;
@@ -85,8 +87,8 @@ use herder_protocol::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tempfile::TempDir;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::net::TcpListener;
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
@@ -126,6 +128,9 @@ const SLOW_STEP: &str = "Next step, slowly.";
 /// The coordinator's turns of work before it spawns its children, and how many it spawns.
 const COORDINATOR_TURNS: usize = 15;
 const COORDINATOR_CHILDREN: usize = 25;
+/// How many bytes a second `studio` sends the device under `--long`: its history comes over
+/// seconds, as a phone's does on a slow link.
+const SLOW_LINK: usize = 24_000;
 /// A child's prompt: it reads, then reports back [`REPORT_LINES`] lines, folded behind Show more.
 const AUDIT: &str = "Audit one policy of the hub's login flow and report what you checked.";
 const REPORT_LINES: usize = 40;
@@ -551,7 +556,16 @@ impl Demo {
         }
         let hub = DemoHub::start(&tmp.path().join(HUB)).await?;
         demo.back_up(&hub).await?;
-        let shared = shared_link(&client, USER).context("the demo device has no machines")?;
+        let mut shared = shared_link(&client, USER).context("the demo device has no machines")?;
+        if matches!(extra, Extra::Long) {
+            let studio = demo.daemon("studio")?;
+            let slow = slow_link(studio.address.clone()).await?;
+            for machine in &mut shared.machines {
+                if machine.fingerprint == studio.fingerprint {
+                    machine.hosts = vec![slow.clone()];
+                }
+            }
+        }
         Ok(Self {
             link: shared.to_string(),
             passkey: Authenticator::known(USER).export(),
@@ -908,19 +922,19 @@ impl Scenario<'_> {
     /// [`COORDINATOR_CHILDREN`] children that each reported a long message, idle.
     async fn coordinator(&self, title: &str) -> Result<SessionId> {
         let session = self
-            .session("devbox", "claude-personal", "api", "coordinator", title)
+            .session("studio", "claude-team", "api", "coordinator", title)
             .await?;
-        let devbox = self.daemon("devbox")?;
+        let studio = self.daemon("studio")?;
         for turns in 1..=COORDINATOR_TURNS {
-            self.prompt("devbox", &session, NEXT_STEP).await?;
-            devbox.until(&session, finished(turns)).await?;
+            self.prompt("studio", &session, NEXT_STEP).await?;
+            studio.until(&session, finished(turns)).await?;
         }
         for child in 1..=COORDINATOR_CHILDREN {
-            devbox
+            studio
                 .spawn(&session, &format!("Audit login policy {child}"), AUDIT)
                 .await?;
         }
-        devbox
+        studio
             .until(&session, |events| {
                 events
                     .iter()
@@ -1068,6 +1082,44 @@ fn finished(turns: usize) -> impl Fn(&[EventBody]) -> bool {
         });
         completed >= turns && status == Some(SessionStatus::Idle)
     }
+}
+
+/// Serves the machine at `target` on a port of its own, sending what it says at most
+/// [`SLOW_LINK`] bytes a second: a slow link. Returns the port's address.
+async fn slow_link(target: String) -> Result<String> {
+    let listener = listen().await?;
+    let address = listener.local_addr()?.to_string();
+    tokio::spawn(async move {
+        while let Ok((device, _)) = listener.accept().await {
+            let target = target.clone();
+            tokio::spawn(async move {
+                let Ok(machine) = TcpStream::connect(&target).await else {
+                    return;
+                };
+                let (mut from_device, mut to_device) = device.into_split();
+                let (mut from_machine, mut to_machine) = machine.into_split();
+                let up = tokio::io::copy(&mut from_device, &mut to_machine);
+                let down = async {
+                    let mut buf = vec![0; 4096];
+                    loop {
+                        let read = from_machine.read(&mut buf).await?;
+                        if read == 0 {
+                            return Ok::<_, std::io::Error>(());
+                        }
+                        to_device.write_all(&buf[..read]).await?;
+                        tokio::time::sleep(Duration::from_secs_f64(read as f64 / SLOW_LINK as f64))
+                            .await;
+                    }
+                };
+                // Either way closing ends the link.
+                tokio::select! {
+                    _ = up => {}
+                    _ = down => {}
+                }
+            });
+        }
+    });
+    Ok(address)
 }
 
 /// A listener for one of the demo's machines: on `127.0.0.1`, or on the address in

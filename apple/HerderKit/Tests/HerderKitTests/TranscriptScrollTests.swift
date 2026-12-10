@@ -218,28 +218,28 @@ final class TranscriptScrollTests {
         fleet.applyForTesting(SessionUpdate(events: events, streaming: []), to: script.key)
         for (id, page) in pages { fleet.setAttachmentForTesting(id, page) }
         let scroll = try await open()
-        #expect(drawn(scroll))
+        await expectDrawn(scroll, "opened")
         // To the top a wheel at a time, and back.
         while scroll.top > 0 {
             await Self.wheel(scroll, 1000)
-            #expect(drawn(scroll), "blank at \(scroll.top) of \(scroll.height)")
+            await expectDrawn(scroll, "wheeling up")
         }
         while scroll.fromEnd > 1 {
             await Self.wheel(scroll, -1000)
-            #expect(drawn(scroll), "blank at \(scroll.top) of \(scroll.height)")
+            await expectDrawn(scroll, "wheeling down")
         }
         // Dragged on the scroller, to anywhere.
         for fraction in [0.0, 0.9, 0.1, 0.5, 1.0, 0.3, 0.05, 0.99, 0.0, 0.7] {
             scroll.contentView.scroll(to: NSPoint(x: 0, y: fraction * max(scroll.height - scroll.contentView.bounds.height, 0)))
             scroll.reflectScrolledClipView(scroll.contentView)
             await Self.settle(scroll)
-            #expect(drawn(scroll), "blank at \(scroll.top) of \(scroll.height)")
+            await expectDrawn(scroll, "dragged to \(fraction)")
         }
         // Resized.
         for width in [600.0, 1300, 900] {
             window.setContentSize(NSSize(width: width, height: 700))
             await Self.settle(scroll)
-            #expect(drawn(scroll), "blank at \(scroll.top) of \(scroll.height) at \(width) wide")
+            await expectDrawn(scroll, "at \(width) wide")
         }
     }
 

@@ -97,8 +97,10 @@ final class TranscriptScrollUITests: XCTestCase {
     }
 
     /// The owner's iPhone showed a long coordinator of tall reports blank from its header to its
-    /// composer, with only the arrow to the end. Opened, read up to its start a swipe at a time
-    /// and back down, and taken to its end by the arrow, it shows rows at every step.
+    /// composer, with only the arrow to the end. Its machine is on a slow link, as their phone
+    /// was: opened, it shows the latest events while its history comes. Read up while it does,
+    /// up to its start a swipe at a time and back down, and taken to its end by the arrow, it
+    /// shows rows at every step.
     @MainActor
     func testALongCoordinatorOfTallReportsStaysDrawn() throws {
         let environment = ProcessInfo.processInfo.environment
@@ -128,9 +130,19 @@ final class TranscriptScrollUITests: XCTestCase {
             shot.lifetime = .keepAlways
             add(shot)
         }
-        for second in 0..<5 {
-            sleep(1)
-            check("opened, after \(second + 1) s")
+        // Up the latest events, as the history comes in above them.
+        for swipe in 0..<2 {
+            transcript.swipeDown(velocity: .slow)
+            check("up the latest events, \(swipe + 1)")
+        }
+        // Kept, to tell from the run that the history came over the slow link after this.
+        let up = XCTAttachment(screenshot: app.screenshot())
+        up.name = "up the latest events"
+        up.lifetime = .keepAlways
+        add(up)
+        for wait in 0..<30 {
+            Thread.sleep(forTimeInterval: 1.5)
+            check("as the history came, \(wait)")
         }
         for swipe in 0..<12 {
             transcript.swipeDown(velocity: .fast)

@@ -152,7 +152,9 @@ final class ScreenshotTests: XCTestCase {
             shoot("ios-machines")
             #endif
             // A teammate's sheet: their role on all your machines or on each, and their devices.
-            let teammate = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'kim, '")).firstMatch
+            // A teammate's row holds their role menu, so the Mac reads it as a menu button.
+            let teammate = app.descendants(matching: .any).matching(NSPredicate(
+                format: "identifier BEGINSWITH 'person-' AND label BEGINSWITH 'kim, '")).firstMatch
             if wait(teammate, "Kim in People") {
                 reveal(teammate)
                 press(teammate)
@@ -280,7 +282,13 @@ final class ScreenshotTests: XCTestCase {
         settle()
         shoot(platform("artifact-card"))
         press(card)
-        for label in ["Fit Width", "Zoom Out", "Actual Size", "Zoom In", "Open in Browser"] {
+        // Open in Browser shows for a public link, or on the Mac; this mockup has no link.
+        #if os(macOS)
+        let labels = ["Fit Width", "Zoom Out", "Actual Size", "Zoom In", "Open in Browser"]
+        #else
+        let labels = ["Fit Width", "Zoom Out", "Actual Size", "Zoom In"]
+        #endif
+        for label in labels {
             _ = wait(app.buttons[label].firstMatch, "artifact viewer's \(label)")
         }
         settle()
@@ -591,7 +599,7 @@ final class ScreenshotTests: XCTestCase {
         press(terminal)
         app.typeKey(.return, modifierFlags: [])
         // The account in the Providers page's list, behind Activity.
-        let account = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Claude, devbox,'")).firstMatch
+        let account = app.buttons["providers.accounts.claude/id:claude"].firstMatch
         if wait(account, "Account added") {
             settle()
             shoot("mac-activity-login-added", screen: true)
@@ -600,7 +608,7 @@ final class ScreenshotTests: XCTestCase {
         // A second login, for Codex, cancelled from its detail. Its id is `codex-2`, as devbox
         // has a `codex` account already.
         if openAddAccount() {
-            let codex = app.buttons["provider-codex"].firstMatch
+            let codex = app.radioButtons["Codex"].firstMatch
             if wait(codex, "Codex choice") { press(codex) }
             onlyOnDevbox()
             if wait(start, "Log in on, for Codex") {
@@ -931,7 +939,7 @@ final class ScreenshotTests: XCTestCase {
 
     /// Scrolls the list on screen until `element` can be pressed: down first, then back up.
     private func reveal(_ element: XCUIElement) {
-        for step in 0..<12 where !element.isHittable {
+        for step in 0..<12 where !shown(element) {
             let down = step < 4
             #if os(iOS)
             if down { app.swipeUp(velocity: .slow) } else { app.swipeDown(velocity: .slow) }
@@ -940,6 +948,17 @@ final class ScreenshotTests: XCTestCase {
             #endif
             Thread.sleep(forTimeInterval: 0.5)
         }
+    }
+
+    /// Whether `element` is on screen. On the Mac by its frame in the window's: asked whether a
+    /// row of the MCP servers' table is hittable, XCTest failed to map the point it hit.
+    private func shown(_ element: XCUIElement) -> Bool {
+        #if os(macOS)
+        let window = app.windows.firstMatch.frame
+        return element.exists && window.contains(element.frame)
+        #else
+        return element.isHittable
+        #endif
     }
 
     /// Switches to the section named `name`: a tab on the iPhone, a sidebar row on the iPad and the Mac, found
@@ -1016,7 +1035,13 @@ final class ScreenshotTests: XCTestCase {
         }
         if sheet.exists { missed.append("the sheet closed") }
         #else
-        app.swipeDown(velocity: .fast)
+        // A sheet the height of the screen scrolls its form under a swipe: its Close, when it
+        // has one, closes it. The sheet's comes last in the tree, after the page's.
+        if let close = app.buttons.matching(NSPredicate(format: "label == 'Close'")).allElementsBoundByIndex.last, close.isHittable {
+            close.tap()
+        } else {
+            app.swipeDown(velocity: .fast)
+        }
         settle()
         #endif
     }
