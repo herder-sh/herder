@@ -145,7 +145,7 @@ struct BotsTests {
         #expect(fleet.status(elsewhere: 1) == "1 not managed from here")
         fleet.keep(["devbox"]) { _ in MachineBots(hostId: "devbox") { _ in .bots(bots: []) } }
         await fleet.reload()
-        #expect(fleet.status() == "No bots yet")
+        #expect(fleet.status() == "")
         #expect(fleet.status(elsewhere: 2) == "2 not managed from here")
     }
 

@@ -1285,7 +1285,7 @@ fn status_line(
         .collect();
     let mut parts = Vec::new();
     match states.len() {
-        0 if elsewhere == 0 => parts.push("No bots yet".to_owned()),
+        // With no bots it says nothing: Integrations is more than bots.
         0 => {}
         1 => parts.push("1 bot".to_owned()),
         n => parts.push(format!("{n} bots")),
