@@ -56,9 +56,12 @@ import Testing
         #expect(!fleet.showsIntegrations)
         fleet.setMachinesForTesting([machine("shared", name: "shared", sessions: [], role: .member)])
         #expect(!fleet.showsIntegrations)
+        #expect(!Sidebar.sections(fleet).map(\.title).contains("Integrations"))
         fleet.setMachinesForTesting([machine("shared", name: "shared", sessions: [], role: .member),
                                      machine("devbox", name: "devbox", sessions: [])])
         #expect(fleet.showsIntegrations)
+        // Owners find it in the sidebar, after Hub.
+        #expect(Sidebar.sections(fleet).map(\.title) == ["Sessions", "Machines", "Providers", "Hub", "Integrations", "Bots"])
         #expect(try Fleet.demo().showsIntegrations)
         #expect(Page.integrations.title(in: fleet) == "Integrations")
         #expect(CompactTab(.integrations) == .hub)
