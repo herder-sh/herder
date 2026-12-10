@@ -354,8 +354,12 @@ final class NearbyApproval {
                   let agreed = NearbyAgreement(mine: hello.mine, theirs: hello.key,
                                                joiner: (hello.key, nonce),
                                                approver: (hello.mine.publicKey, hello.mine.nonce)) else {
+                // Refused without a card: no request came of it.
                 Nearby.log.error("approval: a nonce that is not the one committed to")
-                if connectingPeer == peer { drop(hello.name) }
+                if connectingPeer == peer {
+                    connectingPeer = nil
+                    move(.listening)
+                }
                 return
             }
             agreement = agreed
