@@ -222,7 +222,9 @@ struct WelcomeView: View {
             #endif
         }
         .onAppear { Launch.mark(.content) }
-        .onChange(of: flow.step) { _, step in search(step == .nearby) }
+        // On appearing too, not only on a change: Welcome drawn again on the nearby step, as
+        // after a layout change, would otherwise show "Looking" with nothing searching.
+        .task(id: flow.step == .nearby) { search(flow.step == .nearby) }
         .onDisappear { search(false) }
         .task(id: flow.shared) {
             guard let link = flow.shared else {
@@ -397,17 +399,20 @@ struct WelcomeScreen: View {
     /// Where the other device shows its code, whichever it is.
     static let onYourOtherDevice = "Open herder on your iPhone or Mac and tap Add › A device of yours."
 
-    /// Waiting on a device of yours nearby: what to do there, then the code to check against its
-    /// screen while you approve there. Once it sends your machines, signing in follows.
+    /// Waiting on a device of yours nearby: what to do there, then one status line for each
+    /// step (looking, found and connecting, the code to check while you approve there), and how
+    /// it ended with what to do and Try Again. The QR code or link stays the way round
+    /// throughout. Once it sends your machines, signing in follows.
     private var nearbyStep: some View {
-        WelcomePage(title: "Set up from your other device",
-                    subtitle: "Open herder on your iPhone or Mac nearby. It will ask you to approve.",
-                    back: { flow.back() }) {
-            switch nearby?.state ?? .searching {
-            case .off, .searching:
+        let state = nearby?.state ?? .searching
+        return WelcomePage(title: "Set up from your other device",
+                           subtitle: "Open herder on your iPhone or Mac nearby. It will ask you to approve.",
+                           back: { flow.back() }) {
+            switch state {
+            case .off, .searching, .connecting:
                 HStack(spacing: Space.p8) {
                     ProgressView().controlSize(.small)
-                    Text("Looking for your other device…").font(Theme.body).foregroundStyle(Theme.secondary)
+                    Text(state.line).font(Theme.body).foregroundStyle(Theme.secondary)
                 }
                 .accessibilityIdentifier("nearby-searching")
             case .matching(let name, let code):
@@ -422,21 +427,36 @@ struct WelcomeScreen: View {
                 }
                 .padding(Theme.cellPadding)
                 .surface()
-                Text("Check that \(name) shows the same code, then approve there.")
-                    .font(Theme.body).foregroundStyle(Theme.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            case .joined(let name):
+                if let help = state.help {
+                    Text(help).font(Theme.body).foregroundStyle(Theme.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            case .joined:
                 HStack(spacing: Space.p6) {
                     Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.success)
-                    Text("\(name) sent your machines.").foregroundStyle(Theme.secondary)
+                    Text(state.line).foregroundStyle(Theme.secondary)
                 }
                 .font(Theme.body)
-            case .declined(let name):
-                Callout(.warning, title: "\(name) declined", message: "Go back to ask again, or use a QR code or link instead.")
-            case .failed(let why):
-                Callout(.danger, title: "Couldn’t get your machines", message: why)
+            case .notFound:
+                // Still looking: the spinner stays, with what to check.
+                HStack(spacing: Space.p8) {
+                    ProgressView().controlSize(.small)
+                    Text("Still looking…").font(Theme.body).foregroundStyle(Theme.secondary)
+                }
+                Callout(.warning, title: state.line, message: state.help ?? "")
+                    .accessibilityIdentifier("nearby-problem")
+            case .unreachable, .declined, .lost:
+                Callout(.warning, title: state.line, message: state.help ?? "")
+                    .accessibilityIdentifier("nearby-problem")
+            case .failed:
+                Callout(.danger, title: state.line, message: state.help ?? "")
+                    .accessibilityIdentifier("nearby-problem")
             }
         } dock: {
+            if state.retries, let nearby {
+                WelcomeButton(title: "Try Again", symbol: "arrow.clockwise") { nearby.retry() }
+                    .accessibilityIdentifier("nearby-retry")
+            }
             WelcomeButton(title: "Use a QR code or link instead", kind: .ghost) { flow.useCode() }
                 .accessibilityIdentifier("welcome-code")
         }

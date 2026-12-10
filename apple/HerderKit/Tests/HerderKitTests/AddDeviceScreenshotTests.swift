@@ -70,6 +70,29 @@ import Testing
         try shoot(addDevice(pair.approval, platform: platform), width: width, height: 960, named: "\(platform)-add-device-nearby.png")
     }
 
+    /// A new device found, connecting, before its request is up.
+    @Test(arguments: widths)
+    func drawsANearbyDeviceFound(width: Double, platform: String) throws {
+        let mac = platform == "mac"
+        let pair = NearbyTests.Pair(approver: mac ? "Tomas’s MacBook Pro" : "iPhone", joiner: mac ? "Tomas’s iPhone" : "Studio Mac")
+        pair.approval.start()
+        pair.air.find(pair.phone, pair.mac)
+        try shoot(addDevice(pair.approval, platform: platform), width: width, height: 860, named: "\(platform)-add-device-found.png")
+    }
+
+    /// The card that pops up when a new device goes away before it finished, rather than the
+    /// request vanishing.
+    @Test(arguments: widths)
+    func drawsTheNearbyCardOfARequestDropped(width: Double, platform: String) throws {
+        let mac = platform == "mac"
+        let pair = NearbyTests.Pair(approver: mac ? "Tomas’s MacBook Pro" : "Tomas’s iPhone", joiner: mac ? "Tomas’s iPhone" : "Studio Mac")
+        pair.meet()
+        pair.air.lose(pair.phone, pair.mac)
+        let (device, biometry) = Self.device(platform)
+        try shoot(NearbyPopup(approval: pair.approval, biometry: biometry, device: device),
+                  width: mac ? 460 : width, height: mac ? 240 : 300, touch: !mac, named: "\(platform)-nearby-dropped.png")
+    }
+
     /// The card that pops up on its own while herder is open and a new device nearby asks: a
     /// Mac's sheet over the window, and an iPhone's bottom sheet at its medium height.
     @Test(arguments: widths)

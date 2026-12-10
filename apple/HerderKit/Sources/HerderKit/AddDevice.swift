@@ -474,9 +474,10 @@ struct AddDeviceContent: View {
 }
 
 /// A new device nearby, on Add › A device of yours and in the card that pops up on its own:
-/// while none asks, that this one is looking; then its request, the code both screens show, and
-/// Not now or Approve; then that the link went, or why not. It names the other device as it
-/// names itself, never assuming its kind.
+/// while none asks, that this one is looking; once one is found, that it connects; then its
+/// request, the code both screens show, and Not now or Approve; then that the link went, that
+/// the device went away before it finished, or why it could not look, with Try Again. It names
+/// the other device as it names itself, never assuming its kind.
 // screen: nearby-request
 struct NearbyRequestCard: View {
     let approval: NearbyApproval
@@ -489,19 +490,36 @@ struct NearbyRequestCard: View {
         case .asking(let request), .approving(let request):
             card(request)
         case .listening:
-            HStack(spacing: Space.p8) {
-                ProgressView().controlSize(.small)
-                Text("Looking nearby. Keep the new device close to this \(device).")
-                    .font(Theme.body).foregroundStyle(Theme.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .accessibilityIdentifier("nearby-listening")
+            status("Looking for new devices nearby…", hint: "Keep the new device close to this \(device).")
+                .accessibilityIdentifier("nearby-listening")
+        case .connecting(let name):
+            status("Found \(name), connecting…", hint: "Its request shows here in a moment.")
+                .accessibilityIdentifier("nearby-connecting")
         case .sent(let name):
             Callout(.success, title: "Sent to \(name)", message: "Finish on \(name): it signs in to each machine with your passkey.")
+        case .dropped(let name):
+            Callout(.warning, title: "Lost \(name)",
+                    message: "It went away before it finished. On \(name), choose Set up from my other device again.")
+                .accessibilityIdentifier("nearby-dropped")
         case .failed(let why):
-            Callout(.danger, title: "Couldn’t answer the device nearby", message: why)
+            Callout(tone: .danger, title: "Couldn’t look for devices nearby", message: why) {
+                Button("Try Again") { approval.retry() }
+                    .accessibilityIdentifier("nearby-retry")
+            }
         case .off:
             EmptyView()
+        }
+    }
+
+    /// A spinner, what this device is doing, and a hint under it.
+    private func status(_ line: String, hint: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Space.p8) {
+            ProgressView().controlSize(.small)
+            VStack(alignment: .leading, spacing: Space.p2) {
+                Text(line).font(Theme.body).foregroundStyle(Theme.secondary)
+                Text(hint).font(Theme.meta).foregroundStyle(Theme.tertiary)
+            }
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -540,7 +558,7 @@ struct NearbyRequestCard: View {
 }
 
 /// The card that pops up on its own while herder is in the foreground and a new device nearby
-/// asks: `NearbyRequestCard`, then Done once the link went. A bottom sheet on iPhone, a sheet
+/// asks: `NearbyRequestCard`, then Done once the link went or the device went away. A bottom sheet on iPhone, a sheet
 /// over the window on the Mac. Closing it is Not now.
 // screen: nearby-popup
 struct NearbyPopup: View {
@@ -551,7 +569,7 @@ struct NearbyPopup: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.p12) {
             NearbyRequestCard(approval: approval, biometry: biometry, device: device)
-            if case .sent = approval.state {
+            if approval.state.closes {
                 HStack {
                     Spacer()
                     ActionButton(title: "Done", style: .primary) { approval.resume() }
