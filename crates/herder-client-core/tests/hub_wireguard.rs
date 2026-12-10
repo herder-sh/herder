@@ -14,9 +14,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use herder_client_core::{
-    Client, ConnectionState, FleetLink, Machine, RouteKind, WireGuardKind, route_kind,
+    Client, ConnectionState, FleetLink, FleetMachine, Machine, RouteKind, WireGuardKind, route_kind,
 };
-use herder_daemon::auth::authenticator::Join;
+use herder_daemon::auth::authenticator::{Authenticator, Join};
 use herder_daemon::auth::control::{self, Request, Response};
 use herder_protocol::{
     AccountId, CommandBody, CommandResult, DeviceId, EventBody, HostId, PermissionMode, Provider,
@@ -506,8 +506,24 @@ async fn a_host_reaches_its_hub_through_the_hubs_wireguard_when_its_address_fail
 /// carries its sign-in pass, so the new device, which reaches no machine's own address, signs
 /// in to the hub through the pass's WireGuard peer, enrolls a key of its own there, and signs
 /// in to the host through the hub. The pass's key is never saved.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_new_device_signs_in_to_every_machine_through_the_hubs_sign_in_pass() {
+/// A hub with herder's WireGuard on and a host behind it, both owned by `client`'s person,
+/// and the link `client` shares of them: the hub first with its pass, the host also through
+/// the hub. Each machine has, besides its real loopback address that links leave out, only a
+/// home network address that no device reaches.
+struct Shared {
+    tmp: tempfile::TempDir,
+    hub: Daemon,
+    host: Daemon,
+    client: Client,
+    hub_passkey: Authenticator,
+    host_passkey: Authenticator,
+    hub_id: HostId,
+    host_id: HostId,
+    through_hub: String,
+    link: FleetLink,
+}
+
+async fn shared() -> Shared {
     let tmp = tempfile::tempdir().unwrap();
     let hub = Daemon::start(&tmp.path().join("hub"), true).await;
     let host_dir = tmp.path().join("host");
@@ -596,11 +612,46 @@ async fn a_new_device_signs_in_to_every_machine_through_the_hubs_sign_in_pass() 
     assert_eq!(on_link_hub.fingerprint, on_hub.fingerprint);
     assert_eq!(on_link_hub.hosts, [hub_home]);
     let pass = on_link_hub.pass.clone().expect("the hub's pass");
-    let peer = pass.wireguard.clone().expect("a WireGuard peer");
+    assert!(pass.wireguard.is_some(), "a WireGuard peer");
     assert_eq!(pass.relay, None);
     assert_eq!(on_link_hub.host_id.as_ref(), Some(&hub_id));
     assert_eq!(on_link_host.hosts, [host_home, through_hub.clone()]);
     assert_eq!(on_link_host.host_id.as_ref(), Some(&host_id));
+
+    Shared {
+        tmp,
+        hub,
+        host,
+        client,
+        hub_passkey,
+        host_passkey,
+        hub_id,
+        host_id,
+        through_hub,
+        link,
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_new_device_signs_in_to_every_machine_through_the_hubs_sign_in_pass() {
+    let Shared {
+        tmp,
+        hub,
+        host,
+        client,
+        hub_passkey,
+        host_passkey,
+        hub_id,
+        host_id,
+        through_hub,
+        link,
+    } = shared().await;
+    let (on_link_hub, on_link_host) = (&link.machines[0], &link.machines[1]);
+    let peer = on_link_hub
+        .pass
+        .clone()
+        .and_then(|pass| pass.wireguard)
+        .unwrap();
 
     // A new device signs in to the hub through the pass alone.
     let other_dir = tmp.path().join("other");
@@ -648,6 +699,107 @@ async fn a_new_device_signs_in_to_every_machine_through_the_hubs_sign_in_pass() 
     drop((client, other));
     host.stop().await;
     hub.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_device_with_no_passkey_joins_through_the_hubs_sign_in_pass_with_an_approved_code() {
+    let Shared {
+        tmp,
+        hub,
+        host,
+        client,
+        hub_passkey,
+        host_passkey,
+        hub_id,
+        host_id,
+        through_hub,
+        link,
+    } = shared().await;
+    let (on_link_hub, on_link_host) = (&link.machines[0], &link.machines[1]);
+    let peer = on_link_hub
+        .pass
+        .clone()
+        .and_then(|pass| pass.wireguard)
+        .unwrap();
+
+    // A terminal or the Linux app, with no passkey, takes the link: it reaches the hub through
+    // the pass alone, and the sharing device approves the code it shows.
+    let other_dir = tmp.path().join("other");
+    let other = Client::open(other_dir.to_str().unwrap().to_owned(), "herder-test".into()).unwrap();
+    let on_hub = log_in(&other, on_link_hub, &client, &hub_id, &hub_passkey).await;
+    assert_eq!(on_hub.host_id, hub_id);
+
+    // It enrolled a key of its own, at an address of its own, and kept nothing of the pass.
+    let wireguard_route = format!("wg://hub/{}", peer.enrollment.hub_address);
+    let profile = std::fs::read_to_string(other_dir.join("machines.json")).unwrap();
+    assert!(
+        !profile.contains(&peer.private_key),
+        "the pass's key is saved"
+    );
+    let (address, _) = enrolled_key(&other_dir);
+    assert_ne!(address, peer.enrollment.address);
+    machine_when(&other, |m| {
+        m.host_id == hub_id
+            && m.connection == ConnectionState::Connected
+            && m.address.as_ref() == Some(&wireguard_route)
+    })
+    .await;
+
+    // Then the host behind the hub, through the hub, with a code of its own.
+    log_in(&other, on_link_host, &client, &host_id, &host_passkey).await;
+    machine_when(&other, |m| {
+        m.host_id == host_id
+            && m.connection == ConnectionState::Connected
+            && m.address.as_ref() == Some(&through_hub)
+            && m.sessions.iter().any(|s| s.session_id.as_str() == "s1")
+    })
+    .await;
+
+    drop((client, other));
+    host.stop().await;
+    hub.stop().await;
+}
+
+/// Signs `device` in to `machine` of a link without a passkey, approved from `approver`, whose
+/// person has `passkey`, on `host_id`: the code `device` shows is the one the machine waits
+/// for.
+async fn log_in(
+    device: &Client,
+    machine: &FleetMachine,
+    approver: &Client,
+    host_id: &HostId,
+    passkey: &Authenticator,
+) -> Machine {
+    let (shown, code) = tokio::sync::oneshot::channel();
+    let login = {
+        let (device, machine) = (device.clone(), machine.clone());
+        tokio::spawn(async move {
+            device
+                .log_in(machine, move |code, _| {
+                    let _ = shown.send(code.to_owned());
+                })
+                .await
+        })
+    };
+    let code = tokio::time::timeout(TIMEOUT, code).await.unwrap().unwrap();
+    let CommandResult::PasskeyChallenge { challenge, .. } =
+        send(approver, host_id, CommandBody::PasskeyChallenge).await
+    else {
+        panic!("expected a passkey challenge");
+    };
+    let approve = CommandBody::ApproveLogin {
+        code,
+        assertion: Box::new(passkey.assert(&challenge)),
+    };
+    assert!(matches!(
+        send(approver, host_id, approve).await,
+        CommandResult::LoginApproved { .. }
+    ));
+    tokio::time::timeout(TIMEOUT, login)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap()
 }
 
 /// The hub's WireGuard public key, as this device saved its enrollment.

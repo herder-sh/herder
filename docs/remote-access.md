@@ -233,6 +233,25 @@ home, without Tailscale, could reach no machine of the link. So the link also ca
   with it), and keeps peers in memory only, so a restart drops them too. The relay refuses the
   token once it expired.
 
+### On Linux and in a terminal (P28.17)
+
+The Linux app and the TUI have no passkey. They take the same link and sign in with a code
+that a device of yours approves, over the pass's routes:
+
+- **Linux app**: Machines › **Add a Machine**, paste the link, **Sign in**.
+- **TUI**: press `a` (add machine) and paste the link, or paste it anywhere,
+  which opens the same dialog. After each machine, Enter goes on to the next.
+- **CLI**: `herder login '<herder://fleet link>'`.
+
+Each machine is signed in to in the link's order, hub first, with `Client::log_in`. That call
+takes the same routes as `sign_in_shared`: the hub through its pass, the machines behind it
+through `hub://`. The device shows a code for each, as a `herder://login` link and QR, and
+waits. You approve it in a herder app of yours (scan, or open the link, then Face ID), or with
+`/approve <code>` in a terminal that has your passkey. Once the hub says hello, the device
+enrolls its own WireGuard key and gets its own relay token on that connection, as above. The
+pass is never saved. A terminal that has a passkey of its own signs in with it instead
+(`sign_in_shared`), with no code.
+
 ### From a device nearby (P28.14, Apple only)
 
 A new Mac or iPhone can get the same link from a device of yours next to it, without a QR code
@@ -313,6 +332,7 @@ connection is needed; never a move mid-use.
 | Private keys never leave the device | Device keys, imported WireGuard private keys and hub-enrollment private keys stay in the device's profile (0600). Only public keys travel: `EnrollWireGuard`. The one exception is a sign-in pass's temporary key, which the hub makes and the fleet link carries (below). |
 | A fleet link grants network reach only | A sign-in pass (P28.13) lets whoever holds the link reach the hub's herder port through WireGuard, or knock on the relay, for 15 minutes: the same as anyone on the home network has. Inside, the hub's TLS, the device certificate and the person's passkey guard everything, as on the LAN. The link is shown only to the person sharing it, the temporary peer is limited like an enrolled device's key, kept in memory only and dropped after 15 minutes or at a restart, and the new device replaces the pass with routes of its own and saves none of it. |
 | A passkey assertion signs one device in, on one machine | A fake fleet link could name a fake hub that asks the real hub for a sign-in challenge under the attacker's device key, has the victim sign it with Face ID, and hands the assertion in itself; every herder passkey's WebAuthn origin is `https://herder.sh`, so the origin cannot tell. So no client signs a machine's challenge itself: it signs `bind_passkey_challenge` (`herder-protocol`), SHA-256 over a fixed label and, length-prefixed, the challenge, the machine certificate fingerprint it pinned for the connection, and its own device certificate fingerprint (P28.15). The machine recomputes it from its own certificate and the certificate of the connection that hands the assertion in, and refuses any other: a relayed assertion was bound to the fake hub, or to another device. This holds for every assertion: sign-in from a fleet link or by code, claims and invites with an existing passkey, approvals, merges, passkey changes and every command that needs a fresh one. A client from before is told to update herder. |
+| A login code signs one device in, on one machine | A fake fleet link could also name a fake hub that relays a terminal's or the Linux app's login to the real hub under the attacker's device key, and show the real hub's code to the victim, who approves it. So the code is not the machine's: the device commits to a random nonce in `start_login` (`login_commitment`), the machine answers `login_seed` with a random seed, the device reveals the nonce (`reveal_login`), and the machine answers `login_request` once it waits for the code. Both sides make the code with `login_code` (`herder-protocol`): SHA-256 over a fixed label and, each length-prefixed, the seed, the nonce, the certificate fingerprint the device pinned and its own certificate fingerprint. The machine computes it from its own certificate and the connection's, and waits only for that code (P28.17). A relaying fake hub must send its victim a seed before it learns the victim's nonce, and must commit to its own nonce at the real hub before it learns the real seed. So it cannot steer the 30-bit code its victim shows to the one the real hub waits for under the attacker's key. Each try costs a code the person approves and has a one-in-a-billion chance. A client from before cannot log in until it is updated. |
 | A device nearby gets a link only when you approve it | The device of yours listens only while herder is in the foreground on it, never in the background; a request pops up one card at a time and is never approved by itself; Not now ignores that device for ten minutes; a request shows the new device's name and a six-digit code from a committed key agreement that both screens show, to be matched by eye; approving takes the person's passkey; the link goes sealed with the agreed key, and its sign-in pass grants only 15 minutes of reach, as above. A fake link from a device in the middle gets it nothing more: its passkey sign-in is bound to the device and the hub it pinned (P28.15). |
 | Revocation | Revoking a device on the hub drops its WireGuard peer and refuses its relay token renewals; revoking it on a machine refuses it inside every route, as today. |
 | No clash with other VPNs | herder's WireGuard is userspace and herder-only: no system profile, routes or DNS. |

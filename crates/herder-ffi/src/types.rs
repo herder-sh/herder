@@ -1491,7 +1491,8 @@ pub enum SignIn {
     Passkey { assertion: PasskeyAssertion },
     ClaimOwnership { code: String, person: NewPerson },
     AcceptInvite { invite: String, person: NewPerson },
-    StartLogin,
+    StartLogin { commitment: String },
+    RevealLogin { nonce: String },
 }
 
 #[uniffi::remote(Record)]

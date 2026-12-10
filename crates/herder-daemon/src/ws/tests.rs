@@ -675,6 +675,27 @@ impl Client {
         challenge
     }
 
+    /// Starts a login after the sign-in challenge, with `nonce`, and returns the code a device
+    /// with certificate `device` shows when it pinned `daemon`.
+    async fn start_login(&mut self, nonce: &str, daemon: &str, device: &str) -> String {
+        self.send(&ClientMessage::SignIn(SignIn::StartLogin {
+            commitment: herder_protocol::login_commitment(nonce),
+        }))
+        .await;
+        let ServerMessage::LoginSeed { seed } = self.recv().await else {
+            panic!("expected a login seed");
+        };
+        self.send(&ClientMessage::SignIn(SignIn::RevealLogin {
+            nonce: nonce.to_owned(),
+        }))
+        .await;
+        assert!(matches!(
+            self.recv().await,
+            ServerMessage::LoginRequest { .. }
+        ));
+        herder_protocol::login_code(&seed, nonce, daemon, device)
+    }
+
     /// Reads the lists that follow the server hello.
     async fn lists(&mut self, hello: &ServerHello) {
         assert!(matches!(self.recv().await, ServerMessage::Sessions { .. }));
@@ -3139,6 +3160,89 @@ async fn a_passkey_sign_in_relayed_for_another_device_is_refused() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_login_code_relayed_for_another_device_signs_nobody_in() {
+    let daemon = Daemon::start_fresh().await;
+    let (passkey, _) =
+        crate::auth::authenticator::enroll(&daemon.auth, "tomas", Role::Owner, "fp-mac");
+    let mac = DeviceKey::generate().unwrap();
+    let mut phone = daemon.client_on(&mac, None).await;
+    phone
+        .sign_in(|challenge, _| SignIn::Passkey {
+            assertion: passkey.assert(&challenge),
+        })
+        .await;
+    let (victim, attacker) = (
+        DeviceKey::generate().unwrap(),
+        DeviceKey::generate().unwrap(),
+    );
+    // A fake hub at "fake-hub" relays the victim's login under the attacker's key. Whatever
+    // nonce it reveals and seed it forwards, the victim shows a code made with its own key and
+    // the fake hub's certificate.
+    let mut relay = daemon.client_on(&attacker, None).await;
+    relay.raw_sign_in_challenge().await;
+    let nonce = "victim-nonce-0123456789";
+    relay
+        .send(&ClientMessage::SignIn(SignIn::StartLogin {
+            commitment: herder_protocol::login_commitment(nonce),
+        }))
+        .await;
+    let ServerMessage::LoginSeed { seed } = relay.recv().await else {
+        panic!("expected a login seed");
+    };
+    relay
+        .send(&ClientMessage::SignIn(SignIn::RevealLogin {
+            nonce: nonce.to_owned(),
+        }))
+        .await;
+    assert!(matches!(
+        relay.recv().await,
+        ServerMessage::LoginRequest { .. }
+    ));
+    let shown = [
+        herder_protocol::login_code(&seed, nonce, "fake-hub", &victim.fingerprint()),
+        herder_protocol::login_code(&seed, nonce, &daemon.fingerprint, &victim.fingerprint()),
+    ];
+    for code in shown {
+        let approve = CommandBody::ApproveLogin {
+            code,
+            assertion: fresh(&mut phone, &passkey).await,
+        };
+        let answer = phone.answer("approve", approve).await;
+        assert!(
+            matches!(
+                answer,
+                ServerMessage::CommandRejected {
+                    error: ErrorInfo {
+                        code: ErrorCode::NotFound,
+                        ..
+                    },
+                    ..
+                }
+            ),
+            "the relayed code was answered {answer:?}"
+        );
+    }
+    assert!(!daemon.auth.is_paired(&attacker.fingerprint()));
+
+    // A nonce other than the one committed to is refused.
+    let mut liar = daemon.client_on(&attacker, None).await;
+    liar.raw_sign_in_challenge().await;
+    liar.send(&ClientMessage::SignIn(SignIn::StartLogin {
+        commitment: herder_protocol::login_commitment(nonce),
+    }))
+    .await;
+    assert!(matches!(liar.recv().await, ServerMessage::LoginSeed { .. }));
+    liar.send(&ClientMessage::SignIn(SignIn::RevealLogin {
+        nonce: "another-nonce-0123456789".into(),
+    }))
+    .await;
+    assert!(matches!(
+        liar.try_recv().await,
+        Some(ServerMessage::Error { .. }) | None
+    ));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_fresh_daemon_gets_its_first_owner_by_an_assertion_and_their_devices_need_no_code() {
     let daemon = Daemon::start_fresh().await;
     // Tomas created his passkey for another machine; his app carries its public key here.
@@ -3207,12 +3311,13 @@ async fn a_fresh_daemon_gets_its_first_owner_by_an_assertion_and_their_devices_n
         terminal.recv().await,
         ServerMessage::SignInChallenge { .. }
     ));
-    terminal
-        .send(&ClientMessage::SignIn(SignIn::StartLogin))
+    let code = terminal
+        .start_login(
+            "terminal-nonce-0123456789",
+            &daemon.fingerprint,
+            &terminal_key.fingerprint(),
+        )
         .await;
-    let ServerMessage::LoginRequest { code, .. } = terminal.recv().await else {
-        panic!("expected a login request");
-    };
     let ServerMessage::CommandAccepted {
         result: CommandResult::PasskeyChallenge { challenge, .. },
         ..
@@ -4054,9 +4159,8 @@ async fn a_terminal_without_a_passkey_asks_the_phone_and_waits_for_it() {
     let (mut mac, _, passkey) = owned_by_tomas(&daemon).await;
 
     // A terminal signs in with `herder login`, approved from the Mac.
-    let mut tui = daemon
-        .client_on(&DeviceKey::generate().unwrap(), None)
-        .await;
+    let tui_key = DeviceKey::generate().unwrap();
+    let mut tui = daemon.client_on(&tui_key, None).await;
     tui.send(&ClientMessage::Hello(ClientHello {
         protocol_version: PROTOCOL_VERSION,
         client: "herder-tui/0.17.0".into(),
@@ -4071,10 +4175,13 @@ async fn a_terminal_without_a_passkey_asks_the_phone_and_waits_for_it() {
         tui.recv().await,
         ServerMessage::SignInChallenge { .. }
     ));
-    tui.send(&ClientMessage::SignIn(SignIn::StartLogin)).await;
-    let ServerMessage::LoginRequest { code, .. } = tui.recv().await else {
-        panic!("expected a login request");
-    };
+    let code = tui
+        .start_login(
+            "tui-nonce-0123456789",
+            &daemon.fingerprint,
+            &tui_key.fingerprint(),
+        )
+        .await;
     let approve = CommandBody::ApproveLogin {
         code,
         assertion: fresh(&mut mac, &passkey).await,

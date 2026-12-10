@@ -225,7 +225,7 @@ pub use wireguard::{WireGuardKind, WireGuardTunnel};
 /// The version of this crate's public API, `API.md`. It goes up by one with every change
 /// that can break a client: anything removed, renamed or changed in what is listed there.
 /// Additions keep it.
-pub const CLIENT_API_VERSION: u32 = 28;
+pub const CLIENT_API_VERSION: u32 = 29;
 
 /// An account to add with [`Client::add_account`].
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -710,14 +710,8 @@ impl Client {
         fingerprint: String,
         passkeys: Vec<String>,
     ) -> Result<PendingSignIn, Error> {
-        let machine = FleetMachine {
-            hosts,
-            fingerprint,
-            name: None,
-            host_id: None,
-            pass: None,
-        };
-        self.sign_in_shared(machine, passkeys).await
+        self.sign_in_shared(FleetMachine::at(hosts, fingerprint), passkeys)
+            .await
     }
 
     /// [`Client::sign_in`] to `machine` of a [`FleetLink`], also through the routes the link
@@ -736,19 +730,21 @@ impl Client {
         sign_in::start(self, machine, passkeys).await
     }
 
-    /// Signs this device in to the machine at `hosts` with certificate `fingerprint` without
-    /// a passkey, as `herder login` does: the machine gives a code, passed to `shown` with
-    /// when it expires, and once an app of a person approves it (`approve_login`) this device
-    /// is that person's and the machine is saved. Fails with `Rejected` when the request
-    /// expires or the machine refuses it.
+    /// Signs this device in to `machine` without a passkey, as `herder login` does, through
+    /// the routes [`Client::sign_in_shared`] takes: the machine gives a code, passed to `shown`
+    /// with when it expires, and once an app of a person approves it (`approve_login`) this
+    /// device is that person's and the machine is saved. Signed in to a hub through its pass,
+    /// the device sets up routes of its own as [`Client::sign_in_shared`] does; the pass is
+    /// never saved. The code is bound to this connection ([`herder_protocol::login_code`]), so
+    /// a fake machine that relays the login gets nothing from its approval. Fails with
+    /// `Rejected` when the request expires or the machine refuses it.
     pub async fn log_in(
         &self,
-        hosts: Vec<String>,
-        fingerprint: String,
+        machine: FleetMachine,
         shown: impl FnOnce(&str, Timestamp) + Send,
     ) -> Result<Machine, Error> {
         self.live()?;
-        sign_in::log_in(self, &hosts, &fingerprint, shown).await
+        sign_in::log_in(self, machine, shown).await
     }
 
     /// Starts signing in with a browser to the login proxy in front of `address`, one of the

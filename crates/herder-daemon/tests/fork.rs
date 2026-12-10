@@ -791,7 +791,10 @@ async fn log_in(
         auth.approve_login(&owner, code).unwrap();
     };
     terminal
-        .log_in(vec![address.to_owned()], fingerprint.to_owned(), approve)
+        .log_in(
+            herder_client_core::FleetMachine::at(vec![address.to_owned()], fingerprint.to_owned()),
+            approve,
+        )
         .await
         .unwrap();
 }

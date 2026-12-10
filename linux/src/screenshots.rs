@@ -2552,3 +2552,21 @@ fn add_device_screenshots() {
         &dir.join("add-device.png"),
     );
 }
+
+/// Add a machine with a fleet link that carries the hub's sign-in pass, before signing in and
+/// waiting for the code's approval:
+/// `cargo test -p herder-gtk join_with_pass_screenshots -- --ignored` writes them to
+/// `docs/screenshots/linux-join-with-pass/`.
+#[gtk::test]
+#[ignore = "writes the PR's screenshots; needs a display"]
+fn join_with_pass_screenshots() {
+    crate::theme::load();
+    if let Some(settings) = gtk::Settings::default() {
+        settings.set_gtk_enable_animations(false);
+    }
+    let dir = out_dir("linux-join-with-pass");
+    let (window, _) = crate::view_tests::joining_with_pass();
+    window.set_size(1100, 760);
+    settle(Duration::from_millis(1500));
+    capture(&window.root(), &dir.join("waiting-for-approval.png"));
+}

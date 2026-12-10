@@ -6130,16 +6130,39 @@
           ]
         },
         {
-          "description": "Sign in a device that holds no passkey, such as a terminal: the daemon answers\n`login_request` with a code, and the device waits, for up to ten minutes, until an app\nof the person approves it with `approve_login`.",
+          "description": "Sign in a device that holds no passkey, such as a terminal: the daemon answers\n`login_seed`, the device reveals its nonce (`reveal_login`), the daemon answers\n`login_request`, and the device shows the code they make ([`login_code`]) and waits,\nfor up to ten minutes, until an app of the person approves it with `approve_login`.",
           "type": "object",
           "properties": {
+            "commitment": {
+              "description": "[`login_commitment`] of the nonce the device reveals next.",
+              "type": "string"
+            },
             "method": {
               "type": "string",
               "const": "start_login"
             }
           },
           "required": [
-            "method"
+            "method",
+            "commitment"
+          ]
+        },
+        {
+          "description": "The nonce of a `start_login`, sent once its `login_seed` came. Refused with\n`bad_request` when it is not what the device committed to.",
+          "type": "object",
+          "properties": {
+            "method": {
+              "type": "string",
+              "const": "reveal_login"
+            },
+            "nonce": {
+              "description": "Random text, 16 bytes' worth or more, so the commitment does not give it away.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "method",
+            "nonce"
           ]
         }
       ]

@@ -3,6 +3,8 @@
 //! Machine** signs this device in to the machines
 //! of a `herder://fleet` link an app of yours shares, or to one machine by its address and
 //! fingerprint, as `herder login` does: an app of yours approves this device with its passkey.
+//! A link's hub is reached through the sign-in pass the link carries, so this device joins
+//! from anywhere, and the machines behind the hub through it.
 //! Each card lists the machine's provider accounts; an owner removes one there, unless the
 //! machine's hub gives it.
 
@@ -507,15 +509,7 @@ pub fn targets(link: &str, address: &str, fingerprint: &str) -> Result<Vec<Fleet
             return Ok(fleet.machines);
         }
         return LoginUri::from_str(link)
-            .map(|login| {
-                vec![FleetMachine {
-                    hosts: login.hosts,
-                    fingerprint: login.fingerprint,
-                    name: None,
-                    host_id: None,
-                    pass: None,
-                }]
-            })
+            .map(|login| vec![FleetMachine::at(login.hosts, login.fingerprint)])
             .map_err(|err| err.to_string());
     }
     let (address, fingerprint) = (address.trim(), fingerprint.trim());
@@ -530,13 +524,10 @@ pub fn targets(link: &str, address: &str, fingerprint: &str) -> Result<Vec<Fleet
     if fingerprint.len() != 64 {
         return Err("A fingerprint is 64 hex digits.".to_owned());
     }
-    Ok(vec![FleetMachine {
-        hosts: vec![address.to_owned()],
+    Ok(vec![FleetMachine::at(
+        vec![address.to_owned()],
         fingerprint,
-        name: None,
-        host_id: None,
-        pass: None,
-    }])
+    )])
 }
 
 /// A machine's connection in words, with its round trip when connected.

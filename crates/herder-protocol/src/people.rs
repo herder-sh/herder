@@ -14,6 +14,11 @@
 //! connection ([`bind_passkey_challenge`]), so an assertion only ever works for the device that
 //! asked for it, on the daemon whose certificate that device pinned. A relying party's origin
 //! cannot do that here, as every herder passkey's is `https://herder.sh`.
+//!
+//! A login's code is bound the same way ([`login_code`]): the device commits to a nonce before
+//! the daemon sends its seed, and shows a code made from both and the two certificates. So a
+//! code a fake daemon relayed is not the code the real daemon waits for under the relaying
+//! device's key, and the fake daemon cannot pick a seed to make it so.
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -32,6 +37,28 @@ pub const PASSKEY_CHALLENGE_SECS: u64 = 60;
 /// What [`bind_passkey_challenge`] hashes first, so its hash is never another's.
 const BOUND_CHALLENGE_LABEL: &[u8] = b"herder passkey challenge v1";
 
+/// What [`login_commitment`] hashes first.
+const LOGIN_COMMITMENT_LABEL: &[u8] = b"herder login commitment v1";
+
+/// What [`login_code`] hashes first.
+const LOGIN_CODE_LABEL: &[u8] = b"herder login code v1";
+
+/// The characters of the codes a person reads and types: Crockford's base32, with no I, L, O or
+/// U to misread. 256 is a multiple of its length, so a random byte maps onto it without bias.
+pub const CODE_ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+
+/// SHA-256 over `label` then each of `fields`, prefixed by its length as eight big-endian
+/// bytes.
+fn labelled_hash(label: &[u8], fields: &[&str]) -> [u8; 32] {
+    let mut hash = Sha256::new();
+    hash.update(label);
+    for field in fields {
+        hash.update((field.len() as u64).to_be_bytes());
+        hash.update(field.as_bytes());
+    }
+    hash.finalize().into()
+}
+
 /// What a device's passkey signs for `challenge`, a daemon's [`PasskeyChallenge::challenge`]:
 /// SHA-256 over a fixed label then, each prefixed by its length as eight big-endian bytes, the
 /// challenge as the daemon sent it, `daemon`, the certificate fingerprint the device pinned for
@@ -42,17 +69,42 @@ const BOUND_CHALLENGE_LABEL: &[u8] = b"herder passkey challenge v1";
 /// that hands the assertion in, and refuses any other. So an assertion a fake daemon had signed
 /// signs it in nowhere, and nor does one handed in by another device than the one that asked.
 pub fn bind_passkey_challenge(challenge: &str, daemon: &str, device: &str) -> String {
-    let mut hash = Sha256::new();
-    hash.update(BOUND_CHALLENGE_LABEL);
-    for field in [
-        challenge.to_owned(),
-        daemon.to_ascii_lowercase(),
-        device.to_ascii_lowercase(),
-    ] {
-        hash.update((field.len() as u64).to_be_bytes());
-        hash.update(field.as_bytes());
-    }
-    URL_SAFE_NO_PAD.encode(hash.finalize())
+    let daemon = daemon.to_ascii_lowercase();
+    let device = device.to_ascii_lowercase();
+    URL_SAFE_NO_PAD.encode(labelled_hash(
+        BOUND_CHALLENGE_LABEL,
+        &[challenge, &daemon, &device],
+    ))
+}
+
+/// What a device sends in [`SignIn::StartLogin`] for `nonce`, the random text it reveals in
+/// [`SignIn::RevealLogin`]: SHA-256 over a fixed label then the nonce, prefixed by its length
+/// as eight big-endian bytes, as base64url.
+pub fn login_commitment(nonce: &str) -> String {
+    URL_SAFE_NO_PAD.encode(labelled_hash(LOGIN_COMMITMENT_LABEL, &[nonce]))
+}
+
+/// The code a device signing in without a passkey shows, `XXX-XXX`, and that an app of the
+/// person approves: SHA-256 over a fixed label then, each prefixed by its length as eight
+/// big-endian bytes, `seed` (the daemon's `login_seed`), `nonce` (the device's
+/// [`SignIn::RevealLogin`]), `daemon`, the certificate fingerprint the device pinned, and
+/// `device`, its own certificate's, in lowercase hex; its first six bytes, five bits each, as
+/// [`CODE_ALPHABET`].
+///
+/// The daemon computes it from its own certificate and the connection's, and waits for that
+/// code. A fake daemon that relays a login gets the real daemon's seed only after it committed
+/// to a nonce, and the device's nonce only after it sent its own seed, so it cannot make the
+/// code the device shows the one the real daemon waits for under the fake daemon's key.
+pub fn login_code(seed: &str, nonce: &str, daemon: &str, device: &str) -> String {
+    let daemon = daemon.to_ascii_lowercase();
+    let device = device.to_ascii_lowercase();
+    let hash = labelled_hash(LOGIN_CODE_LABEL, &[seed, nonce, &daemon, &device]);
+    let mut code: String = hash[..6]
+        .iter()
+        .map(|byte| char::from(CODE_ALPHABET[usize::from(byte & 31)]))
+        .collect();
+    code.insert(3, '-');
+    code
 }
 
 /// How a device the daemon does not know signs in, answering `sign_in_challenge`.
@@ -82,9 +134,19 @@ pub enum SignIn {
         person: NewPerson,
     },
     /// Sign in a device that holds no passkey, such as a terminal: the daemon answers
-    /// `login_request` with a code, and the device waits, for up to ten minutes, until an app
-    /// of the person approves it with `approve_login`.
-    StartLogin,
+    /// `login_seed`, the device reveals its nonce (`reveal_login`), the daemon answers
+    /// `login_request`, and the device shows the code they make ([`login_code`]) and waits,
+    /// for up to ten minutes, until an app of the person approves it with `approve_login`.
+    StartLogin {
+        /// [`login_commitment`] of the nonce the device reveals next.
+        commitment: String,
+    },
+    /// The nonce of a `start_login`, sent once its `login_seed` came. Refused with
+    /// `bad_request` when it is not what the device committed to.
+    RevealLogin {
+        /// Random text, 16 bytes' worth or more, so the commitment does not give it away.
+        nonce: String,
+    },
 }
 
 /// Why a daemon refused a sign-in by passkey, so the device can say what to do. It comes
@@ -293,4 +355,34 @@ pub enum LeftoverDecision {
     ItsMe,
     /// They are removed, with their devices.
     Remove,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_login_code_is_bound_to_both_certificates_and_both_parts() {
+        let code = login_code("seed", "nonce", "AA11", "bb22");
+        assert_eq!(code.len(), 7);
+        assert_eq!(code.as_bytes()[3], b'-');
+        assert!(
+            code.bytes()
+                .filter(|byte| *byte != b'-')
+                .all(|byte| CODE_ALPHABET.contains(&byte))
+        );
+        // Fingerprints compare in lowercase.
+        assert_eq!(code, login_code("seed", "nonce", "aa11", "BB22"));
+        for other in [
+            login_code("seed2", "nonce", "aa11", "bb22"),
+            login_code("seed", "nonce2", "aa11", "bb22"),
+            login_code("seed", "nonce", "aa12", "bb22"),
+            login_code("seed", "nonce", "aa11", "bb23"),
+            // Fields cannot run into each other.
+            login_code("seedn", "once", "aa11", "bb22"),
+        ] {
+            assert_ne!(code, other);
+        }
+        assert_ne!(login_commitment("nonce"), login_commitment("nonce2"));
+    }
 }

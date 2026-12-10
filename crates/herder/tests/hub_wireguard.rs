@@ -167,3 +167,110 @@ async fn an_owner_turns_the_hubs_wireguard_on_and_off() {
     );
     shutdown.cancel();
 }
+
+/// `herder login` with the `herder://fleet` link an app of the person shares, on a terminal
+/// that reaches the hub at no address of its own: it gets there through the link's sign-in
+/// pass, shows a code the owner approves, enrolls its own WireGuard key, and saves no pass.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_terminal_away_from_home_logs_in_with_a_fleet_link_through_the_hubs_pass() {
+    let dir = tempfile::tempdir().unwrap();
+    let shutdown = CancellationToken::new();
+    let hub = hub(&dir.path().join("hub"), shutdown.clone()).await;
+    let home = dir.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    log_in(&home, &hub).await;
+    let port = free_udp_port().to_string();
+    let endpoint = format!("127.0.0.1:{port}");
+    let args = [
+        "hub",
+        "wireguard",
+        "on",
+        "--endpoint",
+        &endpoint,
+        "--port",
+        &port,
+        "--machine",
+        "draugelis",
+    ];
+    stdout(&herder(&home, &args).await);
+
+    // The person's device shares the link. The hub is at home for it, at an address the
+    // terminal away from home does not reach: a link leaves out loopback.
+    let sharing = herder_client_core::Client::open(
+        home.join("config/herder").to_str().unwrap().to_owned(),
+        "herder-test".into(),
+    )
+    .unwrap();
+    let hub_id = HostId::new("draugelis");
+    sharing
+        .set_addresses(
+            hub_id.clone(),
+            vec!["192.0.2.1:7447".into(), hub.address.clone()],
+        )
+        .unwrap();
+    let link = tokio::time::timeout(TIMEOUT, async {
+        loop {
+            let connected = sharing.machines().iter().any(|m| {
+                m.connection == herder_client_core::ConnectionState::Connected
+                    && m.person_id.is_some()
+            });
+            if connected && let Ok(link) = sharing.share().await {
+                return link;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let peer = link.machines[0]
+        .pass
+        .clone()
+        .and_then(|pass| pass.wireguard)
+        .expect("the hub's WireGuard pass");
+    assert_eq!(link.machines[0].hosts, ["192.0.2.1:7447"]);
+    drop(sharing);
+
+    let away = dir.path().join("away");
+    std::fs::create_dir_all(&away).unwrap();
+    let mut child = tokio::process::Command::new(env!("CARGO_BIN_EXE_herder"))
+        .args(["login", &link.to_string()])
+        .env("HOME", &away)
+        .env("XDG_CONFIG_HOME", away.join("config"))
+        .stdout(std::process::Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let mut shown = Vec::new();
+    let code = tokio::time::timeout(TIMEOUT, async {
+        while let Some(line) = lines.next_line().await.unwrap() {
+            shown.push(line.clone());
+            if let Some((_, uri)) = line.split_once("open ") {
+                return uri.parse::<LoginUri>().unwrap().code;
+            }
+        }
+        panic!("herder login showed no link: {shown:?}");
+    })
+    .await
+    .unwrap();
+    hub.auth.approve_login(&hub.owner, &code).unwrap();
+    while let Some(line) = lines.next_line().await.unwrap() {
+        shown.push(line);
+    }
+    let status = tokio::time::timeout(TIMEOUT, child.wait()).await.unwrap();
+    let shown = shown.join("\n");
+    println!("$ herder login '<herder://fleet link>'\n{shown}");
+    assert!(status.unwrap().success(), "{shown}");
+    assert!(shown.contains("✓ Signed in to draugelis."), "{shown}");
+
+    let profile = std::fs::read_to_string(away.join("config/herder/machines.json")).unwrap();
+    assert!(
+        !profile.contains(&peer.private_key),
+        "the pass's key is saved"
+    );
+    let profile: serde_json::Value = serde_json::from_str(&profile).unwrap();
+    let enrollment = &profile["machines"][0]["wireguard"];
+    assert!(enrollment.is_object(), "no own WireGuard key: {profile}");
+    assert_ne!(enrollment["address"], peer.enrollment.address.as_str());
+    shutdown.cancel();
+}

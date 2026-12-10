@@ -715,7 +715,10 @@ fn two_hubs() -> Vec<herder_client_core::Machine> {
 /// The hub WireGuard switches this device asked for, by hub.
 type Switched = Rc<RefCell<Vec<(HostId, bool)>>>;
 
-struct FakeOps(Switched);
+/// The machines this device was asked to sign in to, by a link's dialog.
+pub type Logins = Rc<RefCell<Vec<herder_client_core::FleetMachine>>>;
+
+struct FakeOps(Switched, Logins);
 
 impl crate::machines::MachineOps for FakeOps {
     fn reconnect(&self, _: HostId) {}
@@ -725,12 +728,15 @@ impl crate::machines::MachineOps for FakeOps {
     fn forget(&self, _: HostId) -> Result<(), String> {
         Ok(())
     }
+    /// Waits for an approval that never comes, showing the code the machine gave.
     fn log_in(
         &self,
-        _: herder_client_core::FleetMachine,
-        _: Box<dyn Fn(String)>,
+        machine: herder_client_core::FleetMachine,
+        shown: Box<dyn Fn(String)>,
         _: Box<dyn FnOnce(Result<String, String>)>,
     ) {
+        self.1.borrow_mut().push(machine);
+        shown("K7Q-4PD".to_owned());
     }
     fn share(&self, done: Box<dyn FnOnce(Result<herder_client_core::FleetLink, String>)>) {
         done(Ok(shared_link()));
@@ -791,6 +797,91 @@ impl crate::machines::MachineOps for FakeOps {
     }
 }
 
+/// The `herder://fleet` link Add › A device of yours shares: the hub with its sign-in pass,
+/// at a home address, then a machine behind it.
+pub fn link_with_pass() -> herder_client_core::FleetLink {
+    use herder_client_core::{FleetLink, FleetMachine, FleetPerson};
+    use herder_protocol::{SignInPass, WireGuardEnrollment, WireGuardPass};
+    let fp = |c: &str| c.repeat(64);
+    let pass = SignInPass {
+        wireguard: Some(WireGuardPass {
+            private_key: "yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk=".into(),
+            enrollment: WireGuardEnrollment {
+                endpoint: "home.example.net:51900".into(),
+                hub_public_key: "HIgo9xNzJMWLKASShiTqIybxZ0U3wGLiUeJ1PKf8ykw=".into(),
+                address: "10.247.255.254".into(),
+                hub_address: "10.247.0.1:7447".into(),
+            },
+        }),
+        relay: None,
+    };
+    let hub_id = HostId::new("home-hub");
+    FleetLink {
+        person: FleetPerson {
+            name: "alice".into(),
+            passkeys: vec!["Y3JlZC0x".into()],
+        },
+        machines: vec![
+            FleetMachine {
+                hosts: vec!["192.168.1.5:7447".into()],
+                fingerprint: fp("a"),
+                name: Some("home-hub".into()),
+                host_id: Some(hub_id.clone()),
+                pass: Some(pass),
+            },
+            FleetMachine {
+                hosts: vec!["192.168.1.9:7447".into(), format!("hub://{hub_id}")],
+                fingerprint: fp("b"),
+                name: Some("devbox".into()),
+                host_id: Some(HostId::new("devbox")),
+                pass: None,
+            },
+        ],
+    }
+}
+
+/// A window whose Add a machine dialog took [`link_with_pass`] and is waiting for the code it
+/// shows to be approved, with the machines it was asked to sign in to.
+pub fn joining_with_pass() -> (MainWindow, Logins) {
+    adw::init().expect("libadwaita initializes");
+    let window = MainWindow::new(None);
+    let logins: Logins = Rc::default();
+    window.set_ops(Rc::new(FakeOps(Rc::default(), Rc::clone(&logins))));
+    window.show_machines(&two_hubs());
+    window.root().present();
+    window.open_link(&link_with_pass().to_string());
+    until("the add-machine dialog", || {
+        settle(Duration::from_millis(10));
+        has(&window.window_texts(), "Add a machine")
+    });
+    window.respond("sign-in");
+    until("the code", || {
+        settle(Duration::from_millis(10));
+        window
+            .window_texts()
+            .iter()
+            .any(|text| text.contains("K7Q-4PD"))
+    });
+    (window, logins)
+}
+
+#[gtk::test]
+fn a_fleet_link_signs_in_to_its_hub_through_the_pass_it_carries() {
+    let (window, logins) = joining_with_pass();
+    // The hub first, with its pass, so log_in reaches it away from home.
+    let first = logins.borrow()[0].clone();
+    assert_eq!(first, link_with_pass().machines[0]);
+    assert!(first.pass.is_some());
+    assert!(
+        window
+            .window_texts()
+            .iter()
+            .any(|text| text.contains("Approve this device to sign in to home-hub")),
+        "{:?}",
+        window.window_texts()
+    );
+}
+
 #[gtk::test]
 fn hub_hangs_each_hubs_machines_under_it_with_its_remote_access() {
     adw::init().expect("libadwaita initializes");
@@ -814,7 +905,7 @@ fn hub_hangs_each_hubs_machines_under_it_with_its_remote_access() {
         })
     }));
     let switched: Switched = Rc::default();
-    window.set_ops(Rc::new(FakeOps(Rc::clone(&switched))));
+    window.set_ops(Rc::new(FakeOps(Rc::clone(&switched), Rc::default())));
     window.show_machines(&two_hubs());
     window.pick_for_test(crate::lists::Section::Hub);
     window.root().present();
@@ -1219,7 +1310,7 @@ fn a_machine_page_shows_its_sections_and_sends_their_changes() {
         log.borrow_mut().push((host_id, command.clone()));
         Box::pin(async move { page_answers(&command) })
     }));
-    window.set_ops(Rc::new(FakeOps(Rc::default())));
+    window.set_ops(Rc::new(FakeOps(Rc::default(), Rc::default())));
     let fleet = page_fleet();
     window.show_machines(&fleet);
     window.pick_for_test(crate::lists::Section::Hub);
@@ -3841,7 +3932,7 @@ fn hubs_add_shows_a_device_of_yours_the_fleet_code_and_link() {
     window.set_sender(Rc::new(move |host_id: HostId, command| {
         Box::pin(async move { hub_answers(&host_id, &command) })
     }));
-    window.set_ops(Rc::new(FakeOps(Rc::default())));
+    window.set_ops(Rc::new(FakeOps(Rc::default(), Rc::default())));
     // Signed in as no person, this device has nothing to share.
     let mut strangers = hub_fleet();
     for machine in &mut strangers {

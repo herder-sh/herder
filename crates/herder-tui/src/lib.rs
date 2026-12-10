@@ -578,13 +578,13 @@ fn log_in(
     tokio::spawn(async move {
         let result = match passkey {
             Some(passkey) => passkey
-                .sign_in(&client, machine.hosts, machine.fingerprint)
+                .sign_in(&client, machine)
                 .await
                 .map_err(|err| format!("{err:#}")),
             None => {
                 let shown = tx.clone();
                 client
-                    .log_in(machine.hosts, machine.fingerprint, move |code, _| {
+                    .log_in(machine, move |code, _| {
                         let _ = shown.send(Msg::LoginCode(code.to_owned()));
                     })
                     .await

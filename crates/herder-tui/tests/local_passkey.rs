@@ -257,9 +257,12 @@ async fn a_terminal_claims_a_machine_and_approves_with_its_own_passkey() {
         let (hosts, fingerprint) = (invited.hosts.clone(), invited.fingerprint.clone());
         async move {
             server
-                .log_in(hosts, fingerprint, move |code, _| {
-                    let _ = code_tx.send(code.to_owned());
-                })
+                .log_in(
+                    herder_client_core::FleetMachine::at(hosts, fingerprint),
+                    move |code, _| {
+                        let _ = code_tx.send(code.to_owned());
+                    },
+                )
                 .await
         }
     });
@@ -383,8 +386,7 @@ async fn the_same_passkey_owns_a_second_machine_and_signs_in_new_terminals() {
     let sign_in = |passphrase: &'static str| {
         passkey::sign_in(
             &copied,
-            own.addresses.clone(),
-            own.fingerprint.clone(),
+            herder_client_core::FleetMachine::at(own.addresses.clone(), own.fingerprint.clone()),
             &passkey,
             passphrase,
         )
@@ -398,7 +400,12 @@ async fn the_same_passkey_owns_a_second_machine_and_signs_in_new_terminals() {
     // The TUI's add-machine dialog signs in the same way, asking for the passphrase.
     let tablet = tempfile::tempdir().unwrap();
     let added = Client::open(profile(tablet.path()), "herder-tui/test".into()).unwrap();
-    let add = || prompted.sign_in(&added, own.addresses.clone(), own.fingerprint.clone());
+    let add = || {
+        prompted.sign_in(
+            &added,
+            herder_client_core::FleetMachine::at(own.addresses.clone(), own.fingerprint.clone()),
+        )
+    };
     keyboard.typing(Some("not the passphrase"));
     assert!(add().await.is_err());
     keyboard.typing(Some(PASSPHRASE));

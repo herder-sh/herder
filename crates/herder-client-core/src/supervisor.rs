@@ -1695,6 +1695,7 @@ impl Supervisor {
             | ServerMessage::TerminalClosed { .. }
             | ServerMessage::Hello(_)
             | ServerMessage::SignInChallenge { .. }
+            | ServerMessage::LoginSeed { .. }
             | ServerMessage::LoginRequest { .. }
             | ServerMessage::CommandAccepted { .. }
             | ServerMessage::CommandRejected { .. }

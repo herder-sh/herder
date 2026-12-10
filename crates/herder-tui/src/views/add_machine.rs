@@ -1,6 +1,6 @@
 //! The add-machine dialog: the `herder://fleet` link an app shares, or a machine's address and
 //! fingerprint; then the fingerprint to check; then the code an app of yours approves; then the
-//! machine this terminal signed in to.
+//! machine this terminal signed in to; and so on for each machine of the link.
 
 use herder_client_core::{ConnectionState, FleetMachine, LoginUri, Machine};
 use ratatui::Frame;
@@ -114,18 +114,11 @@ pub(super) fn draw(frame: &mut Frame, area: Rect, app: &App, add: &AddMachine, h
             )
         }
         Step::SignedIn(machine) => (
-            vec![
-                Part::Text(format!("Signed in to {}.", machine.name), ui.strong()),
-                Part::Blank,
-                Part::Fact("host id", machine.host_id.to_string(), ui.text()),
-                Part::Fact("fingerprint", grouped(&machine.fingerprint), ui.text()),
-                Part::Blank,
-                Part::Text(
-                    "Its sessions show in the list as it connects.".into(),
-                    ui.muted(),
-                ),
-            ],
-            vec![Hint::new("enter", "done")],
+            signed_in(ui, machine, add.next.first()),
+            vec![Hint::new(
+                "enter",
+                if add.next.is_empty() { "done" } else { "next" },
+            )],
         ),
     };
     let dialog = Dialog::new(ui, "add machine", Size::Medium).hints(&hints);
@@ -240,6 +233,30 @@ fn grouped(fingerprint: &str) -> String {
 }
 
 /// The check before signing in: where to, and the fingerprint to compare.
+/// The machine just signed in to, and the link's next one, if any.
+fn signed_in<'a>(ui: Ui, machine: &Machine, next: Option<&FleetMachine>) -> Vec<Part<'a>> {
+    let mut parts = vec![
+        Part::Text(format!("Signed in to {}.", machine.name), ui.strong()),
+        Part::Blank,
+        Part::Fact("host id", machine.host_id.to_string(), ui.text()),
+        Part::Fact("fingerprint", grouped(&machine.fingerprint), ui.text()),
+        Part::Blank,
+        Part::Text(
+            "Its sessions show in the list as it connects.".into(),
+            ui.muted(),
+        ),
+    ];
+    if let Some(next) = next {
+        let name = next.name.clone().unwrap_or_else(|| next.hosts.join(", "));
+        parts.push(Part::Blank);
+        parts.push(Part::Text(
+            format!("Next from the link: {name}, with a code of its own."),
+            ui.text(),
+        ));
+    }
+    parts
+}
+
 fn confirm<'a>(app: &App, ui: Ui, machine: &FleetMachine) -> Vec<Part<'a>> {
     let fingerprint = machine.fingerprint.to_ascii_lowercase();
     let mut parts = vec![

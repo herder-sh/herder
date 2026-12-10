@@ -6,12 +6,17 @@
 //! terminal without one shows a code as a `herder://login` link and QR, and waits until an
 //! app of the person, or their terminal that has the passkey, approves it. Either way the
 //! terminal then gets its own device credential under that person.
+//!
+//! Given the `herder://fleet` link an app of the person shares (Add › A device of yours), it
+//! signs in to each of the link's machines that way, the hub first: through the hub's
+//! sign-in pass in the link when it has one, so a terminal away from home reaches the hub and
+//! then the machines behind it. The pass is never saved.
 
 use std::io::{BufRead as _, Write as _};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
-use herder_client_core::{Client, LoginUri, Machine, OwnUri};
+use herder_client_core::{Client, FleetLink, FleetMachine, LoginUri, Machine, OwnUri};
 use herder_daemon::auth::control::{self, Request, Response};
 use herder_protocol::Timestamp;
 use herder_tui::passkey::{self, InviteLink, LocalPasskey, Secret, Way};
@@ -21,8 +26,9 @@ use qrcode::render::unicode::Dense1x2;
 #[derive(clap::Args)]
 pub struct Args {
     /// The `herder://own` link `herder claim` shows, to become that machine's owner from this
-    /// terminal; a `herder://invite` link, to join; or a remote daemon's address, `host:port`
-    /// [default: the daemon running on this machine].
+    /// terminal; a `herder://invite` link, to join; the `herder://fleet` link an app of yours
+    /// shares, to sign in to its machines; or a remote daemon's address, `host:port` [default:
+    /// the daemon running on this machine].
     #[arg(value_name = "LINK|ADDRESS")]
     target: Option<String>,
     /// SHA-256 of the remote daemon's certificate, as the link `herder claim` shows there names
@@ -46,11 +52,9 @@ enum Target {
     Own(OwnUri),
     /// Join the machines of a `herder://invite` link.
     Invite(InviteLink),
-    /// Sign in to a machine that knows the person, or will once they approve.
-    Machine {
-        hosts: Vec<String>,
-        fingerprint: String,
-    },
+    /// Sign in to machines that know the person, or will once they approve: a fleet link's,
+    /// or the one at an address.
+    Machines(Vec<FleetMachine>),
 }
 
 impl Target {
@@ -60,17 +64,22 @@ impl Target {
             (Some(link), None) if link.starts_with("herder://invite") => {
                 Ok(Self::Invite(link.parse()?))
             }
-            (Some(link), _) if link.starts_with("herder://") => {
-                bail!("herder login takes a herder://own or herder://invite link, alone")
+            (Some(link), None) if link.starts_with("herder://fleet") => {
+                Ok(Self::Machines(link.parse::<FleetLink>()?.machines))
             }
-            (Some(address), Some(fingerprint)) => Ok(Self::Machine {
-                hosts: vec![address],
+            (Some(link), _) if link.starts_with("herder://") => {
+                bail!(
+                    "herder login takes a herder://own, herder://invite or herder://fleet link, alone"
+                )
+            }
+            (Some(address), Some(fingerprint)) => Ok(Self::Machines(vec![FleetMachine::at(
+                vec![address],
                 fingerprint,
-            }),
+            )])),
             (Some(_), None) => bail!("an address needs the daemon's --fingerprint"),
             (None, _) => {
                 let (hosts, fingerprint) = local(args.config)?;
-                Ok(Self::Machine { hosts, fingerprint })
+                Ok(Self::Machines(vec![FleetMachine::at(hosts, fingerprint)]))
             }
         }
     }
@@ -126,28 +135,51 @@ pub fn run(args: Args) -> Result<()> {
                 }
             }
         }
-        Target::Machine { hosts, fingerprint } => {
-            let machine = match &passkey {
+        Target::Machines(machines) => {
+            let passphrase = match &passkey {
                 Some(passkey) => {
                     println!(
                         "Signing in as {} with this terminal's passkey.",
                         passkey.name()
                     );
-                    let passphrase = rpassword::prompt_password("Passphrase: ")?;
-                    runtime.block_on(passkey::sign_in(
-                        &client,
-                        hosts,
-                        fingerprint,
-                        passkey,
-                        &passphrase,
-                    ))?
+                    Some(rpassword::prompt_password("Passphrase: ")?)
                 }
-                None => runtime.block_on(with_code(&client, hosts, fingerprint))?,
+                None => None,
             };
-            println!(
-                "✓ Signed in to {}. This terminal is listed under your devices.",
-                machine.name
-            );
+            let several = machines.len() > 1;
+            let mut failed = None;
+            // The hub comes first in a link, so the machines behind it are reached through it.
+            for machine in machines {
+                let name = machine
+                    .name
+                    .clone()
+                    .unwrap_or_else(|| machine.hosts.join(", "));
+                if several {
+                    println!("Signing in to {name}.");
+                }
+                let signed_in = match (&passkey, &passphrase) {
+                    (Some(passkey), Some(passphrase)) => {
+                        runtime.block_on(passkey::sign_in(&client, machine, passkey, passphrase))
+                    }
+                    _ => runtime
+                        .block_on(with_code(&client, machine))
+                        .map_err(anyhow::Error::from),
+                };
+                match signed_in {
+                    Ok(machine) => println!(
+                        "✓ Signed in to {}. This terminal is listed under your devices.",
+                        machine.name
+                    ),
+                    Err(err) if several => {
+                        eprintln!("herder: signing in to {name}: {err:#}");
+                        failed = Some(err);
+                    }
+                    Err(err) => return Err(err),
+                }
+            }
+            if let Some(err) = failed {
+                return Err(err.context("a machine of the link was not signed in to"));
+            }
         }
     }
     println!("Run `herder` to open it.");
@@ -224,11 +256,10 @@ impl Typed {
 /// Signs in without a passkey: shows the code, and waits until the person approves it.
 async fn with_code(
     client: &Client,
-    hosts: Vec<String>,
-    fingerprint: String,
+    machine: FleetMachine,
 ) -> Result<Machine, herder_client_core::Error> {
-    let shown_hosts = hosts.clone();
-    let shown_fingerprint = fingerprint.clone();
+    let shown_hosts = machine.hosts.clone();
+    let shown_fingerprint = machine.fingerprint.clone();
     let shown = move |code: &str, expires_at: Timestamp| {
         let uri = LoginUri {
             hosts: shown_hosts,
@@ -237,7 +268,7 @@ async fn with_code(
         };
         show(&uri, expires_at);
     };
-    client.log_in(hosts, fingerprint, shown).await
+    client.log_in(machine, shown).await
 }
 
 /// The addresses and certificate of the daemon running on this machine.
@@ -303,12 +334,22 @@ mod tests {
         ));
         assert!(matches!(
             target("10.0.4.17:7447", Some(&fp)),
-            Ok(Target::Machine { hosts, .. }) if hosts == ["10.0.4.17:7447"]
+            Ok(Target::Machines(machines)) if machines[0].hosts == ["10.0.4.17:7447"]
+        ));
+        // A fleet link signs in to each of its machines.
+        let fleet = format!(
+            "herder://fleet?person=alice&passkey=Y3JlZA&host=10.0.4.17%3A7447&fp={fp}&host=10.0.4.18%3A7447&fp={fp}"
+        );
+        assert!(matches!(
+            target(&fleet, None),
+            Ok(Target::Machines(machines)) if machines.len() == 2
         ));
         // A link names its own fingerprint, an address has none, and only these links sign in.
         assert!(target(&own, Some(&fp)).is_err());
+        assert!(target(&fleet, Some(&fp)).is_err());
         assert!(target("10.0.4.17:7447", None).is_err());
         assert!(target("herder://fleet?person=a", None).is_err());
+        assert!(target("herder://login?host=10.0.4.17%3A7447&fp=ab&code=K", None).is_err());
     }
 
     #[test]

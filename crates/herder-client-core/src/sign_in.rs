@@ -6,6 +6,11 @@
 //! which holds none, by waiting until an app approves the code it shows ([`Client::log_in`]).
 //! Once the daemon says hello the machine is saved, as pairing saves it.
 //!
+//! The code of a login is bound to this connection ([`herder_protocol::login_code`]): the
+//! device commits to a nonce, the daemon sends a seed, the device reveals the nonce, and shows
+//! a code made from both and the two certificates. A fake daemon relaying the login to a real
+//! one cannot make the code shown here the one the real daemon waits for under its own key.
+//!
 //! A hub signed in to through a fleet link's sign-in pass ([`herder_protocol::SignInPass`]) is
 //! reached through the pass's routes too. Once it says hello, this device sets up its own on
 //! the same connection: it enrolls a WireGuard key of its own where the pass had a WireGuard
@@ -17,8 +22,9 @@ use futures_util::SinkExt;
 use herder_protocol::{
     ClientHello, ClientMessage, Command, CommandBody, CommandResult, ErrorCode, ErrorInfo,
     PROTOCOL_VERSION, PasskeyChallenge, PasskeyCreation, ServerMessage, SignIn, SignInPass,
-    Timestamp, bind_passkey_challenge,
+    Timestamp, bind_passkey_challenge, login_code, login_commitment,
 };
+use ring::rand::{SecureRandom, SystemRandom};
 use tokio::sync::Mutex;
 use tokio_tungstenite::tungstenite::Message;
 use tracing::warn;
@@ -40,10 +46,12 @@ pub struct PendingSignIn {
     connection: Mutex<Option<Connection>>,
 }
 
-/// The connection a sign-in goes on, the machine it saves, and the pass it was reached with.
+/// The connection a sign-in goes on, the machine it saves, the fingerprint of this device's
+/// certificate on it, and the pass it was reached with.
 struct Connection {
     ws: Ws,
     saved: SavedMachine,
+    device: String,
     pass: Option<SignInPass>,
 }
 
@@ -102,6 +110,7 @@ pub(crate) async fn start(
         connection: Mutex::new(Some(Connection {
             ws,
             saved,
+            device: device.fingerprint(),
             pass: machine.pass,
         })),
     })
@@ -135,31 +144,58 @@ fn routes(pass: &SignInPass) -> Vec<String> {
 /// [`Client::log_in`].
 pub(crate) async fn log_in(
     client: &Client,
-    hosts: &[String],
-    fingerprint: &str,
+    machine: FleetMachine,
     shown: impl FnOnce(&str, Timestamp) + Send,
 ) -> Result<Machine, Error> {
-    let machine = FleetMachine {
-        hosts: hosts.to_vec(),
-        fingerprint: fingerprint.to_owned(),
-        name: None,
-        host_id: None,
-        pass: None,
-    };
     let pending = start(client, machine, Vec::new()).await?;
     let Some(mut connection) = pending.connection.into_inner() else {
         return Err(Error::Closed);
     };
-    connection.send(SignIn::StartLogin).await?;
-    let (code, expires_at) = match connection.answer(ANSWER_TIMEOUT).await? {
-        ServerMessage::LoginRequest { code, expires_at } => (code, expires_at),
+    let nonce = nonce()?;
+    connection
+        .send(SignIn::StartLogin {
+            commitment: login_commitment(&nonce),
+        })
+        .await?;
+    let seed = match connection.answer(ANSWER_TIMEOUT).await? {
+        ServerMessage::LoginSeed { seed } => seed,
         other => return Err(unexpected(other)),
     };
+    connection
+        .send(SignIn::RevealLogin {
+            nonce: nonce.clone(),
+        })
+        .await?;
+    // Shown once the machine waits for it, so an approval never comes before.
+    let expires_at = match connection.answer(ANSWER_TIMEOUT).await? {
+        ServerMessage::LoginRequest { expires_at } => expires_at,
+        other => return Err(unexpected(other)),
+    };
+    let code = login_code(
+        &seed,
+        &nonce,
+        &connection.saved.fingerprint,
+        &connection.device,
+    );
     shown(&code, expires_at);
     // The daemon says when the request ends; it answers by then.
     let left = expires_at.duration_since(Timestamp::now()).unsigned_abs();
     let answer = connection.answer(left + ANSWER_TIMEOUT).await?;
     connection.welcomed(client, answer).await
+}
+
+/// A login's nonce: 32 random bytes, as base64url.
+fn nonce() -> Result<String, Error> {
+    let mut bytes = [0u8; 32];
+    SystemRandom::new()
+        .fill(&mut bytes)
+        .map_err(|_| Error::Local {
+            message: "the system random number generator failed".to_owned(),
+        })?;
+    Ok(base64::Engine::encode(
+        &base64::engine::general_purpose::URL_SAFE_NO_PAD,
+        bytes,
+    ))
 }
 
 impl PendingSignIn {
@@ -183,7 +219,10 @@ impl PendingSignIn {
     /// approval, goes through [`Client::log_in`] instead. A sign-in finishes once: calling
     /// this again fails with `Closed`.
     pub async fn finish(&self, sign_in: SignIn) -> Result<Machine, Error> {
-        if matches!(sign_in, SignIn::StartLogin) {
+        if matches!(
+            sign_in,
+            SignIn::StartLogin { .. } | SignIn::RevealLogin { .. }
+        ) {
             return Err(Error::Local {
                 message: "a login waits for an app's approval; use log_in".to_owned(),
             });

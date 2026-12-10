@@ -1,4 +1,4 @@
-pub const CLIENT_API_VERSION: u32 = 28;
+pub const CLIENT_API_VERSION: u32 = 29;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewAccount {
@@ -160,8 +160,7 @@ impl Client {
 impl Client {
     pub async fn log_in(
         &self,
-        hosts: Vec<String>,
-        fingerprint: String,
+        machine: FleetMachine,
         shown: impl FnOnce(&str, Timestamp) + Send,
     ) -> Result<Machine, Error> {}
 }
@@ -510,6 +509,10 @@ pub struct FleetMachine {
     pub name: Option<String>,
     pub host_id: Option<HostId>,
     pub pass: Option<SignInPass>,
+}
+
+impl FleetMachine {
+    pub fn at(hosts: Vec<String>, fingerprint: String) -> Self {}
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
