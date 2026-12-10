@@ -166,11 +166,13 @@ final class TranscriptScrollTests {
     @Test func scrolledUpTheReaderKeepsTheirPlaceAsOutputComes() async throws {
         load()
         let scroll = try await open()
+        // By the view's top: the rows the move brings into view are drawn as it moves, so the
+        // transcript's height, and with it the distance from the end, settles only after.
         let start = scroll.top
         try await transcriptScroll.moveUp(scroll, by: 600)
         await Self.settle(scroll)
         let top = scroll.top
-        try #require(top < start && !scroll.atEnd, "\(scroll.position)\n\(transcriptLog())")
+        try #require(abs(start - top - 600) <= 1, "\(scroll.position)\n\(transcriptLog())")
         await reply(turn: "n1", words: 200)
         #expect(scroll.top == top)
         for words in stride(from: 0, to: 400, by: 40) {

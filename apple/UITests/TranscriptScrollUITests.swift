@@ -46,6 +46,7 @@ final class TranscriptScrollUITests: XCTestCase {
         app.buttons["Send"].tap()
         for _ in 0..<2 {
             sleep(1)
+            XCTAssertTrue(Self.aRoundInView(transcript), "the end of the transcript is out of view")
             XCTAssertTrue(Self.workingLineInView(transcript), "the working line at the end of the transcript is out of view")
             XCTAssertFalse(pill.exists, "the transcript left its end as rounds came")
         }
@@ -90,6 +91,7 @@ final class TranscriptScrollUITests: XCTestCase {
         pill.tap()
         XCTAssertTrue(pill.waitForNonExistence(timeout: 5))
         sleep(1)
+        XCTAssertTrue(Self.aRoundInView(transcript), "the arrow took the reader to a blank end")
         XCTAssertTrue(Self.workingLineInView(transcript), "the arrow did not take the reader to the end")
         XCTAssertFalse(pill.exists, "the transcript left its end again")
     }
@@ -169,6 +171,25 @@ final class TranscriptScrollUITests: XCTestCase {
         return (text ? [snapshot] : []) + snapshot.children.flatMap { shown(in: $0) }
     }
 
+    /// Whether a round shows in `transcript`, within ten seconds: from one snapshot of it at a
+    /// time. A round comes every 200 ms and takes the one before up out of view; the rounds
+    /// asked for one by one, near a second apiece on the simulator, were each answered for
+    /// another moment, and those in view had left it by the time they were asked.
+    @MainActor
+    private static func aRoundInView(_ transcript: XCUIElement) -> Bool {
+        let deadline = Date().addingTimeInterval(10)
+        repeat {
+            if let snapshot = try? transcript.snapshot() {
+                let view = snapshot.frame
+                if rounds(in: snapshot).contains(where: { $0.frame.maxY > view.minY && $0.frame.minY < view.maxY }) {
+                    return true
+                }
+            }
+            Thread.sleep(forTimeInterval: 0.1)
+        } while Date() < deadline
+        return false
+    }
+
     /// The working line stays below the streaming rounds. On a loaded simulator the snapshot
     /// can miss the round text views as they are replaced, even with the latest round on screen.
     @MainActor
@@ -236,5 +257,11 @@ final class TranscriptScrollUITests: XCTestCase {
     /// The text views in `snapshot`.
     private static func texts(in snapshot: XCUIElementSnapshot) -> [XCUIElementSnapshot] {
         (snapshot.elementType == .textView ? [snapshot] : []) + snapshot.children.flatMap { texts(in: $0) }
+    }
+
+    /// The rounds of work in `snapshot`.
+    private static func rounds(in snapshot: XCUIElementSnapshot) -> [XCUIElementSnapshot] {
+        let round = snapshot.elementType == .textView && (snapshot.value as? String)?.hasPrefix("Round ") == true
+        return (round ? [snapshot] : []) + snapshot.children.flatMap { rounds(in: $0) }
     }
 }
