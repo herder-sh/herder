@@ -60,6 +60,22 @@ final class WelcomeUITests: XCTestCase {
         attachScreenshot("mac-welcome-join")
     }
 
+    /// The owner's nearby path: the iPhone hands Welcome a `herder://fleet` link, and Join comes
+    /// up over Welcome with nothing else showing. Opening the link takes the same step. In 0.28.2
+    /// the window dimmed and Join hung off the screen, its header and button cut off.
+    func testAFleetLinkOpensJoinOverWelcome() throws {
+        let link = try XCTUnwrap(ProcessInfo.processInfo.environment["HERDER_PAIR_LINK"], "needs HERDER_PAIR_LINK")
+        XCTAssertTrue(element("welcome-existing").waitForExistence(timeout: 30), "Welcome did not show")
+        app.open(try XCTUnwrap(URL(string: link)))
+        let sheet = app.sheets.firstMatch
+        XCTAssertTrue(sheet.waitForExistence(timeout: 10), "no sheet came up")
+        XCTAssertTrue(sheet.buttons["join-fleet"].waitForExistence(timeout: 10), "Join shows no Sign in button")
+        XCTAssertTrue(sheet.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Sign in to your'")).firstMatch.exists,
+                      "Join shows no title")
+        expectLaidOut(sheet)
+        attachScreenshot("mac-welcome-join-link")
+    }
+
     // MARK: Helpers
 
     /// Presses "I already use herder" on Welcome; Add a machine's sheet, once it shows its link
@@ -83,13 +99,17 @@ final class WelcomeUITests: XCTestCase {
         app.descendants(matching: .any)[identifier].firstMatch
     }
 
-    /// The sheet has a size, within the window, and a Close button.
+    /// The sheet has a size, lies within the window, and shows its Close button and its footer's
+    /// button: a sheet hanging off the screen has them cut off.
     private func expectLaidOut(_ sheet: XCUIElement) {
-        let size = sheet.frame.size
-        XCTAssertTrue(size.width >= 400 && size.height >= 240, "the sheet is \(size)")
+        let frame = sheet.frame
+        XCTAssertTrue(frame.width >= 400 && frame.height >= 240, "the sheet is \(frame.size)")
         let window = app.windows.firstMatch.frame
-        XCTAssertLessThanOrEqual(size.height, window.height + 1, "the sheet is \(size), taller than the window \(window.size)")
-        XCTAssertTrue(sheet.buttons["Close"].exists, "the sheet shows no Close button")
+        XCTAssertTrue(window.insetBy(dx: -1, dy: -1).contains(frame), "the sheet \(frame) is not within the window \(window)")
+        XCTAssertTrue(sheet.buttons["Close"].isHittable, "the sheet's Close button cannot be clicked")
+        let footer = sheet.buttons.matching(NSPredicate(format: "identifier == 'join-fleet' OR label BEGINSWITH 'Continue'")).firstMatch
+        XCTAssertTrue(footer.exists, "the sheet shows no footer button")
+        XCTAssertTrue(frame.insetBy(dx: -1, dy: -1).contains(footer.frame), "the footer's button \(footer.frame) is cut off")
     }
 
     private func attachScreenshot(_ name: String) {

@@ -91,6 +91,9 @@ public struct HerderScene: Scene {
         #if os(macOS)
         // herder draws its own window: the sidebar runs up under the traffic lights.
         .windowStyle(.hiddenTitleBar)
+        // A fresh Mac's first window, Welcome, has room for the sheets it opens: sized from
+        // Welcome alone it came up 450 points tall.
+        .defaultSize(width: 1200, height: 800)
         #endif
         .commands { HerderCommands() }
         .onChange(of: scenePhase) { _, phase in
