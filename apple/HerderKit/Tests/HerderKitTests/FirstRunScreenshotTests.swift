@@ -8,8 +8,7 @@ import Testing
 
 /// Draws what a fresh install shows around Welcome, which `WelcomeScreenshotTests` draws: the
 /// splash, Welcome's pasted-link problem, the Mac window with one machine and no sessions yet,
-/// the demo's banner, and AWS sign-in with no machine to sign in on and with one that fails to
-/// list its profiles, each in light and dark. Attaches each; with `HERDER_SCREENSHOT_DIR` set,
+/// and the demo's banner, each in light and dark. Attaches each; with `HERDER_SCREENSHOT_DIR` set,
 /// also writes them there as `first-run-<name>-<light|dark>.png`.
 @MainActor @Suite(.serialized) struct FirstRunScreenshotTests {
     @Test func drawsTheSplash() async throws {
@@ -49,19 +48,6 @@ import Testing
             Theme.canvas
         }
         try await shoot(banner, width: 960, height: 120, named: "demo-banner-mac")
-    }
-
-    @Test func drawsAwsSignInWithNoMachine() async throws {
-        let sheet = AwsSignInSheet(fleet: try emptyFleet())
-        try await shoot(sheet, width: 560, height: 600, named: "aws-none-mac")
-    }
-
-    @Test func drawsAwsSignInWhenListingFails() async throws {
-        let fleet = try emptyFleet()
-        fleet.setMachinesForTesting([machine("studio", name: "studio", sessions: []),
-                                     machine("gpu", name: "build-runner-eu-west-1-gpu-large-07", sessions: [])])
-        let sheet = AwsSignInSheet(fleet: fleet)
-        try await shoot(sheet, width: 560, height: 600, named: "aws-failed-mac")
     }
 
     private func emptyFleet() throws -> Fleet {

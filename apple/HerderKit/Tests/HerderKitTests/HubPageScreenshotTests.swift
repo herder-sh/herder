@@ -32,7 +32,7 @@ import Testing
                     SecretAccess(id: 3, at: "2026-10-29T11:40:00Z", hostId: "work-mbp", sessionId: "s-deploy",
                                  purpose: nil, set: "prod", name: "DEPLOY_PEM"),
                     SecretAccess(id: 2, at: "2026-10-29T09:00:00Z", hostId: "trash-can-01", sessionId: nil,
-                                 purpose: "aws-sign-in", set: "prod", name: "STRIPE_KEY"),
+                                 purpose: "deploy", set: "prod", name: "STRIPE_KEY"),
                 ])
             default:
                 return .applied

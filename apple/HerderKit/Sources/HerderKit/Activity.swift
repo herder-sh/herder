@@ -2,13 +2,12 @@ import Foundation
 import Herder
 
 /// What a background job runs on a machine: an account's login, to add it or to log it in
-/// again, a provider CLI's installer or updater, an AWS IAM Identity Center sign-in, setting
-/// up a hub next to its daemon, or an update of the machine's herder.
+/// again, a provider CLI's installer or updater, setting up a hub next to its daemon, or an
+/// update of the machine's herder.
 enum JobKind: Hashable {
     case add(AccountId)
     case relogin(AccountId)
     case install(Provider)
-    case awsSignIn(profile: String)
     case hub
     case updateHerder
 }
@@ -23,7 +22,7 @@ struct JobKey: Hashable, Identifiable {
 }
 
 /// The long-running jobs this device started, kept while the app runs: CLI installs and
-/// updates, account logins, AWS sign-ins, hub setups and herder updates. Each but a hub
+/// updates, account logins, hub setups and herder updates. Each but a hub
 /// setup or a herder update runs in its own terminal on its machine; each stays listed until the
 /// user clears it once it has ended.
 ///
@@ -166,13 +165,6 @@ extension Fleet {
         run(JobKey(hostId: hostId, kind: .relogin(accountId)), TerminalConnection(hostId: hostId, terminalId: nil, relogin: accountId))
     }
 
-    /// Starts signing `hostId` in to the AWS `profile`, with the AWS CLI's device-code sign-in.
-    @discardableResult
-    func signInToAws(_ profile: String, on hostId: HostId) -> JobKey {
-        run(JobKey(hostId: hostId, kind: .awsSignIn(profile: profile)),
-            TerminalConnection(hostId: hostId, terminalId: nil, awsProfile: profile))
-    }
-
     /// Runs an ended job again, as it was started.
     func retry(_ key: JobKey) {
         guard let job = activity[key] else { return }
@@ -180,7 +172,6 @@ extension Fleet {
         case .install(let provider): install(provider, on: key.hostId)
         case .add: if let account = job.connection?.account { addAccount(account, on: key.hostId) }
         case .relogin(let id): relogin(id, on: key.hostId)
-        case .awsSignIn(let profile): signInToAws(profile, on: key.hostId)
         case .hub: setUpHub(on: key.hostId)
         case .updateHerder: updateHerder(on: key.hostId, when: job.update?.when ?? .idle)
         }
@@ -239,9 +230,6 @@ extension Fleet {
             return JobProgress(connection.state, added: machine?.accounts.contains { $0.accountId == id } == true)
         case .relogin:
             return JobProgress(relogin: connection.state)
-        case .awsSignIn:
-            return JobProgress(AwsSignInStatus(state: connection.state, refusal: connection.refusal,
-                                               terminalId: connection.terminalId, terminals: machine?.terminals ?? []))
         case .hub:
             return JobProgress(hub: job.hub)
         case .updateHerder:
@@ -267,13 +255,11 @@ enum JobProgress: Equatable {
     case starting
     /// The login runs, waiting on the user to finish the provider's own login.
     case running
-    /// The AWS CLI printed its device code; the user approves it in a browser.
-    case approve(AwsDeviceCode)
     /// The installer or updater runs; it needs no one.
     case installing
     /// The login ended and the machine lists the account.
     case added
-    /// The login or AWS sign-in ended signed in.
+    /// The login ended signed in.
     case signedIn
     /// The login's terminal ended without the account showing up, or was cancelled.
     case ended
@@ -339,20 +325,6 @@ enum JobProgress: Equatable {
         }
     }
 
-    /// An AWS sign-in's, from the status its machine reports.
-    init(_ status: AwsSignInStatus) {
-        switch status {
-        case .starting: self = .starting
-        case .waiting(let device): self = .approve(device)
-        case .signedIn: self = .signedIn
-        case .failed(let code): self = .failed(code.map { "aws sso login exited with \($0)." } ?? "aws sso login was stopped.")
-        case .refused(let reason): self = .failed(reason)
-        case .noSuchProfile: self = .failed("The machine has no such profile in ~/.aws/config.")
-        case .notInstalled: self = .failed("The AWS CLI is not installed on the machine.")
-        case .unlisted, .offline: self = .failed(status.label)
-        }
-    }
-
     /// The Activity list's groups, in the order it shows them.
     enum Group: CaseIterable {
         case needsYou, running, queued, done
@@ -369,7 +341,7 @@ enum JobProgress: Equatable {
 
     var group: Group {
         switch self {
-        case .running, .approve: .needsYou
+        case .running: .needsYou
         case .starting, .installing, .settingUpHub, .claimingHub, .waitingForTurns, .downloading, .restarting: .running
         case .queued: .queued
         case .added, .signedIn, .ended, .installed, .updated, .upToDate, .hubReady, .needsNewerHerder, .failed: .done
@@ -405,9 +377,6 @@ extension JobKey {
         case (.relogin, .signedIn): return "Signed in to \(name) again on \(machine)"
         case (.relogin, .failed): return "Signing in to \(name) again on \(machine) failed"
         case (.relogin, _): return "Sign in to \(name) again on \(machine)"
-        case (.awsSignIn(let profile), .signedIn): return "Signed in to AWS \(profile) on \(machine)"
-        case (.awsSignIn(let profile), .failed): return "AWS sign-in to \(profile) on \(machine) failed"
-        case (.awsSignIn(let profile), _): return "AWS sign-in to \(profile) on \(machine)"
         case (.hub, .hubReady(let name)): return "Ran \(name)"
         case (.hub, .failed), (.hub, .needsNewerHerder): return "Running a hub on \(machine) failed"
         case (.hub, _): return "Run a hub on \(machine)"
@@ -424,7 +393,7 @@ extension JobKey {
     var identity: String? {
         switch kind {
         case .add(let id), .relogin(let id): id
-        case .install, .awsSignIn, .hub, .updateHerder: nil
+        case .install, .hub, .updateHerder: nil
         }
     }
 }
@@ -440,7 +409,6 @@ extension JobProgress {
             before.map { $0.isEmpty ? "Running the vendor’s updater" : "From \($0) · running the vendor’s updater" }
                 ?? "Running the vendor’s installer"
         case .running: "Waiting for you to finish signing in"
-        case .approve(let device): "Approve code \(device.userCode) in the browser"
         case .installed(let version): version.isEmpty ? "Installed" : version
         case .updated(let from, let to): from.isEmpty || to.isEmpty ? "Updated" : "\(from) → \(to)"
         case .upToDate(let version): version.isEmpty ? "Already the latest" : "Already at \(version)"
@@ -465,7 +433,6 @@ extension JobProgress {
         case .queued: "Queued"
         case .starting: "Starting"
         case .running: "Waiting for you"
-        case .approve: "Approve in browser"
         case .installing: "Installing"
         case .added: "Added"
         case .signedIn: "Signed in"

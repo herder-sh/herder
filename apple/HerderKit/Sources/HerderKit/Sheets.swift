@@ -17,8 +17,6 @@ enum AppSheet: Identifiable, Hashable {
     case newProject
     /// A new provider account, on as many machines as are ticked.
     case addAccount
-    /// Signs every owned machine in to AWS IAM Identity Center.
-    case awsSignIn
     /// The installs, logins and sign-ins running, as a sheet on the iPhone.
     case activity
     /// A new skill, or one of the library's to edit.
@@ -59,7 +57,6 @@ extension AppSheet {
         case .newSession: ProjectPicker(fleet: fleet, newProject: false, picked: drafted)
         case .newProject: ProjectPicker(fleet: fleet, newProject: true, picked: drafted)
         case .addAccount: AddAccountSheet(fleet: fleet)
-        case .awsSignIn: AwsSignInSheet(fleet: fleet)
         case .activity: ActivitySheet(fleet: fleet)
         case .skill(let editing): SkillEditorSheet(fleet: fleet, editing: editing)
         case .importSkill: SkillImportSheet(fleet: fleet)

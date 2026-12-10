@@ -133,9 +133,6 @@ struct HubPane: View {
         Pane(fleet: fleet, title: "Hub", status: HubProblem.status(problems), switcher: switcher) {
             HubView(fleet: fleet, people: people, sheet: $sheet)
         } actions: {
-            if !AwsSignIn.machines(machines).isEmpty {
-                PaneButton(title: "AWS Sign-in", symbol: "key") { sheet = .awsSignIn }
-            }
             // Skills has no row in the sidebar: the library is the workspace's, set up here.
             HeaderButton(symbol: "book.closed") { pages.open(.skills) }
                 .help("Skills")
@@ -216,9 +213,6 @@ struct HubView: View {
         .toolbar {
             #if os(iOS)
             ActivityToolbarButton(fleet: fleet) { sheet = .activity }
-            if !AwsSignIn.machines(machines).isEmpty {
-                Button("AWS Sign-in", systemImage: "key") { sheet = .awsSignIn }
-            }
             AddMenu(canShare: fleet.canShare) { sheet = $0 }
             #endif
         }

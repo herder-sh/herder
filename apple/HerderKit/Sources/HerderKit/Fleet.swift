@@ -73,7 +73,7 @@ public final class Fleet {
     var claiming: ApprovalRequest?
     /// The hub setups waiting on their claim's approval; see `claim(_:)`.
     @ObservationIgnored var claims: [ApprovalRequest: CheckedContinuation<HostId, Error>] = [:]
-    /// The installs, logins and AWS sign-ins this device started; see `Activity`.
+    /// The installs and logins this device started; see `Activity`.
     var activity = Activity()
     /// Every owned machine's bots, as Integrations last asked; see `FleetBots`.
     var bots = FleetBots()

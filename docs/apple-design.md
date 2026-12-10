@@ -220,8 +220,7 @@ It is the sidebar's **Hub** row under Workspace and the iPhone's fourth tab, bad
 with how many things need you (`HubCount`). Every element is something you act on or need to
 understand your setup; what only diagnoses a machine is on that machine's page (§8.7).
 
-Its header reads "2 need you" or "Everything is set up", and has one **Add** (`AddMenu`), with
-AWS Sign-in while a machine has a profile. Add is a native menu that asks one question in plain
+Its header reads "2 need you" or "Everything is set up", and has one **Add** (`AddMenu`). Add is a native menu that asks one question in plain
 words (`AddChoice`): **A device of yours** ("iPhone, iPad or Mac: signs in as you to every
 machine", `AddDeviceSheet`, greyed until a machine knows this device as a person) or **A
 machine** ("A computer or server that runs agents", Add a machine). It is the pane header's
@@ -673,8 +672,7 @@ Machine.
 ### 4.9 Activity (`Activity`, `ActivityChip`, `ActivityPanel`)
 
 One place for everything long-running this device started: CLI installs and updates, account
-logins and Log In Again, AWS SSO sign-ins (`AwsSignInSheet` only picks the profile and machines,
-then hands each machine's sign-in to Activity). Starting one never opens a sheet. Jobs live
+logins and Log In Again. Starting one never opens a sheet. Jobs live
 while the app runs (`Fleet.activity`), each in its own terminal on its machine, and run whether
 their terminal is on screen or not.
 
@@ -683,11 +681,10 @@ their terminal is on screen or not.
   amber while one needs the user; a ✓ (or a red ! after a failure) once all have ended. Hidden
   with no jobs. On the iPhone, `ActivityToolbarButton` in each tab's toolbar opens the same
   list as a sheet (`AppSheet.activity`).
-- **List** (`ActivityList`): grouped as Needs you (a login waiting for its browser login, an AWS
-  code to approve), Running, Queued and Done (newest first). Each row: a title that says the
+- **List** (`ActivityList`): grouped as Needs you (a login waiting for its browser login), Running, Queued and Done (newest first). Each row: a title that says the
   outcome once ended ("Update Codex on work-mbp", "Updated Claude on work-mbp", "OpenCode on
   trash-can-01 failed"), a detail line (the versions, the step, or why it failed) and its
-  action: **Open login**, **Approve**, or **Retry**. **Clear finished** clears Done.
+  action: **Open login** or **Retry**. **Clear finished** clears Done.
 - **Detail** (`ActivityDetail`): the outcome chip, the warnings read out of the vendor's output
   (`VendorWarning`: a second, npm-installed Claude, with the command that removes it to copy),
   Cancel Login or Retry, the terminal and **Copy log** (`TerminalConnection.log`, the output

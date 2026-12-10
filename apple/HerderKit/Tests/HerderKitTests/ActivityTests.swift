@@ -69,8 +69,6 @@ struct ActivityTests {
         #expect(JobProgress.starting.group == .running && JobProgress.installing.group == .running)
         // A login waits on the user: amber, Needs you.
         #expect(JobProgress.running.group == .needsYou)
-        let device = AwsDeviceCode(verificationUrl: "https://device.sso.aws/?user_code=ABCD-EFGH", userCode: "ABCD-EFGH")
-        #expect(JobProgress.approve(device).group == .needsYou)
         for done in [JobProgress.added, .signedIn, .ended, .installed("1"), .updated(from: "1", to: "2"),
                      .upToDate("2"), .failed("no")] {
             #expect(done.group == .done && done.finished)
@@ -86,16 +84,6 @@ struct ActivityTests {
         // Cancelled: its terminal closed without a code.
         #expect(JobProgress(relogin: .exited(nil)) == .ended)
         #expect(JobProgress(relogin: .failed("offline")) == .failed("offline"))
-    }
-
-    @Test func anAwsSignInSaysWhatItWaitsFor() {
-        let device = AwsDeviceCode(verificationUrl: "https://device.sso.aws/", userCode: "ABCD-EFGH")
-        #expect(JobProgress(AwsSignInStatus.starting) == .starting)
-        #expect(JobProgress(AwsSignInStatus.waiting(device)) == .approve(device))
-        #expect(JobProgress(AwsSignInStatus.signedIn) == .signedIn)
-        #expect(JobProgress(AwsSignInStatus.failed(2)) == .failed("aws sso login exited with 2."))
-        #expect(JobProgress(AwsSignInStatus.notInstalled) == .failed("The AWS CLI is not installed on the machine."))
-        #expect(JobProgress(AwsSignInStatus.refused("Terminals are owner-only.")) == .failed("Terminals are owner-only."))
     }
 
     @Test func rowsNameTheJobAndItsOutcome() {
@@ -115,8 +103,6 @@ struct ActivityTests {
         #expect(JobKey(hostId: "box", kind: .relogin("work")).title(machine: "box", provider: "claude", progress: .signedIn,
                                                                      updating: false) == "Signed in to Claude again on box")
         #expect(JobKey(hostId: "box", kind: .install("claude")).identity == nil)
-        let aws = JobKey(hostId: "box", kind: .awsSignIn(profile: "prod"))
-        #expect(aws.title(machine: "box", provider: "", progress: .signedIn, updating: false) == "Signed in to AWS prod on box")
         #expect(JobProgress.updated(from: "2.1.303", to: "2.1.310").detail(machine: "box", before: "2.1.303")
             == "2.1.303 → 2.1.310")
         #expect(JobProgress.installing.detail(machine: "box", before: "0.48.0") == "From 0.48.0 · running the vendor’s updater")

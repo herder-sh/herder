@@ -406,12 +406,6 @@ name = "Add a hub login"
 apple = "AddProviderLoginSheet"
 linux = { todo = "P26.49" }
 
-[[screen]]
-id = "aws-sign-in"
-name = "AWS sign-in"
-apple = "AwsSignInSheet"
-linux = { todo = "P26.49" }
-
 # People, devices and passkeys
 
 [[screen]]
