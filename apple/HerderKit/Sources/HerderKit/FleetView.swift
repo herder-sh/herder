@@ -53,6 +53,10 @@ struct FleetView: View {
     /// Everyone on the machines: Hub lists them, and what needs you there counts on them.
     @State private var people: FleetPeople
     @State private var sheet: AppSheet?
+    #if os(macOS)
+    /// The window's height, which its sheets keep within.
+    @State private var sheetRoom = CGFloat.infinity
+    #endif
     @State private var item: SidebarItem = .board
     /// The pages open over the section, on the Mac and iPad.
     @State private var pages = PageStack()
@@ -224,6 +228,10 @@ struct FleetView: View {
                 self.sheet = next
             }
         }
+        #if os(macOS)
+        .environment(\.sheetRoom, sheetRoom)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { sheetRoom = $0 }
+        #endif
         #if os(iOS)
         .fullScreenCover(item: Binding(get: { sizeClass == .compact ? draft : nil }, set: { draft = $0 })) { draft in
             NavigationStack {

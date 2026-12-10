@@ -16,6 +16,7 @@ struct SheetScaffold<Content: View, Footer: View>: View {
     @ViewBuilder var footer: Footer
     @Environment(\.dismiss) private var dismiss
     @Environment(\.touchLayout) private var touch
+    @Environment(\.sheetRoom) private var room
 
     var body: some View {
         VStack(spacing: 0) {
@@ -54,11 +55,11 @@ struct SheetScaffold<Content: View, Footer: View>: View {
         .layer(.sheet)
         .interactiveDismissDisabled(busy)
         #if os(macOS)
-        // A size of its own: AppKit sizes the sheet's window from it. With only a flexible
-        // height (0.28.0), Add a machine opened from Welcome on a fresh Mac dimmed the window
-        // and showed nothing. A test drawing the iPhone's sheet on the Mac sets `touchLayout`:
-        // full width and up to its height, as there.
-        .frame(width: touch ? nil : 560, height: touch ? nil : height)
+        // A size of its own, AppKit sizes the sheet's window from it, and no taller than the
+        // window it comes up over: Join's 760 points over a fresh Mac's short Welcome window
+        // hung off the screen, its header and button cut off (0.28.2). A test drawing the
+        // iPhone's sheet on the Mac sets `touchLayout`: full width and up to its height, as there.
+        .frame(width: touch ? nil : 560, height: touch ? nil : max(240, min(height, room)))
         .frame(minHeight: touch ? 240 : nil, idealHeight: touch ? height : nil, maxHeight: touch ? height : nil)
         #else
         // The sheet's own glass would show the screen behind it under the footer, by the home
@@ -67,6 +68,11 @@ struct SheetScaffold<Content: View, Footer: View>: View {
         #endif
         .forcedColorScheme()
     }
+}
+
+extension EnvironmentValues {
+    /// The height of the window a Mac sheet comes up over, which the sheet keeps within.
+    @Entry var sheetRoom: CGFloat = .infinity
 }
 
 /// A numbered step of a sheet: its number in a circle, its title, then what it asks for.
