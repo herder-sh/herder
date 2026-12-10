@@ -206,8 +206,10 @@ impl Tool {
                  first, content grouped in cards, key numbers as stat tiles, colour only for \
                  status, light and dark (any `dark:` class makes the page follow the system; \
                  without one it stays light), and nothing scrolling sideways at 390px. \
-                 `herder artifact guide` has the details; check a page file with `herder \
-                 artifact preview FILE` at phone and desktop widths. At most 10 MiB; shorten \
+                 `herder artifact guide` has the details. Every call adds a permanent \
+                 version that readers can open, so check first: open a page file with \
+                 `herder artifact preview FILE` at phone and desktop widths and verify its \
+                 numbers and text before you publish. At most 10 MiB; shorten \
                  or downscale a recording that is larger. Never publish secrets, credentials or customer data: anyone \
                  with the link can open it. Returns `url`, the public link, and `expires_at`; \
                  `url` is absent unless the project permits public artifacts. Put `url` in your \

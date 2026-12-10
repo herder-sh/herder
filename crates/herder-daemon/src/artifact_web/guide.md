@@ -69,6 +69,9 @@ the same way.
 
 ## Check it before you publish
 
+Every `publish` adds a version that stays in the artifact's history, so a draft with a wrong
+number stays visible after you fix it. Check the page here first, numbers and text included.
+
 Run `herder artifact preview FILE` in the background and stop it when you are done. It
 prints a local link showing the page in the same viewer and sandbox as a published artifact
 (add `?view=preview` for the page alone) and picks up each save on reload. Look at it at
