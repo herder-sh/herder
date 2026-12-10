@@ -2700,6 +2700,7 @@ dependencies = [
  "herder-store",
  "libadwaita",
  "nix 0.32.0",
+ "qrcode",
  "regex",
  "serde_json",
  "similar 3.2.1",

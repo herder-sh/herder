@@ -21,7 +21,9 @@ profile as the TUI (`$XDG_CONFIG_HOME/herder`), so machines added in either show
   far it is reached and what it keeps), then the other machines, each opening its page with
   its connection, address, sessions and herder, to reconnect, rename or forget; then each
   hub's remote access: herder's WireGuard on it, which an owner turns on or off and this
-  device uses or not, and its Cloudflare tunnel and relay. **Add a Machine** signs this device in from the `herder://fleet` link an app of
+  device uses or not, and its Cloudflare tunnel and relay. Its one **Add** asks what to add:
+  **A device of yours** shows the `herder://fleet` link of every machine as a QR code to scan
+  on the new device, with **Copy Link**; **A machine** signs this device in from the `herder://fleet` link an app of
   yours shares, or by address and fingerprint, as `herder login` does: an app of yours approves
   it with its passkey.
 - **Integrations** (owners of a machine): the machines' Slack and Telegram bots, each with how

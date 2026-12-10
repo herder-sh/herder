@@ -1,7 +1,8 @@
 //! Hub, as the Mac app's: what needs you, each with its fix; each hub with the machines that
 //! sync to it under it, then the machines that sync to none; each hub's remote access; the
 //! updates that are out, and your devices. A hub's page and a machine's are a click away.
-//! **Add a machine** signs this device in, as [`crate::machines`] does.
+//! Its one **Add** asks what to add: **A device of yours** shows the link of every machine for
+//! it ([`crate::add_device`]); **A machine** signs this device in, as [`crate::machines`] does.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -229,6 +230,41 @@ pub struct HubPage {
     machines: Machines,
     sections: Sections,
     state: Rc<RefCell<HubState>>,
+    /// Add's A device of yours, greyed while this device has no machine to share.
+    add_device: adw::ActionRow,
+}
+
+/// What Hub's one Add adds, asked in plain words: a device of yours, which signs in as you to
+/// every machine, or a machine that runs agents.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AddChoice {
+    Device,
+    Machine,
+}
+
+impl AddChoice {
+    pub const ALL: [AddChoice; 2] = [AddChoice::Device, AddChoice::Machine];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            AddChoice::Device => "A device of yours",
+            AddChoice::Machine => "A machine",
+        }
+    }
+
+    fn detail(self) -> &'static str {
+        match self {
+            AddChoice::Device => "iPhone, iPad or Mac: signs in as you to every machine",
+            AddChoice::Machine => "A computer or server that runs agents",
+        }
+    }
+
+    fn icon(self) -> &'static str {
+        match self {
+            AddChoice::Device => "phone-symbolic",
+            AddChoice::Machine => "network-server-symbolic",
+        }
+    }
 }
 
 /// What Hub draws: its structure, each Remote access card by its line and marks, and what
@@ -269,13 +305,31 @@ impl HubPage {
         titles.set_valign(gtk::Align::Center);
         titles.append(&title);
         titles.append(&status);
-        let add = gtk::Button::builder()
-            .child(&{
-                let content = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-                content.append(&gtk::Image::from_icon_name("list-add-symbolic"));
-                content.append(&gtk::Label::new(Some("Add a machine")));
-                content
-            })
+        let choices = gtk::ListBox::builder()
+            .selection_mode(gtk::SelectionMode::None)
+            .build();
+        choices.add_css_class("boxed-list");
+        let mut rows = Vec::new();
+        for choice in AddChoice::ALL {
+            let row = adw::ActionRow::builder()
+                .title(choice.title())
+                .subtitle(choice.detail())
+                .activatable(true)
+                .build();
+            row.add_prefix(&gtk::Image::from_icon_name(choice.icon()));
+            choices.append(&row);
+            rows.push((choice, row));
+        }
+        let popover = gtk::Popover::builder().child(&choices).build();
+        let add = gtk::MenuButton::builder()
+            .child(
+                &adw::ButtonContent::builder()
+                    .icon_name("list-add-symbolic")
+                    .label("Add")
+                    .build(),
+            )
+            .popover(&popover)
+            .tooltip_text("Add a device of yours or a machine")
             .build();
         // Hub's one default action, as on the Mac and iPhone.
         add.add_css_class("suggested-action");
@@ -301,7 +355,9 @@ impl HubPage {
             machines: Machines::default(),
             sections: Sections::default(),
             state: Rc::default(),
+            add_device: rows[0].1.clone(),
         };
+        this.add_device.set_sensitive(false);
         let opener = this.clone();
         this.sections
             .set_open_hub(Rc::new(move |hub: &HostId| opener.open(hub)));
@@ -310,13 +366,14 @@ impl HubPage {
             .borrow()
             .reader
             .set_changed(Rc::new(move || changed.redraw_remote()));
-        let adder = this.clone();
-        add.connect_clicked(move |_| {
-            let add = adder.state.borrow().add.clone();
-            if let Some(add) = add {
-                add();
-            }
-        });
+        for (choice, row) in rows {
+            let adder = this.clone();
+            let popover = popover.clone();
+            row.connect_activated(move |_| {
+                popover.popdown();
+                adder.add(choice);
+            });
+        }
         let shown = this.clone();
         this.nav.connect_map(move |_| shown.refresh());
         let closed = this.clone();
@@ -346,7 +403,24 @@ impl HubPage {
         self.refresh();
     }
 
-    /// What the header's Add a machine does.
+    /// Opens what Add's `choice` adds.
+    pub fn add(&self, choice: AddChoice) {
+        match choice {
+            AddChoice::Device => {
+                if let Some(ops) = self.machines.ops() {
+                    crate::add_device::add_device(&self.nav, &ops);
+                }
+            }
+            AddChoice::Machine => {
+                let add = self.state.borrow().add.clone();
+                if let Some(add) = add {
+                    add();
+                }
+            }
+        }
+    }
+
+    /// What Add's A machine does.
     pub fn set_add(&self, add: Rc<dyn Fn()>) {
         self.sections.set_add_hub(Rc::clone(&add));
         self.state.borrow_mut().add = Some(add);
@@ -371,6 +445,9 @@ impl HubPage {
             return;
         }
         self.state.borrow_mut().all = machines.to_vec();
+        // A machine that knows this device as a person lists the machines to share.
+        self.add_device
+            .set_sensitive(machines.iter().any(|m| m.person_id.is_some()));
         self.sections.show(machines);
         self.refresh();
         let open = self.state.borrow().open.clone();
@@ -459,8 +536,7 @@ impl HubPage {
     fn fix(&self, fix: &Fix) {
         let sender = self.state.borrow().sender.clone();
         match fix {
-            // Add a device's sheet is not on Linux yet: its button does not show.
-            Fix::AddDevice => {}
+            Fix::AddDevice => self.add(AddChoice::Device),
             Fix::UpdateHerder(hosts) => {
                 let Some(sender) = sender else {
                     return;
@@ -712,8 +788,7 @@ impl HubPage {
         let (needing, updates): (Vec<Problem>, Vec<Problem>) =
             problems.iter().cloned().partition(|p| !p.suggestion);
         if !needing.is_empty() {
-            let can_fix: needs_you::CanFix = Rc::new(|fix: &Fix| *fix != Fix::AddDevice);
-            groups.push(needs_you::section(&needing, &can_fix, &fix));
+            groups.push(needs_you::section(&needing, &fix));
         }
         for (index, hub) in structure.hubs.iter().enumerate() {
             let group = adw::PreferencesGroup::new();

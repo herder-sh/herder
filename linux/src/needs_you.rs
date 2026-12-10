@@ -15,7 +15,7 @@ use crate::provider_versions::{self, is_newer, provider_name};
 /// What a problem's button does.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Fix {
-    /// Add a device's code, which another device of yours scans.
+    /// Show the code a new device of yours scans: Add › A device of yours.
     AddDevice,
     /// Update herder on these machines when they are idle.
     UpdateHerder(Vec<HostId>),
@@ -192,7 +192,7 @@ pub fn missing_devices(directory: &Directory) -> Vec<Problem> {
                     "Show the code here, and scan it on your {} to sign in to the rest.",
                     device.title()
                 ),
-                action: "Add a device".to_owned(),
+                action: "Show Code".to_owned(),
                 fix: Fix::AddDevice,
             })
         })
@@ -208,30 +208,19 @@ pub fn status(problems: &[Problem]) -> String {
     }
 }
 
-/// Whether Hub can run `fix` here: Add a device comes with its sheet.
-pub type CanFix = Rc<dyn Fn(&Fix) -> bool>;
-
 /// The top of Hub: each thing that needs you as a callout, with the button that fixes it.
 // screen: needs-you
-pub fn section(
-    problems: &[Problem],
-    can_fix: &CanFix,
-    fix: &Rc<dyn Fn(&Fix)>,
-) -> adw::PreferencesGroup {
+pub fn section(problems: &[Problem], fix: &Rc<dyn Fn(&Fix)>) -> adw::PreferencesGroup {
     let group = design::group("Needs you", None);
     for problem in problems {
-        let mut actions = Vec::new();
-        if can_fix(&problem.fix) {
-            let button = design::button(&problem.action, Kind::Secondary);
-            let (fix, wanted) = (Rc::clone(fix), problem.fix.clone());
-            button.connect_clicked(move |_| fix(&wanted));
-            actions.push(button);
-        }
+        let button = design::button(&problem.action, Kind::Secondary);
+        let (fix, wanted) = (Rc::clone(fix), problem.fix.clone());
+        button.connect_clicked(move |_| fix(&wanted));
         group.add(&design::callout(
             Tone::Warning,
             &problem.title,
             &problem.detail,
-            &actions,
+            &[button],
         ));
     }
     group
@@ -333,7 +322,7 @@ mod tests {
                 (
                     "Your iPhone isn’t on trash-can-01 yet",
                     "Show the code here, and scan it on your iPhone to sign in to the rest.",
-                    "Add a device"
+                    "Show Code"
                 ),
                 (
                     "herder 0.21.0 is out",
