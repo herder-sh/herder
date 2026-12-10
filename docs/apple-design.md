@@ -200,10 +200,8 @@ conversations people started with the bots, a section a bot, newest created firs
 by activity (§4.7's rows, the person and the
 place in the activity line), counted by what waits for you.
 
-Bots keeps the conversations; the bots themselves are managed in **Integrations** (§4.11). The
-pane's gear (the toolbar's on iPhone, while Bots shows), for owners, opens Integrations: the
-Mac selects its section, the iPhone pushes it (`Page.integrations`). A single bot's gear opens
-its page (`BotPage`) directly. **Add Bot** stays in the pane's header on the Mac. Screenshots:
+Bots keeps the conversations; the bots themselves are managed in **Integrations** (§4.11), a
+section of its own. A single bot's gear opens its page (`BotPage`) directly. **Add Bot** stays in the pane's header on the Mac. Screenshots:
 `mac-bots.png`, `mac-bots-session.png`, `ios-bots.png` (`ScreenshotTests`).
 
 ### 4.3 Pull Requests
@@ -751,8 +749,9 @@ and an iPhone (`welcome-<step>-<mac|iphone>.png`).
 ### 4.11 Integrations (`Integrations.swift`)
 
 For anyone who owns a machine (`Fleet.showsIntegrations`), demo or not: an **Integrations** row
-under Workspace after Hub (Mac sidebar, rail and switcher), and a link at the foot of Hub on
-iPhone. One calm page, two sections, no filters:
+after Hub (Mac sidebar, rail and switcher), and a tab of its own on iPhone (`CompactTab.integrations`),
+with a link in Hub's Workspace too. Integrations is not only bots: connected services and web
+artifacts. One calm page, two sections, no filters:
 
 - **Installed**: the fleet's Slack and Telegram bots (`InstalledBot`, from `FleetBots`), a row
   each with its logo tile, name, kind, machine and people, and its connection's `StatusChip`. A
@@ -762,7 +761,9 @@ iPhone. One calm page, two sections, no filters:
   machine that can't list its bots has a `BotsNote` line under them.
 - **Available**: the catalog (`Integration.catalog`) as cards: logo tile, name, one line of what
   it does. Slack and Telegram have **Install**, which opens Add Bot (`AppSheet.addBot`) on that
-  kind; every other entry says a quiet *Coming soon* and has no action.
+  kind. **Web artifacts** has a row per hub this device owns, saying whether they are on, which
+  opens their page (`WebArtifactsPage`). Every other entry says a quiet *Coming soon* and has
+  no action.
 
 The Mac pane's status line is `FleetBots.status`. Logos are in
 `Resources/IntegrationLogos` (sources and licences in its NOTICE.md). Screenshots:

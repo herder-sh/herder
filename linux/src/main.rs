@@ -125,6 +125,8 @@ mod transcript;
 #[cfg(all(test, target_os = "linux"))]
 mod view_tests;
 #[cfg(target_os = "linux")]
+mod web_artifacts;
+#[cfg(target_os = "linux")]
 mod window;
 
 #[cfg(target_os = "linux")]

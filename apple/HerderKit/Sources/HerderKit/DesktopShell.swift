@@ -153,16 +153,11 @@ struct DesktopShell: View {
                      status: BotSessions.status(groups), switcher: switcher) {
                     BotSessions(fleet: fleet, groups: groups, query: query, selection: $session)
                 } actions: {
-                    // One bot's opens its own page; every bot's, the bots' settings.
+                    // One bot's opens its own page; the bots' settings are in Integrations.
                     if let group = groups.first, id != nil {
                         HeaderButton(symbol: "gearshape") { pages.open(.bot(hostId: group.hostId, botId: group.botId)) }
                             .help("Bot settings")
                             .accessibilityLabel("Bot settings")
-                    } else if fleet.showsIntegrations {
-                        HeaderButton(symbol: "gearshape") { section.wrappedValue = .integrations }
-                            .help("Integrations")
-                            .accessibilityLabel("Integrations")
-                            .accessibilityIdentifier("bots-integrations")
                     }
                     PaneButton(title: "Add Bot", symbol: "plus", prominent: true) { sheet = .addBot(.slack) }
                         .disabled(fleet.botMachines.isEmpty)
@@ -406,6 +401,9 @@ struct Switcher {
         Button("Machines", systemImage: Self.machinesSymbol) { go(.machines) }
         Button("Providers", systemImage: Self.providersSymbol) { go(.providers) }
         Button("Hub", systemImage: Self.hubSymbol) { go(.hub) }
+        if fleet.showsIntegrations {
+            Button("Integrations", systemImage: Self.integrationsSymbol) { go(.integrations) }
+        }
         Button("Bots", systemImage: Self.botsSymbol) { go(.bots(nil)) }
         Divider()
         Button("Chats", systemImage: Self.chatSymbol) { go(.chats) }
@@ -442,14 +440,20 @@ struct Sidebar: View {
         let symbol: String
     }
 
-    /// The sections, in order.
-    static let sections: [Entry] = [
-        Entry(item: .board, title: "Sessions", symbol: Switcher.sessionsSymbol),
-        Entry(item: .machines, title: "Machines", symbol: Switcher.machinesSymbol),
-        Entry(item: .providers, title: "Providers", symbol: Switcher.providersSymbol),
-        Entry(item: .hub, title: "Hub", symbol: Switcher.hubSymbol),
-        Entry(item: .bots(nil), title: "Bots", symbol: Switcher.botsSymbol),
-    ]
+    /// The sections, in order; Integrations after Hub for those who own a machine.
+    @MainActor static func sections(_ fleet: Fleet) -> [Entry] {
+        var sections = [
+            Entry(item: .board, title: "Sessions", symbol: Switcher.sessionsSymbol),
+            Entry(item: .machines, title: "Machines", symbol: Switcher.machinesSymbol),
+            Entry(item: .providers, title: "Providers", symbol: Switcher.providersSymbol),
+            Entry(item: .hub, title: "Hub", symbol: Switcher.hubSymbol),
+            Entry(item: .bots(nil), title: "Bots", symbol: Switcher.botsSymbol),
+        ]
+        if fleet.showsIntegrations {
+            sections.insert(Entry(item: .integrations, title: "Integrations", symbol: Switcher.integrationsSymbol), at: 4)
+        }
+        return sections
+    }
     let fleet: Fleet
     @Binding var item: SidebarItem
     @Binding var session: SessionKey?
@@ -497,7 +501,7 @@ struct Sidebar: View {
             search
                 .padding(.bottom, Space.p12)
 
-            ForEach(Self.sections, id: \.title) { section in
+            ForEach(Self.sections(fleet), id: \.title) { section in
                 SidebarRow(title: section.title, symbol: section.symbol, selected: item == section.item) {
                     select(section.item)
                 }
@@ -669,7 +673,7 @@ private struct SidebarRail: View {
                 .frame(height: Sidebar.topBar, alignment: .bottom)
             IconButton(symbol: "magnifyingglass", help: "Search", action: search)
                 .padding(.bottom, Space.p12)
-            ForEach(Sidebar.sections, id: \.title) { section in
+            ForEach(Sidebar.sections(fleet), id: \.title) { section in
                 rail(section.symbol, section.title, section.item)
             }
             divider

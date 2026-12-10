@@ -30,6 +30,8 @@ enum Page: Hashable {
     /// Integrations, for owners: the fleet's bots and the catalog, opened from Hub or Bots on
     /// iPhone.
     case integrations
+    /// A hub's web artifacts, for its owners, opened from Integrations.
+    case webArtifacts(HostId)
 }
 
 extension Page {
@@ -64,6 +66,13 @@ extension Page {
             return "Remote access · \(name)"
         case .integrations:
             return "Integrations"
+        case .webArtifacts(let hub):
+            // With several hubs, the title says whose.
+            let hubs = fleet.machines.filter(\.isHub)
+            guard hubs.count > 1, let name = hubs.first(where: { $0.hostId == hub })?.name else {
+                return "Web artifacts"
+            }
+            return "Web artifacts · \(name)"
         }
     }
 
@@ -81,6 +90,7 @@ extension Page {
         case .bot(let hostId, let botId): BotPage(fleet: fleet, hostId: hostId, botId: botId)
         case .remoteAccess(let hub): RemoteAccessPage(fleet: fleet, hub: hub)
         case .integrations: IntegrationsView(fleet: fleet, sheet: sheet)
+        case .webArtifacts(let hub): WebArtifactsPage(fleet: fleet, hub: hub)
         }
     }
 }

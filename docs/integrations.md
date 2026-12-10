@@ -168,8 +168,9 @@ attention, What it provides, What it can access (scopes, secrets, projects), Set
 
 `apple/HerderKit/Sources/HerderKit/Integrations.swift`, for anyone who owns a machine
 (`Fleet.showsIntegrations`), on a real fleet and in the demo alike: **Integrations** under
-Workspace on the Mac (sidebar, rail, the title's switcher), **Hub › Integrations** on iPhone,
-and the gear of Bots on both. One page, no search or category chips while the catalog is this
+a top-level section of its own, not part of Bots: a row after Hub on the Mac (sidebar, rail,
+the title's switcher), a tab of its own on iPhone (and a link in Hub's Workspace), and a
+sidebar row in herder-gtk. Bots keeps its Add Bot; its settings are here. One page, no search or category chips while the catalog is this
 short:
 
 - **Installed** is the fleet's real bots (`InstalledBot`, from `FleetBots`): the tile, the name,
@@ -182,6 +183,14 @@ short:
   Telegram have **Install**, which opens Add Bot (`AppSheet.addBot`) on that kind: machine,
   name, the chat's app, its tokens, which go to the hub. GitHub, Linear, Jira, Sentry, Discord,
   Playwright, Figma, Postgres and PagerDuty say *Coming soon* and have no action.
+
+- **Web artifacts** sit in Available too, one row per hub this device owns
+  (`Fleet.webArtifactHubs`), with a link glyph on a neutral tile and whether they are on: "On ·
+  https://artifacts.example.com", or Off. The row opens their page (`WebArtifactsPage`): the
+  hub's `[hub.web]` settings (links on or off, the listener, the public URL, how long versions
+  are kept, the hub's disk or a bucket), Check, Apply, and what the hub publishes, each with
+  Unpublish. It is the only place they are set up in the apps; herder-gtk has the same
+  (`linux/src/web_artifacts.rs`). The TUI has no Integrations and keeps them in its hub settings.
 
 Bots, under Chats, keeps the bots' conversations only; Bot Settings is gone. Each tile shows the
 company's logo in white on its brand colour, the same in light and dark mode (`IntegrationLogo`;

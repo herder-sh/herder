@@ -1,6 +1,7 @@
 //! Integrations, for the owners of a machine, as the Mac app's: the machines' Slack and
 //! Telegram bots as what is installed, each opening its page, then the catalog, where Slack
-//! and Telegram install through Add Bot and the rest are coming soon (docs/integrations.md).
+//! and Telegram install through Add Bot, web artifacts open each owned hub's settings
+//! (`web_artifacts`), and the rest are coming soon (docs/integrations.md).
 //! The logos are the Mac app's files, under their licences
 //! (`apple/HerderKit/Sources/HerderKit/Resources/IntegrationLogos/NOTICE.md`).
 
@@ -14,7 +15,7 @@ use gtk::{gdk, glib};
 use herder_client_core::{ConnectionState, Machine};
 use herder_protocol::{
     Bot, BotDefaults, BotId, BotKind, BotState, BotStatus, BotUser, CommandBody, CommandResult,
-    HostId, PermissionMode, Provider, Role, SecretRef, SecretValue,
+    HostId, PermissionMode, Provider, Role, SecretRef, SecretValue, WebArtifacts,
 };
 
 use crate::hub::is_hub;
@@ -133,6 +134,11 @@ fn kind_logo(kind: BotKind) -> Option<&'static str> {
 /// An integration's tile: its logo in white on its brand's colour (`logo-<name>` in
 /// style.css); a neutral symbol for a chat with no logo.
 pub fn logo(name: Option<&str>, size: i32) -> gtk::Widget {
+    tile(name, "chat-bubbles-symbolic", size)
+}
+
+/// An integration's tile, with `icon` on the neutral tile when it has no logo.
+fn tile(name: Option<&str>, icon: &str, size: i32) -> gtk::Widget {
     let tile = gtk::Box::builder()
         .width_request(size)
         .height_request(size)
@@ -148,7 +154,11 @@ pub fn logo(name: Option<&str>, size: i32) -> gtk::Widget {
         });
     let image = match mark {
         Some(texture) => gtk::Image::from_paintable(Some(&texture)),
-        None => gtk::Image::from_icon_name("chat-bubbles-symbolic"),
+        None => {
+            // No brand colour under it: the glyph takes the text's, to read in light mode too.
+            tile.add_css_class("logo-neutral");
+            gtk::Image::from_icon_name(icon)
+        }
     };
     image.set_pixel_size(size * 3 / 5);
     image.set_halign(gtk::Align::Center);
@@ -372,6 +382,25 @@ fn installed(machines: &[Machine], bots: &HashMap<HostId, MachineBots>) -> Vec<I
 /// Shows a refusal over the window.
 pub type Toast = Rc<dyn Fn(&str)>;
 
+/// What Integrations draws: the installed bots, the notes of machines that can't list theirs,
+/// whether any is still being asked, and each owned hub's web artifacts row.
+#[derive(PartialEq)]
+struct Drawn {
+    installed: Vec<InstalledBot>,
+    notes: Vec<String>,
+    asking: bool,
+    web: Vec<WebRow>,
+}
+
+/// An owned hub's web artifacts, as their row says: the hub, its name when there are several
+/// to tell apart, and whether they are on.
+#[derive(Clone, PartialEq)]
+struct WebRow {
+    hub: HostId,
+    name: Option<String>,
+    status: String,
+}
+
 /// Integrations, with the bot pages it opens. Cheap to clone.
 // screen: integrations
 #[derive(Clone)]
@@ -388,7 +417,9 @@ struct State {
     bots: HashMap<HostId, MachineBots>,
     sender: Option<Sender>,
     /// What the page draws, as last drawn.
-    drawn: Option<(Vec<InstalledBot>, Vec<String>, bool)>,
+    drawn: Option<Drawn>,
+    /// Each owned hub's web artifacts, as last asked; `None` while asking.
+    web: HashMap<HostId, Option<Result<WebArtifacts, String>>>,
     groups: Vec<adw::PreferencesGroup>,
     /// The bot whose page is open, and the page its groups go in.
     open: Option<(HostId, BotId, adw::PreferencesPage)>,
@@ -476,19 +507,32 @@ impl IntegrationsPage {
             .iter()
             .map(|m| m.host_id.clone())
             .collect();
-        let fresh: Vec<HostId> = {
+        let hubs: Vec<HostId> = crate::web_artifacts::hubs(machines)
+            .iter()
+            .map(|m| m.host_id.clone())
+            .collect();
+        let (fresh, fresh_hubs): (Vec<HostId>, Vec<HostId>) = {
             let mut state = self.state.borrow_mut();
             state.machines = machines.to_vec();
             state.bots.retain(|host_id, _| listed.contains(host_id));
-            listed
-                .into_iter()
-                .filter(|host_id| !state.bots.contains_key(host_id))
-                .collect()
+            state.web.retain(|hub, _| hubs.contains(hub));
+            (
+                listed
+                    .into_iter()
+                    .filter(|host_id| !state.bots.contains_key(host_id))
+                    .collect(),
+                hubs.into_iter()
+                    .filter(|hub| !state.web.contains_key(hub))
+                    .collect(),
+            )
         };
         // Asked only while Integrations shows, as the Mac app does.
         if self.nav.is_mapped() {
             for host_id in fresh {
                 self.ask_bots(&host_id);
+            }
+            for hub in fresh_hubs {
+                self.ask_web(&hub);
             }
         }
         self.redraw();
@@ -496,13 +540,63 @@ impl IntegrationsPage {
 
     /// Asks every machine whose bots this device lists for them again.
     pub fn reload(&self) {
-        let hosts: Vec<HostId> = bot_machines(&self.state.borrow().machines)
-            .iter()
-            .map(|m| m.host_id.clone())
-            .collect();
+        let (hosts, hubs): (Vec<HostId>, Vec<HostId>) = {
+            let state = self.state.borrow();
+            (
+                bot_machines(&state.machines)
+                    .iter()
+                    .map(|m| m.host_id.clone())
+                    .collect(),
+                crate::web_artifacts::hubs(&state.machines)
+                    .iter()
+                    .map(|m| m.host_id.clone())
+                    .collect(),
+            )
+        };
         for host_id in hosts {
             self.ask_bots(&host_id);
         }
+        for hub in hubs {
+            self.ask_web(&hub);
+        }
+    }
+
+    /// Asks `hub` whether its web artifacts are on, for its row.
+    pub(crate) fn ask_web(&self, hub: &HostId) {
+        self.state
+            .borrow_mut()
+            .web
+            .entry(hub.clone())
+            .or_insert(None);
+        let Some(reply) = self.send(hub, CommandBody::GetWebArtifacts) else {
+            return;
+        };
+        let page = self.clone();
+        let hub = hub.clone();
+        glib::spawn_future_local(async move {
+            let web = match reply.await {
+                Ok(CommandResult::WebArtifacts { web_artifacts }) => Ok(*web_artifacts),
+                Ok(other) => Err(format!("The hub answered {other:?}")),
+                Err(err) => Err(err),
+            };
+            page.state.borrow_mut().web.insert(hub, Some(web));
+            page.redraw();
+        });
+    }
+
+    /// Shows `message` over the window.
+    pub(crate) fn toast(&self, message: &str) {
+        let toast = self.state.borrow().toast.clone();
+        if let Some(toast) = toast {
+            toast(message);
+        }
+    }
+
+    /// Opens the web artifacts of `hub`, as its row does.
+    pub fn open_web_artifacts(&self, hub: &HostId) {
+        let name = self.machine_name(hub);
+        self.pop_to_root();
+        crate::web_artifacts::WebArtifactsPage::open(self, &self.nav, hub, &name);
     }
 
     fn reload_status(&self) {
@@ -587,15 +681,45 @@ impl IntegrationsPage {
         };
         self.status.set_label(&status);
         self.redraw_open();
-        let drawn = (installed, notes, asking);
+        let drawn = Drawn {
+            installed,
+            notes,
+            asking,
+            web: self.web_rows(),
+        };
         if self.state.borrow().drawn.as_ref() == Some(&drawn) {
             return;
         }
-        self.draw(&drawn.0, &drawn.1, drawn.2);
+        self.draw(&drawn);
         self.state.borrow_mut().drawn = Some(drawn);
     }
 
-    fn draw(&self, installed: &[InstalledBot], notes: &[String], asking: bool) {
+    /// Each owned hub's web artifacts row.
+    fn web_rows(&self) -> Vec<WebRow> {
+        let state = self.state.borrow();
+        let hubs = crate::web_artifacts::hubs(&state.machines);
+        hubs.iter()
+            .map(|hub| WebRow {
+                hub: hub.host_id.clone(),
+                name: (hubs.len() > 1).then(|| hub.name.clone()),
+                status: state
+                    .web
+                    .get(&hub.host_id)
+                    .and_then(Option::as_ref)
+                    .map(crate::web_artifacts::status)
+                    .unwrap_or_default(),
+            })
+            .collect()
+    }
+
+    fn draw(&self, drawn: &Drawn) {
+        let Drawn {
+            installed,
+            notes,
+            asking,
+            web,
+        } = drawn;
+        let asking = *asking;
         let groups = std::mem::take(&mut self.state.borrow_mut().groups);
         for group in groups {
             self.page.remove(&group);
@@ -637,6 +761,9 @@ impl IntegrationsPage {
             row.add_suffix(&install);
             available.add(&row);
         }
+        for entry in web {
+            available.add(&self.web_row(entry));
+        }
         // The rest of the catalog is not ready: its names, in one quiet line.
         let soon: Vec<String> = CATALOG
             .iter()
@@ -667,6 +794,32 @@ impl IntegrationsPage {
             self.page.add(group);
         }
         self.state.borrow_mut().groups = groups;
+    }
+
+    /// Web artifacts on a hub: a link glyph, whether they are on and where, opening their
+    /// settings.
+    fn web_row(&self, entry: &WebRow) -> adw::ActionRow {
+        let status = if entry.status == "Off" {
+            "Off: public links for the files agents publish"
+        } else {
+            &entry.status
+        };
+        let subtitle: Vec<&str> = [entry.name.as_deref(), Some(status)]
+            .into_iter()
+            .flatten()
+            .filter(|part| !part.is_empty())
+            .collect();
+        let row = adw::ActionRow::builder()
+            .title("Web artifacts")
+            .subtitle(glib::markup_escape_text(&subtitle.join(" · ")))
+            .activatable(true)
+            .build();
+        row.add_prefix(&tile(None, "herder-link-symbolic", 34));
+        row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+        let page = self.clone();
+        let hub = entry.hub.clone();
+        row.connect_activated(move |_| page.open_web_artifacts(&hub));
+        row
     }
 
     fn installed_row(&self, bot: &InstalledBot) -> adw::ActionRow {
@@ -1132,7 +1285,7 @@ fn status_line(
         .collect();
     let mut parts = Vec::new();
     match states.len() {
-        0 if elsewhere == 0 => parts.push("No bots yet".to_owned()),
+        // With no bots it says nothing: Integrations is more than bots.
         0 => {}
         1 => parts.push("1 bot".to_owned()),
         n => parts.push(format!("{n} bots")),
