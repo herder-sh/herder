@@ -125,8 +125,11 @@ jobs:
             sample "$pid" 3 -mayDie -file "$RUNNER_TEMP/ios-samples/$(date +%H%M%S).txt" > /dev/null 2>&1 || true
             ls -t "$RUNNER_TEMP"/ios-samples/*.txt 2>/dev/null | tail -n +6 | xargs rm -f || true
           done &
-          # Not into the iPad's walk, whose app has the same name.
-          trap "kill $! 2>/dev/null" EXIT
+          # Not into the iPad's walk, whose app has the same name. And the transcript's own log
+          # (its geometry, each place it kept), which says what moved it frame after frame.
+          trap "kill $! 2>/dev/null; xcrun simctl spawn $device log show --last 60m --style compact \
+            --predicate 'subsystem == \"sh.herder.Herder\" AND category == \"transcript\"' \
+            > $RUNNER_TEMP/ios-samples/transcript.log 2>&1 || true" EXIT
           TEST_RUNNER_HERDER_PAIR_LINK=$(head -1 "$RUNNER_TEMP/ios-demo.out") \
           TEST_RUNNER_HERDER_PASSKEY=$(sed -n 2p "$RUNNER_TEMP/ios-demo.out") \
             xcodebuild test-without-building -quiet -skipPackagePluginValidation -project apple/herder.xcodeproj \
