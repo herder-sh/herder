@@ -586,7 +586,9 @@ button:hover,.button:hover{{background:var(--hover)}}
         "X-Content-Type-Options",
         HeaderValue::from_static("nosniff"),
     );
-    headers.insert("Referrer-Policy", HeaderValue::from_static("no-referrer"));
+    // Not `no-referrer`: under it browsers send `Origin: null` with this page's form posts,
+    // which `same_origin` then refuses. `same-origin` still sends no referrer elsewhere.
+    headers.insert("Referrer-Policy", HeaderValue::from_static("same-origin"));
     response
 }
 
@@ -780,6 +782,13 @@ mod tests {
         let status = response.status();
         let body = response.into_body().collect().await.unwrap().to_bytes();
         (status, String::from_utf8(body.to_vec()).unwrap())
+    }
+
+    /// Under `no-referrer`, Chromium sends `Origin: null` with the panel's form posts, so
+    /// every request failed `same_origin` in a real browser.
+    #[test]
+    fn the_panel_keeps_the_origin_on_its_form_posts() {
+        assert_eq!(page("", false).headers()["referrer-policy"], "same-origin");
     }
 
     #[tokio::test]
