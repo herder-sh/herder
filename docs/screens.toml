@@ -481,6 +481,12 @@ apple = "NearbyRequestCard"
 linux = { na = "Apple's Multipeer Connectivity carries it; Linux keeps the QR link, as Bluetooth is not worth its attack surface there" }
 
 [[screen]]
+id = "nearby-popup"
+name = "A new device nearby asks to join, popped up while herder is open"
+apple = "NearbyPopup"
+linux = { na = "Apple's Multipeer Connectivity carries it; Linux keeps the QR link, as Bluetooth is not worth its attack surface there" }
+
+[[screen]]
 id = "approve"
 name = "Approve a machine, or a terminal or browser sign-in"
 apple = "ApprovalSheet"

@@ -102,10 +102,10 @@ import Testing
         #expect(pair.joined.isEmpty)
     }
 
-    @Test func decliningTellsTheNewDevice() {
+    @Test func notNowTellsTheNewDevice() {
         let pair = Pair()
         pair.meet()
-        pair.approval.decline()
+        pair.approval.notNow()
         pair.air.flush()
         #expect(pair.approval.state == .listening)
         #expect(pair.join.state == .declined("Tomas’s iPhone"))
@@ -168,6 +168,69 @@ import Testing
         pair.air.lose(pair.phone, pair.mac)
         #expect(pair.approval.state == .listening)
         #expect(pair.join.state == .searching)
+    }
+
+    /// In the foreground a request pops its card up by itself; nothing is approved until you do.
+    @Test func aRequestPopsUpItsCardWhileInTheForeground() throws {
+        let pair = Pair()
+        pair.approval.foreground(true)
+        #expect(pair.approval.state == .listening && !pair.approval.popsUp)
+        pair.join.start()
+        pair.air.connect(pair.phone, pair.mac)
+        pair.air.flush()
+        #expect(pair.approval.popsUp)
+        let code = try #require(pair.approval.request?.code)
+        #expect(pair.join.state == .matching(name: "Tomas’s iPhone", code: code))
+        #expect(pair.confirmed == 0 && pair.shared == 0, "never approves by itself")
+    }
+
+    /// In the background herder does not listen: nothing advertises, and nobody answers.
+    @Test func theBackgroundHearsNothing() {
+        let pair = Pair()
+        pair.approval.foreground(true)
+        pair.approval.foreground(false)
+        #expect(pair.approval.state == .off && pair.phone.stops == 1)
+        pair.join.start()
+        pair.air.connect(pair.phone, pair.mac)
+        pair.air.flush()
+        #expect(pair.phone.sent.isEmpty && !pair.approval.popsUp)
+        #expect(pair.join.state == .searching)
+        // Back in the foreground it listens again.
+        pair.approval.foreground(true)
+        #expect(pair.approval.state == .listening && pair.phone.starts == 2)
+    }
+
+    /// Not now ignores that device for ten minutes, even searching again as a new peer, then
+    /// hears it again; Add › A device of yours hears it at once.
+    @Test func notNowIgnoresTheDeviceForTenMinutes() {
+        var now = Date(timeIntervalSince1970: 1_000_000)
+        let air = FakeAir()
+        let phone = air.transport("Tomas’s iPhone")
+        let approval = NearbyApproval(transport: phone, confirm: {}, share: { "" }, now: { now })
+        approval.foreground(true)
+        func ask() -> NearbyJoin {
+            let mac = air.transport("Studio Mac")
+            let join = NearbyJoin(transport: mac, name: "Studio Mac") { _ in }
+            join.start()
+            air.connect(phone, mac)
+            air.flush()
+            return join
+        }
+        _ = ask()
+        #expect(approval.popsUp)
+        approval.dismiss()
+        air.flush()
+        #expect(approval.state == .listening)
+        now += 9 * 60
+        _ = ask()
+        #expect(!approval.popsUp, "asked again within ten minutes")
+        now += 2 * 60
+        _ = ask()
+        #expect(approval.popsUp, "heard again after ten minutes")
+        approval.notNow()
+        approval.forgive()
+        _ = ask()
+        #expect(approval.popsUp, "Add › A device of yours hears it again at once")
     }
 
     @Test func theCodeIsSixDigitsInTwoGroups() {

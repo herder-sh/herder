@@ -406,15 +406,15 @@ extension FleetJoin {
 }
 
 /// Add › A device of yours: waits for the new device. It says what to do there, shows a
-/// request from a new Mac or iPhone nearby right here (`NearbyApproval`), and under it, as the
+/// request from a new Mac or iPhone nearby right here, in place of the card that pops up on its
+/// own (`NearbyApproval`, which it hears every device again for), and under it, as the
 /// fallback, the `herder://fleet` link of every machine this device has as a QR code to scan
-/// or a link to copy. The link is read from your connected machines as the sheet opens. It
-/// listens nearby while it is open, and only then.
+/// or a link to copy. The link is read from your connected machines as the sheet opens.
 // screen: add-device
 struct AddDeviceSheet: View {
     let fleet: Fleet
     @State private var link: Result<FleetLink, Error>?
-    @State private var nearby: NearbyApproval?
+    @Environment(\.nearbyApproval) private var nearby
 
     static let title = "Waiting for your new device…"
     static let subtitle = "On the new device, open herder and choose Set up from my other device."
@@ -433,13 +433,8 @@ struct AddDeviceSheet: View {
         .task {
             do { link = .success(try await fleet.client.share()) } catch { link = .failure(error) }
         }
-        .onAppear {
-            let approval = NearbyApproval(transport: MultipeerTransport(.listen, name: MultipeerTransport.deviceName),
-                                          confirm: NearbyApproval.passkey(), share: { try await fleet.shareLink() })
-            nearby = approval
-            approval.start()
-        }
-        .onDisappear { nearby?.stop() }
+        .onAppear { nearby?.forgive() }
+        .onDisappear { nearby?.resume() }
     }
 
     private var shared: FleetLink? {
@@ -478,9 +473,10 @@ struct AddDeviceContent: View {
     }
 }
 
-/// A new device nearby, on Add › A device of yours: while none asks, that this one is looking;
-/// then its request, the code both screens show, and Decline or Approve; then that the link
-/// went, or why not. It names the other device as it names itself, never assuming its kind.
+/// A new device nearby, on Add › A device of yours and in the card that pops up on its own:
+/// while none asks, that this one is looking; then its request, the code both screens show, and
+/// Not now or Approve; then that the link went, or why not. It names the other device as it
+/// names itself, never assuming its kind.
 // screen: nearby-request
 struct NearbyRequestCard: View {
     let approval: NearbyApproval
@@ -511,7 +507,7 @@ struct NearbyRequestCard: View {
 
     private func card(_ request: NearbyRequest) -> some View {
         VStack(alignment: .leading, spacing: Space.p12) {
-            Text("\(request.name) wants to sign in as you")
+            Text("\(request.name) wants to join your machines")
                 .font(Theme.label).foregroundStyle(Theme.text)
                 .fixedSize(horizontal: false, vertical: true)
             KeyValueList(keyWidth: 88) {
@@ -525,10 +521,14 @@ struct NearbyRequestCard: View {
             Text("Approve only if \(request.name) shows the same code.")
                 .font(Theme.meta).foregroundStyle(Theme.tertiary)
                 .fixedSize(horizontal: false, vertical: true)
+            if let problem = approval.problem {
+                Text(problem).font(Theme.meta).foregroundStyle(Theme.failure)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             HStack(spacing: Space.p8) {
                 Spacer()
-                ActionButton(title: "Decline", style: .secondary) { approval.decline() }
-                    .accessibilityIdentifier("nearby-decline")
+                ActionButton(title: "Not now", style: .secondary) { approval.notNow() }
+                    .accessibilityIdentifier("nearby-not-now")
                 ActionButton(title: "Approve with \(biometry)", style: .primary) { await approval.approve() }
                     .accessibilityIdentifier("nearby-approve")
             }
@@ -537,6 +537,39 @@ struct NearbyRequestCard: View {
         .surface()
         .accessibilityElement(children: .contain)
     }
+}
+
+/// The card that pops up on its own while herder is in the foreground and a new device nearby
+/// asks: `NearbyRequestCard`, then Done once the link went. A bottom sheet on iPhone, a sheet
+/// over the window on the Mac. Closing it is Not now.
+// screen: nearby-popup
+struct NearbyPopup: View {
+    let approval: NearbyApproval
+    var biometry = Biometry.name
+    var device = FleetJoin.device
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.p12) {
+            NearbyRequestCard(approval: approval, biometry: biometry, device: device)
+            if case .sent = approval.state {
+                HStack {
+                    Spacer()
+                    ActionButton(title: "Done", style: .primary) { approval.resume() }
+                        .frame(maxWidth: 120)
+                        .keyboardShortcut(.defaultAction)
+                }
+            }
+        }
+        .padding(Theme.margin)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .layer(.sheet)
+    }
+}
+
+extension EnvironmentValues {
+    /// Listening for a new device nearby while herder is in the foreground; nil while there is
+    /// nothing to share.
+    @Entry var nearbyApproval: NearbyApproval?
 }
 
 /// Copy Link, then Done.

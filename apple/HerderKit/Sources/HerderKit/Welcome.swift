@@ -394,14 +394,14 @@ struct WelcomeScreen: View {
 
     // MARK: From your other device
 
-    /// What to do on the other device, whichever it is.
+    /// Where the other device shows its code, whichever it is.
     static let onYourOtherDevice = "Open herder on your iPhone or Mac and tap Add › A device of yours."
 
     /// Waiting on a device of yours nearby: what to do there, then the code to check against its
     /// screen while you approve there. Once it sends your machines, signing in follows.
     private var nearbyStep: some View {
         WelcomePage(title: "Set up from your other device",
-                    subtitle: "\(Self.onYourOtherDevice) Keep it close to this \(here).",
+                    subtitle: "Open herder on your iPhone or Mac nearby. It will ask you to approve.",
                     back: { flow.back() }) {
             switch nearby?.state ?? .searching {
             case .off, .searching:

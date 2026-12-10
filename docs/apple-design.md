@@ -328,7 +328,11 @@ Face ID**; until one asks, a spinner says it is looking nearby. Under it, the fa
 this code**: the `herder://fleet` link of `Client::share()`, which names you and your passkeys as
 your connected machines list them, as a QR code (or why it could not make one), and one line: scan
 it or copy the link, it holds names and addresses, not keys, and each machine still asks for your
-passkey. The footer has **Copy Link** and **Done**. It listens nearby while open, and only then.
+passkey. The footer has **Copy Link** and **Done**. Opening it hears again a device Not now
+put off. While herder is in the foreground with machines to share, a request also pops up on its
+own (`NearbyPopup`: the same card, a bottom sheet at medium height on iPhone, a sheet over the
+window on the Mac), one at a time, after any other sheet closes; closing it is **Not now**, which
+ignores that device for ten minutes. In the background nothing listens.
 Its wording never assumes which device is which: a Mac approves a new iPhone as an iPhone
 approves a new Mac.
 
@@ -705,7 +709,7 @@ A device with no machines shows Welcome full screen, in place of the tabs or the
 - **I’m new to herder**: three steps, under a progress bar (`WelcomeProgress`: You · Machine ·
   Approve), each with one forward button.
 - **Set up from my other device**: nearby (P28.14). It says what to do on the other device
-  ("Open herder on your iPhone or Mac and tap Add › A device of yours"), looks for it, then
+  ("Open herder on your iPhone or Mac nearby. It will ask you to approve."), looks for it, then
   shows the code to compare while you approve there. Under the button, quietly, **Use a QR
   code or link instead**: the code your other device shows, scanned on iPhone (§4.4) or its link
   pasted on the Mac. Either way the machines it sends are signed in to right in Welcome (the

@@ -83,6 +83,10 @@ struct FleetView: View {
     @State private var putOff: Set<ActionRequest.ID> = []
     /// Welcome, on a device with no machines, until its new path is done.
     @State private var welcome: WelcomeFlow?
+    /// Listens for a new device nearby while herder is in the foreground with machines to share,
+    /// and pops its request up (`NearbyPopup`).
+    @State private var nearby: NearbyApproval
+    @Environment(\.scenePhase) private var scenePhase
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
@@ -91,6 +95,8 @@ struct FleetView: View {
         self.fleet = fleet
         _welcome = State(initialValue: fleet.machines.isEmpty ? WelcomeFlow() : nil)
         _people = State(initialValue: FleetPeople(fleet: fleet))
+        _nearby = State(initialValue: NearbyApproval(transport: MultipeerTransport(.listen, name: MultipeerTransport.deviceName),
+                                                     confirm: NearbyApproval.passkey(), share: { try await fleet.shareLink() }))
         #if os(iOS)
         // A tab's badge counts what needs you, in the colour that means it.
         UITabBarItem.appearance().badgeColor = UIColor(Urgency.needsYou.color)
@@ -207,8 +213,31 @@ struct FleetView: View {
         #endif
     }
 
+    /// Whether to listen nearby: in the foreground, past Welcome, with a machine that knows
+    /// this device as a person, so it has machines to share.
+    private var listensNearby: Bool {
+        scenePhase == .active && welcome == nil && fleet.machines.contains { $0.personId != nil }
+    }
+
+    /// The nearby card, up on its own unless another sheet is: it waits for that one to close.
+    /// Closing it is Not now.
+    private var nearbyCard: Binding<Bool> {
+        Binding(get: { nearby.popsUp && sheet == nil && actionRequest == nil }, set: { shown in
+            if !shown, sheet == nil, actionRequest == nil { nearby.dismiss() }
+        })
+    }
+
     private var presenting: some View {
         content
+        .onChange(of: listensNearby, initial: true) { _, listens in nearby.foreground(listens) }
+        .sheet(isPresented: nearbyCard) {
+            NearbyPopup(approval: nearby)
+                #if os(macOS)
+                .frame(width: 460, height: 340)
+                #else
+                .presentationDetents([.medium])
+                #endif
+        }
         .sheet(item: $sheet) { sheet in
             sheet.view(fleet: fleet) { selection in
                 if sheet == .newProject, let projectId = selection.projectId {
@@ -233,6 +262,7 @@ struct FleetView: View {
                 }
             }
         }
+        .environment(\.nearbyApproval, nearby)
         #if os(macOS)
         .environment(\.sheetRoom, sheetRoom)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { sheetRoom = $0 }
