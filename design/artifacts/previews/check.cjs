@@ -38,7 +38,8 @@ const probe = (other, stun) => `async () => {
     cookies: securityError(() => document.cookie),
     // Opened directly, the preview is the top-level document and there is no viewer to reach.
     viewer: parent === window || (securityError(() => parent.document) && securityError(() => top.location.href)),
-    storage: securityError(() => localStorage),
+    // Previews get an in-memory localStorage (see the docs); it must not hold the viewer's.
+    storage: (() => { try { return localStorage.getItem('viewer') === null; } catch { return true; } })(),
     hubFetch: await fetchFails('/healthz'),
     otherFetch: await fetchFails('${other}/fetch'),
     hubImage: await imageFails('/healthz'),
@@ -156,6 +157,9 @@ async function run() {
     const context = await browser.newContext();
     await context.addCookies([{ name: 'viewer', value: 'secret', url: hub.origin }]);
     const page = await context.newPage();
+    // Something of the viewer's own in its origin's storage, for the probes to look for.
+    await page.goto(hub.origin + '/healthz');
+    await page.evaluate(() => localStorage.setItem('viewer', 'secret'));
     if (process.env.DEBUG) page.on('console', message => console.log('console:', message.text()));
     page.setDefaultTimeout(10000);
     // Open each scripted probe framed by the viewer and directly, as a top-level document.
