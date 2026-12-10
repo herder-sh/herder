@@ -57,7 +57,6 @@ pub(crate) type Ws =
 use crate::auth::browser::BrowserLogins;
 use crate::auth::control::advertised;
 use crate::auth::{self, Auth, Binding};
-use crate::aws::Aws;
 use crate::bots::Bots;
 use crate::config::AccountSettings;
 use crate::fanout::Fanout;
@@ -225,8 +224,6 @@ struct Shared<B> {
     bots: OnceLock<Arc<Bots>>,
     /// The host's provider CLIs, which answer install and the providers list, once set.
     providers: OnceLock<Arc<Providers>>,
-    /// The host's AWS CLI, which answers the AWS sign-in commands, once set.
-    aws: OnceLock<Aws>,
     /// What a person's devices approve for each other, and the terminals each device had.
     approvals: Approvals,
     /// Count the connections not authenticated yet.
@@ -327,15 +324,6 @@ impl<B: Backend> Shared<B> {
                 let opened =
                     open_install(terminals, provider, command, cols, rows, outbox, on_exit);
                 return self.opened_by(identity, opened);
-            }
-            CommandBody::AwsSsoLogin {
-                profile,
-                cols,
-                rows,
-            } => {
-                let command = self.aws()?.sso_login(&profile)?;
-                let terminal_id = terminals.open_aws_login(profile, command, cols, rows, outbox)?;
-                return self.opened_by(identity, Ok(CommandResult::TerminalOpened { terminal_id }));
             }
             CommandBody::AttachTerminal { terminal_id, .. } => {
                 terminals.attach(&terminal_id, outbox)?;
@@ -765,9 +753,6 @@ impl<B: Backend> Shared<B> {
                 self.logins.remove(&account_id).await?;
                 Ok(CommandResult::Applied)
             }
-            CommandBody::ListAwsProfiles => Ok(CommandResult::AwsProfiles {
-                profiles: self.aws()?.profiles()?,
-            }),
             command @ (CommandBody::GetHubLink
             | CommandBody::LinkHub { .. }
             | CommandBody::SetHubLink { .. }
@@ -897,14 +882,6 @@ impl<B: Backend> Shared<B> {
         Ok(())
     }
 
-    /// The host's AWS CLI, unless this daemon signs nothing in to AWS.
-    fn aws(&self) -> Result<&Aws, ErrorInfo> {
-        self.aws.get().ok_or_else(|| ErrorInfo {
-            code: ErrorCode::Unsupported,
-            message: "this daemon does not sign in to AWS".to_owned(),
-        })
-    }
-
     /// `opened`, having noted the terminal it opened as `identity`'s device's, which re-attaches
     /// it without a fresh assertion, as one it opened with `open_terminal`.
     fn opened_by(
@@ -949,9 +926,7 @@ fn logging_in(terminals: &Terminals) -> Vec<AccountId> {
         .into_iter()
         .filter_map(|terminal| match terminal.purpose {
             TerminalPurpose::Login { account_id } => Some(account_id),
-            TerminalPurpose::Shell { .. }
-            | TerminalPurpose::Install { .. }
-            | TerminalPurpose::AwsLogin { .. } => None,
+            TerminalPurpose::Shell { .. } | TerminalPurpose::Install { .. } => None,
         })
         .collect()
 }
@@ -1037,8 +1012,6 @@ impl<B: Backend> Control for AgentControl<B> {
                     | CommandBody::AddAccount { .. }
                     | CommandBody::LogInAccount { .. }
                     | CommandBody::InstallProvider { .. }
-                    | CommandBody::ListAwsProfiles
-                    | CommandBody::AwsSsoLogin { .. }
                     | CommandBody::StartProviderLogin { .. }
                     | CommandBody::CompleteProviderLogin { .. }
                     | CommandBody::CancelProviderLogin { .. }
@@ -1153,7 +1126,6 @@ impl<B: Backend> Server<B> {
                 relay_tokens: OnceLock::new(),
                 browsers: OnceLock::new(),
                 providers: OnceLock::new(),
-                aws: OnceLock::new(),
                 approvals: Approvals::new(APPROVAL_TTL),
                 gates: tunnel::Gates::new(),
             }),
@@ -1171,14 +1143,6 @@ impl<B: Backend> Server<B> {
             .providers
             .set(Arc::new(providers))
             .map_err(|_| anyhow::anyhow!("the providers are managed already"))
-    }
-
-    /// Answers the AWS sign-in commands with `aws`; once per server.
-    pub fn manage_aws(&self, aws: Aws) -> anyhow::Result<()> {
-        self.shared
-            .aws
-            .set(aws)
-            .map_err(|_| anyhow::anyhow!("the AWS CLI is managed already"))
     }
 
     /// Answers the settings commands with `settings`; once per server.
