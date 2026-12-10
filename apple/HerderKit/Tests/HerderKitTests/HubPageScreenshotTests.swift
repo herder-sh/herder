@@ -7,7 +7,7 @@ import SwiftUI
 import Testing
 
 /// Draws every Hub screen in light and dark, at the Mac's width and at the iPhone's: Hub
-/// itself, the hub's page on each of its tabs, and the Add Login sheet. Attaches each; with
+/// itself, the hub's page on each of its tabs, its web artifacts, and the Add Login sheet. Attaches each; with
 /// `HERDER_SCREENSHOT_DIR` set, also writes them there as `hubds-<screen>-<device>-<scheme>.png`.
 @MainActor @Suite(.serialized) struct HubPageScreenshotTests {
     private static let devices: [(name: String, width: CGFloat)] = [("mac", 1040), ("iphone", 393)]
@@ -48,7 +48,7 @@ import Testing
         return fleet
     }
 
-    @Test(arguments: [HubPage.Tab.overview, .secrets, .logins, .usage, .artifacts])
+    @Test(arguments: [HubPage.Tab.overview, .secrets, .logins, .usage])
     func drawsEachTab(_ tab: HubPage.Tab) async throws {
         for device in Self.devices {
             for scheme in Self.schemes {
@@ -59,16 +59,26 @@ import Testing
                 await logins.reload()
                 let usage = FakeUsageHub().model()
                 await usage.reload()
-                // Web artifacts on a bucket, with a check that found the keys refused.
+                let page = HubPage(fleet: try fleet(), hub: "h-hub", tab: tab, secrets: secrets(), logins: logins,
+                                   usage: usage)
+                try await shoot(page, width: device.width, height: device.width > 500 ? 760 : 1200, scheme: scheme,
+                                named: "hubds-\(tab)-\(device.name)")
+            }
+        }
+    }
+
+    /// Web artifacts, as Integrations opens them: on a bucket, with a check that found the keys
+    /// refused.
+    @Test func drawsWebArtifacts() async throws {
+        for device in Self.devices {
+            for scheme in Self.schemes {
                 let fakeWeb = FakeWebArtifactsHub()
                 let web = fakeWeb.model()
                 await web.reload()
                 await web.runCheck(fakeWeb.settings)
-                let page = HubPage(fleet: try fleet(), hub: "h-hub", tab: tab, secrets: secrets(), logins: logins,
-                                   usage: usage, web: web)
-                let tall: CGFloat = tab == .artifacts ? 1.6 : 1.0
-                try await shoot(page, width: device.width, height: (device.width > 500 ? 760 : 1200) * tall, scheme: scheme,
-                                named: "hubds-\(tab)-\(device.name)")
+                let page = WebArtifactsPage(fleet: try fleet(), hub: "h-hub", artifacts: web)
+                try await shoot(page, width: device.width, height: device.width > 500 ? 1220 : 1920, scheme: scheme,
+                                named: "hubds-web-artifacts-\(device.name)")
             }
         }
     }

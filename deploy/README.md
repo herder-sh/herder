@@ -596,7 +596,8 @@ kubectl exec -n herder herder-hub-0 -c hub -- /herder doctor
 ## Web artifact links
 
 Artifact links are off by default. Owners can turn them on, check HTTPS and storage, and
-unpublish artifacts from the Hub settings in the apps or the TUI. The hub keeps settings
+unpublish artifacts from Integrations › Web artifacts in the apps, or the hub settings in
+the TUI. The hub keeps settings
 made there in `web.toml` in its data directory and applies them without a restart. Hosts
 connected at the time reconnect to start or stop publishing.
 

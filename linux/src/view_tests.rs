@@ -687,7 +687,7 @@ fn an_owner_removes_an_account_after_confirming_and_sees_a_refusal() {
 }
 
 /// A fleet of two hubs, each with its machines, and a machine that syncs to neither.
-fn two_hubs() -> Vec<herder_client_core::Machine> {
+pub(crate) fn two_hubs() -> Vec<herder_client_core::Machine> {
     use crate::lists::tests::machine;
     let host = |id: &str| -> herder_protocol::FleetHost {
         serde_json::from_value(serde_json::json!({ "host_id": id, "host_name": id, "online": true, "last_seen": "2026-11-01T00:00:00Z" }))
@@ -3897,4 +3897,148 @@ fn hubs_add_shows_a_device_of_yours_the_fleet_code_and_link() {
         .expect("the clipboard")
         .map(|text| text.to_string());
     assert_eq!(copied, Some(shared_link().to_string()));
+}
+
+/// A hub's web artifacts as a fake hub answers for them: `settings` until set, a check that
+/// finds the storage's keys refused, and two published artifacts.
+pub(crate) fn web_artifacts_sender(
+    sent: Rc<RefCell<Vec<(HostId, CommandBody)>>>,
+    settings: herder_protocol::WebArtifactSettings,
+) -> crate::session_view::Sender {
+    let settings = Rc::new(RefCell::new(settings));
+    Rc::new(move |host_id: HostId, command: CommandBody| {
+        sent.borrow_mut().push((host_id, command.clone()));
+        let settings = Rc::clone(&settings);
+        Box::pin(async move {
+            if let CommandBody::SetWebArtifacts { settings: set } = &command {
+                *settings.borrow_mut() = (**set).clone();
+            }
+            let web = || CommandResult::WebArtifacts {
+                web_artifacts: Box::new(herder_protocol::WebArtifacts {
+                    settings: settings.borrow().clone(),
+                    deployment: false,
+                    storage_keys: false,
+                }),
+            };
+            Ok(match command {
+                CommandBody::GetWebArtifacts | CommandBody::SetWebArtifacts { .. } => web(),
+                CommandBody::CheckWebArtifacts { .. } => CommandResult::WebArtifactsCheck {
+                    check: serde_json::from_value(serde_json::json!({
+                        "https": { "ok": true,
+                                   "message": "https://artifacts.example.com reaches this hub over HTTPS" },
+                        "storage": { "ok": false,
+                                     "message": "storage refused the hub's keys: they need to read, write and delete" },
+                    }))
+                    .expect("a check"),
+                },
+                CommandBody::ListPublishedArtifacts => CommandResult::PublishedArtifacts {
+                    artifacts: vec![
+                        serde_json::from_value(serde_json::json!({
+                            "artifact_id": "art-plan", "title": "Quarterly plan",
+                            "url": "https://artifacts.example.com/a/art-plan",
+                            "latest_version_id": "ver-3", "versions": 3,
+                            "updated_at": "2026-10-29T10:00:00Z",
+                        }))
+                        .expect("an artifact"),
+                        serde_json::from_value(serde_json::json!({
+                            "artifact_id": "art-latency", "title": "Latency by region",
+                            "url": "https://artifacts.example.com/a/art-latency",
+                            "latest_version_id": "ver-1", "versions": 1,
+                            "updated_at": "2026-10-27T10:00:00Z",
+                        }))
+                        .expect("an artifact"),
+                    ],
+                },
+                CommandBody::ListBots => CommandResult::Bots { bots: Vec::new() },
+                _ => CommandResult::Applied,
+            })
+        })
+    })
+}
+
+#[gtk::test]
+fn integrations_lists_web_artifacts_and_sets_them_up() {
+    adw::init().expect("libadwaita initializes");
+    let window = MainWindow::new(None);
+    let sent = Rc::new(RefCell::new(Vec::new()));
+    window.set_sender(web_artifacts_sender(
+        Rc::clone(&sent),
+        herder_protocol::WebArtifactSettings {
+            enabled: false,
+            listen: None,
+            public_url: None,
+            retention_days: None,
+            storage: herder_protocol::WebArtifactStorage::Disk,
+        },
+    ));
+    // home-hub is the user's; office-hub, where they are a member, is not listed.
+    window.show_machines(&two_hubs());
+    window.pick_for_test(crate::lists::Section::Integrations);
+    window.root().present();
+    until("the web artifacts row", || {
+        has(
+            &window.integrations_texts(),
+            "Off: public links for the files agents publish",
+        )
+    });
+    let rows = window.integrations_rows();
+    let web: Vec<_> = rows
+        .iter()
+        .filter(|row| row.title() == "Web artifacts")
+        .collect();
+    assert_eq!(web.len(), 1);
+    web[0].emit_activate();
+    until("the published artifact", || {
+        has(&window.integrations_texts(), "Quarterly plan")
+    });
+    let texts = window.integrations_texts();
+    for wanted in ["Links", "Storage", "Published", "3 versions · updated"] {
+        assert!(
+            texts.iter().any(|text| text.starts_with(wanted)),
+            "{wanted} in {texts:?}"
+        );
+    }
+    let page = window
+        .integrations_page_for_test()
+        .expect("the web artifacts page");
+    entry(&page, "Public URL").set_text("https://artifacts.example.com");
+    let mut switches: Vec<adw::SwitchRow> = Vec::new();
+    crate::window::find_all_for_test(page.upcast_ref(), &mut switches);
+    switches
+        .iter()
+        .find(|row| row.title() == "Artifact links")
+        .expect("the links switch")
+        .set_active(true);
+    let mut buttons: Vec<gtk::Button> = Vec::new();
+    crate::window::find_all_for_test(page.upcast_ref(), &mut buttons);
+    let apply = buttons
+        .iter()
+        .find(|b| b.label().as_deref() == Some("Apply"))
+        .expect("Apply");
+    assert!(apply.is_sensitive());
+    apply.emit_clicked();
+    settle(Duration::from_millis(50));
+    let set = sent
+        .borrow()
+        .iter()
+        .find_map(|(host, command)| match command {
+            CommandBody::SetWebArtifacts { settings } if host == &HostId::new("home-hub") => {
+                Some(settings.clone())
+            }
+            _ => None,
+        })
+        .expect("the settings set");
+    assert!(set.enabled);
+    assert_eq!(
+        set.public_url.as_deref(),
+        Some("https://artifacts.example.com")
+    );
+    // Back on Integrations, the row says they are on and where.
+    window.integrations_pop_for_test();
+    until("the row on", || {
+        has(
+            &window.integrations_texts(),
+            "On · https://artifacts.example.com",
+        )
+    });
 }

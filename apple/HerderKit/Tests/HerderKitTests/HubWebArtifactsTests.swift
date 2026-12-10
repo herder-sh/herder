@@ -167,11 +167,11 @@ struct HubWebArtifactsTests {
 
     @Test func theUnpublishConfirmationNamesTheArtifactAndTheHub() {
         let hub = FakeWebArtifactsHub()
-        let tab = HubWebArtifactsTab(artifacts: hub.model(), hub: "home-hub")
-        let asked = tab.unpublishing(hub.published[0])
+        let form = WebArtifactsForm(artifacts: hub.model(), hub: "home-hub")
+        let asked = form.unpublishing(hub.published[0])
         #expect(asked.identity == "Quarterly plan")
         #expect(asked.scope == .hub("home-hub"))
         #expect(asked.needsTyping)
-        #expect(HubWebArtifactsTab.summary(hub.published[1]).hasPrefix("1 version"))
+        #expect(WebArtifactsForm.summary(hub.published[1]).hasPrefix("1 version"))
     }
 }

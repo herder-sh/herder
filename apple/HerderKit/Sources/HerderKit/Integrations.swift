@@ -2,8 +2,9 @@ import Herder
 import SwiftUI
 
 // Integrations, for the owners of a machine: the fleet's Slack and Telegram bots as what is
-// installed, then the catalog. Slack and Telegram install through Add Bot; the rest of the
-// catalog is named with its logo and is coming soon (docs/integrations.md).
+// installed, then the catalog. Slack and Telegram install through Add Bot; web artifacts open
+// each owned hub's settings; the rest of the catalog is named with its logo and is coming soon
+// (docs/integrations.md).
 
 /// An integration of the catalog.
 struct Integration: Identifiable, Hashable {
@@ -65,6 +66,11 @@ extension Fleet {
     /// keeps its tokens on a machine.
     var showsIntegrations: Bool {
         machines.contains { $0.role == .owner }
+    }
+
+    /// The hubs whose web artifacts Integrations lists: those this device owns.
+    var webArtifactHubs: [Machine] {
+        machines.filter { $0.isHub && $0.role == .owner }
     }
 }
 
@@ -152,9 +158,10 @@ struct UnmanagedBot: Identifiable, Equatable {
 }
 
 /// An integration's tile: its company's logo, in white on the brand's colour, the same in light
-/// and dark mode; a neutral symbol for a chat herder has no logo of.
+/// and dark mode; a neutral `symbol` for one herder has no logo of.
 struct IntegrationLogo: View {
     let integration: Integration?
+    var symbol = "bubble.left.and.bubble.right"
     var size: CGFloat = 34
 
     var body: some View {
@@ -165,7 +172,7 @@ struct IntegrationLogo: View {
                     .scaledToFit()
                     .padding(size * 0.2)
             } else {
-                Image(systemName: "bubble.left.and.bubble.right").font(.system(size: size * 0.4, weight: .semibold))
+                Image(systemName: symbol).font(.system(size: size * 0.4, weight: .semibold))
             }
         }
         .foregroundStyle(.white)
@@ -190,12 +197,22 @@ struct IntegrationLogo: View {
 }
 
 /// Integrations: the fleet's bots, each with how it stands and opening as its page, then the
-/// catalog, where Slack and Telegram install through Add Bot and the rest are coming soon.
+/// catalog, where Slack and Telegram install through Add Bot, web artifacts open each owned
+/// hub's settings, and the rest are coming soon.
 // screen: integrations
 struct IntegrationsView: View {
     let fleet: Fleet
     @Binding var sheet: AppSheet?
+    /// Each owned hub's web artifacts, asked for while the page shows.
+    @State private var web: [HostId: HubWebArtifacts]
     @Environment(\.pages) private var pages
+
+    /// Integrations, with `web` in place of the hubs' web artifacts for tests.
+    init(fleet: Fleet, sheet: Binding<AppSheet?>, web: [HostId: HubWebArtifacts] = [:]) {
+        self.fleet = fleet
+        _sheet = sheet
+        _web = State(initialValue: web)
+    }
 
     var body: some View {
         let machines = fleet.botMachines
@@ -205,6 +222,7 @@ struct IntegrationsView: View {
         let notes = machines.compactMap { machine in bots[machine.hostId].flatMap { BotsNote(fleet: fleet, machine: machine, bots: $0) } }
         let available = Integration.catalog.filter { $0.installs != nil }
         let soon = Integration.catalog.filter { $0.installs == nil }
+        let hubs = fleet.webArtifactHubs
         ScrollView {
             VStack(alignment: .leading, spacing: Space.p24) {
                 if !installed.isEmpty || asking || !notes.isEmpty {
@@ -230,6 +248,12 @@ struct IntegrationsView: View {
                             if index > 0 { RowDivider() }
                             CatalogRow(integration: integration, canInstall: !machines.isEmpty) { sheet = .addBot($0) }
                         }
+                        ForEach(hubs, id: \.hostId) { hub in
+                            RowDivider()
+                            WebArtifactsRow(status: web[hub.hostId]?.status ?? "", hub: hubs.count > 1 ? hub.name : nil) {
+                                pages.open(.webArtifacts(hub.hostId))
+                            }
+                        }
                     }
                     if !soon.isEmpty {
                         HStack(alignment: .firstTextBaseline, spacing: Space.p6) {
@@ -248,7 +272,10 @@ struct IntegrationsView: View {
             .pageColumn()
         }
         .background(.ground)
-        .refreshable { await fleet.bots.reload() }
+        .refreshable {
+            await fleet.bots.reload()
+            await reloadWeb()
+        }
         #if os(iOS)
         .navigationTitle("Integrations")
         #endif
@@ -261,9 +288,39 @@ struct IntegrationsView: View {
                 await fleet.bots.reloadStatus()
             }
         }
+        .task(id: hubs.map(\.hostId)) { await reloadWeb() }
         // A bot added from here shows once Add Bot closes.
         .onChange(of: sheet) { if sheet == nil { Task { await fleet.bots.reload() } } }
         .accessibilityIdentifier("integrations")
+    }
+
+    /// Asks each owned hub for its web artifacts again.
+    private func reloadWeb() async {
+        for hub in fleet.webArtifactHubs.map(\.hostId) {
+            let model = web[hub] ?? HubWebArtifacts(fleet: fleet, hub: hub)
+            web[hub] = model
+            await model.reload()
+        }
+    }
+}
+
+/// Web artifacts on a hub: a link glyph, whether they are on and where, opening their settings.
+private struct WebArtifactsRow: View {
+    let status: String
+    /// The hub's name, with several hubs to tell apart.
+    let hub: String?
+    let open: () -> Void
+
+    var body: some View {
+        let status = status == "Off" ? "Off: public links for the files agents publish" : status
+        DataRow(title: "Web artifacts", subtitle: [hub, status.isEmpty ? nil : status].compactMap(\.self).joined(separator: " · "),
+                open: open) {
+            IntegrationLogo(integration: nil, symbol: "link", size: 28)
+        } accessories: {
+            EmptyView()
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("integration-web-artifacts")
     }
 }
 

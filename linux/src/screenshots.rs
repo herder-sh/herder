@@ -965,6 +965,94 @@ fn integrations_screenshots() {
     capture(&window.dialog(), &dir.join("add-bot.png"));
 }
 
+/// Web artifacts in Integrations, on a bucket, and their page with a check that found the
+/// storage's keys refused:
+/// `cargo test -p herder-gtk web_artifacts_screenshots -- --ignored` writes them to
+/// `docs/screenshots/linux-web-artifacts/`.
+#[gtk::test]
+#[ignore = "writes the PR's screenshots; needs a display"]
+fn web_artifacts_screenshots() {
+    adw::init().expect("libadwaita initializes");
+    crate::theme::load();
+    if let Some(settings) = gtk::Settings::default() {
+        settings.set_gtk_enable_animations(false);
+    }
+    let dir = out_dir("linux-web-artifacts");
+    let window = MainWindow::new(None);
+    window.set_sender(crate::view_tests::web_artifacts_sender(
+        std::rc::Rc::default(),
+        herder_protocol::WebArtifactSettings {
+            enabled: true,
+            listen: Some("127.0.0.1:8080".to_owned()),
+            public_url: Some("https://artifacts.example.com".to_owned()),
+            retention_days: Some(365),
+            storage: herder_protocol::WebArtifactStorage::S3 {
+                bucket: "herder-artifacts".to_owned(),
+                endpoint: Some("https://0123.r2.cloudflarestorage.com".to_owned()),
+                region: Some("auto".to_owned()),
+                path_style: true,
+            },
+        },
+    ));
+    window.show_machines(&crate::view_tests::two_hubs());
+    window.present();
+    window.set_size(1200, 760);
+    window.pick_for_test(crate::lists::Section::Integrations);
+    let style = adw::StyleManager::default();
+    for (scheme, name) in [
+        (adw::ColorScheme::ForceDark, "dark"),
+        (adw::ColorScheme::ForceLight, "light"),
+    ] {
+        style.set_color_scheme(scheme);
+        settle(Duration::from_millis(1200));
+        capture(
+            &window.root(),
+            &dir.join(format!("integrations-{name}.png")),
+        );
+    }
+    style.set_color_scheme(adw::ColorScheme::ForceDark);
+    window
+        .integrations_rows()
+        .iter()
+        .find(|row| row.title() == "Web artifacts")
+        .expect("the web artifacts row")
+        .emit_activate();
+    settle(Duration::from_millis(800));
+    let page = window
+        .integrations_page_for_test()
+        .expect("the web artifacts page");
+    let mut buttons: Vec<gtk::Button> = Vec::new();
+    crate::window::find_all_for_test(page.upcast_ref(), &mut buttons);
+    buttons
+        .iter()
+        .find(|b| b.label().as_deref() == Some("Check"))
+        .expect("Check")
+        .emit_clicked();
+    for (scheme, name) in [
+        (adw::ColorScheme::ForceDark, "dark"),
+        (adw::ColorScheme::ForceLight, "light"),
+    ] {
+        style.set_color_scheme(scheme);
+        let mut scrolls: Vec<gtk::ScrolledWindow> = Vec::new();
+        crate::window::find_all_for_test(page.upcast_ref(), &mut scrolls);
+        let scroll = scrolls.first().expect("the page scrolls");
+        scroll.vadjustment().set_value(0.0);
+        settle(Duration::from_millis(1200));
+        capture(
+            &window.root(),
+            &dir.join(format!("web-artifacts-{name}.png")),
+        );
+        // Then its end: the check and what the hub publishes.
+        let end = scroll.vadjustment();
+        end.set_value(end.upper());
+        settle(Duration::from_millis(800));
+        capture(
+            &window.root(),
+            &dir.join(format!("web-artifacts-published-{name}.png")),
+        );
+    }
+}
+
 /// Welcome, on a device with no machines:
 /// `cargo test -p herder-gtk welcome_screenshot -- --ignored` writes it to
 /// `docs/screenshots/linux-welcome/`.

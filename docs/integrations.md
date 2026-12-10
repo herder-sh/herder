@@ -183,6 +183,14 @@ short:
   name, the chat's app, its tokens, which go to the hub. GitHub, Linear, Jira, Sentry, Discord,
   Playwright, Figma, Postgres and PagerDuty say *Coming soon* and have no action.
 
+- **Web artifacts** sit in Available too, one row per hub this device owns
+  (`Fleet.webArtifactHubs`), with a link glyph on a neutral tile and whether they are on: "On ·
+  https://artifacts.example.com", or Off. The row opens their page (`WebArtifactsPage`): the
+  hub's `[hub.web]` settings (links on or off, the listener, the public URL, how long versions
+  are kept, the hub's disk or a bucket), Check, Apply, and what the hub publishes, each with
+  Unpublish. It is the only place they are set up in the apps; herder-gtk has the same
+  (`linux/src/web_artifacts.rs`). The TUI has no Integrations and keeps them in its hub settings.
+
 Bots, under Chats, keeps the bots' conversations only; Bot Settings is gone. Each tile shows the
 company's logo in white on its brand colour, the same in light and dark mode (`IntegrationLogo`;
 sources and licences in `apple/HerderKit/Sources/HerderKit/Resources/IntegrationLogos/NOTICE.md`).
