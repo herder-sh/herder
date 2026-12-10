@@ -158,7 +158,7 @@ struct UnmanagedBot: Identifiable, Equatable {
 }
 
 /// An integration's tile: its company's logo, in white on the brand's colour, the same in light
-/// and dark mode; a neutral `symbol` for one herder has no logo of.
+/// and dark mode; for one herder has no logo of, its `symbol` on a plain tile.
 struct IntegrationLogo: View {
     let integration: Integration?
     var symbol = "bubble.left.and.bubble.right"
@@ -175,9 +175,10 @@ struct IntegrationLogo: View {
                 Image(systemName: symbol).font(.system(size: size * 0.4, weight: .semibold))
             }
         }
-        .foregroundStyle(.white)
+        // One with no logo has no brand colour: its glyph in the text's colour on a plain tile.
+        .foregroundStyle(integration == nil ? Theme.text : .white)
         .frame(width: size, height: size)
-        .background(integration.map { Color(light: $0.brand, dark: $0.brand) } ?? Theme.avatars[5], in: shape)
+        .background(integration.map { Color(light: $0.brand, dark: $0.brand) } ?? Theme.raised, in: shape)
         // An edge, so the darkest brands (GitHub's) still read as a tile on the dark canvas.
         .overlay(shape.strokeBorder(.white.opacity(0.12)))
         .accessibilityHidden(true)
