@@ -7,7 +7,7 @@ import SwiftUI
 import Testing
 
 /// Draws getting a second device onto your machines, at the Mac sheet's width and the
-/// iPhone's: Add a device with its QR code and the machines it shares; the receiving side with
+/// iPhone's: Add › A device of yours waiting, and with a request nearby; the receiving side with
 /// each machine reached before Face ID, after signing in with some needing you, and done.
 /// With `HERDER_SCREENSHOT_DIR` set, also writes them there.
 @MainActor struct AddDeviceScreenshotTests {
@@ -51,28 +51,33 @@ import Testing
         }
     }
 
+    /// Add › A device of yours, waiting: what to do on the new device, looking nearby, and the
+    /// code under it as the way round.
     @Test(arguments: widths)
-    func drawsAddADevice(width: Double, platform: String) throws {
-        try shoot(SheetPreview(title: AddDeviceSheet.title, subtitle: AddDeviceSheet.subtitle, hint: AddDeviceSheet.hint) {
-            AddDeviceContent(link: Self.link)
-        } footer: {
-            AddDeviceButtons(link: Self.link)
-        }, width: width, height: 860, named: "\(platform)-add-device.png")
+    func drawsWaitingForYourNewDevice(width: Double, platform: String) throws {
+        let pair = NearbyTests.Pair()
+        pair.approval.start()
+        try shoot(addDevice(pair.approval, platform: platform), width: width, height: 860, named: "\(platform)-add-device.png")
     }
 
-    /// A new device nearby asks while Add a device is open: its request, with the code both
-    /// screens show, over the QR code.
+    /// A new device nearby asks while it waits: its request, with the code both screens show,
+    /// over the QR code.
     @Test(arguments: widths)
     func drawsANearbyDevicesRequest(width: Double, platform: String) throws {
         let mac = platform == "mac"
-        let pair = NearbyTests.Pair(approver: mac ? "Tomas’s MacBook Pro" : "iPhone", joiner: mac ? "iPhone" : "Studio Mac")
+        let pair = NearbyTests.Pair(approver: mac ? "Tomas’s MacBook Pro" : "iPhone", joiner: mac ? "Tomas’s iPhone" : "Studio Mac")
         pair.meet()
-        try shoot(SheetPreview(title: AddDeviceSheet.title, subtitle: AddDeviceSheet.subtitle, hint: AddDeviceSheet.hint) {
-            NearbyRequestCard(approval: pair.approval, biometry: Self.device(platform).biometry)
+        try shoot(addDevice(pair.approval, platform: platform), width: width, height: 960, named: "\(platform)-add-device-nearby.png")
+    }
+
+    private func addDevice(_ approval: NearbyApproval, platform: String) -> some View {
+        let (device, biometry) = Self.device(platform)
+        return SheetPreview(title: AddDeviceSheet.title, subtitle: AddDeviceSheet.subtitle, hint: "") {
+            NearbyRequestCard(approval: approval, biometry: biometry, device: device)
             AddDeviceContent(link: Self.link)
         } footer: {
             AddDeviceButtons(link: Self.link)
-        }, width: width, height: 1060, named: "\(platform)-add-device-nearby.png")
+        }
     }
 
     /// Before Face ID: every machine reached but mini-k8s, which says why; the link's person

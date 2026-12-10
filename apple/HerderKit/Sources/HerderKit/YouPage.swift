@@ -946,7 +946,7 @@ struct RecoveryView: View {
                              detail: "Sign it out from any other: You › Devices. It can’t use your machines after that.")
                 RowDivider()
                 RecoveryCase(symbol: "key", title: "Lost every device",
-                             detail: "Your passkey is synced. On a new device choose **I already use herder › I have no other device**, then run `herder\u{00A0}claim` on any machine and scan it.")
+                             detail: "Your passkey is synced. On a new device choose **Get started › I already have a herder passkey**, then run `herder\u{00A0}claim` on any machine and scan it.")
                 RowDivider()
                 RecoveryCase(symbol: "apple.terminal", title: "Lost your passkeys too",
                              detail: "Anyone with a shell on a machine can run `herder\u{00A0}claim` to become its owner. Do it on each, then remove the old you.")

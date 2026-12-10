@@ -367,6 +367,13 @@ extension Fleet {
 }
 
 extension FleetJoin {
+    /// Signing `fleet` in to the machines of `link`, as its person.
+    convenience init(fleet: Fleet, link: FleetLink, authenticator: Authenticator = passkeyAuthenticator()) {
+        self.init(link, known: { fleet.machine(fingerprint: $0)?.name },
+                  check: { try await fleet.reach($0) },
+                  signIn: { try await fleet.join($0, as: link.person, with: authenticator) })
+    }
+
     /// "10.0.4.17": where a machine is.
     nonisolated static func address(_ machine: FleetMachine) -> String {
         ApprovalRequest.address(machine.hosts.first ?? "")
@@ -398,26 +405,26 @@ extension FleetJoin {
     }
 }
 
-/// Add a device: the `herder://fleet` link of every machine this device has, as a large QR
-/// code for your other device to scan, with the machines it shares by name. The link is read
-/// from your connected machines as the sheet opens. While it is open, and only then, a new Mac
-/// or iPhone nearby can ask for the link instead (`NearbyApproval`).
+/// Add › A device of yours: waits for the new device. It says what to do there, shows a
+/// request from a new Mac or iPhone nearby right here (`NearbyApproval`), and under it, as the
+/// fallback, the `herder://fleet` link of every machine this device has as a QR code to scan
+/// or a link to copy. The link is read from your connected machines as the sheet opens. It
+/// listens nearby while it is open, and only then.
 // screen: add-device
 struct AddDeviceSheet: View {
     let fleet: Fleet
     @State private var link: Result<FleetLink, Error>?
     @State private var nearby: NearbyApproval?
 
-    static let title = "Add a device"
-    static let subtitle = "Scan this with your other device’s camera, or in herder there with Scan Its Code."
-    static let hint = "On a Mac, copy the link and paste it in herder."
+    static let title = "Waiting for your new device…"
+    static let subtitle = "On the new device, open herder and choose Set up from my other device."
 
     var body: some View {
-        SheetScaffold(title: Self.title, subtitle: Self.subtitle, height: 760, hint: shared == nil ? "" : Self.hint) {
+        SheetScaffold(title: Self.title, subtitle: Self.subtitle, height: 760, hint: "") {
             if let nearby { NearbyRequestCard(approval: nearby) }
             switch link {
             case .success(let link)?: AddDeviceContent(link: link)
-            case .failure(let error)?: Callout(.danger, title: "Couldn’t make the link", message: describe(error))
+            case .failure(let error)?: Callout(.danger, title: "Couldn’t make the code", message: describe(error))
             case nil: ProgressView().frame(maxWidth: .infinity, minHeight: 120)
             }
         } footer: {
@@ -440,52 +447,61 @@ struct AddDeviceSheet: View {
     }
 }
 
-/// Add a device's code, the machines it shares, and what it grants.
+/// The fallback under the nearby request: the link as a QR code, and what it holds.
 struct AddDeviceContent: View {
     let link: FleetLink
 
     var body: some View {
-        if let code = QRCode.image(fleetLinkToString(link: link)) {
-            Image(decorative: code, scale: 1)
-                .interpolation(.none)
-                .resizable()
-                .frame(width: 220, height: 220)
-                .padding(Space.p12)
-                .background(.white, in: .rect(cornerRadius: Radius.lg))
-                .frame(maxWidth: .infinity)
-                .accessibilityLabel("QR code of the link")
-        }
         VStack(alignment: .leading, spacing: Space.p8) {
-            SectionHeader("Machines it shares", count: link.machines.count)
-            FlowLayout(spacing: Space.p6) {
-                ForEach(link.machines, id: \.fingerprint) { machine in
-                    Badge(FleetJoin.name(machine), symbol: "desktopcomputer")
-                }
+            SectionHeader("Or scan this code")
+            if let code = QRCode.image(fleetLinkToString(link: link)) {
+                Image(decorative: code, scale: 1)
+                    .interpolation(.none)
+                    .resizable()
+                    .frame(width: 180, height: 180)
+                    .padding(Space.p12)
+                    .background(.white, in: .rect(cornerRadius: Radius.lg))
+                    .frame(maxWidth: .infinity)
+                    .accessibilityLabel("QR code of the link")
             }
-            Text("The code holds names and addresses, not keys. Each machine lets in only a device with your passkey.")
+            Text(Self.note(machines: link.machines.count))
                 .font(Theme.meta).foregroundStyle(Theme.tertiary)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
+
+    /// What to do with the code, and what it holds.
+    static func note(machines: Int) -> String {
+        let yours = machines == 1 ? "your machine’s name and address" : "the names and addresses of your \(machines) machines"
+        return "Scan it with the new device’s camera, or copy the link and paste it in herder there. "
+            + "It holds \(yours), not keys: each machine still asks the new device for your passkey."
+    }
 }
 
-/// A new device nearby, on Add a device: while none asks, that one can; then its request, the
-/// code both screens show, and Decline or Approve; then that the link went, or why not.
+/// A new device nearby, on Add › A device of yours: while none asks, that this one is looking;
+/// then its request, the code both screens show, and Decline or Approve; then that the link
+/// went, or why not. It names the other device as it names itself, never assuming its kind.
 // screen: nearby-request
 struct NearbyRequestCard: View {
     let approval: NearbyApproval
     var biometry = Biometry.name
+    /// "Mac": this device, as the card names it.
+    var device = FleetJoin.device
 
     var body: some View {
         switch approval.state {
         case .asking(let request), .approving(let request):
             card(request)
         case .listening:
-            Label("A new Mac or iPhone nearby can ask to join from its welcome screen.", systemImage: "wave.3.right")
-                .font(Theme.meta).foregroundStyle(Theme.tertiary)
-                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: Space.p8) {
+                ProgressView().controlSize(.small)
+                Text("Looking nearby. Keep the new device close to this \(device).")
+                    .font(Theme.body).foregroundStyle(Theme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityIdentifier("nearby-listening")
         case .sent(let name):
-            Callout(.success, title: "Sent to \(name)", message: "Finish on \(name): each machine lets it in with your passkey.")
+            Callout(.success, title: "Sent to \(name)", message: "Finish on \(name): it signs in to each machine with your passkey.")
         case .failed(let why):
             Callout(.danger, title: "Couldn’t answer the device nearby", message: why)
         case .off:
@@ -495,7 +511,7 @@ struct NearbyRequestCard: View {
 
     private func card(_ request: NearbyRequest) -> some View {
         VStack(alignment: .leading, spacing: Space.p12) {
-            Text("\(request.name) wants to join your machines")
+            Text("\(request.name) wants to sign in as you")
                 .font(Theme.label).foregroundStyle(Theme.text)
                 .fixedSize(horizontal: false, vertical: true)
             KeyValueList(keyWidth: 88) {
@@ -506,7 +522,7 @@ struct NearbyRequestCard: View {
                         .accessibilityIdentifier("nearby-code")
                 }
             }
-            Text("Approve only if \(request.name) shows the same code. It gets your machines’ names and addresses; each machine still asks it for your passkey.")
+            Text("Approve only if \(request.name) shows the same code.")
                 .font(Theme.meta).foregroundStyle(Theme.tertiary)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: Space.p8) {
@@ -554,10 +570,8 @@ struct AddDeviceButtons: View {
 struct JoinFleetSheet: View {
     @State private var join: FleetJoin
 
-    init(fleet: Fleet, link: FleetLink, authenticator: Authenticator = passkeyAuthenticator()) {
-        _join = State(initialValue: FleetJoin(link, known: { fleet.machine(fingerprint: $0)?.name },
-                                              check: { try await fleet.reach($0) },
-                                              signIn: { try await fleet.join($0, as: link.person, with: authenticator) }))
+    init(fleet: Fleet, link: FleetLink) {
+        _join = State(initialValue: FleetJoin(fleet: fleet, link: link))
     }
 
     var body: some View {
@@ -583,14 +597,18 @@ struct JoinFleetView: View {
     }
 }
 
-/// The sheet's body: progress, who it signs in as, the machines.
+/// The sheet's body: progress, who it signs in as, the machines. Welcome draws it without the
+/// progress, as signing in there follows no scan.
 struct JoinFleetContent: View {
     let join: FleetJoin
     let device: String
     let biometry: String
+    var showsProgress = true
 
     var body: some View {
-        FlowProgress(steps: ["Scan", "Sign in", "Done"], current: join.step)
+        if showsProgress {
+            FlowProgress(steps: ["Scan", "Sign in", "Done"], current: join.step)
+        }
         if join.toJoin > 0 {
             Text("Signs in as \(join.person.name), with the passkey your other device uses.")
                 .font(Theme.body).foregroundStyle(Theme.secondary)

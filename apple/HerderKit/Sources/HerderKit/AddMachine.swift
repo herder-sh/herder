@@ -134,7 +134,7 @@ struct BackupOffer: Equatable {
 struct AddMachineSheet: View {
     let fleet: Fleet
     /// Replaces this sheet with another: the one a `herder://login` or `herder://fleet` link
-    /// takes, or Add a Device.
+    /// takes, or the code another device of yours scans.
     let present: (AppSheet) -> Void
     /// Starts a session on the new machine.
     let drafted: (Draft) -> Void
@@ -355,7 +355,7 @@ struct AddMachineView: View {
         var approve: () async -> Void = {}
         var decline: () -> Void = {}
         var signIn: (UnpairedHub) -> Void = { _ in }
-        /// Opens Add a Device, to bring the machine to another device of yours.
+        /// Opens the code another device of yours scans to sign in to the machine.
         var addDevice: (() -> Void)?
         var startSession: (() -> Void)?
         var finish: () -> Void = {}
@@ -619,7 +619,7 @@ struct AddMachineView: View {
             }
             Spacer(minLength: Space.p8)
             if !device.current, device.kind != .terminal, let addDevice = actions.addDevice {
-                Button("Add a Device", action: addDevice).buttonStyle(.secondary).controlSize(.small)
+                Button("Show Code", action: addDevice).buttonStyle(.secondary).controlSize(.small)
             }
         }
         .padding(.horizontal, Theme.cellPadding)

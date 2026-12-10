@@ -179,8 +179,7 @@ struct FleetView: View {
     private var content: some View {
         Group {
             if let welcome {
-                WelcomeView(flow: welcome, fleet: fleet, existing: { sheet = .addMachine(scanning: true) },
-                            join: { sheet = .join($0) }, finish: { next in
+                WelcomeView(flow: welcome, fleet: fleet, existing: { sheet = .addMachine(scanning: true) }, finish: { next in
                     self.welcome = nil
                     sheet = next
                 })
@@ -225,7 +224,13 @@ struct FleetView: View {
             } openMachine: { hostId in
                 openMachine(hostId)
             } present: { next in
-                self.sheet = next
+                // A fleet link taken on Add a machine over Welcome signs in in Welcome.
+                if case .join(let link) = next, let welcome {
+                    self.sheet = nil
+                    welcome.signIn(link)
+                } else {
+                    self.sheet = next
+                }
             }
         }
         #if os(macOS)
@@ -473,7 +478,8 @@ struct FleetView: View {
         case .approve(let request):
             sheet = .approve(request)
         case .join(let link):
-            sheet = .join(link)
+            // Welcome signs in itself rather than under a sheet.
+            if let welcome { welcome.signIn(link) } else { sheet = .join(link) }
         case .invite(let link):
             sheet = .acceptInvite(link)
         case nil:

@@ -8,9 +8,9 @@ import UIKit
 /// Welcome: the first launch of a device with no machines. It asks one question, new to herder
 /// or already using it. Someone new goes through three steps, each with one button forward:
 /// their name (the person's and the passkey's), installing herder on a machine, and approving
-/// it with a passkey made then. Someone who already uses herder scans a code from another of
-/// their devices, or asks one nearby for its machines, so they never become a second person
-/// with a second passkey.
+/// it with a passkey made then. Someone who already uses herder sets up from their other device:
+/// nearby, or with the QR code or link it shows. Either way they sign in to its machines here,
+/// in Welcome, so they never become a second person with a second passkey.
 @MainActor @Observable
 final class WelcomeFlow {
     enum Step: Equatable {
@@ -26,6 +26,10 @@ final class WelcomeFlow {
         case done
         /// Waiting on a device of yours nearby to send its machines (`NearbyJoin`).
         case nearby
+        /// Scanning or pasting the code another device of yours shows.
+        case code
+        /// Signing in to the machines another device of yours shared (`shared`).
+        case signIn
     }
 
     /// Where the first machine's herder comes from, which decides what to run there.
@@ -52,6 +56,8 @@ final class WelcomeFlow {
     private(set) var problem: String?
     /// The machine, once yours.
     private(set) var machine: HostId?
+    /// The machines another device of yours shared, to sign in to.
+    private(set) var shared: FleetLink?
 
     init(name: String = Fleet.deviceUserName) {
         self.name = name
@@ -63,7 +69,7 @@ final class WelcomeFlow {
     /// Which of You · Machine · Approve the step is, and 3 once all are done; nil for the choice.
     var progress: Int? {
         switch step {
-        case .choice, .nearby: nil
+        case .choice, .nearby, .code, .signIn: nil
         case .name: 0
         case .machine: 1
         case .approve: 2
@@ -71,14 +77,24 @@ final class WelcomeFlow {
         }
     }
 
-    /// Whether a machine added another way, such as from another device's code, ends Welcome:
-    /// not while the new path is approving its machine or showing it is done.
-    var yieldsToAMachine: Bool { step != .approve && step != .done }
+    /// Whether a machine added another way ends Welcome: not while the new path is approving
+    /// its machine or showing it is done, nor while signing in to shared machines, whose first
+    /// one signed in is not the last.
+    var yieldsToAMachine: Bool { ![Step.approve, .done, .signIn].contains(step) }
 
     func begin() { go(.name) }
 
     /// Asks a device of yours nearby for its machines.
     func findNearby() { go(.nearby) }
+
+    /// Scans or pastes the code another device of yours shows instead.
+    func useCode() { go(.code) }
+
+    /// Signs in to the machines another device of yours shared, here in Welcome.
+    func signIn(_ link: FleetLink) {
+        shared = link
+        go(.signIn)
+    }
 
     func confirmName() {
         guard !person.isEmpty else { return }
@@ -88,29 +104,39 @@ final class WelcomeFlow {
     func back() {
         switch step {
         case .choice, .done: break
-        case .name, .nearby: go(.choice)
+        case .name, .nearby, .code: go(.choice)
+        case .signIn:
+            shared = nil
+            go(.choice)
         case .machine: go(.name)
         case .approve: go(.machine)
         }
     }
 
     /// Takes the link in text pasted. See `take(_:)` of a link.
-    @discardableResult
-    func take(_ text: String?) -> FleetLink? {
+    func take(_ text: String?) {
         let text = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         guard let link = pairLink(in: text) else {
-            problem = text.isEmpty ? "Copy the herder://own link the machine prints, then paste it."
-                : "That is not the herder://own link the machine prints."
-            return nil
+            if step == .code {
+                problem = text.isEmpty ? "Copy the link your other device shows, then paste it."
+                    : "That is not a herder link. On your other device, tap Add › A device of yours, then Copy Link."
+            } else {
+                problem = text.isEmpty ? "Copy the herder://own link the machine prints, then paste it."
+                    : "That is not the herder://own link the machine prints."
+            }
+            return
         }
-        return take(link)
+        take(link)
     }
 
-    /// Takes a link scanned or pasted: a new machine's goes on to approve it; the machines
-    /// another device of yours shares are returned, to sign in to as you instead.
-    @discardableResult
-    func take(_ link: PairLink) -> FleetLink? {
+    /// Takes a link scanned or pasted: the machines another device of yours shares go on to
+    /// sign in to them as you; on the new path, a new machine's goes on to approve it.
+    func take(_ link: PairLink) {
         switch link {
+        case .fleet(let shared):
+            signIn(shared)
+        case .approve where step == .code:
+            problem = "That code is a machine’s. Scan the one your other device shows under Add › A device of yours."
         case .approve(let request) where request.kind == .machine:
             self.request = request
             go(.approve)
@@ -118,11 +144,7 @@ final class WelcomeFlow {
             problem = "That code signs a browser in. Add a machine first, then approve the browser from You."
         case .approve:
             problem = "That code signs a terminal in. The new machine prints its own code when herder is installed, or with `herder claim`."
-        case .fleet(let shared):
-            problem = nil
-            return shared
         }
-        return nil
     }
 
     /// Makes the machine yours with `approve`. Closing the passkey prompt leaves it to try again.
@@ -171,20 +193,21 @@ extension EnvironmentValues {
 }
 
 /// Welcome, on a fleet with no machines: the flow's step, full screen, in place of the fleet.
-/// `existing` opens the scan from another device; `join` signs in to the machines of a fleet
-/// link scanned instead of a machine's; `invite`, where there is one, opens a teammate's
-/// invite; `finish` ends Welcome, opening what the done step chose.
+/// `existing` opens Add a machine, to approve one with a passkey you have; `invite`, where
+/// there is one, opens a teammate's invite; `finish` ends Welcome, opening what the done step
+/// chose. Signing in to another device's machines happens here, not in a sheet over Welcome.
 // screen: welcome
 struct WelcomeView: View {
     let flow: WelcomeFlow
     let fleet: Fleet
     let existing: () -> Void
-    let join: (FleetLink) -> Void
     var invite: (() -> Void)?
     let finish: (AppSheet?) -> Void
     @State private var scanning = false
     /// Asking a device nearby, while Welcome waits on one.
     @State private var nearby: NearbyJoin?
+    /// Signing in to the machines another device of yours shared.
+    @State private var join: FleetJoin?
 
     var body: some View {
         Group {
@@ -201,13 +224,22 @@ struct WelcomeView: View {
         .onAppear { Launch.mark(.content) }
         .onChange(of: flow.step) { _, step in search(step == .nearby) }
         .onDisappear { search(false) }
+        .task(id: flow.shared) {
+            guard let link = flow.shared else {
+                join = nil
+                return
+            }
+            let signingIn = FleetJoin(fleet: fleet, link: link)
+            join = signingIn
+            await signingIn.check()
+        }
     }
 
     /// Starts asking devices nearby, or stops.
     private func search(_ on: Bool) {
         if on, nearby == nil {
             let name = MultipeerTransport.deviceName
-            let search = NearbyJoin(transport: MultipeerTransport(.search, name: name), name: name) { join($0) }
+            let search = NearbyJoin(transport: MultipeerTransport(.search, name: name), name: name) { [flow] in flow.signIn($0) }
             nearby = search
             search.start()
         } else if !on {
@@ -217,7 +249,8 @@ struct WelcomeView: View {
     }
 
     private var screen: some View {
-        WelcomeScreen(flow: flow, invite: invite, existing: existing, nearby: nearby, scan: scan, paste: { paste() },
+        WelcomeScreen(flow: flow, invite: invite, existing: existing, nearby: nearby, join: join, scan: scan,
+                      paste: { flow.take(Clipboard.string) },
                       approve: { await flow.approve { request, name in
                           try await fleet.approve(request, with: passkeyAuthenticator(), newPasskey: name)
                       } },
@@ -232,12 +265,9 @@ struct WelcomeView: View {
         #endif
     }
 
-    private func paste() {
-        if let link = flow.take(Clipboard.string) { join(link) }
-    }
-
     private func scanned(_ link: PairLink) {
-        if let shared = flow.take(link) { join(shared) }
+        scanning = false
+        flow.take(link)
     }
 }
 
@@ -249,6 +279,8 @@ struct WelcomeScreen: View {
     let existing: () -> Void
     /// Asking a device of yours nearby, while the nearby step is on.
     var nearby: NearbyJoin?
+    /// Signing in to the machines another device of yours shared, on the sign-in step.
+    var join: FleetJoin?
     /// Opens the camera, where there is one.
     var scan: (() -> Void)?
     let paste: () -> Void
@@ -272,6 +304,8 @@ struct WelcomeScreen: View {
         case .approve: approveStep
         case .done: doneStep
         case .nearby: nearbyStep
+        case .code: codeStep
+        case .signIn: signInStep
         }
     }
 
@@ -329,16 +363,18 @@ struct WelcomeScreen: View {
         .layer(.canvas)
     }
 
-    /// New to herder, the one primary action; already using it; and, quieter, an invite and the
-    /// demo.
+    /// New to herder, the one primary action; already using it, from your other device nearby,
+    /// with its code as the quiet way round; and, quieter still, an invite and the demo.
     private var choices: some View {
         VStack(spacing: Space.p8) {
             WelcomeButton(title: "Get started", wide: true) { flow.begin() }
                 .accessibilityIdentifier("welcome-new")
-            WelcomeButton(title: "I already use herder", kind: .secondary, wide: true) { existing() }
-                .accessibilityIdentifier("welcome-existing")
-            WelcomeButton(title: "Set up from your \(other) nearby", kind: .secondary, wide: true) { flow.findNearby() }
+            WelcomeButton(title: "Set up from my other device", kind: .secondary, wide: true) { flow.findNearby() }
                 .accessibilityIdentifier("welcome-nearby")
+            Button("Use a QR code or link instead") { flow.useCode() }
+                .buttonStyle(.ghost)
+                .controlSize(.small)
+                .accessibilityIdentifier("welcome-code")
             if invite != nil || explore != nil {
                 HStack(spacing: Space.p4) {
                     if let invite {
@@ -356,19 +392,22 @@ struct WelcomeScreen: View {
         }
     }
 
-    // MARK: Nearby
+    // MARK: From your other device
 
-    /// Waiting on a device of yours nearby: looking for it, then the code to check against its
-    /// screen while you approve there, then the machines it sent, which open to sign in to.
+    /// What to do on the other device, whichever it is.
+    static let onYourOtherDevice = "Open herder on your iPhone or Mac and tap Add › A device of yours."
+
+    /// Waiting on a device of yours nearby: what to do there, then the code to check against its
+    /// screen while you approve there. Once it sends your machines, signing in follows.
     private var nearbyStep: some View {
-        WelcomePage(title: "Set up from your \(other)",
-                    subtitle: "On your \(other), open herder and choose Add a Device in Hub. Keep it close to this \(here).",
+        WelcomePage(title: "Set up from your other device",
+                    subtitle: "\(Self.onYourOtherDevice) Keep it close to this \(here).",
                     back: { flow.back() }) {
             switch nearby?.state ?? .searching {
             case .off, .searching:
                 HStack(spacing: Space.p8) {
                     ProgressView().controlSize(.small)
-                    Text("Looking for your \(other)…").font(Theme.body).foregroundStyle(Theme.secondary)
+                    Text("Looking for your other device…").font(Theme.body).foregroundStyle(Theme.secondary)
                 }
                 .accessibilityIdentifier("nearby-searching")
             case .matching(let name, let code):
@@ -383,8 +422,8 @@ struct WelcomeScreen: View {
                 }
                 .padding(Theme.cellPadding)
                 .surface()
-                Text("Approve on \(name) if it shows the same code.")
-                    .font(Theme.meta).foregroundStyle(Theme.tertiary)
+                Text("Check that \(name) shows the same code, then approve there.")
+                    .font(Theme.body).foregroundStyle(Theme.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             case .joined(let name):
                 HStack(spacing: Space.p6) {
@@ -393,12 +432,66 @@ struct WelcomeScreen: View {
                 }
                 .font(Theme.body)
             case .declined(let name):
-                Callout(.warning, title: "\(name) declined", message: "Go back to ask again, or use I already use herder to scan its code.")
+                Callout(.warning, title: "\(name) declined", message: "Go back to ask again, or use a QR code or link instead.")
             case .failed(let why):
                 Callout(.danger, title: "Couldn’t get your machines", message: why)
             }
         } dock: {
-            EmptyView()
+            WelcomeButton(title: "Use a QR code or link instead", kind: .ghost) { flow.useCode() }
+                .accessibilityIdentifier("welcome-code")
+        }
+    }
+
+    /// The code your other device shows, scanned with the camera or its link pasted.
+    private var codeStep: some View {
+        WelcomePage(title: "Use the code on your other device",
+                    subtitle: "\(Self.onYourOtherDevice) It shows a QR code, and Copy Link.",
+                    back: { flow.back() }) {
+            if let problem = flow.problem {
+                Callout(.danger, title: "That link didn’t work", message: problem)
+                    .accessibilityIdentifier("welcome-problem")
+            }
+        } dock: {
+            if let scan {
+                WelcomeButton(title: "Scan the code", symbol: "camera", action: scan)
+                    .accessibilityIdentifier("welcome-scan")
+                WelcomeButton(title: "Paste a link instead", kind: .ghost, action: paste)
+                    .accessibilityIdentifier("welcome-paste")
+            } else {
+                WelcomeButton(title: "Paste the link", symbol: "doc.on.clipboard", action: paste)
+                    .accessibilityIdentifier("welcome-paste")
+            }
+        }
+    }
+
+    /// Signing in to the machines your other device sent: each machine with how it went, and
+    /// the one button forward, Sign in, then Done once one is on this device.
+    @ViewBuilder private var signInStep: some View {
+        if let join {
+            WelcomePage(title: join.title(device: here), subtitle: join.subtitle, hint: join.hint(biometry: biometry),
+                        back: join.running || join.signedIn > 0 ? nil : { flow.back() }) {
+                JoinFleetContent(join: join, device: here, biometry: biometry, showsProgress: false)
+            } dock: {
+                if join.ready > 0 || join.running || !join.started && join.pending > 0 {
+                    WelcomeButton(title: "Sign in with \(biometry)", symbol: biometry == "Touch ID" ? "touchid" : "faceid",
+                                  busy: join.running) {
+                        Task { await join.run() }
+                    }
+                    .disabled(join.running || join.ready == 0)
+                    .keyboardShortcut(.defaultAction)
+                    .accessibilityIdentifier("join-fleet")
+                } else if join.signedIn > 0 {
+                    WelcomeButton(title: join.pending > 0 ? "Done for now" : "Done") { finish(nil) }
+                        .keyboardShortcut(.defaultAction)
+                        .accessibilityIdentifier("join-done")
+                }
+            }
+        } else {
+            WelcomePage(back: { flow.back() }) {
+                ProgressView().frame(maxWidth: .infinity, minHeight: 120)
+            } dock: {
+                EmptyView()
+            }
         }
     }
 

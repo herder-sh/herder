@@ -1660,14 +1660,15 @@ fn day(at: Timestamp) -> String {
 }
 
 /// Welcome, on a device with no machines, as the Mac app's: what herder is, then the way in
-/// for someone who already uses it, signing in with a code an app of theirs approves, and
-/// for someone new. Its two rows, to wire.
+/// for someone new, and for someone who already uses it, setting up from their other device
+/// with the link it shares. Its two rows, to wire.
 // screen: welcome
 fn welcome_page() -> (gtk::Widget, gtk::Button, gtk::Button) {
     // One primary action, as the Mac's and iPhone's Welcome.
     use crate::design::{Kind, button};
     let new = button("Get started", Kind::Primary);
-    let existing = button("I already use herder", Kind::Secondary);
+    // Linux has no nearby setup: the other device's link, pasted, sets it up.
+    let existing = button("Set up from my other device", Kind::Secondary);
     // GNOME's onboarding buttons: wide pills.
     new.add_css_class("pill");
     existing.add_css_class("pill");
@@ -2623,12 +2624,12 @@ mod tests {
             "Welcome to herder",
             "Run your coding agents on your own machines, and drive them from anywhere.",
             "Get started",
-            "I already use herder",
+            "Set up from my other device",
         ] {
             assert!(texts.iter().any(|t| t == wanted), "{wanted} in {texts:?}");
         }
         // Someone who uses herder signs in with a link or a code an app of theirs approves.
-        window.welcome_choose("I already use herder");
+        window.welcome_choose("Set up from my other device");
         settle(Duration::from_millis(50));
         assert!(window.window_texts().iter().any(|t| t == "Add a machine"));
         // Someone new installs herder on a machine first.

@@ -164,14 +164,22 @@ final class ScreenshotTests: XCTestCase {
                 if wait(done, "the person sheet's Done") { press(done) }
                 settle()
             }
-            // Add a Device: the code another device of yours scans to sign in to these machines.
-            let add = app.buttons["add-device"].firstMatch
-            if wait(add, "Add a device") {
+            // Hub's one Add asks which: a device of yours, or a machine. A device of yours waits
+            // for the new device, with the code another device of yours scans under it.
+            let add = app.descendants(matching: .any)["add"].firstMatch
+            if wait(add, "Hub's Add") {
                 press(add)
-                settle()
-                shoot(platform("add-device"))
-                let done = app.buttons["Done"].firstMatch
-                if wait(done, "Add a Device's Done") { press(done) }
+                let device = app.descendants(matching: .any).matching(NSPredicate(
+                    format: "identifier == 'add-device' OR label BEGINSWITH 'A device of yours'")).firstMatch
+                if wait(device, "Add's A device of yours") {
+                    // A menu is a window of its own on the Mac: the screen holds both.
+                    shoot(platform("add-menu"), screen: true)
+                    press(device)
+                    settle()
+                    shoot(platform("add-device"))
+                    let done = app.buttons["Done"].firstMatch
+                    if wait(done, "A device of yours' Done") { press(done) }
+                }
             }
         }
         #if os(macOS)

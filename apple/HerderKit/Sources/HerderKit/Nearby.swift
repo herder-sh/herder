@@ -4,10 +4,10 @@ import Herder
 import Observation
 
 // Approving a new device from one nearby (P28.14): a Mac or iPhone with no machines asks a
-// device of yours next to it, which sends it the `herder://fleet` link Add a device shows, so
-// nobody scans or pastes it. The two find each other over a `NearbyTransport` (Multipeer
+// device of yours next to it, which sends it the `herder://fleet` link Add › A device of yours
+// shows, so nobody scans or pastes it. The two find each other over a `NearbyTransport` (Multipeer
 // Connectivity in the apps, a fake in tests). The device of yours hears a request only while
-// its Add a device sheet is open (`NearbyApproval`); the new device asks only while Welcome
+// its Add › A device of yours sheet is open (`NearbyApproval`); the new device asks only while Welcome
 // waits for it (`NearbyJoin`).
 //
 // Both screens show the same six digits, which the person checks match before approving, as
@@ -132,7 +132,7 @@ struct NearbyRequest: Equatable {
     let code: String
 }
 
-/// The device of yours, while its Add a device sheet is open: it listens for a new device
+/// The device of yours, while its Add › A device of yours sheet is open: it listens for a new device
 /// nearby, shows its request with the code both screens show, and once you approve with your
 /// passkey sends it the link to your machines, with a fresh sign-in pass. Before `start()` and
 /// after `stop()` it hears nothing.

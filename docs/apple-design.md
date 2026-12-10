@@ -220,15 +220,18 @@ It is the sidebar's **Hub** row under Workspace and the iPhone's fourth tab, bad
 with how many things need you (`HubCount`). Every element is something you act on or need to
 understand your setup; what only diagnoses a machine is on that machine's page (§8.7).
 
-Its header reads "2 need you" or "Everything is set up", and has **Add a Device**
-(`AddDeviceSheet`) and **Add a Machine**, with AWS Sign-in while a machine has a profile. In
-order, the page has:
+Its header reads "2 need you" or "Everything is set up", and has one **Add** (`AddMenu`), with
+AWS Sign-in while a machine has a profile. Add is a native menu that asks one question in plain
+words (`AddChoice`): **A device of yours** ("iPhone, iPad or Mac: signs in as you to every
+machine", `AddDeviceSheet`, greyed until a machine knows this device as a person) or **A
+machine** ("A computer or server that runs agents", Add a machine). It is the pane header's
+primary button on the Mac and iPad, and the toolbar's + on iPhone. In order, the page has:
 
 - **Needs you** (`NeedsYouSection`), only while something does: a card per item, its mark in
   amber, what happened in a line, and the one button that fixes it, beside the text on the Mac
   and under it on the iPhone (`NeedsYouCard`). Only real actions are here, and only they count
   in the badge (`HubProblem.found`): machines that still know you by an earlier setup
-  (Approve…), your other Mac or iPhone missing from a machine you own (Add a Device), an
+  (Approve…), your other Mac or iPhone missing from a machine you own (Show Code), an
   account signed out on a machine you own (Sign In…, its Account page). A machine that is
   offline needs nothing.
 - **Hub and machines** (`MachinesView`, from `SetupStructure`): the page's centre, drawn as
@@ -314,15 +317,20 @@ Providers › **Update All**, a CLI's Install or Update, and **Install & Set Up*
 Activity with `Fleet.install`. The daemon checks the CLI's version again before it closes an
 install's terminal, so the machine's versions are current when the job ends.
 
-**Adding a device** (`AddDevice.swift`, P22.5). Two halves of one flow, sharing the
-per-machine rows and their marks. A device with machines offers **Add a Device** in
+**Adding a device** (`AddDevice.swift`, P22.5, P28.15). Two halves of one flow, sharing the
+per-machine rows and their marks. A device with machines offers **Add › A device of yours** in
 Hub's header and on the You page's Devices (§8.9), once a machine knows it as a person
-(`Fleet.canShare`). Its sheet (`AddDeviceSheet`, "Add a device") shows the `herder://fleet` link
-of `Client::share()`, which names you and your passkeys as your connected machines list them, as
-a large QR code (or why it could not make one), then **Shares your 5 machines** with each machine's name as a chip, and one line:
-the code grants nothing by itself, it holds names and addresses, not keys, and each machine lets
-in only a device with your passkey. The footer has the hint (on a Mac, copy the link and paste
-it), **Copy Link** and **Done**.
+(`Fleet.canShare`). Its sheet (`AddDeviceSheet`) is one screen: "Waiting for your new device…",
+and what to do there ("On the new device, open herder and choose Set up from my other device").
+A request from a new Mac or iPhone nearby shows right under it (`NearbyRequestCard`): the name
+the device gives itself, the six-digit code both screens show, and **Decline** or **Approve with
+Face ID**; until one asks, a spinner says it is looking nearby. Under it, the fallback, **Or scan
+this code**: the `herder://fleet` link of `Client::share()`, which names you and your passkeys as
+your connected machines list them, as a QR code (or why it could not make one), and one line: scan
+it or copy the link, it holds names and addresses, not keys, and each machine still asks for your
+passkey. The footer has **Copy Link** and **Done**. It listens nearby while open, and only then.
+Its wording never assumes which device is which: a Mac approves a new iPhone as an iPhone
+approves a new Mac.
 
 The other device takes the link from the camera, the scanner, a paste or an opened link, and
 `JoinFleetSheet` (`FleetJoin`) opens on a progress bar, **Scan · Sign in · Done**, and "Sign in
@@ -347,8 +355,9 @@ is left the title reads "This iPhone is on all 5 machines" and the bar reaches D
 a green dot ready.
 Closing Face ID stops; **Sign In** again signs in to what is left. A machine this device has
 already shows "Already on this iPhone" and is never signed in again. A device with no machines
-shows Welcome instead (§4.10). `AddDeviceScreenshotTests` draws Add a device, and the receiving
-side before Face ID, with what is left, and done.
+shows Welcome instead (§4.10), which signs in to the machines inside its own flow rather than in
+`JoinFleetSheet`. `AddDeviceScreenshotTests` draws the device of yours waiting, and with a
+request nearby, and the receiving side before Face ID, with what is left, and done.
 
 **Inviting a teammate** (`InviteSheet.swift`, P22.8). People's **Invite a teammate…** opens Invite a
 Teammate: an optional name (it only labels the link), Member or Owner as a segmented control with
@@ -399,7 +408,7 @@ the Claim your machines sheet that came up on launch and Fleet's claim banner.
   ID) is the one forward button, blue; **Not Mine** goes back to Install. On a device with no
   machines, "New to herder? Create a passkey" asks a name and makes the passkey as it approves.
 - **Done** reads "gpu-box is yours · You’re its owner." It lists your devices: this one signed
-  in, your other Macs and iPhones not on it yet with **Add a Device** to bring it over, terminals
+  in, your other Macs and iPhones not on it yet with **Show Code** to bring it over, terminals
   not needed. When you own a connected hub and the machine backs up nowhere, **Back up to
   herder-hub-0** is on, and links the machine at once (`pair_hub_host`, then `link_hub`);
   turning it off sets the link's backup and secrets off. The footer is **Start a Session on It**
@@ -695,9 +704,14 @@ A device with no machines shows Welcome full screen, in place of the tabs or the
 
 - **I’m new to herder**: three steps, under a progress bar (`WelcomeProgress`: You · Machine ·
   Approve), each with one forward button.
-- **I already use herder**: Add a machine, which takes the other device's link, the camera on
-  iPhone (§4.4), so
-  a returning person signs in with the passkey they have and never becomes a second person.
+- **Set up from my other device**: nearby (P28.14). It says what to do on the other device
+  ("Open herder on your iPhone or Mac and tap Add › A device of yours"), looks for it, then
+  shows the code to compare while you approve there. Under the button, quietly, **Use a QR
+  code or link instead**: the code your other device shows, scanned on iPhone (§4.4) or its link
+  pasted on the Mac. Either way the machines it sends are signed in to right in Welcome (the
+  sign-in step, `JoinFleetContent` with **Sign in with Face ID**, then **Done**), not in a sheet
+  over it, so a returning person signs in with the passkey they have and never becomes a second
+  person.
 - **Explore a demo**, quietly under the two. A teammate's invite line ("Got an invite from a
   teammate? Open it") shows once the app can open `herder://invite` links; `WelcomeView(invite:)`
   takes it.
@@ -714,7 +728,7 @@ The new path:
    claim`). The iPhone scans the QR code it prints (**Scan the code**, or **Paste a link
    instead**); the Mac pastes the `herder://own` link (**Paste the link**). A terminal's
    `herder://login` link is refused with why; another device's `herder://fleet` code signs in
-   to its machines instead (`JoinFleetSheet`). There is no "This Mac" choice: the app cannot
+   to its machines instead, in Welcome's sign-in step. There is no "This Mac" choice: the app cannot
    install the daemon on the Mac it runs on yet.
 3. **Approve.** "Make trash-can-01 yours": the machine by name with its address in monospace,
    the code its terminal shows, small, to compare; "You’ll sign in as" and the passkey card,
@@ -1284,7 +1298,7 @@ passkey was made stops too, rather than make another.
 **Recovery** (`RecoveryPage`, `Page.recovery`): "You're covered" in green with "2 passkeys in 2
 places, and 3 devices." once you have two passkeys, else a blue suggestion to add a second with
 its **Add a passkey…** button; then the three cases: lost one device (sign it out from another),
-lost every device (your passkey is synced: I already use herder › I have no other device, then
+lost every device (your passkey is synced: Get started › I already have a herder passkey, then
 `herder claim`), and lost your passkeys too (`herder claim` on each machine, then remove the old
 you). `YouScreenshotTests` draws the page, both sheets and Recovery, at the Mac's and the
 iPhone's widths.
