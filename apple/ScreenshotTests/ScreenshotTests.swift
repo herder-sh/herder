@@ -939,7 +939,7 @@ final class ScreenshotTests: XCTestCase {
 
     /// Scrolls the list on screen until `element` can be pressed: down first, then back up.
     private func reveal(_ element: XCUIElement) {
-        for step in 0..<12 where !element.isHittable {
+        for step in 0..<12 where !shown(element) {
             let down = step < 4
             #if os(iOS)
             if down { app.swipeUp(velocity: .slow) } else { app.swipeDown(velocity: .slow) }
@@ -948,6 +948,17 @@ final class ScreenshotTests: XCTestCase {
             #endif
             Thread.sleep(forTimeInterval: 0.5)
         }
+    }
+
+    /// Whether `element` is on screen. On the Mac by its frame in the window's: asked whether a
+    /// row of the MCP servers' table is hittable, XCTest failed to map the point it hit.
+    private func shown(_ element: XCUIElement) -> Bool {
+        #if os(macOS)
+        let window = app.windows.firstMatch.frame
+        return element.exists && window.contains(element.frame)
+        #else
+        return element.isHittable
+        #endif
     }
 
     /// Switches to the section named `name`: a tab on the iPhone, a sidebar row on the iPad and the Mac, found
@@ -1024,7 +1035,13 @@ final class ScreenshotTests: XCTestCase {
         }
         if sheet.exists { missed.append("the sheet closed") }
         #else
-        app.swipeDown(velocity: .fast)
+        // A sheet the height of the screen scrolls its form under a swipe: its Close, when it
+        // has one, closes it. The sheet's comes last in the tree, after the page's.
+        if let close = app.buttons.matching(NSPredicate(format: "label == 'Close'")).allElementsBoundByIndex.last, close.isHittable {
+            close.tap()
+        } else {
+            app.swipeDown(velocity: .fast)
+        }
         settle()
         #endif
     }
