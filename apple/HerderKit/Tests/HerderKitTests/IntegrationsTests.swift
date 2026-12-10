@@ -63,6 +63,32 @@ import Testing
         #expect(Page.integrations.title(in: fleet) == "Integrations")
         #expect(CompactTab(.integrations) == .hub)
     }
+
+    /// Web artifacts are an integration: Integrations lists them for each hub this device
+    /// owns, says whether they are on, and opens their settings as a page.
+    @Test func integrationsListWebArtifactsOnTheHubsThisDeviceOwns() async throws {
+        guard case .opened(let fleet) = Profile.open(at: temporaryProfile(), client: "test") else {
+            throw CancellationError()
+        }
+        let host = FleetHost(hostId: "devbox", hostName: "devbox", online: true, lastSeen: Date.now.ISO8601Format())
+        fleet.setMachinesForTesting([
+            machine("devbox", name: "devbox", sessions: []),
+            machine("h-hub", name: "home-hub", sessions: [], hosts: [host]),
+            machine("h-team", name: "team-hub", sessions: [], hosts: [host], role: .member),
+        ])
+        #expect(fleet.webArtifactHubs.map(\.hostId) == ["h-hub"])
+        // With two hubs, the page's title says whose.
+        #expect(Page.webArtifacts("h-hub").title(in: fleet) == "Web artifacts · home-hub")
+
+        let hub = FakeWebArtifactsHub()
+        let web = hub.model()
+        #expect(web.status == "")
+        await web.reload()
+        #expect(web.status == "On · https://artifacts.example.com")
+        hub.settings.enabled = false
+        await web.reload()
+        #expect(web.status == "Off")
+    }
 }
 
 #if os(macOS)
@@ -91,6 +117,20 @@ import SwiftUI
     @Test func drawsASlackBotsPage() async throws {
         try await shoot(window(page: .bot(hostId: "devbox", botId: "trash-can")), size: CGSize(width: 1432, height: 1100),
                         named: "integrations-slack-bot-mac.png")
+    }
+
+    /// Web artifacts in the catalog, on for a hub this device owns.
+    @Test func drawsWebArtifactsInTheCatalog() async throws {
+        guard case .opened(let fleet) = Profile.open(at: temporaryProfile(), client: "test") else {
+            throw CancellationError()
+        }
+        fleet.setMachinesForTesting(hubLoginFleetMachines().filter(\.isHub))
+        let web = FakeWebArtifactsHub().model()
+        for scheme in [ColorScheme.dark, .light] {
+            try await shoot(IntegrationsView(fleet: fleet, sheet: .constant(nil), web: ["h-hub": web]), scheme: scheme,
+                            size: CGSize(width: 900, height: 560),
+                            named: "integrations-web-artifacts-mac\(scheme == .light ? "-light" : "").png")
+        }
     }
 
     private func window(page: Page? = nil) throws -> some View {

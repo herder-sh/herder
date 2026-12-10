@@ -136,11 +136,56 @@ struct WebArtifactsDraft: Equatable {
     }
 }
 
-/// A hub's Artifacts tab, for its owners: whether it serves artifact links and where, where it
+extension HubWebArtifacts {
+    /// What Integrations says of these web artifacts: "On · https://artifacts.example.com",
+    /// "Off", or why they couldn't be read.
+    var status: String {
+        switch web {
+        case .asking: ""
+        case .failed(let why): why
+        case .loaded(let web):
+            web.settings.enabled ? ["On", web.settings.publicUrl].compactMap(\.self).joined(separator: " · ") : "Off"
+        }
+    }
+}
+
+/// Web artifacts on a hub, opened from Integrations, for its owners: the hub's web artifact
+/// settings, its check and what it publishes (`WebArtifactsForm`).
+// screen: web-artifacts
+struct WebArtifactsPage: View {
+    let fleet: Fleet
+    let hub: HostId
+    @State private var artifacts: HubWebArtifacts
+
+    init(fleet: Fleet, hub: HostId, artifacts: HubWebArtifacts? = nil) {
+        self.fleet = fleet
+        self.hub = hub
+        _artifacts = State(initialValue: artifacts ?? HubWebArtifacts(fleet: fleet, hub: hub))
+    }
+
+    var body: some View {
+        let machine = fleet.liveMachines.first { $0.hostId == hub }
+        let title = Page.webArtifacts(hub).title(in: fleet)
+        DetailPage(title: title, status: artifacts.status) {
+            IconButton(symbol: "arrow.clockwise", help: "Reload") { Task { await artifacts.reload() } }
+        } content: {
+            if machine?.role == .owner {
+                WebArtifactsForm(artifacts: artifacts, hub: machine?.name ?? "")
+            } else {
+                EmptyState(symbol: "link", title: "Only the hub’s owners set up web artifacts",
+                           message: "Ask an owner of this hub to change them.")
+                    .surface()
+            }
+        }
+        .task { await artifacts.reload() }
+        .navigationTitle(title)
+    }
+}
+
+/// A hub's web artifacts, for its owners: whether it serves artifact links and where, where it
 /// keeps their files, a check of both, and what it publishes, each with an Unpublish. When the
 /// hub's config file has a `[hub.web]` table the settings are read-only here, and still checked.
-// screen: hub-web-artifacts
-struct HubWebArtifactsTab: View {
+struct WebArtifactsForm: View {
     let artifacts: HubWebArtifacts
     /// The hub's name.
     let hub: String

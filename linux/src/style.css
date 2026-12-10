@@ -891,6 +891,7 @@ statuspage.compact > scrolledwindow > viewport > box {
   box-shadow: inset 0 0 0 1px alpha(white, 0.12);
   color: white;
 }
+.logo-tile.logo-neutral { color: @window_fg_color; }
 .logo-tile.logo-slack { background-color: #4A154B; }
 .logo-tile.logo-telegram { background-color: #26A5E4; }
 .logo-tile.logo-github { background-color: #181717; }

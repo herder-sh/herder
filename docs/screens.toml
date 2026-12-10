@@ -285,12 +285,6 @@ apple = "HubSecretsTab"
 linux = { todo = "P26.46" }
 
 [[screen]]
-id = "hub-web-artifacts"
-name = "A hub's Artifacts tab: its web artifact links, storage, check and what it publishes"
-apple = "HubWebArtifactsTab"
-linux = { todo = "P26.46" }
-
-[[screen]]
 id = "machine-page"
 name = "Machine page"
 apple = "MachinePage"
@@ -517,6 +511,12 @@ id = "integrations"
 name = "Integrations"
 apple = "IntegrationsView"
 linux = "linux/src/integrations.rs:IntegrationsPage"
+
+[[screen]]
+id = "web-artifacts"
+name = "A hub's web artifacts, from Integrations: links, storage, check and what it publishes"
+apple = "WebArtifactsPage"
+linux = "linux/src/web_artifacts.rs:WebArtifactsPage"
 
 [[screen]]
 id = "bot-page"

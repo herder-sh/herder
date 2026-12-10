@@ -2104,6 +2104,11 @@ impl MainWindow {
         texts
     }
 
+    /// The page Integrations shows: itself, or a bot's or web artifacts' page.
+    pub fn integrations_page_for_test(&self) -> Option<adw::NavigationPage> {
+        self.integrations.widget().visible_page()
+    }
+
     /// Back to Integrations from a bot's page.
     pub fn integrations_pop_for_test(&self) {
         self.integrations.pop_to_root();
