@@ -51,7 +51,6 @@ use std::time::Duration;
 use herder_adapters::fake::FakeAdapter;
 use herder_client_core::{Client, ConnectionState, Machine, SessionSubscription};
 use herder_daemon::auth::{Auth, PAIRING_TTL, authenticator};
-use herder_daemon::aws::Aws;
 use herder_daemon::config::{HubConfig, Retention};
 use herder_daemon::hub::{self, HostSecrets, HubStore, LIVENESS_TIMEOUT, Replicator};
 use herder_daemon::login::Logins;
@@ -557,7 +556,6 @@ impl Daemon {
             logins,
             host.clone(),
         );
-        server.manage_aws(Aws::from_env(|_| None)).unwrap();
         if let Some(hub) = hub {
             let relayed = Arc::new(OnceLock::new());
             assert!(relayed.set(server.relayed(shutdown.clone())).is_ok());

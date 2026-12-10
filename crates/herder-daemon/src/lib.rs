@@ -3,7 +3,6 @@
 pub mod accounts;
 pub mod artifact_web;
 pub mod auth;
-pub mod aws;
 pub mod bots;
 mod browse;
 pub mod config;
@@ -366,7 +365,6 @@ pub async fn serve(
         host,
     );
     server.manage_providers(providers)?;
-    server.manage_aws(aws::Aws::from_env(|key| std::env::var_os(key)))?;
     link.serve_relayed(server.relayed(shutdown.clone()))?;
     server.link_hub(link)?;
     server.manage_settings(settings)?;

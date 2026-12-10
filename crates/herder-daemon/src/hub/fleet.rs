@@ -757,8 +757,6 @@ fn target(command: &CommandBody) -> Option<&SessionId> {
         | CommandBody::RemoveAccount { .. }
         | CommandBody::InstallProvider { .. }
         | CommandBody::LogInAccount { .. }
-        | CommandBody::ListAwsProfiles
-        | CommandBody::AwsSsoLogin { .. }
         | CommandBody::AttachTerminal { .. }
         | CommandBody::DetachTerminal { .. }
         | CommandBody::CloseTerminal { .. }
