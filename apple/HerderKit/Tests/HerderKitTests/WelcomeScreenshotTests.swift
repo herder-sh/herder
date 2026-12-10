@@ -8,8 +8,8 @@ import Testing
 
 /// Draws each step of Welcome, the first launch of a device with no machines, as the Mac's
 /// window and an iPhone's screen show it: the choice, then the new path's name, machine,
-/// approve and done, and approve and done again with long names, and waiting on a device
-/// nearby, in light and dark. With `HERDER_SCREENSHOT_DIR` set, also writes them
+/// approve and done, and approve and done again with long names, and setting up from your
+/// other device: nearby, with its code, and signing in, in light and dark. With `HERDER_SCREENSHOT_DIR` set, also writes them
 /// there, as `welcome-<step>-<mac|iphone>-<light|dark>.png`.
 @MainActor struct WelcomeScreenshotTests {
     nonisolated static let devices = ["mac", "iphone"]
@@ -88,22 +88,54 @@ import Testing
         let flow = WelcomeFlow()
         flow.findNearby()
         let phone = device == "iphone"
-        let pair = NearbyTests.Pair(approver: phone ? "Tomas’s MacBook Pro" : "iPhone", joiner: phone ? "iPhone" : "Studio Mac")
+        let pair = NearbyTests.Pair(approver: phone ? "Tomas’s MacBook Pro" : "Tomas’s iPhone", joiner: phone ? "iPhone" : "Studio Mac")
         pair.meet()
         try shoot(flow, nearby: pair.join, device: device, named: "nearby-code")
     }
 
-    private func shoot(_ flow: WelcomeFlow, nearby: NearbyJoin? = nil, device: String, named step: String) throws {
+    /// The way round nearby: the code your other device shows, scanned or its link pasted.
+    @Test(arguments: devices)
+    func drawsUsingTheCodeOfYourOtherDevice(device: String) throws {
+        let flow = WelcomeFlow()
+        flow.useCode()
+        try shoot(flow, device: device, named: "code")
+    }
+
+    /// Your other device sent its machines: signing in to them here, in Welcome, each reached
+    /// before Face ID, one not.
+    @Test(arguments: devices)
+    func drawsSigningInToTheMachinesYourOtherDeviceSent(device: String) async throws {
+        let flow = WelcomeFlow()
+        flow.signIn(AddDeviceScreenshotTests.link)
+        let join = AddDeviceScreenshotTests.join()
+        await join.check()
+        try shoot(flow, join: join, device: device, named: "sign-in")
+    }
+
+    /// Signed in to all but those that need you: Done for now ends Welcome.
+    @Test(arguments: devices)
+    func drawsSignedInFromYourOtherDevice(device: String) async throws {
+        let flow = WelcomeFlow()
+        flow.signIn(AddDeviceScreenshotTests.link)
+        let join = AddDeviceScreenshotTests.join()
+        await join.check()
+        await join.run()
+        try shoot(flow, join: join, device: device, named: "sign-in-left")
+    }
+
+    private func shoot(_ flow: WelcomeFlow, nearby: NearbyJoin? = nil, join: FleetJoin? = nil, device: String,
+                       named step: String) throws {
         for scheme in [ColorScheme.light, .dark] {
-            try shoot(flow, nearby: nearby, device: device, scheme: scheme, named: step)
+            try shoot(flow, nearby: nearby, join: join, device: device, scheme: scheme, named: step)
         }
     }
 
-    private func shoot(_ flow: WelcomeFlow, nearby: NearbyJoin?, device: String, scheme: ColorScheme, named step: String) throws {
+    private func shoot(_ flow: WelcomeFlow, nearby: NearbyJoin?, join: FleetJoin?, device: String, scheme: ColorScheme,
+                       named step: String) throws {
         let phone = device == "iphone"
         // The Mac's window at its smallest comfortable size; an iPhone 17 Pro's screen in points.
         let (width, height) = phone ? (402.0, 874.0) : (960.0, 680.0)
-        let screen = WelcomeScreen(flow: flow, existing: {}, nearby: nearby, scan: phone ? {} : nil, paste: {}, approve: {},
+        let screen = WelcomeScreen(flow: flow, existing: {}, nearby: nearby, join: join, scan: phone ? {} : nil, paste: {}, approve: {},
                                    finish: { _ in }, biometry: phone ? "Face ID" : "Touch ID")
             .environment(\.touchLayout, phone)
             .environment(\.welcomeDevice, phone ? "iPhone" : "Mac")

@@ -1,11 +1,12 @@
 import AppKit
 import XCTest
 
-/// Welcome on a fresh Mac, in the real app: "I already use herder" opens Add a machine over it,
-/// laid out and with its link field, and copying a `herder://fleet` link there opens Join in its
-/// place; "Get started" goes on to the name. 0.28.0's Add a machine dimmed the window and showed
-/// nothing. Drives the copy of the app at `HERDER_APP` on a profile of its own with no machines;
-/// `HERDER_PAIR_LINK` is the demo fleet's link, copied as another device would share it.
+/// Welcome on a fresh Mac, in the real app: "Use a QR code or link instead" asks for your other
+/// device's link in Welcome itself, and pasting a `herder://fleet` link there, or opening one,
+/// signs in to its machines in Welcome too, with no sheet over it; "Get started" goes on to the
+/// name. A sheet over Welcome came up dimmed and empty on a real Mac. Drives the copy of the app
+/// at `HERDER_APP` on a profile of its own with no machines; `HERDER_PAIR_LINK` is the demo
+/// fleet's link, copied as another device would share it.
 ///
 /// Here rather than in HerderKit's tests: SwiftUI builds a window's accessibility tree only
 /// for an assistive client such as XCUITest, so a `swift test` process found no Welcome
@@ -28,10 +29,11 @@ final class WelcomeUITests: XCTestCase {
         app?.terminate()
     }
 
-    func testIAlreadyUseHerderOpensAddAMachine() throws {
-        let sheet = try openAddMachine()
-        expectLaidOut(sheet)
-        attachScreenshot("mac-welcome-add-machine")
+    func testAQRCodeOrLinkAsksForItInWelcome() throws {
+        press("welcome-code")
+        XCTAssertTrue(element("welcome-paste").waitForExistence(timeout: 10), "Welcome asks for no link")
+        XCTAssertFalse(app.sheets.firstMatch.exists, "a sheet came up over Welcome")
+        attachScreenshot("mac-welcome-code")
     }
 
     func testGetStartedAsksForTheName() throws {
@@ -40,11 +42,10 @@ final class WelcomeUITests: XCTestCase {
         XCTAssertFalse(app.sheets.firstMatch.exists, "Get started opened a sheet")
     }
 
-    /// The owner's next step: on Add a machine, copying another device's `herder://fleet` link
-    /// opens Join in its place, as the Mac watches the clipboard there.
-    func testACopiedFleetLinkOpensJoin() throws {
+    /// The owner's next step: pasting another device's `herder://fleet` link signs in to its
+    /// machines right in Welcome.
+    func testAPastedFleetLinkSignsInInWelcome() throws {
         let link = try XCTUnwrap(ProcessInfo.processInfo.environment["HERDER_PAIR_LINK"], "needs HERDER_PAIR_LINK")
-        let sheet = try openAddMachine()
         let pasteboard = NSPasteboard.general
         let kept = pasteboard.string(forType: .string)
         defer {
@@ -53,40 +54,34 @@ final class WelcomeUITests: XCTestCase {
         }
         pasteboard.clearContents()
         pasteboard.setString(link, forType: .string)
-        let join = sheet.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Sign in to your'")).firstMatch
-        XCTAssertTrue(join.waitForExistence(timeout: 10), "the copied link did not open Join")
-        XCTAssertFalse(sheet.descendants(matching: .any)["pairing-link"].exists, "Add a machine still shows")
-        expectLaidOut(app.sheets.firstMatch)
+        press("welcome-code")
+        press("welcome-paste")
+        expectSigningInInWelcome()
         attachScreenshot("mac-welcome-join")
     }
 
-    /// The owner's nearby path: the iPhone hands Welcome a `herder://fleet` link, and Join comes
-    /// up over Welcome with nothing else showing. Opening the link takes the same step. In 0.28.2
-    /// the window dimmed and Join hung off the screen, its header and button cut off.
-    func testAFleetLinkOpensJoinOverWelcome() throws {
+    /// The nearby path hands Welcome a `herder://fleet` link as opening one does: signing in
+    /// shows in Welcome, with nothing over it. In 0.28.2 a sheet came up instead, and on a real
+    /// Mac it showed dimmed and empty.
+    func testAFleetLinkSignsInInWelcome() throws {
         let link = try XCTUnwrap(ProcessInfo.processInfo.environment["HERDER_PAIR_LINK"], "needs HERDER_PAIR_LINK")
-        XCTAssertTrue(element("welcome-existing").waitForExistence(timeout: 30), "Welcome did not show")
+        XCTAssertTrue(element("welcome-nearby").waitForExistence(timeout: 30), "Welcome did not show")
         app.open(try XCTUnwrap(URL(string: link)))
-        let sheet = app.sheets.firstMatch
-        XCTAssertTrue(sheet.waitForExistence(timeout: 10), "no sheet came up")
-        XCTAssertTrue(sheet.buttons["join-fleet"].waitForExistence(timeout: 10), "Join shows no Sign in button")
-        XCTAssertTrue(sheet.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Sign in to your'")).firstMatch.exists,
-                      "Join shows no title")
-        expectLaidOut(sheet)
+        expectSigningInInWelcome()
         attachScreenshot("mac-welcome-join-link")
     }
 
     // MARK: Helpers
 
-    /// Presses "I already use herder" on Welcome; Add a machine's sheet, once it shows its link
-    /// field.
-    private func openAddMachine() throws -> XCUIElement {
-        press("welcome-existing")
-        let sheet = app.sheets.firstMatch
-        XCTAssertTrue(sheet.waitForExistence(timeout: 10), "no sheet came up")
-        XCTAssertTrue(sheet.descendants(matching: .any)["pairing-link"].waitForExistence(timeout: 10),
-                      "the sheet shows no link field")
-        return sheet
+    /// Welcome shows signing in, its title and its button, within the window and with no sheet.
+    private func expectSigningInInWelcome() {
+        let button = element("join-fleet")
+        XCTAssertTrue(button.waitForExistence(timeout: 10), "Welcome shows no Sign in button")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Sign in to your'")).firstMatch.exists,
+                      "Welcome shows no sign-in title")
+        XCTAssertFalse(app.sheets.firstMatch.exists, "a sheet came up over Welcome")
+        let window = app.windows.firstMatch.frame
+        XCTAssertTrue(window.insetBy(dx: -1, dy: -1).contains(button.frame), "the Sign in button \(button.frame) is cut off")
     }
 
     private func press(_ identifier: String) {
@@ -97,19 +92,6 @@ final class WelcomeUITests: XCTestCase {
 
     private func element(_ identifier: String) -> XCUIElement {
         app.descendants(matching: .any)[identifier].firstMatch
-    }
-
-    /// The sheet has a size, lies within the window, and shows its Close button and its footer's
-    /// button: a sheet hanging off the screen has them cut off.
-    private func expectLaidOut(_ sheet: XCUIElement) {
-        let frame = sheet.frame
-        XCTAssertTrue(frame.width >= 400 && frame.height >= 240, "the sheet is \(frame.size)")
-        let window = app.windows.firstMatch.frame
-        XCTAssertTrue(window.insetBy(dx: -1, dy: -1).contains(frame), "the sheet \(frame) is not within the window \(window)")
-        XCTAssertTrue(sheet.buttons["Close"].isHittable, "the sheet's Close button cannot be clicked")
-        let footer = sheet.buttons.matching(NSPredicate(format: "identifier == 'join-fleet' OR label BEGINSWITH 'Continue'")).firstMatch
-        XCTAssertTrue(footer.exists, "the sheet shows no footer button")
-        XCTAssertTrue(frame.insetBy(dx: -1, dy: -1).contains(footer.frame), "the footer's button \(footer.frame) is cut off")
     }
 
     private func attachScreenshot(_ name: String) {

@@ -81,6 +81,15 @@ struct SetupTests {
         #expect(HubProblem.status(missing) == "1 needs you")
     }
 
+    /// Hub's one Add asks which, in plain words: a device of yours opens the screen that waits
+    /// for it, a machine opens Add a machine.
+    @Test func addAsksForADeviceOfYoursOrAMachine() {
+        #expect(AddChoice.allCases.map(\.title) == ["A device of yours", "A machine"])
+        #expect(AddChoice.device.sheet == .addDevice)
+        #expect(AddChoice.machine.sheet == .addMachine())
+        #expect(AddChoice.device.detail.hasPrefix("iPhone, iPad or Mac"))
+    }
+
     @Test func aTeammatesDevicesAreTheirsAndNeverThisOne() async throws {
         let people = FleetPeople { hostId, _ in .people(people: FleetPeopleTests.people[hostId] ?? []) }
         let machines = [machine("devbox", name: "devbox", sessions: [], personId: "p-tomas"),

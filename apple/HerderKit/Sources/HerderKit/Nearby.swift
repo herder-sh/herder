@@ -4,11 +4,11 @@ import Herder
 import Observation
 
 // Approving a new device from one nearby (P28.14): a Mac or iPhone with no machines asks a
-// device of yours next to it, which sends it the `herder://fleet` link Add a device shows, so
-// nobody scans or pastes it. The two find each other over a `NearbyTransport` (Multipeer
+// device of yours next to it, which sends it the `herder://fleet` link Add › A device of yours
+// shows, so nobody scans or pastes it. The two find each other over a `NearbyTransport` (Multipeer
 // Connectivity in the apps, a fake in tests). The device of yours hears a request only while
-// its Add a device sheet is open (`NearbyApproval`); the new device asks only while Welcome
-// waits for it (`NearbyJoin`).
+// herder is in the foreground on it, and pops it up (`NearbyApproval`); the new device asks only
+// while Welcome waits for it (`NearbyJoin`).
 //
 // Both screens show the same six digits, which the person checks match before approving, as
 // Bluetooth's numeric comparison. They come from a key agreement over the transport, with the
@@ -132,14 +132,15 @@ struct NearbyRequest: Equatable {
     let code: String
 }
 
-/// The device of yours, while its Add a device sheet is open: it listens for a new device
-/// nearby, shows its request with the code both screens show, and once you approve with your
-/// passkey sends it the link to your machines, with a fresh sign-in pass. Before `start()` and
-/// after `stop()` it hears nothing.
+/// The device of yours, while herder is in the foreground on it: it listens for a new device
+/// nearby, pops up its request with the code both screens show, and once you approve with your
+/// passkey sends it the link to your machines, with a fresh sign-in pass. It never approves by
+/// itself. Not now tells the new device no and ignores it for ten minutes. Before `start()`,
+/// after `stop()` and in the background it hears nothing.
 @MainActor @Observable
 final class NearbyApproval {
     enum State: Equatable {
-        /// Not listening: the sheet is closed.
+        /// Not listening: herder is in the background, or has nothing to share.
         case off
         case listening
         /// A new device asks, and waits for you.
@@ -148,6 +149,7 @@ final class NearbyApproval {
         case approving(NearbyRequest)
         /// The link went to the device of this name.
         case sent(String)
+        /// The transport cannot run, such as without local network access.
         case failed(String)
     }
 
@@ -156,19 +158,30 @@ final class NearbyApproval {
     /// The fleet link to send, as text.
     typealias Share = @MainActor () async throws -> String
 
+    /// How long Not now ignores a device.
+    static let ignoreFor: TimeInterval = 10 * 60
+
     private(set) var state = State.off
+    /// Why approving the request failed, to try again.
+    private(set) var problem: String?
     private let transport: NearbyTransport
     private let confirm: Confirm
     private let share: Share
+    private let now: () -> Date
     /// Each peer that said hello: its key and commitment, and this side's half for it.
     @ObservationIgnored private var hellos: [NearbyPeer: (name: String, key: Data, commitment: Data, mine: NearbyHalf)] = [:]
     /// The agreement with the peer asking.
     @ObservationIgnored private var agreement: NearbyAgreement?
+    /// The devices Not now ignores, by peer id and by the name they give, until when. By name too,
+    /// as a device that searches again comes back as a new peer.
+    @ObservationIgnored private var ignored: [String: Date] = [:]
 
-    init(transport: NearbyTransport, confirm: @escaping Confirm, share: @escaping Share) {
+    init(transport: NearbyTransport, confirm: @escaping Confirm, share: @escaping Share,
+         now: @escaping () -> Date = Date.init) {
         self.transport = transport
         self.confirm = confirm
         self.share = share
+        self.now = now
     }
 
     var request: NearbyRequest? {
@@ -176,6 +189,19 @@ final class NearbyApproval {
         case .asking(let request), .approving(let request): request
         case .off, .listening, .sent, .failed: nil
         }
+    }
+
+    /// Whether its card is up on its own: a request to answer, or the link just sent.
+    var popsUp: Bool {
+        switch state {
+        case .asking, .approving, .sent: true
+        case .off, .listening, .failed: false
+        }
+    }
+
+    /// Listens while herder is in the foreground, and only then.
+    func foreground(_ active: Bool) {
+        if active { start() } else { stop() }
     }
 
     func start() {
@@ -187,13 +213,14 @@ final class NearbyApproval {
     func stop() {
         guard state != .off else { return }
         state = .off
+        problem = nil
         hellos = [:]
         agreement = nil
         transport.stop()
     }
 
     func handle(_ event: NearbyEvent) {
-        // A closed sheet hears nothing, whatever a transport still delivers.
+        // Stopped, it hears nothing, whatever a transport still delivers.
         guard state != .off else { return }
         switch event {
         case .connected: break
@@ -204,6 +231,7 @@ final class NearbyApproval {
             hellos[peer] = nil
             if request?.peer == peer, case .asking = state {
                 agreement = nil
+                problem = nil
                 state = .listening
             }
         case .failed(let why):
@@ -211,11 +239,17 @@ final class NearbyApproval {
         }
     }
 
+    private func isIgnored(_ keys: [String]) -> Bool {
+        let now = now()
+        ignored = ignored.filter { $0.value > now }
+        return keys.contains { ignored[$0] != nil }
+    }
+
     private func received(_ message: NearbyMessage, from peer: NearbyPeer) {
         switch message {
         case .hello(let name, let key, let commitment):
             // One request at a time; a second one waits until the first is done.
-            guard request == nil, hellos[peer] == nil else { return }
+            guard request == nil, hellos[peer] == nil, !isIgnored([peer.id, peer.name, name]) else { return }
             let mine = NearbyHalf()
             hellos[peer] = (name, key, commitment, mine)
             transport.send(NearbyMessage.reply(key: mine.publicKey, nonce: mine.nonce).encoded, to: peer)
@@ -227,6 +261,7 @@ final class NearbyApproval {
                                                joiner: (hello.key, nonce),
                                                approver: (hello.mine.publicKey, hello.mine.nonce)) else { return }
             agreement = agreed
+            problem = nil
             state = .asking(NearbyRequest(peer: peer, name: hello.name, code: agreed.code))
         case .reply, .link, .declined:
             break
@@ -234,14 +269,15 @@ final class NearbyApproval {
     }
 
     /// Asks for your passkey, then sends the request's device the link. Closing Face ID leaves
-    /// the request to approve again.
+    /// the request to approve again; a failure says why, and leaves it to try again.
     func approve() async {
         guard case .asking(let request) = state, let agreement else { return }
         state = .approving(request)
+        problem = nil
         do {
             try await confirm()
             let sealed = try agreement.seal(try await share())
-            // The sheet may have closed meanwhile: then nothing goes.
+            // Stopped meanwhile: then nothing goes.
             guard state == .approving(request) else { return }
             transport.send(NearbyMessage.link(sealed: sealed).encoded, to: request.peer)
             self.agreement = nil
@@ -249,15 +285,41 @@ final class NearbyApproval {
         } catch where isCancelled(error) {
             if state == .approving(request) { state = .asking(request) }
         } catch {
-            if state == .approving(request) { state = .failed(describe(error)) }
+            if state == .approving(request) {
+                problem = describe(error)
+                state = .asking(request)
+            }
         }
     }
 
-    func decline() {
+    /// Tells the new device no, and ignores it for `ignoreFor`.
+    func notNow() {
         guard case .asking(let request) = state else { return }
         transport.send(NearbyMessage.declined.encoded, to: request.peer)
+        let until = now().addingTimeInterval(Self.ignoreFor)
+        for key in [request.peer.id, request.peer.name, request.name] { ignored[key] = until }
         agreement = nil
+        problem = nil
         state = .listening
+    }
+
+    /// Hears every device again: opening Add › A device of yours asks for one.
+    func forgive() {
+        ignored = [:]
+    }
+
+    /// Back to listening once the sent link's card closes.
+    func resume() {
+        if case .sent = state { state = .listening }
+    }
+
+    /// The card closed without an answer: Not now for a request, done for a link sent.
+    func dismiss() {
+        switch state {
+        case .asking: notNow()
+        case .sent: resume()
+        case .off, .listening, .approving, .failed: break
+        }
     }
 }
 

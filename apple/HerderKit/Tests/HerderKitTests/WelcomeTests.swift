@@ -31,21 +31,63 @@ import Testing
     @Test func onlyANewMachinesLinkGoesOnToApprove() throws {
         let flow = WelcomeFlow(name: "Tomas")
         flow.step = .machine
-        #expect(flow.take("") == nil)
+        flow.take("")
         #expect(flow.problem == "Copy the herder://own link the machine prints, then paste it.")
-        #expect(flow.take("hello") == nil)
+        flow.take("hello")
         #expect(flow.problem == "That is not the herder://own link the machine prints.")
-        #expect(flow.take(Self.own.replacingOccurrences(of: "herder://own", with: "herder://login")) == nil)
+        flow.take(Self.own.replacingOccurrences(of: "herder://own", with: "herder://login"))
         #expect(flow.problem?.hasPrefix("That code signs a terminal in.") == true)
         #expect(flow.step == .machine)
 
         // Another device's code: you already use herder, so it signs in to those instead.
-        let fleet = fleetLinkToString(link: FleetLink(person: FleetPerson(name: "alice", passkeys: ["Y3JlZC0x"]), machines: [
-            FleetMachine(hosts: ["100.64.0.1:7447"], fingerprint: Self.fingerprint, name: "devbox"),
-        ]))
-        let shared = try #require(flow.take(fleet))
-        #expect(shared.machines.map(\.name) == ["devbox"])
-        #expect(flow.step == .machine && flow.problem == nil)
+        flow.take(Self.shared)
+        #expect(flow.step == .signIn && flow.problem == nil)
+        #expect(flow.shared?.machines.map(\.name) == ["devbox"])
+    }
+
+    static let shared = fleetLinkToString(link: FleetLink(person: FleetPerson(name: "alice", passkeys: ["Y3JlZC0x"]), machines: [
+        FleetMachine(hosts: ["100.64.0.1:7447"], fingerprint: fingerprint, name: "devbox"),
+    ]))
+
+    /// Already using herder: one way, from your other device nearby, and its code as the way
+    /// round; both sign in here, in Welcome, which a machine signing in does not end.
+    @Test func yourOtherDeviceSignsYouInInWelcome() {
+        let flow = WelcomeFlow(name: "Tomas")
+        flow.findNearby()
+        #expect(flow.step == .nearby && flow.progress == nil)
+        flow.useCode()
+        #expect(flow.step == .code)
+        flow.take("")
+        #expect(flow.problem == "Copy the link your other device shows, then paste it.")
+        flow.take("hello")
+        #expect(flow.problem?.hasPrefix("That is not a herder link.") == true)
+        // A machine's code is not your other device's: it would make you a second person.
+        flow.take(Self.own)
+        #expect(flow.step == .code && flow.request == nil)
+        #expect(flow.problem?.hasPrefix("That code is a machine’s.") == true)
+
+        flow.take("Open this link:\n\(Self.shared)\n")
+        #expect(flow.step == .signIn && flow.problem == nil && flow.progress == nil)
+        #expect(flow.shared?.person.name == "alice")
+        #expect(!flow.yieldsToAMachine, "the first machine signed in ends Welcome before the rest")
+        flow.back()
+        #expect(flow.step == .choice && flow.shared == nil)
+    }
+
+    /// The link a device nearby sends signs in as a scanned one does.
+    @Test func aDeviceNearbySendsYourMachinesToSignInTo() async throws {
+        let flow = WelcomeFlow()
+        flow.findNearby()
+        let pair = NearbyTests.Pair()
+        let join = NearbyJoin(transport: pair.mac, name: "Studio Mac") { flow.signIn($0) }
+        pair.approval.start()
+        join.start()
+        pair.air.connect(pair.phone, pair.mac)
+        pair.air.flush()
+        await pair.approval.approve()
+        pair.air.flush()
+        #expect(flow.step == .signIn)
+        #expect(flow.shared == NearbyTests.link)
     }
 
     @Test func approvingMakesAPasskeyUnderTheNameGivenThenIsDone() async {
@@ -84,6 +126,8 @@ import Testing
         #expect(!flow.yieldsToAMachine)
         flow.step = .done
         #expect(!flow.yieldsToAMachine)
+        flow.step = .nearby
+        #expect(flow.yieldsToAMachine)
     }
 
     @Test func eachWayToInstallSaysWhatToRun() {

@@ -102,7 +102,7 @@ extension HubProblem {
             return HubProblem(id: "device.\(device.id)", symbol: device.kind == .phone ? "iphone" : "laptopcomputer",
                                 title: "Your \(device.title) isn’t on \(Directory.list(missing.map(\.name))) yet",
                                 detail: "Show the code here, and scan it on your \(device.title) to sign in to the rest.",
-                                action: "Add a Device", fix: .addDevice)
+                                action: "Show Code", fix: .addDevice)
         }
     }
 
@@ -117,7 +117,7 @@ extension HubProblem {
 }
 
 /// Hub's pane on the Mac and iPad: its header, with what needs you counted in its line and
-/// Add a Device and Add a Machine, over the page. A view of its own, so only it draws again as
+/// its one Add, over the page. A view of its own, so only it draws again as
 /// the machines change.
 struct HubPane: View {
     let fleet: Fleet
@@ -141,11 +141,7 @@ struct HubPane: View {
                 .help("Skills")
                 .accessibilityLabel("Skills")
                 .accessibilityIdentifier("skills-link")
-            PaneButton(title: "Add a Device", symbol: "qrcode") { sheet = .addDevice }
-                .disabled(!fleet.canShare)
-                .accessibilityIdentifier("add-device")
-            PaneButton(title: "Add a Machine", symbol: "plus", prominent: true) { sheet = .addMachine() }
-                .accessibilityIdentifier("add-machine")
+            AddMenu(canShare: fleet.canShare, inHeader: true) { sheet = $0 }
         }
     }
 }
@@ -223,11 +219,7 @@ struct HubView: View {
             if !AwsSignIn.machines(machines).isEmpty {
                 Button("AWS Sign-in", systemImage: "key") { sheet = .awsSignIn }
             }
-            Button("Add a Device", systemImage: "qrcode") { sheet = .addDevice }
-                .disabled(!fleet.canShare)
-                .accessibilityIdentifier("add-device")
-            Button("Add a Machine", systemImage: "plus") { sheet = .addMachine() }
-                .accessibilityIdentifier("add-machine")
+            AddMenu(canShare: fleet.canShare) { sheet = $0 }
             #endif
         }
     }
@@ -239,6 +231,105 @@ struct HubView: View {
         case .updateCLIs: fleet.update(ProvidersOverview(fleet: fleet).updatable)
         case .signIn(let loginId): pages.open(.account(loginId: loginId))
         case .claim: fleet.offerClaim(in: $sheet)
+        }
+    }
+}
+
+/// What Hub's one Add adds, asked in plain words: a device of yours, which signs in as you to
+/// every machine, or a machine that runs agents.
+enum AddChoice: CaseIterable {
+    case device, machine
+
+    var title: String {
+        switch self {
+        case .device: "A device of yours"
+        case .machine: "A machine"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .device: "iPhone, iPad or Mac: signs in as you to every machine"
+        case .machine: "A computer or server that runs agents"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .device: "laptopcomputer.and.iphone"
+        case .machine: "server.rack"
+        }
+    }
+
+    /// The sheet it opens: waiting for the new device, or Add a machine.
+    var sheet: AppSheet {
+        switch self {
+        case .device: .addDevice
+        case .machine: .addMachine()
+        }
+    }
+
+    var identifier: String {
+        switch self {
+        case .device: "add-device"
+        case .machine: "add-machine"
+        }
+    }
+}
+
+/// Hub's Add, in its header on the Mac and iPad and its toolbar on iPhone: a menu of the two
+/// `AddChoice`s. A device of yours is greyed while this device has no machine to share.
+struct AddMenu: View {
+    let canShare: Bool
+    /// In a pane's header, as its prominent button; else the toolbar's own look.
+    var inHeader = false
+    let add: (AppSheet) -> Void
+    @Environment(\.compactActions) private var compact
+
+    var body: some View {
+        Menu {
+            ForEach(AddChoice.allCases, id: \.self) { choice in
+                Button { add(choice.sheet) } label: {
+                    Label {
+                        Text(choice.title)
+                        Text(choice.detail)
+                    } icon: {
+                        Image(systemName: choice.symbol)
+                    }
+                }
+                .disabled(choice == .device && !canShare)
+                .accessibilityIdentifier(choice.identifier)
+            }
+        } label: {
+            if inHeader && compact {
+                HeaderLabel(symbol: "plus")
+            } else {
+                Label("Add", systemImage: "plus")
+            }
+        }
+        .modifier(AddMenuStyle(inHeader: inHeader, compact: compact))
+        .help("Add a device of yours or a machine")
+        .accessibilityIdentifier("add")
+    }
+}
+
+/// A pane header's Add: a primary button that opens the menu, as `PaneButton` draws one; in a
+/// narrow header, its glyph alone.
+private struct AddMenuStyle: ViewModifier {
+    let inHeader: Bool
+    let compact: Bool
+
+    func body(content: Content) -> some View {
+        if inHeader && compact {
+            content.modifier(HeaderMenuStyle())
+        } else if inHeader {
+            content
+                .menuStyle(.button)
+                .buttonStyle(HerderButtonStyle(.primary))
+                .menuIndicator(.hidden)
+                .fixedSize()
+        } else {
+            content
         }
     }
 }
