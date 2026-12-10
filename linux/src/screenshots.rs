@@ -2503,3 +2503,52 @@ fn hub_sections_screenshots() {
         capture(&window.root(), &dir.join("hub-secrets-2.png"));
     }
 }
+
+/// Hub's Add, open, and A device of yours with its code:
+/// `cargo test -p herder-gtk add_device_screenshots -- --ignored` writes them to
+/// `docs/screenshots/linux-add-device/`.
+#[gtk::test]
+#[ignore = "writes the PR's screenshots; needs a display"]
+fn add_device_screenshots() {
+    adw::init().expect("libadwaita initializes");
+    crate::theme::load();
+    if let Some(settings) = gtk::Settings::default() {
+        settings.set_gtk_enable_animations(false);
+    }
+    let dir = out_dir("linux-add-device");
+    let window = MainWindow::new(None);
+    window.present();
+    window.set_size(1100, 800);
+    window.set_sender(std::rc::Rc::new(|host_id, command| {
+        Box::pin(async move { crate::view_tests::hub_answers(&host_id, &command) })
+    }));
+    window.set_ops(std::rc::Rc::new(crate::view_tests::RemoteOps(
+        std::rc::Rc::default(),
+    )));
+    window.show_machines(&crate::view_tests::hub_fleet());
+    window.pick_for_test(crate::lists::Section::Hub);
+    settle(Duration::from_millis(1500));
+    let mut menus: Vec<gtk::MenuButton> = Vec::new();
+    crate::window::find_all_for_test(window.root().upcast_ref(), &mut menus);
+    let add = menus
+        .into_iter()
+        .find(|menu| menu.tooltip_text().as_deref() == Some("Add a device of yours or a machine"))
+        .expect("Hub's Add");
+    add.popup();
+    settle(Duration::from_millis(800));
+    capture(&add.popover().expect("Add's menu"), &dir.join("add.png"));
+    add.popdown();
+    let mut rows: Vec<adw::ActionRow> = Vec::new();
+    crate::window::find_all_for_test(window.root().upcast_ref(), &mut rows);
+    rows.into_iter()
+        .find(|row| row.title() == "A device of yours")
+        .expect("A device of yours")
+        .emit_activate();
+    settle(Duration::from_millis(1000));
+    let mut dialogs: Vec<adw::Dialog> = Vec::new();
+    crate::window::find_all_for_test(window.root().upcast_ref(), &mut dialogs);
+    capture(
+        &dialogs.pop().expect("A device of yours"),
+        &dir.join("add-device.png"),
+    );
+}

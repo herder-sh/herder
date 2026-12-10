@@ -10,7 +10,7 @@ use std::rc::Rc;
 use adw::prelude::*;
 use gtk::{gio, glib};
 use herder_client_core::{
-    Client, Demo, Error, FleetMachine, Machine, RouteChoice, WireGuardTunnel,
+    Client, Demo, Error, FleetLink, FleetMachine, Machine, RouteChoice, WireGuardTunnel,
 };
 use herder_protocol::{ErrorCode, HostId, Provider};
 
@@ -287,6 +287,23 @@ impl MachineOps for Fleet {
                 done_rx
                     .await
                     .unwrap_or_else(|_| Err("the sign-in stopped".to_owned())),
+            );
+        });
+    }
+
+    fn share(&self, done: Box<dyn FnOnce(Result<FleetLink, String>)>) {
+        let client = self.0.clone();
+        let (done_tx, done_rx) = tokio::sync::oneshot::channel();
+        // It asks the connected machines for their people and the hub for its pass: on the
+        // runtime, with the link handed back to this thread.
+        tokio::spawn(async move {
+            let _ = done_tx.send(client.share().await.map_err(describe));
+        });
+        glib::spawn_future_local(async move {
+            done(
+                done_rx
+                    .await
+                    .unwrap_or_else(|_| Err("making the link stopped".to_owned())),
             );
         });
     }

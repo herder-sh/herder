@@ -472,7 +472,7 @@ linux = { todo = "P26.51" }
 id = "add-device"
 name = "Add › A device of yours (waiting for your new device)"
 apple = "AddDeviceSheet"
-linux = { todo = "P26.51" }
+linux = "linux/src/add_device.rs:add_device"
 
 [[screen]]
 id = "nearby-request"

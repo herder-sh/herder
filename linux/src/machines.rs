@@ -37,6 +37,9 @@ pub trait MachineOps {
         shown: Box<dyn Fn(String)>,
         done: Box<dyn FnOnce(Result<String, String>)>,
     );
+    /// The `herder://fleet` link of every machine this device has, for another device of yours
+    /// (`Client::share`); `done` gets it, or why there is none.
+    fn share(&self, done: Box<dyn FnOnce(Result<FleetLink, String>)>);
     /// Turns herder's WireGuard on the hub `host_id` on or off for this device; `done` says
     /// how it went.
     fn set_hub_wireguard(

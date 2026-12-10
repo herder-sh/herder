@@ -732,6 +732,9 @@ impl crate::machines::MachineOps for FakeOps {
         _: Box<dyn FnOnce(Result<String, String>)>,
     ) {
     }
+    fn share(&self, done: Box<dyn FnOnce(Result<herder_client_core::FleetLink, String>)>) {
+        done(Ok(shared_link()));
+    }
     fn set_hub_wireguard(
         &self,
         host_id: HostId,
@@ -2175,6 +2178,9 @@ impl crate::machines::MachineOps for RemoteOps {
         _: Box<dyn Fn(String)>,
         _: Box<dyn FnOnce(Result<String, String>)>,
     ) {
+    }
+    fn share(&self, done: Box<dyn FnOnce(Result<herder_client_core::FleetLink, String>)>) {
+        done(Ok(shared_link()));
     }
     fn set_hub_wireguard(&self, _: HostId, _: bool, done: Box<dyn FnOnce(Result<(), String>)>) {
         done(Ok(()));
@@ -3796,4 +3802,99 @@ fn a_hubs_page_says_how_current_each_host_is_and_keeps_its_secrets() {
         set: "staging".to_owned(),
         assertion: None,
     }));
+}
+
+/// The link the fakes share: two machines of Robin's.
+fn shared_link() -> herder_client_core::FleetLink {
+    let machine = |name: &str, host: &str| herder_client_core::FleetMachine {
+        hosts: vec![host.to_owned()],
+        fingerprint: "ab".repeat(32),
+        name: Some(name.to_owned()),
+        host_id: None,
+        pass: None,
+    };
+    herder_client_core::FleetLink {
+        person: herder_client_core::FleetPerson {
+            name: "Robin".to_owned(),
+            passkeys: vec!["cHJvYmU".to_owned()],
+        },
+        machines: vec![
+            machine("herder-hub-0", "10.0.4.17:7878"),
+            machine("trash-can-01", "10.0.4.18:7878"),
+        ],
+    }
+}
+
+/// The row titled `title` anywhere in the window, Hub's Add menu included.
+fn action_row(window: &MainWindow, title: &str) -> adw::ActionRow {
+    let mut rows: Vec<adw::ActionRow> = Vec::new();
+    crate::window::find_all_for_test(window.root().upcast_ref(), &mut rows);
+    rows.into_iter()
+        .find(|row| row.title() == title)
+        .unwrap_or_else(|| panic!("a row {title}"))
+}
+
+#[gtk::test]
+fn hubs_add_shows_a_device_of_yours_the_fleet_code_and_link() {
+    adw::init().expect("libadwaita initializes");
+    let window = MainWindow::new(None);
+    window.set_sender(Rc::new(move |host_id: HostId, command| {
+        Box::pin(async move { hub_answers(&host_id, &command) })
+    }));
+    window.set_ops(Rc::new(FakeOps(Rc::default())));
+    // Signed in as no person, this device has nothing to share.
+    let mut strangers = hub_fleet();
+    for machine in &mut strangers {
+        machine.person_id = None;
+    }
+    window.show_machines(&strangers);
+    window.pick_for_test(crate::lists::Section::Hub);
+    window.root().present();
+    settle(Duration::from_millis(50));
+    let device = action_row(&window, "A device of yours");
+    assert!(!device.is_sensitive());
+    assert!(action_row(&window, "A machine").is_sensitive());
+
+    window.show_machines(&hub_fleet());
+    assert!(device.is_sensitive());
+    device.emit_activate();
+    settle(Duration::from_millis(100));
+    let mut dialogs: Vec<adw::AlertDialog> = Vec::new();
+    crate::window::find_all_for_test(window.root().upcast_ref(), &mut dialogs);
+    let dialog = dialogs.pop().expect("A device of yours");
+    assert_eq!(
+        dialog.heading().as_deref(),
+        Some("Waiting for your new device…")
+    );
+    assert_eq!(
+        dialog.body(),
+        "On the new device, open herder and choose Set up from my other device."
+    );
+    let mut texts = Vec::new();
+    crate::window::collect_labels_for_test(dialog.upcast_ref(), &mut texts);
+    assert!(has(&texts, "Or scan this code"), "{texts:?}");
+    assert!(
+        has(&texts, &crate::add_device::note(2)),
+        "what the code holds in {texts:?}"
+    );
+    // The code is the link's, drawn sharp on white.
+    let mut images: Vec<gtk::Image> = Vec::new();
+    crate::window::find_all_for_test(dialog.upcast_ref(), &mut images);
+    let code = images
+        .iter()
+        .find(|image| image.storage_type() == gtk::ImageType::Paintable)
+        .expect("the QR code");
+    let texture = crate::add_device::qr_texture(&shared_link().to_string()).expect("a code");
+    let shown = code.paintable().expect("drawn");
+    assert_eq!(shown.intrinsic_width(), texture.width());
+    assert!(dialog.is_response_enabled("copy"));
+    assert_eq!(dialog.response_label("copy"), "Copy Link");
+    // Copy Link copies the link, and the code stays up.
+    window.respond("copy");
+    assert_eq!(dialog.response_label("copy"), "Copied");
+    let copied = glib::MainContext::default()
+        .block_on(dialog.clipboard().read_text_future())
+        .expect("the clipboard")
+        .map(|text| text.to_string());
+    assert_eq!(copied, Some(shared_link().to_string()));
 }
