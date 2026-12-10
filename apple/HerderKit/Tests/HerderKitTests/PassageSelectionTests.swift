@@ -134,7 +134,12 @@ import Testing
         let drafts = PromptDrafts(directory: directory.appendingPathComponent("drafts"))
         let draftKey = PromptDrafts.key(key)
         let comments = drafts.passageComments(for: draftKey)
-        let host = NSHostingView(rootView: NavigationStack { SessionView(fleet: fleet, key: key, drafts: drafts) })
+        let transcriptScroll = TranscriptScrollProbe()
+        let host = NSHostingView(rootView: NavigationStack { SessionView(fleet: fleet, key: key, drafts: drafts) }
+            .environment(\.observeTranscriptScroll) { [weak transcriptScroll] gesture, isAwayFromEnd in
+                transcriptScroll?.gesture = gesture
+                transcriptScroll?.isAwayFromEnd = isAwayFromEnd
+            })
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 442, height: 619),
                               styleMask: [.titled, .resizable], backing: .buffered, defer: false)
         window.contentView = host
@@ -154,26 +159,18 @@ import Testing
             return node.subviews.lazy.compactMap { passage(in: $0) }.first
         }
         _ = await eventually(within: 10) { passage(in: host) != nil }
-        let initial = try #require(passage(in: host))
+        try #require(passage(in: host) != nil)
         if readingEarlier {
-            let scroll = try #require(initial.enclosingScrollView)
-            for phase in [CGScrollPhase.began, .changed, .changed, .changed, .ended] {
-                let event = try #require(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
-                                                 wheel1: phase == .changed ? 60 : 0, wheel2: 0, wheel3: 0))
-                event.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
-                event.setIntegerValueField(.scrollWheelEventScrollPhase, value: Int64(phase.rawValue))
-                scroll.scrollWheel(with: try #require(NSEvent(cgEvent: event)))
-                try await Task.sleep(for: .milliseconds(16))
-            }
+            let scroll = try #require(transcript(in: host))
+            try await transcriptScroll.moveUp(scroll, by: 180)
+            try #require(await eventually(within: 30) {
+                guard let document = scroll.documentView else { return false }
+                return document.frame.height - scroll.contentView.bounds.maxY > 30 && passage(in: host) != nil
+            })
         }
-        try await Task.sleep(for: .milliseconds(300))
         let view = try #require(passage(in: host))
         let scroll = try #require(transcript(in: host))
         let originalHeight = scroll.contentView.bounds.height
-        if readingEarlier {
-            let document = try #require(scroll.documentView)
-            #expect(document.frame.height - scroll.contentView.bounds.maxY > 30)
-        }
         window.makeFirstResponder(view)
         let range = (view.string as NSString).range(of: "the retry worker reads", options: .caseInsensitive)
         view.setSelectedRange(range)

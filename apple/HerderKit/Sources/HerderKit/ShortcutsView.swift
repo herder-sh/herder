@@ -119,13 +119,14 @@ struct ShortcutsRow: View {
 #endif
 
 #if os(macOS)
-/// herder's settings window (⌘,): its Shortcuts pane.
+/// herder’s settings window (⌘,).
 public struct HerderSettings: View {
     public init() {}
 
     public var body: some View {
         TabView {
             Tab("Shortcuts", systemImage: "keyboard") { ShortcutsSettings() }
+            Tab("Dictation", systemImage: "mic") { DictationSettings() }
         }
         .frame(width: 520, height: 600)
     }

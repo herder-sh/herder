@@ -1,5 +1,5 @@
 {
-  "originHash" : "8553451c0724c4702bfd2405c15da6891a8e7939207d0412c1a1d839e96be1b5",
+  "originHash" : "987ce49f31c855ee450414f01eb09fedca014ae3c75ff5ec6c26142f341cfa0c",
   "pins" : [
     {
       "identity" : "keyboardshortcuts",
@@ -44,6 +44,15 @@
       "state" : {
         "revision" : "5d14406844143538cd8f8851d2d8a67c1fe443e5",
         "version" : "1.20.0"
+      }
+    },
+    {
+      "identity" : "whisperkit",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/argmaxinc/WhisperKit.git",
+      "state" : {
+        "revision" : "1e2a163736dfa5a198e637ae44c114e1c6d5cc2d",
+        "version" : "1.1.0"
       }
     }
   ],

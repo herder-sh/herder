@@ -85,16 +85,25 @@ struct TranscriptLogTests {
         #expect(state(offset: 5000, content: 5600).follow(from: atEnd, follows: true) == .init(follows: true, move: .none))
     }
 
-    /// Only the reader moves the view on a layout that kept its size: they follow the end if
-    /// they left the view there, and growth no longer takes them anywhere.
+    @Test func remeasuringTheLastRowsKeepsFollowingTheEnd() {
+        let atEnd = state(offset: 21892, content: 22469, height: 577)
+        let remeasured = state(offset: 21588, content: 22398, height: 577)
+        #expect(remeasured.follow(from: atEnd, follows: true) == .init(follows: true, move: .toEnd))
+        // SwiftUI can report the new height and the upward offset in separate callbacks.
+        let resized = state(offset: 21821, content: 22398, height: 577)
+        #expect(remeasured.follow(from: resized, follows: true) == .init(follows: true, move: .toEnd))
+    }
+
+    /// A reader who scrolls up leaves the end. They follow it again when they return to it.
     @Test func theReaderAloneDecidesWhetherTheyFollow() {
-        #expect(state(offset: 2000).follow(from: state(offset: 4400), follows: true) == .init(follows: false, move: .none))
+        #expect(state(offset: 2000).follow(from: state(offset: 4400), follows: true, readerScrolled: true) == .init(follows: false, move: .none))
         #expect(state(offset: 4400).follow(from: state(offset: 2000), follows: false) == .init(follows: true, move: .none))
         // A few points up is up: the next block would otherwise take them back down.
-        #expect(state(offset: 4380).follow(from: state(offset: 4400), follows: true) == .init(follows: false, move: .none))
+        #expect(state(offset: 4380).follow(from: state(offset: 4400), follows: true, readerScrolled: true) == .init(follows: false, move: .none))
         // Up while a round comes, or the rows scrolled into view are measured: still the reader.
-        #expect(state(offset: 4300, content: 5300).follow(from: state(offset: 4400), follows: true) == .init(follows: false, move: .none))
-        #expect(state(offset: 4300, content: 4950).follow(from: state(offset: 4400), follows: true) == .init(follows: false, move: .none))
+        let atEnd = state(offset: 4400)
+        #expect(state(offset: 4300, content: 5300).follow(from: atEnd, follows: true, readerScrolled: true) == .init(follows: false, move: .none))
+        #expect(state(offset: 4300, content: 4950).follow(from: atEnd, follows: true, readerScrolled: true) == .init(follows: false, move: .none))
     }
 
     /// A send or the arrow takes the reader to the end, and the jump lands short: on the

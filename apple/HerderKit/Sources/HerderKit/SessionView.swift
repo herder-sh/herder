@@ -19,6 +19,13 @@ struct SessionView: View {
     }
 }
 
+extension EnvironmentValues {
+    /// Lets hosted view tests mark a programmatic viewport move as a reader gesture.
+    @Entry var observeTranscriptScroll: (@MainActor (
+        @escaping @MainActor (Bool) -> Void, @escaping @MainActor () -> Bool
+    ) -> Void)? = nil
+}
+
 /// The session `opened`, shown from `key`: itself, or another copy of it; see
 /// `Fleet.source(for:)`. What the view keeps (its scroll, the draft, the terminal) goes by
 /// `opened`, so it stays when `key` moves to another copy.
@@ -587,6 +594,7 @@ private struct FollowsEnd: ViewModifier {
     let place: TranscriptPlace
     let proxy: ScrollViewProxy
     @Binding var follows: Bool
+    @Environment(\.observeTranscriptScroll) private var observeTranscriptScroll
     /// The reader is scrolling: nothing moves the view under their hand.
     @State private var scrolling = false
     /// The view moves, by the reader's hand or a scroll of its own (to the top, from the
@@ -721,6 +729,26 @@ private struct FollowsEnd: ViewModifier {
         }
     }
 
+    private func scrollPhaseChanged(_ phase: ScrollPhase, state: TranscriptScrollState?) {
+        // Not `tracking`, a finger resting on it before any scroll: a long press to
+        // select text is not the reader leaving the end, and the arrow it showed came up
+        // under the edit menu.
+        let byReader = [ScrollPhase.interacting, .decelerating].contains(phase)
+        if phase != .idle && !moving.now { moving.began = .now }
+        moving.now = phase != .idle
+        if byReader || scrolling { handAt = .now }
+        log.phase(String(describing: phase), key: key)
+        if byReader && !scrolling { follows = false }
+        if !byReader && scrolling {
+            // A wheel's phase can end before its upward tick moves the view. Keep the
+            // end anchor off until the tick lands instead of anchoring at the old offset.
+            if !wheeledUp, let state { follows = state.atEnd(within: TranscriptScrollState.endSlack) }
+            // Let go over rows never drawn: nothing else would tell of it again.
+            if latest.blank { mendBlank() }
+        }
+        scrolling = byReader
+    }
+
     func body(content: Content) -> some View {
         content
             .scrollPosition($position)
@@ -751,27 +779,7 @@ private struct FollowsEnd: ViewModifier {
             // down, and a session that streams never let them leave. They follow it again if
             // they let go at the end.
             .onScrollPhaseChange { _, phase, context in
-                // Not `tracking`, a finger resting on it before any scroll: a long press to
-                // select text is not the reader leaving the end, and the arrow it showed came up
-                // under the edit menu.
-                let byReader = [ScrollPhase.interacting, .decelerating].contains(phase)
-                if phase != .idle && !moving.now { moving.began = .now }
-                moving.now = phase != .idle
-                if byReader || scrolling { handAt = .now }
-                log.phase(String(describing: phase), key: key)
-                if byReader && !scrolling { follows = false }
-                if !byReader && scrolling {
-                    // Not after a wheel's tick up: its phase can end before the view has moved
-                    // (440 ms before, on CI), still at the end. Taken as there, the reader
-                    // followed the end again and the tick's move was lost under its anchor. The
-                    // move, once it lands, tells where they are.
-                    if !wheeledUp {
-                        follows = TranscriptScrollState(context.geometry).atEnd(within: TranscriptScrollState.endSlack)
-                    }
-                    // Let go over rows never drawn: nothing else would tell of it again.
-                    if latest.blank { mendBlank() }
-                }
-                scrolling = byReader
+                scrollPhaseChanged(phase, state: TranscriptScrollState(context.geometry))
             }
             .onScrollGeometryChange(for: TranscriptScrollState.self, of: { TranscriptScrollState($0) }) { old, state in
                 log.geometry(state, blocks: blocks.count, key: key)
@@ -780,7 +788,14 @@ private struct FollowsEnd: ViewModifier {
                 if position.y != nil { position = ScrollPosition() }
                 checkPlaceSoon()
                 guard !scrolling else { return }
-                var next = state.follow(from: old, follows: follows)
+                #if os(macOS)
+                // A lazy stack can report the resize before it reports the upward offset.
+                let readerScrolled = wheeled || handJustMoved
+                #else
+                // A tap on the status bar scrolls to the top without a drag.
+                let readerScrolled = handJustMoved || state.endOffset == old.endOffset
+                #endif
+                var next = state.follow(from: old, follows: follows, readerScrolled: readerScrolled)
                 // A move up and away from the end, a moment after the transcript moved itself, is
                 // that move landing on the stack's guess of its height, not the reader leaving:
                 // taken as theirs, a session opened short of its end and stayed there. Unless a
@@ -810,6 +825,11 @@ private struct FollowsEnd: ViewModifier {
             .onAppear {
                 log.appeared(key, blocks: blocks.count)
                 place.rowsMoved = { checkPlaceSoon() }
+                observeTranscriptScroll?({ active in
+                    scrollPhaseChanged(active ? .interacting : .idle, state: latest.state)
+                }, {
+                    latest.state?.atEnd(within: TranscriptScrollState.endSlack) == false
+                })
             }
             .onChange(of: blocks.count) { old, new in
                 log.blocks(from: old, to: new, key: key)
@@ -933,7 +953,8 @@ private struct Composer: View {
                     // Whole or not at all: the inspector's details name it too.
                     ViewThatFits(in: .horizontal) {
                         Label(branch, systemImage: "arrow.triangle.branch").lineLimit(1).fixedSize()
-                        EmptyView()
+                        // An EmptyView contributes no candidate for ViewThatFits to select.
+                        Color.clear.frame(width: 0, height: 0).accessibilityHidden(true)
                     }
                     .layoutPriority(-1)
                 }

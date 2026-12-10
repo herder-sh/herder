@@ -49,16 +49,24 @@ final class WatchScreenshotTests: XCTestCase {
     }
 
     /// Reply listens at once; Done shows the words, and Send sends them.
+    @MainActor
     func testRead() {
         let app = launch("read")
         XCTAssertTrue(showing("The fleet link now names", in: app).waitForExistence(timeout: 30))
         attach("read")
-        app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Reply")).firstMatch.tap()
-        XCTAssertTrue(showing("Listening", in: app).waitForExistence(timeout: 10))
-        app.buttons["Done"].tap()
-        XCTAssertTrue(showing("Nobody’s on 20", in: app).waitForExistence(timeout: 10))
+        let reply = app.buttons["Reply"]
+        let done = app.buttons["Done"]
+        // The read text can appear before the bottom bar is ready to receive a tap.
+        XCTAssertTrue(reply.wait(for: \.isHittable, toEqual: true, timeout: 15), "Reply never became tappable")
+        reply.tap()
+        if !done.waitForExistence(timeout: 10), reply.isHittable {
+            reply.tap()
+        }
+        XCTAssertTrue(done.wait(for: \.isHittable, toEqual: true, timeout: 15), "Reply did not open listening")
+        done.tap()
+        XCTAssertTrue(showing("Nobody’s on 20", in: app).waitForExistence(timeout: 10), "Done did not show the transcript")
         app.buttons["Send"].tap()
-        XCTAssertTrue(showing("You’ll feel a tap", in: app).waitForExistence(timeout: 10))
+        XCTAssertTrue(showing("You’ll feel a tap", in: app).waitForExistence(timeout: 10), "Send did not show confirmation")
     }
 
     func testListening() {

@@ -28,25 +28,38 @@ app=$(find "$derived/Build/Products/Release-watchsimulator" -maxdepth 1 -name '*
 
 # Launches the app and fails if it is gone after ten seconds.
 launch() {
-  local label=$1 since log
+  local label=$1 since result attempt pid
   since=$(mktemp)
-  log=$(mktemp)
-  xcrun simctl bootstatus "$watch" -b >/dev/null
-  xcrun simctl install "$watch" "$app"
-  xcrun simctl launch --console-pty --terminate-running-process "$watch" "$bundle" >"$log" 2>&1 &
-  local console=$!
+  xcrun simctl bootstatus "$watch" -b >/dev/null || return 1
+  for attempt in 1 2 3; do
+    xcrun simctl install "$watch" "$app" || return 1
+    if result=$(xcrun simctl launch --terminate-running-process "$watch" "$bundle" 2>&1); then
+      break
+    fi
+    # After pairing, the simulator can refuse to start the app before it gives us a PID.
+    if [[ $attempt == 3 || $result != *"domain=FBSOpenApplicationServiceErrorDomain, code=4"* ]]; then
+      echo "::error::the simulator could not launch the watch app ($label)"
+      printf '%s\n' "$result"
+      return 1
+    fi
+    echo "::warning::the simulator refused the watch launch ($label, attempt $attempt)"
+    sleep 5
+  done
+  pid=${result##*: }
+  if [[ ! $pid =~ ^[1-9][0-9]*$ ]]; then
+    echo "::error::the simulator did not report the watch app's PID ($label)"
+    printf '%s\n' "$result"
+    return 1
+  fi
   sleep 10
   echo "--- the app's log ($label)"
   xcrun simctl spawn "$watch" log show --last 1m --style compact --predicate 'process == "herder"' | tail -40 || true
-  if kill -0 "$console" 2>/dev/null; then
-    kill "$console" 2>/dev/null || true
+  if kill -0 "$pid" 2>/dev/null; then
     xcrun simctl terminate "$watch" "$bundle" 2>/dev/null || true
     echo "the watch app runs ($label)"
     return 0
   fi
   echo "::error::the watch app died at launch ($label)"
-  echo "--- its console"
-  cat "$log"
   sleep 5 # the crash report lands moments later
   find "$reports" -newer "$since" -name '*.ips' 2>/dev/null | while read -r report; do
     echo "--- $report"

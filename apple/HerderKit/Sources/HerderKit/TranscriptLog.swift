@@ -97,7 +97,7 @@ struct TranscriptScrollState: Equatable {
     /// landing let go of the end on a send or the arrow, and the next block was left out of view.
     ///
     /// A reader who doesn't follow the end follows it again once they are at it.
-    func follow(from old: Self, follows: Bool) -> Follow {
+    func follow(from old: Self, follows: Bool, readerScrolled: Bool = false) -> Follow {
         // Nowhere to scroll: a session of a few lines, or the composer just let go of its
         // keyboard. Nothing moves the view, which would take the keyboard as it comes.
         if fits { return Follow(follows: true, move: .none) }
@@ -110,7 +110,9 @@ struct TranscriptScrollState: Equatable {
         guard follows else { return Follow(follows: false, move: .none) }
         let up = offsetY < old.offsetY - Self.endSlack
         let away = endOffset - offsetY > old.endOffset - old.offsetY + Self.endSlack
-        if up && away { return Follow(follows: false, move: .none) }
+        if readerScrolled && up && away {
+            return Follow(follows: false, move: .none)
+        }
         return Follow(follows: true, move: .toEnd)
     }
 

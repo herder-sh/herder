@@ -154,7 +154,7 @@ linux = "linux/src/session_view.rs:fill_pickers"
 id = "dictation"
 name = "Dictation"
 apple = "DictationButton"
-linux = { na = "Apple's on-device speech recognition; Linux desktops have no system recognizer to hand it to" }
+linux = { na = "Multilingual dictation uses WhisperKit and Core ML on Apple. GTK has no built-in microphone or local transcription engine." }
 
 [[screen]]
 id = "message-images"
@@ -591,6 +591,12 @@ id = "shortcut-settings"
 name = "Settings: Shortcuts"
 apple = "ShortcutsSettings"
 linux = "linux/src/shortcuts.rs:ShortcutsSettings"
+
+[[screen]]
+id = "dictation-settings"
+name = "Settings: Dictation"
+apple = "DictationSettings"
+linux = { na = "The GTK app has no built-in microphone or local dictation model." }
 
 [[screen]]
 id = "diagnostics-ask"

@@ -60,7 +60,8 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       # nextest runs the test binaries in parallel; cargo test ran them one after another.
       # It skips doctests, so those run separately.
-      - run: xvfb-run -a cargo nextest run --workspace
+      # Keep Xvfb ready for the next GTK process after the last display client disconnects.
+      - run: xvfb-run -a -s "-screen 0 1280x1024x24 -noreset" cargo nextest run --workspace
       - run: cargo test --workspace --doc
       - name: Lint install.sh
         run: shellcheck --shell=sh install.sh

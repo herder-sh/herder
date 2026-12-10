@@ -18,6 +18,7 @@ let package = Package(
         // Crashes, hangs, slow starts and traces, only while the person shares diagnostics.
         .package(url: "https://github.com/getsentry/sentry-cocoa", from: "9.36.0"),
         .package(url: "https://github.com/sindresorhus/KeyboardShortcuts", from: "3.1.0"),
+        .package(url: "https://github.com/argmaxinc/WhisperKit.git", exact: "1.1.0"),
         // What the iPhone app says to the watch app (WatchBridge), shared with the watch.
         .package(name: "WatchLink", path: "../WatchLink"),
     ],
@@ -35,6 +36,7 @@ let package = Package(
                 .product(name: "SentrySPM", package: "sentry-cocoa"),
                 // Speak to Chat's system-wide hotkey, and its recorder in Settings.
                 .product(name: "KeyboardShortcuts", package: "KeyboardShortcuts", condition: .when(platforms: [.macOS])),
+                .product(name: "WhisperKit", package: "WhisperKit"),
                 .product(name: "WatchLink", package: "WatchLink"),
             ],
             // Mermaid 11.17.2 (MIT, LICENSE alongside) renders diagrams offline;

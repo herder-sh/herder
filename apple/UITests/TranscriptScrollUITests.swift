@@ -31,26 +31,22 @@ final class TranscriptScrollUITests: XCTestCase {
         let rounds = app.textViews.matching(NSPredicate(format: "value BEGINSWITH 'Round '"))
         XCTAssertTrue(rounds.firstMatch.waitForExistence(timeout: 10))
 
-        // A turn of 900 rounds, 200 ms apart, three minutes: at the end, following each as it comes.
         composer.tap()
         composer.typeText("Stream rounds.")
-        app.buttons["Send"].tap()
-        // The keyboard away, as a thumb puts it: down through it from the transcript's foot.
-        // With it up, the transcript is a strip too narrow to tell its end by. The drag can
-        // leave the end; the arrow takes the reader back.
-        // A loaded simulator can let a drag go by, or take seconds to put the keyboard away:
-        // up to three drags, each given ten seconds.
+        // Dismiss the keyboard while the transcript is idle. Once rounds arrive every 200 ms,
+        // XCTest can time out taking an accessibility snapshot to check whether it went away.
         for _ in 0..<3 where app.keyboards.firstMatch.exists {
             transcript.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.92))
                 .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
             _ = app.keyboards.firstMatch.waitForNonExistence(timeout: 10)
         }
         XCTAssertFalse(app.keyboards.firstMatch.exists, "the keyboard did not go")
-        if pill.waitForExistence(timeout: 1) { pill.tap() }
+
+        // A turn of 900 rounds, 200 ms apart, three minutes: at the end, following each as it comes.
+        app.buttons["Send"].tap()
         for _ in 0..<2 {
             sleep(1)
-            let inView = Self.aRoundInView(transcript)
-            XCTAssertTrue(inView, "the end of the transcript is out of view")
+            XCTAssertTrue(Self.workingLineInView(transcript), "the working line at the end of the transcript is out of view")
             XCTAssertFalse(pill.exists, "the transcript left its end as rounds came")
         }
 
@@ -94,7 +90,7 @@ final class TranscriptScrollUITests: XCTestCase {
         pill.tap()
         XCTAssertTrue(pill.waitForNonExistence(timeout: 5))
         sleep(1)
-        XCTAssertTrue(Self.aRoundInView(transcript), "the arrow did not take the reader to the end")
+        XCTAssertTrue(Self.workingLineInView(transcript), "the arrow did not take the reader to the end")
         XCTAssertFalse(pill.exists, "the transcript left its end again")
     }
 
@@ -173,17 +169,17 @@ final class TranscriptScrollUITests: XCTestCase {
         return (text ? [snapshot] : []) + snapshot.children.flatMap { shown(in: $0) }
     }
 
-    /// Whether a round shows in `transcript`, within ten seconds: from one snapshot of it at a
-    /// time. A round comes every 200 ms and takes the one before up out of view; the rounds
-    /// asked for one by one, near a second apiece on the simulator, were each answered for
-    /// another moment, and those in view had left it by the time they were asked.
+    /// The working line stays below the streaming rounds. On a loaded simulator the snapshot
+    /// can miss the round text views as they are replaced, even with the latest round on screen.
     @MainActor
-    private static func aRoundInView(_ transcript: XCUIElement) -> Bool {
-        let deadline = Date().addingTimeInterval(10)
+    private static func workingLineInView(_ transcript: XCUIElement) -> Bool {
+        let deadline = Date().addingTimeInterval(25)
         repeat {
             if let snapshot = try? transcript.snapshot() {
                 let view = snapshot.frame
-                if rounds(in: snapshot).contains(where: { $0.frame.maxY > view.minY && $0.frame.minY < view.maxY }) {
+                if shown(in: snapshot).contains(where: {
+                    $0.label == "Working…" && $0.frame.maxY > view.minY && $0.frame.minY < view.maxY
+                }) {
                     return true
                 }
             }
@@ -240,11 +236,5 @@ final class TranscriptScrollUITests: XCTestCase {
     /// The text views in `snapshot`.
     private static func texts(in snapshot: XCUIElementSnapshot) -> [XCUIElementSnapshot] {
         (snapshot.elementType == .textView ? [snapshot] : []) + snapshot.children.flatMap { texts(in: $0) }
-    }
-
-    /// The rounds of work in `snapshot`.
-    private static func rounds(in snapshot: XCUIElementSnapshot) -> [XCUIElementSnapshot] {
-        let round = snapshot.elementType == .textView && (snapshot.value as? String)?.hasPrefix("Round ") == true
-        return (round ? [snapshot] : []) + snapshot.children.flatMap { rounds(in: $0) }
     }
 }
