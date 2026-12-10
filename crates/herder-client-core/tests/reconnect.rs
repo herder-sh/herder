@@ -17,9 +17,9 @@ use std::time::Duration;
 
 use herder_adapters::fake::FakeAdapter;
 use herder_client_core::{
-    Client, ConnectionState, Error, FleetLink, FleetPerson, FrontDoor, LoginUri, Machine,
-    NewAccount, RouteChoice, SessionSubscription, SessionUpdate, TerminalEvent, TerminalStream,
-    WireGuardKind,
+    Client, ConnectionState, Error, FleetLink, FleetMachine, FleetPerson, FrontDoor, LoginUri,
+    Machine, NewAccount, RouteChoice, SessionSubscription, SessionUpdate, TerminalEvent,
+    TerminalStream, WireGuardKind,
 };
 use herder_daemon::auth::Auth;
 use herder_daemon::auth::authenticator::{self, Authenticator};
@@ -3244,7 +3244,9 @@ async fn a_new_device_is_asked_to_sign_in_and_a_terminal_gets_a_code_to_show() {
     .unwrap();
     assert_eq!(pending.challenge().rp_id, herder_protocol::PASSKEY_RP_ID);
     let wrong = pending
-        .finish(herder_protocol::SignIn::StartLogin)
+        .finish(herder_protocol::SignIn::StartLogin {
+            commitment: String::new(),
+        })
         .await
         .unwrap_err();
     assert!(matches!(wrong, Error::Local { .. }), "{wrong:?}");
@@ -3255,7 +3257,7 @@ async fn a_new_device_is_asked_to_sign_in_and_a_terminal_gets_a_code_to_show() {
         let (client, hosts) = (client.clone(), hosts.clone());
         tokio::spawn(async move {
             client
-                .log_in(hosts, fingerprint, move |code, _| {
+                .log_in(FleetMachine::at(hosts, fingerprint), move |code, _| {
                     let _ = shown.send(code.to_owned());
                 })
                 .await
@@ -3342,7 +3344,7 @@ async fn an_app_claims_a_machine_and_approves_a_terminal_that_logs_in() {
         let fingerprint = daemon.fingerprint.clone();
         tokio::spawn(async move {
             terminal
-                .log_in(hosts, fingerprint, move |code, _| {
+                .log_in(FleetMachine::at(hosts, fingerprint), move |code, _| {
                     let _ = shown.send(code.to_owned());
                 })
                 .await
@@ -3475,7 +3477,7 @@ async fn the_app_signs_with_face_id_and_approves_what_a_terminal_asks() {
         let fingerprint = daemon.fingerprint.clone();
         tokio::spawn(async move {
             terminal
-                .log_in(hosts, fingerprint, move |code, _| {
+                .log_in(FleetMachine::at(hosts, fingerprint), move |code, _| {
                     let _ = shown.send(code.to_owned());
                 })
                 .await

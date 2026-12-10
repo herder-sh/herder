@@ -46,9 +46,9 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use herder_protocol::{
-    CommandBody, DeviceId, ErrorCode, ErrorInfo, NewPerson, PasskeyAssertion, PasskeyChallenge,
-    PasskeyCreation, PersonCard, PersonId, PersonInfo, PersonPasskey, RefusedPasskey, Role, SignIn,
-    SignInRefusal, Timestamp, UserDevice, UserId, UserInfo,
+    CODE_ALPHABET, CommandBody, DeviceId, ErrorCode, ErrorInfo, NewPerson, PasskeyAssertion,
+    PasskeyChallenge, PasskeyCreation, PersonCard, PersonId, PersonInfo, PersonPasskey,
+    RefusedPasskey, Role, SignIn, SignInRefusal, Timestamp, UserDevice, UserId, UserInfo,
 };
 use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
@@ -66,10 +66,6 @@ use crate::ws::Identity;
 /// How long a pairing code stays valid.
 pub const PAIRING_TTL: Duration = Duration::from_secs(10 * 60);
 
-/// Crockford's base32 alphabet: no I, L, O or U to misread. 256 is a multiple of its length, so
-/// a random byte maps onto it without bias.
-const CODE_ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-
 /// Characters in a code: 50 bits, against at most ten minutes of online guessing.
 const CODE_LEN: usize = 10;
 
@@ -82,6 +78,9 @@ const INVITE_LEN: usize = 20;
 /// Characters in a claim or login code. A person compares it by eye, and it only names a
 /// window a passkey must still sign into.
 const SHORT_CODE_LEN: usize = 6;
+
+/// Characters of a login's seed: 110 bits.
+const LOGIN_SEED_LEN: usize = 22;
 
 /// Wrong codes a claim window takes before it closes. A claim code has 30 bits, and the right
 /// one makes whoever sends it an owner; a daemon reachable from the internet must not let a
@@ -411,10 +410,6 @@ struct PendingLogin {
 
 /// A login request, answering `start_login`.
 pub struct LoginRequest {
-    /// The code the device shows.
-    pub code: String,
-    /// When it expires.
-    pub expires_at: Timestamp,
     /// Resolves once an app approves it; the device is then paired.
     pub approved: oneshot::Receiver<()>,
 }
@@ -1253,7 +1248,7 @@ impl Auth {
                 state.invites.remove(&key);
                 person_id
             }
-            SignIn::StartLogin => {
+            SignIn::StartLogin { .. } | SignIn::RevealLogin { .. } => {
                 return Err(bad_request("a login waits for an approval instead").into());
             }
         };
@@ -1287,22 +1282,31 @@ impl Auth {
         })
     }
 
-    /// Asks for a person's app to approve the device with certificate `fingerprint`, for up
-    /// to [`PAIRING_TTL`].
-    pub fn start_login(&self, fingerprint: &str, client: &str) -> Result<LoginRequest, ErrorInfo> {
-        let expires_at = Timestamp::now()
-            .checked_add(PAIRING_TTL)
-            .map_err(|err| internal(&err))?;
+    /// Asks for a person's app to approve the device with certificate `fingerprint`, which
+    /// shows `code` ([`herder_protocol::login_code`]), for up to [`PAIRING_TTL`]. Refused with
+    /// `conflict` while another device waits with the same code: a stranger asking for
+    /// logins over and over would otherwise, now and then, take a waiting device's place, and
+    /// the person approving their own device would let the stranger's in.
+    pub fn start_login(
+        &self,
+        fingerprint: &str,
+        client: &str,
+        code: &str,
+    ) -> Result<LoginRequest, ErrorInfo> {
         let (approve, approved) = oneshot::channel();
         let mut state = self.lock();
         let now = Instant::now();
         state
             .logins
             .retain(|_, login| login.expires > now && !login.approved.is_closed());
-        let code = unused_code(&state.logins, || random_code(SHORT_CODE_LEN, 3))
-            .map_err(|err| internal(&err))?;
+        let key = normalize(code);
+        if state.logins.contains_key(&key) {
+            return Err(conflict(
+                "another device is waiting with the same code; sign in again",
+            ));
+        }
         state.logins.insert(
-            normalize(&code),
+            key,
             PendingLogin {
                 fingerprint: fingerprint.to_owned(),
                 client: client.to_owned(),
@@ -1310,11 +1314,7 @@ impl Auth {
                 approved: approve,
             },
         );
-        Ok(LoginRequest {
-            code,
-            expires_at,
-            approved,
-        })
+        Ok(LoginRequest { approved })
     }
 
     /// Lists the device waiting with `code` under `identity`'s person, and lets it in.
@@ -2004,20 +2004,9 @@ fn random_code(len: usize, group: usize) -> Result<String> {
         .join("-"))
 }
 
-/// A code from `new` that no device waiting in `logins` shows. A login's code is short, so
-/// a stranger asking for logins over and over would otherwise, now and then, draw a waiting
-/// device's code and take its place: the person approving their own device would let the
-/// stranger's in.
-fn unused_code(
-    logins: &HashMap<String, PendingLogin>,
-    mut new: impl FnMut() -> Result<String>,
-) -> Result<String> {
-    loop {
-        let code = new()?;
-        if !logins.contains_key(&normalize(&code)) {
-            return Ok(code);
-        }
-    }
+/// The daemon's part of a login's code ([`herder_protocol::login_code`]): random text.
+pub fn login_seed() -> Result<String, ErrorInfo> {
+    random_code(LOGIN_SEED_LEN, LOGIN_SEED_LEN).map_err(|err| internal(&err))
 }
 
 /// A code as typed, without separators or case.
@@ -2775,8 +2764,10 @@ mod people_tests {
     async fn an_app_approves_a_terminal_login() {
         let (tmp, auth) = open();
         let (tomas, passkey) = claim(&auth);
-        let request = auth.start_login("fp-term", "herder-tui/0.7.0").unwrap();
-        assert_eq!(request.code.len(), 7);
+        let code = "K7Q-4PD";
+        let request = auth
+            .start_login("fp-term", "herder-tui/0.7.0", code)
+            .unwrap();
         assert!(!auth.is_paired("fp-term"));
 
         let wrong = auth.approve_login(&tomas, "ZZZ-ZZZ").unwrap_err();
@@ -2787,7 +2778,7 @@ mod people_tests {
             on(MAC),
         )
         .unwrap();
-        let (device_id, client) = auth.approve_login(&tomas, &request.code).unwrap();
+        let (device_id, client) = auth.approve_login(&tomas, code).unwrap();
         assert_eq!(client, "herder-tui/0.7.0");
         request.approved.await.unwrap();
         let terminal = auth
@@ -2804,12 +2795,12 @@ mod people_tests {
             (device_id, tomas.user_id.clone())
         );
         // A code works once.
-        assert!(auth.approve_login(&tomas, &request.code).is_err());
+        assert!(auth.approve_login(&tomas, code).is_err());
 
         // A per-daemon user, who has no passkey, approves nothing.
         let bob = auth.legacy_user("bob", Role::Member, "fp-bob");
-        let request = auth.start_login("fp-term-2", "test").unwrap();
-        assert!(auth.approve_login(&bob, &request.code).is_err());
+        let _request = auth.start_login("fp-term-2", "test", "ABC-DEF").unwrap();
+        assert!(auth.approve_login(&bob, "ABC-DEF").is_err());
 
         // People and their devices survive a restart.
         drop(auth);
@@ -2821,16 +2812,19 @@ mod people_tests {
     #[test]
     fn a_new_login_never_takes_the_code_of_one_waiting() {
         let (_tmp, auth) = open();
-        let waiting = auth.start_login("fp-mine", "herder-tui").unwrap();
-        // The next login draws the waiting one's code first, as a stranger's now and then
-        // would, written another way.
-        let mut drawn = vec![
-            Ok("NEW-ONE".to_owned()),
-            Ok(waiting.code.to_lowercase().replace('-', "")),
-        ];
+        let _waiting = auth
+            .start_login("fp-mine", "herder-tui", "K7Q-4PD")
+            .unwrap();
+        // A stranger's login that comes to the waiting one's code, written another way.
+        let Err(taken) = auth.start_login("fp-stranger", "herder-tui", "k7q4pd") else {
+            panic!("the stranger took the waiting code");
+        };
+        assert_eq!(taken.code, ErrorCode::Conflict);
         let state = auth.lock();
-        let code = super::unused_code(&state.logins, || drawn.pop().unwrap()).unwrap();
-        assert_eq!(code, "NEW-ONE");
+        assert_eq!(
+            state.logins[&super::normalize("K7Q-4PD")].fingerprint,
+            "fp-mine"
+        );
     }
 
     #[test]

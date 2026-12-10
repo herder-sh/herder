@@ -24,7 +24,7 @@ use std::sync::Arc;
 use anyhow::{Context, Result, anyhow, bail};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use herder_client_core::{Assertion, Client, Error, Machine};
+use herder_client_core::{Assertion, Client, Error, FleetMachine, Machine};
 use herder_protocol::{
     AssertionResponse, CommandBody, CommandResult, HostId, NewPerson, PASSKEY_RP_ID,
     PasskeyAssertion, PasskeyChallenge, PasskeyCreation, PasskeyKey, PasskeyRegistration, PersonId,
@@ -390,13 +390,8 @@ impl Prompted {
 
     /// Signs this device in to a machine that knows the passkey's person, as an app signs in
     /// with Face ID.
-    pub async fn sign_in(
-        &self,
-        client: &Client,
-        hosts: Vec<String>,
-        fingerprint: String,
-    ) -> Result<Machine> {
-        let pending = client.sign_in(hosts, fingerprint, Vec::new()).await?;
+    pub async fn sign_in(&self, client: &Client, machine: FleetMachine) -> Result<Machine> {
+        let pending = client.sign_in_shared(machine, Vec::new()).await?;
         let what = "sign this terminal in".to_owned();
         let assertion = self.sign(what, pending.challenge()).await?;
         Ok(pending.finish(SignIn::Passkey { assertion }).await?)
@@ -525,12 +520,11 @@ pub async fn join(
 /// with Face ID.
 pub async fn sign_in(
     client: &Client,
-    hosts: Vec<String>,
-    fingerprint: String,
+    machine: FleetMachine,
     passkey: &LocalPasskey,
     passphrase: &str,
 ) -> Result<Machine> {
-    let pending = client.sign_in(hosts, fingerprint, Vec::new()).await?;
+    let pending = client.sign_in_shared(machine, Vec::new()).await?;
     let (locked, passphrase) = (passkey.clone(), passphrase.to_owned());
     let challenge = pending.challenge();
     let assertion =

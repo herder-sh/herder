@@ -162,6 +162,9 @@ pub struct AddMachine {
     pub form: Form,
     /// Where signing in stands.
     pub step: Step,
+    /// The link's machines still to sign in to once this one is, in order: the machines
+    /// behind a hub after the hub.
+    pub next: Vec<FleetMachine>,
 }
 
 /// Where the add-machine dialog stands.
@@ -184,7 +187,7 @@ pub enum Step {
 /// The add-machine form: a pasted link, or the machine's address and fingerprint.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Form {
-    /// The `herder://fleet` link, of one machine.
+    /// The `herder://fleet` link.
     pub link: String,
     /// The daemon's address, `host[:port]`.
     pub host: String,
@@ -233,17 +236,18 @@ impl Form {
         }
     }
 
-    /// The machine the form names: the link's if one is entered, else the fields'.
-    pub fn machine(&self) -> Result<FleetMachine, String> {
+    /// The machines the form names, in the order they are signed in to: the link's if one is
+    /// entered, else the fields'.
+    pub fn machines(&self) -> Result<Vec<FleetMachine>, String> {
         let link = self.link.trim();
         if !link.is_empty() {
             let link: FleetLink = link
                 .parse()
                 .map_err(|err: herder_client_core::Error| err.to_string())?;
-            let count = link.machines.len();
-            return <[FleetMachine; 1]>::try_from(link.machines)
-                .map(|[machine]| machine)
-                .map_err(|_| format!("the link names {count} machines; add them one at a time"));
+            if link.machines.is_empty() {
+                return Err("the link names no machine".to_owned());
+            }
+            return Ok(link.machines);
         }
         let host = self.host.trim();
         if host.is_empty() {
@@ -261,13 +265,7 @@ impl Form {
                     .to_owned(),
             );
         }
-        Ok(FleetMachine {
-            hosts: vec![with_port(host)],
-            fingerprint,
-            name: None,
-            host_id: None,
-            pass: None,
-        })
+        Ok(vec![FleetMachine::at(vec![with_port(host)], fingerprint)])
     }
 }
 
@@ -401,6 +399,7 @@ fn panel_key(key: KeyEvent, panel: &MachinePanel) -> Option<Action> {
         Some(AddMachine {
             step: Step::Edit | Step::Failed(_),
             form,
+            ..
         }) => match key.code {
             KeyCode::Esc => Input::Close,
             KeyCode::Backspace if form.is_empty() => Input::Close,
@@ -720,6 +719,9 @@ impl App {
                 add.step = Step::SigningIn(machine.clone(), None);
                 return vec![Effect::LogIn(machine)];
             }
+            (Step::SignedIn(_), Input::Submit) if !add.next.is_empty() => {
+                add.step = Step::Confirm(add.next.remove(0));
+            }
             (Step::SignedIn(_), Input::Submit | Input::Close) => self.machine_panel = None,
             _ => {}
         }
@@ -917,10 +919,15 @@ impl AddMachine {
         }
     }
 
-    /// Moves on to the fingerprint check if the form is complete.
+    /// Moves on to the fingerprint check of the form's first machine if the form is
+    /// complete, with the rest to follow.
     fn check(&mut self) {
-        self.step = match self.form.machine() {
-            Ok(machine) => Step::Confirm(machine),
+        self.step = match self.form.machines() {
+            Ok(mut machines) => {
+                let first = machines.remove(0);
+                self.next = machines;
+                Step::Confirm(first)
+            }
             Err(error) => Step::Failed(error),
         };
     }
@@ -1409,17 +1416,30 @@ mod tests {
     }
 
     #[test]
-    fn a_link_of_several_machines_is_added_one_at_a_time() {
+    fn a_link_of_several_machines_signs_in_to_each_in_turn() {
         let mut app = App::default();
+        let behind = FleetMachine {
+            hosts: vec!["10.0.0.9:7447".into()],
+            name: Some("box".into()),
+            ..target()
+        };
         let two = FleetLink {
             person: person(),
-            machines: vec![target(), target()],
+            machines: vec![target(), behind.clone()],
         };
         app.update(Msg::Paste(two.to_string()));
-        assert_eq!(
-            *step(&app),
-            Step::Failed("the link names 2 machines; add them one at a time".into())
-        );
+        assert_eq!(*step(&app), Step::Confirm(target()));
+        assert_eq!(press(&mut app, KeyCode::Enter), [Effect::LogIn(target())]);
+        app.update(Msg::SignedIn(Ok(Box::new(machine("h1", "hub", &[])))));
+        assert!(matches!(step(&app), Step::SignedIn(_)));
+        // Enter goes on to the next machine, with its own code.
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(*step(&app), Step::Confirm(behind.clone()));
+        assert_eq!(press(&mut app, KeyCode::Enter), [Effect::LogIn(behind)]);
+        app.update(Msg::SignedIn(Ok(Box::new(machine("h2", "box", &[])))));
+        // The last one closes the dialog.
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(app.machine_panel, None);
     }
 
     #[test]

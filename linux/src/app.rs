@@ -269,7 +269,7 @@ impl MachineOps for Fleet {
         // code and the end handed back to this thread.
         tokio::spawn(async move {
             let result = client
-                .log_in(machine.hosts, machine.fingerprint, move |code, _| {
+                .log_in(machine, move |code, _| {
                     let _ = code_tx.send(code.to_owned());
                 })
                 .await

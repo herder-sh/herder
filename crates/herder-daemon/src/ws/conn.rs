@@ -14,6 +14,7 @@ use herder_protocol::{
     ClientHello, ClientMessage, Command, CommandBody, CommandId, CommandResult, Cursor, DeviceId,
     ErrorCode, ErrorInfo, EventBody, LATEST_EVENTS, LATEST_EVENTS_BYTES, MAX_MESSAGE_BYTES,
     PASSKEY_CHALLENGE_SECS, PROTOCOL_VERSION, Seq, ServerHello, ServerMessage, SessionId, SignIn,
+    Timestamp, login_code, login_commitment,
 };
 use serde::Deserialize;
 use tokio::net::TcpStream;
@@ -942,14 +943,37 @@ async fn sign_in<B: Backend>(
         Some(Err(err)) => return Err(refused(&err.message)),
         None => return Err(refused("the connection closed")),
     };
-    if method != SignIn::StartLogin {
+    let SignIn::StartLogin { commitment } = method else {
         return shared.auth.sign_in(binding, client, method, cancel);
+    };
+    // The device committed to its nonce before it sees the seed, and the code binds both
+    // certificates: a fake daemon relaying this login cannot make the code its victim shows
+    // the one waited for here under the fake daemon's key ([`herder_protocol::login_code`]).
+    let seed = auth::login_seed()?;
+    outbox.push(ServerMessage::LoginSeed { seed: seed.clone() });
+    let answer = tokio::time::timeout(
+        Duration::from_secs(PASSKEY_CHALLENGE_SECS),
+        next(stream, false),
+    )
+    .await
+    .map_err(|_| refused("no reveal_login in time"))?
+    .map_err(|_| refused("the connection failed"))?;
+    let nonce = match answer {
+        Some(Ok(ClientMessage::SignIn(SignIn::RevealLogin { nonce }))) => nonce,
+        Some(Ok(_)) => return Err(refused("the answer to login_seed must be reveal_login")),
+        Some(Err(err)) => return Err(refused(&err.message)),
+        None => return Err(refused("the connection closed")),
+    };
+    if login_commitment(&nonce) != commitment {
+        return Err(refused("the nonce is not the one start_login committed to"));
     }
-    let request = shared.auth.start_login(device, client)?;
-    outbox.push(ServerMessage::LoginRequest {
-        code: request.code,
-        expires_at: request.expires_at,
-    });
+    let code = login_code(&seed, &nonce, shared.tls.fingerprint(), device);
+    let request = shared.auth.start_login(device, client, &code)?;
+    let expires_at = Timestamp::now()
+        .checked_add(auth::PAIRING_TTL)
+        .map_err(|err| refused(&err.to_string()))?;
+    // The device shows the code only now, once it is waited for.
+    outbox.push(ServerMessage::LoginRequest { expires_at });
     let expired = || ErrorInfo {
         code: ErrorCode::Forbidden,
         message: "no app approved the login in time; run it again".to_owned(),
@@ -1128,7 +1152,12 @@ mod tests {
                     invite: "ABCDE-FGHJK-MNPQR-STVWX".into(),
                     person,
                 }),
-                ClientMessage::SignIn(SignIn::StartLogin),
+                ClientMessage::SignIn(SignIn::StartLogin {
+                    commitment: "q5Hh0Ah3m0y7yQ2l4nJx1H8h6m3vRbW1gS3c9y5nF0k".into(),
+                }),
+                ClientMessage::SignIn(SignIn::RevealLogin {
+                    nonce: "8mPz2QkWc7JrX4tB1nV6yA".into(),
+                }),
             ]
             .iter()
             .map(|message| serde_json::to_string(message).unwrap())

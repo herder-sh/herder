@@ -70,7 +70,10 @@ fn the_objects_and_their_futures_are_send() {
              changes: Changes| {
         let host = HostId::new("h");
         future(client.sign_in(Vec::new(), String::new(), Vec::new()));
-        future(client.log_in(Vec::new(), String::new(), |_, _| {}));
+        future(client.log_in(
+            herder_client_core::FleetMachine::at(Vec::new(), String::new()),
+            |_, _| {},
+        ));
         future(client.share());
         future(client.synced(host.clone()));
         future(client.send(
@@ -99,7 +102,11 @@ fn the_objects_and_their_futures_are_send() {
             let pending = client
                 .sign_in(Vec::new(), String::new(), Vec::new())
                 .await?;
-            pending.finish(herder_protocol::SignIn::StartLogin).await
+            pending
+                .finish(herder_protocol::SignIn::RevealLogin {
+                    nonce: String::new(),
+                })
+                .await
         });
         future(session.next());
         future(terminal.next());

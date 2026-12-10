@@ -74,12 +74,16 @@ pub enum ServerMessage {
         /// The request.
         request_id: String,
     },
-    /// Answers `start_login`: the code the device shows, as a `herder://login` link and as
-    /// text, for an app of the person to approve with `approve_login`. `hello` follows once it
-    /// does, or an error once the request expires.
+    /// Answers `start_login`: the daemon's part of the code the device shows. The device
+    /// answers `reveal_login`.
+    LoginSeed {
+        /// The seed, random text.
+        seed: String,
+    },
+    /// Answers `reveal_login`: the daemon waits for an app of the person to approve the code
+    /// ([`crate::login_code`]), which the device now shows, as a `herder://login` link and as
+    /// text. `hello` follows once an app approves it, or an error once the request expires.
     LoginRequest {
-        /// The code, `XXX-XXX`.
-        code: String,
         /// When the request expires.
         #[schemars(with = "crate::TimestampSchema")]
         expires_at: Timestamp,

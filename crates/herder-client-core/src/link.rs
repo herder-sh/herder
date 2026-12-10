@@ -72,6 +72,20 @@ pub struct FleetMachine {
     pub pass: Option<SignInPass>,
 }
 
+impl FleetMachine {
+    /// The machine at `hosts` with certificate `fingerprint`, as an address names it: with no
+    /// name, host id or pass.
+    pub fn at(hosts: Vec<String>, fingerprint: String) -> Self {
+        Self {
+            hosts,
+            fingerprint,
+            name: None,
+            host_id: None,
+            pass: None,
+        }
+    }
+}
+
 /// The `herder://login` link `herder login` shows: the machine a terminal waits on, and the
 /// code an app of the person approves it with (`approve_login`).
 #[derive(Clone, Debug, PartialEq, Eq)]

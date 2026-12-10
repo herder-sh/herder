@@ -1,6 +1,6 @@
 # herder-client-core public API
 
-`CLIENT_API_VERSION = 28`
+`CLIENT_API_VERSION = 29`
 
 This is the reviewed reference for the API the TUI, the `herder` CLI and the native apps
 (SwiftUI, GTK4, Compose) build on. The rustdoc of each item is the detailed contract; this file
@@ -105,7 +105,8 @@ Rules the surface keeps, and `public_api` checks the object rules:
 - `FleetLink`, `LoginUri` and `OwnUri` parse with `FromStr` and format with
   `Display`. UniFFI cannot export trait impls on records, so the FFI layer exports them as
   plain functions.
-- `Client::log_in` takes a closure and is Rust-only, for `herder login`; the FFI layer does
+- `Client::log_in` takes a closure and is Rust-only, for `herder login`, the TUI and the
+  Linux app; the FFI layer does
   not export it. An app signs in with `Client::sign_in` and approves logins with `send`.
 - The one callback is the `Authenticator` an app passes to `Client::open_with_passkey`: the
   platform's passkey API, which only the app can call. The FFI layer exports it as a foreign
@@ -192,7 +193,7 @@ everything stops once the last clone is dropped.
 | `forget(host_id: HostId) -> Result<(), Error>` | Unpairs a machine on this device. |
 | `async sign_in(hosts: Vec<String>, fingerprint: String, passkeys: Vec<String>) -> Result<PendingSignIn, Error>` | Connects to a machine under a new device key to sign in as a person: the `PendingSignIn` holds what the person's passkey signs, restricted to the credential ids `passkeys` (a fleet link's person's; empty for any passkey). Fails with `Unreachable` when no address answered. See [Signing in](#signing-in). |
 | `async sign_in_shared(machine: FleetMachine, passkeys: Vec<String>) -> Result<PendingSignIn, Error>` | `sign_in` to a machine of a fleet link, also through the routes the link gives it: `hub://` through a hub this device is signed in to by now, the hub's relay, and, for the hub, its sign-in pass. Sign in to the hub first. Signed in to the hub through its pass, the device enrolls its own WireGuard key and gets its own relay token on the same connection before the hub is saved; the pass is never saved. See [Fleet links](#fleet-links). |
-| `async log_in(hosts: Vec<String>, fingerprint: String, shown: impl FnOnce(&str, Timestamp) + Send) -> Result<Machine, Error>` | Rust-only, for `herder login`: signs this device in without a passkey. `shown` gets the code to show and when it expires; once an app of a person approves it, the machine is saved as theirs. Fails with `Rejected` when the request expires or is refused. |
+| `async log_in(machine: FleetMachine, shown: impl FnOnce(&str, Timestamp) + Send) -> Result<Machine, Error>` | Rust-only, for `herder login`, the TUI and the Linux app: signs this device in to a machine, of a fleet link or built from an address and fingerprint, without a passkey, through the routes `sign_in_shared` takes (the hub's sign-in pass, `hub://`). `shown` gets the code to show, bound to this connection, and when it expires; once an app of a person approves it, the machine is saved as theirs, with this device's own WireGuard key and relay token where it came through a pass. The pass is never saved. Fails with `Rejected` when the request expires or is refused. |
 | `async synced(host_id: HostId) -> Result<(), Error>` | Waits until a machine is connected and has sent everything owed for what was sent before. |
 | `suspend()` | The app went to the background: saves the offline cache (blocking) and stops retrying lost connections. |
 | `wake()` | The app is in the foreground, or its network changed: moves each WireGuard tunnel that is up to the current network, reconnects every disconnected machine now and probes every connected one, replacing a dead connection. |
@@ -502,8 +503,19 @@ key with `sign_in` set, and returns a `PendingSignIn` once the machine answers:
 | `async finish(sign_in: SignIn) -> Result<Machine, Error>` | Sends `sign_in` (`Passkey`, `ClaimOwnership` or `AcceptInvite`), and once the machine says hello saves it, replacing it if paired before. Fails with `Rejected` when the machine refuses (e.g. `forbidden` for a bad assertion or code), `Local` for `StartLogin`, and `Closed` when called again. |
 
 A terminal, which holds no passkey, signs in with `Client::log_in` instead, as `herder login`
-does: it shows the code the machine gives as a `herder://login` link and QR, and an app of
-the person approves it with `send(host, ApproveLogin { code, assertion })`.
+does: it shows the code as a `herder://login` link and QR, and an app of the person approves it
+with `send(host, ApproveLogin { code, assertion })`. Given a fleet link's machine, it goes
+through the same routes as `sign_in_shared`: a hub through its sign-in pass, then this device's
+own WireGuard key and relay token, and the machines behind the hub through `hub://`.
+
+The code is bound to the connection (`herder_protocol::login_code`): the device commits to a
+nonce in `start_login`, the machine answers `login_seed` with a seed, the device reveals
+the nonce (`reveal_login`), the machine answers `login_request` once it waits for the code,
+and both make the code from the seed, the nonce, the machine's
+certificate fingerprint as the device pinned it and the device's own. A fake machine relaying a
+login to a real one gets the real seed only after committing to its nonce, and the device's
+nonce only after sending its own seed, so the code its victim shows is not the one the real
+machine waits for under the fake machine's key.
 
 Links of one machine with a code take the form of a fleet link's group with a `code` after its
 `fp`, with their own host part:
@@ -582,6 +594,12 @@ certificate fingerprint. An app passes it to the platform authenticator as it is
 (one Face ID over several machines) is the bound challenges one after the other. A machine
 refuses an assertion handed in by any other device, or bound to another certificate, so a fake
 machine that relays a real one's challenge signs nobody in there.
+
+## Changes in version 29
+
+| Before | Now | Why |
+| ------ | --- | --- |
+| `Client::log_in(hosts, fingerprint, shown)` | `Client::log_in(machine: FleetMachine, shown)`, and the code is bound to the connection | A terminal or the Linux app joins from a fleet link through the hub's sign-in pass, and a login relayed by a fake machine signs nobody in. Rust-only. |
 
 ## Changes in version 28
 

@@ -259,7 +259,12 @@ fn client_fixtures() -> Vec<ClientMessage> {
                 },
             },
         }),
-        ClientMessage::SignIn(SignIn::StartLogin),
+        ClientMessage::SignIn(SignIn::StartLogin {
+            commitment: "q5Hh0Ah3m0y7yQ2l4nJx1H8h6m3vRbW1gS3c9y5nF0k".into(),
+        }),
+        ClientMessage::SignIn(SignIn::RevealLogin {
+            nonce: "8mPz2QkWc7JrX4tB1nV6yA".into(),
+        }),
         ClientMessage::Subscribe(Cursor {
             session_id: session_id(),
             after_seq: 0,
@@ -1056,8 +1061,10 @@ fn server_fixtures() -> Vec<ServerMessage> {
         ServerMessage::ApprovalClosed {
             request_id: "01J9REQUEST".into(),
         },
+        ServerMessage::LoginSeed {
+            seed: "Xc3v9TzQm2LkP8wB5nR1yA".into(),
+        },
         ServerMessage::LoginRequest {
-            code: "K7Q-4PD".into(),
             expires_at: "2026-10-03T12:10:00Z".parse().unwrap(),
         },
         ServerMessage::Sessions {
