@@ -165,6 +165,14 @@ final class LongTranscriptUITests: XCTestCase {
         app.menuBars.menuBarItems["Window"].click()
         let zoom = app.menuBars.menuItems["Zoom"]
         if zoom.waitForExistence(timeout: 2) { zoom.click() } else { app.typeKey(.escape, modifierFlags: []) }
+        Thread.sleep(forTimeInterval: 1)
+        // A window wider than the screen stays so through Zoom, its right side, with Interrupt,
+        // off the screen: Move & Resize > Fill, fn-⌃F, puts all of it on the screen.
+        let screen = app.menuBars.firstMatch.frame
+        if !screen.isEmpty, window.frame.minX < screen.minX || window.frame.maxX > screen.maxX {
+            app.typeKey("f", modifierFlags: [.function, .control])
+            Thread.sleep(forTimeInterval: 1)
+        }
     }
 
     private func open(_ session: String) throws {
