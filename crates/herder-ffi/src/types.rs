@@ -12,29 +12,29 @@ use herder_client_core::{
 use herder_protocol::{
     Account, AccountId, AccountSkills, AgentMessage, Answer, Answerer, ApprovalDecision,
     ApprovalId, ApprovalOutcome, ApprovalRequest, ArtifactId, ArtifactVersion, ArtifactVersionId,
-    AssertionResponse, Attachment, AttachmentId, AwsDeviceCode, AwsProfile, BackupSettings, Bot,
-    BotDefaults, BotError, BotFact, BotId, BotKind, BotMemory, BotPlace, BotState, BotStatus,
-    BotUser, BrowserSession, BrowserSessionId, Bytes, ChannelBinding, CiStatus, CloudflareSettings,
-    CommandBody, CommandResult, Constraint, Container, ContainerState, DaemonSettings, DeviceId,
-    DirectoryEntry, ErrorClass, ErrorCode, ErrorInfo, EscalationReason, Event, EventBody, FactId,
-    FailoverSettings, FailoverTotal, FleetHost, FollowUp, FollowUpReason, FollowUpSettings,
-    HistoryPart, HostId, HostReplication, HostResources, HostUsage, HubFailoverTotal, HubStatus,
-    HubUsageTotal, HubVolume, Image, Item, ItemBody, ItemId, LeftoverDecision, LibrarySkill,
-    LinkedHub, LogFormat, LogSettings, McpServerSettings, McpTransport, Mergeable, NewPerson,
-    PasskeyAssertion, PasskeyChallenge, PasskeyCreation, PasskeyKey, PasskeyRegistration,
-    PermissionMode, PersonCard, PersonId, PersonInfo, PersonPasskey, PrState, Pressure, Project,
-    ProjectDiscovery, ProjectId, PromptFile, PromptId, Provider, ProviderBinary, ProviderLogin,
-    ProviderLoginState, ProviderReload, ProviderStatus, PublishedArtifact, PullRequest,
-    PushEnvironment, PushRegistration, QuestionId, QueuedPrompt, RefusedPasskey,
-    RegistrationResponse, Relay, RelayGrant, RemoteAccess, RemoteAccessSettings, ResourceSettings,
-    ReviewStatus, Role, Route, RouteState, RouteStatus, SecretAccess, SecretInfo, SecretRef,
-    SecretRequest, SecretSet, SecretStoreRequest, SecretValue, SessionHead, SessionId,
-    SessionOrigin, SessionSkill, SessionStatus, SessionUsage, SignIn, SignInPass, SignInRefusal,
-    SkillFile, SkillReload, SkillSource, SkillsStatus, TelemetrySettings, Terminal, TerminalId,
-    TerminalPurpose, ThreadLink, Timestamp, TitleSettings, TitleSource, TurnError, TurnId,
-    TurnUsage, UpdateStage, UpdateWhen, UsagePeriod, UsageTotal, UsageWindow, UserDevice, UserId,
-    UserInfo, WebArtifactSettings, WebArtifactStorage, WebArtifacts, WebArtifactsCheck,
-    WebArtifactsProbe, WireGuardEnrollment, WireGuardOffer, WireGuardPass, WireGuardSettings,
+    AssertionResponse, Attachment, AttachmentId, BackupSettings, Bot, BotDefaults, BotError,
+    BotFact, BotId, BotKind, BotMemory, BotPlace, BotState, BotStatus, BotUser, BrowserSession,
+    BrowserSessionId, Bytes, ChannelBinding, CiStatus, CloudflareSettings, CommandBody,
+    CommandResult, Constraint, Container, ContainerState, DaemonSettings, DeviceId, DirectoryEntry,
+    ErrorClass, ErrorCode, ErrorInfo, EscalationReason, Event, EventBody, FactId, FailoverSettings,
+    FailoverTotal, FleetHost, FollowUp, FollowUpReason, FollowUpSettings, HistoryPart, HostId,
+    HostReplication, HostResources, HostUsage, HubFailoverTotal, HubStatus, HubUsageTotal,
+    HubVolume, Image, Item, ItemBody, ItemId, LeftoverDecision, LibrarySkill, LinkedHub, LogFormat,
+    LogSettings, McpServerSettings, McpTransport, Mergeable, NewPerson, PasskeyAssertion,
+    PasskeyChallenge, PasskeyCreation, PasskeyKey, PasskeyRegistration, PermissionMode, PersonCard,
+    PersonId, PersonInfo, PersonPasskey, PrState, Pressure, Project, ProjectDiscovery, ProjectId,
+    PromptFile, PromptId, Provider, ProviderBinary, ProviderLogin, ProviderLoginState,
+    ProviderReload, ProviderStatus, PublishedArtifact, PullRequest, PushEnvironment,
+    PushRegistration, QuestionId, QueuedPrompt, RefusedPasskey, RegistrationResponse, Relay,
+    RelayGrant, RemoteAccess, RemoteAccessSettings, ResourceSettings, ReviewStatus, Role, Route,
+    RouteState, RouteStatus, SecretAccess, SecretInfo, SecretRef, SecretRequest, SecretSet,
+    SecretStoreRequest, SecretValue, SessionHead, SessionId, SessionOrigin, SessionSkill,
+    SessionStatus, SessionUsage, SignIn, SignInPass, SignInRefusal, SkillFile, SkillReload,
+    SkillSource, SkillsStatus, TelemetrySettings, Terminal, TerminalId, TerminalPurpose,
+    ThreadLink, Timestamp, TitleSettings, TitleSource, TurnError, TurnId, TurnUsage, UpdateStage,
+    UpdateWhen, UsagePeriod, UsageTotal, UsageWindow, UserDevice, UserId, UserInfo,
+    WebArtifactSettings, WebArtifactStorage, WebArtifacts, WebArtifactsCheck, WebArtifactsProbe,
+    WireGuardEnrollment, WireGuardOffer, WireGuardPass, WireGuardSettings,
 };
 use serde_json::Value as Json;
 
@@ -1026,12 +1026,6 @@ pub enum CommandBody {
         cols: u16,
         rows: u16,
     },
-    ListAwsProfiles,
-    AwsSsoLogin {
-        profile: String,
-        cols: u16,
-        rows: u16,
-    },
     ListBots,
     PutBot {
         bot: Box<Bot>,
@@ -1166,9 +1160,6 @@ pub enum CommandResult {
     Directory {
         path: String,
         entries: Vec<DirectoryEntry>,
-    },
-    AwsProfiles {
-        profiles: Vec<AwsProfile>,
     },
     ProjectAdded {
         project_id: ProjectId,
@@ -2181,31 +2172,9 @@ pub struct Terminal {
 
 #[uniffi::remote(Enum)]
 pub enum TerminalPurpose {
-    Shell {
-        session_id: SessionId,
-    },
-    Login {
-        account_id: AccountId,
-    },
-    Install {
-        provider: Provider,
-    },
-    AwsLogin {
-        profile: String,
-        device: Option<AwsDeviceCode>,
-    },
-}
-
-#[uniffi::remote(Record)]
-pub struct AwsDeviceCode {
-    pub verification_url: String,
-    pub user_code: String,
-}
-
-#[uniffi::remote(Record)]
-pub struct AwsProfile {
-    pub name: String,
-    pub sso: bool,
+    Shell { session_id: SessionId },
+    Login { account_id: AccountId },
+    Install { provider: Provider },
 }
 
 #[uniffi::remote(Record)]
