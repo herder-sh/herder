@@ -994,6 +994,7 @@ fn web_artifacts_screenshots() {
                 path_style: true,
             },
         },
+        false,
     );
     // office-hub is the user's too, but its herder is too old for web artifacts: it gets no row.
     window.set_sender(std::rc::Rc::new(
@@ -1063,6 +1064,56 @@ fn web_artifacts_screenshots() {
         capture(
             &window.root(),
             &dir.join(format!("web-artifacts-published-{name}.png")),
+        );
+    }
+}
+
+/// Web artifacts the hub's config file manages: the note on how to set them in the app, then
+/// the settings read-only:
+/// `cargo test -p herder-gtk web_artifacts_config_screenshots -- --ignored` writes them to
+/// `docs/screenshots/linux-web-artifacts/`.
+#[gtk::test]
+#[ignore = "writes the PR's screenshots; needs a display"]
+fn web_artifacts_config_screenshots() {
+    adw::init().expect("libadwaita initializes");
+    crate::theme::load();
+    if let Some(settings) = gtk::Settings::default() {
+        settings.set_gtk_enable_animations(false);
+    }
+    let dir = out_dir("linux-web-artifacts");
+    let window = MainWindow::new(None);
+    window.set_sender(crate::view_tests::web_artifacts_sender(
+        std::rc::Rc::default(),
+        herder_protocol::WebArtifactSettings {
+            enabled: true,
+            listen: Some("127.0.0.1:8080".to_owned()),
+            public_url: Some("https://artifacts.example.com".to_owned()),
+            retention_days: Some(365),
+            storage: herder_protocol::WebArtifactStorage::Disk,
+        },
+        true,
+    ));
+    window.show_machines(&crate::view_tests::two_hubs());
+    window.present();
+    window.set_size(1200, 760);
+    window.pick_for_test(crate::lists::Section::Integrations);
+    settle(Duration::from_millis(800));
+    window
+        .integrations_rows()
+        .iter()
+        .find(|row| row.title() == "Web artifacts")
+        .expect("the web artifacts row")
+        .emit_activate();
+    let style = adw::StyleManager::default();
+    for (scheme, name) in [
+        (adw::ColorScheme::ForceDark, "dark"),
+        (adw::ColorScheme::ForceLight, "light"),
+    ] {
+        style.set_color_scheme(scheme);
+        settle(Duration::from_millis(1200));
+        capture(
+            &window.root(),
+            &dir.join(format!("web-artifacts-config-{name}.png")),
         );
     }
 }
