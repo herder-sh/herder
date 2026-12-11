@@ -394,7 +394,8 @@ pub struct UserInfo {
 pub struct UserDevice {
     /// The device.
     pub device_id: DeviceId,
-    /// The client it paired with, from its hello, e.g. `herder-ios/0.6.0`.
+    /// The client it last connected with, from its hello, e.g. `herder-ios/0.6.0`; an app adds
+    /// the name of its device, as `herder-macos/0.29.0 (Tomas’s MacBook Pro)`.
     pub client: String,
     /// When it paired.
     #[schemars(with = "crate::TimestampSchema")]

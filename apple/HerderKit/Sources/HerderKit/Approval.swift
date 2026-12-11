@@ -179,7 +179,7 @@ extension Fleet {
                  newPasskey: String? = nil) async throws -> HostId? {
         switch request.kind {
         case .machine:
-            let pending = try await client.signIn(hosts: request.hosts, fingerprint: request.fingerprint, passkeys: [])
+            let pending = try await client.signIn(hosts: await reachable(request), fingerprint: request.fingerprint, passkeys: [])
             let hostId = try await claim(request, pending, authenticator: authenticator, newPasskey: newPasskey)
             settleClaim(request, .success(hostId))
             return hostId

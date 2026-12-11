@@ -30,6 +30,15 @@ import Testing
                   named: "mac-add-machine-install.png")
     }
 
+    /// This Mac: its install in Terminal, waiting for herder, then herder running here.
+    @Test
+    func drawsThisMac() throws {
+        try shoot(AddMachinePreview(source: .thisMac, step: .install, height: 480), height: 480,
+                  named: "mac-add-machine-this-mac.png")
+        try shoot(AddMachinePreview(source: .thisMac, step: .install, herderHere: true, height: 480), height: 480,
+                  named: "mac-add-machine-this-mac-running.png")
+    }
+
     @Test
     func drawsKubernetes() throws {
         try shoot(AddMachinePreview(source: .kubernetes, step: .install, height: 500), height: 500,
@@ -88,6 +97,7 @@ private struct AddMachinePreview: View {
     var hubs: [UnpairedHub] = []
     var devices: [Directory.Device] = []
     var backup: BackupOffer?
+    var herderHere = false
     let height: CGFloat
 
     var body: some View {
@@ -96,7 +106,8 @@ private struct AddMachinePreview: View {
         actions.startSession = {}
         return AddMachineView(source: $source, text: $text, newName: $newName, step: step,
                               approver: Approver(name: "Tomas", detail: "Your passkey in Apple Passwords"),
-                              hubs: hubs, devices: devices, backup: backup, actions: actions, height: height)
+                              hubs: hubs, devices: devices, backup: backup, herderHere: herderHere, actions: actions,
+                              height: height)
     }
 }
 #endif

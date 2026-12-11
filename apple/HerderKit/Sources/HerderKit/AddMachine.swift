@@ -12,12 +12,24 @@ enum MachineSource: CaseIterable, Hashable {
     case kubernetes
     /// A machine that runs herder already: `herder claim` there.
     case hasHerder
+    /// The Mac this app runs on (P28.19): its install in Terminal, which opens the link here.
+    case thisMac
+
+    /// The tabs this device offers: This Mac on a Mac only.
+    static var allCases: [MachineSource] {
+        #if os(macOS)
+        [.install, .kubernetes, .hasHerder, .thisMac]
+        #else
+        [.install, .kubernetes, .hasHerder]
+        #endif
+    }
 
     var title: String {
         switch self {
         case .install: "Linux or Mac"
         case .kubernetes: "Kubernetes"
         case .hasHerder: "Has herder"
+        case .thisMac: "This Mac"
         }
     }
 
@@ -27,13 +39,14 @@ enum MachineSource: CaseIterable, Hashable {
         case .install: "On the new machine, run"
         case .kubernetes: "Where kubectl reaches your cluster, run"
         case .hasHerder: "On the machine, run"
+        case .thisMac: "In Terminal on this Mac, run"
         }
     }
 
     /// What prints the `herder://own` link that makes you the machine's owner.
     var command: String {
         switch self {
-        case .install:
+        case .install, .thisMac:
             "curl -fsSL https://herder.sh/install | sh\nherder service install"
         case .kubernetes:
             "kubectl apply -n herder -f https://raw.githubusercontent.com/herder-sh/herder/main/deploy/hub.yaml\nkubectl exec -it -n herder herder-hub-0 -- /herder claim"
@@ -48,6 +61,8 @@ enum MachineSource: CaseIterable, Hashable {
         case .install: "It installs herder, starts it at every boot, and prints a link and a QR code."
         case .kubernetes: "It runs a hub, which backs up your machines and keeps their secrets. Create its Secrets first, as deploy/README.md says."
         case .hasHerder: "It prints a link and a QR code that make you its owner, whether it has none yet or you own it from another device."
+        case .thisMac: "This app is sandboxed and can’t install herder’s background service itself, so it’s one step in Terminal. "
+            + "Then herder opens here with this Mac to approve."
         }
     }
 
@@ -146,6 +161,8 @@ struct AddMachineSheet: View {
     @State private var newName: String?
     @State private var error: String?
     @State private var scanning = false
+    /// Whether herder answers on this Mac, while This Mac waits for its link.
+    @State private var herderHere = false
     @State private var backup: BackupOffer?
     /// The new machine is linked to the offered hub, so the switch sets it rather than links.
     @State private var linked = false
@@ -179,6 +196,13 @@ struct AddMachineSheet: View {
         #else
         sheet
             .task(id: step == .install) { await watchClipboard() }
+            // Says once herder runs on this Mac, while This Mac waits for its link.
+            .task(id: step == .install && source == .thisMac) {
+                while step == .install && source == .thisMac && !Task.isCancelled {
+                    herderHere = await LocalHerder.listening()
+                    try? await Task.sleep(for: .seconds(2))
+                }
+            }
         #endif
     }
 
@@ -186,7 +210,13 @@ struct AddMachineSheet: View {
         AddMachineView(source: $source, text: $text, newName: $newName, step: step,
                        approver: approver, offersNewPasskey: fleet.machines.isEmpty,
                        paired: { fleet.machine(fingerprint: $0)?.name }, hubs: hubs,
-                       devices: devices, backup: backup, error: error, actions: actions)
+                       devices: devices, backup: backup, error: error, herderHere: herderHere, actions: actions)
+            // `herder service install` opens this Mac's link in the app: it goes on to Approve here.
+            .onChange(of: fleet.opened, initial: true) {
+                guard let request = fleet.opened, step == .install else { return }
+                fleet.opened = nil
+                take(.approve(request))
+            }
             .task { await people.reload(fleet.machines) }
             .task { hubs = await fleet.unpairedHubs() }
             .task(id: step) { await settle() }
@@ -377,6 +407,8 @@ struct AddMachineView: View {
     var devices: [Directory.Device] = []
     var backup: BackupOffer?
     var error: String?
+    /// Whether herder answers on this Mac, on This Mac.
+    var herderHere = false
     var actions = Actions()
     /// The sheet's height on the Mac; by default each step's, so it fits what the step shows.
     var height: CGFloat?
@@ -450,13 +482,17 @@ struct AddMachineView: View {
         VStack(alignment: .leading, spacing: Space.p8) {
             Text(source.runOn).font(Theme.label).foregroundStyle(Theme.text)
             command
-            if source != .kubernetes {
+            if source != .kubernetes && source != .thisMac {
                 note("Only reachable over Tailscale? Turn Tailscale on here first.", symbol: "network")
             }
         }
-        VStack(alignment: .leading, spacing: Space.p8) {
-            Text("Then copy the link it prints").font(Theme.label).foregroundStyle(Theme.text)
-            watchField
+        if source == .thisMac {
+            herderHereStatus
+        } else {
+            VStack(alignment: .leading, spacing: Space.p8) {
+                Text("Then copy the link it prints").font(Theme.label).foregroundStyle(Theme.text)
+                watchField
+            }
         }
         #else
         VStack(alignment: .leading, spacing: Space.p8) {
@@ -476,6 +512,24 @@ struct AddMachineView: View {
             Text(LocalizedStringKey(source.note)).font(Theme.meta).foregroundStyle(Theme.tertiary)
                 .fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    /// This Mac's: waiting for herder to run here, then for the link it opens here, which
+    /// `herder claim` shows again.
+    private var herderHereStatus: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Space.p8) {
+            if herderHere {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.success)
+                Text("herder is running on this Mac. If it didn’t open here, run `herder claim` in Terminal.")
+            } else {
+                ProgressView().controlSize(.small)
+                Text("Waiting for herder on this Mac…")
+            }
+        }
+        .font(Theme.body)
+        .foregroundStyle(Theme.secondary)
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityIdentifier(herderHere ? "this-mac-running" : "this-mac-waiting")
     }
 
     /// The Mac's: the clipboard is watched for the link, which can be pasted here too.

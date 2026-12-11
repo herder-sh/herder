@@ -74,7 +74,7 @@ final class FleetPeople {
                              hub: !machine.hosts.isEmpty || machine.hub != nil)
         }
         return .merging(people, columns: columns, me: Self.me(machines),
-                        thisClient: Self.thisClient + "/")
+                        thisClient: Self.thisClient + "/", thisName: MultipeerTransport.deviceName)
     }
 
     /// You: the person the machines say this device acts for, the one most of them name.
@@ -151,8 +151,9 @@ final class FleetPeople {
     }
 
     /// Signs `device` out of every machine it paired with.
-    func signOut(_ device: Directory.Device, machines: [Machine], sign: PasskeySigner) async throws {
-        for (hostId, devices) in device.paired {
+    func signOut(_ device: Directory.Device, of hosts: Set<HostId>? = nil, machines: [Machine],
+                 sign: PasskeySigner) async throws {
+        for (hostId, devices) in device.paired where hosts?.contains(hostId) ?? true {
             for deviceId in devices {
                 let assertion = try await assertion(on: hostId, sign: sign)
                 _ = try await send(hostId, .revokeDevice(deviceId: deviceId, assertion: assertion))

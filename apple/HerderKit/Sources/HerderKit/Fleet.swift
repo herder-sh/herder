@@ -71,6 +71,9 @@ public final class Fleet {
     var revealed: SessionKey?
     /// A claim a hub setup asks you to approve, for the window to show its approval sheet.
     var claiming: ApprovalRequest?
+    /// A new machine's `herder://own` link opened while Add a machine is up, for it to approve:
+    /// on This Mac, `herder service install` opens it.
+    var opened: ApprovalRequest?
     /// The hub setups waiting on their claim's approval; see `claim(_:)`.
     @ObservationIgnored var claims: [ApprovalRequest: CheckedContinuation<HostId, Error>] = [:]
     /// The installs and logins this device started; see `Activity`.
@@ -1429,7 +1432,7 @@ public enum Profile {
         #endif
         let profile = open(
             at: directory,
-            client: "herder-\(platform)/\(version ?? "dev")",
+            client: Directory.clientName("herder-\(platform)/\(version ?? "dev")", device: MultipeerTransport.deviceName),
             doneFile: app.appendingPathComponent("cache/done.json"))
         Launch.mark(.profile)
         return profile

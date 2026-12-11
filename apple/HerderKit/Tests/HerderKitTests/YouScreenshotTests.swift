@@ -19,8 +19,8 @@ import Testing
         let you = You.demo(now: now)
         let page = VStack(alignment: .leading, spacing: 22) {
             YouHeader(you: you)
-            YouSections(you: you, open: { _ in }, addPasskey: {}, signOut: { _ in }, addDevice: {}, approveBrowser: {},
-                        recovery: {})
+            YouSections(you: you, open: { _ in }, addPasskey: {}, signOut: { _ in }, signOutOf: { _, _ in }, addDevice: {},
+                        approveBrowser: {}, recovery: {})
         }
         .padding(.horizontal, Theme.margin)
         .padding(.bottom, 24)

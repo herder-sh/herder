@@ -84,7 +84,8 @@ struct SetupTests {
     /// Hub's one Add asks which, in plain words: a device of yours opens the screen that waits
     /// for it, a machine opens Add a machine.
     @Test func addAsksForADeviceOfYoursOrAMachine() {
-        #expect(AddChoice.allCases.map(\.title) == ["A device of yours", "A machine"])
+        #expect(AddChoice.allCases.map(\.title) == ["A device of yours", "A machine", "This Mac"])
+        #expect(AddChoice.thisMac.sheet == .addMachine(.thisMac))
         #expect(AddChoice.device.sheet == .addDevice)
         #expect(AddChoice.machine.sheet == .addMachine())
         #expect(AddChoice.device.detail.hasPrefix("iPhone, iPad or Mac"))

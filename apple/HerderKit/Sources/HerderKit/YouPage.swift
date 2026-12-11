@@ -368,6 +368,7 @@ struct YouPage: View {
                                 open: { shown = .passkey($0.id) },
                                 addPasskey: { shown = .add },
                                 signOut: { signingOut = signOutAction($0, machines: machines) },
+                                signOutOf: { signingOut = signOutAction($0, of: $1, machines: machines) },
                                 addDevice: fleet.canShare ? { sheet = .addDevice } : nil,
                                 approveBrowser: fleet.machines.isEmpty ? nil : { sheet = .approveBrowser },
                                 recovery: { pages.open(.recovery) })
@@ -400,6 +401,36 @@ struct YouPage: View {
             }
         }
         .destructiveConfirmation($signingOut)
+    }
+
+    /// What signing `device` out of the one machine `column` asks first. This device forgets the
+    /// machine too, as it can't connect to it any more.
+    private func signOutAction(_ device: Directory.Device, of column: Directory.Column, machines: [Machine]) -> DestructiveAction {
+        let (people, sign, fleet) = (people, sign, fleet)
+        return DestructiveAction(
+            verb: "Sign out", object: "device", identity: device.current ? device.title : YouSections.name(device),
+            detail: YouSections.detail(device), scope: .machine(column.name), preposition: "of",
+            consequences: [device.current ? "This device stops using \(column.name) and forgets it."
+                : "It can’t use \(column.name) after that; its sessions there stop updating on it."],
+            recovery: "Add it again from Add › A device of yours.") {
+            error = nil
+            do {
+                if device.current {
+                    // The machine closes this device's connection as it signs it out, which can
+                    // cut its answer off: forgetting it here is what counts.
+                    do {
+                        try await people.signOut(device, of: [column.id], machines: machines, sign: sign)
+                    } catch where !isCancelled(error) {}
+                    try fleet.forget(column.id)
+                } else {
+                    try await people.signOut(device, of: [column.id], machines: machines, sign: sign)
+                }
+            } catch where isCancelled(error) {
+            } catch {
+                return describe(error)
+            }
+            return nil
+        }
     }
 
     /// What signing `device` out of `machines` asks first.
@@ -458,6 +489,8 @@ struct YouSections: View {
     let open: (You.Passkey) -> Void
     let addPasskey: () -> Void
     let signOut: (Directory.Device) -> Void
+    /// Signs a device out of a machine: each device's switch per machine, when turned off.
+    var signOutOf: ((Directory.Device, Directory.Column) -> Void)?
     /// Opens Add a Device, while this device has machines to share.
     var addDevice: (() -> Void)?
     /// Opens Approve a Browser, for a browser signing in to a hub's web hostname.
@@ -485,12 +518,18 @@ struct YouSections: View {
                     ForEach(Array(you.devices.enumerated()), id: \.element.id) { index, device in
                         if index > 0 { RowDivider() }
                         deviceRow(device)
+                        machineSwitches(device)
                     }
                     if let addDevice {
                         if !you.devices.isEmpty { RowDivider() }
                         AddRow(title: Self.adding("Add a device"), action: addDevice)
                             .accessibilityIdentifier("you-add-device")
                     }
+                }
+                if signOutOf != nil {
+                    Text(Self.switchesNote).font(Theme.meta).foregroundStyle(Theme.tertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, Space.p4)
                 }
             }
             if let approveBrowser {
@@ -532,8 +571,8 @@ struct YouSections: View {
 
     static func name(_ device: Directory.Device) -> String {
         switch device.kind {
-        case .mac: "Mac"
-        case .phone: "iPhone"
+        case .mac: device.name ?? "Mac"
+        case .phone: device.name ?? "iPhone"
         case .terminal: device.host.map { "Terminal on \($0)" } ?? "Terminal"
         }
     }
@@ -574,6 +613,25 @@ struct YouSections: View {
     }
 
     static let thisDevice = "this device"
+
+    /// Under the devices: what a machine's switch does, and how a device gets one back.
+    static let switchesNote = "Turn a machine off to sign that device out of it: it can’t use the machine after that. "
+        + "To turn it back on, add the device again from Add › A device of yours."
+
+    /// A switch per machine you are on, under `device`'s row: on while it is signed in there.
+    /// Turning one off signs it out there; one that is off turns on only by adding the device
+    /// again, from that device.
+    @ViewBuilder private func machineSwitches(_ device: Directory.Device) -> some View {
+        if let signOutOf, device.kind != .terminal {
+            ForEach(you.columns) { column in
+                let on = device.paired[column.id] != nil
+                SwitchRow(title: column.name, isOn: Binding(get: { on }, set: { if !$0 { signOutOf(device, column) } }))
+                    .disabled(!on)
+                    .padding(.leading, 40)
+                    .accessibilityIdentifier("you-device-\(device.id)-on-\(column.id)")
+            }
+        }
+    }
 
     private func passkeyRow(_ passkey: You.Passkey) -> some View {
         DataRow(title: Self.title(passkey), subtitle: summary(passkey), open: { open(passkey) }) {
@@ -1001,6 +1059,9 @@ extension You {
             devices: [
                 Directory.Device(id: "herder-ios", kind: .phone, lastSeen: now.addingTimeInterval(-2 * 3600), paired: all),
                 Directory.Device(id: "herder-macos", kind: .mac, lastSeen: now, current: true, paired: all),
+                // A workhorse: it runs agents for work-mbp, and uses no other machine.
+                Directory.Device(id: "herder-macos (Work MacBook Pro)", kind: .mac, name: "Work MacBook Pro",
+                                 lastSeen: now.addingTimeInterval(-600), paired: ["work-mbp": ["mbp-device"]]),
                 Directory.Device(id: "herder-tui", kind: .terminal, host: "trash-can-01",
                                  lastSeen: now.addingTimeInterval(-86400), paired: ["trash-can-01": ["tui"]]),
             ])

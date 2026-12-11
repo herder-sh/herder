@@ -548,7 +548,7 @@ impl Auth {
         let mut state = self.lock();
         let identity = match identity(&state.users, fingerprint) {
             Some((identity, role)) if role.allows(peer) => {
-                self.seen(&mut state, &identity.device_id);
+                self.seen(&mut state, &identity.device_id, client);
                 identity
             }
             Some((identity, _)) => {
@@ -653,7 +653,10 @@ impl Auth {
     }
 
     /// Notes that `device_id` connected now. Failing to save only loses that note.
-    fn seen(&self, state: &mut State, device_id: &DeviceId) {
+    /// Notes that `device_id` connected now, as `client`: the client a device connects with
+    /// names it as it is now (its version, and the name an app gives its device), not only as
+    /// it paired.
+    fn seen(&self, state: &mut State, device_id: &DeviceId, client: &str) {
         let mut users = state.users.clone();
         let Some(device) = users
             .devices
@@ -663,6 +666,7 @@ impl Auth {
             return;
         };
         device.last_seen = Some(Timestamp::now());
+        client.clone_into(&mut device.client);
         match self.save(&users) {
             Ok(()) => state.users = users,
             Err(err) => warn!(%device_id, "cannot note when a device connected: {err:#}"),
@@ -2807,6 +2811,27 @@ mod people_tests {
         let auth = Auth::open(tmp.path()).unwrap();
         assert!(auth.is_paired("fp-term"));
         assert_eq!(auth.people()[0].devices.len(), 2);
+    }
+
+    /// A device is listed as the client it connects with now: a new version, or the name its
+    /// app gives it, shows once it connects again.
+    #[tokio::test]
+    async fn a_device_is_listed_as_the_client_it_last_connected_with() {
+        let (_tmp, auth) = open();
+        let (tomas, _) = claim(&auth);
+        let listed = |auth: &Auth| auth.people()[0].devices[0].client.clone();
+        assert_eq!(listed(&auth), "test");
+        let again = auth
+            .authenticate(
+                "fp-mac",
+                None,
+                "herder-macos/0.29.0 (Tomas’s MacBook Pro)",
+                DeviceRole::Client,
+                &CancellationToken::new(),
+            )
+            .unwrap();
+        assert_eq!(again.user_id, tomas.user_id);
+        assert_eq!(listed(&auth), "herder-macos/0.29.0 (Tomas’s MacBook Pro)");
     }
 
     #[test]

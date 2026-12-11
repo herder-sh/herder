@@ -518,7 +518,11 @@ struct FleetView: View {
             linked = key
             resolveLink()
         case .approve(let request):
-            sheet = .approve(request)
+            if case .addMachine? = sheet, request.kind == .machine {
+                fleet.opened = request
+            } else {
+                sheet = .approve(request)
+            }
         case .join(let link):
             // Welcome signs in itself rather than under a sheet.
             if let welcome { welcome.signIn(link) } else { sheet = .join(link) }

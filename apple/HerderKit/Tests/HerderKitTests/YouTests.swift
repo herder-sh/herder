@@ -57,7 +57,7 @@ struct YouTests {
         you.passkeys.removeLast()
         #expect(!you.covered)
         #expect(you.coverage == "1 passkey and 0 devices.")
-        #expect(You.demo(now: .now).coverage == "2 passkeys in 2 places, and 3 devices.")
+        #expect(You.demo(now: .now).coverage == "2 passkeys in 2 places, and 4 devices.")
     }
 
     @Test func removingSaysWhatStillWorks() {
@@ -99,8 +99,9 @@ struct YouTests {
 
     @Test func devicesSayHowManyMachinesTheyAreOn() {
         let you = You.demo(now: .now)
-        #expect(you.devices.map(YouSections.name) == ["iPhone", "Mac", "Terminal on trash-can-01"])
+        #expect(you.devices.map(YouSections.name) == ["iPhone", "Mac", "Work MacBook Pro", "Terminal on trash-can-01"])
         #expect(you.reach(you.devices[0]) == "on 5 machines")
+        #expect(you.reach(you.devices[2]) == "on 1 of 5 machines")
         #expect(you.roles == "Owner of 5 machines")
         #expect(You.short("7Q2FbN8sHc1JdK9F9") == "7Q2F…K9F9")
     }
