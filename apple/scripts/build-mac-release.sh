@@ -179,6 +179,16 @@ if [ -n "${SPARKLE_PRIVATE_KEY:-}" ]; then
     exit 1
   }
   repo=${GITHUB_REPOSITORY:-herder-sh/herder}
+  # What's new, for the update window: the "- " lines of the release tag's message, written
+  # for people who use the app. Without any, Sparkle shows its compact window.
+  git fetch -q --depth=1 origin "refs/tags/v$version:refs/tags/v$version" 2>/dev/null || true
+  items=$(git for-each-ref "refs/tags/v$version" --format='%(contents:body)' \
+    | sed -n 's/^- \(.*\)/\1/p' \
+    | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' -e 's|.*|<li>&</li>|')
+  description=""
+  if [ -n "$items" ]; then
+    description="<description><![CDATA[<style>:root{color-scheme:light dark}body{font:13px -apple-system;margin:8px 4px}ul{margin:0;padding-left:18px}li{margin:4px 0}</style><ul>$(tr -d '\n' <<<"$items")</ul>]]></description>"
+  fi
   cat > appcast.xml <<XML
 <?xml version="1.0" encoding="utf-8"?>
 <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
@@ -191,6 +201,7 @@ if [ -n "${SPARKLE_PRIVATE_KEY:-}" ]; then
       <sparkle:version>$version</sparkle:version>
       <sparkle:shortVersionString>$version</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      $description
       <enclosure url="https://github.com/$repo/releases/download/v$version/$name.zip"
         type="application/octet-stream" $signed/>
     </item>
