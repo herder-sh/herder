@@ -260,7 +260,11 @@ primary button on the Mac and iPad, and the toolbar's + on iPhone. In order, the
   (`HubsRemoteAccessSection`).
 - **Updates** (`UpdatesSection`), only while there are any: a quiet row each for a newer
   herder ("herder 0.21.0 is out", Update) and newer provider CLIs ("Claude and Codex have
-  updates", Update All). An update never needs you, so it is not a card and not in the badge.
+  updates", Update All). In the direct-download Mac app, a newer app for this Mac is one more
+  row (`AppUpdate`, from Sparkle's gentle reminders): "herder 0.29.0 for this Mac", **Update**
+  (Sparkle's window for it), or **Restart to Update** once downloaded. A scheduled check shows it
+  here rather than a window at launch; **herder › Check for Updates…** still opens Sparkle's
+  window. An update never needs you, so it is not a card and not in the badge.
 - **Your devices**: a row per Mac, iPhone and terminal signed in as you, this one marked
   "This device", each with how many machines it is on. The rows open the You page (§8.9),
   where passkeys, sign-out and recovery are.
@@ -1302,6 +1306,8 @@ session onto its default model, and the model menu picks the model.
   Add › A device of yours.
   **Add a device…** opens `AddDeviceSheet` while this device has machines to share.
 - **Recovery**: one row, "If you lose your devices", opening the Recovery page.
+- **This app** (`ThisAppSection`): **Share diagnostics**, and in the direct-download Mac app
+  **Update automatically** (Sparkle's `automaticallyDownloadsUpdates`; it checks daily either way).
 
 **A passkey's sheet** (`PasskeySheet`, a `DetailSheet`): "Tomas · 1Password", where it is saved,
 when it was added, the machines that know it (each ✓), the credential id short and monospaced
