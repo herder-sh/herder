@@ -12,6 +12,8 @@ struct HubProblem: Identifiable, Equatable {
         case updateHerder([HostId])
         /// Update every CLI herder can update.
         case updateCLIs
+        /// Update the app on this Mac (`AppUpdate`).
+        case updateApp
         /// A signed-out account's page, where it signs in again.
         case signIn(loginId: String)
         /// Approve with your passkey on the machines that know you by an earlier setup.
@@ -87,8 +89,21 @@ extension HubProblem {
     }
 
     @MainActor static func found(fleet: Fleet, directory: Directory?) -> [HubProblem] {
-        found(machines: fleet.machines, overview: ProvidersOverview(fleet: fleet), unclaimed: fleet.hasUnclaimed,
-              directory: directory)
+        var problems = Self.found(machines: fleet.machines, overview: ProvidersOverview(fleet: fleet),
+                                  unclaimed: fleet.hasUnclaimed, directory: directory)
+        if let app = AppUpdate.shared?.found { problems.append(appUpdate(app)) }
+        return problems
+    }
+
+    /// A newer herder app for this Mac, which the direct download updates itself to. Said as
+    /// the app on this Mac, as "herder 0.21.0 is out" is herder on the machines.
+    static func appUpdate(_ app: AppUpdate.Found) -> HubProblem {
+        let current = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        let detail = app.ready ? "Downloaded. The app restarts to finish."
+            : current.map { "The app on this Mac is \($0)." } ?? "The app on this Mac."
+        return HubProblem(id: "app-update", suggestion: true, symbol: "desktopcomputer",
+                          title: "herder \(app.version) for this Mac", detail: detail,
+                          action: app.ready ? "Restart to Update" : "Update", fix: .updateApp)
     }
 
     /// Your other Macs and iPhones that are not signed in to every machine you own. A
@@ -224,6 +239,7 @@ struct HubView: View {
         case .addDevice: sheet = .addDevice
         case .updateHerder(let hosts): for host in hosts { fleet.updateHerder(on: host, when: .idle) }
         case .updateCLIs: fleet.update(ProvidersOverview(fleet: fleet).updatable)
+        case .updateApp: AppUpdate.shared?.update()
         case .signIn(let loginId): pages.open(.account(loginId: loginId))
         case .claim: fleet.offerClaim(in: $sheet)
         }
@@ -421,7 +437,7 @@ struct NeedsYouCard: View {
 }
 
 /// The updates that are out, a quiet row each with its button: a newer herder, newer provider
-/// CLIs. Nothing here needs you.
+/// CLIs, and in the direct-download Mac app a newer app for this Mac. Nothing here needs you.
 // screen: updates
 struct UpdatesSection: View {
     let updates: [HubProblem]

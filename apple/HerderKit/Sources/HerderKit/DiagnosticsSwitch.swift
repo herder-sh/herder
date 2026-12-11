@@ -133,8 +133,8 @@ struct DiagnosticsAsk: View {
     }
 }
 
-/// The You page's last group: what this app does on this device. Sharing diagnostics, and on
-/// iPad its keyboard shortcuts.
+/// The You page's last group: what this app does on this device. Sharing diagnostics, updating
+/// itself in the direct-download Mac app, and on iPad its keyboard shortcuts.
 struct ThisAppSection: View {
     @Bindable var diagnostics: DiagnosticsSwitch
 
@@ -148,6 +148,15 @@ struct ThisAppSection: View {
                       isOn: Binding(get: { diagnostics.on }, set: { diagnostics.set($0) }))
                 .accessibilityIdentifier("diagnostics-switch")
                 .help(Self.explanation)
+            // The direct-download Mac app, which updates itself; it checks every day either way.
+            if let update = AppUpdate.shared {
+                RowDivider()
+                SwitchRow(title: "Update automatically",
+                          detail: "Downloads new versions of this app and installs them when it quits.",
+                          isOn: Binding(get: { update.automaticallyDownloads },
+                                        set: { update.setAutomaticallyDownloads($0) }))
+                    .accessibilityIdentifier("app-update-switch")
+            }
             #if os(iOS)
             if ShortcutsRow.shows {
                 RowDivider()
