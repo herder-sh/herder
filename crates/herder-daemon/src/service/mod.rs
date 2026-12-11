@@ -156,6 +156,29 @@ pub fn runs_this_process(service: &Service) -> bool {
     }
 }
 
+/// Whether `exe` sits in a Mac app: the direct-download app's daemon, which the app runs as
+/// its own LaunchAgent and updates along with itself.
+pub fn in_app_bundle(exe: &Path) -> bool {
+    MACOS
+        && exe
+            .ancestors()
+            .any(|dir| dir.extension().is_some_and(|ext| ext == "app"))
+}
+
+/// Gives the daemon the app's LaunchAgent started the `PATH` and log file `herder service
+/// install` would: the agent's plist, signed inside the app, cannot name the home dir. Runs
+/// this process again so, once; returns only when there is nothing to do.
+pub fn settle_app_agent(service: &Service) -> Result<()> {
+    if !MACOS || !runs_this_process(service) {
+        return Ok(());
+    }
+    let exe = std::env::current_exe().context("finding the herder binary")?;
+    if !in_app_bundle(&exe) {
+        return Ok(());
+    }
+    launchd::settle_app_agent(service, &exe)
+}
+
 /// Whether `service`'s service file is installed.
 pub fn is_installed(service: &Service) -> bool {
     if MACOS {

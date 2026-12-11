@@ -77,6 +77,24 @@ the service is a systemd user service; on macOS it is a launchd LaunchAgent
 `~/Library/Logs/herder/daemon.log`.
 Set `HERDER_VERSION=1.2.3` to install a specific release.
 
+### The Mac app
+
+There are two builds of the Mac app, with the same bundle id, so either replaces the other and
+keeps its data:
+
+- **Download for Mac** on [herder.sh](https://herder.sh) (`herder-app-<version>-macos-arm64.zip`
+  in each GitHub Release): signed with Developer ID, notarized, and not sandboxed. It bundles
+  `herder`, so **Run agents on this Mac** (Add a machine › This Mac) is one switch: it registers
+  the daemon as the app's LaunchAgent (allow it in System Settings › Login Items) and makes you
+  its owner with your passkey. It updates itself with Sparkle from `herder.sh/appcast.xml`, on
+  launch, daily and from **herder › Check for Updates…**, and an update restarts the daemon on
+  the new binary. The daemon's `PATH` is launchd's plus `~/.local/bin`, `~/.cargo/bin` and
+  Homebrew's; it logs to `~/Library/Logs/herder/daemon.log`.
+- **TestFlight / App Store**: sandboxed, so it runs agents only through
+  `herder service install` in Terminal, and updates through the App Store.
+
+Use one or the other on a Mac, not both the switch and `herder service install`.
+
 ### From your distro's package manager
 
 herder's own signed package repos install `herder` and the herder app (`herder-gtk`, with its

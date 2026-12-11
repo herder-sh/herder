@@ -62,6 +62,12 @@ jobs:
               _site/index.html
             grep -q "$url" _site/index.html
           fi
+          # The Mac app's Sparkle feed: the latest release's appcast.xml, which offers its zip.
+          if gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern appcast.xml --dir _site; then
+            echo "serving the appcast of $tag"
+          else
+            echo "::warning::$tag has no appcast.xml, so the Mac app sees no update"
+          fi
       - name: Add the package repos
         env:
           GH_TOKEN: ${{ github.token }}

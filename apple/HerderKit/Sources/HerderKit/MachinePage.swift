@@ -335,6 +335,14 @@ struct MachinePage: View {
                        hint: machine.herderVersion ?? "Too old to update from here: run herder update on it once") {
                 HerderUpdateButton(fleet: fleet, hostId: hostId)
             }
+            #if os(macOS)
+            // The direct-download app's own daemon: the switch that turns it off.
+            if ThisMacAgent.bundled && ThisMacAgent.shared.on
+                && MachineRow.thisMac(fleet.machines.filter { !$0.isHub }, names: MachineRow.localNames) == hostId {
+                RowDivider()
+                RunAgentsHereRow()
+            }
+            #endif
         }
     }
 

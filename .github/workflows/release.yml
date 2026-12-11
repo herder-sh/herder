@@ -24,6 +24,7 @@ on:
       - "apple/scripts/build-mac-release.sh"
       - "apple/scripts/import-mac-cert.sh"
       - "apple/scripts/developer-id-profile.py"
+      - "apple/LaunchAgent/**"
       - "linux/packaging/flatpak/add-metainfo-release.sh"
       - "linux/packaging/flatpak/update-cargo-sources.sh"
       - "linux/packaging/flatpak/ci-unlayer-flatpak.sh"
@@ -118,9 +119,19 @@ jobs:
 
   macos:
     name: build macOS app
+    # The app bundles the Apple silicon herder binary, as its daemon.
+    needs: build
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: herder-aarch64-apple-darwin
+          path: ${{ runner.temp }}/herder-darwin
+      - name: Unpack the herder binary the app bundles
+        run: |
+          tar -xzf "$RUNNER_TEMP"/herder-darwin/herder-*-aarch64-apple-darwin.tar.gz -C "$RUNNER_TEMP/herder-darwin"
+          echo "HERDER_BINARY=$(echo "$RUNNER_TEMP"/herder-darwin/herder-*-aarch64-apple-darwin/herder)" >> "$GITHUB_ENV"
       - name: Install the toolchain and the Apple targets
         run: |
           rustup show active-toolchain || rustup toolchain install
@@ -155,6 +166,9 @@ jobs:
           POSTHOG_PROJECT_TOKEN: ${{ secrets.POSTHOG_PROJECT_TOKEN }}
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           SENTRY_ORG: ${{ secrets.SENTRY_ORG }}
+          # Signs the zip for Sparkle and writes appcast.xml, which herder.sh serves to the
+          # app's updater (pages.yml); without it, as from a fork, neither.
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
         run: |
           # Without the certificate, as from a fork, the script signs ad hoc.
           if [ -n "$MAC_P12_BASE64" ]; then
