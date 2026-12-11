@@ -22,6 +22,10 @@
 	<string>$(HERDER_SENTRY_DSN)</string>
 	<key>HerderPostHogToken</key>
 	<string>$(HERDER_POSTHOG_TOKEN)</string>
+	<key>SUFeedURL</key>
+	<string>$(HERDER_SPARKLE_FEED)</string>
+	<key>SUPublicEDKey</key>
+	<string>$(HERDER_SPARKLE_KEY)</string>
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIColorName</key>

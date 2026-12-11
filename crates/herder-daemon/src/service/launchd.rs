@@ -194,6 +194,37 @@ pub fn install(service: &Service) -> Result<()> {
     Ok(())
 }
 
+/// Set on the daemon [`settle_app_agent`] runs again, so it does so once.
+const SETTLED: &str = "HERDER_APP_AGENT_SETTLED";
+
+/// Runs `exe`, the app's daemon, again with the `PATH` [`install`] would give it (from launchd's
+/// bare one) and its output in its log.
+pub fn settle_app_agent(service: &Service, exe: &Path) -> Result<()> {
+    if std::env::var_os(SETTLED).is_some() {
+        return Ok(());
+    }
+    let home = home()?;
+    let path = service_path(&std::env::var("PATH").unwrap_or_default(), &home);
+    let log = log_path(&home, service);
+    if let Some(dir) = log.parent() {
+        std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+    }
+    let out = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&log)
+        .with_context(|| format!("opening {}", log.display()))?;
+    let err = std::os::unix::process::CommandExt::exec(
+        Command::new(exe)
+            .args(std::env::args_os().skip(1))
+            .env("PATH", path)
+            .env(SETTLED, "1")
+            .stdout(out.try_clone().context("opening the log")?)
+            .stderr(out),
+    );
+    Err(err).with_context(|| format!("running {} again", exe.display()))
+}
+
 /// Writes `contents` to `path` readable by this user only: a plist may carry a service's
 /// private environment.
 fn write_private(path: &Path, contents: &str) -> Result<()> {

@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
-# Builds the macOS app for release and zips it into dist/herder-app-<version>-macos-arm64.zip,
-# with a .sha256 beside it. The version is the herder crate's, as for the CLI release.
+# Builds the direct-download macOS app (herder-macOS-direct) for release and zips it into
+# dist/herder-app-<version>-macos-arm64.zip, with a .sha256 beside it. The version is the herder
+# crate's, as for the CLI release, and the build number too, which Sparkle compares.
+#
+# The app bundles the herder binary in Contents/Helpers, HERDER_BINARY (release.yml's
+# aarch64-apple-darwin build) or else built here, and the LaunchAgent that runs it as the
+# daemon (apple/LaunchAgent). With SPARKLE_PRIVATE_KEY set, the zip is signed for Sparkle and
+# dist/appcast.xml offers it, at its GitHub Release asset, to the apps that check herder.sh.
 #
 # With APPLE_TEAM_ID, ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_PATH (the App Store Connect key's
 # .p8 file) set, and the team's Developer ID Application certificate in a keychain
@@ -19,20 +25,43 @@ version=$(cargo metadata --no-deps --format-version 1 |
   jq -r '.packages[] | select(.name == "herder") | .version')
 name="herder-app-$version-macos-arm64"
 work=$(mktemp -d)
-build=(-quiet -skipPackagePluginValidation -project apple/herder.xcodeproj -scheme herder-macOS
+entitlements=apple/App/herder-direct.entitlements
+build=(-quiet -skipPackagePluginValidation -project apple/herder.xcodeproj -scheme herder-macOS-direct
   -configuration Release -destination "generic/platform=macOS" COMPILER_INDEX_STORE_ENABLE=NO
-  MARKETING_VERSION="$version" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=-
+  -clonedSourcePackagesDirPath "$work/packages"
+  MARKETING_VERSION="$version" CURRENT_PROJECT_VERSION="$version" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=-
   CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO
   # The write-only keys the app shares diagnostics with once its person turns them on.
   HERDER_SENTRY_DSN="${SENTRY_DSN_MACOS:-}" HERDER_POSTHOG_TOKEN="${POSTHOG_PROJECT_TOKEN:-}")
+
+binary=${HERDER_BINARY:-}
+if [ -z "$binary" ]; then
+  cargo build --release --locked --target aarch64-apple-darwin -p herder
+  binary=target/aarch64-apple-darwin/release/herder
+fi
+test "$("$binary" --version)" = "herder $version"
+
+# Puts the daemon and its LaunchAgent in the app at $1, the daemon signed by $2 (- for ad hoc)
+# with the hardened runtime, as notarization wants; the app is signed again after.
+bundle_daemon() {
+  local app=$1 identity=$2 timestamp=
+  [ "$identity" = - ] || timestamp=--timestamp
+  install -d "$app/Contents/Helpers" "$app/Contents/Library/LaunchAgents"
+  install -m 755 "$binary" "$app/Contents/Helpers/herder"
+  install -m 644 apple/LaunchAgent/sh.herder.daemon.plist "$app/Contents/Library/LaunchAgents/"
+  codesign --force --sign "$identity" --options runtime $timestamp "$app/Contents/Helpers/herder"
+}
 
 xcodegen generate --spec apple/project.yml
 
 if [ -z "${APPLE_TEAM_ID:-}" ]; then
   # Xcode refuses to sign associated domains ad hoc, and macOS to launch an app that claims them.
+  adhoc=$(apple/scripts/adhoc-entitlements.sh herder-direct.entitlements)
   xcodebuild build "${build[@]}" -derivedDataPath "$work/derived" DEVELOPMENT_TEAM= \
-    HERDER_MAC_ENTITLEMENTS="$(apple/scripts/adhoc-entitlements.sh)"
+    HERDER_MAC_ENTITLEMENTS="$adhoc"
   app="$work/derived/Build/Products/Release/herder.app"
+  bundle_daemon "$app" -
+  codesign --force --sign - --options runtime --entitlements "$adhoc" "$app"
   codesign --verify --strict --deep "$app"
 else
   : "${ASC_KEY_ID:?}" "${ASC_ISSUER_ID:?}" "${ASC_KEY_PATH:?}"
@@ -41,21 +70,23 @@ else
     echo "site/.well-known/apple-app-site-association does not list $app_id" >&2
     exit 1
   }
-  # Archived with the ad-hoc entitlements, which Xcode accepts without a profile, then signed
-  # ad hoc again with the full set, so the export, which keeps the archive's entitlements,
-  # signs the associated domains in with the Developer ID profile.
-  xcodebuild archive "${build[@]}" -archivePath "$work/herder.xcarchive" \
-    DEVELOPMENT_TEAM="$APPLE_TEAM_ID" HERDER_MAC_ENTITLEMENTS="$(apple/scripts/adhoc-entitlements.sh)"
-  codesign --force --sign - --options runtime --entitlements apple/App/herder.entitlements \
-    "$work/herder.xcarchive/Products/Applications/herder.app"
-  apple/scripts/upload-dsyms.sh "${SENTRY_DSN_MACOS:-}" "$work/herder.xcarchive" herder-macos
-
   identity=$(security find-identity -v -p codesigning |
     awk '/"Developer ID Application: .*\('"$APPLE_TEAM_ID"'\)"/ { print $2; exit }')
   [ -n "$identity" ] || {
     echo "no keychain holds the team's Developer ID Application certificate" >&2
     exit 1
   }
+
+  # Archived with the ad-hoc entitlements, which Xcode accepts without a profile, then signed
+  # ad hoc again with the full set, so the export, which keeps the archive's entitlements,
+  # signs the associated domains in with the Developer ID profile.
+  xcodebuild archive "${build[@]}" -archivePath "$work/herder.xcarchive" \
+    DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
+    HERDER_MAC_ENTITLEMENTS="$(apple/scripts/adhoc-entitlements.sh herder-direct.entitlements)"
+  bundle_daemon "$work/herder.xcarchive/Products/Applications/herder.app" "$identity"
+  codesign --force --sign - --options runtime --entitlements "$entitlements" \
+    "$work/herder.xcarchive/Products/Applications/herder.app"
+  apple/scripts/upload-dsyms.sh "${SENTRY_DSN_MACOS:-}" "$work/herder.xcarchive" herder-macos
   serial=$(security find-certificate -a -Z -p |
     awk -v id="$identity" '/^SHA-1 hash:/ { take = $3 == id; next }
       take && /BEGIN CERTIFICATE/ { pem = 1 } pem { print } pem && /END CERTIFICATE/ { exit }' |
@@ -98,6 +129,16 @@ PLIST
     echo "the app has no herder.sh associated domains, so passkeys would fail" >&2
     exit 1
   }
+  if /usr/libexec/PlistBuddy -c "Print :com.apple.security.app-sandbox" "$work/entitlements.plist" 2>/dev/null; then
+    echo "the direct-download app is sandboxed, so it cannot run herder's daemon" >&2
+    exit 1
+  fi
+  codesign -dv "$app/Contents/Helpers/herder" 2>&1 | tee "$work/daemon-signature"
+  if ! grep -qx "TeamIdentifier=$APPLE_TEAM_ID" "$work/daemon-signature" ||
+    ! grep -q "flags=.*runtime" "$work/daemon-signature"; then
+    echo "the bundled herder binary is not signed by the team with the hardened runtime" >&2
+    exit 1
+  fi
 
   ditto -c -k --keepParent "$app" "$work/notarize.zip"
   xcrun notarytool submit "$work/notarize.zip" --key "$ASC_KEY_PATH" --key-id "$ASC_KEY_ID" \
@@ -124,3 +165,38 @@ ditto -c -k --keepParent "$app" "dist/$name.zip"
 cd dist
 shasum -a 256 "$name.zip" > "$name.zip.sha256"
 cat "$name.zip.sha256"
+
+if [ -n "${SPARKLE_PRIVATE_KEY:-}" ]; then
+  sign_update=$(find "$work/packages/artifacts" -path '*/bin/sign_update' -type f | head -n 1)
+  [ -n "$sign_update" ] || {
+    echo "Sparkle's sign_update is not among the resolved packages" >&2
+    exit 1
+  }
+  # Prints sparkle:edSignature="..." length="...", the enclosure's attributes.
+  signed=$(printf '%s' "$SPARKLE_PRIVATE_KEY" | "$sign_update" --ed-key-file - "$name.zip")
+  grep -q 'sparkle:edSignature="' <<<"$signed" || {
+    echo "sign_update did not sign $name.zip" >&2
+    exit 1
+  }
+  repo=${GITHUB_REPOSITORY:-herder-sh/herder}
+  cat > appcast.xml <<XML
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+  <channel>
+    <title>herder</title>
+    <link>https://herder.sh/appcast.xml</link>
+    <item>
+      <title>herder $version</title>
+      <pubDate>$(LC_ALL=C date -u '+%a, %d %b %Y %H:%M:%S +0000')</pubDate>
+      <sparkle:version>$version</sparkle:version>
+      <sparkle:shortVersionString>$version</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <sparkle:releaseNotesLink>https://github.com/$repo/releases/tag/v$version</sparkle:releaseNotesLink>
+      <enclosure url="https://github.com/$repo/releases/download/v$version/$name.zip"
+        type="application/octet-stream" $signed/>
+    </item>
+  </channel>
+</rss>
+XML
+  cat appcast.xml
+fi

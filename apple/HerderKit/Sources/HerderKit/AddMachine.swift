@@ -198,8 +198,18 @@ struct AddMachineSheet: View {
             .task(id: step == .install) { await watchClipboard() }
             // Says once herder runs on this Mac, while This Mac waits for its link.
             .task(id: step == .install && source == .thisMac) {
+                var claimed = false
                 while step == .install && source == .thisMac && !Task.isCancelled {
                     herderHere = await LocalHerder.listening()
+                    // The direct-download app's own daemon: its link comes from `herder claim`.
+                    if herderHere && !claimed && ThisMacAgent.bundled && ThisMacAgent.shared.on {
+                        claimed = true
+                        do {
+                            take(try await ThisMacAgent.claimLink())
+                        } catch {
+                            self.error = error.localizedDescription
+                        }
+                    }
                     try? await Task.sleep(for: .seconds(2))
                 }
             }
@@ -479,14 +489,19 @@ struct AddMachineView: View {
         SourcePicker(source: $source)
         #if os(macOS)
         // Plain headings, not numbered: the steps above already count.
-        VStack(alignment: .leading, spacing: Space.p8) {
-            Text(source.runOn).font(Theme.label).foregroundStyle(Theme.text)
-            command
-            if source != .kubernetes && source != .thisMac {
-                note("Only reachable over Tailscale? Turn Tailscale on here first.", symbol: "network")
+        if source == .thisMac && ThisMacAgent.bundled {
+            // The direct-download app runs herder itself: a switch, not a Terminal step.
+            SettingsGroup { RunAgentsHereRow() }
+        } else {
+            VStack(alignment: .leading, spacing: Space.p8) {
+                Text(source.runOn).font(Theme.label).foregroundStyle(Theme.text)
+                command
+                if source != .kubernetes && source != .thisMac {
+                    note("Only reachable over Tailscale? Turn Tailscale on here first.", symbol: "network")
+                }
             }
         }
-        if source == .thisMac {
+        if source == .thisMac && (!ThisMacAgent.bundled || ThisMacAgent.shared.on) {
             herderHereStatus
         } else {
             VStack(alignment: .leading, spacing: Space.p8) {
@@ -520,7 +535,8 @@ struct AddMachineView: View {
         HStack(alignment: .firstTextBaseline, spacing: Space.p8) {
             if herderHere {
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.success)
-                Text("herder is running on this Mac. If it didn’t open here, run `herder claim` in Terminal.")
+                Text(ThisMacAgent.bundled ? "herder is running on this Mac."
+                     : "herder is running on this Mac. If it didn’t open here, run `herder claim` in Terminal.")
             } else {
                 ProgressView().controlSize(.small)
                 Text("Waiting for herder on this Mac…")

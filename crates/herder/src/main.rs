@@ -189,6 +189,9 @@ fn main() -> ExitCode {
 }
 
 fn daemon(config: Option<PathBuf>, hub: bool) -> anyhow::Result<()> {
+    if !hub {
+        herder_daemon::service::settle_app_agent(&herder_daemon::service::Service::daemon())?;
+    }
     let mut config = herder_daemon::Config::load(config.as_deref())?;
     if hub {
         anyhow::ensure!(
@@ -202,10 +205,12 @@ fn daemon(config: Option<PathBuf>, hub: bool) -> anyhow::Result<()> {
     } else {
         Some(herder_daemon::service::Service::daemon())
     };
-    // Only the service herder installed restarts onto a new binary, as `update_daemon` needs.
+    // Only the service herder installed restarts onto a new binary, as `update_daemon` needs;
+    // the Mac app's daemon is updated with the app, which a changed binary would break.
     if own
         .as_ref()
         .is_some_and(herder_daemon::service::runs_this_process)
+        && !herder_daemon::service::in_app_bundle(&std::env::current_exe()?)
     {
         config.self_update = Some(herder_daemon::update::SelfUpdate {
             exe: std::env::current_exe()?,

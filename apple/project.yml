@@ -27,6 +27,10 @@ packages:
     path: HerderKit
   WatchLink:
     path: WatchLink
+  # Updates the direct-download Mac app (herder-macOS-direct) only.
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    from: "2.7.0"
 targets:
   herder-iOS:
     type: application
@@ -268,4 +272,34 @@ targets:
         # As for iOS: only standard, exempt encryption (TLS to the daemons), so TestFlight
         # builds do not wait on the export compliance question.
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
+    scheme: {}
+  # The direct-download Mac app (P28.20): herder-macOS signed with the Developer ID and
+  # notarized by scripts/build-mac-release.sh, without the App Sandbox, so it bundles herder's
+  # daemon and runs it as its LaunchAgent (the script puts the binary and LaunchAgent/'s plist
+  # in), and updates itself with Sparkle from herder.sh/appcast.xml. The same bundle id, so it
+  # replaces a TestFlight copy and keeps its data.
+  herder-macOS-direct:
+    type: application
+    platform: macOS
+    sources:
+      - path: App
+        excludes: ["*.entitlements", "Info.plist"]
+    dependencies:
+      - package: HerderKit
+      - package: Sparkle
+    settings:
+      base:
+        ARCHS: arm64
+        CODE_SIGN_ENTITLEMENTS: $(HERDER_MAC_ENTITLEMENTS:default=App/herder-direct.entitlements)
+        ENABLE_HARDENED_RUNTIME: YES
+        INFOPLIST_FILE: App/Info.plist
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.developer-tools
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: >-
+          herder connects to the machines you pair with, which may be on your local network,
+          and finds a new device of yours nearby while herder is open.
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) HERDER_DIRECT
+        # Sparkle's feed, and the public half of the EdDSA key release.yml signs each zip with
+        # (the private half is the SPARKLE_PRIVATE_KEY secret).
+        HERDER_SPARKLE_FEED: https://herder.sh/appcast.xml
+        HERDER_SPARKLE_KEY: ZTEOMLiClLhydrXpbQ6LzqppaaBT/xYakUsp61nsTCA=
     scheme: {}
