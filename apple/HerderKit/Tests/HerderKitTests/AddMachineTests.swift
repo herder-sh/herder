@@ -33,8 +33,15 @@ struct AddMachineTests {
     }
 
     @Test func eachTabRunsWhatPrintsTheOwnLink() {
+        #if os(macOS)
+        #expect(MachineSource.allCases == [.install, .kubernetes, .hasHerder, .thisMac])
+        #expect(MachineSource.allCases.map(\.title) == ["Linux or Mac", "Kubernetes", "Has herder", "This Mac"])
+        #else
         #expect(MachineSource.allCases == [.install, .kubernetes, .hasHerder])
-        #expect(MachineSource.allCases.map(\.title) == ["Linux or Mac", "Kubernetes", "Has herder"])
+        #endif
+        // This Mac installs as any Mac does, in Terminal, as the app is sandboxed.
+        #expect(MachineSource.thisMac.command == MachineSource.install.command)
+        #expect(MachineSource.thisMac.note.contains("sandboxed"))
         #expect(MachineSource.install.command == "curl -fsSL https://herder.sh/install | sh\nherder service install")
         #expect(MachineSource.kubernetes.command.hasSuffix("kubectl exec -it -n herder herder-hub-0 -- /herder claim"))
         #expect(MachineSource.hasHerder.command == "herder claim")

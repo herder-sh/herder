@@ -6674,7 +6674,7 @@
       "type": "object",
       "properties": {
         "client": {
-          "description": "The client it paired with, from its hello, e.g. `herder-ios/0.6.0`.",
+          "description": "The client it last connected with, from its hello, e.g. `herder-ios/0.6.0`; an app adds\nthe name of its device, as `herder-macos/0.29.0 (Tomas’s MacBook Pro)`.",
           "type": "string"
         },
         "device_id": {

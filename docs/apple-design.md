@@ -397,8 +397,16 @@ the Claim your machines sheet that came up on launch and Fleet's claim banner.
 
 - **Install** has three tabs (`MachineSource`): **Linux or Mac** (`curl -fsSL
   https://herder.sh/install | sh` then `herder service install`), **Kubernetes** (the hub of
-  `deploy/hub.yaml`, then `herder claim` in its pod) and **Has herder** (`herder claim`).
-  Each command prints the machine's `herder://own` link and its QR code. The Mac watches the
+  `deploy/hub.yaml`, then `herder claim` in its pod) and **Has herder** (`herder claim`), and on
+  the Mac a fourth, **This Mac**, to run agents on the Mac itself (also Hub's Add › This Mac,
+  offered until a machine reached on this Mac is listed). Each command prints the machine's
+  `herder://own` link and its QR code. In Terminal at the Mac (not over SSH) it also opens the
+  link with `open`, so the app, sandboxed and unable to install the service itself, gets the
+  claim straight away: no QR, no iPhone, Touch ID on the Mac approves. While **This Mac** is up
+  the sheet says "Waiting for herder on this Mac…" until the service answers on 127.0.0.1, then
+  that it is running (and to run `herder claim` if the link didn't open). A machine claimed
+  here is saved at 127.0.0.1 first, so it lists as This Mac. There is no loopback claim
+  endpoint: any local account could read it, while `open` reaches only this GUI session. The Mac watches the
   clipboard and goes on as soon as a herder link is copied; the link can be pasted into the
   field too, and the hint says machines on Tailscale need Tailscale on this Mac. The iPhone's
   footer is **Scan the Code** (the camera takes the sheet's place) and **Paste a Link**. Below,
@@ -1285,6 +1293,13 @@ session onto its default model, and the model menu picks the model.
 - **Devices**: your Mac, iPhone and terminals, "On 5 of 5 machines · the Mac app" (the machines
   that list it among your devices, of those you are on) or "Signed in with `herder login` · 1
   machine", a "This device" tag on this one and **Sign out…** on the others, asked about first.
+  Each Mac and iPhone is its own row, named as it calls itself (the apps send the device name in
+  their client, `herder-macos/0.29.0 (Work MacBook Pro)`, and machines keep the latest). Under
+  each app device, a switch per machine you are on, on where it is signed in: turning one off,
+  asked first, signs the device out of that machine only (`RevokeDevice` there; for this device,
+  it also forgets the machine). That is how a Mac becomes a workhorse that reaches no other
+  machine. An off switch stays off; the note under the group says to add the device again from
+  Add › A device of yours.
   **Add a device…** opens `AddDeviceSheet` while this device has machines to share.
 - **Recovery**: one row, "If you lose your devices", opening the Recovery page.
 

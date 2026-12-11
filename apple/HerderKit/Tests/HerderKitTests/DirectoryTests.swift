@@ -95,6 +95,49 @@ struct FleetPeopleTests {
         try await sign(PasskeyChallenge(rpId: "herder.sh", challenge: "c-\(host)", expiresAt: ""))
     }
 
+    /// A switch on You › Devices turns a device off on one machine: it is signed out there
+    /// alone, with that machine's own challenge.
+    @Test func turningAMachineOffSignsTheDeviceOutThereOnly() async throws {
+        let (people, sent) = model()
+        let phone = Directory.Device(id: "herder-ios", kind: .phone, paired: ["devbox": ["d4"], "laptop": ["d5", "d6"]])
+        try await people.signOut(phone, of: ["laptop"], machines: machines, sign: sign)
+        #expect(sent() == [.revokeDevice(deviceId: "d5", assertion: try await assertion("laptop")),
+                           .revokeDevice(deviceId: "d6", assertion: try await assertion("laptop"))])
+    }
+
+    /// Your devices are told apart by the name their app gives them: two Macs are two rows,
+    /// each with its own machines, and this one is the one named as this device.
+    @Test func eachOfYourMacsIsItsOwnDevice() {
+        let studio = FleetPeople.thisClient + "/0.29.0 (Studio)"
+        let laptop = FleetPeople.thisClient + "/0.29.0 (Tomas’s MacBook Pro)"
+        let people: [HostId: [PersonInfo]] = [
+            "devbox": [person("p-tomas", "Tomas", .owner, devices: [PeopleTests.device("d1", studio),
+                                                                     PeopleTests.device("d2", laptop)])],
+            "laptop": [person("p-tomas", "Tomas", .owner, devices: [PeopleTests.device("d3", laptop)])],
+        ]
+        let columns = ["devbox", "laptop"].map { Directory.Column(id: $0, name: $0) }
+        let directory = Directory.merging(people, columns: columns, me: "p-tomas", thisClient: FleetPeople.thisClient + "/",
+                                          thisName: "Tomas’s MacBook Pro")
+        #expect(directory.devices.map(\.name) == ["Studio", "Tomas’s MacBook Pro"])
+        #expect(directory.devices.map(\.current) == [false, true])
+        #expect(directory.devices.map(\.title) == ["Studio", "This Mac"])
+        #expect(directory.devices[0].paired == ["devbox": ["d1"]])
+        #expect(directory.devices[1].paired == ["devbox": ["d2"], "laptop": ["d3"]])
+
+        // A Mac that connected only before apps named their devices is still this one.
+        let unnamed = Directory.merging(["devbox": [person("p-tomas", "Tomas", .owner, devices: [PeopleTests.device("d1", Self.mac)])]],
+                                        columns: [columns[0]], me: "p-tomas", thisClient: FleetPeople.thisClient + "/",
+                                        thisName: "Tomas’s MacBook Pro")
+        #expect(unnamed.devices.map(\.current) == [true])
+    }
+
+    @Test func anAppsClientNamesItsDevice() {
+        #expect(Directory.clientName("herder-macos/0.29.0", device: "Tomas’s MacBook Pro (2)") == "herder-macos/0.29.0 (Tomas’s MacBook Pro 2)")
+        #expect(Directory.deviceName(of: "herder-macos/0.29.0 (Tomas’s MacBook Pro 2)") == "Tomas’s MacBook Pro 2")
+        #expect(Directory.deviceName(of: "herder-ios/0.17.0") == nil)
+        #expect(Directory.clientName("herder-ios/0.29.0", device: " ") == "herder-ios/0.29.0")
+    }
+
     @Test func youAreThePersonTheMachinesSayThisDeviceActsFor() {
         #expect(FleetPeople.me(machines) == "p-tomas")
         // Sam's Mac is online on devbox as this app's client too; only the machine knows who is who.

@@ -24,6 +24,9 @@ struct Directory: Equatable {
         enum Kind: Equatable { case mac, phone, terminal }
         let id: String
         let kind: Kind
+        /// The name its app gives it, "Tomas’s MacBook Pro"; nil for one that connected only
+        /// before apps named their devices, and for a terminal.
+        var name: String?
         /// Where a terminal runs.
         var host: String?
         var lastSeen: Date?
@@ -128,8 +131,8 @@ extension Directory.Device {
     /// "This Mac", "iPhone", "Terminal on trash-can-01".
     var title: String {
         switch kind {
-        case .mac: current ? "This Mac" : "Mac"
-        case .phone: current ? "This iPhone" : "iPhone"
+        case .mac: current ? "This Mac" : name ?? "Mac"
+        case .phone: current ? "This iPhone" : name ?? "iPhone"
         case .terminal: host.map { "Terminal on \($0)" } ?? "Terminal"
         }
     }
@@ -155,7 +158,7 @@ extension Directory {
     /// The fleet's people from each machine's, one person per person id. Your devices are yours
     /// across the machines, by kind.
     static func merging(_ people: [HostId: [PersonInfo]], columns: [Column], me: PersonId?,
-                        thisClient: String) -> Directory {
+                        thisClient: String, thisName: String? = nil) -> Directory {
         var found: [PersonId: Person] = [:]
         var order: [PersonId] = []
         var keyed = false
@@ -179,22 +182,46 @@ extension Directory {
         // A teammate's device is never the one showing this.
         let theirs = teammates.map { ($0.id, Self.devices(devices($0.id), thisClient: "")) }
         return Directory(columns: columns, me: mine, passkey: keyed ? .stored(in: nil) : .none,
-                         devices: Self.devices(devices(mine.id), thisClient: thisClient),
+                         devices: Self.devices(devices(mine.id), thisClient: thisClient, thisName: thisName),
                          teammates: teammates,
                          theirDevices: Dictionary(theirs) { first, _ in first })
     }
 
-    /// Your devices, one per kind of client: each machine pairs a device of its own.
-    private static func devices(_ devices: [(HostId, UserDevice)], thisClient: String) -> [Device] {
+    /// Your devices, one per kind of client and name its app gives it (`clientName`): each
+    /// machine pairs a device of its own. This device is the one of its kind named `thisName`,
+    /// else its kind's unnamed one, which connected only before apps named their devices.
+    private static func devices(_ devices: [(HostId, UserDevice)], thisClient: String, thisName: String?) -> [Device] {
         let kinds: [(String, Device.Kind)] = [("herder-macos", .mac), ("herder-ios", .phone), ("herder-tui", .terminal),
                                               ("herder-cli", .terminal)]
         let this = thisClient.split(separator: "/").first.map(String.init)
-        return kinds.compactMap { client, kind in
+        return kinds.flatMap { client, kind in
             let paired = devices.filter { $0.1.client.hasPrefix(client + "/") && !$0.1.hostOnly }
-            guard let last = paired.map(\.1).max(by: { ($0.lastSeen ?? "") < ($1.lastSeen ?? "") }) else { return nil }
-            return Device(id: client, kind: kind, lastSeen: last.lastSeen.flatMap(Timestamp.date), current: client == this,
-                          paired: Dictionary(grouping: paired, by: \.0).mapValues { $0.map(\.1.deviceId) })
+            let named = Dictionary(grouping: paired) { kind == .terminal ? nil : Self.deviceName(of: $0.1.client) }
+            let current: String?? = client != this ? .none : named[thisName] != nil ? .some(thisName) : .some(nil)
+            return named.keys.sorted { ($0 ?? "") < ($1 ?? "") }.compactMap { name -> Device? in
+                let group = named[name] ?? []
+                guard let last = group.map(\.1).max(by: { ($0.lastSeen ?? "") < ($1.lastSeen ?? "") }) else { return nil }
+                return Device(id: name.map { "\(client) (\($0))" } ?? client, kind: kind, name: name,
+                              lastSeen: last.lastSeen.flatMap(Timestamp.date), current: current == .some(name),
+                              paired: Dictionary(grouping: group, by: \.0).mapValues { $0.map(\.1.deviceId) })
+            }
         }
+    }
+
+    /// The name in `client`, as an app gives it: "Tomas’s MacBook Pro" of
+    /// "herder-macos/0.29.0 (Tomas’s MacBook Pro)"; nil without one.
+    nonisolated static func deviceName(of client: String) -> String? {
+        guard client.hasSuffix(")"), let open = client.firstIndex(of: "(") else { return nil }
+        let name = client[client.index(after: open)..<client.index(before: client.endIndex)]
+            .trimmingCharacters(in: .whitespaces)
+        return name.isEmpty ? nil : name
+    }
+
+    /// The client an app connects as: its kind and version, and the name of its device,
+    /// `herder-macos/0.29.0 (Tomas’s MacBook Pro)`, so your devices tell apart.
+    nonisolated static func clientName(_ client: String, device: String) -> String {
+        let device = device.filter { $0 != "(" && $0 != ")" }.trimmingCharacters(in: .whitespaces)
+        return device.isEmpty ? client : "\(client) (\(device))"
     }
 }
 

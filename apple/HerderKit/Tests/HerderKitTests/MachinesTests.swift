@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import Herder
 @testable import HerderKit
 import SwiftUI
@@ -216,6 +217,41 @@ func sampleFleetMachines(now: Date = .now) -> [Machine] {
         let loopback: Set<String> = ["localhost", "127.0.0.1"]
         #expect(MachineRow.rows(machines, summaries: [], localNames: loopback).filter(\.local).map(\.name) == ["work-mbp"])
         #expect(MachineRow.thisMac(machines, names: ["studio"]) == nil)
+    }
+
+    /// Add offers This Mac, to run agents here, on a Mac none of your machines runs on.
+    @Test func addOffersThisMacUntilItRunsAgents() {
+        var machines = sampleFleetMachines()
+        #if os(macOS)
+        #expect(AddChoice.offered(machines, localNames: MachineRow.loopback) == [.device, .machine, .thisMac])
+        #expect(MachineSource.allCases.last == .thisMac)
+        #endif
+        machines[1].address = "127.0.0.1:7447"
+        #expect(AddChoice.offered(machines, localNames: MachineRow.loopback) == [.device, .machine])
+    }
+
+    /// A machine on this Mac is reached at its link's port on loopback.
+    @Test func thisMacsHerderIsReachedOnLoopbackAtItsLinksPort() {
+        #expect(LocalHerder.loopback(["192.168.1.30:7448", "[fd00::1]:7448"]) == "127.0.0.1:7448")
+        #expect(LocalHerder.loopback([]) == "127.0.0.1:7447")
+    }
+
+    /// This Mac waits for herder to answer on its port here.
+    @Test func itTellsWhetherHerderAnswersHere() async throws {
+        let listener = try NWListener(using: .tcp, on: .any)
+        listener.newConnectionHandler = { $0.cancel() }
+        let ready = AsyncStream<UInt16>.makeStream()
+        listener.stateUpdateHandler = { state in
+            if case .ready = state, let port = listener.port?.rawValue { ready.continuation.yield(port) }
+        }
+        listener.start(queue: .global())
+        defer { listener.cancel() }
+        var ports = ready.stream.makeAsyncIterator()
+        let port = try #require(await ports.next())
+        #expect(await LocalHerder.listening(port: port))
+        listener.cancel()
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(!(await LocalHerder.listening(port: port)))
     }
 
     @Test func thisMacIsTheOneItsAddressNames() {

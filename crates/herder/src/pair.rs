@@ -4,6 +4,7 @@
 //! People and their devices join through the app (`herder claim`, invites) and `herder login`,
 //! never through a code minted here.
 
+use std::io::IsTerminal;
 use std::path::PathBuf;
 
 use anyhow::{Result, bail};
@@ -109,7 +110,34 @@ No herder app? Become the owner from a terminal instead, here or on any machine 
         "
 The first person to approve within {minutes} minutes owns this machine."
     );
+    if hands_to_app(
+        cfg!(target_os = "macos"),
+        std::io::stdout().is_terminal(),
+        |name| std::env::var_os(name).is_some(),
+    ) {
+        open_in_app(&uri);
+    }
     Ok(())
+}
+
+/// Whether to hand the `herder://own` link to the herder app on this machine: on a Mac, run
+/// in a terminal of the person's own session there. The app is sandboxed and cannot reach the
+/// daemon's control socket, so this is how its Welcome learns the link of the Mac it runs on
+/// ("Run agents here"): the claim code stays in the session that asked for it, with nothing
+/// served on the network. Over SSH it would open on whoever sits at the Mac, so never there.
+fn hands_to_app(mac: bool, terminal: bool, set: impl Fn(&str) -> bool) -> bool {
+    mac && terminal && !set("SSH_CONNECTION") && !set("SSH_TTY")
+}
+
+/// Opens `link` in the herder app; without the app nothing opens, and the link printed above
+/// still works.
+fn open_in_app(link: &str) {
+    let _ = std::process::Command::new("/usr/bin/open")
+        .arg(link)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
 }
 
 /// The `herder://own` link of `info`, with the machine's `name` for the app to show.
@@ -208,6 +236,19 @@ fn role_name(role: Role) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_terminal_at_the_mac_hands_the_link_to_the_app() {
+        let none = |_: &str| false;
+        assert!(hands_to_app(true, true, none));
+        assert!(
+            !hands_to_app(false, true, none),
+            "Linux has no herder:// app to open"
+        );
+        assert!(!hands_to_app(true, false, none), "piped, as in a script");
+        assert!(!hands_to_app(true, true, |name| name == "SSH_CONNECTION"));
+        assert!(!hands_to_app(true, true, |name| name == "SSH_TTY"));
+    }
 
     #[test]
     fn the_own_link_names_the_machine_and_parses_back() {
