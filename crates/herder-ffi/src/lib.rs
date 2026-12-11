@@ -127,6 +127,13 @@ pub trait PasskeyAuthenticator: Send + Sync {
     ) -> Result<PasskeyAssertion, HerderError>;
 }
 
+/// Hears the code a login waits with ([`Client::log_in`]), once the machine gave it.
+#[uniffi::export(with_foreign)]
+pub trait LoginShown: Send + Sync {
+    /// The login's code, `XXX-XXX`, which an app of the person approves it with.
+    fn shown(&self, code: String);
+}
+
 /// The app's [`PasskeyAuthenticator`] as client-core's `Authenticator`.
 struct Authenticator(Arc<dyn PasskeyAuthenticator>);
 
@@ -462,6 +469,23 @@ impl Client {
             inner: Arc::new(inner),
             handle: self.handle.clone(),
         }))
+    }
+
+    /// Signs this device in to `machine` without a passkey: the machine gives a code, passed
+    /// to `shown`, and once an app of a person approves it (`approve_login`, or a claim that
+    /// names it) this device is that person's and the machine is saved.
+    pub async fn log_in(
+        &self,
+        machine: client_core::FleetMachine,
+        shown: Arc<dyn LoginShown>,
+    ) -> Result<Machine, HerderError> {
+        let client = self.inner.clone();
+        call(&self.handle, async move {
+            client
+                .log_in(machine, move |code, _| shown.shown(code.to_owned()))
+                .await
+        })
+        .await
     }
 
     /// Shows a machine as `name` on this device.

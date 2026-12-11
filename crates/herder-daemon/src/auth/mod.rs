@@ -1183,6 +1183,8 @@ impl Auth {
             },
             _ => refused.error.into(),
         };
+        // The device a claim lets in too, waiting to sign in with the code it names.
+        let mut login = None;
         let person_id = match method {
             SignIn::Passkey { assertion } => {
                 let asserted = self
@@ -1195,7 +1197,11 @@ impl Auth {
                 note(&mut users, &asserted.person_id, &asserted.result);
                 asserted.person_id
             }
-            SignIn::ClaimOwnership { code, person } => {
+            SignIn::ClaimOwnership {
+                code,
+                person,
+                login: login_code,
+            } => {
                 let has_owner = users.has_owner();
                 let open = match state.claim.as_mut() {
                     Some(claim) if claim.takes_owner(now, has_owner) => {
@@ -1221,7 +1227,23 @@ impl Auth {
                     )
                     .into());
                 }
+                let waiting = login_code.map(|code| normalize(&code)).map(|key| {
+                    let found = state.logins.get(&key).is_some_and(|login| {
+                        login.expires > now
+                            && !login.approved.is_closed()
+                            && users.device(&login.fingerprint).is_none()
+                            && login.fingerprint != fingerprint
+                    });
+                    (key, found)
+                });
+                if let Some((_, false)) = waiting {
+                    return Err(not_found(
+                        "no device is waiting to sign in with that code; nothing was claimed",
+                    )
+                    .into());
+                }
                 let proven = self.prove(&person, binding, false).map_err(unverified)?;
+                login = waiting.and_then(|(key, _)| state.logins.remove(&key));
                 let person_id = proven.person_id.clone();
                 add_person(&mut users, proven, Role::Owner);
                 person_id
@@ -1257,11 +1279,23 @@ impl Auth {
         };
         let device = new_device(&person.user_id(), fingerprint, client);
         users.devices.push(device.clone());
+        if let Some(login) = &login {
+            users.devices.push(new_device(
+                &person.user_id(),
+                &login.fingerprint,
+                &login.client,
+            ));
+        }
         self.save(&users).map_err(saving)?;
         if person.role == Role::Owner {
             state.claim = None;
         }
         state.users = users;
+        if let Some(login) = login {
+            info!(person_id = %person.person_id, "login approved with the claim");
+            // The device stops waiting if it is gone; it is paired either way.
+            let _ = login.approved.send(());
+        }
         info!(
             person_id = %person.person_id,
             device_id = %device.device_id,
@@ -2569,6 +2603,7 @@ mod people_tests {
                 name: "Tomas".into(),
                 passkey: PersonPasskey::Register { registration },
             },
+            login: None,
         };
         (sign_in(auth, "fp-mac", method).unwrap(), passkey)
     }
@@ -2582,6 +2617,7 @@ mod people_tests {
                 name: "Tomas".into(),
                 passkey: PersonPasskey::Register { registration },
             },
+            login: None,
         }
     }
 
@@ -2712,6 +2748,7 @@ mod people_tests {
                     assertion: fresh(&auth, &passkey),
                 },
             },
+            login: None,
         };
         // The code on the phone must match the terminal's.
         let wrong = sign_in(&auth, "fp-mac", claim("AAA-AAA")).unwrap_err();
@@ -2807,6 +2844,53 @@ mod people_tests {
         let auth = Auth::open(tmp.path()).unwrap();
         assert!(auth.is_paired("fp-term"));
         assert_eq!(auth.people()[0].devices.len(), 2);
+    }
+
+    /// A Mac app that relays its own machine's claim to the person's iPhone: the iPhone's one
+    /// claim makes it the owner and lets the Mac app's waiting login in as the same person.
+    #[tokio::test]
+    async fn a_claim_lets_the_login_it_names_in_as_the_new_owner() {
+        let (_tmp, auth) = open();
+        let (code, _) = auth.open_claim().unwrap();
+        let request = auth
+            .start_login("fp-mac-app", "herder-mac/0.29.0", "K7Q-4PD")
+            .unwrap();
+        let claim = |login: &str| {
+            let SignIn::ClaimOwnership { code, person, .. } = claim_with(&auth, &code) else {
+                unreachable!("claim_with makes a claim");
+            };
+            SignIn::ClaimOwnership {
+                code,
+                person,
+                login: Some(login.to_owned()),
+            }
+        };
+
+        // A code no device waits with claims nothing, and leaves the window open.
+        let refused = sign_in(&auth, "fp-phone", claim("ZZZ-ZZZ")).unwrap_err();
+        assert_eq!(refused.code, ErrorCode::NotFound);
+        assert_eq!(auth.owner(), None);
+        // Nor can the claiming device name itself.
+        let _own = auth.start_login("fp-phone", "test", "ABC-DEF").unwrap();
+        let refused = sign_in(&auth, "fp-phone", claim("ABC-DEF")).unwrap_err();
+        assert_eq!(refused.code, ErrorCode::NotFound);
+
+        let phone = sign_in(&auth, "fp-phone", claim("k7q4pd")).unwrap();
+        assert_eq!(phone.role, Role::Owner);
+        request.approved.await.unwrap();
+        let mac = auth
+            .authenticate(
+                "fp-mac-app",
+                None,
+                "test",
+                DeviceRole::Client,
+                &CancellationToken::new(),
+            )
+            .unwrap();
+        assert_eq!((&mac.user_id, mac.role), (&phone.user_id, Role::Owner));
+        assert_eq!(auth.people()[0].devices.len(), 2);
+        // The login was used up with the claim.
+        assert!(auth.approve_login(&phone, "K7Q-4PD").is_err());
     }
 
     #[test]
@@ -3157,6 +3241,7 @@ mod people_tests {
                     assertion: fresh(&hub, &first),
                 },
             },
+            login: None,
         };
         sign_in(&hub, "fp-mac", claim).unwrap();
         assert!(

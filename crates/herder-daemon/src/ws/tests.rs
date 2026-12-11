@@ -3272,6 +3272,7 @@ async fn a_fresh_daemon_gets_its_first_owner_by_an_assertion_and_their_devices_n
                         assertion: passkey.assert(&challenge),
                     },
                 },
+                login: None,
             }
         })
         .await;
@@ -3707,6 +3708,7 @@ async fn an_invited_member_connects_a_role_change_applies_and_a_revoke_disconnec
                     name: "Tomas".into(),
                     passkey: PersonPasskey::Register { registration },
                 },
+                login: None,
             }
         })
         .await;
@@ -3996,6 +3998,7 @@ async fn owned_from(daemon: &Daemon, mac: &DeviceKey) -> (Client, ServerHello, A
                     name: "Tomas".into(),
                     passkey: PersonPasskey::Register { registration },
                 },
+                login: None,
             }
         })
         .await;

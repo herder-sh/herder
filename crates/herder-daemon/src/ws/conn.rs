@@ -1147,6 +1147,7 @@ mod tests {
                 ClientMessage::SignIn(SignIn::ClaimOwnership {
                     code: "ABC-DEF".into(),
                     person: person.clone(),
+                    login: None,
                 }),
                 ClientMessage::SignIn(SignIn::AcceptInvite {
                     invite: "ABCDE-FGHJK-MNPQR-STVWX".into(),

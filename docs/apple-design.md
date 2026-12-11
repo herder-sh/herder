@@ -334,7 +334,9 @@ own (`NearbyPopup`: the same card, a bottom sheet at medium height on iPhone, a 
 window on the Mac), one at a time, after any other sheet closes; closing it is **Not now**, which
 ignores that device for ten minutes. In the background nothing listens.
 Its wording never assumes which device is which: a Mac approves a new iPhone as an iPhone
-approves a new Mac.
+approves a new Mac. A Mac on Welcome's Run agents here (§4.10) asks the same way to join as a
+machine: "‹Mac› wants to join as a machine", approved with one Face ID that claims it and signs
+its app in, then "‹Mac› is a machine of yours".
 
 The other device takes the link from the camera, the scanner, a paste or an opened link, and
 `JoinFleetSheet` (`FleetJoin`) opens on a progress bar, **Scan · Sign in · Done**, and "Sign in
@@ -702,7 +704,28 @@ ScreenshotTests.
 ### 4.10 Welcome, the first launch (`WelcomeView`, P22.4)
 
 A device with no machines shows Welcome full screen, in place of the tabs or the sidebar
-(`FleetView` holds a `WelcomeFlow` while it is on). It asks one question and nothing else:
+(`FleetView` holds a `WelcomeFlow` while it is on). On a Mac it first asks **What’s this Mac
+for?** (`WelcomeFlow.Step.purpose`, P28.19), two buttons under the wordmark:
+
+- **Run agents here**: this Mac becomes a machine (`RunHere`). "Run agents on this Mac" shows
+  the install command with Copy, and says why it is a Terminal step: the app is sandboxed and
+  can't install herder's background service. `herder service install` (and `herder claim`),
+  run in a terminal at the Mac and not over SSH, opens the daemon's `herder://own` link in the
+  app; **Paste the link** takes it too. Until then a spinner reads "Waiting for herder on this
+  Mac…", and once herder answers on 127.0.0.1:7447, "herder is running on this Mac" with
+  `herder claim` as the way to show the link again. With the link, the app signs in to that
+  daemon at `127.0.0.1` only, pinned to the link's fingerprint, so another machine's link goes
+  no further, and gets the code its login waits with (`Client::log_in`). It then asks your
+  iPhone nearby as a machine (`NearbyJoin` with a `NearbyClaim`): the same status lines and
+  matching code as Set up from my other device. Your iPhone's card reads "‹Mac› wants to join
+  as a machine"; **Approve with Face ID** claims the daemon (`Fleet.approve(_:with:login:)`)
+  and, in the same sign-in, lets this app's login in (`ClaimOwnership.login`), so one Face ID
+  makes you its owner on the iPhone and signs this Mac's app in as you. The app is then a device
+  of yours on this Mac's daemon only, which it lists as This Mac; Add › A device of yours adds
+  the rest of your machines later. Your iPhone's card then reads "‹Mac› is a machine of yours".
+- **Use my machines from here**: the choice below, with a quiet Back.
+
+The iPhone, which can't run agents, starts at the choice. It asks one question and nothing else:
 
 - **I’m new to herder**: three steps, under a progress bar (`WelcomeProgress`: You · Machine ·
   Approve), each with one forward button.
@@ -735,8 +758,8 @@ The new path:
    claim`). The iPhone scans the QR code it prints (**Scan the code**, or **Paste a link
    instead**); the Mac pastes the `herder://own` link (**Paste the link**). A terminal's
    `herder://login` link is refused with why; another device's `herder://fleet` code signs in
-   to its machines instead, in Welcome's sign-in step. There is no "This Mac" choice: the app cannot
-   install the daemon on the Mac it runs on yet.
+   to its machines instead, in Welcome's sign-in step. The Mac itself runs agents through Run
+   agents here, chosen before this path.
 3. **Approve.** "Make trash-can-01 yours": the machine by name with its address in monospace,
    the code its terminal shows, small, to compare; "You’ll sign in as" and the passkey card,
    the name and "New passkey · saved in Apple Passwords or your password manager". **Create
@@ -752,7 +775,10 @@ a 52 pt `Theme.accent` capsule. On the Mac the step sits in a 520 pt column with
 left and the forward button, filled `Theme.accent`, bottom right. A machine added another way
 (an opened link, another device's code) ends Welcome, unless the new path is approving or done;
 forgetting the last machine brings it back. `WelcomeScreenshotTests` draws every step on the Mac
-and an iPhone (`welcome-<step>-<mac|iphone>.png`).
+and an iPhone (`welcome-<step>-<mac|iphone>.png`), and the Mac's purpose and Run agents here steps
+(`welcome-purpose-mac`, `welcome-run-here*-mac`). The Linux app's Welcome asks the same ("What’s
+this computer for?"): Run agents here shows the install and says to approve the QR code or link it
+prints from herder on your iPhone or Mac; it has no nearby.
 
 ### 4.11 Integrations (`Integrations.swift`)
 

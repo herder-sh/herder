@@ -174,13 +174,15 @@ extension Fleet {
 
     /// Approves `request` with your passkey: a new machine takes you as its owner and is saved,
     /// its host id returned; a terminal is signed in as you. With `newPasskey`, a name, a machine
-    /// takes a new person of that name, with a passkey made now.
+    /// takes a new person of that name, with a passkey made now. With `login`, the code of a
+    /// device waiting to sign in to the new machine, such as a Mac's app relaying its own
+    /// machine's claim, the claim lets that device in as you too.
     func approve(_ request: ApprovalRequest, with authenticator: Authenticator,
-                 newPasskey: String? = nil) async throws -> HostId? {
+                 newPasskey: String? = nil, login: String? = nil) async throws -> HostId? {
         switch request.kind {
         case .machine:
             let pending = try await client.signIn(hosts: request.hosts, fingerprint: request.fingerprint, passkeys: [])
-            let hostId = try await claim(request, pending, authenticator: authenticator, newPasskey: newPasskey)
+            let hostId = try await claim(request, pending, authenticator: authenticator, newPasskey: newPasskey, login: login)
             settleClaim(request, .success(hostId))
             return hostId
         case .login:
@@ -235,14 +237,14 @@ extension Fleet {
     /// machine already knows by it, never as a new one; with `newPasskey`, a name, as a new
     /// person with a passkey made now.
     private func claim(_ request: ApprovalRequest, _ pending: PendingSignIn, authenticator: Authenticator,
-                       newPasskey: String?) async throws -> HostId {
+                       newPasskey: String?, login: String?) async throws -> HostId {
         if let name = newPasskey {
             guard let creation = pending.registration(),
                   let userId = Data(base64URL: creation.userHandle), let challenge = Data(base64URL: creation.challenge)
             else { throw HerderError.Local(detail: "the machine did not offer to make a passkey") }
             let registration = try await authenticator.register(name: name, userId: userId, challenge: challenge)
             let person = NewPerson(name: name, passkey: .register(registration: registration))
-            return try await pending.finish(signIn: .claimOwnership(code: request.code, person: person)).hostId
+            return try await pending.finish(signIn: .claimOwnership(code: request.code, person: person, login: login)).hostId
         }
         let people = FleetPeople(fleet: self)
         await people.reload(machines)
@@ -254,7 +256,7 @@ extension Fleet {
             else { throw HerderError.Local(detail: "that passkey is not the one your machines know") }
             let owner = NewPerson(name: person.name,
                                   passkey: .existing(personId: person.personId, key: key, assertion: assertion))
-            return try await pending.finish(signIn: .claimOwnership(code: request.code, person: owner)).hostId
+            return try await pending.finish(signIn: .claimOwnership(code: request.code, person: owner, login: login)).hostId
         }
         do {
             return try await pending.finish(signIn: .passkey(assertion: assertion)).hostId

@@ -105,6 +105,21 @@ import Testing
                   width: mac ? 460 : width, height: mac ? 340 : 420, touch: !mac, named: "\(platform)-nearby-popup.png")
     }
 
+    /// A Mac on Run agents here asks to join as a machine: the iPhone's card, then the Mac added.
+    @Test(arguments: widths)
+    func drawsTheNearbyCardOfAMacJoiningAsAMachine(width: Double, platform: String) async throws {
+        let mac = platform == "mac"
+        let pair = NearbyTests.Pair(approver: mac ? "Tomas’s MacBook Pro" : "Tomas’s iPhone", joiner: "Studio Mac",
+                                    machine: NearbyTests.claim)
+        pair.meet()
+        let (device, biometry) = Self.device(platform)
+        try shoot(NearbyPopup(approval: pair.approval, biometry: biometry, device: device),
+                  width: mac ? 460 : width, height: mac ? 340 : 420, touch: !mac, named: "\(platform)-nearby-machine.png")
+        await pair.approval.approve()
+        try shoot(NearbyPopup(approval: pair.approval, biometry: biometry, device: device),
+                  width: mac ? 460 : width, height: mac ? 240 : 300, touch: !mac, named: "\(platform)-nearby-machine-added.png")
+    }
+
     private func addDevice(_ approval: NearbyApproval, platform: String) -> some View {
         let (device, biometry) = Self.device(platform)
         return SheetPreview(title: AddDeviceSheet.title, subtitle: AddDeviceSheet.subtitle, hint: "") {

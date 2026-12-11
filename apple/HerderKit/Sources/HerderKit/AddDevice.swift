@@ -497,6 +497,9 @@ struct NearbyRequestCard: View {
                 .accessibilityIdentifier("nearby-connecting")
         case .sent(let name):
             Callout(.success, title: "Sent to \(name)", message: "Finish on \(name): it signs in to each machine with your passkey.")
+        case .added(let name):
+            Callout(.success, title: "\(name) is a machine of yours", message: "It shows in Machines, ready to run your agents.")
+                .accessibilityIdentifier("nearby-added")
         case .dropped(let name):
             Callout(.warning, title: "Lost \(name)",
                     message: "It went away before it finished. On \(name), choose Set up from my other device again.")
@@ -525,7 +528,7 @@ struct NearbyRequestCard: View {
 
     private func card(_ request: NearbyRequest) -> some View {
         VStack(alignment: .leading, spacing: Space.p12) {
-            Text("\(request.name) wants to join your machines")
+            Text(request.machine == nil ? "\(request.name) wants to join your machines" : "\(request.name) wants to join as a machine")
                 .font(Theme.label).foregroundStyle(Theme.text)
                 .fixedSize(horizontal: false, vertical: true)
             KeyValueList(keyWidth: 88) {
@@ -536,7 +539,8 @@ struct NearbyRequestCard: View {
                         .accessibilityIdentifier("nearby-code")
                 }
             }
-            Text("Approve only if \(request.name) shows the same code.")
+            Text(request.machine == nil ? "Approve only if \(request.name) shows the same code."
+                 : "Approve only if \(request.name) shows the same code. You’ll own it: its agents run there.")
                 .font(Theme.meta).foregroundStyle(Theme.tertiary)
                 .fixedSize(horizontal: false, vertical: true)
             if let problem = approval.problem {

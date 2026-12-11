@@ -1655,16 +1655,16 @@ fn day(at: Timestamp) -> String {
         .map_or_else(|_| "Earlier".to_owned(), |text| text.to_string())
 }
 
-/// Welcome, on a device with no machines, as the Mac app's: what herder is, then the way in
-/// for someone new, and for someone who already uses it, setting up from their other device
-/// with the link it shares. Its two rows, to wire.
+/// Welcome, on a device with no machines, as the Mac app's: what herder is, then what this
+/// computer is for: running agents here, or using your machines from here, setting up from
+/// your other device with the link it shares. Its two rows, to wire.
 // screen: welcome
 fn welcome_page() -> (gtk::Widget, gtk::Button, gtk::Button) {
     // One primary action, as the Mac's and iPhone's Welcome.
     use crate::design::{Kind, button};
-    let new = button("Get started", Kind::Primary);
+    let new = button("Run agents here", Kind::Primary);
     // Linux has no nearby setup: the other device's link, pasted, sets it up.
-    let existing = button("Set up from my other device", Kind::Secondary);
+    let existing = button("Use my machines from here", Kind::Secondary);
     // GNOME's onboarding buttons: wide pills.
     new.add_css_class("pill");
     existing.add_css_class("pill");
@@ -1679,7 +1679,10 @@ fn welcome_page() -> (gtk::Widget, gtk::Button, gtk::Button) {
     let page = adw::StatusPage::builder()
         .icon_name("sh.herder.Herder")
         .title("Welcome to herder")
-        .description("Run your coding agents on your own machines, and drive them from anywhere.")
+        .description(
+            "Run your coding agents on your own machines, and drive them from anywhere. \
+             What’s this computer for?",
+        )
         .child(&choices)
         .vexpand(true)
         .build();
@@ -1689,8 +1692,9 @@ fn welcome_page() -> (gtk::Widget, gtk::Button, gtk::Button) {
     (view.upcast(), new, existing)
 }
 
-/// Someone new: the machine's install, as Welcome's second step says it. The passkey that makes
-/// it yours is made by a herder app on a Mac or iPhone; this computer then signs in to it.
+/// Run agents here: herder's install on this computer, as the Mac's Welcome says it. The
+/// passkey that makes it yours is made by a herder app on a Mac or iPhone, from the QR code or
+/// link the install prints; this computer then signs in to it.
 fn new_to_herder(window: &adw::ApplicationWindow) {
     let command = gtk::Label::builder()
         .label("curl -fsSL https://herder.sh/install | sh\nherder service install")
@@ -1701,11 +1705,12 @@ fn new_to_herder(window: &adw::ApplicationWindow) {
     command.add_css_class("card");
     command.set_margin_top(6);
     let dialog = adw::AlertDialog::builder()
-        .heading("Install herder on a machine")
+        .heading("Run agents on this computer")
         .body(
-            "The machine runs your agents: a server, a desktop, or a Mac. Run this there. It \
-             prints a herder://own link: open it in the herder app on your Mac or iPhone, which \
-             makes it yours with a passkey. Then add this computer from that app.",
+            "Run this in a terminal here. It installs herder’s background service, then prints \
+             a QR code and a herder://own link: scan it with herder on your iPhone, or open it on \
+             your Mac, which makes this computer yours with a passkey. Then add this computer \
+             from that app, with Add › A device of yours.",
         )
         .extra_child(&command)
         .default_response("close")

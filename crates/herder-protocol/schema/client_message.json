@@ -6091,6 +6091,13 @@
               "description": "The code, as the terminal shows it; case and separators do not matter.",
               "type": "string"
             },
+            "login": {
+              "description": "The code of a device waiting to sign in (`start_login`) that the claim lets in as\nthe new owner too, as `approve_login` would: a Mac app that relays its own\nmachine's claim to another device of the person, which approves both with one\nassertion. Refused with `not_found`, claiming nothing, when no device waits with it.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "method": {
               "type": "string",
               "const": "claim_ownership"

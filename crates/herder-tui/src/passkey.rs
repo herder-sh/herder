@@ -507,6 +507,7 @@ pub async fn join(
         Way::Claim(code) => SignIn::ClaimOwnership {
             code,
             person: passkey,
+            login: None,
         },
         Way::Invite(invite) => SignIn::AcceptInvite {
             invite,

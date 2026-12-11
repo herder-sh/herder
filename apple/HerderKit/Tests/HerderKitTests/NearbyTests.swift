@@ -22,11 +22,15 @@ import Testing
         var joined: [FleetLink] = []
         var confirmed = 0
         var shared = 0
+        /// The machines approved, as the iPhone's claim got them.
+        var claimed: [NearbyClaim] = []
         /// Runs while your passkey's Face ID sheet is up.
         var whileConfirming: (@MainActor (Pair) -> Void)?
 
         /// `approver` is the device of yours, `joiner` the new one, by the names they give.
-        init(approver: String = "Tomas’s iPhone", joiner: String = "Studio Mac", confirm: NearbyApproval.Confirm? = nil) {
+        /// With `machine`, the new Mac joins as a machine with that claim.
+        init(approver: String = "Tomas’s iPhone", joiner: String = "Studio Mac", machine: NearbyClaim? = nil,
+             confirm: NearbyApproval.Confirm? = nil) {
             phone = air.transport(approver)
             mac = air.transport(joiner)
             var me: Pair?
@@ -37,8 +41,11 @@ import Testing
             }, share: {
                 me?.shared += 1
                 return fleetLinkToString(link: NearbyTests.link)
+            }, claim: { claim in
+                try await confirm?()
+                me?.claimed.append(claim)
             }, after: clock.after)
-            join = NearbyJoin(transport: mac, name: joiner, after: clock.after) { me?.joined.append($0) }
+            join = NearbyJoin(transport: mac, name: joiner, claim: machine, after: clock.after) { me?.joined.append($0) }
             me = self
         }
 
@@ -66,6 +73,54 @@ import Testing
         #expect(pair.join.state == .joined("Tomas’s iPhone"))
         #expect(pair.joined.map { $0.machines.map(\.name) } == [["devbox"]])
         #expect(pair.mac.stops == 1, "the new device stops searching once it has the link")
+    }
+
+    /// What a Mac on Run agents here relays: its daemon's own link, and its app's login code.
+    static let claim = NearbyClaim(
+        ApprovalRequest(kind: .machine, name: "studio", code: "K7Q-4PD", fingerprint: String(repeating: "cd", count: 32),
+                        hosts: ["192.168.1.30:7447"]),
+        login: "ABC-DEF")
+
+    @Test func aMacJoiningAsAMachineIsClaimedWithItsLoginOnApproval() async throws {
+        let pair = Pair(machine: Self.claim)
+        pair.meet()
+        let request = try #require(pair.approval.request)
+        #expect(request.name == "Studio Mac" && request.machine == Self.claim)
+        #expect(pair.join.state == .matching(name: "Tomas’s iPhone", code: request.code), "the same code on both")
+        #expect(pair.claimed.isEmpty, "nothing is claimed before you approve")
+
+        await pair.approval.approve()
+        pair.air.flush()
+        #expect(pair.claimed == [Self.claim])
+        #expect(pair.claimed.first?.request == Self.claim.request)
+        #expect(pair.confirmed == 0 && pair.shared == 0, "a machine gets no fleet link")
+        #expect(pair.approval.state == .added("Studio Mac"))
+    }
+
+    @Test func aClaimSealedWithAnotherKeyAsksNothing() throws {
+        let pair = Pair()
+        pair.approval.start()
+        let mac = pair.mac.peer
+        let mine = NearbyHalf()
+        pair.approval.handle(.received(NearbyMessage.hello(name: "Studio Mac", key: mine.publicKey, commitment: mine.commitment,
+                                                           machine: true).encoded, from: mac))
+        pair.approval.handle(.received(NearbyMessage.reveal(nonce: mine.nonce).encoded, from: mac))
+        #expect(pair.approval.request == nil, "a machine asks once its claim comes")
+        let stranger = NearbyHalf(), other = NearbyHalf()
+        let wrong = try #require(NearbyAgreement(mine: stranger, theirs: other.publicKey, joiner: (other.publicKey, other.nonce),
+                                                 approver: (stranger.publicKey, stranger.nonce)))
+        pair.approval.handle(.received(NearbyMessage.claim(sealed: try wrong.seal(Self.claim.text)).encoded, from: mac))
+        #expect(pair.approval.request == nil && pair.approval.state == .listening)
+        #expect(pair.claimed.isEmpty)
+    }
+
+    @Test func closingFaceIDLeavesTheMachineToApprove() async throws {
+        let pair = Pair(machine: Self.claim) { throw ASAuthorizationError(.canceled) }
+        pair.meet()
+        let request = try #require(pair.approval.request)
+        await pair.approval.approve()
+        #expect(pair.approval.state == .asking(request))
+        #expect(pair.claimed.isEmpty)
     }
 
     @Test func aClosedSheetHearsNoRequest() {
@@ -148,10 +203,10 @@ import Testing
         let air = FakeAir()
         let phone = air.transport("Tomas’s iPhone"), mac = air.transport("Studio Mac")
         let towardPhone = air.transport("Studio Mac"), towardMac = air.transport("Tomas’s iPhone")
-        let approval = NearbyApproval(transport: phone, confirm: {}, share: { "" })
+        let approval = NearbyApproval(transport: phone, confirm: {}, share: { "" }, claim: { _ in })
         let join = NearbyJoin(transport: mac, name: "Studio Mac") { _ in }
         let fakeJoin = NearbyJoin(transport: towardPhone, name: "Studio Mac") { _ in }
-        let fakeApproval = NearbyApproval(transport: towardMac, confirm: {}, share: { "" })
+        let fakeApproval = NearbyApproval(transport: towardMac, confirm: {}, share: { "" }, claim: { _ in })
         approval.start()
         join.start()
         fakeJoin.start()
@@ -380,7 +435,7 @@ import Testing
         var now = Date(timeIntervalSince1970: 1_000_000)
         let air = FakeAir()
         let phone = air.transport("Tomas’s iPhone")
-        let approval = NearbyApproval(transport: phone, confirm: {}, share: { "" }, now: { now })
+        let approval = NearbyApproval(transport: phone, confirm: {}, share: { "" }, claim: { _ in }, now: { now })
         approval.foreground(true)
         func ask() -> NearbyJoin {
             let mac = air.transport("Studio Mac")

@@ -130,6 +130,53 @@ import Testing
         #expect(flow.yieldsToAMachine)
     }
 
+    /// On a Mac, Welcome first asks what it is for: running agents here goes to its install;
+    /// using your machines from here to today's choices; Back asks again.
+    @Test func aMacAsksWhatItIsForAndRoutesEachWay() {
+        #expect(WelcomeFlow(name: "Tomas").step == .choice, "an iPhone asks nothing first")
+        let flow = WelcomeFlow(name: "Tomas", asksPurpose: true)
+        #expect(flow.step == .purpose && flow.progress == nil)
+        flow.runHere()
+        #expect(flow.step == .runHere && flow.progress == nil)
+        #expect(flow.yieldsToAMachine, "this Mac signed in ends Welcome")
+        flow.back()
+        #expect(flow.step == .purpose)
+        flow.useMachines()
+        #expect(flow.step == .choice)
+        flow.findNearby()
+        flow.back()
+        #expect(flow.step == .choice)
+        flow.back()
+        #expect(flow.step == .purpose)
+    }
+
+    /// `herder service install` opens this Mac's own link in the app: Welcome takes it on Run
+    /// agents here, or still asking what the Mac is for, and nowhere else.
+    @Test func runAgentsHereTakesThisMacsOwnLink() throws {
+        let request = try #require(ApprovalRequest(url: try #require(URL(string: Self.own))))
+        let flow = WelcomeFlow(name: "Tomas", asksPurpose: true)
+        #expect(flow.takeHere(request))
+        #expect(flow.step == .runHere && flow.here == request)
+        flow.back()
+        #expect(flow.here == nil)
+
+        flow.runHere()
+        flow.take("")
+        #expect(flow.problem == "Copy the herder://own link Terminal shows, then paste it.")
+        flow.take(Self.own.replacingOccurrences(of: "herder://own", with: "herder://login"))
+        #expect(flow.problem?.hasPrefix("That link signs something else in.") == true)
+        flow.take(Self.shared)
+        #expect(flow.step == .runHere && flow.shared == nil, "another device's link signs nothing in here")
+        flow.take("Open this link:\n\(Self.own)\n")
+        #expect(flow.here == request && flow.problem == nil)
+
+        // Elsewhere an opened link goes to its own sheet.
+        flow.back()
+        flow.useMachines()
+        #expect(!flow.takeHere(request) && flow.here == nil)
+        #expect(!WelcomeFlow(name: "Tomas").takeHere(request), "an iPhone runs no agents")
+    }
+
     @Test func eachWayToInstallSaysWhatToRun() {
         #expect(WelcomeFlow.Install.linuxOrMac.command == "curl -fsSL https://herder.sh/install | sh\nherder service install")
         #expect(WelcomeFlow.Install.hasHerder.command == "herder claim")

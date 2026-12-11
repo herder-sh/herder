@@ -18,6 +18,11 @@ import SwiftUI
 // cannot pick keys that make the two codes match: it would get the two screens different codes,
 // all but one time in a million. The link then travels sealed with the agreed key, so only the
 // device that showed the code can read it, and only the one that showed it can have sent it.
+//
+// A Mac that is to run agents (Welcome's Run agents here, P28.19) asks the other way round: it
+// says hello as a machine, and once the codes are agreed sends its own daemon's claim (what its
+// `herder://own` link names) with the code of the login its app waits with there, sealed the
+// same way. Approving claims the daemon and lets that login in, with one Face ID.
 
 /// A device found nearby, as the transport names it.
 struct NearbyPeer: Hashable, Sendable {
@@ -51,15 +56,53 @@ protocol NearbyTransport: AnyObject, Sendable {
     func stop()
 }
 
+/// What a Mac that is to run agents asks a device of yours to approve: its daemon's claim, as
+/// its `herder://own` link names it, and the code its app waits to sign in there with.
+struct NearbyClaim: Codable, Equatable {
+    /// The daemon's name, from its link.
+    let name: String
+    /// The claim code.
+    let code: String
+    let fingerprint: String
+    /// Where the daemon listens, as its link gives it.
+    let hosts: [String]
+    /// The code of the login the Mac's app waits with on its daemon.
+    let login: String
+
+    init(_ request: ApprovalRequest, login: String) {
+        name = request.name
+        code = request.code
+        fingerprint = request.fingerprint
+        hosts = request.hosts
+        self.login = login
+    }
+
+    /// The machine to approve, as a scanned `herder://own` link gives it.
+    var request: ApprovalRequest {
+        ApprovalRequest(kind: .machine, name: name, code: code, fingerprint: fingerprint, hosts: hosts)
+    }
+
+    var text: String { String(data: (try? JSONEncoder().encode(self)) ?? Data(), encoding: .utf8) ?? "" }
+
+    init?(text: String) {
+        guard let claim = try? JSONDecoder().decode(Self.self, from: Data(text.utf8)) else { return nil }
+        self = claim
+    }
+}
+
 /// What the two devices say, in order: the new device's hello, the reply, the new device's
-/// nonce, then the link or a refusal.
+/// nonce, then the link or a refusal. A Mac that is to run agents sends its claim after its
+/// nonce, and gets no link.
 enum NearbyMessage: Codable, Equatable {
-    /// From the new device: its name, its public key, and the hash of its nonce.
-    case hello(name: String, key: Data, commitment: Data)
+    /// From the new device: its name, its public key, and the hash of its nonce; `machine`
+    /// when it asks to join as a machine, and sends its claim next.
+    case hello(name: String, key: Data, commitment: Data, machine: Bool? = nil)
     /// From the device of yours: its public key and nonce.
     case reply(key: Data, nonce: Data)
     /// From the new device: its nonce, which must hash to its commitment.
     case reveal(nonce: Data)
+    /// From a new machine, after its nonce: its `NearbyClaim`, sealed with the agreed key.
+    case claim(sealed: Data)
     /// From the device of yours, once approved: the fleet link, sealed with the agreed key.
     case link(sealed: Data)
     /// From the device of yours: the person declined.
@@ -78,6 +121,7 @@ enum NearbyMessage: Codable, Equatable {
         case .hello: "hello"
         case .reply: "reply"
         case .reveal: "reveal"
+        case .claim: "claim"
         case .link: "link"
         case .declined: "declined"
         }
@@ -162,6 +206,8 @@ struct NearbyRequest: Equatable {
     /// The name the new device gives itself.
     let name: String
     let code: String
+    /// A Mac's claim, when it joins as a machine rather than as a device of yours.
+    var machine: NearbyClaim?
 }
 
 /// The device of yours, while herder is in the foreground on it: it listens for a new device
@@ -184,6 +230,8 @@ final class NearbyApproval {
         case approving(NearbyRequest)
         /// The link went to the device of this name.
         case sent(String)
+        /// The Mac of this name is a machine of yours now.
+        case added(String)
         /// The device of this name went away, or stopped answering, before it finished.
         case dropped(String)
         /// The transport cannot run, such as without local network access.
@@ -194,6 +242,9 @@ final class NearbyApproval {
     typealias Confirm = @MainActor () async throws -> Void
     /// The fleet link to send, as text.
     typealias Share = @MainActor () async throws -> String
+    /// Claims a Mac's daemon with your passkey and lets its app's login in; throws when you
+    /// cancel.
+    typealias Claim = @MainActor (NearbyClaim) async throws -> Void
 
     /// How long Not now ignores a device.
     static let ignoreFor: TimeInterval = 10 * 60
@@ -213,10 +264,14 @@ final class NearbyApproval {
     private let transport: NearbyTransport
     private let confirm: Confirm
     private let share: Share
+    private let claim: Claim
     private let now: () -> Date
     private let after: NearbyAfter
-    /// Each peer that said hello: its key and commitment, and this side's half for it.
-    @ObservationIgnored private var hellos: [NearbyPeer: (name: String, key: Data, commitment: Data, mine: NearbyHalf)] = [:]
+    /// Each peer that said hello: its key and commitment, whether it joins as a machine, and
+    /// this side's half for it.
+    @ObservationIgnored private var hellos: [NearbyPeer: (name: String, key: Data, commitment: Data, machine: Bool, mine: NearbyHalf)] = [:]
+    /// A machine whose code is agreed, waiting for its claim: its name and the code.
+    @ObservationIgnored private var claiming: (peer: NearbyPeer, name: String, code: String)?
     /// The peer `connecting` is about.
     @ObservationIgnored private var connectingPeer: NearbyPeer?
     /// The agreement with the peer asking.
@@ -229,11 +284,12 @@ final class NearbyApproval {
     /// Counts state changes, so a timeout armed in one state does nothing in a later one.
     @ObservationIgnored private var epoch = 0
 
-    init(transport: NearbyTransport, confirm: @escaping Confirm, share: @escaping Share,
+    init(transport: NearbyTransport, confirm: @escaping Confirm, share: @escaping Share, claim: @escaping Claim,
          now: @escaping () -> Date = Date.init, after: @escaping NearbyAfter = Nearby.after) {
         self.transport = transport
         self.confirm = confirm
         self.share = share
+        self.claim = claim
         self.now = now
         self.after = after
     }
@@ -241,7 +297,7 @@ final class NearbyApproval {
     var request: NearbyRequest? {
         switch state {
         case .asking(let request), .approving(let request): request
-        case .off, .listening, .connecting, .sent, .dropped, .failed: nil
+        case .off, .listening, .connecting, .sent, .added, .dropped, .failed: nil
         }
     }
 
@@ -249,7 +305,7 @@ final class NearbyApproval {
     /// that dropped before it finished.
     var popsUp: Bool {
         switch state {
-        case .asking, .approving, .sent, .dropped: true
+        case .asking, .approving, .sent, .added, .dropped: true
         case .off, .listening, .connecting, .failed: false
         }
     }
@@ -287,6 +343,7 @@ final class NearbyApproval {
         move(.off)
         problem = nil
         hellos = [:]
+        claiming = nil
         connectingPeer = nil
         agreement = nil
         transport.stop()
@@ -329,6 +386,7 @@ final class NearbyApproval {
             received(message, from: peer)
         case .lost(let peer):
             hellos[peer] = nil
+            if claiming?.peer == peer { claiming = nil }
             switch state {
             case .connecting(let name) where connectingPeer == peer: drop(name)
             case .asking(let request) where request.peer == peer: drop(request.name)
@@ -343,6 +401,7 @@ final class NearbyApproval {
     /// The device asking went away before it finished: its card says so.
     private func drop(_ name: String) {
         connectingPeer = nil
+        claiming = nil
         agreement = nil
         problem = nil
         move(.dropped(name))
@@ -357,18 +416,18 @@ final class NearbyApproval {
     private func received(_ message: NearbyMessage, from peer: NearbyPeer) {
         Nearby.log.info("approval: received \(message.kind, privacy: .public)")
         switch message {
-        case .hello(let name, let key, let commitment):
+        case .hello(let name, let key, let commitment, let machine):
             // One request at a time; a second one waits until the first is done.
             guard request == nil, hellos[peer] == nil, !isIgnored([peer.id, peer.name, name]) else { return }
             let mine = NearbyHalf()
-            hellos[peer] = (name, key, commitment, mine)
+            hellos[peer] = (name, key, commitment, machine == true, mine)
             if state == .listening {
                 connectingPeer = peer
                 move(.connecting(name))
             }
             transport.send(NearbyMessage.reply(key: mine.publicKey, nonce: mine.nonce).encoded, to: peer)
         case .reveal(let nonce):
-            guard request == nil, let hello = hellos.removeValue(forKey: peer) else { return }
+            guard request == nil, claiming == nil, let hello = hellos.removeValue(forKey: peer) else { return }
             // A nonce that is not the one committed to is a device trying to steer the code.
             guard Nearby.commitment(nonce) == hello.commitment,
                   let agreed = NearbyAgreement(mine: hello.mine, theirs: hello.key,
@@ -384,8 +443,26 @@ final class NearbyApproval {
             }
             agreement = agreed
             problem = nil
+            // A machine asks once its claim comes, next.
+            if hello.machine {
+                claiming = (peer, hello.name, agreed.code)
+                return
+            }
             connectingPeer = nil
             move(.asking(NearbyRequest(peer: peer, name: hello.name, code: agreed.code)))
+        case .claim(let sealed):
+            guard let waiting = claiming, waiting.peer == peer, let agreement else { return }
+            claiming = nil
+            // Only the device that showed the code can have sealed it.
+            guard let text = agreement.open(sealed), let claim = NearbyClaim(text: text) else {
+                Nearby.log.error("approval: a claim not sealed with the agreed key")
+                self.agreement = nil
+                connectingPeer = nil
+                move(.listening)
+                return
+            }
+            connectingPeer = nil
+            move(.asking(NearbyRequest(peer: peer, name: waiting.name, code: waiting.code, machine: claim)))
         case .reply, .link, .declined:
             break
         }
@@ -399,6 +476,14 @@ final class NearbyApproval {
         problem = nil
         defer { if stopsAfterApproving { stop() } }
         do {
+            if let machine = request.machine {
+                // Claiming asks for your passkey itself.
+                try await claim(machine)
+                guard state == .approving(request) else { return }
+                self.agreement = nil
+                move(.added(request.name))
+                return
+            }
             try await confirm()
             let sealed = try agreement.seal(try await share())
             // Stopped meanwhile: then nothing goes.
@@ -436,7 +521,7 @@ final class NearbyApproval {
     /// Back to listening once the card of a link sent, or of a request dropped, closes.
     func resume() {
         switch state {
-        case .sent, .dropped: move(.listening)
+        case .sent, .added, .dropped: move(.listening)
         case .off, .listening, .connecting, .asking, .approving, .failed: break
         }
     }
@@ -446,7 +531,7 @@ final class NearbyApproval {
     func dismiss() {
         switch state {
         case .asking: notNow()
-        case .sent, .dropped: resume()
+        case .sent, .added, .dropped: resume()
         case .off, .listening, .connecting, .approving, .failed: break
         }
     }
@@ -489,6 +574,9 @@ final class NearbyJoin {
     let name: String
     private let transport: NearbyTransport
     private let joined: @MainActor (FleetLink) -> Void
+    /// A Mac's claim, when it joins as a machine: sent once the codes are agreed, in place of
+    /// waiting for a link.
+    private let claim: NearbyClaim?
     private let after: NearbyAfter
     /// The device of yours being asked, and this side's half for it.
     @ObservationIgnored private var peer: NearbyPeer?
@@ -497,10 +585,11 @@ final class NearbyJoin {
     /// Counts state changes, so a timeout armed in one state does nothing in a later one.
     @ObservationIgnored private var epoch = 0
 
-    init(transport: NearbyTransport, name: String, after: @escaping NearbyAfter = Nearby.after,
+    init(transport: NearbyTransport, name: String, claim: NearbyClaim? = nil, after: @escaping NearbyAfter = Nearby.after,
          joined: @escaping @MainActor (FleetLink) -> Void) {
         self.transport = transport
         self.name = name
+        self.claim = claim
         self.after = after
         self.joined = joined
     }
@@ -572,7 +661,8 @@ final class NearbyJoin {
             guard peer == nil else { return }
             peer = found
             move(.connecting(found.name))
-            transport.send(NearbyMessage.hello(name: name, key: mine.publicKey, commitment: mine.commitment).encoded, to: found)
+            transport.send(NearbyMessage.hello(name: name, key: mine.publicKey, commitment: mine.commitment,
+                                               machine: claim == nil ? nil : true).encoded, to: found)
         case .received(let data, let from):
             guard from == peer, let message = NearbyMessage(data) else { return }
             received(message, from: from)
@@ -594,8 +684,12 @@ final class NearbyJoin {
             agreement = agreed
             move(.matching(name: peer.name, code: agreed.code))
             transport.send(NearbyMessage.reveal(nonce: mine.nonce).encoded, to: peer)
+            if let claim, let sealed = try? agreed.seal(claim.text) {
+                transport.send(NearbyMessage.claim(sealed: sealed).encoded, to: peer)
+            }
         case .link(let sealed):
-            guard let agreement else { return }
+            // A machine takes no link: it signs in once approved.
+            guard let agreement, claim == nil else { return }
             guard let text = agreement.open(sealed), case .fleet(let link)? = pairLink(in: text) else {
                 end(.failed("\(peer.name) sent something that is not a link to your machines."))
                 return
@@ -604,7 +698,7 @@ final class NearbyJoin {
             joined(link)
         case .declined:
             end(.declined(peer.name))
-        case .hello, .reveal:
+        case .hello, .reveal, .claim:
             break
         }
     }
@@ -688,7 +782,7 @@ extension NearbyApproval.State {
     /// Whether its card ends with Done: a link sent, or a request dropped.
     var closes: Bool {
         switch self {
-        case .sent, .dropped: true
+        case .sent, .added, .dropped: true
         case .off, .listening, .connecting, .asking, .approving, .failed: false
         }
     }
@@ -702,6 +796,7 @@ extension NearbyApproval.State {
         case .asking: "asking"
         case .approving: "approving"
         case .sent: "sent"
+        case .added: "added"
         case .dropped: "dropped"
         case .failed: "failed"
         }
@@ -711,7 +806,7 @@ extension NearbyApproval.State {
     var detail: String {
         switch self {
         case .off, .listening: ""
-        case .connecting(let name), .sent(let name), .dropped(let name): name
+        case .connecting(let name), .sent(let name), .added(let name), .dropped(let name): name
         case .asking(let request), .approving(let request): request.name
         case .failed(let why): why
         }

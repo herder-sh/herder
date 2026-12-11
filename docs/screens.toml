@@ -92,7 +92,7 @@ linux = "linux/src/splash.rs:Splash"
 
 [[screen]]
 id = "welcome"
-name = "Welcome and sign-in"
+name = "Welcome: what this device is for, running agents here, and sign-in"
 apple = "WelcomeView"
 linux = "linux/src/window.rs:welcome_page"
 
@@ -470,7 +470,7 @@ linux = { na = "Apple's Multipeer Connectivity carries it; Linux keeps the QR li
 
 [[screen]]
 id = "nearby-popup"
-name = "A new device nearby asks to join, popped up while herder is open"
+name = "A new device nearby asks to join, or a Mac to join as a machine, popped up while herder is open"
 apple = "NearbyPopup"
 linux = { na = "Apple's Multipeer Connectivity carries it; Linux keeps the QR link, as Bluetooth is not worth its attack surface there" }
 

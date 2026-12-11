@@ -1,7 +1,9 @@
 import AppKit
 import XCTest
 
-/// Welcome on a fresh Mac, in the real app: "Use a QR code or link instead" asks for your other
+/// Welcome on a fresh Mac, in the real app: it asks what the Mac is for; Run agents here shows
+/// the install for Terminal, and Use my machines from here today's choices. "Use a QR code or
+/// link instead" asks for your other
 /// device's link in Welcome itself, and pasting a `herder://fleet` link there, or opening one,
 /// signs in to its machines in Welcome too, with no sheet over it; "Get started" goes on to the
 /// name. A sheet over Welcome came up dimmed and empty on a real Mac. Drives the copy of the app
@@ -29,7 +31,20 @@ final class WelcomeUITests: XCTestCase {
         app?.terminate()
     }
 
+    func testRunAgentsHereShowsTheInstallForTerminal() throws {
+        XCTAssertTrue(element("welcome-use-machines").waitForExistence(timeout: 30), "Welcome did not ask what the Mac is for")
+        attachScreenshot("mac-welcome-purpose")
+        press("welcome-run-here")
+        XCTAssertTrue(element("welcome-paste").waitForExistence(timeout: 10), "Run agents here asks for no link")
+        XCTAssertTrue(element("run-here-waiting").waitForExistence(timeout: 10), "Run agents here does not wait for herder")
+        XCTAssertFalse(app.sheets.firstMatch.exists, "a sheet came up over Welcome")
+        attachScreenshot("mac-welcome-run-here")
+        press("welcome-back")
+        XCTAssertTrue(element("welcome-run-here").waitForExistence(timeout: 10), "Back did not ask again")
+    }
+
     func testAQRCodeOrLinkAsksForItInWelcome() throws {
+        press("welcome-use-machines")
         press("welcome-code")
         XCTAssertTrue(element("welcome-paste").waitForExistence(timeout: 10), "Welcome asks for no link")
         XCTAssertFalse(app.sheets.firstMatch.exists, "a sheet came up over Welcome")
@@ -37,6 +52,7 @@ final class WelcomeUITests: XCTestCase {
     }
 
     func testGetStartedAsksForTheName() throws {
+        press("welcome-use-machines")
         press("welcome-new")
         XCTAssertTrue(element("welcome-name").waitForExistence(timeout: 10), "Get started did not ask for the name")
         XCTAssertFalse(app.sheets.firstMatch.exists, "Get started opened a sheet")
@@ -54,6 +70,7 @@ final class WelcomeUITests: XCTestCase {
         }
         pasteboard.clearContents()
         pasteboard.setString(link, forType: .string)
+        press("welcome-use-machines")
         press("welcome-code")
         press("welcome-paste")
         expectSigningInInWelcome()
@@ -65,7 +82,7 @@ final class WelcomeUITests: XCTestCase {
     /// Mac it showed dimmed and empty.
     func testAFleetLinkSignsInInWelcome() throws {
         let link = try XCTUnwrap(ProcessInfo.processInfo.environment["HERDER_PAIR_LINK"], "needs HERDER_PAIR_LINK")
-        XCTAssertTrue(element("welcome-nearby").waitForExistence(timeout: 30), "Welcome did not show")
+        XCTAssertTrue(element("welcome-run-here").waitForExistence(timeout: 30), "Welcome did not show")
         app.open(try XCTUnwrap(URL(string: link)))
         expectSigningInInWelcome()
         attachScreenshot("mac-welcome-join-link")

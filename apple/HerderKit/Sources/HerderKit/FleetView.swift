@@ -102,10 +102,13 @@ struct FleetView: View {
 
     init(fleet: Fleet) {
         self.fleet = fleet
-        _welcome = State(initialValue: fleet.machines.isEmpty ? WelcomeFlow() : nil)
+        _welcome = State(initialValue: fleet.machines.isEmpty ? WelcomeFlow(asksPurpose: WelcomeFlow.runsAgents) : nil)
         _people = State(initialValue: FleetPeople(fleet: fleet))
         _nearby = State(initialValue: NearbyApproval(transport: MultipeerTransport(.listen, name: MultipeerTransport.deviceName),
-                                                     confirm: NearbyApproval.passkey(), share: { try await fleet.shareLink() }))
+                                                     confirm: NearbyApproval.passkey(), share: { try await fleet.shareLink() },
+                                                     claim: { claim in
+                                                         _ = try await fleet.approve(claim.request, with: passkeyAuthenticator(), login: claim.login)
+                                                     }))
         #if os(iOS)
         // A tab's badge counts what needs you, in the colour that means it.
         UITabBarItem.appearance().badgeColor = UIColor(Urgency.needsYou.color)
@@ -211,7 +214,7 @@ struct FleetView: View {
         // way, such as from another device's code, leaves Welcome unless its new path is on.
         .onChange(observing: { fleet.machines.isEmpty }) { _, empty in
             if empty {
-                if welcome == nil { welcome = WelcomeFlow() }
+                if welcome == nil { welcome = WelcomeFlow(asksPurpose: WelcomeFlow.runsAgents) }
             } else if welcome?.yieldsToAMachine == true {
                 welcome = nil
             }
@@ -518,7 +521,8 @@ struct FleetView: View {
             linked = key
             resolveLink()
         case .approve(let request):
-            sheet = .approve(request)
+            // Welcome on a Mac takes its own daemon's link, as `herder service install` opens it.
+            if welcome?.takeHere(request) != true { sheet = .approve(request) }
         case .join(let link):
             // Welcome signs in itself rather than under a sheet.
             if let welcome { welcome.signIn(link) } else { sheet = .join(link) }

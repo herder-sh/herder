@@ -315,6 +315,7 @@ fn herder_claim_opens_the_owner_window_on_a_daemon_with_an_owner() {
                         .unwrap(),
                     },
                 },
+                login: None,
             },
             &CancellationToken::new(),
         )

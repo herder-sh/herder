@@ -1,4 +1,4 @@
-pub const CLIENT_API_VERSION: u32 = 29;
+pub const CLIENT_API_VERSION: u32 = 30;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewAccount {

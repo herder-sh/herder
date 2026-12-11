@@ -46,7 +46,7 @@ import Testing
         let listen = Spy(MultipeerTransport(.listen, name: "herder test iPhone", service: service))
         let search = Spy(MultipeerTransport(.search, name: "herder test Mac", service: service))
         let joined = Joined()
-        let approval = NearbyApproval(transport: listen, confirm: {}, share: { fleetLinkToString(link: NearbyTests.link) })
+        let approval = NearbyApproval(transport: listen, confirm: {}, share: { fleetLinkToString(link: NearbyTests.link) }, claim: { _ in })
         let join = NearbyJoin(transport: search, name: "herder test Mac") { joined.links.append($0) }
         approval.start()
         join.start()

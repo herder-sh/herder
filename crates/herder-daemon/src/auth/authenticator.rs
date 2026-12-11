@@ -318,6 +318,7 @@ impl Join {
             true => SignIn::ClaimOwnership {
                 code: self.code,
                 person,
+                login: None,
             },
             false => SignIn::AcceptInvite {
                 invite: self.code,
@@ -393,6 +394,7 @@ pub fn enroll_known(
         true => SignIn::ClaimOwnership {
             code: join.code,
             person,
+            login: None,
         },
         false => SignIn::AcceptInvite {
             invite: join.code,

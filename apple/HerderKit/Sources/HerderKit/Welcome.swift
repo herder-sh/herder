@@ -10,10 +10,16 @@ import UIKit
 /// their name (the person's and the passkey's), installing herder on a machine, and approving
 /// it with a passkey made then. Someone who already uses herder sets up from their other device:
 /// nearby, or with the QR code or link it shows. Either way they sign in to its machines here,
-/// in Welcome, so they never become a second person with a second passkey.
+/// in Welcome, so they never become a second person with a second passkey. A Mac first asks
+/// what it is for: running agents here (P28.19), approved from your iPhone, or using your
+/// machines from here, the rest.
 @MainActor @Observable
 final class WelcomeFlow {
     enum Step: Equatable {
+        /// On a Mac: run agents here, or use your machines from here.
+        case purpose
+        /// Running agents on this Mac: its install, then your iPhone approves it (`RunHere`).
+        case runHere
         /// New to herder, or already using it.
         case choice
         /// Your name, for the person and the passkey's label.
@@ -58,9 +64,24 @@ final class WelcomeFlow {
     private(set) var machine: HostId?
     /// The machines another device of yours shared, to sign in to.
     private(set) var shared: FleetLink?
+    /// This Mac's daemon's `herder://own` link, opened or pasted on Run agents here.
+    private(set) var here: ApprovalRequest?
+    /// Whether it asks what this device is for: only a Mac can run agents.
+    let asksPurpose: Bool
 
-    init(name: String = Fleet.deviceUserName) {
+    init(name: String = Fleet.deviceUserName, asksPurpose: Bool = false) {
         self.name = name
+        self.asksPurpose = asksPurpose
+        step = asksPurpose ? .purpose : .choice
+    }
+
+    /// Whether this device can run agents itself: a Mac can, an iPhone or iPad can't.
+    nonisolated static var runsAgents: Bool {
+        #if os(macOS)
+        true
+        #else
+        false
+        #endif
     }
 
     /// The name as it will be saved.
@@ -69,7 +90,7 @@ final class WelcomeFlow {
     /// Which of You · Machine · Approve the step is, and 3 once all are done; nil for the choice.
     var progress: Int? {
         switch step {
-        case .choice, .nearby, .code, .signIn: nil
+        case .purpose, .runHere, .choice, .nearby, .code, .signIn: nil
         case .name: 0
         case .machine: 1
         case .approve: 2
@@ -83,6 +104,22 @@ final class WelcomeFlow {
     var yieldsToAMachine: Bool { ![Step.approve, .done, .signIn].contains(step) }
 
     func begin() { go(.name) }
+
+    /// Runs agents on this Mac.
+    func runHere() { go(.runHere) }
+
+    /// Uses your machines from here: new to herder, or from your other device.
+    func useMachines() { go(.choice) }
+
+    /// Takes this Mac's own `herder://own` link, as `herder service install` opens it in the app,
+    /// while Welcome asks what the Mac is for or runs agents here: false for any other link, or
+    /// on any other step.
+    func takeHere(_ request: ApprovalRequest) -> Bool {
+        guard asksPurpose, request.kind == .machine, step == .purpose || step == .runHere else { return false }
+        here = request
+        go(.runHere)
+        return true
+    }
 
     /// Asks a device of yours nearby for its machines.
     func findNearby() { go(.nearby) }
@@ -103,7 +140,11 @@ final class WelcomeFlow {
 
     func back() {
         switch step {
-        case .choice, .done: break
+        case .purpose, .done: break
+        case .choice: if asksPurpose { go(.purpose) }
+        case .runHere:
+            here = nil
+            go(.purpose)
         case .name, .nearby, .code: go(.choice)
         case .signIn:
             shared = nil
@@ -117,7 +158,10 @@ final class WelcomeFlow {
     func take(_ text: String?) {
         let text = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         guard let link = pairLink(in: text) else {
-            if step == .code {
+            if step == .runHere {
+                problem = text.isEmpty ? "Copy the herder://own link Terminal shows, then paste it."
+                    : "That is not the herder://own link Terminal shows."
+            } else if step == .code {
                 problem = text.isEmpty ? "Copy the link your other device shows, then paste it."
                     : "That is not a herder link. On your other device, tap Add › A device of yours, then Copy Link."
             } else {
@@ -133,6 +177,12 @@ final class WelcomeFlow {
     /// sign in to them as you; on the new path, a new machine's goes on to approve it.
     func take(_ link: PairLink) {
         switch link {
+        case .approve(let request) where step == .runHere:
+            if !takeHere(request) {
+                problem = "That link signs something else in. Paste the herder://own link Terminal shows on this Mac."
+            }
+        case .fleet where step == .runHere:
+            problem = "That link is another device’s. To use your machines from here, go back and choose Use my machines from here."
         case .fleet(let shared):
             signIn(shared)
         case .approve where step == .code:
@@ -208,6 +258,8 @@ struct WelcomeView: View {
     @State private var nearby: NearbyJoin?
     /// Signing in to the machines another device of yours shared.
     @State private var join: FleetJoin?
+    /// Running agents on this Mac, while Welcome is on that step.
+    @State private var runHere = RunHere()
 
     var body: some View {
         Group {
@@ -225,7 +277,23 @@ struct WelcomeView: View {
         // On appearing too, not only on a change: Welcome drawn again on the nearby step, as
         // after a layout change, would otherwise show "Looking" with nothing searching.
         .task(id: flow.step == .nearby) { search(flow.step == .nearby) }
-        .onDisappear { search(false) }
+        .onDisappear {
+            search(false)
+            runHere.stop()
+        }
+        // Says once herder runs on this Mac, while Run agents here waits for its link.
+        .task(id: flow.step == .runHere) {
+            if flow.step == .runHere { await runHere.watch() }
+        }
+        .task(id: flow.here) {
+            guard let link = flow.here else {
+                runHere.stop()
+                return
+            }
+            await runHere.take(link) { [fleet] hosts, fingerprint, shown in
+                try await fleet.logIn(hosts: hosts, fingerprint: fingerprint, shown: shown)
+            }
+        }
         .task(id: flow.shared) {
             guard let link = flow.shared else {
                 join = nil
@@ -251,7 +319,7 @@ struct WelcomeView: View {
     }
 
     private var screen: some View {
-        WelcomeScreen(flow: flow, invite: invite, existing: existing, nearby: nearby, join: join, scan: scan,
+        WelcomeScreen(flow: flow, invite: invite, existing: existing, nearby: nearby, join: join, runHere: runHere, scan: scan,
                       paste: { flow.take(Clipboard.string) },
                       approve: { await flow.approve { request, name in
                           try await fleet.approve(request, with: passkeyAuthenticator(), newPasskey: name)
@@ -283,6 +351,8 @@ struct WelcomeScreen: View {
     var nearby: NearbyJoin?
     /// Signing in to the machines another device of yours shared, on the sign-in step.
     var join: FleetJoin?
+    /// Running agents on this Mac, on Run agents here.
+    var runHere: RunHere?
     /// Opens the camera, where there is one.
     var scan: (() -> Void)?
     let paste: () -> Void
@@ -300,6 +370,8 @@ struct WelcomeScreen: View {
 
     var body: some View {
         switch flow.step {
+        case .purpose: hero(subtitle: "What’s this Mac for?") { purposes }
+        case .runHere: runHereStep
         case .choice: choice
         case .name: nameStep
         case .machine: machineStep
@@ -327,7 +399,14 @@ struct WelcomeScreen: View {
     // MARK: Welcome
 
     private var choice: some View {
-        VStack(spacing: 0) {
+        hero(subtitle: "Run your coding agents on your own machines, and drive them from anywhere.") { choices }
+    }
+
+    /// Welcome's first screen: the wordmark, the title, `subtitle`, and `buttons` under them,
+    /// docked at the bottom on a phone.
+    private func hero<Buttons: View>(subtitle: String, @ViewBuilder buttons: () -> Buttons) -> some View {
+        let buttons = buttons()
+        return VStack(spacing: 0) {
             ScrollView {
                 VStack(spacing: Space.p12) {
                     Wordmark()
@@ -338,11 +417,11 @@ struct WelcomeScreen: View {
                     Text("Welcome to herder")
                         .font(Font.welcomeTitle)
                         .foregroundStyle(Theme.text)
-                    Text("Run your coding agents on your own machines, and drive them from anywhere.")
+                    Text(subtitle)
                         .font(Theme.body)
                         .foregroundStyle(Theme.secondary)
                     if !compact {
-                        choices.frame(maxWidth: 280).padding(.top, Space.p24)
+                        buttons.frame(maxWidth: 280).padding(.top, Space.p24)
                     }
                 }
                 .multilineTextAlignment(.center)
@@ -354,7 +433,7 @@ struct WelcomeScreen: View {
                 .frame(maxWidth: .infinity)
             }
             if compact {
-                choices
+                buttons
                     .frame(maxWidth: welcomeColumn)
                     .padding(.horizontal, Theme.margin)
                     .padding(.bottom, Space.p12)
@@ -391,6 +470,91 @@ struct WelcomeScreen: View {
                 .buttonStyle(.ghost)
                 .padding(.top, Space.p4)
             }
+            if flow.asksPurpose {
+                Button("Back") { flow.back() }
+                    .buttonStyle(.ghost)
+                    .controlSize(.small)
+                    .keyboardShortcut(.cancelAction)
+                    .accessibilityIdentifier("welcome-back")
+            }
+        }
+    }
+
+    /// What this Mac is for: running agents here, or using your machines from here.
+    private var purposes: some View {
+        VStack(spacing: Space.p8) {
+            WelcomeButton(title: "Run agents here", wide: true) { flow.runHere() }
+                .accessibilityIdentifier("welcome-run-here")
+            WelcomeButton(title: "Use my machines from here", kind: .secondary, wide: true) { flow.useMachines() }
+                .accessibilityIdentifier("welcome-use-machines")
+            if let explore {
+                Button("Explore the demo", action: explore)
+                    .buttonStyle(.ghost)
+                    .padding(.top, Space.p4)
+                    .accessibilityIdentifier("explore-demo")
+            }
+        }
+    }
+
+    // MARK: Run agents here
+
+    /// Running agents on this Mac: the install, which Terminal runs, as the app is sandboxed;
+    /// then what this Mac is waiting for: herder to run, its link, then your iPhone nearby.
+    private var runHereStep: some View {
+        let state = runHere?.state ?? .waiting(running: false)
+        return WelcomePage(title: "Run agents on this Mac",
+                           subtitle: "herder runs your agents in a background service. This app is sandboxed and can’t install it, so it’s one step in Terminal.",
+                           back: { flow.back() }) {
+            FormField(label: "Run this in Terminal",
+                      help: "It opens herder here when it’s done, and your iPhone approves this Mac.") {
+                CommandBlock(command: WelcomeFlow.Install.linuxOrMac.command)
+            }
+            switch state {
+            case .waiting(let running):
+                if running {
+                    HStack(alignment: .firstTextBaseline, spacing: Space.p6) {
+                        Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.success)
+                        Text("herder is running on this Mac. If it didn’t come back here, run herder claim in Terminal.")
+                            .foregroundStyle(Theme.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .font(Theme.body)
+                    .accessibilityIdentifier("run-here-running")
+                } else {
+                    spinner("Waiting for herder on this Mac…").accessibilityIdentifier("run-here-waiting")
+                }
+            case .checking:
+                spinner("Connecting to herder on this Mac…")
+            case .asking:
+                if let nearby = runHere?.nearby {
+                    nearbyStatus(nearby.state)
+                    if nearby.state.retries {
+                        WelcomeButton(title: "Ask Again", symbol: "arrow.clockwise") { nearby.retry() }
+                            .accessibilityIdentifier("nearby-retry")
+                    }
+                }
+            case .failed(let why):
+                Callout(.danger, title: "This Mac wasn’t added", message: why)
+                    .accessibilityIdentifier("welcome-problem")
+            }
+            if let problem = flow.problem {
+                Callout(.danger, title: "That link didn’t work", message: problem)
+                    .accessibilityIdentifier("welcome-problem")
+            }
+        } dock: {
+            if state.retries, let runHere {
+                WelcomeButton(title: "Try Again", symbol: "arrow.clockwise") { Task { await runHere.retry() } }
+                    .accessibilityIdentifier("run-here-retry")
+            }
+            WelcomeButton(title: "Paste the link", symbol: "doc.on.clipboard", kind: flow.here == nil ? .primary : .ghost, action: paste)
+                .accessibilityIdentifier("welcome-paste")
+        }
+    }
+
+    private func spinner(_ line: String) -> some View {
+        HStack(spacing: Space.p8) {
+            ProgressView().controlSize(.small)
+            Text(line).font(Theme.body).foregroundStyle(Theme.secondary)
         }
     }
 
@@ -408,50 +572,7 @@ struct WelcomeScreen: View {
         return WelcomePage(title: "Set up from your other device",
                            subtitle: "Open herder on your iPhone or Mac nearby. It will ask you to approve.",
                            back: { flow.back() }) {
-            switch state {
-            case .off, .searching, .connecting:
-                HStack(spacing: Space.p8) {
-                    ProgressView().controlSize(.small)
-                    Text(state.line).font(Theme.body).foregroundStyle(Theme.secondary)
-                }
-                .accessibilityIdentifier("nearby-searching")
-            case .matching(let name, let code):
-                KeyValueList(keyWidth: 88) {
-                    KeyValueRow(key: "Code") {
-                        Text(code)
-                            .font(.system(.title3, design: .monospaced).weight(.semibold))
-                            .foregroundStyle(Theme.text)
-                            .accessibilityIdentifier("nearby-code")
-                    }
-                    KeyValueRow(key: "Device") { WelcomeValue(text: name) }
-                }
-                .padding(Theme.cellPadding)
-                .surface()
-                if let help = state.help {
-                    Text(help).font(Theme.body).foregroundStyle(Theme.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            case .joined:
-                HStack(spacing: Space.p6) {
-                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.success)
-                    Text(state.line).foregroundStyle(Theme.secondary)
-                }
-                .font(Theme.body)
-            case .notFound:
-                // Still looking: the spinner stays, with what to check.
-                HStack(spacing: Space.p8) {
-                    ProgressView().controlSize(.small)
-                    Text("Still looking…").font(Theme.body).foregroundStyle(Theme.secondary)
-                }
-                Callout(.warning, title: state.line, message: state.help ?? "")
-                    .accessibilityIdentifier("nearby-problem")
-            case .unreachable, .declined, .lost:
-                Callout(.warning, title: state.line, message: state.help ?? "")
-                    .accessibilityIdentifier("nearby-problem")
-            case .failed:
-                Callout(.danger, title: state.line, message: state.help ?? "")
-                    .accessibilityIdentifier("nearby-problem")
-            }
+            nearbyStatus(state)
         } dock: {
             if state.retries, let nearby {
                 WelcomeButton(title: "Try Again", symbol: "arrow.clockwise") { nearby.retry() }
@@ -459,6 +580,55 @@ struct WelcomeScreen: View {
             }
             WelcomeButton(title: "Use a QR code or link instead", kind: .ghost) { flow.useCode() }
                 .accessibilityIdentifier("welcome-code")
+        }
+    }
+
+    /// Where asking a device of yours nearby stands: a spinner while looking or connecting, the
+    /// code to compare, done, or how it ended with what to do.
+    @ViewBuilder private func nearbyStatus(_ state: NearbyJoin.State) -> some View {
+        switch state {
+        case .off, .searching, .connecting:
+            HStack(spacing: Space.p8) {
+                ProgressView().controlSize(.small)
+                Text(state.line).font(Theme.body).foregroundStyle(Theme.secondary)
+            }
+            .accessibilityIdentifier("nearby-searching")
+        case .matching(let name, let code):
+            KeyValueList(keyWidth: 88) {
+                KeyValueRow(key: "Code") {
+                    Text(code)
+                        .font(.system(.title3, design: .monospaced).weight(.semibold))
+                        .foregroundStyle(Theme.text)
+                        .accessibilityIdentifier("nearby-code")
+                }
+                KeyValueRow(key: "Device") { WelcomeValue(text: name) }
+            }
+            .padding(Theme.cellPadding)
+            .surface()
+            if let help = state.help {
+                Text(help).font(Theme.body).foregroundStyle(Theme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        case .joined:
+            HStack(spacing: Space.p6) {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.success)
+                Text(state.line).foregroundStyle(Theme.secondary)
+            }
+            .font(Theme.body)
+        case .notFound:
+            // Still looking: the spinner stays, with what to check.
+            HStack(spacing: Space.p8) {
+                ProgressView().controlSize(.small)
+                Text("Still looking…").font(Theme.body).foregroundStyle(Theme.secondary)
+            }
+            Callout(.warning, title: state.line, message: state.help ?? "")
+                .accessibilityIdentifier("nearby-problem")
+        case .unreachable, .declined, .lost:
+            Callout(.warning, title: state.line, message: state.help ?? "")
+                .accessibilityIdentifier("nearby-problem")
+        case .failed:
+            Callout(.danger, title: state.line, message: state.help ?? "")
+                .accessibilityIdentifier("nearby-problem")
         }
     }
 

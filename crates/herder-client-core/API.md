@@ -1,6 +1,6 @@
 # herder-client-core public API
 
-`CLIENT_API_VERSION = 29`
+`CLIENT_API_VERSION = 30`
 
 This is the reviewed reference for the API the TUI, the `herder` CLI and the native apps
 (SwiftUI, GTK4, Compose) build on. The rustdoc of each item is the detailed contract; this file
@@ -105,10 +105,11 @@ Rules the surface keeps, and `public_api` checks the object rules:
 - `FleetLink`, `LoginUri` and `OwnUri` parse with `FromStr` and format with
   `Display`. UniFFI cannot export trait impls on records, so the FFI layer exports them as
   plain functions.
-- `Client::log_in` takes a closure and is Rust-only, for `herder login`, the TUI and the
-  Linux app; the FFI layer does
-  not export it. An app signs in with `Client::sign_in` and approves logins with `send`.
-- The one callback is the `Authenticator` an app passes to `Client::open_with_passkey`: the
+- `Client::log_in` takes a closure, for `herder login`, the TUI and the Linux app. The FFI
+  layer exports it with a foreign trait, `LoginShown`, for the Mac app's Run agents here,
+  which signs in to the daemon on its own Mac once your iPhone claims it. An app otherwise
+  signs in with `Client::sign_in` and approves logins with `send`.
+- The other callback is the `Authenticator` an app passes to `Client::open_with_passkey`: the
   platform's passkey API, which only the app can call. The FFI layer exports it as a foreign
   trait, `PasskeyAuthenticator`, with an async `assert`.
 
@@ -594,6 +595,12 @@ certificate fingerprint. An app passes it to the platform authenticator as it is
 (one Face ID over several machines) is the bound challenges one after the other. A machine
 refuses an assertion handed in by any other device, or bound to another certificate, so a fake
 machine that relays a real one's challenge signs nobody in there.
+
+## Changes in version 30
+
+| Before | Now | Why |
+| ------ | --- | --- |
+| `SignIn::ClaimOwnership { code, person }` | `SignIn::ClaimOwnership { code, person, login }` | A claim also lets in the device waiting to sign in with the code `login` names: a Mac app relays its own machine's claim to your iPhone, which claims it and signs the Mac app in with one Face ID (P28.19). `None` claims as before. |
 
 ## Changes in version 29
 

@@ -247,6 +247,7 @@ fn client_fixtures() -> Vec<ClientMessage> {
                     },
                 },
             },
+            login: None,
         }),
         ClientMessage::SignIn(SignIn::AcceptInvite {
             invite: "ABCDE-FGHJK-MNPQR-STVWX".into(),

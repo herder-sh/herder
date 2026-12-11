@@ -21,6 +21,34 @@ import Testing
         try shoot(WelcomeFlow(), device: device, named: "choice")
     }
 
+    /// On a Mac only: what this Mac is for, then Run agents here, waiting for herder, then
+    /// asking your iPhone with the code to compare.
+    @Test func drawsWhatThisMacIsFor() async throws {
+        let flow = WelcomeFlow(name: "Tomas", asksPurpose: true)
+        try shoot(flow, device: "mac", named: "purpose")
+        flow.runHere()
+        try shoot(flow, runHere: RunHere(probe: { false }, ask: { _ in fatalError("no link") }), device: "mac", named: "run-here")
+        let running = RunHere(probe: { true }, ask: { _ in fatalError("no link") })
+        await running.check()
+        try shoot(flow, runHere: running, device: "mac", named: "run-here-running")
+
+        let pair = NearbyTests.Pair(approver: "Tomas’s iPhone", joiner: "Studio Mac")
+        let asking = RunHere(probe: { true }, ask: { claim in
+            NearbyJoin(transport: pair.mac, name: "Studio Mac", claim: claim, after: pair.clock.after) { _ in }
+        })
+        let request = try #require(ApprovalRequest(url: try #require(URL(string: Self.own))))
+        let taking = Task { await asking.take(request) { _, _, shown in
+            shown("ABC-DEF")
+            try await Task.sleep(for: .seconds(60))
+        } }
+        while asking.state != .asking { await Task.yield() }
+        pair.approval.start()
+        pair.air.connect(pair.phone, pair.mac)
+        pair.air.flush()
+        try shoot(flow, runHere: asking, device: "mac", named: "run-here-asking")
+        taking.cancel()
+    }
+
     @Test(arguments: devices)
     func drawsYourName(device: String) throws {
         let flow = WelcomeFlow(name: "Tomas")
@@ -149,19 +177,19 @@ import Testing
         try shoot(flow, join: join, device: device, named: "sign-in-left")
     }
 
-    private func shoot(_ flow: WelcomeFlow, nearby: NearbyJoin? = nil, join: FleetJoin? = nil, device: String,
-                       named step: String) throws {
+    private func shoot(_ flow: WelcomeFlow, nearby: NearbyJoin? = nil, join: FleetJoin? = nil, runHere: RunHere? = nil,
+                       device: String, named step: String) throws {
         for scheme in [ColorScheme.light, .dark] {
-            try shoot(flow, nearby: nearby, join: join, device: device, scheme: scheme, named: step)
+            try shoot(flow, nearby: nearby, join: join, runHere: runHere, device: device, scheme: scheme, named: step)
         }
     }
 
-    private func shoot(_ flow: WelcomeFlow, nearby: NearbyJoin?, join: FleetJoin?, device: String, scheme: ColorScheme,
-                       named step: String) throws {
+    private func shoot(_ flow: WelcomeFlow, nearby: NearbyJoin?, join: FleetJoin?, runHere: RunHere?, device: String,
+                       scheme: ColorScheme, named step: String) throws {
         let phone = device == "iphone"
         // The Mac's window at its smallest comfortable size; an iPhone 17 Pro's screen in points.
         let (width, height) = phone ? (402.0, 874.0) : (960.0, 680.0)
-        let screen = WelcomeScreen(flow: flow, existing: {}, nearby: nearby, join: join, scan: phone ? {} : nil, paste: {}, approve: {},
+        let screen = WelcomeScreen(flow: flow, existing: {}, nearby: nearby, join: join, runHere: runHere, scan: phone ? {} : nil, paste: {}, approve: {},
                                    finish: { _ in }, biometry: phone ? "Face ID" : "Touch ID")
             .environment(\.touchLayout, phone)
             .environment(\.welcomeDevice, phone ? "iPhone" : "Mac")

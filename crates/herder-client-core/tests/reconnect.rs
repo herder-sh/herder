@@ -3315,6 +3315,7 @@ async fn an_app_claims_a_machine_and_approves_a_terminal_that_logs_in() {
                 name: "Tomas".into(),
                 passkey: PersonPasskey::Register { registration },
             },
+            login: None,
         })
         .await
         .unwrap();
@@ -3447,6 +3448,7 @@ async fn the_app_signs_with_face_id_and_approves_what_a_terminal_asks() {
                 name: "Tomas".into(),
                 passkey: PersonPasskey::Register { registration },
             },
+            login: None,
         })
         .await
         .unwrap()

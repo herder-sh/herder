@@ -1488,11 +1488,24 @@ pub struct AssertionResponse {
 
 #[uniffi::remote(Enum)]
 pub enum SignIn {
-    Passkey { assertion: PasskeyAssertion },
-    ClaimOwnership { code: String, person: NewPerson },
-    AcceptInvite { invite: String, person: NewPerson },
-    StartLogin { commitment: String },
-    RevealLogin { nonce: String },
+    Passkey {
+        assertion: PasskeyAssertion,
+    },
+    ClaimOwnership {
+        code: String,
+        person: NewPerson,
+        login: Option<String>,
+    },
+    AcceptInvite {
+        invite: String,
+        person: NewPerson,
+    },
+    StartLogin {
+        commitment: String,
+    },
+    RevealLogin {
+        nonce: String,
+    },
 }
 
 #[uniffi::remote(Record)]

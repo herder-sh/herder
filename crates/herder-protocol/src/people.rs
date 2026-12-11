@@ -125,6 +125,12 @@ pub enum SignIn {
         code: String,
         /// Who claims it.
         person: NewPerson,
+        /// The code of a device waiting to sign in (`start_login`) that the claim lets in as
+        /// the new owner too, as `approve_login` would: a Mac app that relays its own
+        /// machine's claim to another device of the person, which approves both with one
+        /// assertion. Refused with `not_found`, claiming nothing, when no device waits with it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        login: Option<String>,
     },
     /// Join with an invite an owner minted, as the role it names.
     AcceptInvite {
