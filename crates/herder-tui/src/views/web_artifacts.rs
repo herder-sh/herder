@@ -141,7 +141,9 @@ fn settings(ui: Ui, screen: &WebArtifacts, width: usize) -> Vec<Line<'static>> {
     if web.deployment {
         lines.push(fact(
             ui.muted(),
-            "set in the hub's config file ([hub.web]); change them there".to_owned(),
+            "managed by the hub's config file: to set them here, remove its [hub.web] section and \
+             restart the hub"
+                .to_owned(),
         ));
     }
     lines.push(row(

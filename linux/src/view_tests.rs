@@ -3990,11 +3990,13 @@ fn hubs_add_shows_a_device_of_yours_the_fleet_code_and_link() {
     assert_eq!(copied, Some(shared_link().to_string()));
 }
 
-/// A hub's web artifacts as a fake hub answers for them: `settings` until set, a check that
-/// finds the storage's keys refused, and two published artifacts.
+/// A hub's web artifacts as a fake hub answers for them: `settings` until set, managed by its
+/// config file when `deployment`, a check that finds the storage's keys refused, and two
+/// published artifacts.
 pub(crate) fn web_artifacts_sender(
     sent: Rc<RefCell<Vec<(HostId, CommandBody)>>>,
     settings: herder_protocol::WebArtifactSettings,
+    deployment: bool,
 ) -> crate::session_view::Sender {
     let settings = Rc::new(RefCell::new(settings));
     Rc::new(move |host_id: HostId, command: CommandBody| {
@@ -4007,7 +4009,7 @@ pub(crate) fn web_artifacts_sender(
             let web = || CommandResult::WebArtifacts {
                 web_artifacts: Box::new(herder_protocol::WebArtifacts {
                     settings: settings.borrow().clone(),
-                    deployment: false,
+                    deployment,
                     storage_keys: false,
                 }),
             };
@@ -4061,6 +4063,7 @@ fn integrations_lists_web_artifacts_and_sets_them_up() {
             retention_days: None,
             storage: herder_protocol::WebArtifactStorage::Disk,
         },
+        false,
     ));
     // home-hub is the user's; office-hub, where they are a member, is not listed.
     window.show_machines(&two_hubs());
@@ -4132,4 +4135,76 @@ fn integrations_lists_web_artifacts_and_sets_them_up() {
             "On · https://artifacts.example.com",
         )
     });
+}
+
+#[gtk::test]
+fn web_artifacts_from_the_config_file_show_read_only_and_say_how_to_set_them_here() {
+    adw::init().expect("libadwaita initializes");
+    let window = MainWindow::new(None);
+    window.set_sender(web_artifacts_sender(
+        Rc::default(),
+        herder_protocol::WebArtifactSettings {
+            enabled: true,
+            listen: Some("127.0.0.1:8080".to_owned()),
+            public_url: Some("https://artifacts.example.com".to_owned()),
+            retention_days: Some(365),
+            storage: herder_protocol::WebArtifactStorage::Disk,
+        },
+        true,
+    ));
+    window.show_machines(&two_hubs());
+    window.pick_for_test(crate::lists::Section::Integrations);
+    window.root().present();
+    until("the web artifacts row", || {
+        window
+            .integrations_rows()
+            .iter()
+            .any(|row| row.title() == "Web artifacts")
+    });
+    window
+        .integrations_rows()
+        .iter()
+        .find(|row| row.title() == "Web artifacts")
+        .expect("the web artifacts row")
+        .emit_activate();
+    until("the published artifact", || {
+        has(&window.integrations_texts(), "Quarterly plan")
+    });
+    let page = window
+        .integrations_page_for_test()
+        .expect("the web artifacts page");
+    let mut groups: Vec<adw::PreferencesGroup> = Vec::new();
+    crate::window::find_all_for_test(page.upcast_ref(), &mut groups);
+    let links = groups
+        .iter()
+        .find(|group| group.title() == "Links")
+        .expect("the links group");
+    let said = links
+        .description()
+        .map(|d| d.to_string())
+        .unwrap_or_default();
+    assert!(
+        said.starts_with("Managed by the hub’s config file")
+            && said.contains("remove the [hub.web] section"),
+        "{said}"
+    );
+    // The settings still show, with their values, but read-only; nothing applies them.
+    let url = entry(&page, "Public URL");
+    assert_eq!(url.text(), "https://artifacts.example.com");
+    assert!(url.is_visible() && !url.is_sensitive());
+    let listener = entry(&page, "Listener · ip:port");
+    assert_eq!(listener.text(), "127.0.0.1:8080");
+    assert!(!listener.is_sensitive());
+    let mut buttons: Vec<gtk::Button> = Vec::new();
+    crate::window::find_all_for_test(page.upcast_ref(), &mut buttons);
+    assert!(
+        buttons
+            .iter()
+            .any(|b| b.label().as_deref() == Some("Check"))
+    );
+    assert!(
+        !buttons
+            .iter()
+            .any(|b| b.label().as_deref() == Some("Apply"))
+    );
 }

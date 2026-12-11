@@ -228,8 +228,8 @@ struct WebArtifactsForm: View {
 
     @ViewBuilder private func settings(_ web: WebArtifacts) -> some View {
         if web.deployment {
-            Callout(.info, title: "Set in the hub’s config file",
-                    message: "Its [hub.web] table manages these settings; change them there. You can still check them.")
+            Callout(.info, title: "Managed by the hub’s config file",
+                    message: "To set these here instead, remove the [hub.web] section from the hub’s config, restart the hub, then set them again here. Until then they’re read-only.")
                 .accessibilityIdentifier("web-artifacts-deployment")
         }
         VStack(alignment: .leading, spacing: Space.p16) {

@@ -320,8 +320,8 @@ impl App {
         let editable = |screen: &WebArtifacts| -> Result<WebArtifactSettings, String> {
             match &screen.web {
                 Load::Loaded(web) if web.deployment => Err(
-                    "web artifacts: the hub's config file manages these settings; change its \
-                     [hub.web] table"
+                    "web artifacts: the hub's config file manages these settings; remove its \
+                     [hub.web] section and restart the hub to set them here"
                         .to_owned(),
                 ),
                 Load::Loaded(web) => Ok(web.settings.clone()),
