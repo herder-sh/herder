@@ -30,7 +30,7 @@ final class WelcomeFlow {
         case code
         /// Signing in to the machines another device of yours shared (`shared`).
         case signIn
-        /// Signed in: whether this Mac runs agents too, on the direct-download Mac app only.
+        /// Signed in: this Mac runs agents too, on the direct-download Mac app only.
         case runAgents
     }
 
@@ -81,11 +81,11 @@ final class WelcomeFlow {
 
     /// Whether a machine added another way ends Welcome: not while the new path is approving
     /// its machine or showing it is done, nor while signing in to shared machines, whose first
-    /// one signed in is not the last, nor while asking whether this Mac runs agents.
+    /// one signed in is not the last, nor while this Mac starts running agents.
     var yieldsToAMachine: Bool { ![Step.approve, .done, .signIn, .runAgents].contains(step) }
 
-    /// Whether signing in ends by asking if this Mac runs agents too: only the direct-download
-    /// Mac app bundles herder's daemon.
+    /// Whether signing in ends by this Mac running agents too: only the direct-download Mac app
+    /// bundles herder's daemon.
     static var asksToRunAgents: Bool {
         #if os(macOS)
         ThisMacAgent.bundled
@@ -94,8 +94,8 @@ final class WelcomeFlow {
         #endif
     }
 
-    /// Signed in to your other device's machines: asks whether this Mac runs agents too, where
-    /// it can; false when Welcome is done.
+    /// Signed in to your other device's machines: this Mac runs agents too, where it can; false
+    /// when Welcome is done.
     func signedIn() -> Bool {
         guard Self.asksToRunAgents else { return false }
         go(.runAgents)

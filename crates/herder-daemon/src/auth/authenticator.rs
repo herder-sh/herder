@@ -316,6 +316,7 @@ impl Join {
         };
         let sign_in = match self.claim {
             true => SignIn::ClaimOwnership {
+                devices: Vec::new(),
                 code: self.code,
                 person,
             },
@@ -391,6 +392,7 @@ pub fn enroll_known(
     };
     let sign_in = match join.claim {
         true => SignIn::ClaimOwnership {
+            devices: Vec::new(),
             code: join.code,
             person,
         },

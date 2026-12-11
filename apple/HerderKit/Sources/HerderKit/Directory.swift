@@ -34,6 +34,9 @@ struct Directory: Equatable {
         var current = false
         /// Its pairing on each machine, to sign it out of every one.
         var paired: [HostId: [String]] = [:]
+        /// The device as your hub knows it, which a machine of yours trusts to turn the
+        /// machine on for it (`trust_device`); nil for one your hub does not know.
+        var card: DeviceCard?
     }
 
     /// Whether you have a passkey, and where it is kept when that is known.
@@ -179,18 +182,21 @@ extension Directory {
             }
         }
         let teammates = order.filter { $0 != mine.id }.compactMap { found[$0] }
+        let hubs = Set(columns.filter(\.hub).map(\.id))
         // A teammate's device is never the one showing this.
-        let theirs = teammates.map { ($0.id, Self.devices(devices($0.id), thisClient: "", thisName: nil)) }
+        let theirs = teammates.map { ($0.id, Self.devices(devices($0.id), hubs: hubs, thisClient: "", thisName: nil)) }
         return Directory(columns: columns, me: mine, passkey: keyed ? .stored(in: nil) : .none,
-                         devices: Self.devices(devices(mine.id), thisClient: thisClient, thisName: thisName),
+                         devices: Self.devices(devices(mine.id), hubs: hubs, thisClient: thisClient, thisName: thisName),
                          teammates: teammates,
                          theirDevices: Dictionary(theirs) { first, _ in first })
     }
 
     /// Your devices, one per kind of client and name its app gives it (`clientName`): each
     /// machine pairs a device of its own. This device is the one of its kind named `thisName`,
-    /// else its kind's unnamed one, which connected only before apps named their devices.
-    private static func devices(_ devices: [(HostId, UserDevice)], thisClient: String, thisName: String?) -> [Device] {
+    /// else its kind's unnamed one, which connected only before apps named their devices. Its
+    /// card is its pairing on one of `hubs`.
+    private static func devices(_ devices: [(HostId, UserDevice)], hubs: Set<HostId>, thisClient: String,
+                                thisName: String?) -> [Device] {
         let kinds: [(String, Device.Kind)] = [("herder-macos", .mac), ("herder-ios", .phone), ("herder-tui", .terminal),
                                               ("herder-cli", .terminal)]
         let this = thisClient.split(separator: "/").first.map(String.init)
@@ -201,9 +207,11 @@ extension Directory {
             return named.keys.sorted { ($0 ?? "") < ($1 ?? "") }.compactMap { name -> Device? in
                 let group = named[name] ?? []
                 guard let last = group.map(\.1).max(by: { ($0.lastSeen ?? "") < ($1.lastSeen ?? "") }) else { return nil }
+                let onHub = group.first { hubs.contains($0.0) && !$0.1.fingerprint.isEmpty }?.1
                 return Device(id: name.map { "\(client) (\($0))" } ?? client, kind: kind, name: name,
                               lastSeen: last.lastSeen.flatMap(Timestamp.date), current: current == .some(name),
-                              paired: Dictionary(grouping: group, by: \.0).mapValues { $0.map(\.1.deviceId) })
+                              paired: Dictionary(grouping: group, by: \.0).mapValues { $0.map(\.1.deviceId) },
+                              card: onHub.map { DeviceCard(fingerprint: $0.fingerprint, client: $0.client) })
             }
         }
     }

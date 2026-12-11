@@ -856,6 +856,8 @@ async fn a_silent_host_is_offline_after_the_liveness_timeout() {
     // hangs or whose network drops without closing the connection would.
     let mut ws = dial(&hub, &host_dir).await;
     let hello = HostMessage::Hello(HostHello {
+        addresses: Vec::new(),
+        fingerprint: None,
         replication_version: REPLICATION_VERSION,
         host_id: host_id(),
         host_name: "devbox".into(),
@@ -1040,6 +1042,8 @@ async fn a_host_device_replicates_and_resumes_but_reads_nothing() {
     // As a host it may still only be itself, and sees only its own cursors.
     let mut ws = dial(&hub, &host_dir).await;
     let hello = HostMessage::Hello(HostHello {
+        addresses: Vec::new(),
+        fingerprint: None,
         replication_version: REPLICATION_VERSION,
         host_id: HostId::new("macbook"),
         host_name: "macbook".into(),
@@ -1158,6 +1162,8 @@ async fn images_are_not_backed_up_unless_the_host_says_so_and_never_fail_it() {
     ] {
         let mut ws = dial(&hub, &host_dir).await;
         let hello = HostMessage::Hello(HostHello {
+            addresses: Vec::new(),
+            fingerprint: None,
             replication_version: REPLICATION_VERSION,
             host_id: host_id(),
             host_name: "devbox".into(),
@@ -2870,6 +2876,8 @@ async fn replicating(hub: &Hub, host_dir: &Path, relay: bool) -> Ws {
     std::fs::create_dir_all(host_dir).unwrap();
     let mut ws = dial(hub, host_dir).await;
     let hello = HostMessage::Hello(HostHello {
+        addresses: Vec::new(),
+        fingerprint: None,
         replication_version: REPLICATION_VERSION,
         host_id: host_id(),
         host_name: "devbox".into(),
@@ -3347,6 +3355,8 @@ async fn a_hub_that_names_its_proxys_address_forwards_no_host_to_it() {
     std::fs::create_dir_all(&host_dir).unwrap();
     let mut ws = dial(&hub, &host_dir).await;
     let hello = HostMessage::Hello(HostHello {
+        addresses: Vec::new(),
+        fingerprint: None,
         replication_version: REPLICATION_VERSION,
         host_id: host_id(),
         host_name: "devbox".into(),

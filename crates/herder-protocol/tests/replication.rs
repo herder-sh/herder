@@ -76,6 +76,8 @@ impl Host {
     fn connect(&mut self) -> HostMessage {
         self.link = Some(HostLink::default());
         HostMessage::Hello(HostHello {
+            addresses: Vec::new(),
+            fingerprint: None,
             replication_version: REPLICATION_VERSION,
             host_id: self.host_id.clone(),
             host_name: "devbox".into(),

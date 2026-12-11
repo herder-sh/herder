@@ -95,10 +95,17 @@ impl Link {
     }
 
     /// Has `relayed` serve the clients the hub relays to this host; once.
+    /// A replicator that started before connects again, so its hello names the daemon's
+    /// certificate and addresses, which come with `relayed`.
     pub fn serve_relayed(&self, relayed: Relayed) -> Result<()> {
         self.relayed
             .set(relayed)
-            .map_err(|_| anyhow::anyhow!("relayed clients are served already"))
+            .map_err(|_| anyhow::anyhow!("relayed clients are served already"))?;
+        let hub = self.lock().hub.clone();
+        match hub {
+            Some(hub) => self.replicate(hub),
+            None => Ok(()),
+        }
     }
 
     /// The hub this host replicates to now.

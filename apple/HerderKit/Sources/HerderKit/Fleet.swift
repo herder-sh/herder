@@ -1347,6 +1347,11 @@ public final class Fleet {
         update(client.machines())
     }
 
+    /// Lets your hub's list add `hostId` back here, once it trusts this device again.
+    func unforget(_ hostId: HostId) throws {
+        try client.unforget(hostId: hostId)
+    }
+
     /// The app is in the foreground: reconnects now and replaces dead connections.
     public func wake() {
         asleep = false

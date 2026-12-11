@@ -291,6 +291,69 @@ challenge, the fingerprint it pinned and its own device fingerprint, and the dae
 assertion handed in on any other connection. A link from a device nearby goes through the
 same join sheet and `sign_in_shared`, so its sign-in is bound too.
 
+## A new machine joins every device of yours (P28.23)
+
+You set up a new Mac or Linux machine and approve it with your passkey once; from then on it is
+one of your machines on every device of yours, with no passkey prompt and no Add a device on
+them. Two steps, both in `herder-client-core` (`discover.rs`), so every app and the TUI do it:
+
+1. **The claim trusts your devices and links the machine to your hub.** Whichever device
+   approves the claim (Welcome on the new Mac, Add › This Mac, a `herder://own` link from
+   `herder service install` or `herder claim` on Linux or a Mac, `/approve` in a terminal) and
+   is signed in to a hub you own, as the same person, first asks that hub for your devices
+   (`list_people`, each `UserDevice` now with its certificate `fingerprint`). The claim
+   (`SignIn::ClaimOwnership`) carries them as `devices`: each a `DeviceCard { fingerprint,
+   client }`, your app devices and terminals on the hub, not its hosts and not the claiming
+   device, at most 64. The new machine lists each under you, as a device of yours that has not
+   connected yet. Once the machine says hello on the same connection, the device links it to
+   the hub (`pair_hub_host` on the hub, `link_hub` on the machine, backup and secrets on), unless
+   it is a hub or linked already. A failure to link is logged and leaves the machine claimed,
+   as before.
+2. **Your devices add it from the hub.** A host now names its daemon's certificate fingerprint
+   and addresses in its replication hello (`HostHello::fingerprint`, `addresses`), and the hub
+   lists them with the host (`FleetHost::fingerprint`, `addresses`), while it knows them. Each
+   device connected to the hub tries each listed host it does not have, with the key it already
+   holds for the hub, through the host's addresses and `hub://` (the TLS pin is the listed
+   fingerprint). A host that trusts the key says hello, and the device saves it, under that key,
+   with those addresses and the hub route. A host that does not refuses it ("not signed in"), and
+   is tried again after 5 minutes or at the next wake. A machine forgotten on a device
+   (`Client::forget`) stays forgotten there; turning it back on for that device clears that
+   (`Client::unforget`).
+
+**Per device.** Hub › You › Devices has a switch per machine for each device (P28.19). Off signs
+the device out there (`revoke_device`), as before. On, with your passkey, has the machine trust
+the device as the hub knows it (`trust_device` with its `DeviceCard`); the device then finds the
+machine as in step 2, or, holding it under a key the machine dropped, retries it with its hub
+key and keeps that. A new machine is on for every device of yours: a device that is off on
+other machines gets it too, and is turned off there the same way.
+
+**Every device listed on every device.** The You page lists your devices as every machine you
+are on lists them, the hub included, so a device on the hub is listed everywhere you are on the
+hub, with its name ("Tomas’s MacBook Air", from the client it connects as).
+
+**Linux** is the same minus nearby: `herder service install` prints its `herder://own` link and
+QR, an iPhone or Mac of yours approves it with the passkey, and step 1 and 2 follow.
+
+### Why this is safe
+
+- **The passkey approves it.** The devices a machine trusts come with the claim, which the
+  owner's passkey signs, bound to the claiming device's connection and the machine's certificate
+  (P28.15). Later ones need a fresh assertion each (`trust_device`). Nothing else adds a device:
+  a hub cannot tell a host to trust anyone, and a device cannot add itself.
+- **The hub is trusted no further than before.** The claiming device takes the list of your
+  devices from your hub, which it is signed in to as an owner, pinned. A hub that lied could
+  add a device to the one claim being approved, nothing after; and the owner already trusts the
+  hub with every route, every backup and the secrets. The hub also tells devices a host's
+  fingerprint and addresses; a wrong fingerprint only fails the TLS pin, and a hub that served
+  its own certificate would get a connection under a device key it cannot use anywhere else
+  (TLS client auth signs the handshake; passkey assertions are bound to the pinned machine).
+- **No new keys travel.** A device is trusted by the fingerprint of the key it already holds for
+  the hub; its private key never leaves it. Fingerprints are public: knowing one lets nobody
+  connect.
+- **Revocation is unchanged.** Revoking a device on a machine refuses it there at once
+  (`revoke_device`), on the hub drops its WireGuard peer and relay token; a revoked device that
+  tries a host again is refused like any stranger.
+
 ## Choosing a route
 
 One connection per machine; ranked routes raced with head starts only when a new
@@ -334,7 +397,9 @@ connection is needed; never a move mid-use.
 | A passkey assertion signs one device in, on one machine | A fake fleet link could name a fake hub that asks the real hub for a sign-in challenge under the attacker's device key, has the victim sign it with Face ID, and hands the assertion in itself; every herder passkey's WebAuthn origin is `https://herder.sh`, so the origin cannot tell. So no client signs a machine's challenge itself: it signs `bind_passkey_challenge` (`herder-protocol`), SHA-256 over a fixed label and, length-prefixed, the challenge, the machine certificate fingerprint it pinned for the connection, and its own device certificate fingerprint (P28.15). The machine recomputes it from its own certificate and the certificate of the connection that hands the assertion in, and refuses any other: a relayed assertion was bound to the fake hub, or to another device. This holds for every assertion: sign-in from a fleet link or by code, claims and invites with an existing passkey, approvals, merges, passkey changes and every command that needs a fresh one. A client from before is told to update herder. |
 | A login code signs one device in, on one machine | A fake fleet link could also name a fake hub that relays a terminal's or the Linux app's login to the real hub under the attacker's device key, and show the real hub's code to the victim, who approves it. So the code is not the machine's: the device commits to a random nonce in `start_login` (`login_commitment`), the machine answers `login_seed` with a random seed, the device reveals the nonce (`reveal_login`), and the machine answers `login_request` once it waits for the code. Both sides make the code with `login_code` (`herder-protocol`): SHA-256 over a fixed label and, each length-prefixed, the seed, the nonce, the certificate fingerprint the device pinned and its own certificate fingerprint. The machine computes it from its own certificate and the connection's, and waits only for that code (P28.17). A relaying fake hub must send its victim a seed before it learns the victim's nonce, and must commit to its own nonce at the real hub before it learns the real seed. So it cannot steer the 30-bit code its victim shows to the one the real hub waits for under the attacker's key. Each try costs a code the person approves and has a one-in-a-billion chance. A client from before cannot log in until it is updated. |
 | A device nearby gets a link only when you approve it | The device of yours listens only while herder is in the foreground on it, never in the background; a request pops up one card at a time and is never approved by itself; Not now ignores that device for ten minutes; a request shows the new device's name and a six-digit code from a committed key agreement that both screens show, to be matched by eye; approving takes the person's passkey; the link goes sealed with the agreed key, and its sign-in pass grants only 15 minutes of reach, as above. A fake link from a device in the middle gets it nothing more: its passkey sign-in is bound to the device and the hub it pinned (P28.15). |
-| Revocation | Revoking a device on the hub drops its WireGuard peer and refuses its relay token renewals; revoking it on a machine refuses it inside every route, as today. |
+| A new machine trusts only the devices its owner approved | The claim carries the claimer's devices as their hub lists them, approved by the claim's passkey assertion, which is bound to the connection (P28.15); `trust_device` needs a fresh assertion and adds a device for the caller's own person only. A hub never tells a host whom to trust; it only lists hosts, and a device it lists a host to must still be trusted by that host. A hub that lied about your devices could add one to the claim being approved, and is trusted with every route and backup already (P28.23). |
+| A machine the hub lists is the machine | Devices pin the fingerprint the host itself sent in its authenticated replication hello; a different certificate fails the pin. A hub serving its own would get a TLS handshake under a key usable nowhere else, and no passkey assertion (P28.23). |
+| Revocation | Revoking a device on the hub drops its WireGuard peer and refuses its relay token renewals; revoking it on a machine refuses it inside every route, as today. A device signed out of a machine stays out until a passkey turns it back on. |
 | No clash with other VPNs | herder's WireGuard is userspace and herder-only: no system profile, routes or DNS. |
 | Provider login tokens | Untouched by every route. The Cloudflare API token is a hub secret, used by the hub only. |
 | Terminals owner-only | Untouched: roles come from each machine's own auth. |
@@ -372,6 +437,12 @@ answers `unsupported`):
 `RemoteAccessSettings { wireguard: Option<WireGuardSettings { port, endpoint }>,
 cloudflare: Option<CloudflareSettings { account_id, api_token: SecretRef, relay: bool,
 tunnel_hostname: Option<String> }> }`.
+
+**P28.23** (a new machine joins every device of yours): `SignIn::ClaimOwnership::devices:
+Vec<DeviceCard { fingerprint, client }>`, `CommandBody::TrustDevice { device, assertion }`
+(answered `applied`), `UserDevice::fingerprint`, `FleetHost::fingerprint` and `addresses`,
+`HostHello::fingerprint` and `addresses`; all optional fields and a new command, so
+`PROTOCOL_VERSION` and `REPLICATION_VERSION` stay. Client API 30: `Client::unforget`.
 
 **Replication**: `HostHello::cloudflare_relay` (the host keeps a control socket to the hub's
 Durable Object relay when granted one), `HubHello::relay_grant: Option<RelayGrant>` and

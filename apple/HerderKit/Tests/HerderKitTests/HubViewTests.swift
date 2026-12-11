@@ -72,15 +72,6 @@ struct SetupTests {
         #expect(HubProblem.status(found) == "Everything is set up")
     }
 
-    @Test func aDeviceMissingFromAMachineYouOwnNeedsYou() {
-        let directory = Directory.demo(now: now)
-        let missing = HubProblem.missingDevices(directory)
-        // The iPhone is not on draugelis; this Mac is on every one, and a terminal is on its own.
-        #expect(missing.map(\.title) == ["Your iPhone isn’t on draugelis yet"])
-        #expect(missing[0].fix == .addDevice)
-        #expect(HubProblem.status(missing) == "1 needs you")
-    }
-
     /// Hub's one Add asks which, in plain words: a device of yours opens the screen that waits
     /// for it, a machine opens Add a machine.
     @Test func addAsksForADeviceOfYoursOrAMachine() {

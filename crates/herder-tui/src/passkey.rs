@@ -505,6 +505,7 @@ pub async fn join(
     };
     let sign_in = match way {
         Way::Claim(code) => SignIn::ClaimOwnership {
+            devices: Vec::new(),
             code,
             person: passkey,
         },

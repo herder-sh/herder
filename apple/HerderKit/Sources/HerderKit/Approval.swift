@@ -242,7 +242,7 @@ extension Fleet {
             else { throw HerderError.Local(detail: "the machine did not offer to make a passkey") }
             let registration = try await authenticator.register(name: name, userId: userId, challenge: challenge)
             let person = NewPerson(name: name, passkey: .register(registration: registration))
-            return try await pending.finish(signIn: .claimOwnership(code: request.code, person: person)).hostId
+            return try await pending.finish(signIn: .claimOwnership(code: request.code, person: person, devices: [])).hostId
         }
         let people = FleetPeople(fleet: self)
         await people.reload(machines)
@@ -254,7 +254,7 @@ extension Fleet {
             else { throw HerderError.Local(detail: "that passkey is not the one your machines know") }
             let owner = NewPerson(name: person.name,
                                   passkey: .existing(personId: person.personId, key: key, assertion: assertion))
-            return try await pending.finish(signIn: .claimOwnership(code: request.code, person: owner)).hostId
+            return try await pending.finish(signIn: .claimOwnership(code: request.code, person: owner, devices: [])).hostId
         }
         do {
             return try await pending.finish(signIn: .passkey(assertion: assertion)).hostId

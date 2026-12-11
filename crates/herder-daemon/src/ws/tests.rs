@@ -3263,6 +3263,7 @@ async fn a_fresh_daemon_gets_its_first_owner_by_an_assertion_and_their_devices_n
                 "a claimable daemon offers a registration"
             );
             SignIn::ClaimOwnership {
+                devices: Vec::new(),
                 code: code.clone(),
                 person: NewPerson {
                     name: "Tomas".into(),
@@ -3702,6 +3703,7 @@ async fn an_invited_member_connects_a_role_change_applies_and_a_revoke_disconnec
                 Authenticator::register("tomas", &registration.expect("a claim registers"));
             tomas_passkey = Some(passkey);
             SignIn::ClaimOwnership {
+                devices: Vec::new(),
                 code: code.clone(),
                 person: NewPerson {
                     name: "Tomas".into(),
@@ -3991,6 +3993,7 @@ async fn owned_from(daemon: &Daemon, mac: &DeviceKey) -> (Client, ServerHello, A
             let (made, registration) = Authenticator::register("tomas", &registration.unwrap());
             passkey = Some(made);
             SignIn::ClaimOwnership {
+                devices: Vec::new(),
                 code,
                 person: NewPerson {
                     name: "Tomas".into(),

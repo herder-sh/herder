@@ -366,6 +366,8 @@ pub fn hub() -> App {
     let seen = Timestamp::now() - std::time::Duration::from_secs(2 * 3600 + 5 * 60 + 30);
     hub.hosts = vec![
         FleetHost {
+            addresses: Vec::new(),
+            fingerprint: None,
             host_id: HostId::new("devbox"),
             host_name: "devbox".into(),
             online: true,
@@ -374,6 +376,8 @@ pub fn hub() -> App {
             relay: false,
         },
         FleetHost {
+            addresses: Vec::new(),
+            fingerprint: None,
             host_id: HostId::new("laptop"),
             host_name: "laptop".into(),
             online: false,
@@ -1451,6 +1455,8 @@ pub fn hub_storage(used: f64) -> App {
     let mut machines = app.machines.clone();
     let seen = Timestamp::now() - std::time::Duration::from_secs(40 * 24 * 3600);
     let host = |name: &str, online: bool, sessions: u32, bytes: u64, cap: Option<u64>| FleetHost {
+        addresses: Vec::new(),
+        fingerprint: None,
         host_id: HostId::new(name),
         host_name: name.into(),
         online,
@@ -1702,6 +1708,8 @@ pub fn secrets() -> App {
     if let Some(hub) = machines.iter_mut().find(|m| m.host_id.as_str() == "v") {
         hub.hosts = ["devbox", "laptop"]
             .map(|name| FleetHost {
+                addresses: Vec::new(),
+                fingerprint: None,
                 host_id: HostId::new(name),
                 host_name: name.into(),
                 online: true,
@@ -1792,6 +1800,8 @@ pub fn hub_usage() -> App {
     if let Some(hub) = machines.iter_mut().find(|m| m.host_id.as_str() == "v") {
         hub.hosts = ["devbox", "laptop"]
             .map(|name| FleetHost {
+                addresses: Vec::new(),
+                fingerprint: None,
                 host_id: HostId::new(name),
                 host_name: name.into(),
                 online: true,

@@ -241,7 +241,7 @@ mod tests {
             .shared
             .fleet
             .presence()
-            .connected(&HostId::new("live"));
+            .connected(&HostId::new("live"), None);
         let shutdown = CancellationToken::new();
         let task = tokio::spawn(run(Arc::clone(&server.shared), shutdown.clone()));
 

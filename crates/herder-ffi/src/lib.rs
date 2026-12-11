@@ -578,6 +578,11 @@ impl Client {
         Ok(self.inner.forget(host_id)?)
     }
 
+    /// Lets a hub's list add a forgotten machine back, once it trusts this device again.
+    pub fn unforget(&self, host_id: HostId) -> Result<(), HerderError> {
+        Ok(self.inner.unforget(host_id)?)
+    }
+
     /// Waits until a machine is connected and has sent everything owed for what was sent
     /// before.
     pub async fn synced(&self, host_id: HostId) -> Result<(), HerderError> {

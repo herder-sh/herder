@@ -470,6 +470,13 @@
       "description": "Opening message of a host connection.",
       "type": "object",
       "properties": {
+        "addresses": {
+          "description": "Where the host's daemon tells devices to reach it, as its hello to a client names\nthem ([`crate::ServerHello::addresses`]); listed as [`crate::FleetHost::addresses`].",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "attachments_cap": {
           "description": "Most bytes of this host's images the hub keeps, oldest evicted first to make room\nfor a new one; absent when the host backs up no images, so the hub keeps none it\nsends.",
           "type": [
@@ -486,6 +493,13 @@
         "cloudflare_relay": {
           "description": "Whether the host takes streams through the hub's Durable Object relay too, when the\nhub has one: the hub then sends it [`HubHello::relay_grant`] and\n[`HubMessage::RelayGrant`]. Absent from a host that does not.",
           "type": "boolean"
+        },
+        "fingerprint": {
+          "description": "SHA-256 of the certificate the host's daemon serves clients with, lowercase hex: what\nthe hub lists as [`crate::FleetHost::fingerprint`], so a device of a person the host\ntrusts adds it with nothing to type (`docs/remote-access.md`, A new machine joins\nevery device of yours). Absent from a host that does not say.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "host_id": {
           "description": "The host; must be the host this connection's device was paired as.",

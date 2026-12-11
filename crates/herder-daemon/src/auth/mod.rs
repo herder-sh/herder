@@ -46,9 +46,10 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use herder_protocol::{
-    CODE_ALPHABET, CommandBody, DeviceId, ErrorCode, ErrorInfo, NewPerson, PasskeyAssertion,
-    PasskeyChallenge, PasskeyCreation, PersonCard, PersonId, PersonInfo, PersonPasskey,
-    RefusedPasskey, Role, SignIn, SignInRefusal, Timestamp, UserDevice, UserId, UserInfo,
+    CODE_ALPHABET, CommandBody, DeviceCard, DeviceId, ErrorCode, ErrorInfo, MAX_DEVICE_CARDS,
+    NewPerson, PasskeyAssertion, PasskeyChallenge, PasskeyCreation, PersonCard, PersonId,
+    PersonInfo, PersonPasskey, RefusedPasskey, Role, SignIn, SignInRefusal, Timestamp, UserDevice,
+    UserId, UserInfo,
 };
 use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
@@ -1199,7 +1200,11 @@ impl Auth {
                 note(&mut users, &asserted.person_id, &asserted.result);
                 asserted.person_id
             }
-            SignIn::ClaimOwnership { code, person } => {
+            SignIn::ClaimOwnership {
+                code,
+                person,
+                devices,
+            } => {
                 let has_owner = users.has_owner();
                 let open = match state.claim.as_mut() {
                     Some(claim) if claim.takes_owner(now, has_owner) => {
@@ -1225,9 +1230,20 @@ impl Auth {
                     )
                     .into());
                 }
+                let trusted = trusted_cards(&devices, fingerprint)?;
                 let proven = self.prove(&person, binding, false).map_err(unverified)?;
                 let person_id = proven.person_id.clone();
                 add_person(&mut users, proven, Role::Owner);
+                // The claimer's other devices, which their passkey approves with the claim.
+                if let Some(person) = users.person(&person_id).cloned() {
+                    for (card_fingerprint, client) in trusted {
+                        if users.device(&card_fingerprint).is_none() {
+                            let device =
+                                trusted_device(&person.user_id(), &card_fingerprint, &client);
+                            users.devices.push(device);
+                        }
+                    }
+                }
                 person_id
             }
             SignIn::AcceptInvite { invite, person } => {
@@ -1354,6 +1370,33 @@ impl Auth {
         // The device stops waiting if it is gone; it is paired either way.
         let _ = login.approved.send(());
         Ok((device.device_id, device.client))
+    }
+
+    /// Lists `card`, a device of `identity`'s person on another machine, under that person
+    /// here (`trust_device`): it connects with its key from then on.
+    pub fn trust_device(
+        &self,
+        identity: &Identity,
+        card: &DeviceCard,
+    ) -> Result<DeviceId, ErrorInfo> {
+        let Some(person_id) = &identity.person_id else {
+            return Err(forbidden("only a person trusts a device"));
+        };
+        let fingerprint = card_fingerprint(&card.fingerprint)?;
+        let mut state = self.lock();
+        if state.users.device(&fingerprint).is_some() {
+            return Err(conflict("that device is signed in here already"));
+        }
+        let mut users = state.users.clone();
+        if users.person(person_id).is_none() {
+            return Err(forbidden("you are no longer on this daemon"));
+        }
+        let device = trusted_device(&identity.user_id, &fingerprint, &card.client);
+        users.devices.push(device.clone());
+        self.save(&users).map_err(saving)?;
+        state.users = users;
+        info!(%person_id, device_id = %device.device_id, "device trusted");
+        Ok(device.device_id)
     }
 
     /// Mints an invite that lets someone join as a person with `role`, valid for
@@ -1847,6 +1890,7 @@ fn devices_of(state: &State, user_id: &UserId) -> Vec<UserDevice> {
         .map(|device| UserDevice {
             device_id: device.device_id.clone(),
             client: device.client.clone(),
+            fingerprint: device.fingerprint.clone(),
             paired_at: device.paired_at,
             last_seen: device.last_seen,
             online: state
@@ -1872,6 +1916,41 @@ fn new_device(user_id: &UserId, fingerprint: &str, client: &str) -> Device {
         wireguard: None,
         push: None,
     }
+}
+
+/// A device of `user_id`'s person on another machine, trusted here now: it has not connected
+/// yet.
+fn trusted_device(user_id: &UserId, fingerprint: &str, client: &str) -> Device {
+    Device {
+        last_seen: None,
+        ..new_device(user_id, fingerprint, client)
+    }
+}
+
+/// A [`DeviceCard`]'s fingerprint as devices are known by: 64 hex digits, lowercase.
+fn card_fingerprint(fingerprint: &str) -> Result<String, ErrorInfo> {
+    let fingerprint = fingerprint.to_ascii_lowercase();
+    if fingerprint.len() != 64 || !fingerprint.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(bad_request("a device's fingerprint is 64 hex digits"));
+    }
+    Ok(fingerprint)
+}
+
+/// The devices a claim trusts, as fingerprint and client, checked before anything is saved:
+/// at most [`MAX_DEVICE_CARDS`], each fingerprint well formed; the claiming device itself
+/// (`claimer`) is left out, as it signs in with the claim.
+fn trusted_cards(cards: &[DeviceCard], claimer: &str) -> Result<Vec<(String, String)>, ErrorInfo> {
+    if cards.len() > MAX_DEVICE_CARDS {
+        return Err(bad_request("a claim trusts at most 64 devices"));
+    }
+    let mut trusted: Vec<(String, String)> = Vec::new();
+    for card in cards {
+        let fingerprint = card_fingerprint(&card.fingerprint)?;
+        if fingerprint != claimer && !trusted.iter().any(|(known, _)| *known == fingerprint) {
+            trusted.push((fingerprint, card.client.clone()));
+        }
+    }
+    Ok(trusted)
 }
 
 /// Adds `proven` as `role`; a person already here takes `role` and their passkey too.
@@ -2568,6 +2647,7 @@ mod people_tests {
         let (_, creation) = auth.sign_in_challenge(on("fp-mac")).unwrap();
         let (passkey, registration) = Authenticator::register("tomas", &creation.unwrap());
         let method = SignIn::ClaimOwnership {
+            devices: Vec::new(),
             code,
             person: NewPerson {
                 name: "Tomas".into(),
@@ -2581,6 +2661,7 @@ mod people_tests {
     fn claim_with(auth: &Auth, code: &str) -> SignIn {
         let (_, registration) = Authenticator::register("tomas", &auth.creation().unwrap());
         SignIn::ClaimOwnership {
+            devices: Vec::new(),
             code: code.to_owned(),
             person: NewPerson {
                 name: "Tomas".into(),
@@ -2707,6 +2788,7 @@ mod people_tests {
         let (code, _) = auth.open_claim().unwrap();
         assert!(auth.sign_in_challenge(on(MAC)).unwrap().1.is_some());
         let claim = |code: &str| SignIn::ClaimOwnership {
+            devices: Vec::new(),
             code: code.to_owned(),
             person: NewPerson {
                 name: "Tomas".into(),
@@ -3173,6 +3255,7 @@ mod people_tests {
         let (_tmp, hub) = open();
         let (code, _) = hub.open_claim().unwrap();
         let claim = SignIn::ClaimOwnership {
+            devices: Vec::new(),
             code,
             person: NewPerson {
                 name: "Tomas".into(),

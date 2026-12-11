@@ -1145,6 +1145,7 @@ mod tests {
                 }),
                 ClientMessage::SignIn(SignIn::Passkey { assertion }),
                 ClientMessage::SignIn(SignIn::ClaimOwnership {
+                    devices: Vec::new(),
                     code: "ABC-DEF".into(),
                     person: person.clone(),
                 }),

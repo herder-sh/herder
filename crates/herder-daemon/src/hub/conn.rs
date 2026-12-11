@@ -359,7 +359,11 @@ async fn serve(
     // Before the host is shown online, so it is never online without its relay.
     let mut relay = hello.relay.then(|| shared.relays.host_connected(&host));
     let presence = shared.fleet.presence();
-    presence.connected(&host);
+    let card = hello
+        .fingerprint
+        .clone()
+        .map(|fingerprint| (fingerprint.to_ascii_lowercase(), hello.addresses.clone()));
+    presence.connected(&host, card);
     shared.fleet.refresh_hosts().await;
     // A host that publishes artifacts may run their edits; it is sent them once it says
     // whose.
@@ -872,7 +876,7 @@ mod tests {
             fn fuzz_a_hello_changed(
                 edits in prop::collection::vec((any::<prop::sample::Index>(), any::<u8>()), 1..8),
             ) {
-                let hello = HostMessage::Hello(HostHello {
+                let hello = HostMessage::Hello(HostHello { addresses: Vec::new(), fingerprint: None,
                     replication_version: REPLICATION_VERSION,
                     host_id: HostId::new("01JABCDEFGHJKMNPQRSTVWXYZ0"),
                     host_name: "box".into(),

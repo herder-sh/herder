@@ -707,6 +707,8 @@ mod tests {
         hub.hosts = ["devbox", "laptop"]
             .into_iter()
             .map(|host| FleetHost {
+                addresses: Vec::new(),
+                fingerprint: None,
                 host_id: HostId::new(host),
                 host_name: host.into(),
                 online: true,

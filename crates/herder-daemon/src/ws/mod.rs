@@ -36,7 +36,13 @@ pub(crate) use tunnel::Transport;
 
 /// Serves the clients that reach this host through its hub; see [`Server::relayed`].
 #[derive(Clone)]
-pub struct Relayed(Arc<ServeRelayed>);
+pub struct Relayed {
+    serve: Arc<ServeRelayed>,
+    card: Arc<HostCard>,
+}
+
+/// The fingerprint of the daemon's certificate, and where it tells devices to reach it.
+type HostCard = dyn Fn() -> (String, Vec<String>) + Send + Sync;
 
 /// Takes a relay stream, the address of the hub forwarding it, and the hub's name for
 /// the client's device.
@@ -46,7 +52,14 @@ impl Relayed {
     /// Serves a client on the relay stream `stream`, which the hub at `peer` forwards;
     /// `device` is the hub's name for the client's device.
     pub(crate) fn serve(&self, stream: Box<dyn tunnel::Io>, peer: SocketAddr, device: DeviceId) {
-        (self.0)(stream, peer, device);
+        (self.serve)(stream, peer, device);
+    }
+
+    /// The fingerprint of this daemon's certificate, and where it tells devices to reach it
+    /// (none until it listens): what its replication hello tells the hub, which lists them so
+    /// devices of its people add it ([`herder_protocol::FleetHost::fingerprint`]).
+    pub(crate) fn card(&self) -> (String, Vec<String>) {
+        (self.card)()
     }
 }
 
@@ -401,6 +414,10 @@ impl<B: Backend> Shared<B> {
                 self.assert(identity, &assertion)?;
                 let (device_id, client) = self.auth.approve_login(identity, &code)?;
                 return Ok(CommandResult::LoginApproved { device_id, client });
+            }
+            CommandBody::TrustDevice { device, assertion } => {
+                self.assert(identity, &assertion)?;
+                self.auth.trust_device(identity, &device)?;
             }
             CommandBody::ClaimUsers { person, also } => {
                 // A refused claim is logged: the app is where its owner reads why.
@@ -1182,12 +1199,21 @@ impl<B: Backend> Server<B> {
     /// stream given, until `shutdown`.
     pub fn relayed(&self, shutdown: CancellationToken) -> Relayed {
         let shared = Arc::clone(&self.shared);
-        Relayed(Arc::new(move |stream, peer, device| {
-            let (shared, cancel) = (Arc::clone(&shared), shutdown.child_token());
-            tokio::spawn(async move {
-                conn::run_relayed(stream, peer, &device, shared, cancel).await;
-            });
-        }))
+        let card = Arc::clone(&self.shared);
+        Relayed {
+            serve: Arc::new(move |stream, peer, device| {
+                let (shared, cancel) = (Arc::clone(&shared), shutdown.child_token());
+                tokio::spawn(async move {
+                    conn::run_relayed(stream, peer, &device, shared, cancel).await;
+                });
+            }),
+            card: Arc::new(move || {
+                (
+                    card.tls.fingerprint().to_owned(),
+                    card.advertised().unwrap_or_default(),
+                )
+            }),
+        }
     }
 
     /// Answers the hub link commands with `link`; once per server.

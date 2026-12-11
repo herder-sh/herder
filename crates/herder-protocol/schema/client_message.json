@@ -2529,6 +2529,29 @@
           ]
         },
         {
+          "description": "Trust `device`, a device of the caller's person as their hub lists it, here: it is\nlisted under the caller's person and connects with its key as any device of theirs,\nwith no sign-in of its own. How an app turns a machine back on for a device of yours\n(`docs/remote-access.md`, A new machine joins every device of yours). Any person, for\nthemselves only, with an assertion. Answered with `applied`. Refused with\n`bad_request` for a fingerprint that is not 64 hex digits, and `conflict` for a device\nthis daemon knows already.",
+          "type": "object",
+          "properties": {
+            "assertion": {
+              "description": "An assertion over a fresh `passkey_challenge`.",
+              "$ref": "#/$defs/PasskeyAssertion"
+            },
+            "device": {
+              "description": "The device.",
+              "$ref": "#/$defs/DeviceCard"
+            },
+            "type": {
+              "type": "string",
+              "const": "trust_device"
+            }
+          },
+          "required": [
+            "type",
+            "device",
+            "assertion"
+          ]
+        },
+        {
           "description": "Look up a pending browser sign-in by its display code. Hub-local and available\nto signed-in owner and member persons. Answered with `browser_login_request`.\nUnknown, expired, and already approved codes return `not_found`.",
           "type": "object",
           "properties": {
@@ -3793,6 +3816,24 @@
         "resources",
         "projects",
         "backup"
+      ]
+    },
+    "DeviceCard": {
+      "description": "A device of a person, as their hub lists it, for another daemon to trust as theirs.",
+      "type": "object",
+      "properties": {
+        "client": {
+          "description": "The client it last connected with, which names it ([`UserDevice::client`]).",
+          "type": "string"
+        },
+        "fingerprint": {
+          "description": "SHA-256 of its certificate, lowercase hex ([`UserDevice::fingerprint`]).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "fingerprint",
+        "client"
       ]
     },
     "DeviceId": {
@@ -6090,6 +6131,13 @@
             "code": {
               "description": "The code, as the terminal shows it; case and separators do not matter.",
               "type": "string"
+            },
+            "devices": {
+              "description": "The claimer's other devices, as their hub lists them: the daemon trusts each as\none of the claimer's devices, so they connect with no sign-in of their own. The\nclaimer's passkey approves them with the claim; `herder-client-core` fills them in\n(`docs/remote-access.md`, A new machine joins every device of yours). At most\n[`MAX_DEVICE_CARDS`]; empty from a client that does not send them.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/DeviceCard"
+              }
             },
             "method": {
               "type": "string",

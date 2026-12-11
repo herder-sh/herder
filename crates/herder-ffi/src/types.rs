@@ -15,26 +15,26 @@ use herder_protocol::{
     AssertionResponse, Attachment, AttachmentId, BackupSettings, Bot, BotDefaults, BotError,
     BotFact, BotId, BotKind, BotMemory, BotPlace, BotState, BotStatus, BotUser, BrowserSession,
     BrowserSessionId, Bytes, ChannelBinding, CiStatus, CloudflareSettings, CommandBody,
-    CommandResult, Constraint, Container, ContainerState, DaemonSettings, DeviceId, DirectoryEntry,
-    ErrorClass, ErrorCode, ErrorInfo, EscalationReason, Event, EventBody, FactId, FailoverSettings,
-    FailoverTotal, FleetHost, FollowUp, FollowUpReason, FollowUpSettings, HistoryPart, HostId,
-    HostReplication, HostResources, HostUsage, HubFailoverTotal, HubStatus, HubUsageTotal,
-    HubVolume, Image, Item, ItemBody, ItemId, LeftoverDecision, LibrarySkill, LinkedHub, LogFormat,
-    LogSettings, McpServerSettings, McpTransport, Mergeable, NewPerson, PasskeyAssertion,
-    PasskeyChallenge, PasskeyCreation, PasskeyKey, PasskeyRegistration, PermissionMode, PersonCard,
-    PersonId, PersonInfo, PersonPasskey, PrState, Pressure, Project, ProjectDiscovery, ProjectId,
-    PromptFile, PromptId, Provider, ProviderBinary, ProviderLogin, ProviderLoginState,
-    ProviderReload, ProviderStatus, PublishedArtifact, PullRequest, PushEnvironment,
-    PushRegistration, QuestionId, QueuedPrompt, RefusedPasskey, RegistrationResponse, Relay,
-    RelayGrant, RemoteAccess, RemoteAccessSettings, ResourceSettings, ReviewStatus, Role, Route,
-    RouteState, RouteStatus, SecretAccess, SecretInfo, SecretRef, SecretRequest, SecretSet,
-    SecretStoreRequest, SecretValue, SessionHead, SessionId, SessionOrigin, SessionSkill,
-    SessionStatus, SessionUsage, SignIn, SignInPass, SignInRefusal, SkillFile, SkillReload,
-    SkillSource, SkillsStatus, TelemetrySettings, Terminal, TerminalId, TerminalPurpose,
-    ThreadLink, Timestamp, TitleSettings, TitleSource, TurnError, TurnId, TurnUsage, UpdateStage,
-    UpdateWhen, UsagePeriod, UsageTotal, UsageWindow, UserDevice, UserId, UserInfo,
-    WebArtifactSettings, WebArtifactStorage, WebArtifacts, WebArtifactsCheck, WebArtifactsProbe,
-    WireGuardEnrollment, WireGuardOffer, WireGuardPass, WireGuardSettings,
+    CommandResult, Constraint, Container, ContainerState, DaemonSettings, DeviceCard, DeviceId,
+    DirectoryEntry, ErrorClass, ErrorCode, ErrorInfo, EscalationReason, Event, EventBody, FactId,
+    FailoverSettings, FailoverTotal, FleetHost, FollowUp, FollowUpReason, FollowUpSettings,
+    HistoryPart, HostId, HostReplication, HostResources, HostUsage, HubFailoverTotal, HubStatus,
+    HubUsageTotal, HubVolume, Image, Item, ItemBody, ItemId, LeftoverDecision, LibrarySkill,
+    LinkedHub, LogFormat, LogSettings, McpServerSettings, McpTransport, Mergeable, NewPerson,
+    PasskeyAssertion, PasskeyChallenge, PasskeyCreation, PasskeyKey, PasskeyRegistration,
+    PermissionMode, PersonCard, PersonId, PersonInfo, PersonPasskey, PrState, Pressure, Project,
+    ProjectDiscovery, ProjectId, PromptFile, PromptId, Provider, ProviderBinary, ProviderLogin,
+    ProviderLoginState, ProviderReload, ProviderStatus, PublishedArtifact, PullRequest,
+    PushEnvironment, PushRegistration, QuestionId, QueuedPrompt, RefusedPasskey,
+    RegistrationResponse, Relay, RelayGrant, RemoteAccess, RemoteAccessSettings, ResourceSettings,
+    ReviewStatus, Role, Route, RouteState, RouteStatus, SecretAccess, SecretInfo, SecretRef,
+    SecretRequest, SecretSet, SecretStoreRequest, SecretValue, SessionHead, SessionId,
+    SessionOrigin, SessionSkill, SessionStatus, SessionUsage, SignIn, SignInPass, SignInRefusal,
+    SkillFile, SkillReload, SkillSource, SkillsStatus, TelemetrySettings, Terminal, TerminalId,
+    TerminalPurpose, ThreadLink, Timestamp, TitleSettings, TitleSource, TurnError, TurnId,
+    TurnUsage, UpdateStage, UpdateWhen, UsagePeriod, UsageTotal, UsageWindow, UserDevice, UserId,
+    UserInfo, WebArtifactSettings, WebArtifactStorage, WebArtifacts, WebArtifactsCheck,
+    WebArtifactsProbe, WireGuardEnrollment, WireGuardOffer, WireGuardPass, WireGuardSettings,
 };
 use serde_json::Value as Json;
 
@@ -870,6 +870,10 @@ pub enum CommandBody {
         code: String,
         assertion: Box<PasskeyAssertion>,
     },
+    TrustDevice {
+        device: DeviceCard,
+        assertion: Box<PasskeyAssertion>,
+    },
     InspectBrowserLogin {
         code: String,
     },
@@ -1437,6 +1441,12 @@ pub struct PersonInfo {
 }
 
 #[uniffi::remote(Record)]
+pub struct DeviceCard {
+    pub fingerprint: String,
+    pub client: String,
+}
+
+#[uniffi::remote(Record)]
 pub struct PersonCard {
     pub name: String,
     pub passkeys: Vec<PasskeyKey>,
@@ -1488,11 +1498,25 @@ pub struct AssertionResponse {
 
 #[uniffi::remote(Enum)]
 pub enum SignIn {
-    Passkey { assertion: PasskeyAssertion },
-    ClaimOwnership { code: String, person: NewPerson },
-    AcceptInvite { invite: String, person: NewPerson },
-    StartLogin { commitment: String },
-    RevealLogin { nonce: String },
+    Passkey {
+        assertion: PasskeyAssertion,
+    },
+    ClaimOwnership {
+        code: String,
+        person: NewPerson,
+        #[uniffi(default)]
+        devices: Vec<DeviceCard>,
+    },
+    AcceptInvite {
+        invite: String,
+        person: NewPerson,
+    },
+    StartLogin {
+        commitment: String,
+    },
+    RevealLogin {
+        nonce: String,
+    },
 }
 
 #[uniffi::remote(Record)]
@@ -1541,6 +1565,9 @@ pub struct UserDevice {
     pub last_seen: Option<Timestamp>,
     pub online: bool,
     pub host_only: bool,
+    // Defaults to empty so Swift and Kotlin code building a `UserDevice` need not name it.
+    #[uniffi(default)]
+    pub fingerprint: String,
 }
 
 #[uniffi::remote(Record)]
@@ -1820,6 +1847,11 @@ pub struct FleetHost {
     // Defaults to false for the same reason.
     #[uniffi(default)]
     pub relay: bool,
+    // Default to nil and empty for the same reason.
+    #[uniffi(default)]
+    pub fingerprint: Option<String>,
+    #[uniffi(default)]
+    pub addresses: Vec<String>,
 }
 
 #[uniffi::remote(Record)]

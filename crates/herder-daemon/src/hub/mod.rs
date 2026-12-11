@@ -818,6 +818,8 @@ mod tests {
             let route = route::HubRoute::new(dir.to_path_buf());
             let mut ws = client::dial(&config, &connector, &route).await.unwrap();
             let hello = herder_protocol::HostMessage::Hello(herder_protocol::HostHello {
+                addresses: Vec::new(),
+                fingerprint: None,
                 replication_version: herder_protocol::REPLICATION_VERSION,
                 host_id: HostId::new(host),
                 host_name: host.to_owned(),
