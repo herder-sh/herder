@@ -191,7 +191,6 @@ if [ -n "${SPARKLE_PRIVATE_KEY:-}" ]; then
       <sparkle:version>$version</sparkle:version>
       <sparkle:shortVersionString>$version</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
-      <sparkle:releaseNotesLink>https://github.com/$repo/releases/tag/v$version</sparkle:releaseNotesLink>
       <enclosure url="https://github.com/$repo/releases/download/v$version/$name.zip"
         type="application/octet-stream" $signed/>
     </item>
