@@ -180,7 +180,7 @@ extension Directory {
         }
         let teammates = order.filter { $0 != mine.id }.compactMap { found[$0] }
         // A teammate's device is never the one showing this.
-        let theirs = teammates.map { ($0.id, Self.devices(devices($0.id), thisClient: "")) }
+        let theirs = teammates.map { ($0.id, Self.devices(devices($0.id), thisClient: "", thisName: nil)) }
         return Directory(columns: columns, me: mine, passkey: keyed ? .stored(in: nil) : .none,
                          devices: Self.devices(devices(mine.id), thisClient: thisClient, thisName: thisName),
                          teammates: teammates,

@@ -73,7 +73,7 @@ public final class Fleet {
     var claiming: ApprovalRequest?
     /// A new machine's `herder://own` link opened while Add a machine is up, for it to approve:
     /// on This Mac, `herder service install` opens it.
-    var opened: ApprovalRequest?
+    var openedClaim: ApprovalRequest?
     /// The hub setups waiting on their claim's approval; see `claim(_:)`.
     @ObservationIgnored var claims: [ApprovalRequest: CheckedContinuation<HostId, Error>] = [:]
     /// The installs and logins this device started; see `Activity`.
