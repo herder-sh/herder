@@ -529,13 +529,22 @@ struct AddMachineView: View {
         }
     }
 
+    /// Whether this app bundles herder's daemon: the direct-download Mac app only.
+    private static var herderBundled: Bool {
+        #if os(macOS)
+        ThisMacAgent.bundled
+        #else
+        false
+        #endif
+    }
+
     /// This Mac's: waiting for herder to run here, then for the link it opens here, which
     /// `herder claim` shows again.
     private var herderHereStatus: some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.p8) {
             if herderHere {
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.success)
-                Text(ThisMacAgent.bundled ? "herder is running on this Mac."
+                Text(Self.herderBundled ? "herder is running on this Mac."
                      : "herder is running on this Mac. If it didn’t open here, run `herder claim` in Terminal.")
             } else {
                 ProgressView().controlSize(.small)
