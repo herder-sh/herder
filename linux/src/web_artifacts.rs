@@ -323,8 +323,9 @@ impl WebArtifactsPage {
         let links = adw::PreferencesGroup::builder().title("Links").build();
         if web.deployment {
             links.set_description(Some(
-                "Set in the hub’s config file: its [hub.web] table manages these settings; \
-                 change them there. You can still check them.",
+                "Managed by the hub’s config file. To set these here instead, remove the \
+                 [hub.web] section from the hub’s config, restart the hub, then set them again \
+                 here. Until then they’re read-only.",
             ));
         }
         let enabled = adw::SwitchRow::builder()

@@ -602,9 +602,10 @@ made there in `web.toml` in its data directory and applies them without a restar
 connected at the time reconnect to start or stop publishing.
 
 For automation, set them in deployment config instead. When the hub configuration has a
-`[hub.web]` table, it manages the settings: the apps show and check them but cannot
-change them. Both read the same keys and apply the same checks. To enable artifact links,
-add this to the hub configuration:
+`[hub.web]` table, it manages the settings: the apps show them read-only and check them,
+but cannot change them. To manage them in the apps instead, remove the `[hub.web]` table
+and restart the hub, then set them again in the apps. Both read the same keys and apply
+the same checks. To enable artifact links, add this to the hub configuration:
 
 ```toml
 [hub.web]

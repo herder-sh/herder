@@ -2971,7 +2971,10 @@ fn deployment_config_shows_the_web_artifacts_screen_read_only() {
         }),
     });
     let screen = render(&mut app, 100, 40).backend().to_string();
-    assert!(screen.contains("set in the hub's config file"), "{screen}");
+    assert!(
+        screen.contains("managed by the hub's config file"),
+        "{screen}"
+    );
     assert!(!screen.contains("e on/off"), "{screen}");
     assert!(app.update(key(KeyCode::Char('e'))).is_empty());
     assert!(app.update(key(KeyCode::Char('l'))).is_empty());

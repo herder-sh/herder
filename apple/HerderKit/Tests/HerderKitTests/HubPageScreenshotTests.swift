@@ -83,6 +83,21 @@ import Testing
         }
     }
 
+    /// Web artifacts the hub's config file manages: the callout, then the settings read-only.
+    @Test func drawsWebArtifactsFromTheConfigFile() async throws {
+        for device in Self.devices {
+            for scheme in Self.schemes {
+                let fakeWeb = FakeWebArtifactsHub()
+                fakeWeb.deployment = true
+                let web = fakeWeb.model()
+                await web.reload()
+                let page = WebArtifactsPage(fleet: try fleet(), hub: "h-hub", artifacts: web)
+                try await shoot(page, width: device.width, height: device.width > 500 ? 1100 : 1800, scheme: scheme,
+                                named: "hubds-web-artifacts-config-\(device.name)")
+            }
+        }
+    }
+
     @Test func drawsHub() async throws {
         for device in Self.devices {
             for scheme in Self.schemes {
