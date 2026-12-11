@@ -207,7 +207,8 @@ struct ComposerBox<Footer: View>: View {
         .onAppear { AppCommands.shared.composer(composerId, toggle: toggleDictation) }
         .onChange(of: draftKey) { dictation.cancel() }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .background { dictation.cancel() }
+            // Leaving the app ends the recording but keeps and transcribes what was said.
+            if phase == .background { dictation.stop() }
         }
         .onDisappear {
             dictation.cancel()

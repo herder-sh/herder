@@ -311,6 +311,65 @@ struct DictationTests {
         #expect(!dictation.canRetry)
     }
 
+    /// Speech of `seconds` seconds; the first `marked` seconds louder, so a fake engine can tell them apart.
+    private static func speech(seconds: Int, marked: Int = 0) -> [[Float]] {
+        (0..<seconds).map { Array(repeating: $0 < marked ? 0.2 : 0.1, count: 16_000) }
+    }
+
+    @Test(arguments: Dictation.Engine.allCases)
+    func aLongDictationKeepsEverythingSaid(engine: Dictation.Engine) async throws {
+        let seconds = 150
+        var segments: [Int] = []
+        var committed: [String] = []
+        let dictation = Dictation(prepare: {}, capture: { audio in
+            for second in Self.speech(seconds: seconds) { audio.yield(second) }
+            audio.finish()
+            return {}
+        }, decode: { samples, _ in
+            // An engine that cannot take more than a minute at a time.
+            guard samples.count <= 60 * 16_000 else { throw HerderError.Local(detail: "Request too long") }
+            segments.append(samples.count)
+            return "\(samples.count)"
+        }, authorize: { .granted })
+        await dictation.start(engine: engine) { committed.append($0) }?.value
+        #expect(dictation.error == nil)
+        #expect(committed.count == 1)
+        let heard = try #require(committed.first).split(separator: " ").compactMap { Int($0) }
+        #expect(heard.reduce(0, +) == seconds * 16_000)
+        #expect(heard.count > 1)
+        #expect(dictation.canRetry)
+    }
+
+    @Test(arguments: Dictation.Engine.allCases)
+    func aFailedPartStillDeliversTheRestAndSaysSo(engine: Dictation.Engine) async throws {
+        let seconds = 90
+        var failed = 0
+        var committed: [String] = []
+        let dictation = Dictation(prepare: {}, capture: { audio in
+            for second in Self.speech(seconds: seconds, marked: 10) { audio.yield(second) }
+            audio.finish()
+            return {}
+        }, decode: { samples, _ in
+            if samples.first == 0.2 {
+                failed = samples.count
+                throw HerderError.Local(detail: "Recognition ended")
+            }
+            return "\(samples.count)"
+        }, authorize: { .granted })
+        await dictation.start(engine: engine) { committed.append($0) }?.value
+        #expect(committed.count == 1)
+        let heard = try #require(committed.first).split(separator: " ").compactMap { Int($0) }
+        #expect(failed > 0)
+        #expect(heard.reduce(0, +) + failed == seconds * 16_000)
+        #expect(dictation.error?.hasPrefix("Part of the dictation could not be transcribed") == true)
+    }
+
+    @Test func aSegmentEndsInItsQuietestMoment() {
+        var samples = Array(repeating: Float(0.1), count: 30 * 16_000)
+        samples.replaceSubrange(24 * 16_000..<(24 * 16_000 + 1_600), with: repeatElement(0, count: 1_600))
+        #expect(Dictation.quietestCut(samples) == 24 * 16_000 + 800)
+    }
+
     @Test func nearSilenceDoesNotReachTheRecognizer() async throws {
         let (recording, ready) = AsyncStream<Void>.makeStream()
         let dictation = Dictation(prepare: {}, capture: { audio in
