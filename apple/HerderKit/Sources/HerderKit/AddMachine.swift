@@ -212,9 +212,9 @@ struct AddMachineSheet: View {
                        paired: { fleet.machine(fingerprint: $0)?.name }, hubs: hubs,
                        devices: devices, backup: backup, error: error, herderHere: herderHere, actions: actions)
             // `herder service install` opens this Mac's link in the app: it goes on to Approve here.
-            .onChange(of: fleet.opened, initial: true) {
-                guard let request = fleet.opened, step == .install else { return }
-                fleet.opened = nil
+            .onChange(of: fleet.openedClaim, initial: true) {
+                guard let request = fleet.openedClaim, step == .install else { return }
+                fleet.openedClaim = nil
                 take(.approve(request))
             }
             .task { await people.reload(fleet.machines) }
