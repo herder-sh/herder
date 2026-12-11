@@ -224,16 +224,22 @@ struct IntegrationsView: View {
         let available = Integration.catalog.filter { $0.installs != nil }
         let soon = Integration.catalog.filter { $0.installs == nil }
         let hubs = fleet.webArtifactHubs
+        let rows = WebArtifactRows(hubs: hubs, web: web)
+        let count = installed.count + rows.installed.count
         ScrollView {
             VStack(alignment: .leading, spacing: Space.p24) {
-                if !installed.isEmpty || asking || !notes.isEmpty {
+                if count > 0 || asking || !notes.isEmpty {
                     VStack(alignment: .leading, spacing: Space.p8) {
-                        SectionHeader("Installed", count: installed.isEmpty ? nil : installed.count)
-                        if !installed.isEmpty {
+                        SectionHeader("Installed", count: count == 0 ? nil : count)
+                        if count > 0 {
                             SettingsGroup {
                                 ForEach(Array(installed.enumerated()), id: \.element.id) { index, bot in
                                     if index > 0 { RowDivider() }
                                     InstalledRow(bot: bot) { pages.open(.bot(hostId: bot.hostId, botId: bot.botId)) }
+                                }
+                                ForEach(Array(rows.installed.enumerated()), id: \.element.hostId) { index, hub in
+                                    if index > 0 || !installed.isEmpty { RowDivider() }
+                                    webRow(hub, named: rows.named)
                                 }
                             }
                         } else if asking {
@@ -249,11 +255,9 @@ struct IntegrationsView: View {
                             if index > 0 { RowDivider() }
                             CatalogRow(integration: integration, canInstall: !machines.isEmpty) { sheet = .addBot($0) }
                         }
-                        ForEach(hubs, id: \.hostId) { hub in
+                        ForEach(rows.available, id: \.hostId) { hub in
                             RowDivider()
-                            WebArtifactsRow(status: web[hub.hostId]?.status ?? "", hub: hubs.count > 1 ? hub.name : nil) {
-                                pages.open(.webArtifacts(hub.hostId))
-                            }
+                            webRow(hub, named: rows.named)
                         }
                     }
                     if !soon.isEmpty {
@@ -295,6 +299,13 @@ struct IntegrationsView: View {
         .accessibilityIdentifier("integrations")
     }
 
+    /// `hub`'s web artifacts row, with its name when there are several hubs to tell apart.
+    private func webRow(_ hub: Machine, named: Bool) -> some View {
+        WebArtifactsRow(status: web[hub.hostId]?.status ?? "", hub: named ? hub.name : nil) {
+            pages.open(.webArtifacts(hub.hostId))
+        }
+    }
+
     /// Asks each owned hub for its web artifacts again.
     private func reloadWeb() async {
         for hub in fleet.webArtifactHubs.map(\.hostId) {
@@ -302,6 +313,23 @@ struct IntegrationsView: View {
             web[hub] = model
             await model.reload()
         }
+    }
+}
+
+/// The owned hubs' web artifacts as Integrations lists them: on, under Installed; else under
+/// Available. A hub whose herder is too old to serve them gets no row: the catalog lists what
+/// the fleet can use, not each machine that can't.
+struct WebArtifactRows {
+    let installed: [Machine]
+    let available: [Machine]
+    /// Whether each row names its hub: with several listed, to tell them apart.
+    let named: Bool
+
+    @MainActor init(hubs: [Machine], web: [HostId: HubWebArtifacts]) {
+        let listed = hubs.filter { web[$0.hostId]?.tooOld != true }
+        installed = listed.filter { web[$0.hostId]?.isOn == true }
+        available = listed.filter { web[$0.hostId]?.isOn != true }
+        named = listed.count > 1
     }
 }
 

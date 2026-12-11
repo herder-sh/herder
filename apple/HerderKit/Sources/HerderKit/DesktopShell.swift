@@ -3,8 +3,8 @@ import SwiftUI
 
 /// iPad and the Mac: herder's own sidebar and panes, edge to edge, with no system chrome
 /// around them. Sessions, Chats, Bots and projects show their sessions beside the open one;
-/// the other sections fill the width. An object opens as a page over the section, under a breadcrumb
-/// back to it.
+/// the other sections fill the width. An object opens as a page over the section, under a back button
+/// to it.
 // screen: shell
 struct DesktopShell: View {
     let fleet: Fleet
@@ -78,7 +78,7 @@ struct DesktopShell: View {
         })
     }
 
-    /// The breadcrumb: the section, then each page open over it.
+    /// The section, then each page open over it, for the page's back button and name.
     private var crumbs: [String] {
         let lists = fleet.lists
         let root = switch item {

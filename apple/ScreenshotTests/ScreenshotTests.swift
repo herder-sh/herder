@@ -501,7 +501,18 @@ final class ScreenshotTests: XCTestCase {
             shoot(platform("bot-person"))
             dismiss()
         }
+        #if os(macOS)
+        // Back by the page's own back button, at its top-left, which names where it goes.
+        let pageBack = app.buttons["page-back"].firstMatch
+        if wait(pageBack, "the bot page's back button") {
+            press(pageBack)
+            settle()
+        } else {
+            back()
+        }
+        #else
         back()
+        #endif
         let add = app.descendants(matching: .any)["install-slack"].firstMatch
         guard wait(add, "Slack's Install") else { return }
         press(add)

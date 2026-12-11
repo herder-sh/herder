@@ -4133,3 +4133,119 @@ fn integrations_lists_web_artifacts_and_sets_them_up() {
         )
     });
 }
+
+/// Web artifacts are the hub's: one row, for the hub that serves them, under Installed once on.
+/// A hub whose herder is too old to answer gets no row of its own.
+#[gtk::test]
+fn integrations_lists_web_artifacts_once_without_too_old_hubs() {
+    adw::init().expect("libadwaita initializes");
+    let window = MainWindow::new(None);
+    let sent = Rc::new(RefCell::new(Vec::new()));
+    let serves = web_artifacts_sender(
+        Rc::clone(&sent),
+        herder_protocol::WebArtifactSettings {
+            enabled: true,
+            listen: None,
+            public_url: Some("https://artifacts.example.com".to_owned()),
+            retention_days: None,
+            storage: herder_protocol::WebArtifactStorage::Disk,
+        },
+    );
+    window.set_sender(Rc::new(move |host_id: HostId, command: CommandBody| {
+        if host_id == HostId::new("office-hub") && matches!(command, CommandBody::GetWebArtifacts) {
+            return Box::pin(async { Err(crate::app::NEWER_HERDER.to_owned()) });
+        }
+        serves(host_id, command)
+    }));
+    // Both hubs are the user's; office-hub's herder is too old.
+    let mut machines = two_hubs();
+    machines[1].role = Some(herder_protocol::Role::Owner);
+    window.show_machines(&machines);
+    window.pick_for_test(crate::lists::Section::Integrations);
+    window.root().present();
+    until("both hubs answered", || {
+        let asked = |hub: &str| {
+            sent.borrow().iter().any(|(host, c)| {
+                host == &HostId::new(hub) && matches!(c, CommandBody::GetWebArtifacts)
+            })
+        };
+        asked("home-hub")
+            && has(
+                &window.integrations_texts(),
+                "On · https://artifacts.example.com",
+            )
+    });
+    settle(Duration::from_millis(50));
+    let rows = window.integrations_rows();
+    let web: Vec<_> = rows
+        .iter()
+        .filter(|row| row.title() == "Web artifacts")
+        .collect();
+    assert_eq!(web.len(), 1, "one web artifacts row");
+    let texts = window.integrations_texts();
+    assert!(
+        !has(&texts, crate::app::NEWER_HERDER),
+        "no row for the too-old hub: {texts:?}"
+    );
+    // One hub left to show: its row needs no name.
+    assert!(
+        has(&texts, "On · https://artifacts.example.com"),
+        "{texts:?}"
+    );
+    let group = web[0]
+        .ancestor(adw::PreferencesGroup::static_type())
+        .and_downcast::<adw::PreferencesGroup>()
+        .expect("the row's group");
+    assert_eq!(group.title(), "Installed");
+}
+
+/// Every page Integrations and Hub open has a back button at the top, in its header bar.
+#[gtk::test]
+fn sub_pages_show_a_back_button() {
+    adw::init().expect("libadwaita initializes");
+    let window = MainWindow::new(None);
+    let sent = Rc::new(RefCell::new(Vec::new()));
+    window.set_sender(web_artifacts_sender(
+        Rc::clone(&sent),
+        herder_protocol::WebArtifactSettings {
+            enabled: false,
+            listen: None,
+            public_url: None,
+            retention_days: None,
+            storage: herder_protocol::WebArtifactStorage::Disk,
+        },
+    ));
+    window.show_machines(&two_hubs());
+    window.root().present();
+    let shows_back = |page: Option<adw::NavigationPage>| {
+        let page = page.expect("a page");
+        let mut headers: Vec<adw::HeaderBar> = Vec::new();
+        crate::window::find_all_for_test(page.upcast_ref(), &mut headers);
+        let mut buttons: Vec<gtk::Button> = Vec::new();
+        for header in &headers {
+            crate::window::find_all_for_test(header.upcast_ref(), &mut buttons);
+        }
+        buttons
+            .iter()
+            .any(|b| b.icon_name().as_deref() == Some("go-previous-symbolic") && b.is_mapped())
+    };
+    window.pick_for_test(crate::lists::Section::Integrations);
+    settle(Duration::from_millis(50));
+    assert!(
+        !shows_back(window.integrations_page_for_test()),
+        "none on Integrations itself"
+    );
+    window.open_bot(
+        &HostId::new("devbox"),
+        &herder_protocol::BotId::new("trash-can"),
+    );
+    settle(Duration::from_millis(50));
+    assert!(
+        shows_back(window.integrations_page_for_test()),
+        "a bot's page"
+    );
+    window.pick_for_test(crate::lists::Section::Hub);
+    window.open_machine(&HostId::new("devbox"));
+    settle(Duration::from_millis(50));
+    assert!(shows_back(window.hub_page_for_test()), "a machine's page");
+}
