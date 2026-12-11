@@ -2707,6 +2707,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tokio-util",
+ "ureq",
 ]
 
 [[package]]

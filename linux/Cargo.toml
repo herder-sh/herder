@@ -19,6 +19,7 @@ nix.workspace = true
 qrcode.workspace = true
 similar.workspace = true
 tokio.workspace = true
+ureq.workspace = true
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 herder-adapters.workspace = true

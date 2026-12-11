@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use adw::prelude::*;
-use gtk::glib;
+use gtk::{gio, glib};
 use herder_client_core::{ConnectionState, Machine, RouteKind, route_kind};
 use herder_protocol::{
     CommandBody, CommandResult, HostId, PersonInfo, RemoteAccess, Role, SessionStatus, UpdateWhen,
@@ -293,6 +293,8 @@ struct HubState {
     asked_people: HashSet<HostId>,
     /// A hub's page, while open.
     hub_page: Option<hub_page::HubPage>,
+    /// The newest herder release, once asked.
+    latest: Option<String>,
 }
 
 impl HubPage {
@@ -434,6 +436,25 @@ impl HubPage {
         self.machines.add_machine(parent, opened);
     }
 
+    /// Asks for the newest herder release now and once a day after, redrawing with it.
+    pub fn watch_releases(&self) {
+        let page = self.clone();
+        glib::spawn_future_local(async move {
+            loop {
+                // One that cannot be asked is asked again an hour on.
+                let wait = match gio::spawn_blocking(crate::release::latest).await {
+                    Ok(Some(latest)) => {
+                        page.state.borrow_mut().latest = Some(latest);
+                        page.refresh();
+                        24 * 60 * 60
+                    }
+                    _ => 60 * 60,
+                };
+                glib::timeout_future_seconds(wait).await;
+            }
+        });
+    }
+
     /// Back to Hub from a machine's page.
     pub fn pop_to_root(&self) {
         self.nav.pop_to_tag("hub");
@@ -490,7 +511,8 @@ impl HubPage {
             .map(|reach| format!("{} {:?}", reach.summary(), reach.overall()))
             .collect();
         let directory = Directory::new(&machines, &self.state.borrow().people);
-        let problems = needs_you::found(&machines, directory.as_ref());
+        let latest = self.state.borrow().latest.clone();
+        let problems = needs_you::found(&machines, directory.as_ref(), latest.as_deref());
         self.status.set_label(&needs_you::status(&problems));
         self.show_remote_page();
         self.show_hub_page(&cards);

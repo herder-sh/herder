@@ -168,6 +168,12 @@ struct ActivityTests {
                      machine("shared", "0.9.0", role: .member)]
         #expect(HerderVersionsSection.behind(fleet).map(\.machine.hostId) == ["old", "ancient"])
         #expect(HerderVersionsSection.behind([machine("a", "0.14.0"), machine("b", "0.14.0")]).isEmpty)
+        // A newer release puts every machine behind it, and names it.
+        let released = HerderVersionsSection.behind([machine("a", "0.14.0"), machine("b", "0.14.0")], latest: "0.15.1")
+        #expect(released.map(\.machine.hostId) == ["a", "b"])
+        #expect(released.map(\.newest) == ["0.15.1", "0.15.1"])
+        #expect(HerderRelease.version(fromTagURL: URL(string: "https://github.com/herder-sh/herder/releases/tag/v0.29.1")!) == "0.29.1")
+        #expect(HerderRelease.version(fromTagURL: URL(string: "https://github.com/herder-sh/herder/releases")!) == nil)
     }
 
     @Test func doneListsNewestFirstAndOtherGroupsInTheirOrder() {

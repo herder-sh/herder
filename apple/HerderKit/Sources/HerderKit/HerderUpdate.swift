@@ -108,14 +108,14 @@ struct HerderUpdateButton: View {
     }
 }
 
-/// The owned machines running an older herder than the newest one among them, each with its
-/// Update; for the Providers page, next to the CLIs.
+/// The owned machines running an older herder than the newest release, each with its Update;
+/// for the Providers page, next to the CLIs.
 // screen: herder-update
 struct HerderVersionsSection: View {
     let fleet: Fleet
 
     var body: some View {
-        let behind = Self.behind(fleet.machines)
+        let behind = Self.behind(fleet.machines, latest: HerderRelease.shared.newest())
         if !behind.isEmpty {
             ProvidersSection(title: "herder", note: "the machines’ own") {
                 SettingsGroup {
@@ -135,10 +135,13 @@ struct HerderVersionsSection: View {
     }
 
     /// The connected machines the user owns that run sessions on a herder older than the
-    /// newest of theirs, which a machine too old to say its version is.
-    nonisolated static func behind(_ machines: [Machine]) -> [(machine: Machine, newest: String)] {
+    /// newest one, which a machine too old to say its version is: the `latest` release when
+    /// known, else the newest of theirs.
+    nonisolated static func behind(_ machines: [Machine], latest: String? = nil) -> [(machine: Machine, newest: String)] {
         let owned = machines.filter { $0.role == .owner && $0.hosts.isEmpty && $0.connection == .connected }
-        guard let newest = owned.compactMap(\.herderVersion).max(by: { ProviderVersions.version($1, isNewerThan: $0) })
+        let versions = owned.compactMap(\.herderVersion) + (latest.map { [$0] } ?? [])
+        guard !owned.isEmpty,
+              let newest = versions.max(by: { ProviderVersions.version($1, isNewerThan: $0) })
         else { return [] }
         return owned.compactMap { machine in
             let older = machine.herderVersion.map { ProviderVersions.version(newest, isNewerThan: $0) } ?? true
