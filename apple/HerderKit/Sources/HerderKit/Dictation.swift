@@ -2,6 +2,9 @@ import AVFoundation
 import Herder
 import Observation
 import Speech
+#if os(iOS)
+import UIKit
+#endif
 @preconcurrency import WhisperKit
 
 /// A live transcription preview and one final insertion for the current draft.
@@ -37,7 +40,11 @@ final class Dictation {
         .map { (code: $0, name: Locale.current.localizedString(forLanguageCode: $0) ?? $0) }
         .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     private static let sampleRate = 16_000
-    private static let maximumSamples = 120 * sampleRate
+    /// A long recording is transcribed in segments of about this length while it is still
+    /// being recorded, so no engine meets a length limit and nothing said is ever dropped.
+    private static let segmentSamples = 30 * sampleRate
+    /// Each segment ends at the quietest moment of its last seconds, so no word is split.
+    private static let cutWindow = 10 * sampleRate
     private static let waveformBars = 16
     private static weak var active: Dictation?
     static var isActive: Bool { active != nil }
@@ -50,7 +57,7 @@ final class Dictation {
     private(set) var error: String?
     var canRetry: Bool { recentRecording != nil }
 
-    private struct Recording { let samples: [Float]; let decode: Decode }
+    private struct Recording { let segments: [[Float]]; let decode: Decode }
     private var recentRecording: Recording?
 
     @ObservationIgnored private let authorize: @MainActor () async -> Access
@@ -62,6 +69,9 @@ final class Dictation {
     @ObservationIgnored private var previewJob: Task<Void, Never>?
     @ObservationIgnored private var stopCapture: (() -> Void)?
     @ObservationIgnored private var forgetTask: Task<Void, Never>?
+    /// The words of each finished segment of the current recording, once transcribed.
+    @ObservationIgnored private var segmentWords: [String?] = []
+    @ObservationIgnored private var segmentJob: Task<Void, Never>?
 
     init(prepare: Prepare? = nil,
          capture: @escaping Capture = Dictation.record,
@@ -81,8 +91,8 @@ final class Dictation {
         let recognize: Decode
         switch engine {
         case .apple:
-            prepare = { try await ComposerApple.download(language: language, preferred: preferred) }
-            recognize = { samples, language in
+            prepare = self.prepare ?? { try await ComposerApple.download(language: language, preferred: preferred) }
+            recognize = decode ?? { samples, language in
                 try await ComposerApple.transcribe(samples, language: language, preferred: preferred)
             }
         case .whisper:
@@ -94,6 +104,7 @@ final class Dictation {
         forgetRecording()
         let id = begin()
         listening = true
+        Self.keepAwake(true)
         let job = Task { [weak self] in
             guard let self else { return }
             await run(id: id, language: language, prepare: prepare, decode: recognize, heard: heard)
@@ -120,11 +131,18 @@ final class Dictation {
         let job = Task { [weak self] in
             guard let self else { return }
             defer { if generation == id { reset() } }
-            do {
-                try await deliver(recentRecording.samples, id: id, language: language, decode: recentRecording.decode, heard: heard)
-            } catch {
-                if generation == id { self.error = "Dictation failed: \(error.localizedDescription)" }
+            var heardWords: [String] = []
+            for segment in recentRecording.segments {
+                do {
+                    heardWords.append(try await recentRecording.decode(segment, language))
+                } catch {
+                    if generation == id { self.error = "Dictation failed: \(error.localizedDescription)" }
+                    return
+                }
+                guard generation == id else { return }
             }
+            let words = Self.joined(heardWords)
+            if words.isEmpty { error = "No speech heard." } else { heard(words) }
         }
         self.job = job
         return job
@@ -153,32 +171,44 @@ final class Dictation {
             }
 
             waveform = Array(repeating: 0, count: Self.waveformBars)
-            var samples: [Float] = []
+            var current: [Float] = []
+            var segments: [[Float]] = []
+            var meter: [Float] = []
             var lastPreview = 0
-            var lastMeter = 0
             for await chunk in stream {
                 guard generation == id else { return }
-                let remaining = Self.maximumSamples - samples.count
-                samples.append(contentsOf: chunk.prefix(remaining))
-                if samples.count == Self.maximumSamples {
-                    stop()
-                    break
-                }
-                if listening, samples.count - lastMeter >= Self.sampleRate / 20 {
-                    let recent = samples.suffix(samples.count - lastMeter)
-                    let rms = (recent.reduce(Float.zero) { $0 + $1 * $1 } / Float(recent.count)).squareRoot()
+                current.append(contentsOf: chunk)
+                meter.append(contentsOf: chunk)
+                if listening, meter.count >= Self.sampleRate / 20 {
+                    let rms = (meter.reduce(Float.zero) { $0 + $1 * $1 } / Float(meter.count)).squareRoot()
                     waveform = Array(waveform.dropFirst()) + [min(1, rms * 10)]
-                    lastMeter = samples.count
+                    meter = []
+                }
+                // Close a segment and transcribe it now, one at a time, while recording goes on.
+                if current.count >= Self.segmentSamples {
+                    let cut = Self.quietestCut(current)
+                    let segment = Array(current[..<cut])
+                    current.removeFirst(cut)
+                    lastPreview = 0
+                    if Self.hasSpeech(segment) {
+                        let index = segments.count
+                        segments.append(segment)
+                        let previous = segmentJob
+                        segmentJob = Task { [weak self] in
+                            await previous?.value
+                            await self?.transcribe(segment, index: index, id: id, language: language, decode: decode)
+                        }
+                    }
                 }
                 // Whisper revises the current draft hypothesis as more audio arrives. Keep at
                 // most one preview in flight so inference never blocks microphone collection.
                 let interval = lastPreview == 0 ? Self.sampleRate : 2 * Self.sampleRate
-                if listening, previewJob == nil, samples.count - lastPreview >= interval,
-                   Self.hasSpeech(Array(samples.suffix(2 * Self.sampleRate))) {
-                    lastPreview = samples.count
-                    previewJob = Task { [weak self, samples] in
+                if listening, previewJob == nil, current.count - lastPreview >= interval,
+                   Self.hasSpeech(Array(current.suffix(2 * Self.sampleRate))) {
+                    lastPreview = current.count
+                    previewJob = Task { [weak self, current] in
                         guard let self else { return }
-                        await preview(samples, id: id, language: language, decode: decode)
+                        await preview(current, id: id, language: language, decode: decode)
                     }
                 }
             }
@@ -187,14 +217,39 @@ final class Dictation {
             previewJob?.cancel()
             await previewJob?.value
             guard generation == id else { return }
-            guard samples.count >= Self.sampleRate / 4, Self.hasSpeech(samples) else {
+            if current.count >= Self.sampleRate / 4, Self.hasSpeech(current) { segments.append(current) }
+            guard !segments.isEmpty else {
                 error = "No speech heard. Try a slightly longer phrase."
                 return
             }
+            await segmentJob?.value
+            guard generation == id else { return }
 
-            try await deliver(samples, id: id, language: language, decode: decode) { words in
-                rememberRecording(samples, decode: decode)
+            // Transcribe the last segment, and again any whose turn failed while recording.
+            var heardWords: [String] = []
+            var failure: Error?
+            for (index, segment) in segments.enumerated() {
+                if index < segmentWords.count, let words = segmentWords[index] {
+                    heardWords.append(words)
+                    continue
+                }
+                do {
+                    heardWords.append(try await decode(segment, language))
+                } catch {
+                    failure = failure ?? error
+                }
+                guard generation == id else { return }
+            }
+            let words = Self.joined(heardWords)
+            if !words.isEmpty {
+                rememberRecording(segments, decode: decode)
                 heard(words)
+            }
+            if let failure {
+                let action = words.isEmpty ? "Dictation failed" : "Part of the dictation could not be transcribed"
+                error = "\(action): \(failure.localizedDescription)"
+            } else if words.isEmpty {
+                error = "No speech heard."
             }
         } catch {
             guard generation == id else { return }
@@ -207,27 +262,47 @@ final class Dictation {
         EnergyVAD(energyThreshold: 0.003).voiceActivity(in: samples).contains(true)
     }
 
+    /// Where to end a segment: the middle of the quietest tenth of a second in its last seconds.
+    static func quietestCut(_ samples: [Float]) -> Int {
+        let frame = sampleRate / 10
+        var cut = samples.count
+        var quietest = Float.infinity
+        var start = max(0, samples.count - cutWindow)
+        while start + frame <= samples.count {
+            let energy = samples[start..<start + frame].reduce(Float.zero) { $0 + $1 * $1 }
+            if energy < quietest {
+                quietest = energy
+                cut = start + frame / 2
+            }
+            start += frame
+        }
+        return cut
+    }
+
+    private func transcribe(_ segment: [Float], index: Int, id: UUID, language: String?, decode: Decode) async {
+        guard generation == id, !Task.isCancelled else { return }
+        // A failure here is retried once recording ends.
+        let words = try? await decode(segment, language)
+        guard generation == id, let words else { return }
+        if segmentWords.count <= index { segmentWords += Array(repeating: nil, count: index + 1 - segmentWords.count) }
+        segmentWords[index] = words
+        if listening { partial = Self.joined(segmentWords.compactMap { $0 }) }
+    }
+
     private func preview(_ samples: [Float], id: UUID, language: String?, decode: Decode) async {
         defer { if generation == id { previewJob = nil } }
         guard generation == id, listening, !Task.isCancelled else { return }
         let words = try? await decode(samples, language).trimmingCharacters(in: .whitespacesAndNewlines)
         guard generation == id, listening, !Task.isCancelled, let words, !words.isEmpty else { return }
-        partial = words
+        partial = Self.joined(segmentWords.compactMap { $0 } + [words])
     }
 
-    private func deliver(_ samples: [Float], id: UUID, language: String?, decode: Decode,
-                         heard: @MainActor (String) -> Void) async throws {
-        let words = try await decode(samples, language).trimmingCharacters(in: .whitespacesAndNewlines)
-        guard generation == id else { return }
-        if words.isEmpty {
-            error = "No speech heard."
-        } else {
-            heard(words)
-        }
+    private static func joined(_ words: [String]) -> String {
+        words.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }.joined(separator: " ")
     }
 
-    private func rememberRecording(_ samples: [Float], decode: @escaping Decode) {
-        recentRecording = Recording(samples: samples, decode: decode)
+    private func rememberRecording(_ segments: [[Float]], decode: @escaping Decode) {
+        recentRecording = Recording(segments: segments, decode: decode)
         forgetTask = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(60)) } catch { return }
             self?.forgetRecording()
@@ -257,6 +332,7 @@ final class Dictation {
             return
         }
         listening = false
+        Self.keepAwake(false)
         waveform = []
         transcribing = true
         stopCapture = nil
@@ -278,10 +354,21 @@ final class Dictation {
         stopCapture?()
         stopCapture = nil
         job = nil
+        segmentJob?.cancel()
+        segmentJob = nil
+        segmentWords = []
+        if listening { Self.keepAwake(false) }
         listening = false
         preparingModel = false
         transcribing = false
         if Self.active === self { Self.active = nil }
+    }
+
+    /// The phone must not lock itself during a long dictation: that would end it.
+    private static func keepAwake(_ awake: Bool) {
+        #if os(iOS)
+        UIApplication.shared.isIdleTimerDisabled = awake
+        #endif
     }
 
     static func appending(_ words: String, to draft: String) -> String {
