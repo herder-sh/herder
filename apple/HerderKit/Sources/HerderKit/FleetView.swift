@@ -228,7 +228,7 @@ struct FleetView: View {
     /// Whether to listen nearby: in the foreground, past Welcome, with a machine that knows
     /// this device as a person, so it has machines to share.
     private var listensNearby: Bool {
-        Self.nearbyAllowed && scenePhase == .active && welcome == nil && fleet.machines.contains { $0.personId != nil }
+        Self.nearbyAllowed && NearbyApproval.foreground(scenePhase) && welcome == nil && fleet.machines.contains { $0.personId != nil }
     }
 
     /// The nearby card, up on its own unless another sheet is: it waits for that one to close.

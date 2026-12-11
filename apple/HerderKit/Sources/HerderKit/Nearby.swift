@@ -3,6 +3,7 @@ import Foundation
 import Herder
 import Observation
 import os
+import SwiftUI
 
 // Approving a new device from one nearby (P28.14): a Mac or iPhone with no machines asks a
 // device of yours next to it, which sends it the `herder://fleet` link Add › A device of yours
@@ -220,6 +221,8 @@ final class NearbyApproval {
     @ObservationIgnored private var connectingPeer: NearbyPeer?
     /// The agreement with the peer asking.
     @ObservationIgnored private var agreement: NearbyAgreement?
+    /// Went to the background while approving: stops once approving ends.
+    @ObservationIgnored private var stopsAfterApproving = false
     /// The devices Not now ignores, by peer id and by the name they give, until when. By name too,
     /// as a device that searches again comes back as a new peer.
     @ObservationIgnored private var ignored: [String: Date] = [:]
@@ -251,9 +254,25 @@ final class NearbyApproval {
         }
     }
 
-    /// Listens while herder is in the foreground, and only then.
+    /// Whether herder counts as in the foreground for listening: anything but the background.
+    /// Your passkey's Face ID or Touch ID sheet makes the scene inactive, and approving must
+    /// not stop listening under it.
+    nonisolated static func foreground(_ phase: ScenePhase) -> Bool {
+        phase != .background
+    }
+
+    /// Listens while herder is in the foreground, and only then. Going to the background while
+    /// approving stops once approving ends, so the link either goes or the request stays to
+    /// approve, never half sent.
     func foreground(_ active: Bool) {
-        if active { start() } else { stop() }
+        stopsAfterApproving = false
+        if active {
+            start()
+        } else if case .approving = state {
+            stopsAfterApproving = true
+        } else {
+            stop()
+        }
     }
 
     func start() {
@@ -263,6 +282,7 @@ final class NearbyApproval {
     }
 
     func stop() {
+        stopsAfterApproving = false
         guard state != .off else { return }
         move(.off)
         problem = nil
@@ -377,6 +397,7 @@ final class NearbyApproval {
         guard case .asking(let request) = state, let agreement else { return }
         move(.approving(request))
         problem = nil
+        defer { if stopsAfterApproving { stop() } }
         do {
             try await confirm()
             let sealed = try agreement.seal(try await share())

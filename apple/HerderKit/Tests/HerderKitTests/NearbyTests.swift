@@ -2,6 +2,7 @@ import AuthenticationServices
 import Foundation
 import Herder
 @testable import HerderKit
+import SwiftUI
 import Testing
 
 /// Approving a new device from one nearby, over fake transports: no radio.
@@ -21,6 +22,8 @@ import Testing
         var joined: [FleetLink] = []
         var confirmed = 0
         var shared = 0
+        /// Runs while your passkey's Face ID sheet is up.
+        var whileConfirming: (@MainActor (Pair) -> Void)?
 
         /// `approver` is the device of yours, `joiner` the new one, by the names they give.
         init(approver: String = "Tomas’s iPhone", joiner: String = "Studio Mac", confirm: NearbyApproval.Confirm? = nil) {
@@ -29,6 +32,7 @@ import Testing
             var me: Pair?
             approval = NearbyApproval(transport: phone, confirm: {
                 me?.confirmed += 1
+                if let me { me.whileConfirming?(me) }
                 try await confirm?()
             }, share: {
                 me?.shared += 1
@@ -308,6 +312,66 @@ import Testing
         // Back in the foreground it listens again.
         pair.approval.foreground(true)
         #expect(pair.approval.state == .listening && pair.phone.starts == 2)
+    }
+
+    /// Only the background stops listening: the passkey's Face ID or Touch ID sheet makes the
+    /// scene inactive, and that is still the foreground.
+    @Test func onlyTheBackgroundIsOutOfTheForeground() {
+        #expect(NearbyApproval.foreground(.active))
+        #expect(NearbyApproval.foreground(.inactive))
+        #expect(!NearbyApproval.foreground(.background))
+    }
+
+    /// Face ID makes the scene inactive while you approve: the transport stays up, and the link
+    /// goes.
+    @Test func faceIDDuringApprovingKeepsTheTransportUp() async {
+        let pair = Pair()
+        pair.approval.foreground(NearbyApproval.foreground(.active))
+        pair.join.start()
+        pair.air.connect(pair.phone, pair.mac)
+        pair.air.flush()
+        pair.whileConfirming = { $0.approval.foreground(NearbyApproval.foreground(.inactive)) }
+        await pair.approval.approve()
+        pair.air.flush()
+        #expect(pair.phone.stops == 0)
+        #expect(pair.approval.state == .sent("Studio Mac"))
+        #expect(pair.join.state == .joined("Tomas’s iPhone"))
+    }
+
+    /// The background while listening stops at once.
+    @Test func theBackgroundWhileListeningStops() {
+        let pair = Pair()
+        pair.approval.foreground(NearbyApproval.foreground(.active))
+        pair.approval.foreground(NearbyApproval.foreground(.background))
+        #expect(pair.approval.state == .off && pair.phone.stops == 1)
+    }
+
+    /// The background while approving stops only once approving ends: the link still goes.
+    @Test func theBackgroundWhileApprovingStopsOnceItEnds() async {
+        let pair = Pair()
+        pair.meet()
+        var stopsWhileConfirming = -1
+        pair.whileConfirming = {
+            $0.approval.foreground(false)
+            stopsWhileConfirming = $0.phone.stops
+        }
+        await pair.approval.approve()
+        pair.air.flush()
+        #expect(stopsWhileConfirming == 0, "not under Face ID")
+        #expect(pair.join.state == .joined("Tomas’s iPhone"))
+        #expect(pair.approval.state == .off && pair.phone.stops == 1)
+    }
+
+    /// Back in the foreground before approving ends, it keeps listening.
+    @Test func theForegroundAgainWhileApprovingKeepsListening() async {
+        let pair = Pair()
+        pair.meet()
+        pair.whileConfirming = {
+            $0.approval.foreground(false)
+            $0.approval.foreground(true)
+        }
+        await pair.approval.approve()
+        #expect(pair.approval.state == .sent("Studio Mac") && pair.phone.stops == 0)
     }
 
     /// Not now ignores that device for ten minutes, even searching again as a new peer, then
