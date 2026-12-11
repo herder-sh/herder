@@ -409,7 +409,8 @@ the Claim your machines sheet that came up on launch and Fleet's claim banner.
   claim straight away: no QR, no iPhone, Touch ID on the Mac approves. While **This Mac** is up
   the sheet says "Waiting for herder on this Mac…" until the service answers on 127.0.0.1, then
   that it is running (and to run `herder claim` if the link didn't open). A machine claimed
-  here is saved at 127.0.0.1 first, so it lists as This Mac. There is no loopback claim
+  here is saved at 127.0.0.1 first, so it lists as This Mac. This Mac is linked to a hub you own at
+  Done without the backup offer (`Fleet.linkToHub`), as Welcome links it. There is no loopback claim
   endpoint: any local account could read it, while `open` reaches only this GUI session. The Mac watches the
   clipboard and goes on as soon as a herder link is copied; the link can be pasted into the
   field too, and the hint says machines on Tailscale need Tailscale on this Mac. The iPhone's
@@ -731,6 +732,13 @@ A device with no machines shows Welcome full screen, in place of the tabs or the
   sign-in step, `JoinFleetContent` with **Sign in with Face ID**, then **Done**), not in a sheet
   over it, so a returning person signs in with the passkey they have and never becomes a second
   person.
+  On the direct-download Mac app (`ThisMacAgent.bundled`), **Done** goes on to one last step
+  instead (`RunAgentsStep`): "Run agents on this Mac too?" with **Run agents here** and **Not
+  now**. Run agents here turns on the bundled LaunchAgent, waits for its daemon, approves its
+  `herder claim` link with Touch ID and links it to a hub you own (`Fleet.linkToHub`), with one
+  progress line, and a line with **Open System Settings** if macOS asks to allow herder in Login
+  Items. Not now ends Welcome; the switch stays in Add › This Mac. The iPhone and the TestFlight
+  Mac app have no such step. The question is asked once, at the end, never as an upfront mode.
 - **Explore a demo**, quietly under the two. A teammate's invite line ("Got an invite from a
   teammate? Open it") shows once the app can open `herder://invite` links; `WelcomeView(invite:)`
   takes it.

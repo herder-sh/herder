@@ -329,10 +329,19 @@ struct AddMachineSheet: View {
     }
 
     /// Once done, asks the machines for your devices again, and offers a hub you own to back
-    /// a new machine up to, linking it at once, unless it backs up somewhere already.
+    /// a new machine up to, linking it at once, unless it backs up somewhere already. This Mac
+    /// is linked without the offer, as Welcome links it.
     private func settle() async {
         guard case .done(let target, let hostId) = step else { return }
         await people.reload(fleet.machines)
+        if source == .thisMac, case .machine = target, runsSessions(hostId) {
+            do {
+                try await fleet.linkToHub(hostId)
+            } catch {
+                self.error = "Not linked to your hub: \(describe(error))"
+            }
+            return
+        }
         guard case .machine = target, runsSessions(hostId), let hub = fleet.backupHubs(for: hostId).first,
               case .nowhere? = try? await fleet.backupLink(of: hostId)
         else { return }

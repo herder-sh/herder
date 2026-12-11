@@ -30,6 +30,8 @@ final class WelcomeFlow {
         case code
         /// Signing in to the machines another device of yours shared (`shared`).
         case signIn
+        /// Signed in: whether this Mac runs agents too, on the direct-download Mac app only.
+        case runAgents
     }
 
     /// Where the first machine's herder comes from, which decides what to run there.
@@ -69,7 +71,7 @@ final class WelcomeFlow {
     /// Which of You · Machine · Approve the step is, and 3 once all are done; nil for the choice.
     var progress: Int? {
         switch step {
-        case .choice, .nearby, .code, .signIn: nil
+        case .choice, .nearby, .code, .signIn, .runAgents: nil
         case .name: 0
         case .machine: 1
         case .approve: 2
@@ -79,8 +81,26 @@ final class WelcomeFlow {
 
     /// Whether a machine added another way ends Welcome: not while the new path is approving
     /// its machine or showing it is done, nor while signing in to shared machines, whose first
-    /// one signed in is not the last.
-    var yieldsToAMachine: Bool { ![Step.approve, .done, .signIn].contains(step) }
+    /// one signed in is not the last, nor while asking whether this Mac runs agents.
+    var yieldsToAMachine: Bool { ![Step.approve, .done, .signIn, .runAgents].contains(step) }
+
+    /// Whether signing in ends by asking if this Mac runs agents too: only the direct-download
+    /// Mac app bundles herder's daemon.
+    static var asksToRunAgents: Bool {
+        #if os(macOS)
+        ThisMacAgent.bundled
+        #else
+        false
+        #endif
+    }
+
+    /// Signed in to your other device's machines: asks whether this Mac runs agents too, where
+    /// it can; false when Welcome is done.
+    func signedIn() -> Bool {
+        guard Self.asksToRunAgents else { return false }
+        go(.runAgents)
+        return true
+    }
 
     func begin() { go(.name) }
 
@@ -103,7 +123,7 @@ final class WelcomeFlow {
 
     func back() {
         switch step {
-        case .choice, .done: break
+        case .choice, .done, .runAgents: break
         case .name, .nearby, .code: go(.choice)
         case .signIn:
             shared = nil
@@ -250,7 +270,19 @@ struct WelcomeView: View {
         }
     }
 
-    private var screen: some View {
+    @ViewBuilder private var screen: some View {
+        #if os(macOS)
+        if flow.step == .runAgents {
+            RunAgentsStep(fleet: fleet) { finish(nil) }
+        } else {
+            welcomeScreen
+        }
+        #else
+        welcomeScreen
+        #endif
+    }
+
+    private var welcomeScreen: some View {
         WelcomeScreen(flow: flow, invite: invite, existing: existing, nearby: nearby, join: join, scan: scan,
                       paste: { flow.take(Clipboard.string) },
                       approve: { await flow.approve { request, name in
@@ -308,6 +340,8 @@ struct WelcomeScreen: View {
         case .nearby: nearbyStep
         case .code: codeStep
         case .signIn: signInStep
+        // WelcomeView draws it, with the fleet it runs on.
+        case .runAgents: EmptyView()
         }
     }
 
@@ -501,9 +535,11 @@ struct WelcomeScreen: View {
                     .keyboardShortcut(.defaultAction)
                     .accessibilityIdentifier("join-fleet")
                 } else if join.signedIn > 0 {
-                    WelcomeButton(title: join.pending > 0 ? "Done for now" : "Done") { finish(nil) }
-                        .keyboardShortcut(.defaultAction)
-                        .accessibilityIdentifier("join-done")
+                    WelcomeButton(title: join.pending > 0 ? "Done for now" : "Done") {
+                        if !flow.signedIn() { finish(nil) }
+                    }
+                    .keyboardShortcut(.defaultAction)
+                    .accessibilityIdentifier("join-done")
                 }
             }
         } else {

@@ -1,5 +1,6 @@
 #if os(macOS)
 import Foundation
+import Herder
 import ServiceManagement
 import SwiftUI
 
@@ -150,6 +151,118 @@ struct RunAgentsHereRow: View {
     private var hint: String {
         if agent.needsApproval { return "Allow herder in System Settings › Login Items" }
         return agent.on ? "Starts at every login" : "Starts herder in the background"
+    }
+}
+
+/// Welcome's last step after signing in, on the direct-download Mac app: whether this Mac runs
+/// agents too. Run agents here turns the agent on, approves the daemon it starts with your
+/// passkey, and links it to a hub you own, as Add › This Mac does; Not now leaves that switch
+/// to Add › This Mac.
+struct RunAgentsStep: View {
+    let fleet: Fleet
+    /// Ends Welcome.
+    let done: () -> Void
+    @State private var agent = ThisMacAgent.shared
+    /// Bumped by Run agents here; the work runs while this step shows.
+    @State private var attempt = 0
+    @State private var running = false
+    /// What it is doing, in one line.
+    @State private var progress: String?
+    @State private var problem: String?
+    /// This Mac is yours, though not linked to your hub: Done goes on.
+    @State private var approved = false
+
+    var body: some View {
+        WelcomePage(title: "Run agents on this Mac too?",
+                    subtitle: "Sessions you start from your other devices can run here.",
+                    hint: running || approved ? "" : "Uses \(Biometry.name) once.") {
+            if running && agent.needsApproval {
+                HStack(alignment: .firstTextBaseline, spacing: Space.p8) {
+                    Text("Allow herder in System Settings › Login Items.")
+                        .font(Theme.body).foregroundStyle(Theme.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button("Open System Settings") { SMAppService.openSystemSettingsLoginItems() }
+                        .buttonStyle(.secondary)
+                        .controlSize(.small)
+                }
+                .accessibilityIdentifier("run-agents-login-items")
+            } else if let progress {
+                HStack(spacing: Space.p8) {
+                    ProgressView().controlSize(.small)
+                    Text(progress).font(Theme.body).foregroundStyle(Theme.secondary)
+                }
+                .accessibilityIdentifier("run-agents-progress")
+            }
+            if let problem {
+                Callout(approved ? Tone.warning : Tone.danger,
+                        title: approved ? "This Mac isn’t linked to your hub" : "Agents aren’t running here",
+                        message: problem)
+                    .accessibilityIdentifier("run-agents-problem")
+            }
+        } dock: {
+            if approved {
+                WelcomeButton(title: "Done", action: done)
+                    .keyboardShortcut(.defaultAction)
+                    .accessibilityIdentifier("run-agents-done")
+            } else {
+                WelcomeButton(title: "Not now", kind: .secondary, action: done)
+                    .accessibilityIdentifier("run-agents-not-now")
+                WelcomeButton(title: "Run agents here", busy: running) { attempt += 1 }
+                    .disabled(running)
+                    .keyboardShortcut(.defaultAction)
+                    .accessibilityIdentifier("run-agents-here")
+            }
+        }
+        .task(id: attempt) {
+            guard attempt > 0 else { return }
+            await run()
+        }
+    }
+
+    /// Turns the agent on, waits for its daemon, approves it with your passkey and links it to
+    /// your hub, then ends Welcome. Closing the passkey prompt leaves it to try again.
+    private func run() async {
+        running = true
+        problem = nil
+        defer {
+            running = false
+            progress = nil
+        }
+        if !agent.on {
+            agent.turnOn()
+            if let error = agent.error {
+                problem = error
+                return
+            }
+        }
+        let hostId: HostId
+        do {
+            progress = "Starting herder on this Mac…"
+            while !(await LocalHerder.listening()) {
+                // Follows Login Items, where macOS may ask to allow herder first.
+                agent.refresh()
+                try await Task.sleep(for: .seconds(1))
+            }
+            progress = "Approving this Mac…"
+            guard case .approve(let request) = try await ThisMacAgent.claimLink(), request.kind == .machine
+            else { throw ThisMacClaimError(message: "") }
+            guard let approvedHost = try await fleet.approve(request, with: passkeyAuthenticator()) else { return }
+            hostId = approvedHost
+        } catch {
+            if !isCancelled(error) { problem = describe(error) }
+            return
+        }
+        approved = true
+        if !fleet.backupHubs(for: hostId).isEmpty {
+            progress = "Linking this Mac to your hub…"
+            do {
+                try await fleet.linkToHub(hostId)
+            } catch {
+                problem = describe(error)
+                return
+            }
+        }
+        done()
     }
 }
 #endif
