@@ -86,6 +86,8 @@ fn activate(
     let window = MainWindow::new(Some(app));
     if demo {
         window.set_demo();
+    } else {
+        window.watch_releases();
     }
     window.show_splash();
     let client = if demo { open_demo() } else { open_client() };

@@ -42,8 +42,9 @@ extension HubProblem {
     /// that know you by an earlier setup, a device of yours missing from
     /// a machine you own, a signed-out account, then herder and CLI updates. `directory` is nil
     /// until the machines list their people.
+    /// `latest` is the newest herder release, when known.
     static func found(machines: [Machine], overview: ProvidersOverview, unclaimed: Bool,
-                      directory: Directory?) -> [HubProblem] {
+                      directory: Directory?, latest: String? = nil) -> [HubProblem] {
         // A machine that isn't connected needs nothing from you: a laptop asleep or away is
         // expected, and the machine list already shows it offline.
         var found: [HubProblem] = []
@@ -63,7 +64,7 @@ extension HubProblem {
                 detail: "Sessions on \(signedOut.place.name) can’t use this login until someone signs in again.",
                 action: "Sign In…", fix: .signIn(loginId: login.id)))
         }
-        let behind = HerderVersionsSection.behind(machines).filter { $0.machine.herderVersion != nil }
+        let behind = HerderVersionsSection.behind(machines, latest: latest).filter { $0.machine.herderVersion != nil }
         if let newest = behind.first?.newest {
             let versions = Set(behind.compactMap { $0.machine.herderVersion })
             let names = Directory.list(behind.map { $0.machine.name })
@@ -90,7 +91,8 @@ extension HubProblem {
 
     @MainActor static func found(fleet: Fleet, directory: Directory?) -> [HubProblem] {
         var problems = Self.found(machines: fleet.machines, overview: ProvidersOverview(fleet: fleet),
-                                  unclaimed: fleet.hasUnclaimed, directory: directory)
+                                  unclaimed: fleet.hasUnclaimed, directory: directory,
+                                  latest: HerderRelease.shared.newest())
         if let app = AppUpdate.shared?.found { problems.append(appUpdate(app)) }
         return problems
     }

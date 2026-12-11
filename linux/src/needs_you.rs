@@ -38,9 +38,9 @@ pub struct Problem {
     pub fix: Fix,
 }
 
-/// The connected machines you own that run sessions on a herder older than the newest of
-/// theirs, with that newest.
-pub fn behind(machines: &[Machine]) -> Vec<(&Machine, String)> {
+/// The connected machines you own that run sessions on a herder older than the newest one:
+/// the `latest` release when known, else the newest of theirs; with that newest.
+pub fn behind<'a>(machines: &'a [Machine], latest: Option<&str>) -> Vec<(&'a Machine, String)> {
     let owned: Vec<&Machine> = machines
         .iter()
         .filter(|m| {
@@ -52,6 +52,7 @@ pub fn behind(machines: &[Machine]) -> Vec<(&Machine, String)> {
     let Some(newest) = owned
         .iter()
         .filter_map(|m| m.herder_version.clone())
+        .chain(latest.map(str::to_owned))
         .reduce(|a, b| if is_newer(&b, &a) { b } else { a })
     else {
         return Vec::new();
@@ -69,7 +70,12 @@ pub fn behind(machines: &[Machine]) -> Vec<(&Machine, String)> {
 
 /// Everything to deal with across `machines`, problems first, then suggestions: a device of
 /// yours missing from a machine you own, a signed-out account, then herder and CLI updates.
-pub fn found(machines: &[Machine], directory: Option<&Directory>) -> Vec<Problem> {
+/// `latest` is the newest herder release, when known.
+pub fn found(
+    machines: &[Machine],
+    directory: Option<&Directory>,
+    latest: Option<&str>,
+) -> Vec<Problem> {
     let mut found = Vec::new();
     if let Some(directory) = directory {
         found.extend(missing_devices(directory));
@@ -97,7 +103,7 @@ pub fn found(machines: &[Machine], directory: Option<&Directory>) -> Vec<Problem
             });
         }
     }
-    let behind: Vec<(&Machine, String)> = behind(machines)
+    let behind: Vec<(&Machine, String)> = behind(machines, latest)
         .into_iter()
         .filter(|(m, _)| m.herder_version.is_some())
         .collect();
@@ -311,7 +317,7 @@ mod tests {
             }],
             teammates: Vec::new(),
         };
-        let problems = found(&[a, b], Some(&directory));
+        let problems = found(&[a, b], Some(&directory), None);
         let said: Vec<(&str, &str, &str)> = problems
             .iter()
             .map(|p| (p.title.as_str(), p.detail.as_str(), p.action.as_str()))
@@ -332,5 +338,26 @@ mod tests {
             ]
         );
         assert_eq!(status(&problems), "1 needs you");
+    }
+
+    #[test]
+    fn a_newer_release_names_every_machine_behind_it() {
+        let mut a = machine("a", "trash-can-01", Vec::new());
+        a.herder_version = Some("0.28.4".to_owned());
+        let mut b = machine("b", "work-mbp", Vec::new());
+        b.herder_version = Some("0.28.4".to_owned());
+        let problems = found(&[a, b], None, Some("0.29.1"));
+        let update = problems
+            .iter()
+            .find(|p| p.id == "herder-update")
+            .map(|p| (p.title.as_str(), p.detail.as_str(), p.action.as_str()));
+        assert_eq!(
+            update,
+            Some((
+                "herder 0.29.1 is out",
+                "trash-can-01 and work-mbp run 0.28.4.",
+                "Update all 2"
+            ))
+        );
     }
 }

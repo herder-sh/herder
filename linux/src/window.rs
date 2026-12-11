@@ -739,6 +739,11 @@ impl MainWindow {
         self.hub.set_ops(ops);
     }
 
+    /// Has Hub name the newest herder release, asked once a day.
+    pub fn watch_releases(&self) {
+        self.hub.watch_releases();
+    }
+
     /// Keeps what Remote access saw working from outside in `sightings`.
     pub fn set_sightings(&self, sightings: crate::remote::Sightings) {
         self.hub.set_sightings(sightings);
