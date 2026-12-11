@@ -485,6 +485,10 @@ impl MachineOps for Fleet {
     }
 }
 
+/// What a refusal says when the machine's herder doesn't know the command.
+pub const NEWER_HERDER: &str =
+    "The herder on that machine is too old for this. Update it, then try again.";
+
 /// A client error as a sentence for the UI: what failed and what to do next, in the words the
 /// Mac and iPhone apps use. The client's own `Display` is terse, for logs.
 pub fn describe(err: Error) -> String {
@@ -502,7 +506,7 @@ pub fn describe(err: Error) -> String {
         Error::Rejected { info }
             if info.code == ErrorCode::BadRequest && info.message.contains("unknown variant `") =>
         {
-            "The herder on that machine is too old for this. Update it, then try again.".to_owned()
+            NEWER_HERDER.to_owned()
         }
         Error::Rejected { info } => info.message,
         Error::Closed => {

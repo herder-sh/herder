@@ -965,7 +965,8 @@ fn integrations_screenshots() {
     capture(&window.dialog(), &dir.join("add-bot.png"));
 }
 
-/// Web artifacts in Integrations, on a bucket, and their page with a check that found the
+/// Web artifacts in Integrations, on a bucket and so installed, with a second hub too old for
+/// them that gets no row, and their page with a check that found the
 /// storage's keys refused:
 /// `cargo test -p herder-gtk web_artifacts_screenshots -- --ignored` writes them to
 /// `docs/screenshots/linux-web-artifacts/`.
@@ -979,7 +980,7 @@ fn web_artifacts_screenshots() {
     }
     let dir = out_dir("linux-web-artifacts");
     let window = MainWindow::new(None);
-    window.set_sender(crate::view_tests::web_artifacts_sender(
+    let serves = crate::view_tests::web_artifacts_sender(
         std::rc::Rc::default(),
         herder_protocol::WebArtifactSettings {
             enabled: true,
@@ -993,8 +994,21 @@ fn web_artifacts_screenshots() {
                 path_style: true,
             },
         },
+    );
+    // office-hub is the user's too, but its herder is too old for web artifacts: it gets no row.
+    window.set_sender(std::rc::Rc::new(
+        move |host_id: herder_protocol::HostId, command: herder_protocol::CommandBody| {
+            if host_id == herder_protocol::HostId::new("office-hub")
+                && matches!(command, herder_protocol::CommandBody::GetWebArtifacts)
+            {
+                return Box::pin(async { Err(crate::app::NEWER_HERDER.to_owned()) });
+            }
+            serves(host_id, command)
+        },
     ));
-    window.show_machines(&crate::view_tests::two_hubs());
+    let mut machines = crate::view_tests::two_hubs();
+    machines[1].role = Some(herder_protocol::Role::Owner);
+    window.show_machines(&machines);
     window.present();
     window.set_size(1200, 760);
     window.pick_for_test(crate::lists::Section::Integrations);

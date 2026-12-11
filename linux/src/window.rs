@@ -2124,6 +2124,11 @@ impl MainWindow {
         rows
     }
 
+    /// The page Hub shows: itself, or a page it opened.
+    pub fn hub_page_for_test(&self) -> Option<adw::NavigationPage> {
+        self.hub.widget().visible_page()
+    }
+
     /// Back to Hub from a page it opened.
     pub fn hub_pop_to_root_for_test(&self) {
         self.hub.pop_to_root();

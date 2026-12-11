@@ -393,12 +393,13 @@ struct Drawn {
 }
 
 /// An owned hub's web artifacts, as their row says: the hub, its name when there are several
-/// to tell apart, and whether they are on.
+/// to tell apart, and whether they are on. On, they are installed; else available.
 #[derive(Clone, PartialEq)]
 struct WebRow {
     hub: HostId,
     name: Option<String>,
     status: String,
+    on: bool,
 }
 
 /// Integrations, with the bot pages it opens. Cheap to clone.
@@ -694,20 +695,21 @@ impl IntegrationsPage {
         self.state.borrow_mut().drawn = Some(drawn);
     }
 
-    /// Each owned hub's web artifacts row.
+    /// Each owned hub's web artifacts row. A hub whose herder is too old to serve them has none:
+    /// the catalog lists what the fleet can use, not each machine that can't.
     fn web_rows(&self) -> Vec<WebRow> {
         let state = self.state.borrow();
-        let hubs = crate::web_artifacts::hubs(&state.machines);
+        let hubs: Vec<_> = crate::web_artifacts::hubs(&state.machines)
+            .into_iter()
+            .map(|hub| (hub, state.web.get(&hub.host_id).and_then(Option::as_ref)))
+            .filter(|(_, web)| !matches!(web, Some(Err(why)) if why == crate::app::NEWER_HERDER))
+            .collect();
         hubs.iter()
-            .map(|hub| WebRow {
+            .map(|(hub, web)| WebRow {
                 hub: hub.host_id.clone(),
                 name: (hubs.len() > 1).then(|| hub.name.clone()),
-                status: state
-                    .web
-                    .get(&hub.host_id)
-                    .and_then(Option::as_ref)
-                    .map(crate::web_artifacts::status)
-                    .unwrap_or_default(),
+                status: web.map(crate::web_artifacts::status).unwrap_or_default(),
+                on: matches!(web, Some(Ok(web)) if web.settings.enabled),
             })
             .collect()
     }
@@ -725,12 +727,13 @@ impl IntegrationsPage {
             self.page.remove(&group);
         }
         let mut groups = Vec::new();
-        if !installed.is_empty() || asking || !notes.is_empty() {
+        let (on, off): (Vec<&WebRow>, Vec<&WebRow>) = web.iter().partition(|entry| entry.on);
+        if !installed.is_empty() || !on.is_empty() || asking || !notes.is_empty() {
             let group = adw::PreferencesGroup::builder().title("Installed").build();
             if !notes.is_empty() {
                 group.set_description(Some(&notes.join("\n")));
             }
-            if installed.is_empty() && asking {
+            if installed.is_empty() && on.is_empty() && asking {
                 group.add(
                     &adw::ActionRow::builder()
                         .title("Asking your machines…")
@@ -739,6 +742,9 @@ impl IntegrationsPage {
             }
             for bot in installed {
                 group.add(&self.installed_row(bot));
+            }
+            for entry in &on {
+                group.add(&self.web_row(entry));
             }
             groups.push(group);
         }
@@ -761,7 +767,7 @@ impl IntegrationsPage {
             row.add_suffix(&install);
             available.add(&row);
         }
-        for entry in web {
+        for entry in off {
             available.add(&self.web_row(entry));
         }
         // The rest of the catalog is not ready: its names, in one quiet line.

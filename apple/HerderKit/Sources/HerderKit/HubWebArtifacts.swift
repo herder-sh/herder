@@ -147,6 +147,16 @@ extension HubWebArtifacts {
             web.settings.enabled ? ["On", web.settings.publicUrl].compactMap(\.self).joined(separator: " · ") : "Off"
         }
     }
+
+    /// Whether they are on: set up, so Integrations lists them as installed.
+    var isOn: Bool {
+        if case .loaded(let web) = web { web.settings.enabled } else { false }
+    }
+
+    /// Whether the hub's herder is too old to serve them: Integrations lists no row for it.
+    var tooOld: Bool {
+        if case .failed(let why) = web { why == HerderError.newerHerder } else { false }
+    }
 }
 
 /// Web artifacts on a hub, opened from Integrations, for its owners: the hub's web artifact

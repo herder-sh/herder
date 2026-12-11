@@ -93,7 +93,7 @@ the project header's gear).
 | session | fills the rest | replaces the list, with **Back** | pushed; tab bar hidden |
 | inspector | 300 pt side pane in the session | side pane | sheet (§6) |
 | new session | `ProjectPicker` sheet, draft in the session pane | same | sheet, then the draft full screen (`fullScreenCover`) |
-| object pages (§8.5) | the main area, under a breadcrumb; ⌘[ goes back | same | pushed on the tab's stack |
+| object pages (§8.5) | the main area, under a back button at the top-left; ⌘[ goes back | same | pushed on the tab's stack |
 | sheets | centred, 560 pt wide (`SheetScaffold`) | same | system sheet, full width |
 
 Rules:
@@ -155,7 +155,7 @@ Rules:
   forgotten, and the project opens on its list as before.
 - **Back always returns to where the user came from**: the stack's back button on iPhone,
   `ListAndSession`'s Back on narrow regular, `ChildBanner`'s Back (⌘[) from a child to its
-  parent, a page's breadcrumb (`PageTrail`, ⌘[) to what it opened over.
+  parent, a page's back button (`PageTrail`, ⌘[) to what it opened over.
 
 Screenshots: `mac-home.png` (rail), `mac-sidebar-expanded.png`, `mac-narrow.png`,
 `ios-home.png`; the stalled-work line in `stalled-work-mac.png`, `stalled-work-rail-mac.png`,
@@ -1150,8 +1150,8 @@ adopts them; nothing new is drawn by hand where a component exists. `DesignGalle
 
 Objects get pages, actions get sheets. A machine, an account, a project's settings, a hub and
 a provider's sub-agent are a `Page`. On the Mac and iPad a page opens over its section in the
-main area (`PageStack` in `DesktopShell`), under a breadcrumb of the section and each page on
-the way ("Hub › trash-can-01"), each crumb a way back to it and ⌘[ one step back
+main area (`PageStack` in `DesktopShell`), under a bar with a back button at the top-left that
+names where it goes ("‹ Hub", ⌘[) and the page's name, as System Settings' toolbar
 (`PageTrail`); choosing a section in the sidebar, even the one shown, closes its pages. On iPhone
 the same page is pushed on the tab's `NavigationStack` (`NavRoute.page`). Views open and close
 pages through the environment's `pages` (`PageNavigator`), so they need not know which.

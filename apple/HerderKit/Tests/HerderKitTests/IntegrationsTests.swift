@@ -95,6 +95,45 @@ import Testing
         await web.reload()
         #expect(web.status == "Off")
     }
+
+    /// Web artifacts are the hub's: one row, for the hub that serves them, under Installed once
+    /// on. A hub whose herder is too old to answer gets no row of its own.
+    @Test func webArtifactsAreOneRowForTheHubThatServesThem() async {
+        let serves = FakeWebArtifactsHub().model()
+        await serves.reload()
+        let old = tooOldWebArtifacts()
+        await old.reload()
+        #expect(old.tooOld)
+        #expect(!serves.tooOld)
+        let vault = machine("h-hub", name: "herder-vault-0", sessions: [])
+        let draugelis = machine("draugelis", name: "draugelis", sessions: [])
+        let rows = WebArtifactRows(hubs: [vault, draugelis], web: ["h-hub": serves, "draugelis": old])
+        #expect(rows.installed.map(\.hostId) == ["h-hub"])
+        #expect(rows.available.isEmpty)
+        // One hub listed: its row needs no name.
+        #expect(!rows.named)
+        // Off, they are there to set up.
+        let off = FakeWebArtifactsHub()
+        off.settings.enabled = false
+        let model = off.model()
+        await model.reload()
+        let offRows = WebArtifactRows(hubs: [vault, draugelis], web: ["h-hub": model, "draugelis": old])
+        #expect(offRows.installed.isEmpty)
+        #expect(offRows.available.map(\.hostId) == ["h-hub"])
+    }
+
+    /// A page's back button names the page under it, or the section.
+    @Test func aPagesBackButtonNamesWhereItGoes() {
+        #expect(PageTrail.backTitle(["Integrations", "draugelis"]) == "Integrations")
+        #expect(PageTrail.backTitle(["Hub", "You", "Recovery"]) == "You")
+    }
+}
+
+/// Web artifacts on a hub whose herder is older than this app: it refuses the command.
+@MainActor func tooOldWebArtifacts(hub: HostId = "draugelis") -> HubWebArtifacts {
+    HubWebArtifacts(hub: hub) { _ in
+        throw HerderError.Rejected(info: ErrorInfo(code: .badRequest, message: "unknown variant `get_web_artifacts`"))
+    }
 }
 
 #if os(macOS)
@@ -130,13 +169,22 @@ import SwiftUI
         guard case .opened(let fleet) = Profile.open(at: temporaryProfile(), client: "test") else {
             throw CancellationError()
         }
-        fleet.setMachinesForTesting(hubLoginFleetMachines().filter(\.isHub))
+        // A second hub of the user's whose herder is too old for web artifacts: it gets no row.
+        let host = FleetHost(hostId: "devbox", hostName: "devbox", online: true, lastSeen: Date.now.ISO8601Format())
+        fleet.setMachinesForTesting(hubLoginFleetMachines().filter(\.isHub)
+            + [machine("draugelis", name: "draugelis", sessions: [], hosts: [host])])
         let web = FakeWebArtifactsHub().model()
+        await web.reload()
+        let old = tooOldWebArtifacts()
+        await old.reload()
         for scheme in [ColorScheme.dark, .light] {
-            try await shoot(IntegrationsView(fleet: fleet, sheet: .constant(nil), web: ["h-hub": web]), scheme: scheme,
-                            size: CGSize(width: 900, height: 560),
+            try await shoot(IntegrationsView(fleet: fleet, sheet: .constant(nil), web: ["h-hub": web, "draugelis": old]),
+                            scheme: scheme, size: CGSize(width: 900, height: 560),
                             named: "integrations-web-artifacts-mac\(scheme == .light ? "-light" : "").png")
         }
+        try await shoot(IntegrationsView(fleet: fleet, sheet: .constant(nil), web: ["h-hub": web, "draugelis": old])
+                            .environment(\.touchLayout, true),
+                        size: CGSize(width: 390, height: 700), named: "integrations-web-artifacts-iphone.png")
     }
 
     private func window(page: Page? = nil) throws -> some View {

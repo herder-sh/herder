@@ -2,7 +2,7 @@ import Herder
 import SwiftUI
 
 /// An object that opens as a page (`DetailPage`): in the main area on the Mac and iPad, under a
-/// breadcrumb back to where it was opened from; pushed on the navigation stack on iPhone.
+/// back button to where it was opened from; pushed on the navigation stack on iPhone.
 /// Sheets are for short create flows and confirmations only, and never open another sheet.
 enum Page: Hashable {
     case machine(HostId)
@@ -35,7 +35,7 @@ enum Page: Hashable {
 }
 
 extension Page {
-    /// The page's name in a breadcrumb.
+    /// The page's name, in the bar over it and in the back button of a page opened over it.
     @MainActor func title(in fleet: Fleet) -> String {
         switch self {
         case .machine(let hostId), .hub(let hostId, _):
@@ -138,40 +138,40 @@ struct PageStack: Equatable {
     }
 }
 
-/// The breadcrumb over a page on the Mac and iPad: a back button (⌘[), the section, then each
-/// page open on the way, each one a way back to it.
+/// The bar over a page on the Mac and iPad, where System Settings has its toolbar: a back button
+/// at the top-left that names where it goes ("‹ Integrations", ⌘[), then the page's name. A
+/// faint chevron and grey breadcrumb read as no way back at all.
 struct PageTrail: View {
     /// The section first, then the pages.
     let crumbs: [String]
     let back: (Int) -> Void
 
+    /// What the back button says: the page under this one, or the section.
+    static func backTitle(_ crumbs: [String]) -> String {
+        crumbs.dropLast().last ?? ""
+    }
+
     var body: some View {
-        HStack(spacing: Space.p6) {
+        let parent = Self.backTitle(crumbs)
+        HStack(spacing: Space.p12) {
             Button { back(crumbs.count - 2) } label: {
-                Image(systemName: "chevron.left")
+                HStack(spacing: Space.p2) {
+                    Image(systemName: "chevron.left").fontWeight(.semibold)
+                    Text(parent).lineLimit(1)
+                }
             }
-            .buttonStyle(IconButtonStyle())
+            .buttonStyle(.secondary)
             .controlSize(.small)
+            .fixedSize()
             .keyboardShortcut(.back)
-            .help("Back to \(crumbs.dropLast().last ?? "")", shortcut: .back)
-            .accessibilityLabel("Back")
-            ForEach(Array(crumbs.enumerated()), id: \.offset) { index, crumb in
-                if index > 0 {
-                    Image(systemName: "chevron.right").font(Theme.caption).foregroundStyle(Theme.tertiary)
-                }
-                if index == crumbs.count - 1 {
-                    Text(crumb).foregroundStyle(Theme.text).lineLimit(1)
-                } else {
-                    Button(crumb) { back(index) }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(Theme.secondary)
-                        .lineLimit(1)
-                }
+            .accessibilityLabel("Back to \(parent)")
+            .accessibilityIdentifier("page-back")
+            if let title = crumbs.last {
+                NameText(text: title, font: Theme.title, lineLimit: 1)
             }
             Spacer(minLength: 0)
         }
-        .font(Theme.label)
         .padding(.horizontal, Space.p12)
-        .frame(height: ControlHeight.lg)
+        .frame(height: ControlHeight.lg + Space.p8)
     }
 }
