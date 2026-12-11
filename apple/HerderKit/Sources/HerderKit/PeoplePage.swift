@@ -162,6 +162,18 @@ final class FleetPeople {
         await reload(machines)
     }
 
+    /// Turns `hostId` back on for `device`: the machine trusts the key your hub knows the
+    /// device by, and the device adds the machine from the hub's list and connects, with no
+    /// sign-in of its own.
+    func trust(_ device: Directory.Device, on hostId: HostId, machines: [Machine], sign: PasskeySigner) async throws {
+        guard let card = device.card else {
+            throw HerderError.Local(detail: "your hub doesn’t know this device, so it can’t be turned on here")
+        }
+        let assertion = try await assertion(on: hostId, sign: sign)
+        _ = try await send(hostId, .trustDevice(device: card, assertion: assertion))
+        await reload(machines)
+    }
+
     /// Mints an invite that lets someone join `hostId` as `role`; `name` is what the link calls
     /// the machine.
     func invite(_ role: Role, on hostId: HostId, name: String? = nil, sign: PasskeySigner) async throws -> Invite {

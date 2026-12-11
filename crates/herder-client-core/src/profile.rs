@@ -114,18 +114,60 @@ impl Routes {
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct Profile {
     machines: Vec<SavedMachine>,
+    /// The machines forgotten on this device, which a hub's list of its hosts never adds back
+    /// (`crate::discover`); a machine signed in to again leaves it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    forgotten: Vec<HostId>,
 }
 
 /// The machines saved in `dir`; none when the file does not exist yet.
 pub(crate) fn load(dir: &Path) -> Result<Vec<SavedMachine>, Error> {
+    read(dir).map(|profile| profile.machines)
+}
+
+/// The machines forgotten on this device; none when the profile cannot be read.
+pub(crate) fn forgotten(dir: &Path) -> Vec<HostId> {
+    read(dir)
+        .map(|profile| profile.forgotten)
+        .unwrap_or_default()
+}
+
+/// Notes that `host_id` was forgotten on this device, under the profile's lock.
+pub(crate) fn forget(dir: &Path, host_id: &HostId) -> Result<(), Error> {
+    let lock = lock(dir, LOCK).map_err(|message| Error::Local {
+        message: format!("locking the profile: {message}"),
+    })?;
+    let mut profile = read(dir)?;
+    if !profile.forgotten.contains(host_id) {
+        profile.forgotten.push(host_id.clone());
+    }
+    write(dir, &profile)?;
+    drop(lock);
+    Ok(())
+}
+
+/// Takes `host_id` off the machines forgotten on this device, under the profile's lock.
+pub(crate) fn unforget(dir: &Path, host_id: &HostId) -> Result<(), Error> {
+    let lock = lock(dir, LOCK).map_err(|message| Error::Local {
+        message: format!("locking the profile: {message}"),
+    })?;
+    let mut profile = read(dir)?;
+    if profile.forgotten.contains(host_id) {
+        profile.forgotten.retain(|forgotten| forgotten != host_id);
+        write(dir, &profile)?;
+    }
+    drop(lock);
+    Ok(())
+}
+
+/// The profile saved in `dir`; empty when the file does not exist yet.
+fn read(dir: &Path) -> Result<Profile, Error> {
     let path = dir.join(FILE);
     match fs::read(&path) {
-        Ok(bytes) => serde_json::from_slice::<Profile>(&bytes)
-            .map(|profile| profile.machines)
-            .map_err(|err| Error::Local {
-                message: format!("{} is not a valid profile: {err}", path.display()),
-            }),
-        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+        Ok(bytes) => serde_json::from_slice::<Profile>(&bytes).map_err(|err| Error::Local {
+            message: format!("{} is not a valid profile: {err}", path.display()),
+        }),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(Profile::default()),
         Err(err) => Err(Error::Local {
             message: format!("reading {}: {err}", path.display()),
         }),
@@ -142,11 +184,15 @@ pub(crate) fn update<T>(
     let lock = lock(dir, LOCK).map_err(|message| Error::Local {
         message: format!("locking the profile: {message}"),
     })?;
-    let mut machines = load(dir)?;
-    let changed = change(&mut machines)?;
-    save(dir, &machines)?;
+    let mut profile = read(dir)?;
+    let changed = change(&mut profile.machines)?;
+    let machines = &profile.machines;
+    profile
+        .forgotten
+        .retain(|host_id| !machines.iter().any(|m| &m.host_id == host_id));
+    write(dir, &profile)?;
     drop(lock);
-    Ok((machines, changed))
+    Ok((profile.machines, changed))
 }
 
 /// Takes the exclusive lock `name` in `dir`, creating `dir` if missing; held until the file is
@@ -180,11 +226,20 @@ pub(crate) fn stamp(dir: &Path) -> Option<(u64, u64, i64, i64, u64)> {
 }
 
 /// Replaces the saved machines in `dir` with `machines`.
+#[cfg(test)]
 pub(crate) fn save(dir: &Path, machines: &[SavedMachine]) -> Result<(), Error> {
-    let json = serde_json::to_vec_pretty(&Profile {
-        machines: machines.to_vec(),
-    })
-    .map_err(|err| Error::Local {
+    write(
+        dir,
+        &Profile {
+            machines: machines.to_vec(),
+            forgotten: Vec::new(),
+        },
+    )
+}
+
+/// Replaces the profile in `dir` with `profile`.
+fn write(dir: &Path, profile: &Profile) -> Result<(), Error> {
+    let json = serde_json::to_vec_pretty(profile).map_err(|err| Error::Local {
         message: format!("encoding the profile: {err}"),
     })?;
     write_private(dir, FILE, &json).map_err(|message| Error::Local {

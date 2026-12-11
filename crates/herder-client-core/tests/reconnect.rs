@@ -3310,6 +3310,7 @@ async fn an_app_claims_a_machine_and_approves_a_terminal_that_logs_in() {
     );
     let claimed = pending
         .finish(SignIn::ClaimOwnership {
+            devices: Vec::new(),
             code: claim,
             person: NewPerson {
                 name: "Tomas".into(),
@@ -3442,6 +3443,7 @@ async fn the_app_signs_with_face_id_and_approves_what_a_terminal_asks() {
     *face_id.passkey.lock().unwrap() = Some(Arc::clone(&passkey));
     let host = pending
         .finish(SignIn::ClaimOwnership {
+            devices: Vec::new(),
             code: claim,
             person: NewPerson {
                 name: "Tomas".into(),

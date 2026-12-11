@@ -175,6 +175,7 @@ mod cache;
 mod catalog;
 mod demo;
 mod diagnostics;
+mod discover;
 mod fork;
 mod front_door;
 mod link;
@@ -225,7 +226,7 @@ pub use wireguard::{WireGuardKind, WireGuardTunnel};
 /// The version of this crate's public API, `API.md`. It goes up by one with every change
 /// that can break a client: anything removed, renamed or changed in what is listed there.
 /// Additions keep it.
-pub const CLIENT_API_VERSION: u32 = 29;
+pub const CLIENT_API_VERSION: u32 = 30;
 
 /// An account to add with [`Client::add_account`].
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -570,6 +571,8 @@ struct Inner {
     push: Mutex<Option<PushRegistration>>,
     /// What each hub was last told of [`Inner::push`]: on which of its connections, and what.
     push_sent: Mutex<HashMap<HostId, (u32, Option<PushRegistration>)>>,
+    /// When each host a hub lists was last tried with this device's key for the hub.
+    tried: discover::Tried,
 }
 
 impl Drop for Inner {
@@ -654,6 +657,7 @@ impl Client {
             relay_asked: Mutex::default(),
             push: Mutex::default(),
             push_sent: Mutex::default(),
+            tried: discover::Tried::default(),
         });
         tokio::spawn(follow_profile(
             Arc::downgrade(&inner),
@@ -689,6 +693,7 @@ impl Client {
                 relay_asked: Mutex::default(),
                 push: Mutex::default(),
                 push_sent: Mutex::default(),
+                tried: discover::Tried::default(),
             }),
         }
     }
@@ -1272,7 +1277,8 @@ impl Client {
     }
 
     /// Unpairs a machine on this device: removes it from the profile, with this device's key
-    /// for it, deletes its offline cache, and stops its connection; its subscriptions end. The daemon still lists the
+    /// for it, deletes its offline cache, and stops its connection; its subscriptions end. A
+    /// hub that lists it never adds it back here; signing in to it again does. The daemon still lists the
     /// device until its owner revokes it.
     pub fn forget(&self, host_id: HostId) -> Result<(), Error> {
         self.machine(&host_id)?;
@@ -1282,6 +1288,30 @@ impl Client {
             // No machine is reached through a hub this device left.
             for machine in all {
                 machine.addresses.retain(|address| *address != through);
+            }
+            Ok(())
+        })?;
+        // A hub that lists it does not add it back.
+        profile::forget(&self.inner.config_dir, &host_id)
+    }
+
+    /// Lets a hub's list of its hosts add `host_id` back once it trusts this device again,
+    /// after [`Client::forget`]: an app calls it when it turns a machine back on for this
+    /// device (`trust_device`). It is tried at once.
+    pub fn unforget(&self, host_id: HostId) -> Result<(), Error> {
+        self.live()?;
+        profile::unforget(&self.inner.config_dir, &host_id)?;
+        self.inner.tried.clear();
+        Ok(())
+    }
+
+    /// Saves `saved`, a machine of the person's that took this device's key for a hub
+    /// ([`discover`]), or gives the machine saved already that key.
+    pub(crate) fn join(&self, saved: SavedMachine) -> Result<(), Error> {
+        self.update(|all| {
+            match all.iter_mut().find(|m| m.host_id == saved.host_id) {
+                Some(held) => held.device_key = saved.device_key,
+                None => all.push(saved),
             }
             Ok(())
         })
@@ -1317,6 +1347,7 @@ impl Client {
     /// routes now and handshakes again, first, so its connections are checked on that path.
     pub fn wake(&self) {
         self.inner.tunnels.roam();
+        self.inner.tried.clear();
         for machine in self.lock().iter() {
             machine.wake();
         }
@@ -1987,6 +2018,7 @@ async fn follow_profile(inner: Weak<Inner>, stop: CancellationToken) {
                 Err(err) => warn!("re-reading the profile: {err}"),
             }
         }
+        discover::discover(&inner, &machines);
         inner.add_hub_routes(&mut machines);
         inner.add_relay_routes(&mut machines);
         inner.follow_advertised(&mut machines);

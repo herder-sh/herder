@@ -232,6 +232,7 @@ fn client_fixtures() -> Vec<ClientMessage> {
             assertion: assertion(),
         }),
         ClientMessage::SignIn(SignIn::ClaimOwnership {
+            devices: Vec::new(),
             code: "K7Q-4PD".into(),
             person: NewPerson {
                 name: "Tomas".into(),
@@ -555,6 +556,13 @@ fn client_fixtures() -> Vec<ClientMessage> {
         }),
         command(CommandBody::ApproveLogin {
             code: "K7Q-4PD".into(),
+            assertion: Box::new(assertion()),
+        }),
+        command(CommandBody::TrustDevice {
+            device: DeviceCard {
+                fingerprint: "ab".repeat(32),
+                client: "herder-macos/0.30.0 (Tomas’s MacBook Air)".into(),
+            },
             assertion: Box::new(assertion()),
         }),
         command(CommandBody::InspectBrowserLogin {
@@ -1451,6 +1459,7 @@ fn server_fixtures() -> Vec<ServerMessage> {
                     role: Role::Owner,
                     passkeys: vec![passkey_key()],
                     devices: vec![UserDevice {
+                        fingerprint: String::new(),
                         device_id: DeviceId::new("01J9DEVICE"),
                         client: "herder-ios/0.7.0".into(),
                         paired_at: "2026-10-03T12:00:00Z".parse().unwrap(),
@@ -2452,6 +2461,8 @@ fn fleet_fixtures() -> Vec<ServerMessage> {
         ServerMessage::Hosts {
             hosts: vec![
                 FleetHost {
+                    addresses: Vec::new(),
+                    fingerprint: None,
                     host_id: HostId::new("01J9HOST"),
                     host_name: "devbox".into(),
                     online: true,
@@ -2464,6 +2475,8 @@ fn fleet_fixtures() -> Vec<ServerMessage> {
                     relay: true,
                 },
                 FleetHost {
+                    addresses: Vec::new(),
+                    fingerprint: None,
                     host_id: HostId::new("01J9HOST2"),
                     host_name: "laptop".into(),
                     online: false,
@@ -4317,6 +4330,8 @@ fn host_fixtures() -> Vec<HostMessage> {
             secrets: vec!["SLACK_BOT_TOKEN".parse().unwrap()],
         }),
         HostMessage::Hello(HostHello {
+            addresses: Vec::new(),
+            fingerprint: None,
             replication_version: REPLICATION_VERSION,
             host_id: HostId::new("01J9HOST"),
             host_name: "devbox".into(),
@@ -4328,6 +4343,8 @@ fn host_fixtures() -> Vec<HostMessage> {
             wireguard_key: Some("xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=".into()),
         }),
         HostMessage::Hello(HostHello {
+            addresses: Vec::new(),
+            fingerprint: None,
             replication_version: REPLICATION_VERSION,
             host_id: HostId::new("01J9HOST"),
             host_name: "devbox".into(),
@@ -4722,6 +4739,8 @@ fn relay_schemas_match_their_snapshots() {
 fn relay_fields_are_absent_unless_set() {
     // Older peers never see a field they do not know.
     let hello = HostHello {
+        addresses: Vec::new(),
+        fingerprint: None,
         replication_version: REPLICATION_VERSION,
         host_id: HostId::new("01J9HOST"),
         host_name: "devbox".into(),

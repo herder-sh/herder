@@ -199,6 +199,16 @@ pub struct HostHello {
     /// that does not use it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wireguard_key: Option<String>,
+    /// SHA-256 of the certificate the host's daemon serves clients with, lowercase hex: what
+    /// the hub lists as [`crate::FleetHost::fingerprint`], so a device of a person the host
+    /// trusts adds it with nothing to type (`docs/remote-access.md`, A new machine joins
+    /// every device of yours). Absent from a host that does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fingerprint: Option<String>,
+    /// Where the host's daemon tells devices to reach it, as its hello to a client names
+    /// them ([`crate::ServerHello::addresses`]); listed as [`crate::FleetHost::addresses`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub addresses: Vec<String>,
 }
 
 /// A session as the fleet index lists it.

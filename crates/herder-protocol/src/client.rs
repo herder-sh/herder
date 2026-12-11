@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     AccountId, Answer, ApprovalDecision, ApprovalId, Attachment, AttachmentId, BotId,
-    BrowserSessionId, Bytes, CommandId, DaemonSettings, DeviceId, Event, HostId, Image,
+    BrowserSessionId, Bytes, CommandId, DaemonSettings, DeviceCard, DeviceId, Event, HostId, Image,
     LeftoverDecision, NewPerson, PasskeyAssertion, PermissionMode, PersonCard, PersonId,
     PersonPasskey, ProjectId, PromptFile, PromptId, Provider, QuestionId, Role, SecretRef,
     SecretValue, Seq, SessionId, SignIn, TerminalId, Timestamp, UpdateWhen, UsagePeriod, UserId,
@@ -900,6 +900,19 @@ pub enum CommandBody {
     ApproveLogin {
         /// The code, as the terminal shows it; case and separators do not matter.
         code: String,
+        /// An assertion over a fresh `passkey_challenge`.
+        assertion: Box<PasskeyAssertion>,
+    },
+    /// Trust `device`, a device of the caller's person as their hub lists it, here: it is
+    /// listed under the caller's person and connects with its key as any device of theirs,
+    /// with no sign-in of its own. How an app turns a machine back on for a device of yours
+    /// (`docs/remote-access.md`, A new machine joins every device of yours). Any person, for
+    /// themselves only, with an assertion. Answered with `applied`. Refused with
+    /// `bad_request` for a fingerprint that is not 64 hex digits, and `conflict` for a device
+    /// this daemon knows already.
+    TrustDevice {
+        /// The device.
+        device: DeviceCard,
         /// An assertion over a fresh `passkey_challenge`.
         assertion: Box<PasskeyAssertion>,
     },

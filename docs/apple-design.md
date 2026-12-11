@@ -228,8 +228,7 @@ primary button on the Mac and iPad, and the toolbar's + on iPhone. In order, the
   amber, what happened in a line, and the one button that fixes it, beside the text on the Mac
   and under it on the iPhone (`NeedsYouCard`). Only real actions are here, and only they count
   in the badge (`HubProblem.found`): machines that still know you by an earlier setup
-  (Approve…), your other Mac or iPhone missing from a machine you own (Show Code), an
-  account signed out on a machine you own (Sign In…, its Account page). A machine that is
+  (Approve…), an account signed out on a machine you own (Sign In…, its Account page). A machine that is
   offline needs nothing.
 - **Hub and machines** (`MachinesView`, from `SetupStructure`): the page's centre, drawn as
   the structure it is.
@@ -409,8 +408,10 @@ the Claim your machines sheet that came up on launch and Fleet's claim banner.
   claim straight away: no QR, no iPhone, Touch ID on the Mac approves. While **This Mac** is up
   the sheet says "Waiting for herder on this Mac…" until the service answers on 127.0.0.1, then
   that it is running (and to run `herder claim` if the link didn't open). A machine claimed
-  here is saved at 127.0.0.1 first, so it lists as This Mac. This Mac is linked to a hub you own at
-  Done without the backup offer (`Fleet.linkToHub`), as Welcome links it. There is no loopback claim
+  here is saved at 127.0.0.1 first, so it lists as This Mac. Every machine approved with your
+  passkey, This Mac included, is linked to a hub you own as it is claimed, and trusts your other
+  devices, which add it from the hub with nothing to do (herder-client-core,
+  `docs/remote-access.md`, A new machine joins every device of yours). There is no loopback claim
   endpoint: any local account could read it, while `open` reaches only this GUI session. The Mac watches the
   clipboard and goes on as soon as a herder link is copied; the link can be pasted into the
   field too, and the hint says machines on Tailscale need Tailscale on this Mac. The iPhone's
@@ -425,9 +426,8 @@ the Claim your machines sheet that came up on launch and Fleet's claim banner.
   ID) is the one forward button, blue; **Not Mine** goes back to Install. On a device with no
   machines, "New to herder? Create a passkey" asks a name and makes the passkey as it approves.
 - **Done** reads "gpu-box is yours · You’re its owner." It lists your devices: this one signed
-  in, your other Macs and iPhones not on it yet with **Show Code** to bring it over, terminals
-  not needed. When you own a connected hub and the machine backs up nowhere, **Back up to
-  herder-hub-0** is on, and links the machine at once (`pair_hub_host`, then `link_hub`);
+  in, and your other Macs and iPhones, which join it by themselves. When you own a connected
+  hub and the machine still backs up nowhere (claimed before), **Back up to herder-hub-0** is on, and links the machine at once (`pair_hub_host`, then `link_hub`);
   turning it off sets the link's backup and secrets off. The footer is **Start a Session on It**
   and **Done**.
 
@@ -733,12 +733,15 @@ A device with no machines shows Welcome full screen, in place of the tabs or the
   over it, so a returning person signs in with the passkey they have and never becomes a second
   person.
   On the direct-download Mac app (`ThisMacAgent.bundled`), **Done** goes on to one last step
-  instead (`RunAgentsStep`): "Run agents on this Mac too?" with **Run agents here** and **Not
-  now**. Run agents here turns on the bundled LaunchAgent, waits for its daemon, approves its
-  `herder claim` link with Touch ID and links it to a hub you own (`Fleet.linkToHub`), with one
+  instead (`RunAgentsStep`), with nothing to choose: "Setting up this Mac" turns on the bundled
+  LaunchAgent, waits for its daemon and approves its `herder claim` link with Touch ID, with one
   progress line, and a line with **Open System Settings** if macOS asks to allow herder in Login
-  Items. Not now ends Welcome; the switch stays in Add › This Mac. The iPhone and the TestFlight
-  Mac app have no such step. The question is asked once, at the end, never as an upfront mode.
+  Items. The claim links this Mac to your hub and lets your other devices in. It ends on "You’re
+  all set" and one quiet line, "This Mac runs agents too. You can turn it off on its page.", with
+  **Done**. A failure says why, with **Try Again** and **Skip** (the switch stays in Add › This
+  Mac). That Touch ID is the setup's second: the sign-in's assertion is bound to each machine it
+  signs in to (P28.15), and this Mac's daemon only starts after it. The iPhone and the
+  TestFlight Mac app have no such step.
 - **Explore a demo**, quietly under the two. A teammate's invite line ("Got an invite from a
   teammate? Open it") shows once the app can open `herder://invite` links; `WelcomeView(invite:)`
   takes it.
@@ -1310,8 +1313,10 @@ session onto its default model, and the model menu picks the model.
   each app device, a switch per machine you are on, on where it is signed in: turning one off,
   asked first, signs the device out of that machine only (`RevokeDevice` there; for this device,
   it also forgets the machine). That is how a Mac becomes a workhorse that reaches no other
-  machine. An off switch stays off; the note under the group says to add the device again from
-  Add › A device of yours.
+  machine. An off switch stays off. Turning it back on asks for your passkey and has that
+  machine trust the device as your hub knows it (`trust_device`); the device then adds the
+  machine from the hub and connects. A device your hub does not know keeps an off switch
+  disabled. A new machine of yours is on for every device.
   **Add a device…** opens `AddDeviceSheet` while this device has machines to share.
 - **Recovery**: one row, "If you lose your devices", opening the Recovery page.
 - **This app** (`ThisAppSection`): **Share diagnostics**, and in the direct-download Mac app

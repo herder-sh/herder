@@ -302,6 +302,7 @@ fn herder_claim_opens_the_owner_window_on_a_daemon_with_an_owner() {
             on("fp-new-phone"),
             "herder-ios/0.1.0",
             herder_protocol::SignIn::ClaimOwnership {
+                devices: Vec::new(),
                 code: "000-000".into(),
                 person: herder_protocol::NewPerson {
                     name: "Tomas".into(),

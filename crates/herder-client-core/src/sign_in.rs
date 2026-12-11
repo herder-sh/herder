@@ -27,12 +27,14 @@ use herder_protocol::{
 use ring::rand::{SecureRandom, SystemRandom};
 use tokio::sync::Mutex;
 use tokio_tungstenite::tungstenite::Message;
-use tracing::warn;
+use tracing::{info, warn};
 
 use crate::profile::{HubEnrollment, SavedMachine};
 use crate::relay::Via;
 use crate::supervisor::{self, Opened, Ws};
-use crate::{Client, Error, FleetMachine, Machine, address, new_command_id, unsaved, wireguard};
+use crate::{
+    Client, Error, FleetMachine, Machine, address, discover, new_command_id, unsaved, wireguard,
+};
 
 /// Time the daemon gets to answer a sign-in that needs nobody's approval.
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(30);
@@ -230,9 +232,20 @@ impl PendingSignIn {
         let Some(mut connection) = self.connection.lock().await.take() else {
             return Err(Error::Closed);
         };
+        let mut sign_in = sign_in;
+        // A claim by a person with a hub trusts their other devices and links to the hub.
+        let hub = discover::claimer(&sign_in)
+            .and_then(|person| discover::own_hub(&self.client, &person).map(|hub| (hub, person)));
+        if let (Some((hub, person)), SignIn::ClaimOwnership { devices, .. }) = (&hub, &mut sign_in)
+            && devices.is_empty()
+        {
+            *devices = discover::claim_devices(&self.client, hub, person).await;
+        }
         connection.send(sign_in).await?;
         let answer = connection.answer(ANSWER_TIMEOUT).await?;
-        connection.welcomed(&self.client, answer).await
+        connection
+            .welcomed_linking(&self.client, answer, hub.map(|(hub, _)| hub))
+            .await
     }
 }
 
@@ -268,7 +281,17 @@ impl Connection {
 
     /// The machine as saved once `answer`, its hello, says this device is signed in, with
     /// the routes of its own it set up in place of a pass's.
-    async fn welcomed(mut self, client: &Client, answer: ServerMessage) -> Result<Machine, Error> {
+    async fn welcomed(self, client: &Client, answer: ServerMessage) -> Result<Machine, Error> {
+        self.welcomed_linking(client, answer, None).await
+    }
+
+    /// [`Connection::welcomed`], first linking the machine, just claimed, to `hub`.
+    async fn welcomed_linking(
+        mut self,
+        client: &Client,
+        answer: ServerMessage,
+        hub: Option<discover::Hub>,
+    ) -> Result<Machine, Error> {
         let ServerMessage::Hello(hello) = answer else {
             return Err(unexpected(answer));
         };
@@ -276,6 +299,9 @@ impl Connection {
         self.saved.name = hello.host_name;
         if let Some(pass) = self.pass.take() {
             self.own_routes(&pass).await;
+        }
+        if let Some(hub) = hub {
+            self.link_to(client, &hub).await;
         }
         // The supervisor opens its own connection; this one only signed in.
         client
@@ -307,6 +333,36 @@ impl Connection {
                 Ok(other) => warn!(hub = %host_id, "a relay token was answered with {other:?}"),
                 Err(err) => warn!(hub = %host_id, "cannot get a relay token: {err}"),
             }
+        }
+    }
+
+    /// Links the machine, claimed on this connection, to `hub`, unless it is a hub or linked
+    /// already: it backs up there, and the hub lists it to the person's other devices. A
+    /// failure leaves the machine claimed and unlinked, as before, and is logged.
+    async fn link_to(&mut self, client: &Client, hub: &discover::Hub) {
+        let host_id = self.saved.host_id.clone();
+        match self.command(CommandBody::GetHubLink).await {
+            Ok(CommandResult::HubLink {
+                is_hub: false,
+                hub: None,
+                ..
+            }) => {}
+            Ok(_) => return,
+            Err(err) => {
+                return warn!(host = %host_id, "cannot ask where a new machine backs up: {err}");
+            }
+        }
+        let code = match hub.pairing_code(client, &self.saved.name).await {
+            Ok(code) => code,
+            Err(err) => {
+                return warn!(hub = %hub.host_id(), "cannot pair a new machine with the hub: {err}");
+            }
+        };
+        match self.command(hub.link(code)).await {
+            Ok(_) => {
+                info!(host = %host_id, hub = %hub.host_id(), "linked a new machine to the hub")
+            }
+            Err(err) => warn!(host = %host_id, "cannot link a new machine to the hub: {err}"),
         }
     }
 

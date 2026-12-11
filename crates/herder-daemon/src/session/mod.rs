@@ -1090,7 +1090,8 @@ impl SessionManager {
             | CommandBody::ApproveBrowserLogin { .. }
             | CommandBody::ListBrowserSessions
             | CommandBody::RevokeBrowserSession { .. }
-            | CommandBody::ApproveLogin { .. } => {
+            | CommandBody::ApproveLogin { .. }
+            | CommandBody::TrustDevice { .. } => {
                 return Err(error(
                     ErrorCode::Unsupported,
                     "the session manager does not handle this command yet",

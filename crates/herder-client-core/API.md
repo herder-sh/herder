@@ -1,6 +1,6 @@
 # herder-client-core public API
 
-`CLIENT_API_VERSION = 29`
+`CLIENT_API_VERSION = 30`
 
 This is the reviewed reference for the API the TUI, the `herder` CLI and the native apps
 (SwiftUI, GTK4, Compose) build on. The rustdoc of each item is the detailed contract; this file
@@ -126,7 +126,7 @@ the daemon does not remember it, so a resend after a reconnect asks again.
 
 | Area      | Read                                                                 | Act                                                                                       |
 | --------- | -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| Machines  | `Client::machines`, `Client::changes`, `Machine::connection`, `quality`, `role`, `user_id`, `person_id`, `address_headers`, `pinned_address`, `disabled_addresses`, `front_doors`; `route_kind`; `Client::wireguard_tunnels` | `Client::sign_in`, `share`, `rename`, `set_addresses`, `set_address_headers`, `begin_front_door_sign_in` (`FrontDoorSignIn::url`, `finish`), `set_route`, `import_wireguard`, `remove_wireguard`, `set_hub_wireguard`, `set_push`, `reconnect`, `forget`, `suspend`, `wake`, `synced`; `FleetLink` |
+| Machines  | `Client::machines`, `Client::changes`, `Machine::connection`, `quality`, `role`, `user_id`, `person_id`, `address_headers`, `pinned_address`, `disabled_addresses`, `front_doors`; `route_kind`; `Client::wireguard_tunnels` | `Client::sign_in`, `share`, `rename`, `set_addresses`, `set_address_headers`, `begin_front_door_sign_in` (`FrontDoorSignIn::url`, `finish`), `set_route`, `import_wireguard`, `remove_wireguard`, `set_hub_wireguard`, `set_push`, `reconnect`, `forget`, `unforget`, `suspend`, `wake`, `synced`; `FleetLink` |
 | Sessions  | `Machine::sessions`, `Client::subscribe_session` → `SessionUpdate`, `Client::show_sessions`; a `UserMessage`'s `attachments`; `SessionHead::queue` | `send`: `CreateSession` (by account, by provider, or the project's default), `ArchiveSession`, `UnarchiveSession`, `SendPrompt` (with `images` and `files`), `GetAttachment` → `CommandResult::Attachment`, `GetLatestEvents` → `CommandResult::LatestEvents`, `Interrupt`, `RemoveQueued`, `MoveQueued`, `SendQueuedNow`, `MergeQueued` (see Prompt queue), `SetModel`, `SetPermissionMode`, `ComposeDown` |
 | Projects  | `Machine::projects`; a `Project`'s `remote`, the URL `CloneProject` clones it onto another machine from (none without a remote), `icon`, the hash of its icon, to cache it by, `icon_uploaded`, whether an owner uploaded it, and `icon_background`, the colour behind it | anyone: `send`: `GetProjectIcon` → `CommandResult::ProjectIcon` (`not_found` when it has none; fetch again when `icon` changes). Owners: `send`: `ListDirectory` → `CommandResult::Directory`, `AddProject` → `CommandResult::ProjectAdded`, `CloneProject` (a git URL or GitHub `owner/repo`, into a new folder, or without one into a folder named after the repository in the machine's projects dir; `conflict` when it exists) → `CommandResult::ProjectAdded`, `SetProjectSettings`, `RemoveProject` (refused with `conflict` while it has live sessions; deletes nothing on disk), `SetProjectIcon` (an `Image` of one of `PROJECT_ICON_MEDIA_TYPES`, at most `MAX_PROJECT_ICON_BYTES`, else `bad_request`; `None` goes back to the icon found in the clone) |
 | Approvals | `ApprovalRequested` / `QuestionAsked` / `…Escalated` / `…Resolved` / `QuestionAnswered` events; `SessionHead::children_need_you` | `send`: `AnswerApproval`, `AnswerQuestion`                                               |
@@ -190,7 +190,8 @@ everything stops once the last clone is dropped.
 | `async set_hub_wireguard(host_id: HostId, enabled: bool) -> Result<(), Error>` | Turns herder's own WireGuard on a hub on or off for this device: a key generated here, its public half enrolled with the hub, the hub's `wg://hub/…` address added; off undoes all three. Until P27.4 it fails with `Local`. |
 | `async set_push(registration: Option<PushRegistration>) -> Result<(), Error>` | Has every hub this device is signed in to push its notifications about sessions to `registration` (`register_push`), or stop with `None` (`unregister_push`): each connected hub at once, any other once it connects, each again on every connection. Kept in memory only: the app sets it on every launch. `Demo` in a demo. |
 | `async reconnect(host_id: HostId) -> Result<String, Error>` | Drops a machine's connection, if up, and connects again at once, racing its addresses in order: the address the new connection uses, or `Unreachable` when none answered. |
-| `forget(host_id: HostId) -> Result<(), Error>` | Unpairs a machine on this device. |
+| `forget(host_id: HostId) -> Result<(), Error>` | Unpairs a machine on this device; a hub's list never adds it back. |
+| `unforget(host_id: HostId) -> Result<(), Error>` | Lets a hub's list add a forgotten machine back, once it trusts this device again. |
 | `async sign_in(hosts: Vec<String>, fingerprint: String, passkeys: Vec<String>) -> Result<PendingSignIn, Error>` | Connects to a machine under a new device key to sign in as a person: the `PendingSignIn` holds what the person's passkey signs, restricted to the credential ids `passkeys` (a fleet link's person's; empty for any passkey). Fails with `Unreachable` when no address answered. See [Signing in](#signing-in). |
 | `async sign_in_shared(machine: FleetMachine, passkeys: Vec<String>) -> Result<PendingSignIn, Error>` | `sign_in` to a machine of a fleet link, also through the routes the link gives it: `hub://` through a hub this device is signed in to by now, the hub's relay, and, for the hub, its sign-in pass. Sign in to the hub first. Signed in to the hub through its pass, the device enrolls its own WireGuard key and gets its own relay token on the same connection before the hub is saved; the pass is never saved. See [Fleet links](#fleet-links). |
 | `async log_in(machine: FleetMachine, shown: impl FnOnce(&str, Timestamp) + Send) -> Result<Machine, Error>` | Rust-only, for `herder login`, the TUI and the Linux app: signs this device in to a machine, of a fleet link or built from an address and fingerprint, without a passkey, through the routes `sign_in_shared` takes (the hub's sign-in pass, `hub://`). `shown` gets the code to show, bound to this connection, and when it expires; once an app of a person approves it, the machine is saved as theirs, with this device's own WireGuard key and relay token where it came through a pass. The pass is never saved. Fails with `Rejected` when the request expires or is refused. |
@@ -594,6 +595,13 @@ certificate fingerprint. An app passes it to the platform authenticator as it is
 (one Face ID over several machines) is the bound challenges one after the other. A machine
 refuses an assertion handed in by any other device, or bound to another certificate, so a fake
 machine that relays a real one's challenge signs nobody in there.
+
+## Changes in version 30
+
+| Before | Now | Why |
+| ------ | --- | --- |
+| A claim (`PendingSignIn::finish` with `SignIn::ClaimOwnership`) only claims | It also trusts the claimer's other devices as their hub lists them (`ClaimOwnership::devices`, filled in when empty) and links the machine to that hub; `SignIn::ClaimOwnership` has a new `devices` field | A new machine joins every device of yours (`docs/remote-access.md`). The new field breaks a struct literal. |
+| A machine is added only by signing in | A host a connected hub lists with its fingerprint (`FleetHost::fingerprint`, `addresses`) is tried with this device's key for the hub and added once it takes it; `Client::forget` keeps it from coming back, `Client::unforget` lets it | The same. `UserDevice::fingerprint` and `FleetHost`'s new fields break struct literals. |
 
 ## Changes in version 29
 

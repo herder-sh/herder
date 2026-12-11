@@ -288,6 +288,16 @@ pub struct FleetHost {
     /// [`crate::RelayRoute::Machine`] (see [`crate::relay`]).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub relay: bool,
+    /// SHA-256 of the certificate the host's daemon serves clients with, lowercase hex, as
+    /// its latest replication hello said; absent until it said. A device the host trusts
+    /// adds the host with it, its `addresses` and the route through the hub, and connects
+    /// (`docs/remote-access.md`, A new machine joins every device of yours).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fingerprint: Option<String>,
+    /// Where the host's daemon tells devices to reach it, as its latest replication hello
+    /// said ([`ServerHello::addresses`]); empty until it said.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub addresses: Vec<String>,
 }
 
 /// What one host's copies take on the hub.
@@ -397,6 +407,10 @@ pub struct UserDevice {
     /// The client it last connected with, from its hello, e.g. `herder-ios/0.6.0`; an app adds
     /// the name of its device, as `herder-macos/0.29.0 (Tomas’s MacBook Pro)`.
     pub client: String,
+    /// SHA-256 of its certificate, lowercase hex: what another machine of the person trusts
+    /// it by ([`crate::DeviceCard`]). Empty from a daemon that does not say.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub fingerprint: String,
     /// When it paired.
     #[schemars(with = "crate::TimestampSchema")]
     pub paired_at: Timestamp,

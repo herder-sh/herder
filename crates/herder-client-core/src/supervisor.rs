@@ -1531,6 +1531,21 @@ impl Supervisor {
         if through_it { "hub" } else { "machine" }
     }
 
+    /// The hosts this machine, a hub, lists, while it is connected; `None` while it is not.
+    pub(crate) fn listed_hosts(&self) -> Option<Vec<herder_protocol::FleetHost>> {
+        let state = self.lock();
+        let connected = matches!(state.connection, Some(ConnectionState::Connected));
+        connected.then(|| state.hosts.clone())
+    }
+
+    /// Whether the daemon refused this device's key at the last connection: it signed the
+    /// device out, or never knew it.
+    pub(crate) fn refused(&self) -> bool {
+        let state = self.lock();
+        let shown = state.hidden.as_ref().or(state.connection.as_ref());
+        matches!(shown, Some(ConnectionState::Disconnected { error }) if error.contains(NOT_SIGNED_IN))
+    }
+
     /// The hosts this machine, a hub, says it relays clients to now.
     pub(crate) fn relays_to(&self) -> Vec<herder_protocol::HostId> {
         let state = self.lock();
@@ -2911,6 +2926,9 @@ pub(crate) struct Timing {
     reached: Instant,
     greeted: Instant,
 }
+
+/// What a daemon says, refusing a device it does not know.
+const NOT_SIGNED_IN: &str = "not signed in";
 
 /// What a daemon first answers a hello with.
 pub(crate) enum Opened {

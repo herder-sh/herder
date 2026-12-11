@@ -1,4 +1,4 @@
-pub const CLIENT_API_VERSION: u32 = 29;
+pub const CLIENT_API_VERSION: u32 = 30;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewAccount {
@@ -244,6 +244,10 @@ impl Client {
 
 impl Client {
     pub fn forget(&self, host_id: HostId) -> Result<(), Error> {}
+}
+
+impl Client {
+    pub fn unforget(&self, host_id: HostId) -> Result<(), Error> {}
 }
 
 impl Client {

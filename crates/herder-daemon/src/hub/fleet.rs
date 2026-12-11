@@ -223,20 +223,25 @@ impl Fleet {
         };
         let hosts = hosts
             .into_iter()
-            .map(|host| FleetHost {
-                online: self.presence.online(&host.host_id),
-                last_seen: self
-                    .presence
-                    .last_heard(&host.host_id)
-                    .unwrap_or(host.seen_at),
-                usage: Some(HostUsage {
-                    sessions: host.sessions,
-                    attachment_bytes: host.attachment_bytes,
-                    attachments_cap: host.attachments_cap,
-                }),
-                relay: self.presence.online(&host.host_id) && self.relays.takes(&host.host_id),
-                host_id: host.host_id,
-                host_name: host.host_name,
+            .map(|host| {
+                let card = self.presence.card(&host.host_id);
+                FleetHost {
+                    online: self.presence.online(&host.host_id),
+                    last_seen: self
+                        .presence
+                        .last_heard(&host.host_id)
+                        .unwrap_or(host.seen_at),
+                    usage: Some(HostUsage {
+                        sessions: host.sessions,
+                        attachment_bytes: host.attachment_bytes,
+                        attachments_cap: host.attachments_cap,
+                    }),
+                    relay: self.presence.online(&host.host_id) && self.relays.takes(&host.host_id),
+                    fingerprint: card.as_ref().map(|(fingerprint, _)| fingerprint.clone()),
+                    addresses: card.map(|(_, addresses)| addresses).unwrap_or_default(),
+                    host_id: host.host_id,
+                    host_name: host.host_name,
+                }
             })
             .collect();
         self.fanout.hosts_changed(hosts);
@@ -725,6 +730,7 @@ fn target(command: &CommandBody) -> Option<&SessionId> {
         | CommandBody::ListBrowserSessions
         | CommandBody::RevokeBrowserSession { .. }
         | CommandBody::ApproveLogin { .. }
+        | CommandBody::TrustDevice { .. }
         | CommandBody::AddPasskey { .. }
         | CommandBody::RemovePasskey { .. }
         | CommandBody::ClaimUsers { .. }
@@ -801,18 +807,32 @@ struct Seen {
     at: Timestamp,
     /// The age of the newest event of the host's latest stored batch, when it was stored.
     lag: Option<Duration>,
+    /// Its daemon's certificate fingerprint and addresses, as its latest hello said.
+    card: Option<(String, Vec<String>)>,
 }
 
 impl Presence {
-    pub(crate) fn connected(&self, host: &HostId) {
+    /// Records a connection of `host`'s, whose hello named `card`: its daemon's certificate
+    /// fingerprint and addresses, kept while it says them.
+    pub(crate) fn connected(&self, host: &HostId, card: Option<(String, Vec<String>)>) {
         let mut hosts = self.lock();
         let seen = hosts.entry(host.clone()).or_insert(Seen {
             connections: 0,
             at: Timestamp::now(),
             lag: None,
+            card: None,
         });
         seen.connections += 1;
         seen.at = Timestamp::now();
+        if card.is_some() {
+            seen.card = card;
+        }
+    }
+
+    /// `host`'s daemon's certificate fingerprint and addresses, as its latest hello that
+    /// named them said, since the hub started.
+    pub(crate) fn card(&self, host: &HostId) -> Option<(String, Vec<String>)> {
+        self.lock().get(host)?.card.clone()
     }
 
     pub(crate) fn heard(&self, host: &HostId) {

@@ -3618,6 +3618,20 @@
       "description": "A host that replicates to a hub, as the hub lists it.",
       "type": "object",
       "properties": {
+        "addresses": {
+          "description": "Where the host's daemon tells devices to reach it, as its latest replication hello\nsaid ([`ServerHello::addresses`]); empty until it said.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "fingerprint": {
+          "description": "SHA-256 of the certificate the host's daemon serves clients with, lowercase hex, as\nits latest replication hello said; absent until it said. A device the host trusts\nadds the host with it, its `addresses` and the route through the hub, and connects\n(`docs/remote-access.md`, A new machine joins every device of yours).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "host_id": {
           "description": "The host.",
           "$ref": "#/$defs/HostId"
@@ -6680,6 +6694,10 @@
         "device_id": {
           "description": "The device.",
           "$ref": "#/$defs/DeviceId"
+        },
+        "fingerprint": {
+          "description": "SHA-256 of its certificate, lowercase hex: what another machine of the person trusts\nit by ([`crate::DeviceCard`]). Empty from a daemon that does not say.",
+          "type": "string"
         },
         "host_only": {
           "description": "Whether it is a host that only replicates to this hub and reads nothing.",

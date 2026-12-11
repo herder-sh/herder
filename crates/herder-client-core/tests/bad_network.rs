@@ -1098,6 +1098,8 @@ impl World {
         // What a hub and discovery would list. The providers stay empty: a daemon lists
         // those it probed, and this one probes none.
         daemon.fanout.hosts_changed(vec![FleetHost {
+            addresses: Vec::new(),
+            fingerprint: None,
             host_id: host.clone(),
             host_name: "test-host-1".into(),
             online: true,

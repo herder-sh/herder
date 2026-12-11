@@ -125,6 +125,13 @@ pub enum SignIn {
         code: String,
         /// Who claims it.
         person: NewPerson,
+        /// The claimer's other devices, as their hub lists them: the daemon trusts each as
+        /// one of the claimer's devices, so they connect with no sign-in of their own. The
+        /// claimer's passkey approves them with the claim; `herder-client-core` fills them in
+        /// (`docs/remote-access.md`, A new machine joins every device of yours). At most
+        /// [`MAX_DEVICE_CARDS`]; empty from a client that does not send them.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        devices: Vec<DeviceCard>,
     },
     /// Join with an invite an owner minted, as the role it names.
     AcceptInvite {
@@ -321,6 +328,18 @@ pub struct PasskeyKey {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<crate::TimestampSchema>")]
     pub added_at: Option<Timestamp>,
+}
+
+/// Most devices a claim trusts ([`SignIn::ClaimOwnership::devices`]).
+pub const MAX_DEVICE_CARDS: usize = 64;
+
+/// A device of a person, as their hub lists it, for another daemon to trust as theirs.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct DeviceCard {
+    /// SHA-256 of its certificate, lowercase hex ([`UserDevice::fingerprint`]).
+    pub fingerprint: String,
+    /// The client it last connected with, which names it ([`UserDevice::client`]).
+    pub client: String,
 }
 
 /// A person to add to a daemon that does not know them yet, as another daemon lists them.

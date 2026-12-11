@@ -362,13 +362,14 @@ struct YouPage: View {
                 if let you {
                     YouHeader(you: you)
                     if let error {
-                        Callout(.danger, title: "Couldn’t sign it out", message: error).accessibilityIdentifier("you-error")
+                        Callout(.danger, title: "Couldn’t change the device", message: error).accessibilityIdentifier("you-error")
                     }
                     YouSections(you: you,
                                 open: { shown = .passkey($0.id) },
                                 addPasskey: { shown = .add },
                                 signOut: { signingOut = signOutAction($0, machines: machines) },
                                 signOutOf: { signingOut = signOutAction($0, of: $1, machines: machines) },
+                                turnOn: { turnOn($0, on: $1, machines: machines) },
                                 addDevice: fleet.canShare ? { sheet = .addDevice } : nil,
                                 approveBrowser: fleet.machines.isEmpty ? nil : { sheet = .approveBrowser },
                                 recovery: { pages.open(.recovery) })
@@ -403,6 +404,23 @@ struct YouPage: View {
         .destructiveConfirmation($signingOut)
     }
 
+    /// Turns `column` back on for `device`, with your passkey: the machine trusts it again, and
+    /// it joins the machine from your hub's list.
+    private func turnOn(_ device: Directory.Device, on column: Directory.Column, machines: [Machine]) {
+        let (people, sign, fleet) = (people, sign, fleet)
+        error = nil
+        Task {
+            do {
+                try await people.trust(device, on: column.id, machines: machines, sign: sign)
+                // This device forgot the machine when it was turned off.
+                if device.current { try fleet.unforget(column.id) }
+            } catch where isCancelled(error) {
+            } catch {
+                self.error = describe(error)
+            }
+        }
+    }
+
     /// What signing `device` out of the one machine `column` asks first. This device forgets the
     /// machine too, as it can't connect to it any more.
     private func signOutAction(_ device: Directory.Device, of column: Directory.Column, machines: [Machine]) -> DestructiveAction {
@@ -412,7 +430,7 @@ struct YouPage: View {
             detail: YouSections.detail(device), scope: .machine(column.name), preposition: "of",
             consequences: [device.current ? "This device stops using \(column.name) and forgets it."
                 : "It can’t use \(column.name) after that; its sessions there stop updating on it."],
-            recovery: "Add it again from Add › A device of yours.") {
+            recovery: "Turn the machine on again here.") {
             error = nil
             do {
                 if device.current {
@@ -491,6 +509,8 @@ struct YouSections: View {
     let signOut: (Directory.Device) -> Void
     /// Signs a device out of a machine: each device's switch per machine, when turned off.
     var signOutOf: ((Directory.Device, Directory.Column) -> Void)?
+    /// Lets a device back on a machine: its switch there, when turned on.
+    var turnOn: ((Directory.Device, Directory.Column) -> Void)?
     /// Opens Add a Device, while this device has machines to share.
     var addDevice: (() -> Void)?
     /// Opens Approve a Browser, for a browser signing in to a hub's web hostname.
@@ -614,19 +634,21 @@ struct YouSections: View {
 
     static let thisDevice = "this device"
 
-    /// Under the devices: what a machine's switch does, and how a device gets one back.
-    static let switchesNote = "Turn a machine off to sign that device out of it: it can’t use the machine after that. "
-        + "To turn it back on, add the device again from Add › A device of yours."
+    /// Under the devices: what a machine's switch does.
+    static let switchesNote = "Turn a machine off to sign that device out of it, and on to let it back in. "
+        + "A new machine of yours is on for every device."
 
     /// A switch per machine you are on, under `device`'s row: on while it is signed in there.
-    /// Turning one off signs it out there; one that is off turns on only by adding the device
-    /// again, from that device.
+    /// Turning one off signs it out there; turning it on lets it back in with your passkey, for
+    /// a device your hub knows.
     @ViewBuilder private func machineSwitches(_ device: Directory.Device) -> some View {
         if let signOutOf, device.kind != .terminal {
             ForEach(you.columns) { column in
                 let on = device.paired[column.id] != nil
-                SwitchRow(title: column.name, isOn: Binding(get: { on }, set: { if !$0 { signOutOf(device, column) } }))
-                    .disabled(!on)
+                SwitchRow(title: column.name, isOn: Binding(get: { on }, set: { wanted in
+                    if wanted { turnOn?(device, column) } else { signOutOf(device, column) }
+                }))
+                    .disabled(!on && (turnOn == nil || device.card == nil))
                     .padding(.leading, 40)
                     .accessibilityIdentifier("you-device-\(device.id)-on-\(column.id)")
             }

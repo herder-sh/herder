@@ -154,27 +154,27 @@ struct RunAgentsHereRow: View {
     }
 }
 
-/// Welcome's last step after signing in, on the direct-download Mac app: whether this Mac runs
-/// agents too. Run agents here turns the agent on, approves the daemon it starts with your
-/// passkey, and links it to a hub you own, as Add › This Mac does; Not now leaves that switch
-/// to Add › This Mac.
+/// Welcome's last step after signing in, on the direct-download Mac app: this Mac runs agents
+/// too, with nothing to choose. It turns the agent on, approves the daemon it starts with your
+/// passkey, which links it to your hub and lets your other devices in (herder-client-core),
+/// then says so in one line. Skip leaves that switch to Add › This Mac.
 struct RunAgentsStep: View {
     let fleet: Fleet
     /// Ends Welcome.
     let done: () -> Void
     @State private var agent = ThisMacAgent.shared
-    /// Bumped by Run agents here; the work runs while this step shows.
+    /// Bumped by Try Again; the work runs while this step shows.
     @State private var attempt = 0
     @State private var running = false
     /// What it is doing, in one line.
     @State private var progress: String?
     @State private var problem: String?
-    /// This Mac is yours, though not linked to your hub: Done goes on.
+    /// This Mac runs agents and is yours.
     @State private var approved = false
 
     var body: some View {
-        WelcomePage(title: "Run agents on this Mac too?",
-                    subtitle: "Sessions you start from your other devices can run here.",
+        WelcomePage(title: approved ? "You’re all set" : "Setting up this Mac",
+                    subtitle: approved ? Self.doneLine : "Sessions you start from your other devices can run here.",
                     hint: running || approved ? "" : "Uses \(Biometry.name) once.") {
             if running && agent.needsApproval {
                 HStack(alignment: .firstTextBaseline, spacing: Space.p8) {
@@ -194,9 +194,7 @@ struct RunAgentsStep: View {
                 .accessibilityIdentifier("run-agents-progress")
             }
             if let problem {
-                Callout(approved ? Tone.warning : Tone.danger,
-                        title: approved ? "This Mac isn’t linked to your hub" : "Agents aren’t running here",
-                        message: problem)
+                Callout(Tone.danger, title: "Agents aren’t running here", message: problem)
                     .accessibilityIdentifier("run-agents-problem")
             }
         } dock: {
@@ -204,23 +202,22 @@ struct RunAgentsStep: View {
                 WelcomeButton(title: "Done", action: done)
                     .keyboardShortcut(.defaultAction)
                     .accessibilityIdentifier("run-agents-done")
-            } else {
-                WelcomeButton(title: "Not now", kind: .secondary, action: done)
+            } else if !running {
+                WelcomeButton(title: "Skip", kind: .secondary, action: done)
                     .accessibilityIdentifier("run-agents-not-now")
-                WelcomeButton(title: "Run agents here", busy: running) { attempt += 1 }
-                    .disabled(running)
+                WelcomeButton(title: "Try Again") { attempt += 1 }
                     .keyboardShortcut(.defaultAction)
                     .accessibilityIdentifier("run-agents-here")
             }
         }
-        .task(id: attempt) {
-            guard attempt > 0 else { return }
-            await run()
-        }
+        .task(id: attempt) { await run() }
     }
 
-    /// Turns the agent on, waits for its daemon, approves it with your passkey and links it to
-    /// your hub, then ends Welcome. Closing the passkey prompt leaves it to try again.
+    /// The one line Welcome ends with.
+    static let doneLine = "This Mac runs agents too. You can turn it off on its page."
+
+    /// Turns the agent on, waits for its daemon and approves it with your passkey. Closing the
+    /// passkey prompt leaves it to try again.
     private func run() async {
         running = true
         problem = nil
@@ -235,7 +232,6 @@ struct RunAgentsStep: View {
                 return
             }
         }
-        let hostId: HostId
         do {
             progress = "Starting herder on this Mac…"
             while !(await LocalHerder.listening()) {
@@ -243,26 +239,21 @@ struct RunAgentsStep: View {
                 agent.refresh()
                 try await Task.sleep(for: .seconds(1))
             }
+            // Already yours, as after Skip and Add › This Mac.
+            let local = { (address: String) in MachineRow.isLocal(address, names: MachineRow.loopback) }
+            if fleet.machines.contains(where: { $0.addresses.contains(where: local) }) {
+                approved = true
+                return
+            }
             progress = "Approving this Mac…"
             guard case .approve(let request) = try await ThisMacAgent.claimLink(), request.kind == .machine
             else { throw ThisMacClaimError(message: "") }
-            guard let approvedHost = try await fleet.approve(request, with: passkeyAuthenticator()) else { return }
-            hostId = approvedHost
+            guard try await fleet.approve(request, with: passkeyAuthenticator()) != nil else { return }
         } catch {
             if !isCancelled(error) { problem = describe(error) }
             return
         }
         approved = true
-        if !fleet.backupHubs(for: hostId).isEmpty {
-            progress = "Linking this Mac to your hub…"
-            do {
-                try await fleet.linkToHub(hostId)
-            } catch {
-                problem = describe(error)
-                return
-            }
-        }
-        done()
     }
 }
 #endif

@@ -60,18 +60,6 @@ extension Fleet {
                 backup: backup, secrets: secrets))
     }
 
-    /// Links the new machine `hostId` to the first hub you own, backing it up there and
-    /// fetching secrets from it, unless it backs up somewhere already or you own no hub: the
-    /// hub's name once linked.
-    @discardableResult
-    func linkToHub(_ hostId: HostId) async throws -> String? {
-        guard let host = machines.first(where: { $0.hostId == hostId }), let hub = backupHubs(for: hostId).first,
-              case .nowhere = try await backupLink(of: hostId)
-        else { return nil }
-        try await link(host, to: hub, backup: true, secrets: true)
-        return hub.name
-    }
-
     /// Sets whether `hostId` backs up to the hub it is linked to, and fetches secrets from
     /// it, keeping the link.
     func setHubLink(_ hostId: HostId, backup: Bool, secrets: Bool) async throws {

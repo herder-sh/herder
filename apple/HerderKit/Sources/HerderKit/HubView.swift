@@ -6,8 +6,6 @@ import SwiftUI
 /// stops nothing: it is a quiet row under the machines, and counts nowhere.
 struct HubProblem: Identifiable, Equatable {
     enum Fix: Equatable {
-        /// Add a Device's code, which another device of yours scans.
-        case addDevice
         /// Update herder on these machines when they are idle.
         case updateHerder([HostId])
         /// Update every CLI herder can update.
@@ -39,9 +37,9 @@ extension [HubProblem] {
 
 extension HubProblem {
     /// Everything to deal with across `machines`, problems first, then suggestions: machines
-    /// that know you by an earlier setup, a device of yours missing from
-    /// a machine you own, a signed-out account, then herder and CLI updates. `directory` is nil
-    /// until the machines list their people.
+    /// that know you by an earlier setup, a signed-out account, then herder and CLI updates.
+    /// A new machine of yours joins every device of yours by itself, so a device off a machine
+    /// is one you turned off there. `directory` is nil until the machines list their people.
     /// `latest` is the newest herder release, when known.
     static func found(machines: [Machine], overview: ProvidersOverview, unclaimed: Bool,
                       directory: Directory?, latest: String? = nil) -> [HubProblem] {
@@ -54,7 +52,6 @@ extension HubProblem {
                                       detail: "Approve once with your passkey, and they know you by it.",
                                       action: "Approve…", fix: .claim))
         }
-        if let directory { found += missingDevices(directory) }
         for signedOut in overview.signedOut where signedOut.place.owner {
             let login = signedOut.login
             let account = login.email ?? login.account.label
@@ -106,21 +103,6 @@ extension HubProblem {
         return HubProblem(id: "app-update", suggestion: true, symbol: "desktopcomputer",
                           title: "herder \(app.version) for this Mac", detail: detail,
                           action: app.ready ? "Restart to Update" : "Update", fix: .updateApp)
-    }
-
-    /// Your other Macs and iPhones that are not signed in to every machine you own. A
-    /// terminal signs in to one machine with `herder login`, so it misses none.
-    static func missingDevices(_ directory: Directory) -> [HubProblem] {
-        let owned = directory.columns.filter { !$0.hub && directory.me.roles[$0.id] == .owner }
-        return directory.devices.compactMap { device in
-            guard !device.current, device.kind != .terminal else { return nil }
-            let missing = owned.filter { device.paired[$0.id] == nil }
-            guard !missing.isEmpty else { return nil }
-            return HubProblem(id: "device.\(device.id)", symbol: device.kind == .phone ? "iphone" : "laptopcomputer",
-                                title: "Your \(device.title) isn’t on \(Directory.list(missing.map(\.name))) yet",
-                                detail: "Show the code here, and scan it on your \(device.title) to sign in to the rest.",
-                                action: "Show Code", fix: .addDevice)
-        }
     }
 
     /// The Hub header's line: "2 need you", or "Everything is set up" with nothing to fix.
@@ -238,7 +220,6 @@ struct HubView: View {
 
     private func fix(_ fix: HubProblem.Fix) {
         switch fix {
-        case .addDevice: sheet = .addDevice
         case .updateHerder(let hosts): for host in hosts { fleet.updateHerder(on: host, when: .idle) }
         case .updateCLIs: fleet.update(ProvidersOverview(fleet: fleet).updatable)
         case .updateApp: AppUpdate.shared?.update()

@@ -357,7 +357,13 @@ impl Replicator {
         connector: &TlsConnector,
     ) -> Result<(Ws, Vec<Cursor>, Option<RelayGrant>, bool)> {
         let mut ws = client::dial(&self.hub, connector, &self.route).await?;
+        let (fingerprint, addresses) = self.relayed.get().map_or((None, Vec::new()), |relayed| {
+            let (fingerprint, addresses) = relayed.card();
+            (Some(fingerprint), addresses)
+        });
         let hello = HostMessage::Hello(HostHello {
+            fingerprint,
+            addresses,
             replication_version: REPLICATION_VERSION,
             host_id: self.host.id.clone(),
             host_name: self.host.name.clone(),
