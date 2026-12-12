@@ -9,14 +9,16 @@ import Herder
 /// iPhone. A session opened anywhere else (the Board, Chats, a link, a notification) is not
 /// remembered for its project until it is viewed inside it. Switching to a project opens the
 /// session it remembers while that was viewed there within the last `window`, is still listed
-/// and is not archived; otherwise the project opens as it did before, on its list.
+/// and is not archived; otherwise the project opens as it did before, on its list. "Viewed"
+/// ends when you leave it: for another session or section, another tab, or another app.
 struct ProjectMemory {
     // Only the views use it, on the main actor; `UserDefaults` is not `Sendable`.
     @MainActor static let shared = ProjectMemory()
 
-    /// How recently a session must have been viewed in its project to open again: coming back
-    /// to the project later, such as the next day, starts on its list.
-    static let window: TimeInterval = 60 * 60
+    /// How recently a session must have been viewed in its project to open again, or to stay
+    /// open on coming back to the app: switching projects within minutes keeps your place, but
+    /// coming back later, such as after lunch or the next day, starts on the project's list.
+    static let window: TimeInterval = 10 * 60
 
     let defaults: UserDefaults
     let now: () -> Date
@@ -28,9 +30,11 @@ struct ProjectMemory {
 
     private static func key(_ projectId: String) -> String { "lastSession." + projectId }
 
-    /// Remembers `session` as the one last viewed in `project`, now, if the project lists it.
+    /// Remembers `session` as the one last viewed in `project`, now, if the project lists it,
+    /// archived too: an archived one never opens again, but stays open on coming back.
     func remember(_ session: SessionKey, in project: ProjectGroup) {
-        guard let projectId = project.projectId, Self.opens(session, in: project) else { return }
+        guard let projectId = project.projectId,
+              project.sessions.contains(where: { $0.key == session }) else { return }
         defaults.set(["host": session.hostId, "session": session.sessionId, "at": now().timeIntervalSince1970],
                      forKey: Self.key(projectId))
     }
@@ -38,13 +42,23 @@ struct ProjectMemory {
     /// The session to open on switching to `project`: the one last viewed in it, if that was
     /// within the `window` and the project still lists it, not archived.
     func last(in project: ProjectGroup) -> SessionKey? {
+        viewed(in: project).flatMap { Self.opens($0, in: project) ? $0 : nil }
+    }
+
+    /// Whether `session` is the one last viewed in `project`, less than the `window` ago: if not,
+    /// coming back to it shows the project's list instead.
+    func viewedRecently(_ session: SessionKey, in project: ProjectGroup) -> Bool {
+        viewed(in: project) == session
+    }
+
+    /// The session last viewed in `project`, if that was less than the `window` ago.
+    private func viewed(in project: ProjectGroup) -> SessionKey? {
         guard let projectId = project.projectId,
               let stored = defaults.dictionary(forKey: Self.key(projectId)),
               let hostId = stored["host"] as? String, let sessionId = stored["session"] as? String,
               let at = stored["at"] as? TimeInterval,
-              now().timeIntervalSince1970 - at <= Self.window else { return nil }
-        let session = SessionKey(hostId: hostId, sessionId: sessionId)
-        return Self.opens(session, in: project) ? session : nil
+              now().timeIntervalSince1970 - at < Self.window else { return nil }
+        return SessionKey(hostId: hostId, sessionId: sessionId)
     }
 
     private static func opens(_ session: SessionKey, in project: ProjectGroup) -> Bool {

@@ -146,13 +146,18 @@ Rules:
   device and by its id, the session last open *inside it*: selected in its pane on the Mac and
   iPad, or pushed from its screen on iPhone. A session opened anywhere else (the Board, Chats,
   a link, a notification) counts once it is viewed inside the project. Switching to the project
-  opens that session beside its list, only if it was viewed there within the last hour
-  (`ProjectMemory.window`); coming back later, such as the next day, opens the project on its
-  list. The session is chosen in the same state change that selects the project (the sidebar's
-  selection, the Projects tab's path), never after its screen appears, so the list never flashes
-  first. On iPhone it is pushed over the project's screen in that one change, so Back returns to
-  the list, and coming Back to the list does not push it again. A session gone or archived is
-  forgotten, and the project opens on its list as before.
+  opens that session beside its list, only if you left it less than 10 minutes ago
+  (`ProjectMemory.window`), counted from when you stopped viewing it: for another session or
+  section, another tab, or another app (the scene leaving `.active` on iPhone and iPad, the app
+  going inactive on the Mac). Coming back later opens the project on its list. Coming back to
+  the app, or to the Projects tab, closes a project's session left open longer than that, so the
+  list shows rather than the old session; launching the app after quitting it is the same. The
+  session is chosen, or closed, in the same state change that selects the project, tab or app
+  (the sidebar's selection, the Projects tab's path, the tab bar's selection), never after its
+  screen appears, so nothing pops up over the list. On iPhone a project's row sets the tab's
+  whole path rather than push with a NavigationLink, so the session is pushed over the project's
+  screen in that one change; Back returns to the list, and coming Back to the list does not push
+  it again. A session gone or archived never reopens, and the project opens on its list.
 - **Back always returns to where the user came from**: the stack's back button on iPhone,
   `ListAndSession`'s Back on narrow regular, `ChildBanner`'s Back (⌘[) from a child to its
   parent, a page's back button (`PageTrail`, ⌘[) to what it opened over.
