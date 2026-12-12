@@ -175,6 +175,10 @@ struct State {
     pending: Vec<(String, Vec<Attached>)>,
     /// The images the next prompt carries, in the order they were attached.
     attached: Vec<Attached>,
+    /// Images on their way into `attached`, still loading.
+    loading: usize,
+    /// Send was pressed while images were loading: the prompt goes once they are in.
+    sends_when_loaded: bool,
     drafts: HashMap<SessionKey, PromptDraft>,
     /// The session's images, fetched for its prompts' thumbnails.
     gallery: Gallery,
@@ -330,6 +334,8 @@ impl SessionView {
                 skills: Vec::new(),
                 pending: Vec::new(),
                 attached: Vec::new(),
+                loading: 0,
+                sends_when_loaded: false,
                 drafts: HashMap::new(),
                 gallery: Gallery::new(Rc::clone(&fetch)),
                 artifacts: crate::artifacts::Store::new(fetch),
@@ -578,6 +584,8 @@ impl SessionView {
                 self.earlier.set_visible(latest);
                 state.drawn.clear();
                 state.pending.clear();
+                state.loading = 0;
+                state.sends_when_loaded = false;
                 state.request = None;
                 state.expanded.borrow_mut().clear();
                 state.full.borrow_mut().clear();
@@ -1747,8 +1755,16 @@ impl SessionView {
         });
     }
 
-    /// Sends the composer's text and images as a prompt.
+    /// Sends the composer's text and images as a prompt. While an image is still loading it
+    /// waits for it, so the text never goes without it.
     fn send_prompt(&self) {
+        {
+            let mut state = self.state.borrow_mut();
+            if state.loading > 0 {
+                state.sends_when_loaded = true;
+                return;
+            }
+        }
         let buffer = self.composer.text.buffer();
         let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), false);
         let text = text.trim();
@@ -1777,11 +1793,33 @@ impl SessionView {
         self.redraw_attached();
     }
 
+    /// Counts an image that has started loading; Send waits for it.
+    fn begin_load(&self) {
+        self.state.borrow_mut().loading += 1;
+    }
+
+    /// Counts an image in, or failed: once the last is, a prompt whose Send waited for them
+    /// goes, unless one failed, which leaves it in the composer with the failure's toast.
+    fn end_load(&self, failed: bool) {
+        let send = {
+            let mut state = self.state.borrow_mut();
+            state.loading = state.loading.saturating_sub(1);
+            if failed {
+                state.sends_when_loaded = false;
+            }
+            state.loading == 0 && std::mem::take(&mut state.sends_when_loaded)
+        };
+        if send {
+            self.send_prompt();
+        }
+    }
+
     /// Adds an image to the next prompt once `loading` has it ready; why it cannot shows
     /// as a toast.
     fn attach(&self, loading: impl Future<Output = Result<Attached, String>> + 'static) {
         let view = self.clone();
         let key = self.key();
+        self.begin_load();
         glib::spawn_future_local(async move {
             let loaded = loading.await;
             if view.key() != key {
@@ -1804,6 +1842,7 @@ impl SessionView {
                     Ok(attached)
                 }
             });
+            let failed = result.is_err();
             match result {
                 Ok(attached) => {
                     view.state.borrow_mut().attached.push(attached);
@@ -1811,6 +1850,7 @@ impl SessionView {
                 }
                 Err(message) => view.toast(&message),
             }
+            view.end_load(failed);
         });
     }
 
@@ -1826,32 +1866,43 @@ impl SessionView {
         let key = self.key();
         let clipboard = self.composer.text.clipboard();
         let formats = clipboard.formats();
+        // Reading the clipboard counts as loading too, so Send waits for it.
         if formats.contains_type(gdk::FileList::static_type()) {
             let view = self.clone();
+            self.begin_load();
             glib::spawn_future_local(async move {
                 let files = clipboard
                     .read_value_future(gdk::FileList::static_type(), glib::Priority::DEFAULT)
                     .await
                     .ok()
                     .and_then(|value| value.get::<gdk::FileList>().ok());
-                if view.key() == key
-                    && let Some(files) = files
-                {
+                if view.key() != key {
+                    return;
+                }
+                let read = files.is_some();
+                if let Some(files) = files {
                     view.attach_files(files.files());
                 }
+                view.end_load(!read);
             });
             return true;
         }
         if formats.contains_type(gdk::Texture::static_type()) {
             let view = self.clone();
+            self.begin_load();
             glib::spawn_future_local(async move {
-                match clipboard.read_texture_future().await {
-                    Ok(Some(texture)) if view.key() == key => {
+                let texture = clipboard.read_texture_future().await;
+                if view.key() != key {
+                    return;
+                }
+                let read = matches!(texture, Ok(Some(_)));
+                match texture {
+                    Ok(Some(texture)) => {
                         view.attach(async move { images::load_texture(&texture).await })
                     }
-                    Ok(Some(_)) => {}
                     _ => view.toast("The clipboard's image cannot be read."),
                 }
+                view.end_load(!read);
             });
             return true;
         }

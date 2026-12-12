@@ -315,7 +315,8 @@ final class Dictation {
         recentRecording = nil
     }
 
-    /// Return finishes dictation. Sending waits for a separate press after the draft is ready.
+    /// Return or Send finishes dictation; whether its words are still to come, so the send
+    /// must wait until `transcribing` ends and they are in the draft.
     func interceptSubmit() -> Bool {
         if listening {
             stop()
