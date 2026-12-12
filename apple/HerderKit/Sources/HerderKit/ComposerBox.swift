@@ -8,8 +8,9 @@ import GameController
 import PhotosUI
 #endif
 
-/// The prompt box: the text on top, and inside its bottom edge the settings and permission menus
-/// with the send (or stop) button; a footer bar under it says where the session runs.
+/// The prompt box: the text on top, and inside its bottom edge the settings menu (model,
+/// account, machine, permissions) with the send (or stop) button; a footer bar under it says where
+/// the session runs.
 // screen: composer
 struct ComposerBox<Footer: View>: View {
     @Binding var text: String
@@ -124,6 +125,15 @@ struct ComposerBox<Footer: View>: View {
                         .padding(.horizontal, compact ? Space.p12 : Space.p16)
                         .padding(.bottom, Space.p4)
                         .accessibilityLabel("Live dictation: \(dictation.partial)")
+                }
+                // On a line of its own, so it reads whole on a phone.
+                if let problem = imageError ?? dictation.error {
+                    Label(problem, systemImage: "exclamationmark.triangle.fill")
+                        .font(Theme.meta).foregroundStyle(Theme.failure)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, compact ? Space.p12 : Space.p16)
+                        .padding(.bottom, Space.p4)
+                        .accessibilityIdentifier("composer-problem")
                 }
                 toolbar
                 .padding(.horizontal, Space.p8)
@@ -245,32 +255,19 @@ struct ComposerBox<Footer: View>: View {
         }
     }
 
-    /// Attach, the model and permission menus, dictation and send, inside the box's bottom edge.
+    /// Attach, the model menu (with permissions), dictation and send, inside the box's bottom edge.
     /// Attach leads the row and the mic sits by Send, on its far side, so a thumb reaching for
     /// one does not land on the other.
     private var toolbar: some View {
         HStack(spacing: 4) {
             attachControl.composerControl("attach")
-            ModelPicker(groups: models, current: current, sections: settings, choose: choose)
+            // Permissions are set once and left, so they wait in this menu rather than taking the
+            // row's width from the model's name, which yields last.
+            ModelPicker(groups: models, current: current, sections: settings + [permissionsSection], choose: choose)
+                .layoutPriority(1)
                 .composerControl("model")
-            Menu {
-                ForEach([PermissionMode.readOnly, .ask, .autoEdit, .fullAccess], id: \.self) { option in
-                    Button { setMode(option) } label: {
-                        if option == mode { Label(option.label, systemImage: "checkmark") } else { Text(option.label) }
-                    }
-                }
-            } label: {
-                MenuLabel(symbol: mode == .fullAccess ? "lock.open" : "lock", text: mode?.label ?? "Permissions")
-            }
-            // Keep the permission label on the Mac. At large phone text sizes it must yield
-            // space to the microphone and Send or Interrupt, which keep their touch targets.
-            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
-            .fixedSize(horizontal: !compact, vertical: true)
             Spacer(minLength: Space.p8)
-            if let problem = imageError ?? dictation.error {
-                Label(problem, systemImage: "exclamationmark.triangle.fill")
-                    .font(Theme.meta).foregroundStyle(Theme.failure).lineLimit(2)
-            } else if dictation.preparingModel || dictation.transcribing {
+            if dictation.preparingModel || dictation.transcribing {
                 Label {
                     Text(dictation.preparingModel ? "Preparing speech model…" : "Transcribing…")
                 } icon: { ProgressView().controlSize(.mini) }
@@ -288,6 +285,20 @@ struct ComposerBox<Footer: View>: View {
                     .keyboardShortcut(.send)
                     .composerControl("send")
             }
+        }
+    }
+
+    /// The modes in the order the permissions section lists them. Computed: a generic type
+    /// cannot hold a static stored property.
+    private static var permissionModes: [PermissionMode] { [.readOnly, .ask, .autoEdit, .fullAccess] }
+
+    /// What the agent may do without asking, as the model menu's last section.
+    private var permissionsSection: SettingsSection {
+        SettingsSection(
+            kind: .permissions,
+            options: Self.permissionModes.map { SettingsOption(id: $0.label, title: $0.label, current: $0 == mode) }
+        ) { id in
+            if let picked = Self.permissionModes.first(where: { $0.label == id }) { setMode(picked) }
         }
     }
 
@@ -580,26 +591,8 @@ struct ComposerBox<Footer: View>: View {
     #endif
 }
 
-/// A menu's label in the composer: icon, text and a chevron.
-struct MenuLabel: View {
-    let symbol: String
-    let text: String
-    @State private var hovering = false
-
-    var body: some View {
-        HStack(spacing: Space.p6) {
-            Image(systemName: symbol).imageScale(.small)
-            Text(text).lineLimit(1)
-            Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(Theme.tertiary)
-        }
-        .composerMenuLabel(active: hovering)
-        .onHover { hovering = $0 }
-        .accessibilityLabel(text)
-    }
-}
-
 extension View {
-    /// The look of a menu's label in the composer's bottom row (`MenuLabel`, `ModelPicker`):
+    /// The look of a menu's label in the composer's bottom row (`ModelPicker`):
     /// quiet text that lights while hovered or open.
     func composerMenuLabel(active: Bool) -> some View {
         font(Theme.label)

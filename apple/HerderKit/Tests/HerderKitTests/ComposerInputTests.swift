@@ -131,6 +131,25 @@ struct DictationTests {
         #expect(dictation.error?.localizedCaseInsensitiveContains("microphone") == true)
     }
 
+    @Test func aMicrophoneThatFailsSaysWhyAndTheNextTapStartsAfresh() async throws {
+        var attempts = 0
+        let dictation = Dictation(prepare: {}, capture: { audio in
+            attempts += 1
+            if attempts == 1 { throw HerderError.Local(detail: "Microphone in use by another app or a call.") }
+            audio.yield(Array(repeating: 0.1, count: 8_000))
+            audio.finish()
+            return {}
+        }, decode: { _, _ in "hello" }, authorize: { .granted })
+        await dictation.start { _ in Issue.record("Heard words from a failed microphone") }?.value
+        #expect(dictation.error == "Microphone in use by another app or a call.")
+        #expect(!dictation.listening && !dictation.transcribing)
+        var heard: [String] = []
+        await dictation.start { heard.append($0) }?.value
+        #expect(attempts == 2)
+        #expect(heard == ["hello"])
+        #expect(dictation.error == nil)
+    }
+
     @Test func stoppingWhileGettingReadyCancelsTheStart() async {
         var stop: (() -> Void)?
         let dictation = Dictation(prepare: { Issue.record("Started preparing after cancellation") }, authorize: {

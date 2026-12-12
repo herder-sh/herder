@@ -909,9 +909,12 @@ answer. An approval stays a line across the transcript.
 ### 5.4 Composer and its toolbar (`ComposerBox`)
 
 - A rounded box (22 pt corners, `Theme.surface`): the prompt on top (2–12 lines on iOS;
-  `PromptEditor` on the Mac), then inside its bottom edge the model menu (`ModelPicker`), the
-  permission menu, dictation, attach (Mac; paste and drop everywhere) and the send button, which
-  turns into stop while a turn runs with an empty prompt (`CircleButton`).
+  `PromptEditor` on the Mac), then inside its bottom edge attach, the model menu
+  (`ModelPicker`), dictation and the send button, which turns into stop while a turn runs with
+  an empty prompt (`CircleButton`). The model's short name gets the row's spare width and
+  truncates last. Permissions are the model menu's last section, not a control of their own
+  in the row: they are set once and left. A dictation or attachment problem shows on a
+  line of its own above the row, whole, in plain words.
 - **Send waits for what is on its way.** Send or Return while dictating stops the recording; the
   button spins until the words are transcribed into the prompt, then it goes with its
   attachments. A photo or dropped image still loading is waited for the same way. If the
@@ -1037,8 +1040,8 @@ and, at its foot, **Machine Page**, where the addresses are. Screenshots (`Conne
 |---|---|---|---|
 | Inspector (events, stats) | 300 pt side pane right of the chat, toggled from the header | sheet, medium and large detents | `SessionInspector` |
 | Terminal | replaces the transcript | replaces the transcript | `TerminalPane` |
-| Model, account, machine | popover (340 pt) | popover (fits 375 pt) | `ModelPicker`, `FooterMenu` |
-| Permission mode, ⋯ | menu | menu | SwiftUI `Menu` |
+| Model, account, machine, permissions | popover (340 pt) | popover (fits 375 pt) | `ModelPicker`, `FooterMenu` |
+| ⋯ | menu | menu | SwiftUI `Menu` |
 | New Session | sheet | sheet, full width | `ProjectPicker` |
 | Machine, account, project settings, hub, sub-agent | page in the main area (§8.5) | pushed | `DetailPage`, `Page` |
 | Add a machine, Add Account, Add Secret, New Skill, Import Skill, Add MCP Server, Fork | sheet, 560 pt (`SheetScaffold`) | system sheet, full width | `SheetScaffold` |

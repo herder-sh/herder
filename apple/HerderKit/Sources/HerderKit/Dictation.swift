@@ -136,7 +136,7 @@ final class Dictation {
                 do {
                     heardWords.append(try await recentRecording.decode(segment, language))
                 } catch {
-                    if generation == id { self.error = "Dictation failed: \(error.localizedDescription)" }
+                    if generation == id { self.error = "Speech recognition failed: \(describe(error))" }
                     return
                 }
                 guard generation == id else { return }
@@ -246,15 +246,15 @@ final class Dictation {
                 heard(words)
             }
             if let failure {
-                let action = words.isEmpty ? "Dictation failed" : "Part of the dictation could not be transcribed"
-                error = "\(action): \(failure.localizedDescription)"
+                let action = words.isEmpty ? "Speech recognition failed" : "Part of the dictation could not be transcribed"
+                error = "\(action): \(describe(failure))"
             } else if words.isEmpty {
                 error = "No speech heard."
             }
         } catch {
             guard generation == id else { return }
-            let action = preparingModel ? "The speech model could not be prepared" : "Dictation failed"
-            self.error = "\(action): \(error.localizedDescription)"
+            // The microphone's errors are already plain sentences (`record`).
+            self.error = preparingModel ? "Speech recognition unavailable: \(describe(error))" : describe(error)
         }
     }
 
@@ -377,6 +377,9 @@ final class Dictation {
         return draft + separator + words
     }
 
+    /// Opens the microphone afresh: a new audio session setup and a new engine every time, so
+    /// nothing a call, another app or a route change did to the last one carries over. Throws
+    /// a plain sentence the composer shows as it is.
     private static func record(_ audio: Samples.Continuation) throws -> (() -> Void) {
         #if os(iOS)
         let session = AVAudioSession.sharedInstance()
@@ -386,22 +389,31 @@ final class Dictation {
             if activated { try? session.setActive(false, options: .notifyOthersOnDeactivation) }
             try? session.setCategory(previous.0, mode: previous.1, options: previous.2)
         }
+        do {
+            try session.setCategory(.record, mode: .default, options: [])
+            try session.setActive(true)
+            activated = true
+        } catch {
+            restoreSession()
+            throw HerderError.Local(detail: session.isInputAvailable
+                ? "Microphone in use by another app or a call. Try again when it ends."
+                : "No microphone available.")
+        }
         #endif
+        // Made only once the session records: an input node made earlier keeps the format of
+        // the route it was made on, and can report a dead one (0 Hz) after a call.
         let engine = AVAudioEngine()
         let input = engine.inputNode
         var tapped = false
         do {
-            #if os(iOS)
-            try session.setCategory(.record, mode: .default, options: [])
-            try session.setActive(true)
-            activated = true
-            #endif
             let microphone = input.outputFormat(forBus: 0)
-            guard microphone.sampleRate > 0, microphone.channelCount > 0,
-                  let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Double(sampleRate),
+            guard microphone.sampleRate > 0, microphone.channelCount > 0 else {
+                throw HerderError.Local(detail: "Microphone unavailable. Another app may be using it.")
+            }
+            guard let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Double(sampleRate),
                                              channels: 1, interleaved: false),
                   let converter = AVAudioConverter(from: microphone, to: format) else {
-                throw HerderError.Local(detail: "The microphone’s audio format is unavailable.")
+                throw HerderError.Local(detail: "The microphone’s audio format is not supported.")
             }
             // The converter belongs to the audio tap after installation.
             input.installTap(onBus: 0, bufferSize: 1024, format: microphone) { @Sendable buffer, _ in
@@ -410,7 +422,11 @@ final class Dictation {
                 audio.yield(Array(UnsafeBufferPointer(start: data, count: Int(converted.frameLength))))
             }
             tapped = true
-            try engine.start()
+            do {
+                try engine.start()
+            } catch {
+                throw HerderError.Local(detail: "The microphone could not start. Another app may be using it.")
+            }
         } catch {
             if tapped { input.removeTap(onBus: 0) }
             #if os(iOS)
@@ -418,18 +434,28 @@ final class Dictation {
             #endif
             throw error
         }
+        // Whatever stops the engine under it ends the recording, which is then transcribed:
+        // a new route (headphones in or out) or input device, an interruption (a call, another
+        // app taking the microphone), or the system's audio services restarting.
+        var observers: [any NSObjectProtocol] = []
+        observers.append(NotificationCenter.default.addObserver(
+            forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil
+        ) { _ in audio.finish() })
         #if os(iOS)
-        let interruption = NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification,
-                                                                  object: session, queue: nil) { notification in
+        observers.append(NotificationCenter.default.addObserver(
+            forName: AVAudioSession.interruptionNotification, object: session, queue: nil
+        ) { notification in
             if notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt == AVAudioSession.InterruptionType.began.rawValue {
                 audio.finish()
             }
-        }
+        })
+        observers.append(NotificationCenter.default.addObserver(
+            forName: AVAudioSession.mediaServicesWereResetNotification, object: session, queue: nil
+        ) { _ in audio.finish() })
         #endif
+        let registered = observers
         return {
-            #if os(iOS)
-            NotificationCenter.default.removeObserver(interruption)
-            #endif
+            registered.forEach { NotificationCenter.default.removeObserver($0) }
             engine.stop()
             input.removeTap(onBus: 0)
             #if os(iOS)

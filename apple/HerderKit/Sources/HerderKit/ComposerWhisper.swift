@@ -112,8 +112,11 @@ enum ComposerWhisper {
             let downloaded = wasInstalled ? choice.folder : try await WhisperKit.download(
                 variant: choice.variant, downloadBase: choice.cache, progressCallback: progress)
             do {
+                // The spectrogram on the CPU rather than WhisperKit's default GPU: iOS refuses GPU
+                // work in the background, where a dictation is finished when the app is left.
                 let model = try await WhisperKit(WhisperKitConfig(
                     downloadBase: choice.cache, modelFolder: downloaded.path, tokenizerFolder: choice.cache,
+                    computeOptions: ModelComputeOptions(melCompute: .cpuOnly),
                     verbose: false, prewarm: false, load: true, download: false))
                 try Data().write(to: choice.ready, options: .atomic)
                 loaded = (choice, model)
@@ -184,25 +187,17 @@ enum ComposerWhisper {
         let previous = decoding?.task
         let task = Task {
             _ = await previous?.result
-            try Task.checkCancellation()
-            try await prepare(choice)
-            try Task.checkCancellation()
-            guard let loaded, loaded.choice == choice else {
-                throw HerderError.Local(detail: "Load \(choice.title) before transcribing.")
-            }
-            let model = loaded.model
-            var language = language
-            if language == nil, !preferred.isEmpty {
-                if preferred.count == 1 {
-                    language = preferred.first
-                } else {
-                    language = try await detectLanguage(samples, among: preferred, model: model)
+            do {
+                return try await decode(samples, language: language, preferred: preferred, choice: choice)
+            } catch {
+                // A model that failed once, as on the GPU in the background, can keep failing for
+                // the life of the app: load it afresh for the next try. herder's own errors
+                // (no language identified) say nothing about the model.
+                if !Task.isCancelled, !(error is CancellationError), !(error is HerderError), loaded?.choice == choice {
+                    loaded = nil
                 }
+                throw error
             }
-            try Task.checkCancellation()
-            let results = try await model.transcribe(audioArray: samples, decodeOptions: options(language: language))
-            return results.map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) }
-                .filter { !$0.isEmpty }.joined(separator: " ")
         }
         decoding = (id, task)
         defer { if decoding?.id == id { decoding = nil } }
@@ -211,5 +206,28 @@ enum ComposerWhisper {
         } onCancel: {
             task.cancel()
         }
+    }
+
+    private static func decode(_ samples: [Float], language: String?, preferred: Set<String>,
+                               choice: Model) async throws -> String {
+        try Task.checkCancellation()
+        try await prepare(choice)
+        try Task.checkCancellation()
+        guard let loaded, loaded.choice == choice else {
+            throw HerderError.Local(detail: "Load \(choice.title) before transcribing.")
+        }
+        let model = loaded.model
+        var language = language
+        if language == nil, !preferred.isEmpty {
+            if preferred.count == 1 {
+                language = preferred.first
+            } else {
+                language = try await detectLanguage(samples, among: preferred, model: model)
+            }
+        }
+        try Task.checkCancellation()
+        let results = try await model.transcribe(audioArray: samples, decodeOptions: options(language: language))
+        return results.map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }.joined(separator: " ")
     }
 }
