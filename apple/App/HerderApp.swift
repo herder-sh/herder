@@ -30,6 +30,8 @@ struct HerderApp: App {
             .commands {
                 CommandGroup(after: .appInfo) {
                     Button("Check for Updates…") { updates.controller.checkForUpdates(nil) }
+                    // The herder command in Terminal, or a link to a moved app fixed.
+                    Button("Install Command-Line Tool…") { installCommandLineTool() }
                 }
             }
         #else
