@@ -80,8 +80,70 @@ final class ThisMacAgent {
         Self.agentVersion = Self.version
         let kickstart = Process()
         kickstart.executableURL = URL(filePath: "/bin/launchctl")
-        kickstart.arguments = ["kickstart", "-k", "gui/\(getuid())/\(Self.label)"]
+        kickstart.arguments = Self.kickstart
         try? kickstart.run()
+    }
+
+    /// `launchctl kickstart -k` of the agent: starts its daemon, or starts it again.
+    nonisolated private static var kickstart: [String] { ["kickstart", "-k", "gui/\(getuid())/\(label)"] }
+
+    /// Starts the daemon of an agent macOS has registered but that does not run: kickstarts it,
+    /// and when launchd does not know the job, as when the record outlived an earlier copy of
+    /// the app, registers the agent afresh.
+    func recover() async {
+        error = nil
+        guard Self.bundled, service.status == .enabled else { return }
+        let arguments = Self.kickstart
+        let started = await Task.detached {
+            let kickstart = Process()
+            kickstart.executableURL = URL(filePath: "/bin/launchctl")
+            kickstart.arguments = arguments
+            kickstart.standardOutput = FileHandle.nullDevice
+            kickstart.standardError = FileHandle.nullDevice
+            guard (try? kickstart.run()) != nil else { return false }
+            kickstart.waitUntilExit()
+            return kickstart.terminationStatus == 0
+        }.value
+        if started { return }
+        try? await service.unregister()
+        do {
+            try service.register()
+            Self.agentVersion = Self.version
+        } catch {
+            self.error = error.localizedDescription
+        }
+        refresh()
+    }
+
+    /// Why the daemon does not answer, in one line: what macOS says of the agent, else the
+    /// daemon's last error in its log.
+    func whyNotAnswering() -> String {
+        refresh()
+        switch status {
+        case .requiresApproval:
+            return "Allow herder in System Settings › Login Items."
+        case .notRegistered, .notFound:
+            return "macOS didn’t register herder to run in the background. Try again, or restart this Mac first."
+        default:
+            return Self.lastLoggedError() ?? "herder started but isn’t answering."
+        }
+    }
+
+    /// The daemon's own log, as `settle_app_agent` (herder-daemon) opens it.
+    private static let log = URL.homeDirectory.appending(path: "Library/Logs/herder/daemon.log")
+
+    /// The last error among the last lines of the daemon's log: a tracing ERROR line, or the
+    /// `herder: …` line it prints when it exits on one.
+    private static func lastLoggedError() -> String? {
+        guard let handle = try? FileHandle(forReadingFrom: log) else { return nil }
+        defer { try? handle.close() }
+        let end = (try? handle.seekToEnd()) ?? 0
+        try? handle.seek(toOffset: end > 8192 ? end - 8192 : 0)
+        guard let data = try? handle.readToEnd() else { return nil }
+        let lines = String(decoding: data, as: UTF8.self).split(separator: "\n").suffix(40)
+        guard let line = lines.last(where: { $0.hasPrefix("herder: ") || $0.contains(" ERROR ") })
+        else { return nil }
+        return line.trimmingCharacters(in: .whitespaces)
     }
 
     /// The daemon's `herder://own` link, which makes the passkey here its owner: what
@@ -213,6 +275,9 @@ struct RunAgentsStep: View {
         .task(id: attempt) { await run() }
     }
 
+    /// How long the daemon may take to answer before this step says why it does not.
+    private static let patience = Duration.seconds(15)
+
     /// The one line Welcome ends with.
     static let doneLine = "This Mac runs agents too. You can turn it off on its page."
 
@@ -225,8 +290,16 @@ struct RunAgentsStep: View {
             running = false
             progress = nil
         }
+        agent.refresh()
         if !agent.on {
             agent.turnOn()
+            if let error = agent.error {
+                problem = error
+                return
+            }
+        } else if !(await LocalHerder.listening()) {
+            // Registered but not running, as when macOS kept the record of an earlier copy.
+            await agent.recover()
             if let error = agent.error {
                 problem = error
                 return
@@ -234,9 +307,16 @@ struct RunAgentsStep: View {
         }
         do {
             progress = "Starting herder on this Mac…"
+            var deadline = ContinuousClock.now + Self.patience
             while !(await LocalHerder.listening()) {
-                // Follows Login Items, where macOS may ask to allow herder first.
+                // Follows Login Items, where macOS may ask to allow herder first: waiting for
+                // the person does not count.
                 agent.refresh()
+                if agent.needsApproval { deadline = ContinuousClock.now + Self.patience }
+                if ContinuousClock.now > deadline {
+                    problem = agent.whyNotAnswering()
+                    return
+                }
                 try await Task.sleep(for: .seconds(1))
             }
             // Already yours, as after Skip and Add › This Mac.
