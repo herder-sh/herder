@@ -259,6 +259,7 @@ struct RunAgentsStep: View {
                 Callout(Tone.danger, title: "Agents aren’t running here", message: problem)
                     .accessibilityIdentifier("run-agents-problem")
             }
+            if approved { InstallCommandLineToolButton() }
         } dock: {
             if approved {
                 WelcomeButton(title: "Done", action: done)

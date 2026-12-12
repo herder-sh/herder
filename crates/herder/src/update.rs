@@ -19,6 +19,8 @@ pub struct Args {
 pub fn run(args: Args) -> Result<()> {
     let exe = std::env::current_exe().context("finding the herder binary")?;
     refuse_package_managed(&exe)?;
+    // Run through the Mac app's /usr/local/bin/herder symlink, macOS reports the link.
+    refuse_app_bundle(&std::fs::canonicalize(&exe).context("finding the herder binary")?)?;
     let current = release::current()?;
     let target = release::this_target()?;
     let base = release::download_base();
@@ -76,6 +78,19 @@ fn refuse_package_managed(exe: &Path) -> Result<()> {
     Ok(())
 }
 
+/// The Mac app's own message for `herder update` run on the binary it bundles.
+const APP_MANAGED: &str =
+    "this herder comes with the herder app and updates with it; use herder › Check for Updates…";
+
+/// Fails for the binary the direct-download Mac app bundles: Sparkle updates it with the app,
+/// and replacing it would break the app's signature.
+fn refuse_app_bundle(exe: &Path) -> Result<()> {
+    if service::in_app_bundle(exe) {
+        bail!(APP_MANAGED);
+    }
+    Ok(())
+}
+
 /// The services running this binary that an update restarts onto the new one: the daemon's
 /// while it runs, and an installed hub's, so the hub never runs another version than the
 /// daemon next to it.
@@ -125,6 +140,20 @@ mod tests {
             "herder was installed by your package manager; update it with it (e.g. `yay -Syu`, `sudo apt upgrade` or `sudo dnf upgrade`)"
         );
         refuse_package_managed(Path::new("/home/me/.local/bin/herder")).unwrap();
+    }
+
+    #[test]
+    fn the_mac_apps_binary_is_not_updated() {
+        let bundled = Path::new("/Applications/herder.app/Contents/Helpers/herder");
+        if cfg!(target_os = "macos") {
+            assert_eq!(
+                refuse_app_bundle(bundled).unwrap_err().to_string(),
+                APP_MANAGED
+            );
+        } else {
+            refuse_app_bundle(bundled).unwrap();
+        }
+        refuse_app_bundle(Path::new("/usr/local/bin/herder")).unwrap();
     }
 
     fn v(text: &str) -> Version {
