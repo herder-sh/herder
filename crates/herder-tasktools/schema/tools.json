@@ -1370,6 +1370,7 @@
                   "approve_action",
                   "refuse_action",
                   "approve_login",
+                  "trust_device",
                   "inspect_browser_login",
                   "approve_browser_login",
                   "list_browser_sessions",
