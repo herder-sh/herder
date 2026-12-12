@@ -10,35 +10,13 @@ use std::rc::Rc;
 
 use adw::prelude::*;
 use gtk::{gio, glib};
-use herder_client_core::Machine;
 use herder_protocol::{
-    CommandBody, CommandResult, HostId, PublishedArtifact, Role, Timestamp, WebArtifactSettings,
+    CommandBody, CommandResult, HostId, PublishedArtifact, Timestamp, WebArtifactSettings,
     WebArtifactStorage, WebArtifacts, WebArtifactsCheck, WebArtifactsProbe,
 };
 
 use crate::design::{DestructiveAction, Scope};
 use crate::integrations::IntegrationsPage;
-
-/// The hubs whose web artifacts Integrations lists: those this device owns.
-pub fn hubs(machines: &[Machine]) -> Vec<&Machine> {
-    machines
-        .iter()
-        .filter(|m| crate::hub::is_hub(m) && m.role == Some(Role::Owner))
-        .collect()
-}
-
-/// What Integrations says of a hub's web artifacts: "On · https://artifacts.example.com",
-/// "Off", or why they couldn't be read.
-pub fn status(web: &Result<WebArtifacts, String>) -> String {
-    match web {
-        Err(why) => why.clone(),
-        Ok(web) if web.settings.enabled => match &web.settings.public_url {
-            Some(url) => format!("On · {url}"),
-            None => "On".to_owned(),
-        },
-        Ok(_) => "Off".to_owned(),
-    }
-}
 
 /// The settings as the form edits them: text as typed, a bucket's fields kept while the hub's
 /// disk is picked, so switching back loses nothing.
@@ -767,21 +745,5 @@ mod tests {
         assert!(draft.settings().is_err());
         draft.retention_days = " ".to_owned();
         assert_eq!(draft.settings().map(|s| s.retention_days), Ok(None));
-    }
-
-    #[test]
-    fn the_status_says_whether_links_are_on_and_where() {
-        let mut web = WebArtifacts {
-            settings: settings(),
-            deployment: false,
-            storage_keys: true,
-        };
-        assert_eq!(
-            status(&Ok(web.clone())),
-            "On · https://artifacts.example.com"
-        );
-        web.settings.enabled = false;
-        assert_eq!(status(&Ok(web)), "Off");
-        assert_eq!(status(&Err("offline".to_owned())), "offline");
     }
 }

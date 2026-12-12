@@ -1116,48 +1116,61 @@ fn integrations_lists_the_machines_bots_then_the_catalog() {
     window.pick_for_test(crate::lists::Section::Integrations);
     window.root().present();
     until("the bots", || {
-        has(&window.integrations_texts(), "Connected")
+        has(&window.integrations_texts(), "1 workspace · Connected")
     });
+    // One row each for Slack, Telegram and web artifacts, whatever number of bots; the nine
+    // others are named on one coming-soon line.
     let texts = window.integrations_texts();
     for wanted in [
-        "Installed",
-        "trash-can",
-        "Slack · studio · 2 people",
-        "ops",
-        "laptop is offline.",
-        "Available",
-        "Talk to sessions from Slack: DMs, channels and threads, approvals with a tap.",
+        "Slack",
+        "1 workspace · Connected",
+        "Telegram",
+        "1 bot",
+        "Web artifacts",
+        "Needs a hub",
     ] {
         assert!(
             texts.iter().any(|text| text == wanted),
             "{wanted} in {texts:?}"
         );
     }
-    // Slack and Telegram install; the nine others are named on one coming-soon line.
-    let rows = window.integrations_rows();
-    let mut installs = 0;
-    for row in &rows {
-        let mut buttons: Vec<gtk::Button> = Vec::new();
-        crate::window::find_all_for_test(row.upcast_ref(), &mut buttons);
-        let labels: Vec<String> = buttons
-            .iter()
-            .filter_map(|b| b.label().map(|l| l.to_string()))
-            .collect();
-        installs += labels.iter().filter(|l| *l == "Install").count();
-    }
-    assert_eq!(installs, 2);
+    assert!(!has(&texts, "trash-can"), "a bot's own row: {texts:?}");
+    assert!(!has(&texts, "Installed") && !has(&texts, "Available"));
     assert_eq!(
         texts.iter().filter(|text| *text == "Coming soon").count(),
         1
     );
     assert!(texts.iter().any(|text| text.starts_with("GitHub, Linear")));
-    assert!(!rows.iter().any(|row| row.title() == "GitHub"));
-    // The bot this device can't manage does not open.
-    let ops = rows
-        .iter()
-        .find(|row| row.title() == "ops")
-        .expect("the ops bot's row");
+    let rows = window.integrations_rows();
+    assert_eq!(rows.len(), 3, "one row per integration");
+    assert!(window.integrations_row("GitHub").is_none());
+
+    // Telegram's page lists the bot this device can't manage, which does not open.
+    window
+        .integrations_row("Telegram")
+        .expect("Telegram's row")
+        .emit_activate();
+    settle(Duration::from_millis(50));
+    let ops = window.integrations_row("ops").expect("the ops bot's row");
     assert!(!ops.is_activatable());
+    assert!(has(&window.integrations_texts(), "laptop is offline."));
+    window.integrations_pop_for_test();
+    settle(Duration::from_millis(50));
+
+    // Slack's page lists trash-can, with Add.
+    window
+        .integrations_row("Slack")
+        .expect("Slack's row")
+        .emit_activate();
+    settle(Duration::from_millis(50));
+    let texts = window.integrations_texts();
+    for wanted in ["trash-can", "studio · 2 people", "Connected", "Add"] {
+        assert!(
+            texts.iter().any(|text| text == wanted),
+            "{wanted} in {texts:?}"
+        );
+    }
+    let rows = window.integrations_rows();
 
     // Tapping the bot opens its settings; a role picked applies to the machine.
     rows.iter()
@@ -2024,7 +2037,7 @@ fn a_bots_person_sheet_changes_their_switches_and_herder_user() {
     let (window, sent) = bot_people_window();
     window.pick_for_test(crate::lists::Section::Integrations);
     until("the bots", || {
-        has(&window.integrations_texts(), "trash-can")
+        has(&window.integrations_texts(), "1 workspace")
     });
     window.open_bot(
         &HostId::new("studio"),
@@ -2124,7 +2137,7 @@ fn a_bots_instructions_and_memory_open_in_one_sheet() {
     let (window, sent) = bot_people_window();
     window.pick_for_test(crate::lists::Section::Integrations);
     until("the bots", || {
-        has(&window.integrations_texts(), "trash-can")
+        has(&window.integrations_texts(), "1 workspace")
     });
     window.open_bot(
         &HostId::new("studio"),
@@ -4105,19 +4118,17 @@ fn integrations_lists_web_artifacts_and_sets_them_up() {
     window.show_machines(&two_hubs());
     window.pick_for_test(crate::lists::Section::Integrations);
     window.root().present();
-    until("the web artifacts row", || {
-        has(
-            &window.integrations_texts(),
-            "Off: public links for the files agents publish",
-        )
-    });
-    let rows = window.integrations_rows();
-    let web: Vec<_> = rows
-        .iter()
-        .filter(|row| row.title() == "Web artifacts")
-        .collect();
-    assert_eq!(web.len(), 1);
-    web[0].emit_activate();
+    // Off on the one hub of the user's: Set up opens its settings.
+    let set_up = || {
+        let row = window.integrations_row("Web artifacts")?;
+        let mut buttons: Vec<gtk::Button> = Vec::new();
+        crate::window::find_all_for_test(row.upcast_ref(), &mut buttons);
+        buttons
+            .into_iter()
+            .find(|b| b.label().as_deref() == Some("Set up"))
+    };
+    until("the web artifacts row's Set up", || set_up().is_some());
+    set_up().expect("Set up").emit_clicked();
     until("the published artifact", || {
         has(&window.integrations_texts(), "Quarterly plan")
     });
@@ -4166,15 +4177,12 @@ fn integrations_lists_web_artifacts_and_sets_them_up() {
     // Back on Integrations, the row says they are on and where.
     window.integrations_pop_for_test();
     until("the row on", || {
-        has(
-            &window.integrations_texts(),
-            "On · https://artifacts.example.com",
-        )
+        has(&window.integrations_texts(), "On · artifacts.example.com")
     });
 }
 
-/// Web artifacts are the hub's: one row, for the hub that serves them, under Installed once on.
-/// A hub whose herder is too old to answer gets no row of its own.
+/// Web artifacts are one row whatever number of hubs. A hub whose herder is too old to answer
+/// is not counted: with one other hub left, the row opens its settings at once.
 #[gtk::test]
 fn integrations_lists_web_artifacts_once_without_too_old_hubs() {
     adw::init().expect("libadwaita initializes");
@@ -4209,34 +4217,102 @@ fn integrations_lists_web_artifacts_once_without_too_old_hubs() {
                 host == &HostId::new(hub) && matches!(c, CommandBody::GetWebArtifacts)
             })
         };
-        asked("home-hub")
-            && has(
-                &window.integrations_texts(),
-                "On · https://artifacts.example.com",
-            )
+        asked("home-hub") && has(&window.integrations_texts(), "On · artifacts.example.com")
     });
     settle(Duration::from_millis(50));
-    let rows = window.integrations_rows();
-    let web: Vec<_> = rows
-        .iter()
-        .filter(|row| row.title() == "Web artifacts")
-        .collect();
-    assert_eq!(web.len(), 1, "one web artifacts row");
     let texts = window.integrations_texts();
-    assert!(
-        !has(&texts, crate::app::NEWER_HERDER),
-        "no row for the too-old hub: {texts:?}"
-    );
-    // One hub left to show: its row needs no name.
-    assert!(
-        has(&texts, "On · https://artifacts.example.com"),
+    assert_eq!(
+        texts.iter().filter(|t| *t == "Web artifacts").count(),
+        1,
         "{texts:?}"
     );
-    let group = web[0]
-        .ancestor(adw::PreferencesGroup::static_type())
-        .and_downcast::<adw::PreferencesGroup>()
-        .expect("the row's group");
-    assert_eq!(group.title(), "Installed");
+    assert!(!has(&texts, crate::app::NEWER_HERDER), "{texts:?}");
+    window
+        .integrations_row("Web artifacts")
+        .expect("the web artifacts row")
+        .emit_activate();
+    until("home-hub's settings", || {
+        has(&window.integrations_texts(), "Quarterly plan")
+    });
+}
+
+/// With several hubs of the user's, web artifacts open one row per hub. A hub with no hosts
+/// says it is a hub only through a live connection, which goes with each drop and comes back
+/// with each reconnect: its row stays, saying it can't be reached, rather than leave and come
+/// back as the connection retries.
+#[gtk::test]
+fn a_hub_that_cannot_be_reached_stays_listed_steadily() {
+    adw::init().expect("libadwaita initializes");
+    let window = MainWindow::new(None);
+    window.set_sender(web_artifacts_sender(
+        Rc::default(),
+        herder_protocol::WebArtifactSettings {
+            enabled: true,
+            listen: None,
+            public_url: Some("https://artifacts.example.com".to_owned()),
+            retention_days: None,
+            storage: herder_protocol::WebArtifactStorage::Disk,
+        },
+        false,
+    ));
+    let mut machines = two_hubs();
+    // draugelis keeps no machine's sessions: only its live status says it is a hub.
+    let mut draugelis = crate::lists::tests::machine("draugelis", "draugelis", Vec::new());
+    draugelis.hub = Some(
+        serde_json::from_value(serde_json::json!({
+            "sessions": 0, "events": 0, "storage_bytes": 0, "hosts": [],
+        }))
+        .expect("a hub status"),
+    );
+    let connected = draugelis.clone();
+    draugelis.hub = None;
+    draugelis.connection = herder_client_core::ConnectionState::Disconnected {
+        error: "timed out".to_owned(),
+    };
+    let dropped = draugelis.clone();
+    draugelis.connection = herder_client_core::ConnectionState::Connecting;
+    let retrying = draugelis;
+    machines.push(connected.clone());
+    window.show_machines(&machines);
+    window.pick_for_test(crate::lists::Section::Integrations);
+    window.root().present();
+    until("the web artifacts row", || {
+        has(&window.integrations_texts(), "On for 2 hubs")
+    });
+    for draugelis in [&dropped, &retrying, &dropped, &connected, &dropped] {
+        *machines.last_mut().expect("draugelis") = draugelis.clone();
+        window.show_machines(&machines);
+        settle(Duration::from_millis(20));
+        assert!(
+            window.integrations_row("Web artifacts").is_some(),
+            "the row stays"
+        );
+    }
+    until("one hub on", || {
+        has(&window.integrations_texts(), "On · artifacts.example.com")
+    });
+    window
+        .integrations_row("Web artifacts")
+        .expect("the web artifacts row")
+        .emit_activate();
+    settle(Duration::from_millis(50));
+    let texts = window.integrations_texts();
+    for wanted in ["home-hub", "draugelis", "Can’t reach"] {
+        assert!(
+            texts.iter().any(|text| text == wanted),
+            "{wanted} in {texts:?}"
+        );
+    }
+    window
+        .integrations_row("draugelis")
+        .expect("draugelis's row");
+    window
+        .integrations_row("home-hub")
+        .expect("home-hub's row")
+        .emit_activate();
+    until("home-hub's settings", || {
+        has(&window.integrations_texts(), "Quarterly plan")
+    });
 }
 
 /// Every page Integrations and Hub open has a back button at the top, in its header bar.
@@ -4310,15 +4386,10 @@ fn web_artifacts_from_the_config_file_show_read_only_and_say_how_to_set_them_her
     window.pick_for_test(crate::lists::Section::Integrations);
     window.root().present();
     until("the web artifacts row", || {
-        window
-            .integrations_rows()
-            .iter()
-            .any(|row| row.title() == "Web artifacts")
+        has(&window.integrations_texts(), "On · artifacts.example.com")
     });
     window
-        .integrations_rows()
-        .iter()
-        .find(|row| row.title() == "Web artifacts")
+        .integrations_row("Web artifacts")
         .expect("the web artifacts row")
         .emit_activate();
     until("the published artifact", || {

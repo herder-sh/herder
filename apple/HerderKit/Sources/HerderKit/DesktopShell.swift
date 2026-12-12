@@ -206,9 +206,8 @@ struct DesktopShell: View {
         case .integrations:
             // Only owners list it; anywhere else it draws nothing, whatever selected it.
             if fleet.showsIntegrations {
-                Pane(fleet: fleet, title: "Integrations",
-                     status: fleet.bots.status(elsewhere: UnmanagedBot.all(lists.bots, machines: fleet.machines, bots: fleet.bots.lists).count),
-                     switcher: switcher) {
+                // Just its name: each row says how its integration stands.
+                Pane(fleet: fleet, title: "Integrations") {
                     IntegrationsView(fleet: fleet, sheet: $sheet)
                 } actions: {
                     EmptyView()

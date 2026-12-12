@@ -2129,6 +2129,19 @@ impl MainWindow {
         rows
     }
 
+    /// The row of Integrations, or of the page it shows, that is named `name`: by its title,
+    /// or by the name it draws itself (`design::status_row`).
+    pub fn integrations_row(&self, name: &str) -> Option<adw::PreferencesRow> {
+        self.integrations_rows().into_iter().find(|row| {
+            if row.title() == name {
+                return true;
+            }
+            let mut texts = Vec::new();
+            collect_labels(row.upcast_ref(), &mut texts);
+            texts.first().is_some_and(|first| first == name)
+        })
+    }
+
     /// The page Hub shows: itself, or a page it opened.
     pub fn hub_page_for_test(&self) -> Option<adw::NavigationPage> {
         self.hub.widget().visible_page()

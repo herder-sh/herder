@@ -1,17 +1,15 @@
 import Herder
 import SwiftUI
 
-// Integrations, for the owners of a machine: the fleet's Slack and Telegram bots as what is
-// installed, then the catalog. Slack and Telegram install through Add Bot; web artifacts open
-// each owned hub's settings; the rest of the catalog is named with its logo and is coming soon
-// (docs/integrations.md).
+// Integrations, for the owners of a machine: one row for each of Slack, Telegram and web
+// artifacts, whatever number of bots or hubs they have, then the rest of the catalog, named and
+// coming soon (docs/integrations.md).
 
 /// An integration of the catalog.
 struct Integration: Identifiable, Hashable {
     /// Reverse-DNS, unique in the catalog: `sh.herder.slack`.
     let id: String
     let name: String
-    let summary: String
     /// Its logo, by its file in Resources/IntegrationLogos.
     let logo: String
     /// The colour its logo's tile fills, as `0xRRGGBB`.
@@ -20,39 +18,17 @@ struct Integration: Identifiable, Hashable {
     let installs: BotKind?
 
     static let catalog: [Integration] = [
-        Integration(id: "sh.herder.slack", name: "Slack",
-                    summary: "Talk to sessions from Slack: DMs, channels and threads, approvals with a tap.",
-                    logo: "slack", brand: 0x4A154B, installs: .slack),
-        Integration(id: "sh.herder.telegram", name: "Telegram",
-                    summary: "A Telegram bot for your sessions, for the phone in your pocket.",
-                    logo: "telegram", brand: 0x26A5E4, installs: .telegram),
-        Integration(id: "sh.herder.github", name: "GitHub",
-                    summary: "Start a session from an issue or a failed check; agents comment on pull requests.",
-                    logo: "github", brand: 0x181717, installs: nil),
-        Integration(id: "app.linear", name: "Linear",
-                    summary: "Assign an issue to herder and a session picks it up.",
-                    logo: "linear", brand: 0x5E6AD2, installs: nil),
-        Integration(id: "com.atlassian.jira", name: "Jira",
-                    summary: "Start sessions from Jira issues and keep their status in step.",
-                    logo: "jira", brand: 0x0052CC, installs: nil),
-        Integration(id: "io.sentry", name: "Sentry",
-                    summary: "Agents look up issues, stack traces and releases while they fix a bug.",
-                    logo: "sentry", brand: 0x362D59, installs: nil),
-        Integration(id: "sh.herder.discord", name: "Discord",
-                    summary: "A Discord bot for your sessions, in the channels you pick.",
-                    logo: "discord", brand: 0x5865F2, installs: nil),
-        Integration(id: "com.microsoft.playwright", name: "Playwright",
-                    summary: "A browser agents drive: open pages, click, take screenshots.",
-                    logo: "playwright", brand: 0x2EAD33, installs: nil),
-        Integration(id: "com.figma", name: "Figma",
-                    summary: "Agents read frames and design tokens to build what was drawn.",
-                    logo: "figma", brand: 0xF24E1E, installs: nil),
-        Integration(id: "org.postgresql", name: "Postgres",
-                    summary: "Read-only SQL against a database you name, for agents that debug data.",
-                    logo: "postgresql", brand: 0x4169E1, installs: nil),
-        Integration(id: "com.pagerduty", name: "PagerDuty",
-                    summary: "An incident opens a session with its alerts and runbook.",
-                    logo: "pagerduty", brand: 0x06AC38, installs: nil),
+        Integration(id: "sh.herder.slack", name: "Slack", logo: "slack", brand: 0x4A154B, installs: .slack),
+        Integration(id: "sh.herder.telegram", name: "Telegram", logo: "telegram", brand: 0x26A5E4, installs: .telegram),
+        Integration(id: "sh.herder.github", name: "GitHub", logo: "github", brand: 0x181717, installs: nil),
+        Integration(id: "app.linear", name: "Linear", logo: "linear", brand: 0x5E6AD2, installs: nil),
+        Integration(id: "com.atlassian.jira", name: "Jira", logo: "jira", brand: 0x0052CC, installs: nil),
+        Integration(id: "io.sentry", name: "Sentry", logo: "sentry", brand: 0x362D59, installs: nil),
+        Integration(id: "sh.herder.discord", name: "Discord", logo: "discord", brand: 0x5865F2, installs: nil),
+        Integration(id: "com.microsoft.playwright", name: "Playwright", logo: "playwright", brand: 0x2EAD33, installs: nil),
+        Integration(id: "com.figma", name: "Figma", logo: "figma", brand: 0xF24E1E, installs: nil),
+        Integration(id: "org.postgresql", name: "Postgres", logo: "postgresql", brand: 0x4169E1, installs: nil),
+        Integration(id: "com.pagerduty", name: "PagerDuty", logo: "pagerduty", brand: 0x06AC38, installs: nil),
     ]
 
     /// The integration a bot of `kind` belongs to.
@@ -68,9 +44,10 @@ extension Fleet {
         machines.contains { $0.role == .owner }
     }
 
-    /// The hubs whose web artifacts Integrations lists: those this device owns.
+    /// The hubs whose web artifacts Integrations lists: those this device owns. One seen to be
+    /// a hub stays listed through a connection's drops and retries (`knownHubs`).
     var webArtifactHubs: [Machine] {
-        machines.filter { $0.isHub && $0.role == .owner }
+        machines.filter { ($0.isHub || knownHubs.contains($0.hostId)) && $0.role == .owner }
     }
 }
 
@@ -108,11 +85,12 @@ struct InstalledBot: Identifiable, Equatable {
         return managed + unmanaged
     }
 
-    /// "Slack · studio · 2 people", or why this device can't manage it.
+    /// "studio · 2 people", or why this device can't manage it. Its kind's page lists it, so
+    /// the kind goes unsaid.
     var detail: String {
         if let reason { return reason }
         let people = people.map { $0 == 1 ? "1 person" : "\($0) people" }
-        return [kind.label, machine, people].compactMap(\.self).joined(separator: " · ")
+        return [machine, people].compactMap(\.self).joined(separator: " · ")
     }
 }
 
@@ -197,79 +175,230 @@ struct IntegrationLogo: View {
     @MainActor private static var pictures: [String: CGImage] = [:]
 }
 
-/// Integrations: the fleet's bots, each with how it stands and opening as its page, then the
-/// catalog, where Slack and Telegram install through Add Bot, web artifacts open each owned
-/// hub's settings, and the rest are coming soon.
+
+/// What an Integrations row says of every instance of its integration, in one line, and
+/// whether there is none yet: then the row offers Set up rather than opening.
+struct IntegrationStatus: Equatable {
+    var text: String
+    /// The tone of the dot before the text; `nil` for none.
+    var tone: Tone?
+    var setUp = false
+
+    /// Slack's or Telegram's, from the fleet's `bots` of every kind: "Not set up",
+    /// "1 workspace · Connected", "2 bots · 1 needs attention". Empty while machines are still
+    /// asked and none is known yet; `failed` when a machine could not list its bots.
+    static func bots(_ bots: [InstalledBot], kind: BotKind, asking: Bool, failed: Bool) -> IntegrationStatus {
+        let listed = bots.filter { $0.kind == kind }
+        guard !listed.isEmpty else {
+            if asking { return IntegrationStatus(text: "") }
+            if failed { return IntegrationStatus(text: "Couldn’t list the bots", tone: .warning) }
+            return IntegrationStatus(text: "Not set up", setUp: true)
+        }
+        let noun = kind == .slack ? "workspace" : "bot"
+        let count = listed.count == 1 ? "1 \(noun)" : "\(listed.count) \(noun)s"
+        let attention = listed.filter { $0.state?.action != nil }.count
+        if attention > 0 {
+            return IntegrationStatus(text: "\(count) · \(attention) \(attention == 1 ? "needs" : "need") attention", tone: .warning)
+        }
+        let states = listed.compactMap(\.state)
+        if states.count == listed.count, let state = states.first, states.allSatisfy({ $0 == state }) {
+            return IntegrationStatus(text: "\(count) · \(state.label)", tone: state.urgency.tone)
+        }
+        return IntegrationStatus(text: count)
+    }
+
+    /// Web artifacts', from how each owned hub's stand: "On · herder.example.com",
+    /// "On for 2 hubs", "Not set up", "Can’t reach", or "Needs a hub" with none.
+    static func web(_ hubs: [HubWebState]) -> IntegrationStatus {
+        guard !hubs.isEmpty else { return IntegrationStatus(text: "Needs a hub") }
+        let on = hubs.filter(\.isOn)
+        if on.count == 1 { return IntegrationStatus(text: on[0].label, tone: .success) }
+        if on.count > 1 { return IntegrationStatus(text: "On for \(on.count) hubs", tone: .success) }
+        if hubs.allSatisfy({ $0 == .unreachable }) { return IntegrationStatus(text: HubWebState.unreachable.label, tone: .neutral) }
+        if hubs.contains(.asking) { return IntegrationStatus(text: "") }
+        if hubs.count == 1, case .failed = hubs[0] { return IntegrationStatus(text: hubs[0].label, tone: .warning) }
+        return IntegrationStatus(text: "Not set up", setUp: true)
+    }
+}
+
+/// How an owned hub's web artifacts stand, for Integrations. A hub this device is not connected
+/// to can't be reached, steadily, whatever was last read of it.
+enum HubWebState: Equatable {
+    case asking
+    /// On, with the public URL's host.
+    case on(String?)
+    case off
+    case unreachable
+    /// Its herder is too old to serve them: it is not listed.
+    case tooOld
+    case failed(String)
+
+    @MainActor init(hub: Machine, web: HubWebArtifacts?) {
+        if case .disconnected = hub.connection {
+            self = .unreachable
+            return
+        }
+        switch web?.web {
+        case .none, .some(.asking):
+            self = .asking
+        case .some(.failed(let why)):
+            self = why == HerderError.newerHerder ? .tooOld : .failed(why)
+        case .some(.loaded(let web)):
+            self = web.settings.enabled ? .on(web.settings.publicUrl.map(Self.host)) : .off
+        }
+    }
+
+    var isOn: Bool {
+        if case .on = self { true } else { false }
+    }
+
+    /// "On · herder.example.com", "Off", "Can’t reach", or why they couldn't be read.
+    var label: String {
+        switch self {
+        case .asking: ""
+        case .on(let host): host.map { "On · \($0)" } ?? "On"
+        case .off: "Off"
+        case .unreachable: "Can’t reach"
+        case .tooOld: HerderError.newerHerder
+        case .failed(let why): why
+        }
+    }
+
+    var tone: Tone? {
+        switch self {
+        case .on: .success
+        case .unreachable: .neutral
+        case .failed: .warning
+        case .asking, .off, .tooOld: nil
+        }
+    }
+
+    /// A public URL's host, "herder.example.com", or the URL as written when it has none.
+    static func host(_ url: String) -> String {
+        URL(string: url)?.host() ?? url
+    }
+}
+
+/// An owned hub and how its web artifacts stand.
+struct WebArtifactHub: Identifiable, Equatable {
+    var id: HostId { hub.hostId }
+    let hub: Machine
+    let state: HubWebState
+}
+
+/// The owned hubs' web artifacts, as each was last read, for Integrations and its Web artifacts
+/// page.
+@MainActor @Observable
+final class HubsWebArtifacts {
+    private(set) var models: [HostId: HubWebArtifacts]
+
+    init(_ models: [HostId: HubWebArtifacts] = [:]) {
+        self.models = models
+    }
+
+    /// Each of `hubs` with how its web artifacts stand, but those whose herder is too old to
+    /// serve them: Integrations lists what the fleet can use, not each machine that can't.
+    func listed(_ hubs: [Machine]) -> [WebArtifactHub] {
+        hubs.map { WebArtifactHub(hub: $0, state: HubWebState(hub: $0, web: models[$0.hostId])) }
+            .filter { $0.state != .tooOld }
+    }
+
+    /// Asks each of `hubs` this device is connected to again, all at once: one that does not
+    /// answer holds up none of the others.
+    func reload(_ hubs: [Machine], fleet: Fleet) async {
+        let asked = hubs.filter { $0.connection == .connected }.map { hub in
+            let model = models[hub.hostId] ?? HubWebArtifacts(fleet: fleet, hub: hub.hostId)
+            models[hub.hostId] = model
+            return model
+        }
+        await withTaskGroup(of: Void.self) { group in
+            for model in asked {
+                group.addTask { await model.reload() }
+            }
+        }
+    }
+}
+
+extension View {
+    /// Lists the bots of the machines this device owns while it shows, and asks again how each
+    /// stands every 5 s: that changes with no event.
+    @MainActor func listsBots(_ fleet: Fleet) -> some View {
+        let machines = fleet.botMachines.map(\.hostId)
+        return task(id: machines) {
+            fleet.bots.keep(machines) { MachineBots(fleet: fleet, hostId: $0) }
+            await fleet.bots.reload()
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(5))
+                await fleet.bots.reloadStatus()
+            }
+        }
+    }
+}
+
+/// The fleet's bots and what this device can tell of them, for Integrations and a kind's page.
+@MainActor struct KnownBots {
+    let installed: [InstalledBot]
+    /// Whether a machine is still being asked for its bots.
+    let asking: Bool
+    let notes: [BotsNote]
+
+    init(_ fleet: Fleet) {
+        let machines = fleet.botMachines
+        let bots = fleet.bots.lists
+        installed = InstalledBot.all(owned: machines, machines: fleet.machines, bots: bots, groups: fleet.lists.bots)
+        asking = machines.contains { bots[$0.hostId].map { if case .asking = $0.bots { true } else { false } } ?? true }
+        notes = machines.compactMap { machine in bots[machine.hostId].flatMap { BotsNote(fleet: fleet, machine: machine, bots: $0) } }
+    }
+}
+
+/// Integrations: Slack, Telegram and web artifacts, each once, with one line on every instance
+/// of it, then the rest of the catalog, coming soon. A row with none yet offers Set up; else it
+/// opens its page: the kind's bots (`BotIntegrationPage`), or the owned hubs' web artifacts
+/// (`WebArtifactHubsPage`), or the settings of the one hub when there is one.
 // screen: integrations
 struct IntegrationsView: View {
     let fleet: Fleet
     @Binding var sheet: AppSheet?
-    /// Each owned hub's web artifacts, asked for while the page shows.
-    @State private var web: [HostId: HubWebArtifacts]
+    @State private var web: HubsWebArtifacts
     @Environment(\.pages) private var pages
 
     /// Integrations, with `web` in place of the hubs' web artifacts for tests.
     init(fleet: Fleet, sheet: Binding<AppSheet?>, web: [HostId: HubWebArtifacts] = [:]) {
         self.fleet = fleet
         _sheet = sheet
-        _web = State(initialValue: web)
+        _web = State(initialValue: HubsWebArtifacts(web))
     }
 
     var body: some View {
-        let machines = fleet.botMachines
-        let bots = fleet.bots.lists
-        let installed = InstalledBot.all(owned: machines, machines: fleet.machines, bots: bots, groups: fleet.lists.bots)
-        let asking = machines.contains { bots[$0.hostId].map { if case .asking = $0.bots { true } else { false } } ?? true }
-        let notes = machines.compactMap { machine in bots[machine.hostId].flatMap { BotsNote(fleet: fleet, machine: machine, bots: $0) } }
-        let available = Integration.catalog.filter { $0.installs != nil }
+        let bots = KnownBots(fleet)
+        let canAdd = !fleet.botMachines.isEmpty
+        let hubs = web.listed(fleet.webArtifactHubs)
         let soon = Integration.catalog.filter { $0.installs == nil }
-        let hubs = fleet.webArtifactHubs
-        let rows = WebArtifactRows(hubs: hubs, web: web)
-        let count = installed.count + rows.installed.count
         ScrollView {
-            VStack(alignment: .leading, spacing: Space.p24) {
-                if count > 0 || asking || !notes.isEmpty {
-                    VStack(alignment: .leading, spacing: Space.p8) {
-                        SectionHeader("Installed", count: count == 0 ? nil : count)
-                        if count > 0 {
-                            SettingsGroup {
-                                ForEach(Array(installed.enumerated()), id: \.element.id) { index, bot in
-                                    if index > 0 { RowDivider() }
-                                    InstalledRow(bot: bot) { pages.open(.bot(hostId: bot.hostId, botId: bot.botId)) }
-                                }
-                                ForEach(Array(rows.installed.enumerated()), id: \.element.hostId) { index, hub in
-                                    if index > 0 || !installed.isEmpty { RowDivider() }
-                                    webRow(hub, named: rows.named)
-                                }
-                            }
-                        } else if asking {
-                            ProgressView().frame(maxWidth: .infinity, minHeight: 64)
-                        }
-                        ForEach(notes, id: \.hostId) { $0 }
+            VStack(alignment: .leading, spacing: Space.p16) {
+                SettingsGroup {
+                    ForEach([BotKind.slack, .telegram], id: \.self) { kind in
+                        let integration = Integration.of(kind)
+                        IntegrationRow(integration: integration, name: integration?.name ?? kind.label,
+                                       id: integration?.logo ?? "bots",
+                                       status: .bots(bots.installed, kind: kind, asking: bots.asking, failed: !bots.notes.isEmpty),
+                                       canSetUp: canAdd,
+                                       setUp: { sheet = .addBot(kind) },
+                                       open: { pages.open(.botIntegration(kind)) })
+                        RowDivider()
                     }
+                    IntegrationRow(integration: nil, name: "Web artifacts", id: "web-artifacts",
+                                   status: .web(hubs.map(\.state)), canSetUp: !hubs.isEmpty,
+                                   setUp: { open(hubs) }, open: hubs.isEmpty ? nil : { open(hubs) })
                 }
-                VStack(alignment: .leading, spacing: Space.p8) {
-                    SectionHeader("Available")
-                    SettingsGroup {
-                        ForEach(Array(available.enumerated()), id: \.element.id) { index, integration in
-                            if index > 0 { RowDivider() }
-                            CatalogRow(integration: integration, canInstall: !machines.isEmpty) { sheet = .addBot($0) }
-                        }
-                        ForEach(rows.available, id: \.hostId) { hub in
-                            RowDivider()
-                            webRow(hub, named: rows.named)
-                        }
+                if !soon.isEmpty {
+                    HStack(alignment: .firstTextBaseline, spacing: Space.p6) {
+                        Text("Coming soon").font(Theme.label).foregroundStyle(Theme.text)
+                        Text(ListFormatter.localizedString(byJoining: soon.map(\.name)))
+                            .font(Theme.body).foregroundStyle(Theme.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    if !soon.isEmpty {
-                        HStack(alignment: .firstTextBaseline, spacing: Space.p6) {
-                            // Readable in light mode too: the label in text, the names in secondary.
-                            Text("Coming soon").font(Theme.label).foregroundStyle(Theme.text)
-                            Text(ListFormatter.localizedString(byJoining: soon.map(\.name)))
-                                .font(Theme.body).foregroundStyle(Theme.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        .padding(.top, Space.p4)
-                    }
+                    .padding(.top, Space.p4)
                 }
             }
             .padding(.top, Space.p4)
@@ -279,82 +408,133 @@ struct IntegrationsView: View {
         .background(.ground)
         .refreshable {
             await fleet.bots.reload()
-            await reloadWeb()
+            await web.reload(fleet.webArtifactHubs, fleet: fleet)
         }
         #if os(iOS)
         .navigationTitle("Integrations")
         #endif
-        .task(id: machines.map(\.hostId)) {
-            fleet.bots.keep(machines.map(\.hostId)) { MachineBots(fleet: fleet, hostId: $0) }
-            await fleet.bots.reload()
-            // Statuses change with no event, so they are asked again while the list shows.
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(5))
-                await fleet.bots.reloadStatus()
-            }
+        .listsBots(fleet)
+        // Asked again as hubs come and go, and as one this device could not reach answers.
+        .task(id: fleet.webArtifactHubs.map { "\($0.hostId) \($0.connection == .connected)" }) {
+            await web.reload(fleet.webArtifactHubs, fleet: fleet)
         }
-        .task(id: hubs.map(\.hostId)) { await reloadWeb() }
         // A bot added from here shows once Add Bot closes.
         .onChange(of: sheet) { if sheet == nil { Task { await fleet.bots.reload() } } }
         .accessibilityIdentifier("integrations")
     }
 
-    /// `hub`'s web artifacts row, with its name when there are several hubs to tell apart.
-    private func webRow(_ hub: Machine, named: Bool) -> some View {
-        WebArtifactsRow(status: web[hub.hostId]?.status ?? "", hub: named ? hub.name : nil) {
-            pages.open(.webArtifacts(hub.hostId))
-        }
-    }
-
-    /// Asks each owned hub for its web artifacts again.
-    private func reloadWeb() async {
-        for hub in fleet.webArtifactHubs.map(\.hostId) {
-            let model = web[hub] ?? HubWebArtifacts(fleet: fleet, hub: hub)
-            web[hub] = model
-            await model.reload()
-        }
+    /// Web artifacts: the one hub's settings, or the list of several.
+    private func open(_ hubs: [WebArtifactHub]) {
+        pages.open(hubs.count == 1 ? .webArtifacts(hubs[0].hub.hostId) : .webArtifactHubs)
     }
 }
 
-/// The owned hubs' web artifacts as Integrations lists them: on, under Installed; else under
-/// Available. A hub whose herder is too old to serve them gets no row: the catalog lists what
-/// the fleet can use, not each machine that can't.
-struct WebArtifactRows {
-    let installed: [Machine]
-    let available: [Machine]
-    /// Whether each row names its hub: with several listed, to tell them apart.
-    let named: Bool
-
-    @MainActor init(hubs: [Machine], web: [HostId: HubWebArtifacts]) {
-        let listed = hubs.filter { web[$0.hostId]?.tooOld != true }
-        installed = listed.filter { web[$0.hostId]?.isOn == true }
-        available = listed.filter { web[$0.hostId]?.isOn != true }
-        named = listed.count > 1
-    }
-}
-
-/// Web artifacts on a hub: a link glyph, whether they are on and where, opening their settings.
-private struct WebArtifactsRow: View {
-    let status: String
-    /// The hub's name, with several hubs to tell apart.
-    let hub: String?
-    let open: () -> Void
+/// An integration's row: its tile, name and one line on every instance of it; Set up when it
+/// has none, else a chevron, opening its page.
+private struct IntegrationRow: View {
+    /// `nil` for web artifacts, which has a link glyph for a tile.
+    let integration: Integration?
+    let name: String
+    /// For its accessibility identifiers: "slack", "web-artifacts".
+    let id: String
+    let status: IntegrationStatus
+    let canSetUp: Bool
+    let setUp: () -> Void
+    let open: (() -> Void)?
 
     var body: some View {
-        let status = status == "Off" ? "Off: public links for the files agents publish" : status
-        DataRow(title: "Web artifacts", subtitle: [hub, status.isEmpty ? nil : status].compactMap(\.self).joined(separator: " · "),
-                open: open) {
-            IntegrationLogo(integration: nil, symbol: "link", size: 28)
+        DataRow(title: name, subtitle: status.text, open: status.setUp ? nil : open) {
+            IntegrationLogo(integration: integration, symbol: "link", size: 28)
         } accessories: {
-            EmptyView()
+            if status.setUp {
+                Button("Set up", action: setUp)
+                    .buttonStyle(.secondary).controlSize(.small)
+                    .disabled(!canSetUp)
+                    .accessibilityIdentifier("set-up-\(id)")
+            }
         }
+        .subtitleDot(status.tone)
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("integration-web-artifacts")
+        .accessibilityIdentifier("integration-\(id)")
     }
 }
 
-/// An installed bot: its tile, name, kind and machine (or why it can't be managed from here),
-/// and how its connection stands. One this device manages opens as its page.
+/// Slack's or Telegram's page, opened from Integrations: each bot of the kind, how it stands,
+/// opening as its page, or why this device can't manage it; and Add.
+// screen: integration-bots
+struct BotIntegrationPage: View {
+    let fleet: Fleet
+    let kind: BotKind
+    @Binding var sheet: AppSheet?
+    @Environment(\.pages) private var pages
+
+    var body: some View {
+        let bots = KnownBots(fleet)
+        let listed = bots.installed.filter { $0.kind == kind }
+        DetailPage(title: Integration.of(kind)?.name ?? kind.label) {
+            PaneButton(title: "Add", symbol: "plus") { sheet = .addBot(kind) }
+                .disabled(fleet.botMachines.isEmpty)
+                .accessibilityIdentifier("add-bot")
+        } content: {
+            VStack(alignment: .leading, spacing: Space.p16) {
+                SettingsGroup {
+                    if listed.isEmpty {
+                        if bots.asking {
+                            ProgressView().controlSize(.small).frame(maxWidth: .infinity, minHeight: Theme.rowHeight)
+                        } else {
+                            EmptyRow(text: "None yet")
+                        }
+                    }
+                    ForEach(Array(listed.enumerated()), id: \.element.id) { index, bot in
+                        if index > 0 { RowDivider() }
+                        InstalledRow(bot: bot) { pages.open(.bot(hostId: bot.hostId, botId: bot.botId)) }
+                    }
+                }
+                ForEach(bots.notes, id: \.hostId) { $0 }
+            }
+        }
+        .listsBots(fleet)
+        .onChange(of: sheet) { if sheet == nil { Task { await fleet.bots.reload() } } }
+    }
+}
+
+/// Web artifacts, opened from Integrations with several owned hubs: one row for each, with how
+/// its web artifacts stand, opening its settings (`WebArtifactsPage`).
+// screen: web-artifact-hubs
+struct WebArtifactHubsPage: View {
+    let fleet: Fleet
+    @State private var web: HubsWebArtifacts
+    @Environment(\.pages) private var pages
+
+    init(fleet: Fleet, web: [HostId: HubWebArtifacts] = [:]) {
+        self.fleet = fleet
+        _web = State(initialValue: HubsWebArtifacts(web))
+    }
+
+    var body: some View {
+        let hubs = web.listed(fleet.webArtifactHubs)
+        DetailPage(title: "Web artifacts") {
+            SettingsGroup {
+                if hubs.isEmpty { EmptyRow(text: "No hub of yours") }
+                ForEach(Array(hubs.enumerated()), id: \.element.id) { index, entry in
+                    if index > 0 { RowDivider() }
+                    DataRow(title: entry.hub.name, subtitle: entry.state.label,
+                            open: { pages.open(.webArtifacts(entry.hub.hostId)) }) {
+                        EmptyView()
+                    }
+                    .subtitleDot(entry.state.tone)
+                    .accessibilityIdentifier("web-artifacts-\(entry.hub.hostId)")
+                }
+            }
+        }
+        .task(id: fleet.webArtifactHubs.map { "\($0.hostId) \($0.connection == .connected)" }) {
+            await web.reload(fleet.webArtifactHubs, fleet: fleet)
+        }
+    }
+}
+
+/// A bot: its tile, name and machine (or why it can't be managed from here), and how its
+/// connection stands. One this device manages opens as its page.
 private struct InstalledRow: View {
     let bot: InstalledBot
     let open: () -> Void
@@ -369,29 +549,5 @@ private struct InstalledRow: View {
         }
         .help(bot.reason ?? "")
         .accessibilityIdentifier("bot-\(bot.botId)")
-    }
-}
-
-/// An integration herder can install: its tile and name, one line of what it does, and
-/// Install.
-private struct CatalogRow: View {
-    let integration: Integration
-    /// Whether a machine of this device's could run its bot.
-    let canInstall: Bool
-    let install: (BotKind) -> Void
-
-    var body: some View {
-        DataRow(title: integration.name, subtitle: integration.summary) {
-            IntegrationLogo(integration: integration, size: 28)
-        } accessories: {
-            if let kind = integration.installs {
-                Button("Install") { install(kind) }
-                    .buttonStyle(.secondary).controlSize(.small)
-                    .disabled(!canInstall)
-                    .accessibilityIdentifier("install-\(integration.logo)")
-            }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("integration-\(integration.logo)")
     }
 }

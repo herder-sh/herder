@@ -1,12 +1,12 @@
-//! Integrations, for the owners of a machine, as the Mac app's: the machines' Slack and
-//! Telegram bots as what is installed, each opening its page, then the catalog, where Slack
-//! and Telegram install through Add Bot, web artifacts open each owned hub's settings
-//! (`web_artifacts`), and the rest are coming soon (docs/integrations.md).
+//! Integrations, for the owners of a machine, as the Mac app's: one row each for Slack,
+//! Telegram and web artifacts, whatever number of bots and hubs they have, then the rest of the
+//! catalog, coming soon (docs/integrations.md). Slack's and Telegram's rows open their bots,
+//! each opening its page; web artifacts' opens each owned hub's settings (`web_artifacts`).
 //! The logos are the Mac app's files, under their licences
 //! (`apple/HerderKit/Sources/HerderKit/Resources/IntegrationLogos/NOTICE.md`).
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -18,13 +18,13 @@ use herder_protocol::{
     HostId, PermissionMode, Provider, Role, SecretRef, SecretValue, WebArtifacts,
 };
 
+use crate::design::Tone;
 use crate::hub::is_hub;
 use crate::session_view::Sender;
 
 /// An integration of the catalog.
 pub struct Integration {
     pub name: &'static str,
-    pub summary: &'static str,
     /// Its logo, by its file among the Mac app's.
     pub logo: &'static str,
     /// The bot it installs as; `None` for one that is coming soon, which has no action.
@@ -34,67 +34,56 @@ pub struct Integration {
 pub const CATALOG: &[Integration] = &[
     Integration {
         name: "Slack",
-        summary: "Talk to sessions from Slack: DMs, channels and threads, approvals with a tap.",
         logo: "slack",
         installs: Some(BotKind::Slack),
     },
     Integration {
         name: "Telegram",
-        summary: "A Telegram bot for your sessions, for the phone in your pocket.",
         logo: "telegram",
         installs: Some(BotKind::Telegram),
     },
     Integration {
         name: "GitHub",
-        summary: "Start a session from an issue or a failed check; agents comment on pull requests.",
         logo: "github",
         installs: None,
     },
     Integration {
         name: "Linear",
-        summary: "Assign an issue to herder and a session picks it up.",
         logo: "linear",
         installs: None,
     },
     Integration {
         name: "Jira",
-        summary: "Start sessions from Jira issues and keep their status in step.",
         logo: "jira",
         installs: None,
     },
     Integration {
         name: "Sentry",
-        summary: "Agents look up issues, stack traces and releases while they fix a bug.",
         logo: "sentry",
         installs: None,
     },
     Integration {
         name: "Discord",
-        summary: "A Discord bot for your sessions, in the channels you pick.",
         logo: "discord",
         installs: None,
     },
     Integration {
         name: "Playwright",
-        summary: "A browser agents drive: open pages, click, take screenshots.",
         logo: "playwright",
         installs: None,
     },
     Integration {
         name: "Figma",
-        summary: "Agents read frames and design tokens to build what was drawn.",
         logo: "figma",
         installs: None,
     },
     Integration {
         name: "Postgres",
-        summary: "Read-only SQL against a database you name, for agents that debug data.",
         logo: "postgresql",
         installs: None,
     },
     Integration {
         name: "PagerDuty",
-        summary: "An incident opens a session with its alerts and runbook.",
         logo: "pagerduty",
         installs: None,
     },
@@ -276,12 +265,13 @@ pub struct InstalledBot {
 }
 
 impl InstalledBot {
-    /// "Slack · studio · 2 people", or why this device can't manage it.
+    /// "studio · 2 people", or why this device can't manage it. Its kind's page lists it, so
+    /// the kind goes unsaid.
     pub fn detail(&self) -> String {
         if let Some(reason) = &self.reason {
             return reason.clone();
         }
-        let mut parts = vec![kind_label(self.kind).to_owned(), self.machine.clone()];
+        let mut parts = vec![self.machine.clone()];
         if let Some(people) = self.people {
             parts.push(people_count(people));
         }
@@ -379,35 +369,277 @@ fn installed(machines: &[Machine], bots: &HashMap<HostId, MachineBots>) -> Vec<I
     managed
 }
 
+/// What an Integrations row says of every instance of its integration, in one line, and
+/// whether there is none yet: then the row offers Set up rather than opening.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Summary {
+    pub text: String,
+    /// The tone of the dot before the text; `None` for none.
+    pub tone: Option<Tone>,
+    pub set_up: bool,
+}
+
+impl Summary {
+    fn plain(text: &str) -> Self {
+        Self {
+            text: text.to_owned(),
+            tone: None,
+            set_up: false,
+        }
+    }
+
+    fn toned(text: impl Into<String>, tone: Tone) -> Self {
+        Self {
+            text: text.into(),
+            tone: Some(tone),
+            set_up: false,
+        }
+    }
+
+    fn not_set_up() -> Self {
+        Self {
+            set_up: true,
+            ..Self::plain("Not set up")
+        }
+    }
+
+    /// Slack's or Telegram's, from the fleet's `bots` of every kind: "Not set up",
+    /// "1 workspace · Connected", "2 bots · 1 needs attention". Empty while machines are still
+    /// asked and none is known yet; `failed` when a machine could not list its bots.
+    pub fn bots(bots: &[InstalledBot], kind: BotKind, asking: bool, failed: bool) -> Self {
+        let listed: Vec<&InstalledBot> = bots.iter().filter(|bot| bot.kind == kind).collect();
+        if listed.is_empty() {
+            return if asking {
+                Self::plain("")
+            } else if failed {
+                Self::toned("Couldn’t list the bots", Tone::Warning)
+            } else {
+                Self::not_set_up()
+            };
+        }
+        let noun = if kind == BotKind::Slack {
+            "workspace"
+        } else {
+            "bot"
+        };
+        let count = match listed.len() {
+            1 => format!("1 {noun}"),
+            n => format!("{n} {noun}s"),
+        };
+        let attention = listed
+            .iter()
+            .filter(|bot| bot.state.and_then(state_action).is_some())
+            .count();
+        if attention > 0 {
+            let verb = if attention == 1 { "needs" } else { "need" };
+            return Self::toned(
+                format!("{count} · {attention} {verb} attention"),
+                Tone::Warning,
+            );
+        }
+        let states: Vec<BotState> = listed.iter().filter_map(|bot| bot.state).collect();
+        match states.first() {
+            Some(&state) if states.len() == listed.len() && states.iter().all(|s| *s == state) => {
+                Self::toned(
+                    format!("{count} · {}", state_label(state)),
+                    state_tone(state),
+                )
+            }
+            _ => Self::plain(&count),
+        }
+    }
+
+    /// Web artifacts', from how each owned hub's stand: "On · herder.example.com",
+    /// "On for 2 hubs", "Not set up", "Can’t reach", or "Needs a hub" with none.
+    pub fn web(hubs: &[HubWeb]) -> Self {
+        if hubs.is_empty() {
+            return Self::plain("Needs a hub");
+        }
+        let on: Vec<&HubWeb> = hubs.iter().filter(|hub| hub.is_on()).collect();
+        match on.len() {
+            0 => {}
+            1 => return Self::toned(on[0].label(), Tone::Success),
+            n => return Self::toned(format!("On for {n} hubs"), Tone::Success),
+        }
+        if hubs.iter().all(|hub| *hub == HubWeb::Unreachable) {
+            return Self::toned(HubWeb::Unreachable.label(), Tone::Neutral);
+        }
+        if hubs.contains(&HubWeb::Asking) {
+            return Self::plain("");
+        }
+        if let [HubWeb::Failed(why)] = hubs {
+            return Self::toned(why.clone(), Tone::Warning);
+        }
+        Self::not_set_up()
+    }
+}
+
+/// A bot connection's tone: its dot's colour.
+fn state_tone(state: BotState) -> Tone {
+    match state {
+        BotState::Connected => Tone::Success,
+        BotState::Connecting => Tone::Info,
+        BotState::WaitingForHub | BotState::Unknown => Tone::Neutral,
+        BotState::TokenRejected | BotState::Unsupported => Tone::Danger,
+    }
+}
+
+/// How an owned hub's web artifacts stand, for Integrations. A hub this device is not
+/// connected to can't be reached, steadily, whatever was last read of it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HubWeb {
+    Asking,
+    /// On, with the public URL's host.
+    On(Option<String>),
+    Off,
+    Unreachable,
+    /// Its herder is too old to serve them: it is not listed.
+    TooOld,
+    Failed(String),
+}
+
+impl HubWeb {
+    fn of(hub: &Machine, web: Option<&Result<WebArtifacts, String>>) -> Self {
+        if matches!(hub.connection, ConnectionState::Disconnected { .. }) {
+            return Self::Unreachable;
+        }
+        match web {
+            None => Self::Asking,
+            Some(Err(why)) if why == crate::app::NEWER_HERDER => Self::TooOld,
+            Some(Err(why)) => Self::Failed(why.clone()),
+            Some(Ok(web)) if web.settings.enabled => {
+                Self::On(web.settings.public_url.as_deref().map(url_host))
+            }
+            Some(Ok(_)) => Self::Off,
+        }
+    }
+
+    fn is_on(&self) -> bool {
+        matches!(self, Self::On(_))
+    }
+
+    /// "On · herder.example.com", "Off", "Can’t reach", or why they couldn't be read.
+    pub fn label(&self) -> String {
+        match self {
+            Self::Asking => String::new(),
+            Self::On(Some(host)) => format!("On · {host}"),
+            Self::On(None) => "On".to_owned(),
+            Self::Off => "Off".to_owned(),
+            Self::Unreachable => "Can’t reach".to_owned(),
+            Self::TooOld => crate::app::NEWER_HERDER.to_owned(),
+            Self::Failed(why) => why.clone(),
+        }
+    }
+
+    fn tone(&self) -> Option<Tone> {
+        match self {
+            Self::On(_) => Some(Tone::Success),
+            Self::Unreachable => Some(Tone::Neutral),
+            Self::Failed(_) => Some(Tone::Warning),
+            Self::Asking | Self::Off | Self::TooOld => None,
+        }
+    }
+}
+
+/// A public URL's host, "herder.example.com", or the URL as written when it has none.
+fn url_host(url: &str) -> String {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let host = rest.split(['/', '?', '#']).next().unwrap_or(rest);
+    if host.is_empty() {
+        url.to_owned()
+    } else {
+        host.to_owned()
+    }
+}
+
+/// An owned hub and how its web artifacts stand.
+#[derive(Clone, Debug, PartialEq)]
+struct WebHub {
+    hub: HostId,
+    name: String,
+    state: HubWeb,
+}
+
+/// The groups of `page`, which a preferences page keeps deep inside, to remove them.
+fn groups_of(page: &adw::PreferencesPage) -> Vec<adw::PreferencesGroup> {
+    fn walk(widget: &gtk::Widget, out: &mut Vec<adw::PreferencesGroup>) {
+        if let Some(group) = widget.downcast_ref::<adw::PreferencesGroup>() {
+            out.push(group.clone());
+            return;
+        }
+        let mut child = widget.first_child();
+        while let Some(widget) = child {
+            walk(&widget, out);
+            child = widget.next_sibling();
+        }
+    }
+    let mut found = Vec::new();
+    let mut child = page.first_child();
+    while let Some(widget) = child {
+        walk(&widget, &mut found);
+        child = widget.next_sibling();
+    }
+    found
+}
+
+/// An integration's row: its tile, name and one line on every instance of it; Set up when it
+/// has none, else a chevron, opening its page with `open`.
+fn integration_row(
+    name: &str,
+    tile: &gtk::Widget,
+    summary: &Summary,
+    can_set_up: bool,
+    set_up: impl Fn(&gtk::Button) + 'static,
+    open: Option<Box<dyn Fn()>>,
+) -> adw::ActionRow {
+    let button = summary.set_up.then(|| {
+        let button = crate::design::button("Set up", crate::design::Kind::Secondary);
+        button.set_valign(gtk::Align::Center);
+        button.set_sensitive(can_set_up);
+        button.connect_clicked(move |button| set_up(button));
+        button.upcast::<gtk::Widget>()
+    });
+    let opens = !summary.set_up && open.is_some();
+    let row = crate::design::status_row(
+        name,
+        &summary.text,
+        summary.tone,
+        Some(tile),
+        button.as_slice(),
+        opens,
+    );
+    if let Some(open) = open.filter(|_| opens) {
+        row.connect_activated(move |_| open());
+    }
+    row
+}
+
 /// Shows a refusal over the window.
 pub type Toast = Rc<dyn Fn(&str)>;
 
-/// What Integrations draws: the installed bots, the notes of machines that can't list theirs,
-/// whether any is still being asked, and each owned hub's web artifacts row.
+/// What Integrations draws: what each row says.
 #[derive(PartialEq)]
 struct Drawn {
-    installed: Vec<InstalledBot>,
-    notes: Vec<String>,
-    asking: bool,
-    web: Vec<WebRow>,
+    slack: Summary,
+    telegram: Summary,
+    web: Summary,
+    /// Whether a machine of this device's could run a bot, for Set up.
+    can_add: bool,
 }
 
-/// An owned hub's web artifacts, as their row says: the hub, its name when there are several
-/// to tell apart, and whether they are on. On, they are installed; else available.
-#[derive(Clone, PartialEq)]
-struct WebRow {
-    hub: HostId,
-    name: Option<String>,
-    status: String,
-    on: bool,
+/// The page over Integrations' list that lists instances of one integration: a kind's bots, or
+/// the owned hubs' web artifacts.
+#[derive(Clone)]
+enum Listing {
+    Bots(BotKind),
+    Hubs,
 }
 
-/// Integrations, with the bot pages it opens. Cheap to clone.
+/// Integrations, with the pages it opens. Cheap to clone.
 // screen: integrations
 #[derive(Clone)]
 pub struct IntegrationsPage {
     nav: adw::NavigationView,
-    status: gtk::Label,
     page: adw::PreferencesPage,
     state: Rc<RefCell<State>>,
 }
@@ -415,13 +647,20 @@ pub struct IntegrationsPage {
 #[derive(Default)]
 struct State {
     machines: Vec<Machine>,
+    /// The machines seen to be hubs since the app opened. A hub with no hosts says it is one
+    /// only by what a live connection sends (`Machine::hub`), which goes with each drop and
+    /// each reconnect: Integrations reads this, not to drop a hub's row and add it back as its
+    /// connection retries.
+    known_hubs: HashSet<HostId>,
     bots: HashMap<HostId, MachineBots>,
     sender: Option<Sender>,
     /// What the page draws, as last drawn.
     drawn: Option<Drawn>,
-    /// Each owned hub's web artifacts, as last asked; `None` while asking.
+    /// Each owned hub's web artifacts, as last asked while connected; `None` while asking.
     web: HashMap<HostId, Option<Result<WebArtifacts, String>>>,
     groups: Vec<adw::PreferencesGroup>,
+    /// The listing open over Integrations, the page its groups go in, and its navigation page.
+    listing: Option<(Listing, adw::PreferencesPage, adw::NavigationPage)>,
     /// The bot whose page is open, and the page its groups go in.
     open: Option<(HostId, BotId, adw::PreferencesPage)>,
     /// Why the last change to the open bot failed.
@@ -431,21 +670,57 @@ struct State {
     toast: Option<Toast>,
 }
 
+impl State {
+    /// The owned hubs whose web artifacts Integrations lists, each seen to be a hub once.
+    fn hubs(&self) -> Vec<&Machine> {
+        self.machines
+            .iter()
+            .filter(|m| {
+                (is_hub(m) || self.known_hubs.contains(&m.host_id)) && m.role == Some(Role::Owner)
+            })
+            .collect()
+    }
+
+    /// Each owned hub with how its web artifacts stand, but those whose herder is too old to
+    /// serve them: Integrations lists what the fleet can use, not each machine that can't.
+    fn web_hubs(&self) -> Vec<WebHub> {
+        self.hubs()
+            .into_iter()
+            .map(|hub| WebHub {
+                hub: hub.host_id.clone(),
+                name: hub.name.clone(),
+                state: HubWeb::of(hub, self.web.get(&hub.host_id).and_then(Option::as_ref)),
+            })
+            .filter(|hub| hub.state != HubWeb::TooOld)
+            .collect()
+    }
+
+    /// The bots, whether a machine is still being asked, and why machines could not list
+    /// theirs.
+    fn bots(&self) -> (Vec<InstalledBot>, bool, Vec<String>) {
+        let installed = installed(&self.machines, &self.bots);
+        let asking = self.bots.values().any(|b| b.bots.is_none());
+        let notes = bot_machines(&self.machines)
+            .iter()
+            .filter_map(|m| match self.bots.get(&m.host_id)?.bots.as_ref()? {
+                Err(why) => Some(format!("{}: {why}", m.name)),
+                Ok(_) => None,
+            })
+            .collect();
+        (installed, asking, notes)
+    }
+}
+
 impl IntegrationsPage {
     pub fn new() -> Self {
+        // Just its name: each row says how its integration stands.
         let title = gtk::Label::builder()
             .label("Integrations")
             .xalign(0.0)
             .build();
         title.add_css_class("page-title");
-        let status = gtk::Label::builder().xalign(0.0).build();
-        status.add_css_class("meta");
-        let titles = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        titles.set_valign(gtk::Align::Center);
-        titles.append(&title);
-        titles.append(&status);
         let header = adw::HeaderBar::builder().show_title(false).build();
-        header.pack_start(&titles);
+        header.pack_start(&title);
         let page = adw::PreferencesPage::new();
         let root = adw::ToolbarView::new();
         root.add_top_bar(&header);
@@ -460,15 +735,19 @@ impl IntegrationsPage {
         );
         let this = Self {
             nav,
-            status,
             page,
             state: Rc::default(),
         };
         let shown = this.clone();
         this.nav.connect_map(move |_| shown.reload());
         let closed = this.clone();
-        this.nav.connect_popped(move |_, _| {
-            closed.state.borrow_mut().open = None;
+        this.nav.connect_popped(move |nav, _| {
+            let tag = nav.visible_page().and_then(|page| page.tag());
+            let mut state = closed.state.borrow_mut();
+            state.open = None;
+            if tag.as_deref() == Some("integrations") {
+                state.listing = None;
+            }
         });
         // Statuses change with no event, so they are asked again while the page shows.
         let polled = this.clone();
@@ -498,8 +777,9 @@ impl IntegrationsPage {
         self.nav.pop_to_tag("integrations");
     }
 
-    /// Takes the machines: asks those newly listable for their bots while the page shows, and
-    /// drops the rest.
+    /// Takes the machines: asks those newly listable for their bots, and the owned hubs newly
+    /// connected for their web artifacts, while the page shows; drops the rest. A hub this
+    /// device can't reach is asked once it connects again.
     pub fn show(&self, machines: &[Machine]) {
         if self.state.borrow().machines == machines {
             return;
@@ -508,21 +788,30 @@ impl IntegrationsPage {
             .iter()
             .map(|m| m.host_id.clone())
             .collect();
-        let hubs: Vec<HostId> = crate::web_artifacts::hubs(machines)
-            .iter()
-            .map(|m| m.host_id.clone())
-            .collect();
         let (fresh, fresh_hubs): (Vec<HostId>, Vec<HostId>) = {
             let mut state = self.state.borrow_mut();
             state.machines = machines.to_vec();
+            let hubs: Vec<HostId> = machines
+                .iter()
+                .filter(|m| is_hub(m))
+                .map(|m| m.host_id.clone())
+                .collect();
+            state.known_hubs.extend(hubs);
+            let connected: Vec<HostId> = state
+                .hubs()
+                .iter()
+                .filter(|m| m.connection == ConnectionState::Connected)
+                .map(|m| m.host_id.clone())
+                .collect();
             state.bots.retain(|host_id, _| listed.contains(host_id));
-            state.web.retain(|hub, _| hubs.contains(hub));
+            state.web.retain(|hub, _| connected.contains(hub));
             (
                 listed
                     .into_iter()
                     .filter(|host_id| !state.bots.contains_key(host_id))
                     .collect(),
-                hubs.into_iter()
+                connected
+                    .into_iter()
                     .filter(|hub| !state.web.contains_key(hub))
                     .collect(),
             )
@@ -539,7 +828,8 @@ impl IntegrationsPage {
         self.redraw();
     }
 
-    /// Asks every machine whose bots this device lists for them again.
+    /// Asks every machine whose bots this device lists for them again, and every owned hub
+    /// it is connected to for its web artifacts.
     pub fn reload(&self) {
         let (hosts, hubs): (Vec<HostId>, Vec<HostId>) = {
             let state = self.state.borrow();
@@ -548,8 +838,10 @@ impl IntegrationsPage {
                     .iter()
                     .map(|m| m.host_id.clone())
                     .collect(),
-                crate::web_artifacts::hubs(&state.machines)
+                state
+                    .hubs()
                     .iter()
+                    .filter(|m| m.connection == ConnectionState::Connected)
                     .map(|m| m.host_id.clone())
                     .collect(),
             )
@@ -562,7 +854,7 @@ impl IntegrationsPage {
         }
     }
 
-    /// Asks `hub` whether its web artifacts are on, for its row.
+    /// Asks `hub` how its web artifacts stand, for its row.
     pub(crate) fn ask_web(&self, hub: &HostId) {
         self.state
             .borrow_mut()
@@ -593,11 +885,58 @@ impl IntegrationsPage {
         }
     }
 
-    /// Opens the web artifacts of `hub`, as its row does.
+    /// Opens web artifacts, as their row does: the one owned hub's settings, or the list of
+    /// several.
+    // screen: web-artifact-hubs
+    pub fn open_web(&self) {
+        let hubs = self.state.borrow().web_hubs();
+        match hubs.as_slice() {
+            [] => {}
+            [hub] => self.open_web_artifacts(&hub.hub),
+            _ => self.open_listing(Listing::Hubs),
+        }
+    }
+
+    /// Opens the web artifacts of `hub` over Integrations.
     pub fn open_web_artifacts(&self, hub: &HostId) {
         let name = self.machine_name(hub);
         self.pop_to_root();
         crate::web_artifacts::WebArtifactsPage::open(self, &self.nav, hub, &name);
+    }
+
+    /// Opens Slack's or Telegram's bots over Integrations.
+    // screen: integration-bots
+    pub fn open_bots(&self, kind: BotKind) {
+        self.open_listing(Listing::Bots(kind));
+    }
+
+    fn open_listing(&self, listing: Listing) {
+        let page = adw::PreferencesPage::new();
+        let view = adw::ToolbarView::new();
+        let header = adw::HeaderBar::new();
+        let title = match listing {
+            Listing::Bots(kind) => {
+                let add = crate::design::button("Add", crate::design::Kind::Secondary);
+                add.set_sensitive(!bot_machines(&self.state.borrow().machines).is_empty());
+                let page = self.clone();
+                add.connect_clicked(move |button| page.add_bot(button, kind));
+                header.pack_end(&add);
+                kind_label(kind)
+            }
+            Listing::Hubs => "Web artifacts",
+        };
+        view.add_top_bar(&header);
+        view.set_content(Some(&page));
+        self.pop_to_root();
+        // No tag: one being popped stays in the view until its transition ends, and a tag
+        // names one page only.
+        let shown = adw::NavigationPage::builder()
+            .title(title)
+            .child(&view)
+            .build();
+        self.nav.push(&shown);
+        self.state.borrow_mut().listing = Some((listing, page, shown));
+        self.redraw_listing();
     }
 
     fn reload_status(&self) {
@@ -664,30 +1003,28 @@ impl IntegrationsPage {
         });
     }
 
-    /// Redraws the list, and the open bot's page, when what they show changed.
+    /// Redraws the list, and the listing and bot's page open over it, when what they show
+    /// changed.
     fn redraw(&self) {
-        let (installed, notes, asking, status) = {
+        let drawn = {
             let state = self.state.borrow();
-            let installed = installed(&state.machines, &state.bots);
-            let notes: Vec<String> = bot_machines(&state.machines)
-                .iter()
-                .filter_map(|m| match state.bots.get(&m.host_id)?.bots.as_ref()? {
-                    Err(why) => Some(format!("{}: {why}", m.name)),
-                    Ok(_) => None,
-                })
-                .collect();
-            let asking = state.bots.values().any(|b| b.bots.is_none());
-            let status = status_line(&state.bots, &installed, asking);
-            (installed, notes, asking, status)
+            let (installed, asking, notes) = state.bots();
+            let failed = !notes.is_empty();
+            Drawn {
+                slack: Summary::bots(&installed, BotKind::Slack, asking, failed),
+                telegram: Summary::bots(&installed, BotKind::Telegram, asking, failed),
+                web: Summary::web(
+                    &state
+                        .web_hubs()
+                        .into_iter()
+                        .map(|hub| hub.state)
+                        .collect::<Vec<_>>(),
+                ),
+                can_add: !bot_machines(&state.machines).is_empty(),
+            }
         };
-        self.status.set_label(&status);
+        self.redraw_listing();
         self.redraw_open();
-        let drawn = Drawn {
-            installed,
-            notes,
-            asking,
-            web: self.web_rows(),
-        };
         if self.state.borrow().drawn.as_ref() == Some(&drawn) {
             return;
         }
@@ -695,81 +1032,39 @@ impl IntegrationsPage {
         self.state.borrow_mut().drawn = Some(drawn);
     }
 
-    /// Each owned hub's web artifacts row. A hub whose herder is too old to serve them has none:
-    /// the catalog lists what the fleet can use, not each machine that can't.
-    fn web_rows(&self) -> Vec<WebRow> {
-        let state = self.state.borrow();
-        let hubs: Vec<_> = crate::web_artifacts::hubs(&state.machines)
-            .into_iter()
-            .map(|hub| (hub, state.web.get(&hub.host_id).and_then(Option::as_ref)))
-            .filter(|(_, web)| !matches!(web, Some(Err(why)) if why == crate::app::NEWER_HERDER))
-            .collect();
-        hubs.iter()
-            .map(|(hub, web)| WebRow {
-                hub: hub.host_id.clone(),
-                name: (hubs.len() > 1).then(|| hub.name.clone()),
-                status: web.map(crate::web_artifacts::status).unwrap_or_default(),
-                on: matches!(web, Some(Ok(web)) if web.settings.enabled),
-            })
-            .collect()
-    }
-
+    /// One group: Slack, Telegram and web artifacts, then what is coming soon.
     fn draw(&self, drawn: &Drawn) {
-        let Drawn {
-            installed,
-            notes,
-            asking,
-            web,
-        } = drawn;
-        let asking = *asking;
         let groups = std::mem::take(&mut self.state.borrow_mut().groups);
         for group in groups {
             self.page.remove(&group);
         }
-        let mut groups = Vec::new();
-        let (on, off): (Vec<&WebRow>, Vec<&WebRow>) = web.iter().partition(|entry| entry.on);
-        if !installed.is_empty() || !on.is_empty() || asking || !notes.is_empty() {
-            let group = adw::PreferencesGroup::builder().title("Installed").build();
-            if !notes.is_empty() {
-                group.set_description(Some(&notes.join("\n")));
-            }
-            if installed.is_empty() && on.is_empty() && asking {
-                group.add(
-                    &adw::ActionRow::builder()
-                        .title("Asking your machines…")
-                        .build(),
-                );
-            }
-            for bot in installed {
-                group.add(&self.installed_row(bot));
-            }
-            for entry in &on {
-                group.add(&self.web_row(entry));
-            }
-            groups.push(group);
-        }
-        let available = adw::PreferencesGroup::builder().title("Available").build();
-        let can_install = !bot_machines(&self.state.borrow().machines).is_empty();
-        for integration in CATALOG {
-            let Some(kind) = integration.installs else {
-                continue;
-            };
-            let row = adw::ActionRow::builder()
-                .title(integration.name)
-                .subtitle(integration.summary)
-                .build();
-            row.add_prefix(&logo(Some(integration.logo), 34));
-            let install = crate::design::button("Install", crate::design::Kind::Secondary);
-            install.set_valign(gtk::Align::Center);
-            install.set_sensitive(can_install);
+        let group = adw::PreferencesGroup::new();
+        for (kind, summary) in [
+            (BotKind::Slack, &drawn.slack),
+            (BotKind::Telegram, &drawn.telegram),
+        ] {
             let page = self.clone();
-            install.connect_clicked(move |button| page.add_bot(button, kind));
-            row.add_suffix(&install);
-            available.add(&row);
+            let opened = self.clone();
+            group.add(&integration_row(
+                kind_label(kind),
+                &logo(kind_logo(kind), 34),
+                summary,
+                drawn.can_add,
+                move |button| page.add_bot(button, kind),
+                Some(Box::new(move || opened.open_bots(kind))),
+            ));
         }
-        for entry in off {
-            available.add(&self.web_row(entry));
-        }
+        let page = self.clone();
+        let opened = self.clone();
+        let has_hubs = drawn.web.text != "Needs a hub";
+        group.add(&integration_row(
+            "Web artifacts",
+            &tile(None, "herder-link-symbolic", 34),
+            &drawn.web,
+            has_hubs,
+            move |_| page.open_web(),
+            has_hubs.then(|| Box::new(move || opened.open_web()) as Box<dyn Fn()>),
+        ));
         // The rest of the catalog is not ready: its names, in one quiet line.
         let soon: Vec<String> = CATALOG
             .iter()
@@ -793,39 +1088,67 @@ impl IntegrationsPage {
             names.add_css_class("dim-label");
             line.append(&title);
             line.append(&names);
-            available.add(&line);
+            group.add(&line);
         }
-        groups.push(available);
-        for group in &groups {
-            self.page.add(group);
-        }
-        self.state.borrow_mut().groups = groups;
+        self.page.add(&group);
+        self.state.borrow_mut().groups = vec![group];
     }
 
-    /// Web artifacts on a hub: a link glyph, whether they are on and where, opening their
-    /// settings.
-    fn web_row(&self, entry: &WebRow) -> adw::ActionRow {
-        let status = if entry.status == "Off" {
-            "Off: public links for the files agents publish"
-        } else {
-            &entry.status
+    /// Draws the listing open over Integrations afresh: a kind's bots, each opening its page,
+    /// or the owned hubs, each opening its web artifacts' settings.
+    fn redraw_listing(&self) {
+        let Some((listing, page, _)) = self.state.borrow().listing.clone() else {
+            return;
         };
-        let subtitle: Vec<&str> = [entry.name.as_deref(), Some(status)]
-            .into_iter()
-            .flatten()
-            .filter(|part| !part.is_empty())
-            .collect();
-        let row = adw::ActionRow::builder()
-            .title("Web artifacts")
-            .subtitle(glib::markup_escape_text(&subtitle.join(" · ")))
-            .activatable(true)
-            .build();
-        row.add_prefix(&tile(None, "herder-link-symbolic", 34));
-        row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
-        let page = self.clone();
-        let hub = entry.hub.clone();
-        row.connect_activated(move |_| page.open_web_artifacts(&hub));
-        row
+        for group in groups_of(&page) {
+            page.remove(&group);
+        }
+        let group = adw::PreferencesGroup::new();
+        match listing {
+            Listing::Bots(kind) => {
+                let (installed, asking, notes) = self.state.borrow().bots();
+                let listed: Vec<&InstalledBot> =
+                    installed.iter().filter(|bot| bot.kind == kind).collect();
+                if !notes.is_empty() {
+                    group.set_description(Some(&notes.join("\n")));
+                }
+                if listed.is_empty() {
+                    let text = if asking {
+                        "Asking your machines…"
+                    } else {
+                        "None yet"
+                    };
+                    group.add(&adw::ActionRow::builder().title(text).build());
+                }
+                for bot in listed {
+                    group.add(&self.installed_row(bot));
+                }
+            }
+            Listing::Hubs => {
+                let hubs = self.state.borrow().web_hubs();
+                if hubs.is_empty() {
+                    group.add(&adw::ActionRow::builder().title("No hub of yours").build());
+                }
+                for hub in hubs {
+                    let row = crate::design::status_row(
+                        &hub.name,
+                        &hub.state.label(),
+                        hub.state.tone(),
+                        None,
+                        &[],
+                        true,
+                    );
+                    let page = self.clone();
+                    row.connect_activated(move |_| {
+                        crate::web_artifacts::WebArtifactsPage::open(
+                            &page, &page.nav, &hub.hub, &hub.name,
+                        );
+                    });
+                    group.add(&row);
+                }
+            }
+        }
+        page.add(&group);
     }
 
     fn installed_row(&self, bot: &InstalledBot) -> adw::ActionRow {
@@ -837,9 +1160,10 @@ impl IntegrationsPage {
             .build();
         row.add_prefix(&logo(kind_logo(bot.kind), 34));
         if let Some(state) = bot.state {
-            let label = gtk::Label::new(Some(state_label(state)));
-            label.add_css_class("dim-label");
-            row.add_suffix(&label);
+            row.add_suffix(&crate::design::status(
+                state_label(state),
+                state_tone(state),
+            ));
         }
         if bot.reason.is_none() {
             row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
@@ -850,7 +1174,7 @@ impl IntegrationsPage {
         row
     }
 
-    /// Opens the bot's page.
+    /// Opens the bot's page: over its kind's bots when they are open, else over Integrations.
     pub fn open(&self, host_id: &HostId, bot_id: &BotId) {
         let page = adw::PreferencesPage::new();
         let view = adw::ToolbarView::new();
@@ -865,10 +1189,23 @@ impl IntegrationsPage {
         header.pack_end(&reload);
         view.add_top_bar(&header);
         view.set_content(Some(&page));
-        let name = self
-            .bot(host_id, bot_id)
-            .map_or_else(|| bot_id.to_string(), |bot| bot.name);
-        self.pop_to_root();
+        let bot = self.bot(host_id, bot_id);
+        let name = bot
+            .as_ref()
+            .map_or_else(|| bot_id.to_string(), |bot| bot.name.clone());
+        // Over its kind's bots when they are open, so back goes to them.
+        let listing = match (&self.state.borrow().listing, &bot) {
+            (Some((Listing::Bots(kind), _, shown)), Some(bot)) if *kind == bot.kind => {
+                Some(shown.clone())
+            }
+            _ => None,
+        };
+        let over = listing.filter(|shown| {
+            self.nav.visible_page().as_ref() == Some(shown) || self.nav.pop_to_page(shown)
+        });
+        if over.is_none() {
+            self.pop_to_root();
+        }
         self.nav.push(
             &adw::NavigationPage::builder()
                 .title(&name)
@@ -929,28 +1266,7 @@ impl IntegrationsPage {
         let Some((host_id, bot_id, page)) = self.state.borrow().open.clone() else {
             return;
         };
-        let groups: Vec<adw::PreferencesGroup> = {
-            let mut found = Vec::new();
-            let mut child = page.first_child();
-            // A preferences page keeps its groups deep inside; collect them to remove.
-            fn walk(widget: &gtk::Widget, out: &mut Vec<adw::PreferencesGroup>) {
-                if let Some(group) = widget.downcast_ref::<adw::PreferencesGroup>() {
-                    out.push(group.clone());
-                    return;
-                }
-                let mut child = widget.first_child();
-                while let Some(widget) = child {
-                    walk(&widget, out);
-                    child = widget.next_sibling();
-                }
-            }
-            while let Some(widget) = child {
-                walk(&widget, &mut found);
-                child = widget.next_sibling();
-            }
-            found
-        };
-        for group in groups {
+        for group in groups_of(&page) {
             page.remove(&group);
         }
         let machine = self
@@ -1268,49 +1584,6 @@ impl IntegrationsPage {
             .map(|m| m.host_id.clone())
             .ok_or_else(|| "Pair this device with the machine’s hub as its owner.".to_owned())
     }
-}
-
-/// "2 bots · 1 waiting for the hub": how many, then how many stand each way but connected;
-/// empty while asking.
-fn status_line(
-    bots: &HashMap<HostId, MachineBots>,
-    installed: &[InstalledBot],
-    asking: bool,
-) -> String {
-    if asking {
-        return String::new();
-    }
-    let elsewhere = installed.iter().filter(|b| b.reason.is_some()).count();
-    let states: Vec<Option<BotState>> = bots
-        .values()
-        .flat_map(|list| {
-            list.list()
-                .iter()
-                .map(|bot| list.statuses.get(&bot.bot_id).map(|s| s.state))
-        })
-        .collect();
-    let mut parts = Vec::new();
-    match states.len() {
-        // With no bots it says nothing: Integrations is more than bots.
-        0 => {}
-        1 => parts.push("1 bot".to_owned()),
-        n => parts.push(format!("{n} bots")),
-    }
-    for state in [
-        BotState::Connecting,
-        BotState::WaitingForHub,
-        BotState::TokenRejected,
-        BotState::Unsupported,
-    ] {
-        let count = states.iter().filter(|s| **s == Some(state)).count();
-        if count > 0 {
-            parts.push(format!("{count} {}", state_label(state).to_lowercase()));
-        }
-    }
-    if elsewhere > 0 {
-        parts.push(format!("{elsewhere} not managed from here"));
-    }
-    parts.join(" · ")
 }
 
 /// A bot being added, from the Add Bot form.
@@ -2053,6 +2326,128 @@ pub fn mode_label(mode: PermissionMode) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn bot(id: &str, kind: BotKind, state: Option<BotState>, reason: Option<&str>) -> InstalledBot {
+        InstalledBot {
+            host_id: HostId::new("devbox"),
+            bot_id: BotId::new(id),
+            kind,
+            name: id.to_owned(),
+            machine: "devbox".to_owned(),
+            state,
+            people: Some(1),
+            reason: reason.map(str::to_owned),
+        }
+    }
+
+    /// Several bots of a kind are one row, whose line counts them and says how they stand.
+    #[test]
+    fn a_kinds_bots_are_one_row_that_says_how_they_stand() {
+        let slack = BotKind::Slack;
+        let one = [bot("draugelis", slack, Some(BotState::Connected), None)];
+        assert_eq!(
+            Summary::bots(&one, slack, false, false),
+            Summary::toned("1 workspace · Connected", Tone::Success)
+        );
+        // None of the kind: Set up, once every machine has answered.
+        assert_eq!(
+            Summary::bots(&one, BotKind::Telegram, false, false),
+            Summary::not_set_up()
+        );
+        assert_eq!(Summary::bots(&[], slack, true, false), Summary::plain(""));
+        assert_eq!(
+            Summary::bots(&[], slack, false, true).text,
+            "Couldn’t list the bots"
+        );
+        let two = [
+            bot("draugelis", slack, Some(BotState::Connected), None),
+            bot("acme-ops", slack, Some(BotState::TokenRejected), None),
+        ];
+        assert_eq!(
+            Summary::bots(&two, slack, false, false),
+            Summary::toned("2 workspaces · 1 needs attention", Tone::Warning)
+        );
+        let telegram = BotKind::Telegram;
+        let three = [
+            bot("a", telegram, Some(BotState::Connected), None),
+            bot("b", telegram, Some(BotState::WaitingForHub), None),
+            bot("c", telegram, Some(BotState::Unsupported), None),
+        ];
+        assert_eq!(
+            Summary::bots(&three, telegram, false, false).text,
+            "3 bots · 2 need attention"
+        );
+        // One this device can't manage, or whose state is not known yet, is only counted.
+        let mixed = [
+            bot("a", slack, Some(BotState::Connected), None),
+            bot("b", slack, None, Some("devbox is offline.")),
+        ];
+        assert_eq!(
+            Summary::bots(&mixed, slack, false, false),
+            Summary::plain("2 workspaces")
+        );
+    }
+
+    /// Web artifacts are one row whatever number of hubs: on for one, it names where; on for
+    /// several, it counts them.
+    #[test]
+    fn web_artifacts_are_one_row_whatever_number_of_hubs() {
+        let on = |host: &str| HubWeb::On(Some(host.to_owned()));
+        assert_eq!(
+            Summary::web(&[on("herder.minvs.one"), HubWeb::Unreachable]),
+            Summary::toned("On · herder.minvs.one", Tone::Success)
+        );
+        assert_eq!(
+            Summary::web(&[on("a.example.com"), HubWeb::On(None), HubWeb::Off]),
+            Summary::toned("On for 2 hubs", Tone::Success)
+        );
+        assert_eq!(
+            Summary::web(&[HubWeb::Off, HubWeb::Unreachable]),
+            Summary::not_set_up()
+        );
+        assert_eq!(
+            Summary::web(&[HubWeb::Unreachable]),
+            Summary::toned("Can’t reach", Tone::Neutral)
+        );
+        assert_eq!(
+            Summary::web(&[HubWeb::Off, HubWeb::Asking]),
+            Summary::plain("")
+        );
+        assert_eq!(Summary::web(&[]), Summary::plain("Needs a hub"));
+        assert_eq!(url_host("https://herder.minvs.one/a/x"), "herder.minvs.one");
+        assert_eq!(url_host("herder.minvs.one"), "herder.minvs.one");
+    }
+
+    /// A hub this device is not connected to can't be reached, whatever was last read of it;
+    /// one whose herder is too old says so, to be left out.
+    #[test]
+    fn a_hubs_web_artifacts_stand_by_its_connection_first() {
+        let mut hub = crate::lists::tests::machine("h-hub", "home-hub", Vec::new());
+        let web = WebArtifacts {
+            settings: herder_protocol::WebArtifactSettings {
+                enabled: true,
+                listen: None,
+                public_url: Some("https://artifacts.example.com".to_owned()),
+                retention_days: None,
+                storage: herder_protocol::WebArtifactStorage::Disk,
+            },
+            deployment: false,
+            storage_keys: true,
+        };
+        assert_eq!(
+            HubWeb::of(&hub, Some(&Ok(web.clone()))),
+            HubWeb::On(Some("artifacts.example.com".to_owned()))
+        );
+        assert_eq!(HubWeb::of(&hub, None), HubWeb::Asking);
+        assert_eq!(
+            HubWeb::of(&hub, Some(&Err(crate::app::NEWER_HERDER.to_owned()))),
+            HubWeb::TooOld
+        );
+        hub.connection = ConnectionState::Disconnected {
+            error: "timed out".to_owned(),
+        };
+        assert_eq!(HubWeb::of(&hub, Some(&Ok(web))), HubWeb::Unreachable);
+    }
 
     #[test]
     fn a_bots_id_comes_from_its_name_and_its_tokens_are_checked() {

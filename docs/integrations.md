@@ -1,6 +1,7 @@
 # Integrations
 
-Status: Integrations is real in the Apple apps for Slack and Telegram (P30.2, §6), built on
+Status: Integrations is real in the Apple apps and herder-gtk for Slack, Telegram and web
+artifacts (P30.2, P35.1, §6), built on
 today's bots with no new protocol type, store table or client-core call. Everything else in
 this doc is still a proposal (P30.1): the rest of the catalog shows as *Coming soon*, and the
 contract todos for it come after the user reviews this doc.
@@ -170,27 +171,41 @@ attention, What it provides, What it can access (scopes, secrets, projects), Set
 (`Fleet.showsIntegrations`), on a real fleet and in the demo alike: **Integrations** under
 a top-level section of its own, not part of Bots: a row after Hub on the Mac (sidebar, rail,
 the title's switcher), a tab of its own on iPhone (and a link in Hub's Workspace), and a
-sidebar row in herder-gtk. Bots keeps its Add Bot; its settings are here. One page, no search or category chips while the catalog is this
-short:
+sidebar row in herder-gtk. Bots keeps its Add Bot; its settings are here. No search or
+category chips while the catalog is this short.
 
-- **Installed** is the fleet's real bots (`InstalledBot`, from `FleetBots`): the tile, the name,
-  "Slack · studio · 2 people", and the connection's chip (Connected, Waiting for the hub, Token
-  rejected…). A row opens the bot's page (`BotPage`), which is where it is configured: its
-  people and roles, instructions and memory, what new threads run on, its channels, and Remove.
-  A bot this device can't manage says why instead (its machine is offline, a member's, behind a
-  hub, or no longer has it), and a machine that can't list its bots says so under them.
-- **Available** is `Integration.catalog`, a card each: the tile, the name, one line. Slack and
-  Telegram have **Install**, which opens Add Bot (`AppSheet.addBot`) on that kind: machine,
-  name, the chat's app, its tokens, which go to the hub. GitHub, Linear, Jira, Sentry, Discord,
-  Playwright, Figma, Postgres and PagerDuty say *Coming soon* and have no action.
+One list, with one row per integration whatever number of bots or hubs it has (P35.1): Slack,
+Telegram and Web artifacts, then GitHub, Linear, Jira, Sentry, Discord, Playwright, Figma,
+Postgres and PagerDuty on one *Coming soon* line. The header is just "Integrations". Each row
+has the tile, the name and one line on every instance (`IntegrationStatus`), with a dot only
+where there is a state to show:
 
-- **Web artifacts** sit in Available too, one row per hub this device owns
-  (`Fleet.webArtifactHubs`), with a link glyph on a neutral tile and whether they are on: "On ·
-  https://artifacts.example.com", or Off. The row opens their page (`WebArtifactsPage`): the
-  hub's `[hub.web]` settings (links on or off, the listener, the public URL, how long versions
-  are kept, the hub's disk or a bucket), Check, Apply, and what the hub publishes, each with
+| row | says |
+|---|---|
+| Slack, Telegram | "Not set up", "1 workspace · Connected", "2 bots · 1 needs attention" (a bot whose state has a fix: waiting for the hub, token rejected, unsupported) |
+| Web artifacts | "On · herder.example.com" (on for one hub), "On for 2 hubs", "Not set up", "Can't reach" (no owned hub connected), "Needs a hub" (no hub of yours) |
+
+With none yet the row has **Set up**, else a chevron:
+
+- **Slack** and **Telegram** open their page (`BotIntegrationPage`): the kind's bots
+  (`InstalledBot`, from `FleetBots`), "studio · 2 people" and the connection's state, each
+  opening its bot page (`BotPage`), where it is configured: its people and roles, instructions
+  and memory, what new threads run on, its channels, and Remove. A bot this device can't manage
+  says why instead (its machine is offline, a member's, behind a hub, or no longer has it), and a
+  machine that can't list its bots says so under them. **Add**, and Set up on the row, open Add
+  Bot (`AppSheet.addBot`) on that kind: machine, name, the chat's app, its tokens, which go to
+  the hub.
+- **Web artifacts** open the settings of the one hub this device owns (`WebArtifactsPage`), or,
+  with several, a page with one row per hub and how it stands (`WebArtifactHubsPage`): On ·
+  host, Off, or Can't reach for a hub this device is not connected to. A hub's page has its
+  `[hub.web]` settings (links on or off, the listener, the public URL, how long versions are
+  kept, the hub's disk or a bucket), Check, Apply, and what the hub publishes, each with
   Unpublish. It is the only place they are set up in the apps; herder-gtk has the same
-  (`linux/src/web_artifacts.rs`). The TUI has no Integrations and keeps them in its hub settings.
+  (`linux/src/web_artifacts.rs`). The TUI has no Integrations and keeps them in its hub
+  settings. A hub whose herder is too old to serve them is not listed.
+
+A hub is listed once seen to be one (`Fleet.knownHubs`): a hub with no hosts says it is one only
+through a live connection, so its row stays, as Can't reach, while the connection retries.
 
 Bots, under Chats, keeps the bots' conversations only; Bot Settings is gone. Each tile shows the
 company's logo in white on its brand colour, the same in light and dark mode (`IntegrationLogo`;
@@ -199,8 +214,10 @@ Health in Hub's Needs you, trust lines, versions, update and the other integrati
 (§2, §5) are not built.
 
 Screenshots: `integrations-mac.png`, `integrations-mac-light.png`, `integrations-mac-narrow.png`,
+`integrations-slack-mac*.png`, `integrations-slack-iphone*.png`, `integrations-iphone*.png`,
+`integrations-web-artifacts-mac*.png`, `integrations-web-hubs-*.png` and
 `integrations-slack-bot-mac.png` (`IntegrationsScreenshotTests`, in the apple workflow's
-`herderkit-screenshots` artifact), and `ios-integrations.png`, `ios-integrations-available.png`,
+`herderkit-screenshots` artifact), and `ios-integrations.png`, `ios-integrations-slack.png`,
 `ios-integrations-slack-bot.png`, `ios-integrations-install.png` (`IntegrationsUITests`, in
 `ios-screenshots-2`).
 
