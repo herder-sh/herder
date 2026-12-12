@@ -98,7 +98,7 @@ import Testing
 
     /// Several bots of a kind are one row, whose line counts them and says how they stand.
     @Test func aKindsBotsAreOneRowThatSaysHowTheyStand() {
-        func bot(_ id: String, _ kind: BotKind = .slack, _ state: BotState?, reason: String? = nil) -> InstalledBot {
+        func bot(_ id: String, _ state: BotState?, kind: BotKind = .slack, reason: String? = nil) -> InstalledBot {
             InstalledBot(hostId: "devbox", botId: id, kind: kind, name: id, machine: "devbox", state: state,
                          people: 1, reason: reason)
         }
@@ -113,7 +113,8 @@ import Testing
         let two = [bot("draugelis", .connected), bot("acme-ops", .tokenRejected)]
         #expect(IntegrationStatus.bots(two, kind: .slack, asking: false, failed: false)
             == IntegrationStatus(text: "2 workspaces · 1 needs attention", tone: .warning))
-        let bots = [bot("a", .telegram, .connected), bot("b", .telegram, .waitingForHub), bot("c", .telegram, .unsupported)]
+        let bots = [bot("a", .connected, kind: .telegram), bot("b", .waitingForHub, kind: .telegram),
+                    bot("c", .unsupported, kind: .telegram)]
         #expect(IntegrationStatus.bots(bots, kind: .telegram, asking: false, failed: false).text == "3 bots · 2 need attention")
         // One this device can't manage, or whose state is not known yet, is only counted.
         let mixed = [bot("a", .connected), bot("b", nil, reason: "devbox is offline.")]
