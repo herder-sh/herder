@@ -1,6 +1,6 @@
 //! A new session's empty chat, as the Mac's `DraftSessionView`: what it asks, the prompt with
-//! the model and permission mode preselected, and under it where it runs and the account it
-//! signs in with. The first message creates the session, which opens in its place.
+//! the model preselected, and under it where it runs, the account it signs in with and the
+//! permission mode. The first message creates the session, which opens in its place.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -252,7 +252,6 @@ impl DraftPage {
             .valign(gtk::Align::Center)
             .build();
         let controls = hbox(4);
-        controls.append(&mode);
         controls.append(&model);
         controls.append(&gtk::Box::builder().hexpand(true).build());
         controls.append(&send);
@@ -305,6 +304,9 @@ impl DraftPage {
         footer.add_css_class("draft-footer");
         footer.append(&machine);
         footer.append(&account);
+        // Set once and left, the mode sits down here rather than taking the prompt row's width
+        // from the model's name.
+        footer.append(&mode);
         footer.append(&worktree);
         footer.append(&gtk::Box::builder().hexpand(true).build());
         footer.append(&branch);
@@ -661,7 +663,10 @@ impl DraftPage {
         }
         self.mode.set_menu_model(Some(&menu));
         let mode = state.mode.unwrap_or(PermissionMode::FullAccess);
-        self.mode.set_label(mode_label(mode));
+        self.mode.set_child(Some(&control_label(
+            "changes-prevent-symbolic",
+            mode_label(mode),
+        )));
         self.mode.set_tooltip_text(Some(mode_description(mode)));
         drop(state);
         self.redraw_model();

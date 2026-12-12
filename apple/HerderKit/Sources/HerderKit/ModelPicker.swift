@@ -2,7 +2,7 @@ import Herder
 import SwiftUI
 
 /// The composer's settings button: the provider's logo and the model's name, opening the
-/// session's settings (model, account, machine) in a popover.
+/// session's settings (model, account, machine, permissions) in a popover.
 // screen: model-picker
 struct ModelPicker: View {
     let groups: [ModelCatalog.Group]
@@ -22,11 +22,11 @@ struct ModelPicker: View {
             .composerMenuLabel(active: open || hovering)
         }
         .buttonStyle(.plain)
-        // The model's name truncates last, once the permission menu has dropped its label,
-        // rather than widening the composer past a phone's width.
+        // The model's name truncates only as a last resort, rather than widening the composer
+        // past a phone's width.
         .fixedSize(horizontal: false, vertical: true)
         .onHover { hovering = $0 }
-        .help(sections.isEmpty ? "Model" : "Model, account and machine")
+        .help(ListFormatter.localizedString(byJoining: ["Model"] + sections.map { $0.kind.rawValue.lowercased() }))
         .accessibilityLabel(ModelCatalog.name(current.model, provider: current.provider))
         .accessibilityIdentifier("model-picker")
         // Opens upward: the composer sits at the bottom, and iOS keeps a popover on the edge
@@ -103,9 +103,15 @@ struct SettingsOption: Hashable, Identifiable {
 /// does.
 struct SettingsSection: Identifiable {
     enum Kind: String {
-        case account = "Account", machine = "Machine"
+        case account = "Account", machine = "Machine", permissions = "Permissions"
 
-        var symbol: String { self == .account ? "person.crop.circle" : "desktopcomputer" }
+        var symbol: String {
+            switch self {
+            case .account: "person.crop.circle"
+            case .machine: "desktopcomputer"
+            case .permissions: "lock"
+            }
+        }
     }
 
     let kind: Kind

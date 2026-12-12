@@ -16,6 +16,7 @@ import Testing
         let hit: CGFloat
     }
 
+    private static let model = ModelCatalog.Choice(provider: "claude", model: "claude-opus-4-5")
     private static let widths = [Width(name: "iphone", points: 393, hit: 44), Width(name: "mac", points: 760, hit: 0)]
 
     @Test(arguments: [("", false, "send"), ("Fix the flaky test", false, "send"), ("", true, "stop")])
@@ -39,6 +40,10 @@ import Testing
                     "\(what): the mic \(mic) is not next to \(send) \(sendButton)")
             #expect(mic.minX - attach.maxX > 100, "\(what): attach \(attach) and the mic \(mic) are close")
             #expect(attach.width >= width.hit && attach.height >= width.hit, "\(what): attach is \(attach.size)")
+            // The model's name reads whole: permissions wait in its menu, not in the row.
+            let ideal = NSHostingController(rootView: ModelPicker(groups: [], current: Self.model, choose: { _ in })
+                .environment(\.minimumHitSize, width.hit)).sizeThatFits(in: CGSize(width: 1000, height: 200)).width
+            #expect(model.width >= ideal - 1, "\(what): the model menu \(model.width) is narrower than its name \(ideal)")
         }
     }
 
@@ -65,7 +70,7 @@ import Testing
         let frames = Frames()
         let composer = ComposerBox(
             text: .constant(text), images: .constant([]), files: .constant([]), placeholder: "Ask anything", models: [],
-            current: .init(provider: "claude", model: "claude-opus-4-5"), mode: .ask, running: running,
+            current: Self.model, mode: .ask, running: running,
             choose: { _ in }, setMode: { _ in }, send: {}, stop: {}
         ) {
             Label("trash-can-01", systemImage: "desktopcomputer")
