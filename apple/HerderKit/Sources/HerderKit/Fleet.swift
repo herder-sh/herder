@@ -31,6 +31,11 @@ public final class Fleet {
         return current
     }
     @ObservationIgnored private var current: [Machine]
+    /// The machines seen to be hubs since the app opened. A hub with no hosts says it is one
+    /// only by what a live connection sends (`Machine.hub`), which goes with each drop and each
+    /// reconnect until the hub sends it again: what lists hubs reads this, not to drop one and
+    /// add it back as its connection retries.
+    @ObservationIgnored private(set) var knownHubs: Set<HostId> = []
     /// Which copy is listed of each session a host and a hub both list. It moves from one to
     /// the other as machines connect and drop, and nothing a session shows may go with it; see
     /// `source(for:)`.
@@ -166,6 +171,7 @@ public final class Fleet {
     /// Takes the machines the client lists, telling the views that read them only what changed.
     private func set(_ machines: [Machine]) {
         guard machines != current else { return }
+        knownHubs.formUnion(machines.filter(\.isHub).map(\.hostId))
         let ownChanged = machines.map(Self.own) != current.map(Self.own)
         current = machines
         let copies = Lists.copies(machines, keeping: self.copies.shown)

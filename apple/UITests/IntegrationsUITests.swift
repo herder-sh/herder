@@ -1,12 +1,13 @@
 import XCTest
 
 /// Integrations is a tab of its own, here inside the demo, whose devbox runs the Slack bots
-/// `trash-can` and `acme-ops`: opens the catalog, `trash-can`'s page from its installed row, and
-/// Add Bot from Slack's Install, attaching each as a screenshot (`ios-integrations*.png`, which
-/// the apple workflow uploads).
+/// `trash-can` and `acme-ops`: one row each for Slack, Telegram and web artifacts; Slack's page
+/// lists both bots and opens `trash-can`'s page; Telegram, with none, offers Set up, which opens
+/// Add Bot. Attaches each as a screenshot (`ios-integrations*.png`, which the apple workflow
+/// uploads).
 final class IntegrationsUITests: XCTestCase {
     @MainActor
-    func testIntegrationsTabListsTheFleetsBotsAndTheCatalog() throws {
+    func testIntegrationsTabHasOneRowPerIntegration() throws {
         let app = XCUIApplication()
         app.launchEnvironment["HERDER_PROFILE"] = "integrations-\(UUID().uuidString)"
         app.launch()
@@ -20,29 +21,34 @@ final class IntegrationsUITests: XCTestCase {
         XCTAssertTrue(tab.waitForExistence(timeout: 10), "the demo has no Integrations tab")
         tab.tap()
 
-        let bot = app.descendants(matching: .any)["bot-trash-can"].firstMatch
-        XCTAssertTrue(bot.waitForExistence(timeout: 10), "Integrations does not list the trash-can bot")
-        shoot(app, "ios-integrations")
-        app.swipeUp()
-        XCTAssertTrue(app.staticTexts["Coming soon"].firstMatch.exists, "the catalog has nothing coming soon")
+        let slack = app.descendants(matching: .any)["integration-slack"].firstMatch
+        XCTAssertTrue(slack.waitForExistence(timeout: 10), "Integrations has no Slack row")
+        XCTAssertTrue(app.descendants(matching: .any)["integration-telegram"].firstMatch.exists, "Integrations has no Telegram row")
         XCTAssertTrue(app.descendants(matching: .any)["integration-web-artifacts"].firstMatch.exists,
-                      "the catalog has no web artifacts for the demo's hub")
-        shoot(app, "ios-integrations-available")
-        app.swipeDown()
+                      "Integrations has no web artifacts row")
+        XCTAssertTrue(app.staticTexts["Coming soon"].firstMatch.exists, "the catalog has nothing coming soon")
+        // Its bots are on Slack's page, not rows of their own.
+        XCTAssertFalse(app.descendants(matching: .any)["bot-trash-can"].firstMatch.exists, "Integrations lists a bot of its own")
+        shoot(app, "ios-integrations")
 
-        for _ in 0..<4 where !bot.isHittable { app.swipeDown() }
+        slack.tap()
+        let bot = app.descendants(matching: .any)["bot-trash-can"].firstMatch
+        XCTAssertTrue(bot.waitForExistence(timeout: 10), "Slack's page does not list the trash-can bot")
+        XCTAssertTrue(app.descendants(matching: .any)["bot-acme-ops"].firstMatch.exists, "Slack's page does not list acme-ops")
+        shoot(app, "ios-integrations-slack")
         bot.tap()
         let sam = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Sam'")).firstMatch
         XCTAssertTrue(sam.waitForExistence(timeout: 10), "trash-can's page lists none of its people")
         shoot(app, "ios-integrations-slack-bot")
-        let back = app.navigationBars.buttons["BackButton"].firstMatch
-        XCTAssertTrue(back.isHittable, "the demo banner covers trash-can's back button")
-        back.tap()
+        for _ in 0..<2 {
+            let back = app.navigationBars.buttons["BackButton"].firstMatch
+            XCTAssertTrue(back.waitForExistence(timeout: 5) && back.isHittable, "the demo banner covers the back button")
+            back.tap()
+        }
 
-        let install = app.descendants(matching: .any)["install-telegram"].firstMatch
-        XCTAssertTrue(install.waitForExistence(timeout: 5), "the catalog offers no Telegram")
-        for _ in 0..<6 where !install.isHittable { app.swipeUp() }
-        install.tap()
+        let setUp = app.descendants(matching: .any)["set-up-telegram"].firstMatch
+        XCTAssertTrue(setUp.waitForExistence(timeout: 5), "Telegram, with no bots, offers no Set up")
+        setUp.tap()
         XCTAssertTrue(app.staticTexts["Create the Telegram bot"].waitForExistence(timeout: 10),
                       "Add Bot does not start on Telegram")
         shoot(app, "ios-integrations-install")

@@ -137,7 +137,7 @@ struct WebArtifactsDraft: Equatable {
 }
 
 extension HubWebArtifacts {
-    /// What Integrations says of these web artifacts: "On · https://artifacts.example.com",
+    /// What their page's header says of these web artifacts: "On · https://artifacts.example.com",
     /// "Off", or why they couldn't be read.
     var status: String {
         switch web {
@@ -146,16 +146,6 @@ extension HubWebArtifacts {
         case .loaded(let web):
             web.settings.enabled ? ["On", web.settings.publicUrl].compactMap(\.self).joined(separator: " · ") : "Off"
         }
-    }
-
-    /// Whether they are on: set up, so Integrations lists them as installed.
-    var isOn: Bool {
-        if case .loaded(let web) = web { web.settings.enabled } else { false }
-    }
-
-    /// Whether the hub's herder is too old to serve them: Integrations lists no row for it.
-    var tooOld: Bool {
-        if case .failed(let why) = web { why == HerderError.newerHerder } else { false }
     }
 }
 

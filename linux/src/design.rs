@@ -366,6 +366,48 @@ pub fn data_row(
     suffixes: &[gtk::Widget],
     opens: bool,
 ) -> adw::ActionRow {
+    let second = (!subtitle.is_empty()).then(|| {
+        let second = label(subtitle, &["ds-row-subtitle"]);
+        second.set_ellipsize(pango::EllipsizeMode::End);
+        second.upcast()
+    });
+    row_of(title, second, Some(prefix.upcast_ref()), suffixes, opens)
+}
+
+/// A row whose second line is a state: a dot in `tone`'s colour, when it has one, then the
+/// text, as [`status`] draws one; otherwise as [`data_row`], its mark optional.
+pub fn status_row(
+    title: &str,
+    status: &str,
+    tone: Option<Tone>,
+    prefix: Option<&gtk::Widget>,
+    suffixes: &[gtk::Widget],
+    opens: bool,
+) -> adw::ActionRow {
+    let second = (!status.is_empty()).then(|| {
+        let second = row(5);
+        if let Some(tone) = tone {
+            let dot = row(0);
+            dot.add_css_class("ds-dot");
+            dot.add_css_class(tone.class());
+            dot.set_valign(gtk::Align::Center);
+            second.append(&dot);
+        }
+        let text = label(status, &["ds-row-subtitle"]);
+        text.set_ellipsize(pango::EllipsizeMode::End);
+        second.append(&text);
+        second.upcast()
+    });
+    row_of(title, second, prefix, suffixes, opens)
+}
+
+fn row_of(
+    title: &str,
+    second: Option<gtk::Widget>,
+    prefix: Option<&gtk::Widget>,
+    suffixes: &[gtk::Widget],
+    opens: bool,
+) -> adw::ActionRow {
     let row = adw::ActionRow::new();
     // The title and subtitle of the row's own, with the title a NameLabel: a name moves whole
     // to the next line, and breaks between its parts only when it is longer than a line.
@@ -375,9 +417,7 @@ pub fn data_row(
     text.set_margin_top(6);
     text.set_margin_bottom(6);
     text.append(&NameLabel::new(title, &["ds-row-title"]));
-    if !subtitle.is_empty() {
-        let second = label(subtitle, &["ds-row-subtitle"]);
-        second.set_ellipsize(pango::EllipsizeMode::End);
+    if let Some(second) = second {
         text.append(&second);
     }
     // The row is read by its name, as one with a title of its own would be.
@@ -385,7 +425,9 @@ pub fn data_row(
         .update_property(&[gtk::accessible::Property::Label(title)]);
     // Each prefix goes before the last one added, so the mark comes after the text here.
     row.add_prefix(&text);
-    row.add_prefix(prefix);
+    if let Some(prefix) = prefix {
+        row.add_prefix(prefix);
+    }
     for suffix in suffixes {
         row.add_suffix(suffix);
     }

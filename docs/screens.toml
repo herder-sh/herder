@@ -515,8 +515,20 @@ apple = "IntegrationsView"
 linux = "linux/src/integrations.rs:IntegrationsPage"
 
 [[screen]]
+id = "integration-bots"
+name = "Slack's or Telegram's bots, from Integrations, with Add"
+apple = "BotIntegrationPage"
+linux = "linux/src/integrations.rs:open_bots"
+
+[[screen]]
+id = "web-artifact-hubs"
+name = "Web artifacts with several hubs, from Integrations: one row per owned hub"
+apple = "WebArtifactHubsPage"
+linux = "linux/src/integrations.rs:open_web"
+
+[[screen]]
 id = "web-artifacts"
-name = "A hub's web artifacts, from Integrations: links, storage, check and what it publishes"
+name = "A hub's web artifacts, from Integrations or Web artifacts: links, storage, check and what it publishes"
 apple = "WebArtifactsPage"
 linux = "linux/src/web_artifacts.rs:WebArtifactsPage"
 

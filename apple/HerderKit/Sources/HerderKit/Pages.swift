@@ -30,8 +30,12 @@ enum Page: Hashable {
     /// Integrations, for owners: the fleet's bots and the catalog, opened from Hub or Bots on
     /// iPhone.
     case integrations
-    /// A hub's web artifacts, for its owners, opened from Integrations.
+    /// A hub's web artifacts, for its owners, opened from Integrations or Web artifacts.
     case webArtifacts(HostId)
+    /// Slack's or Telegram's bots, opened from Integrations.
+    case botIntegration(BotKind)
+    /// The owned hubs' web artifacts, opened from Integrations with several hubs.
+    case webArtifactHubs
 }
 
 extension Page {
@@ -73,6 +77,10 @@ extension Page {
                 return "Web artifacts"
             }
             return "Web artifacts · \(name)"
+        case .botIntegration(let kind):
+            return Integration.of(kind)?.name ?? kind.label
+        case .webArtifactHubs:
+            return "Web artifacts"
         }
     }
 
@@ -91,6 +99,8 @@ extension Page {
         case .remoteAccess(let hub): RemoteAccessPage(fleet: fleet, hub: hub)
         case .integrations: IntegrationsView(fleet: fleet, sheet: sheet)
         case .webArtifacts(let hub): WebArtifactsPage(fleet: fleet, hub: hub)
+        case .botIntegration(let kind): BotIntegrationPage(fleet: fleet, kind: kind, sheet: sheet)
+        case .webArtifactHubs: WebArtifactHubsPage(fleet: fleet)
         }
     }
 }

@@ -292,6 +292,8 @@ struct DataRow<Leading: View, Accessories: View, Items: View>: View {
     @ViewBuilder var leading: Leading
     @ViewBuilder var accessories: Accessories
     @ViewBuilder var menu: Items
+    /// The tone of a dot before the subtitle, for a state it states (`subtitleDot(_:)`).
+    private var subtitleTone: Tone?
     @State private var hovered = false
     @Environment(\.touchLayout) private var touch
 
@@ -370,9 +372,25 @@ struct DataRow<Leading: View, Accessories: View, Items: View>: View {
     }
 
     private var subtitleText: some View {
-        Text(subtitle).font(Theme.meta).foregroundStyle(Theme.secondary)
-            .lineLimit(touch ? 2 : 1)
-            .fixedSize(horizontal: false, vertical: touch)
+        HStack(alignment: .firstTextBaseline, spacing: Space.p4) {
+            if let subtitleTone {
+                // On the text's baseline, raised to the middle of its lowercase letters.
+                Circle().fill(subtitleTone.foreground).frame(width: 6, height: 6)
+                    .alignmentGuide(.firstTextBaseline) { $0[.bottom] + 1.5 }
+                    .accessibilityHidden(true)
+            }
+            Text(subtitle).font(Theme.meta).foregroundStyle(Theme.secondary)
+                .lineLimit(touch ? 2 : 1)
+                .fixedSize(horizontal: false, vertical: touch)
+        }
+    }
+
+    /// The row with a dot of `tone` before its subtitle, the state the subtitle states, as a
+    /// `Badge` with `dot` draws one; none for `nil`.
+    func subtitleDot(_ tone: Tone?) -> Self {
+        var row = self
+        row.subtitleTone = tone
+        return row
     }
 }
 
