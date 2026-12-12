@@ -378,6 +378,32 @@ fn the_composer_attaches_images_and_sends_them_with_the_prompt() {
     assert_eq!(view.message_thumbs(), [true, true]);
 }
 
+/// Send pressed while an image is still loading waits for it: the text and the image go
+/// together, not the text alone with the image left for the next prompt.
+#[gtk::test]
+fn a_prompt_sent_while_its_image_loads_takes_the_image() {
+    let (window, sent) = open("chat");
+    let view = window.session_view();
+    let red = png(40, 30, 0xf776_8eff);
+    view.attach_image(red.clone());
+    view.submit("What is wrong here?");
+    assert!(sent.borrow().is_empty(), "it waits for the image");
+    until("the prompt", || !sent.borrow().is_empty());
+    assert!(view.attached().is_empty());
+    assert_eq!(
+        *sent.borrow(),
+        [CommandBody::SendPrompt {
+            session_id: SessionId::new("s-api"),
+            text: "What is wrong here?".to_owned(),
+            files: Vec::new(),
+            images: vec![Image {
+                media_type: "image/png".to_owned(),
+                data: Bytes(red),
+            }],
+        }]
+    );
+}
+
 #[gtk::test]
 fn a_prompts_images_are_fetched_once_and_open_full_size() {
     adw::init().expect("libadwaita initializes");

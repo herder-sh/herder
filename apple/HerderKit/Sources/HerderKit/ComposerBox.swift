@@ -44,6 +44,12 @@ struct ComposerBox<Footer: View>: View {
     @State private var imageError: String?
     @State private var dictation = Dictation()
     @State private var dictatedDraft: (prefix: String, result: String)?
+    /// Attachments still loading, as photos picked or images dropped: Send waits for them.
+    @State private var loading = 0
+    /// Send was pressed while words or attachments were on their way: it goes once they are in.
+    @State private var sendsWhenReady = false
+    /// That Send waits for dictated words too: if they fail, it does not go.
+    @State private var sendWaitsForWords = false
     @AppStorage("dictationLanguage") private var dictationLanguage = ""
     @AppStorage("appleDictationLanguage") private var appleDictationLanguage = ""
     @AppStorage(Dictation.Engine.preferenceKey) private var dictationEngine: Dictation.Engine = Dictation.Engine.defaultEngine
@@ -127,6 +133,7 @@ struct ComposerBox<Footer: View>: View {
             .contentShape(.rect)
             .onTapGesture { focus() }
             .onDrop(of: [.fileURL, .image], isTargeted: nil) { providers in
+                loading += 1
                 Task {
                     // A file on this device goes by its URL, as picked; an image dragged out of
                     // an app, by its bytes.
@@ -136,6 +143,7 @@ struct ComposerBox<Footer: View>: View {
                     } else {
                         attach(urls)
                     }
+                    loading -= 1
                 }
                 return true
             }
@@ -168,7 +176,11 @@ struct ComposerBox<Footer: View>: View {
             guard !picked.isEmpty else { return }
             let items = picked
             picked = []
-            Task { await attach(items) }
+            loading += 1
+            Task {
+                await attach(items)
+                loading -= 1
+            }
         }
         .fullScreenCover(isPresented: $takingPhoto) {
             CameraPicker { data in
@@ -205,7 +217,14 @@ struct ComposerBox<Footer: View>: View {
         }
         // So Speak to Chat dictates here while this shows, rather than opening a chat.
         .onAppear { AppCommands.shared.composer(composerId, toggle: toggleDictation) }
-        .onChange(of: draftKey) { dictation.cancel() }
+        .onChange(of: draftKey) {
+            sendsWhenReady = false
+            dictation.cancel()
+        }
+        // A Send that waited goes once the dictation and the attachments are in.
+        .onChange(of: arriving) { _, arriving in
+            if !arriving { sendWhenReady() }
+        }
         .onChange(of: scenePhase) { _, phase in
             // Leaving the app ends the recording but keeps and transcribes what was said.
             if phase == .background { dictation.stop() }
@@ -258,13 +277,14 @@ struct ComposerBox<Footer: View>: View {
                     .font(Theme.meta).foregroundStyle(Theme.tertiary).lineLimit(1)
             }
             DictationButton(listening: dictation.listening, action: toggleDictation)
-                .disabled(dictation.transcribing)
+                .disabled(dictation.transcribing || sendsWhenReady)
                 .composerControl("dictate")
-            if running && nothingToSend {
+            if running && nothingToSend && !arriving {
                 CircleButton(symbol: "stop.fill", help: "Interrupt", action: stop).composerControl("stop")
             } else {
-                CircleButton(symbol: "arrow.up", help: "Send", shortcut: .send, action: submit)
-                    .disabled(nothingToSend || dictation.listening || dictation.transcribing)
+                // While dictating, Send stops the recording and sends once its words are in.
+                CircleButton(symbol: "arrow.up", help: "Send", shortcut: .send, busy: sendsWhenReady, action: submit)
+                    .disabled((nothingToSend && !arriving) || sendsWhenReady)
                     .keyboardShortcut(.send)
                     .composerControl("send")
             }
@@ -400,6 +420,9 @@ struct ComposerBox<Footer: View>: View {
 
     private var nothingToSend: Bool { trimmed.isEmpty && images.isEmpty && files.isEmpty && (passageComments?.items.isEmpty ?? true) }
 
+    /// Words being dictated or transcribed, or attachments loading, that the prompt is to carry.
+    private var arriving: Bool { dictation.listening || dictation.transcribing || loading > 0 }
+
     /// The skills the `$` mention being typed picks.
     private var skillMatches: [SessionSkill] {
         SkillMention.query(in: text).map { SkillMention.matches($0, in: skills) } ?? []
@@ -417,10 +440,31 @@ struct ComposerBox<Footer: View>: View {
         return true
     }
 
-    /// Return finishes dictation, picks a skill, or sends the draft.
+    /// Return or Send: picks a skill, or sends the draft. While dictating it stops recording, and
+    /// the draft goes once the words are transcribed into it and any attachment has loaded.
     private func submit() {
-        if dictation.interceptSubmit() { return }
+        let dictating = dictation.interceptSubmit()
+        if dictating || loading > 0 {
+            // Only what fails from now on holds the send back.
+            imageError = nil
+            sendWaitsForWords = dictating
+            sendsWhenReady = true
+            return
+        }
         if completeMention() { return }
+        sendNow()
+    }
+
+    /// Sends a draft whose Send waited, unless the dictation or an attachment failed: then
+    /// the draft stays, with the error.
+    private func sendWhenReady() {
+        guard sendsWhenReady else { return }
+        sendsWhenReady = false
+        guard !sendWaitsForWords || dictation.error == nil, imageError == nil, !nothingToSend else { return }
+        sendNow()
+    }
+
+    private func sendNow() {
         dictation.cancel()
         dictatedDraft = nil
         text = PromptText.commenting(PromptText.expand(text, pastes: pastes), comments: passageComments?.items ?? [])
@@ -434,7 +478,7 @@ struct ComposerBox<Footer: View>: View {
             dictation.stop()
             return
         }
-        guard !dictation.transcribing else { return }
+        guard !dictation.transcribing, !sendsWhenReady else { return }
         let engine = dictationEngine
         let language = activeDictationLanguage
         focus()
@@ -627,18 +671,26 @@ struct CircleButton: View {
     let help: String
     /// The shortcut its tooltip names.
     var shortcut: Shortcut?
+    /// Spins in place of its symbol, as Send does while it waits for a dictation's words.
+    var busy = false
     let action: () -> Void
     @Environment(\.isEnabled) private var enabled
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol)
-                .font(.callout.weight(.bold))
-                .foregroundStyle(enabled ? Theme.onAccent : Theme.tertiary)
-                .frame(width: ControlHeight.md, height: ControlHeight.md)
-                .primaryFill(in: .circle, on: enabled)
-                .animation(Motion.quick, value: enabled)
-                .hitTarget()
+            Group {
+                if busy {
+                    ProgressView().controlSize(.mini)
+                } else {
+                    Image(systemName: symbol)
+                        .font(.callout.weight(.bold))
+                        .foregroundStyle(enabled ? Theme.onAccent : Theme.tertiary)
+                }
+            }
+            .frame(width: ControlHeight.md, height: ControlHeight.md)
+            .primaryFill(in: .circle, on: enabled)
+            .animation(Motion.quick, value: enabled)
+            .hitTarget()
         }
         .buttonStyle(.plain)
         .tooltip(shortcut.map { Keymap.shared.help(help, $0) } ?? help)
