@@ -222,6 +222,8 @@ func sampleFleetMachines(now: Date = .now) -> [Machine] {
     /// Add offers This Mac, to run agents here, on a Mac none of your machines runs on.
     @Test func addOffersThisMacUntilItRunsAgents() {
         var machines = sampleFleetMachines()
+        // The sample fleet's work-mbp is reached on loopback: here it runs on another Mac.
+        machines[0].address = "work-mbp.tail.ts.net:7447"
         #if os(macOS)
         #expect(AddChoice.offered(machines, localNames: MachineRow.loopback) == [.device, .machine, .thisMac])
         #expect(MachineSource.allCases.last == .thisMac)

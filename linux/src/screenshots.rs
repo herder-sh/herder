@@ -921,7 +921,8 @@ fn hub_screenshots() {
     capture(&window.root(), &dir.join("machine.png"));
 }
 
-/// Integrations over the demo fleet, a bot's page, and Add Bot:
+/// Integrations over the demo fleet, in dark and light, Slack's page, a bot's page, and Add
+/// Bot from Slack's Add:
 /// `cargo test -p herder-gtk integrations_screenshots -- --ignored` writes them to
 /// `docs/screenshots/linux-integrations/`.
 #[gtk::test]
@@ -933,8 +934,33 @@ fn integrations_screenshots() {
     let dir = out_dir("linux-integrations");
     let window = demo_window(&client);
     window.pick_for_test(crate::lists::Section::Integrations);
-    settle(Duration::from_millis(1200));
-    capture(&window.root(), &dir.join("integrations.png"));
+    let style = adw::StyleManager::default();
+    for (scheme, name) in [
+        (adw::ColorScheme::ForceDark, "dark"),
+        (adw::ColorScheme::ForceLight, "light"),
+    ] {
+        style.set_color_scheme(scheme);
+        settle(Duration::from_millis(1200));
+        capture(
+            &window.root(),
+            &dir.join(format!("integrations-{name}.png")),
+        );
+    }
+    for (scheme, name) in [
+        (adw::ColorScheme::ForceDark, "dark"),
+        (adw::ColorScheme::ForceLight, "light"),
+    ] {
+        style.set_color_scheme(scheme);
+        window.integrations_pop_for_test();
+        settle(Duration::from_millis(200));
+        window
+            .integrations_row("Slack")
+            .expect("Slack's row")
+            .emit_activate();
+        settle(Duration::from_millis(1000));
+        capture(&window.root(), &dir.join(format!("slack-{name}.png")));
+    }
+    style.set_color_scheme(adw::ColorScheme::ForceDark);
     let devbox = client
         .machines()
         .into_iter()
@@ -943,18 +969,19 @@ fn integrations_screenshots() {
     window.open_bot(&devbox.host_id, &herder_protocol::BotId::new("trash-can"));
     settle(Duration::from_millis(800));
     capture(&window.root(), &dir.join("bot.png"));
-    window.pick_for_test(crate::lists::Section::Hub);
-    window.pick_for_test(crate::lists::Section::Integrations);
     window.integrations_pop_for_test();
+    window
+        .integrations_row("Slack")
+        .expect("Slack's row")
+        .emit_activate();
     settle(Duration::from_millis(400));
+    let page = window.integrations_page_for_test().expect("Slack's page");
     let mut buttons: Vec<gtk::Button> = Vec::new();
-    for row in window.integrations_rows() {
-        crate::window::find_all_for_test(row.upcast_ref(), &mut buttons);
-    }
+    crate::window::find_all_for_test(page.upcast_ref(), &mut buttons);
     buttons
         .iter()
-        .find(|button| button.label().as_deref() == Some("Install"))
-        .expect("Slack's Install")
+        .find(|button| button.label().as_deref() == Some("Add"))
+        .expect("Slack's Add")
         .emit_clicked();
     settle(Duration::from_millis(800));
     let texts = window.window_texts();
@@ -965,9 +992,9 @@ fn integrations_screenshots() {
     capture(&window.dialog(), &dir.join("add-bot.png"));
 }
 
-/// Web artifacts in Integrations, on a bucket and so installed, with a second hub too old for
-/// them that gets no row, and their page with a check that found the
-/// storage's keys refused:
+/// Web artifacts in Integrations, on a bucket, with a second hub too old for them that is not
+/// listed and a third out of reach; the page of the hubs; and a hub's page with a check that
+/// found the storage's keys refused:
 /// `cargo test -p herder-gtk web_artifacts_screenshots -- --ignored` writes them to
 /// `docs/screenshots/linux-web-artifacts/`.
 #[gtk::test]
@@ -1007,8 +1034,15 @@ fn web_artifacts_screenshots() {
             serves(host_id, command)
         },
     ));
+    // A third hub of the user's, draugelis, can't be reached: listed, steadily, as such.
     let mut machines = crate::view_tests::two_hubs();
     machines[1].role = Some(herder_protocol::Role::Owner);
+    let mut draugelis = crate::lists::tests::machine("draugelis", "draugelis", Vec::new());
+    draugelis.hosts.clone_from(&machines[0].hosts);
+    draugelis.connection = herder_client_core::ConnectionState::Disconnected {
+        error: "timed out".to_owned(),
+    };
+    machines.push(draugelis);
     window.show_machines(&machines);
     window.present();
     window.set_size(1200, 760);
@@ -1019,18 +1053,23 @@ fn web_artifacts_screenshots() {
         (adw::ColorScheme::ForceLight, "light"),
     ] {
         style.set_color_scheme(scheme);
+        window.integrations_pop_for_test();
         settle(Duration::from_millis(1200));
         capture(
             &window.root(),
             &dir.join(format!("integrations-{name}.png")),
         );
+        window
+            .integrations_row("Web artifacts")
+            .expect("the web artifacts row")
+            .emit_activate();
+        settle(Duration::from_millis(800));
+        capture(&window.root(), &dir.join(format!("hubs-{name}.png")));
     }
     style.set_color_scheme(adw::ColorScheme::ForceDark);
     window
-        .integrations_rows()
-        .iter()
-        .find(|row| row.title() == "Web artifacts")
-        .expect("the web artifacts row")
+        .integrations_row("home-hub")
+        .expect("home-hub's row")
         .emit_activate();
     settle(Duration::from_millis(800));
     let page = window
@@ -1099,9 +1138,7 @@ fn web_artifacts_config_screenshots() {
     window.pick_for_test(crate::lists::Section::Integrations);
     settle(Duration::from_millis(800));
     window
-        .integrations_rows()
-        .iter()
-        .find(|row| row.title() == "Web artifacts")
+        .integrations_row("Web artifacts")
         .expect("the web artifacts row")
         .emit_activate();
     let style = adw::StyleManager::default();

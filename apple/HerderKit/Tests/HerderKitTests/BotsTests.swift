@@ -98,18 +98,6 @@ struct BotsTests {
         #expect(note.text == "draugelis runs an older herder; bots need 0.12.0.")
     }
 
-    @Test func theHeaderCountsTheBotsAndHowEachStandsLeavingOutZeros() async {
-        let fleet = FleetBots()
-        fleet.keep(["devbox", "old"]) { hostId in
-            hostId == "old" ? MachineBots(hostId: hostId) { _ in throw Self.unknownCommand } : Machine().model()
-        }
-        #expect(fleet.status() == "")
-        await fleet.reload()
-        #expect(fleet.status() == "1 bot · 1 waiting for the hub · 1 machine needs a newer herder")
-        fleet.keep([]) { _ in Machine().model() }
-        #expect(fleet.status() == "")
-    }
-
     @Test func everyBotTheSidebarListsIsManagedOrSaysWhyItIsNot() async {
         func group(_ hostId: HostId, _ botId: BotId) -> BotGroup {
             BotGroup(hostId: hostId, botId: botId, kind: .slack, live: [], archived: [])
@@ -139,14 +127,6 @@ struct BotsTests {
         ])
         #expect(unmanaged.last?.machine == "draugelis")
         #expect(unmanaged.last?.name == "draugelis")
-
-        // The header no longer says there are none.
-        let fleet = FleetBots()
-        #expect(fleet.status(elsewhere: 1) == "1 not managed from here")
-        fleet.keep(["devbox"]) { _ in MachineBots(hostId: "devbox") { _ in .bots(bots: []) } }
-        await fleet.reload()
-        #expect(fleet.status() == "")
-        #expect(fleet.status(elsewhere: 2) == "2 not managed from here")
     }
 
     @Test func addBotOffersOnlyMachinesThatCanRunABotAndSaysWhyNot() async {

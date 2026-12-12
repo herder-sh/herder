@@ -361,7 +361,10 @@ final class ScreenshotTests: XCTestCase {
         // the Board, the list that holds the task.
         press(first)
         settle()
-        let board = app.outlines.containing(NSPredicate(format: "label == %@", first.label)).firstMatch
+        // By the task's title: its row's whole label ends with how long ago it finished, which
+        // changes when a minute passes between finding the list and clicking in it.
+        let board = app.outlines.containing(NSPredicate(format: "label CONTAINS %@", "Pin the Terraform providers"))
+            .firstMatch
         guard wait(board, "the Board's list") else { return }
         board.outlineRows.firstMatch.click()
         var archived = first
@@ -480,15 +483,20 @@ final class ScreenshotTests: XCTestCase {
         return false
     }
 
-    /// Integrations: every machine's bots and the catalog, opened from its own sidebar row or
-    /// tab, then `trash-can`'s page, then Add Bot's steps from Slack's Install. The demo's bots
-    /// wait for a hub, so none reaches Slack.
+    /// Integrations: one row per integration, opened from its own sidebar row or tab, then
+    /// Slack's page with the demo's bots, `trash-can`'s page, then Add Bot's steps from Slack's
+    /// Add. The demo's bots wait for a hub, so none reaches Slack.
     private func integrations() {
         guard section("Integrations") else { return }
-        let bot = app.descendants(matching: .any)["bot-trash-can"].firstMatch
-        guard wait(bot, "trash-can in Integrations") else { return }
+        let slack = app.descendants(matching: .any)["integration-slack"].firstMatch
+        guard wait(slack, "Slack in Integrations") else { return }
         settle()
         shoot(platform("integrations"))
+        press(slack)
+        let bot = app.descendants(matching: .any)["bot-trash-can"].firstMatch
+        guard wait(bot, "trash-can on Slack's page") else { return }
+        settle()
+        shoot(platform("integrations-slack"))
         press(bot)
         let sam = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Sam'")).firstMatch
         guard wait(sam, "trash-can's people") else { return }
@@ -513,8 +521,8 @@ final class ScreenshotTests: XCTestCase {
         #else
         back()
         #endif
-        let add = app.descendants(matching: .any)["install-slack"].firstMatch
-        guard wait(add, "Slack's Install") else { return }
+        let add = app.descendants(matching: .any)["add-bot"].firstMatch
+        guard wait(add, "Slack's Add") else { return }
         press(add)
         // Return would press the sheet's default button on the Mac; on the iPhone it puts the
         // keyboard away.
