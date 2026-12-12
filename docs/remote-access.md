@@ -327,6 +327,15 @@ machine as in step 2, or, holding it under a key the machine dropped, retries it
 key and keeps that. A new machine is on for every device of yours: a device that is off on
 other machines gets it too, and is turned off there the same way.
 
+**Machines claimed before this.** A machine claimed before claims linked it backs up to no
+hub, so your other devices never get it. Hub's Needs you lists them on the Mac and iPhone
+("2 machines aren’t on your hub", `Fleet.notOnHub`); **Link** does for each what a claim does
+now: it trusts every device of yours the hub knows there (`trust_device`), then links it to
+the hub (`pair_hub_host` + `link_hub`, backup and secrets on). One Face ID signs every trust:
+`trust_device` takes an assertion over a batch of challenges, as a claim does, each daemon's
+own challenges in it good once each. A machine whose herder is older than that is updated
+first.
+
 **Every device listed on every device.** The You page lists your devices as every machine you
 are on lists them, the hub included, so a device on the hub is listed everywhere you are on the
 hub, with its name ("Tomas’s MacBook Air", from the client it connects as).
@@ -338,7 +347,8 @@ QR, an iPhone or Mac of yours approves it with the passkey, and step 1 and 2 fol
 
 - **The passkey approves it.** The devices a machine trusts come with the claim, which the
   owner's passkey signs, bound to the claiming device's connection and the machine's certificate
-  (P28.15). Later ones need a fresh assertion each (`trust_device`). Nothing else adds a device:
+  (P28.15). Later ones need a fresh assertion (`trust_device`), one over a batch of
+  challenges, each bound to the trusting device's connection and its machine's certificate. Nothing else adds a device:
   a hub cannot tell a host to trust anyone, and a device cannot add itself.
 - **The hub is trusted no further than before.** The claiming device takes the list of your
   devices from your hub, which it is signed in to as an owner, pinned. A hub that lied could

@@ -15,8 +15,9 @@
 //! daemon relayed here, or one handed in by another device, verifies nowhere. Registrations
 //! sign the creation challenge itself.
 //!
-//! A claim, or a merge of a duplicate person, may sign several daemons' challenges at once
-//! ([`Passkeys::verify_batch`]): what lets one Face ID claim, or merge on, every machine. The
+//! A claim, a merge of a duplicate person, or trusting your devices may sign several daemons'
+//! challenges at once ([`Passkeys::verify_batch`]): what lets one Face ID claim, merge or trust
+//! on every machine. The
 //! signed challenge is then the daemons' bound challenges, each [`CHALLENGE_LEN`] bytes, one
 //! after the other. A daemon accepts it only when its own is among them, unexpired and unused,
 //! and uses it up; every other check is the same. Any other assertion signs exactly one bound
