@@ -912,6 +912,10 @@ answer. An approval stays a line across the transcript.
   `PromptEditor` on the Mac), then inside its bottom edge the model menu (`ModelPicker`), the
   permission menu, dictation, attach (Mac; paste and drop everywhere) and the send button, which
   turns into stop while a turn runs with an empty prompt (`CircleButton`).
+- **Send waits for what is on its way.** Send or Return while dictating stops the recording; the
+  button spins until the words are transcribed into the prompt, then it goes with its
+  attachments. A photo or dropped image still loading is waited for the same way. If the
+  transcription or the attachment fails, nothing is sent: the prompt stays, with the error.
 - Under it, a footer bar (`FooterMenu`): machine, account, branch. A child session tints the box
   edge with `Theme.child`.
 - The column is the transcript's plus 24 pt (784 pt), centred, 12 pt from the window edges.
