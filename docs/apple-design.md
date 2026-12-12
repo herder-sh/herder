@@ -233,7 +233,9 @@ primary button on the Mac and iPad, and the toolbar's + on iPhone. In order, the
   amber, what happened in a line, and the one button that fixes it, beside the text on the Mac
   and under it on the iPhone (`NeedsYouCard`). Only real actions are here, and only they count
   in the badge (`HubProblem.found`): machines that still know you by an earlier setup
-  (Approve…), an account signed out on a machine you own (Sign In…, its Account page). A machine that is
+  (Approve…), machines you own that back up to no hub while you have one, so your other
+  devices don't get them (Link, `Fleet.linkToHub`; Update for a herder too old to link), an
+  account signed out on a machine you own (Sign In…, its Account page). A machine that is
   offline needs nothing.
 - **Hub and machines** (`MachinesView`, from `SetupStructure`): the page's centre, drawn as
   the structure it is.

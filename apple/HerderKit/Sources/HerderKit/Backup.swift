@@ -60,6 +60,57 @@ extension Fleet {
                 backup: backup, secrets: secrets))
     }
 
+    /// The first herder whose machines trust devices with one Face ID for all
+    /// (`trust_device` over a batch of challenges); an older one can't join the others.
+    nonisolated static let linksWithOneFaceID = "0.29.5"
+
+    /// The machines you own that back up to no hub while a hub of yours is connected, as each
+    /// last said (`backupLinks`): claimed before a claim linked them, so your other devices
+    /// never get them. Not the hubs.
+    var notOnHub: [Machine] {
+        machines.filter { machine in
+            guard machine.role == .owner, machine.connection == .connected, !machine.isHub,
+                  case .nowhere = backupLinks[machine.hostId]
+            else { return false }
+            return !backupHubs(for: machine.hostId).isEmpty
+        }
+    }
+
+    /// Whether `machine` runs a herder that takes `linkToHub`.
+    nonisolated static func canLink(_ machine: Machine) -> Bool {
+        machine.herderVersion.map { !ProviderVersions.version(linksWithOneFaceID, isNewerThan: $0) } ?? false
+    }
+
+    /// Puts each of `hosts` on your hub as a claim does now: trusting each device of yours the
+    /// hub knows and it does not, then linked to the hub, backing up there and fetching
+    /// secrets from it as "Back up here" does, so the hub lists it and those devices join it.
+    /// One Face ID signs every trust, first, so a cancelled one changes nothing; the trusts go
+    /// before the links, while the challenges are fresh.
+    func linkToHub(_ hosts: [HostId], devices: [Directory.Device], people: FleetPeople,
+                   sign: PasskeySigner) async throws {
+        let hosts = machines.filter { hosts.contains($0.hostId) }
+        let trusts = hosts.flatMap { host in
+            devices.filter { !$0.current && $0.card != nil && $0.paired[host.hostId] == nil }
+                .map { (device: $0, hostId: host.hostId) }
+        }
+        var failures: [String] = []
+        if let assertion = try await people.trustAssertion(for: trusts, sign: sign) {
+            failures += await people.trust(trusts, with: assertion, machines: machines)
+        }
+        for host in hosts {
+            do {
+                guard let hub = backupHubs(for: host.hostId).first else {
+                    throw HerderError.Local(detail: "no hub of yours is connected")
+                }
+                try await link(host, to: hub, backup: true, secrets: true)
+            } catch {
+                failures.append("\(host.name): \(describe(error))")
+            }
+            _ = try? await backupLink(of: host.hostId)
+        }
+        if !failures.isEmpty { throw HerderError.Local(detail: failures.joined(separator: "\n")) }
+    }
+
     /// Sets whether `hostId` backs up to the hub it is linked to, and fetches secrets from
     /// it, keeping the link.
     func setHubLink(_ hostId: HostId, backup: Bool, secrets: Bool) async throws {

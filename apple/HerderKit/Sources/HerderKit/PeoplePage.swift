@@ -118,22 +118,7 @@ final class FleetPeople {
         guard !hosts.isEmpty else {
             throw HerderError.Local(detail: "You own no machine that knows \(person.name).")
         }
-        var challenges: [PasskeyChallenge] = []
-        for hostId in hosts {
-            guard case .passkeyChallenge(let challenge, _) = try await send(hostId, .passkeyChallenge) else {
-                throw HerderError.Local(detail: "the machine did not send a challenge")
-            }
-            challenges.append(challenge)
-        }
-        var batch = Data()
-        for challenge in challenges {
-            guard let bytes = Data(base64URL: challenge.challenge) else {
-                throw HerderError.Local(detail: "the machine sent a challenge that is not base64url")
-            }
-            batch += bytes
-        }
-        let assertion = try await sign(PasskeyChallenge(rpId: challenges[0].rpId, challenge: batch.base64URLEncodedString(),
-                                                        expiresAt: challenges.map(\.expiresAt).min() ?? ""))
+        let assertion = try await batchAssertion(on: hosts, sign: sign)
         let theirs = people.values.flatMap(\.self).filter { $0.personId == person.id }.flatMap(\.passkeys)
         guard theirs.contains(where: { $0.credentialId == assertion.id }) else {
             throw HerderError.Local(detail: "That passkey is not \(person.name)'s; sign with the one they were made with.")
@@ -174,6 +159,32 @@ final class FleetPeople {
         await reload(machines)
     }
 
+    /// Your passkey's one assertion for turning each machine on for each device in `trusts`
+    /// (`trust(_:with:machines:)`); nil, with no Face ID, for none.
+    func trustAssertion(for trusts: [(device: Directory.Device, hostId: HostId)],
+                        sign: PasskeySigner) async throws -> PasskeyAssertion? {
+        let hosts = trusts.filter { $0.device.card != nil }.map(\.hostId)
+        return hosts.isEmpty ? nil : try await batchAssertion(on: hosts, sign: sign)
+    }
+
+    /// Turns each machine on for each device, as `trust` does, with `assertion` from
+    /// `trustAssertion(for:sign:)`. Returns why each that failed did.
+    func trust(_ trusts: [(device: Directory.Device, hostId: HostId)], with assertion: PasskeyAssertion,
+               machines: [Machine]) async -> [String] {
+        var failures: [String] = []
+        for trust in trusts {
+            guard let card = trust.device.card else { continue }
+            do {
+                _ = try await send(trust.hostId, .trustDevice(device: card, assertion: assertion))
+            } catch {
+                let name = machines.first { $0.hostId == trust.hostId }?.name ?? trust.hostId
+                failures.append("\(name): \(describe(error))")
+            }
+        }
+        await reload(machines)
+        return failures
+    }
+
     /// Mints an invite that lets someone join `hostId` as `role`; `name` is what the link calls
     /// the machine.
     func invite(_ role: Role, on hostId: HostId, name: String? = nil, sign: PasskeySigner) async throws -> Invite {
@@ -191,6 +202,27 @@ final class FleetPeople {
     private func card(_ personId: PersonId) -> PersonCard? {
         let known = people.values.flatMap(\.self).first { $0.personId == personId && !$0.passkeys.isEmpty }
         return known.map { PersonCard(name: $0.name, passkeys: $0.passkeys) }
+    }
+
+    /// Your passkey's one assertion over a fresh challenge from each of `hosts`, one after the
+    /// other: a host named twice gets two, one for each use.
+    private func batchAssertion(on hosts: [HostId], sign: PasskeySigner) async throws -> PasskeyAssertion {
+        var challenges: [PasskeyChallenge] = []
+        for hostId in hosts {
+            guard case .passkeyChallenge(let challenge, _) = try await send(hostId, .passkeyChallenge) else {
+                throw HerderError.Local(detail: "the machine did not send a challenge")
+            }
+            challenges.append(challenge)
+        }
+        var batch = Data()
+        for challenge in challenges {
+            guard let bytes = Data(base64URL: challenge.challenge) else {
+                throw HerderError.Local(detail: "the machine sent a challenge that is not base64url")
+            }
+            batch += bytes
+        }
+        return try await sign(PasskeyChallenge(rpId: challenges[0].rpId, challenge: batch.base64URLEncodedString(),
+                                               expiresAt: challenges.map(\.expiresAt).min() ?? ""))
     }
 
     /// Your passkey's assertion over a fresh challenge from `hostId`.

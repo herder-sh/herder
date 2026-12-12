@@ -16,6 +16,8 @@ struct HubProblem: Identifiable, Equatable {
         case signIn(loginId: String)
         /// Approve with your passkey on the machines that know you by an earlier setup.
         case claim
+        /// Put these machines on your hub, so your other devices get them (`Fleet.linkToHub`).
+        case linkToHub([HostId])
     }
 
     let id: String
@@ -37,12 +39,13 @@ extension [HubProblem] {
 
 extension HubProblem {
     /// Everything to deal with across `machines`, problems first, then suggestions: machines
-    /// that know you by an earlier setup, a signed-out account, then herder and CLI updates.
-    /// A new machine of yours joins every device of yours by itself, so a device off a machine
-    /// is one you turned off there. `directory` is nil until the machines list their people.
+    /// that know you by an earlier setup, machines not on your hub, a signed-out account, then
+    /// herder and CLI updates. A new machine of yours joins every device of yours by itself,
+    /// so a device off a machine is one you turned off there; one claimed before that is in
+    /// `notOnHub` (`Fleet.notOnHub`). `directory` is nil until the machines list their people.
     /// `latest` is the newest herder release, when known.
     static func found(machines: [Machine], overview: ProvidersOverview, unclaimed: Bool,
-                      directory: Directory?, latest: String? = nil) -> [HubProblem] {
+                      directory: Directory?, latest: String? = nil, notOnHub: [Machine] = []) -> [HubProblem] {
         // A machine that isn't connected needs nothing from you: a laptop asleep or away is
         // expected, and the machine list already shows it offline.
         var found: [HubProblem] = []
@@ -52,6 +55,7 @@ extension HubProblem {
                                       detail: "Approve once with your passkey, and they know you by it.",
                                       action: "Approve…", fix: .claim))
         }
+        if let linking = linkToHub(notOnHub) { found.append(linking) }
         for signedOut in overview.signedOut where signedOut.place.owner {
             let login = signedOut.login
             let account = login.email ?? login.account.label
@@ -86,10 +90,30 @@ extension HubProblem {
         return found
     }
 
+    /// Machines of yours not on your hub: Link puts those whose herder can take it on it; the
+    /// others are updated first.
+    static func linkToHub(_ machines: [Machine]) -> HubProblem? {
+        guard !machines.isEmpty else { return nil }
+        let ready = machines.filter { Fleet.canLink($0) }
+        let old = machines.filter { !Fleet.canLink($0) }
+        let oldNames = Directory.list(old.map(\.name))
+        let title = machines.count == 1 ? "1 machine isn’t on your hub" : "\(machines.count) machines aren’t on your hub"
+        guard !ready.isEmpty else {
+            return HubProblem(id: "not-on-hub", symbol: "externaldrive.badge.exclamationmark", title: title,
+                              detail: "Update herder on \(oldNames) first, then link \(old.count == 1 ? "it" : "them").",
+                              action: old.count == 1 ? "Update" : "Update All \(old.count)",
+                              fix: .updateHerder(old.map(\.hostId)))
+        }
+        var detail = "Your other devices don’t get \(machines.count == 1 ? "it" : "them") on their own."
+        if !old.isEmpty { detail += " Update herder on \(oldNames) first." }
+        return HubProblem(id: "not-on-hub", symbol: "externaldrive.badge.exclamationmark", title: title,
+                          detail: detail, action: "Link", fix: .linkToHub(ready.map(\.hostId)))
+    }
+
     @MainActor static func found(fleet: Fleet, directory: Directory?) -> [HubProblem] {
         var problems = Self.found(machines: fleet.machines, overview: ProvidersOverview(fleet: fleet),
                                   unclaimed: fleet.hasUnclaimed, directory: directory,
-                                  latest: HerderRelease.shared.newest())
+                                  latest: HerderRelease.shared.newest(), notOnHub: fleet.notOnHub)
         if let app = AppUpdate.shared?.found { problems.append(appUpdate(app)) }
         return problems
     }
@@ -155,6 +179,9 @@ struct HubView: View {
     /// and says at the top that everything is set up, when it is.
     var showsSections = false
     @Environment(\.pages) private var pages
+    @Environment(\.signPasskey) private var sign
+    @State private var linking = false
+    @State private var linkError: String?
 
     var body: some View {
         let machines = fleet.machines
@@ -170,6 +197,9 @@ struct HubView: View {
                 // A device with no machines shows Welcome instead.
                 if !problems.needingYou.isEmpty {
                     NeedsYouSection(problems: problems.needingYou, fix: fix)
+                }
+                if let linkError {
+                    Callout(.danger, title: "Couldn’t put every machine on your hub", message: linkError)
                 }
                 // Skills, Providers and Integrations come first: on iPhone they have no tab.
                 if showsSections {
@@ -209,6 +239,8 @@ struct HubView: View {
             fleet.wake()
             await people.reload(fleet.machines)
         }
+        // Where each machine of yours backs up, for the machines not on your hub.
+        .task(id: Self.linkable(machines)) { await fleet.refreshHubLogins(on: Self.linkable(machines)) }
         .navigationTitle("Hub")
         .toolbar {
             #if os(iOS)
@@ -225,6 +257,30 @@ struct HubView: View {
         case .updateApp: AppUpdate.shared?.update()
         case .signIn(let loginId): pages.open(.account(loginId: loginId))
         case .claim: fleet.offerClaim(in: $sheet)
+        case .linkToHub(let hosts): link(hosts)
+        }
+    }
+
+    /// The machines of yours that could be off your hub: connected and not hubs.
+    private static func linkable(_ machines: [Machine]) -> [HostId] {
+        machines.filter { $0.role == .owner && $0.connection == .connected && !$0.isHub }.map(\.hostId)
+    }
+
+    /// Puts `hosts` on your hub, with your passkey once for all.
+    private func link(_ hosts: [HostId]) {
+        guard !linking else { return }
+        let (fleet, people, sign) = (fleet, people, sign)
+        let devices = people.directory(fleet.machines)?.devices ?? []
+        linking = true
+        linkError = nil
+        Task {
+            do {
+                try await fleet.linkToHub(hosts, devices: devices, people: people, sign: sign)
+            } catch is CancellationError {
+            } catch {
+                linkError = describe(error)
+            }
+            linking = false
         }
     }
 }
