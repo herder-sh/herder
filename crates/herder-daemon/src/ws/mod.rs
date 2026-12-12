@@ -416,7 +416,13 @@ impl<B: Backend> Shared<B> {
                 return Ok(CommandResult::LoginApproved { device_id, client });
             }
             CommandBody::TrustDevice { device, assertion } => {
-                self.assert(identity, &assertion)?;
+                // One Face ID trusts every device of yours on every machine of yours.
+                let person_id = self.caller(identity)?;
+                self.auth.verify_batch_assertion(
+                    &person_id,
+                    &assertion,
+                    self.binding(identity),
+                )?;
                 self.auth.trust_device(identity, &device)?;
             }
             CommandBody::ClaimUsers { person, also } => {
