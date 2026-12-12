@@ -361,7 +361,10 @@ final class ScreenshotTests: XCTestCase {
         // the Board, the list that holds the task.
         press(first)
         settle()
-        let board = app.outlines.containing(NSPredicate(format: "label == %@", first.label)).firstMatch
+        // By the task's title: its row's whole label ends with how long ago it finished, which
+        // changes when a minute passes between finding the list and clicking in it.
+        let board = app.outlines.containing(NSPredicate(format: "label CONTAINS %@", "Pin the Terraform providers"))
+            .firstMatch
         guard wait(board, "the Board's list") else { return }
         board.outlineRows.firstMatch.click()
         var archived = first
