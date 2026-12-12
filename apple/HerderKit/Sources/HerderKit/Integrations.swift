@@ -374,6 +374,8 @@ struct IntegrationsView: View {
         let canAdd = !fleet.botMachines.isEmpty
         let hubs = web.listed(fleet.webArtifactHubs)
         let soon = Integration.catalog.filter { $0.installs == nil }
+        // With no hub of yours there is nothing to open.
+        let webOpen: (() -> Void)? = hubs.isEmpty ? nil : { openWeb(hubs) }
         ScrollView {
             VStack(alignment: .leading, spacing: Space.p16) {
                 SettingsGroup {
@@ -389,7 +391,7 @@ struct IntegrationsView: View {
                     }
                     IntegrationRow(integration: nil, name: "Web artifacts", id: "web-artifacts",
                                    status: .web(hubs.map(\.state)), canSetUp: !hubs.isEmpty,
-                                   setUp: { open(hubs) }, open: hubs.isEmpty ? nil : { open(hubs) })
+                                   setUp: { openWeb(hubs) }, open: webOpen)
                 }
                 if !soon.isEmpty {
                     HStack(alignment: .firstTextBaseline, spacing: Space.p6) {
@@ -424,7 +426,7 @@ struct IntegrationsView: View {
     }
 
     /// Web artifacts: the one hub's settings, or the list of several.
-    private func open(_ hubs: [WebArtifactHub]) {
+    private func openWeb(_ hubs: [WebArtifactHub]) {
         pages.open(hubs.count == 1 ? .webArtifacts(hubs[0].hub.hostId) : .webArtifactHubs)
     }
 }
