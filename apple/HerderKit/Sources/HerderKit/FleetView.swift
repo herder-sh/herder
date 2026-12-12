@@ -99,6 +99,13 @@ struct FleetView: View {
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
+    #if os(macOS)
+    /// `.inactive` while another app is in front: on the Mac, you are away from herder then.
+    @Environment(\.controlActiveState) private var controlActiveState
+    #endif
+    /// A project's session just closed for not being viewed within `ProjectMemory.window`:
+    /// closing it is not viewing it, so it is not remembered as viewed then.
+    @State private var closedStale: SessionKey?
 
     init(fleet: Fleet) {
         self.fleet = fleet
@@ -397,18 +404,87 @@ struct FleetView: View {
     private var remembering: some View {
         commanded
             .onChange(of: PaneShown(item: item, session: session)) { old, new in
+                defer { closedStale = nil }
                 guard !compact else { return }
                 for shown in [old, new] {
-                    guard let session = shown.session, case .project(let id) = shown.item else { continue }
+                    guard let session = shown.session, session != closedStale, case .project(let id) = shown.item else { continue }
                     remember(session, in: id)
                 }
             }
             .onChange(of: projectsPath) { old, new in
+                defer { closedStale = nil }
                 for path in [old, new] {
-                    if let shown = ProjectMemory.shown(in: path) { remember(shown.session, in: shown.projectId) }
+                    if let shown = ProjectMemory.shown(in: path), shown.session != closedStale {
+                        remember(shown.session, in: shown.projectId)
+                    }
                 }
             }
+            // Leaving the app ends viewing the session open in a project; coming back after the
+            // window shows the project's list rather than the session left there.
+            #if os(macOS)
+            .onChange(of: controlActiveState) { old, new in
+                if new == .inactive {
+                    rememberShown()
+                } else if old == .inactive {
+                    closeStaleSession()
+                }
+            }
+            #else
+            .onChange(of: scenePhase) { old, new in
+                if new == .active {
+                    closeStaleSession()
+                } else if old == .active {
+                    rememberShown()
+                }
+            }
+            #endif
     }
+
+    /// Remembers the session in view in a project as viewed now, as you leave it for another
+    /// app or tab: the Projects tab's on iPhone, while that tab shows; the project pane's on the
+    /// Mac and iPad.
+    private func rememberShown() {
+        if compact {
+            if tab == .projects, let shown = ProjectMemory.shown(in: projectsPath) {
+                remember(shown.session, in: shown.projectId)
+            }
+        } else if let session, case .project(let id) = item {
+            remember(session, in: id)
+        }
+    }
+
+    /// On coming back to the app, or to the Projects tab on iPhone: a session open in a project
+    /// that was last viewed `ProjectMemory.window` ago or longer closes, in the same change, so
+    /// the project's list shows and nothing pops up after it.
+    private func closeStaleSession() {
+        if compact {
+            if let shown = ProjectMemory.shown(in: projectsPath), !viewedRecently(shown.session, in: shown.projectId) {
+                closedStale = shown.session
+                projectsPath = Array(projectsPath.prefix(1))
+            }
+        } else if let shown = session, draft == nil, case .project(let id) = item, !viewedRecently(shown, in: id) {
+            closedStale = shown
+            session = nil
+        }
+    }
+
+    private func viewedRecently(_ session: SessionKey, in projectId: String) -> Bool {
+        guard let project = fleet.lists.projects.first(where: { $0.id == projectId }) else { return false }
+        return ProjectMemory.shared.viewedRecently(session, in: project)
+    }
+
+    #if os(iOS)
+    /// The tab bar's selection on iPhone: leaving Projects ends viewing its session, and coming
+    /// back to it after the window shows the project's list, in the change that selects the tab.
+    private var tabSelection: Binding<CompactTab> {
+        Binding(get: { tab }, set: { next in
+            if tab == .projects, next != .projects { rememberShown() }
+            let entering = tab != .projects && next == .projects
+            tab = next
+            if entering { closeStaleSession() }
+        })
+    }
+    #endif
 
     private func remember(_ session: SessionKey, in projectId: String) {
         guard let project = fleet.lists.projects.first(where: { $0.id == projectId }) else { return }
@@ -582,7 +658,7 @@ struct FleetView: View {
 
     #if os(iOS)
     private var tabs: some View {
-        TabView(selection: $tab) {
+        TabView(selection: tabSelection) {
             ForEach(CompactTab.shown(fleet), id: \.self) { tab in
                 self.tab(tab)
                     .tabItem { Label(tab.title, systemImage: tab.symbol) }
@@ -704,6 +780,7 @@ struct ProjectsView: View {
     let fleet: Fleet
     let projects: [ProjectGroup]
     @State private var query = ""
+    @Environment(\.sessionPath) private var path
 
     private var searching: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
 
@@ -711,7 +788,7 @@ struct ProjectsView: View {
         let shown = ProjectGroup.found(projects, query: query)
         List {
             ForEach(shown) { project in
-                NavigationLink(value: NavRoute.project(project.id)) { header(project) }
+                projectRow(project)
                     .listRowBackground(Theme.card)
                 if searching {
                     ForEach(project.sessions) { row($0) }
@@ -732,6 +809,27 @@ struct ProjectsView: View {
         .background(.ground)
         .refreshable { fleet.wake() }
         .navigationTitle("Projects")
+    }
+
+    /// A row that opens the project's screen by setting the tab's whole path, so the stack takes
+    /// the project with its recent session over it (`ProjectMemory.reopening`) in one change. A
+    /// NavigationLink pushes the project alone first, so its list showed before the session.
+    @ViewBuilder private func projectRow(_ project: ProjectGroup) -> some View {
+        if let path {
+            Button { path.wrappedValue = [.project(project.id)] } label: {
+                HStack(spacing: Space.p8) {
+                    header(project)
+                    Image(systemName: "chevron.forward")
+                        .font(Theme.caption.weight(.semibold))
+                        .foregroundStyle(Theme.tertiary)
+                        .accessibilityHidden(true)
+                }
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+        } else {
+            NavigationLink(value: NavRoute.project(project.id)) { header(project) }
+        }
     }
 
     /// A project's one compact row: its icon and name, its live status, and how long since

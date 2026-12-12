@@ -40,9 +40,9 @@ struct ProjectMemoryTests {
         let app = project("acme/app", live: [summary("a")])
         let a = SessionKey(hostId: "h", sessionId: "a")
         memory.remember(a, in: app)
-        clock.now += ProjectMemory.window
+        clock.now += ProjectMemory.window - 1
         #expect(memory.last(in: app) == a)
-        // The next day, or just past the hour, the project opens on its list.
+        // The next day, or once the window has passed, the project opens on its list.
         clock.now += 1
         #expect(memory.last(in: app) == nil)
         // Viewing it again starts the window again.
@@ -51,6 +51,43 @@ struct ProjectMemoryTests {
         #expect(memory.last(in: app) == a)
         clock.now += 24 * 60 * 60
         #expect(memory.last(in: app) == nil)
+    }
+
+    @Test func theWindowIsTenMinutesFromLeavingTheSession() {
+        let clock = Clock()
+        let memory = ProjectMemory(defaults: UserDefaults(suiteName: "ProjectMemoryTests-\(UUID().uuidString)")!,
+                                   now: { clock.now })
+        let app = project("acme/app", live: [summary("a")])
+        let a = SessionKey(hostId: "h", sessionId: "a")
+        #expect(ProjectMemory.window == 10 * 60)
+        // Opened, then read for an hour: leaving it is what counts.
+        memory.remember(a, in: app)
+        clock.now += 60 * 60
+        memory.remember(a, in: app)
+        clock.now += 9 * 60
+        #expect(memory.last(in: app) == a)
+        // An hour away, as after a lunch with the app left open: the list, not the session.
+        clock.now += 51 * 60
+        #expect(memory.last(in: app) == nil)
+    }
+
+    @Test func aSessionLeftOpenStaysOnlyIfViewedWithinTheWindow() {
+        let clock = Clock()
+        let memory = ProjectMemory(defaults: UserDefaults(suiteName: "ProjectMemoryTests-\(UUID().uuidString)")!,
+                                   now: { clock.now })
+        let a = SessionKey(hostId: "h", sessionId: "a")
+        let b = SessionKey(hostId: "h", sessionId: "b")
+        let app = project("acme/app", live: [summary("b")], archived: [summary("a", .archived)])
+        // An archived session open in its project stays on coming back soon, though it never reopens.
+        memory.remember(a, in: app)
+        #expect(memory.viewedRecently(a, in: app))
+        #expect(memory.last(in: app) == nil)
+        // Another session viewed since: this one is not the project's any more.
+        memory.remember(b, in: app)
+        #expect(!memory.viewedRecently(a, in: app))
+        #expect(memory.viewedRecently(b, in: app))
+        clock.now += ProjectMemory.window
+        #expect(!memory.viewedRecently(b, in: app))
     }
 
     @Test func pushesARecentSessionInTheSameChangeThatEntersItsProject() {
