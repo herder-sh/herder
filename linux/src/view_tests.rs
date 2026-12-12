@@ -318,6 +318,16 @@ fn the_composer_leads_with_attach_and_ends_with_send() {
     );
 }
 
+/// The row holds the account and the model only: the permission mode, set once and left, is
+/// picked in the model's popover, so the model's name keeps the room.
+#[gtk::test]
+fn the_permission_mode_is_in_the_model_menu_not_the_row() {
+    let (window, _) = open("chat");
+    let view = window.session_view();
+    assert_eq!(view.composer_menus(), 2);
+    assert!(view.modes_in_model_menu());
+}
+
 /// The editor keeps at least a line, so its placeholder never sits over the controls.
 #[gtk::test]
 fn the_composer_editor_is_at_least_a_line_tall() {

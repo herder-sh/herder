@@ -135,8 +135,8 @@ struct Composer {
     model_label: gtk::Label,
     model_entry: gtk::Entry,
     models: gtk::ListBox,
-    mode: gtk::MenuButton,
-    mode_label: gtk::Label,
+    /// The permission modes, under the models in the model's popover: set once and left, they
+    /// do not take the row's width from the model's name.
     modes: gtk::ListBox,
 }
 
@@ -1424,7 +1424,6 @@ impl SessionView {
             .as_ref()
             .map(ToString::to_string)
             .unwrap_or_default();
-        let mode = crate::integrations::mode_label(session.permission_mode);
         self.page.set_title(&session.title());
         self.title.set_title(&session.title());
         let (glyph, word, class) = state_mark(state.status, session);
@@ -1459,23 +1458,17 @@ impl SessionView {
         } else {
             &session.model
         });
-        c.model
-            .set_tooltip_text(Some(&format!("Model: {}", session.model)));
-        c.mode_label.set_label(mode);
-        c.mode.set_tooltip_text(Some(&format!(
-            "Permission mode: {}",
+        c.model.set_tooltip_text(Some(&format!(
+            "Model: {}\nPermission mode: {}",
+            session.model,
             mode_description(session.permission_mode)
         )));
         c.account
             .set_tooltip_text(Some(&format!("Account: {account}")));
-        // Narrow, the account and the model are icons; the mode's names are short enough.
-        for label in [&c.account_label, &c.model_label] {
-            label.set_visible(!state.compact);
-        }
-        for button in [&c.account, &c.model] {
-            if let Some(image) = button.child().and_then(|b| b.first_child()) {
-                image.set_visible(state.compact);
-            }
+        // Narrow, the account is an icon; the model's name stays, as it is what the row is for.
+        c.account_label.set_visible(!state.compact);
+        if let Some(image) = c.account.child().and_then(|b| b.first_child()) {
+            image.set_visible(state.compact);
         }
         let running = session.running();
         c.stop.set_visible(running);
@@ -1744,7 +1737,7 @@ impl SessionView {
     }
 
     fn set_mode(&self, mode: PermissionMode) {
-        self.composer.mode.popdown();
+        self.composer.model.popdown();
         let Some(key) = self.key() else { return };
         if mode == self.state.borrow().session.permission_mode {
             return;
@@ -2332,6 +2325,35 @@ impl SessionView {
         icons
     }
 
+    /// How many menus the composer's controls row holds.
+    #[cfg(test)]
+    pub fn composer_menus(&self) -> usize {
+        let row = self
+            .composer
+            .attach
+            .parent()
+            .expect("attach is in the controls row");
+        let mut menus = 0;
+        let mut child = row.first_child();
+        while let Some(widget) = child {
+            if widget.get_visible() && widget.is::<gtk::MenuButton>() {
+                menus += 1;
+            }
+            child = widget.next_sibling();
+        }
+        menus
+    }
+
+    /// Whether the permission modes are picked in the model's popover.
+    #[cfg(test)]
+    pub fn modes_in_model_menu(&self) -> bool {
+        let popover = self.composer.model.popover();
+        self.composer
+            .modes
+            .ancestor(gtk::Popover::static_type())
+            .is_some_and(|found| popover.is_some_and(|p| found == *p.upcast_ref::<gtk::Widget>()))
+    }
+
     /// Types `text` into the composer and presses Enter.
     #[cfg(test)]
     pub fn submit(&self, text: &str) {
@@ -2686,7 +2708,7 @@ impl SessionView {
         (
             c.account_label.label().into(),
             c.model_label.label().into(),
-            c.mode_label.label().into(),
+            crate::integrations::mode_label(self.state.borrow().session.permission_mode).into(),
         )
     }
 
@@ -2738,7 +2760,6 @@ impl Composer {
             .build();
         let (account, account_label) = control("avatar-default-symbolic");
         let (model, model_label) = control("system-run-symbolic");
-        let (mode, mode_label) = control("");
         model_label.set_ellipsize(pango::EllipsizeMode::Middle);
         model_label.set_max_width_chars(24);
         // A +, leading the controls row as the Mac's and the iPhone's do, far from Send.
@@ -2808,8 +2829,6 @@ impl Composer {
                 .sync_create()
                 .build();
         }
-        model.set_popover(Some(&gtk::Popover::builder().child(&model_box).build()));
-
         let modes = gtk::ListBox::builder()
             .selection_mode(gtk::SelectionMode::None)
             .css_classes(["navigation-sidebar"])
@@ -2821,17 +2840,15 @@ impl Composer {
                 false,
             ));
         }
-        let mode_box = vbox(0);
-        mode_box.add_css_class("picker");
-        mode_box.append(
+        model_box.append(
             &gtk::Label::builder()
                 .label("Permission mode")
                 .xalign(0.0)
                 .css_classes(["picker-heading"])
                 .build(),
         );
-        mode_box.append(&modes);
-        mode.set_popover(Some(&gtk::Popover::builder().child(&mode_box).build()));
+        model_box.append(&modes);
+        model.set_popover(Some(&gtk::Popover::builder().child(&model_box).build()));
 
         let mut composer = Self {
             frame: vbox(4),
@@ -2849,8 +2866,6 @@ impl Composer {
             model_label,
             model_entry,
             models,
-            mode,
-            mode_label,
             modes,
         };
         composer.frame = composer.build_frame();
@@ -2894,7 +2909,6 @@ impl Composer {
         controls.append(&self.attach);
         controls.append(&self.account);
         controls.append(&self.model);
-        controls.append(&self.mode);
         let spacer = gtk::Box::builder().hexpand(true).build();
         controls.append(&spacer);
         controls.append(&self.stop);
