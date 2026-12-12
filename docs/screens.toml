@@ -254,6 +254,8 @@ name = "Hub"
 apple = "HubView"
 linux = "linux/src/hub.rs:HubPage"
 
+# Its "machines aren't on your hub" card (Link) is Mac and iPhone only: Linking trusts your
+# devices on each machine with your passkey, which the Linux app cannot sign with.
 [[screen]]
 id = "needs-you"
 name = "Hub: what needs you"

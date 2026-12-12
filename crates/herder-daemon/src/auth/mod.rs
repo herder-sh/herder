@@ -1151,14 +1151,41 @@ impl Auth {
         assertion: &PasskeyAssertion,
         binding: Binding<'_>,
     ) -> Result<(), ErrorInfo> {
+        self.verify_person(person_id, assertion, binding, false)
+    }
+
+    /// [`Auth::verify_assertion`] for an assertion that may sign a batch of bound challenges,
+    /// one of this daemon's among them: what lets one Face ID trust every device of yours on
+    /// every machine of yours (`trust_device`). Each use takes one of this daemon's challenges
+    /// in the batch, so a batch with `n` of them is good for `n` uses here.
+    pub fn verify_batch_assertion(
+        &self,
+        person_id: &PersonId,
+        assertion: &PasskeyAssertion,
+        binding: Binding<'_>,
+    ) -> Result<(), ErrorInfo> {
+        self.verify_person(person_id, assertion, binding, true)
+    }
+
+    fn verify_person(
+        &self,
+        person_id: &PersonId,
+        assertion: &PasskeyAssertion,
+        binding: Binding<'_>,
+        batch: bool,
+    ) -> Result<(), ErrorInfo> {
         let mut state = self.lock();
-        let asserted = self.passkeys.verify(assertion, binding, |id| {
+        let keys = |id: &PersonId| {
             if id == person_id {
                 state.users.keys(id)
             } else {
                 Vec::new()
             }
-        })?;
+        };
+        let asserted = match batch {
+            true => self.passkeys.verify_batch(assertion, binding, keys)?,
+            false => self.passkeys.verify(assertion, binding, keys)?,
+        };
         self.note_use(&mut state, &asserted.person_id, &asserted.result);
         Ok(())
     }
@@ -3092,6 +3119,44 @@ mod people_tests {
             .verify_assertion(&tomas_id, &stale, on(MAC))
             .unwrap_err();
         assert!(refused.message.contains("expired"), "{}", refused.message);
+    }
+
+    #[test]
+    fn one_assertion_signs_a_batch_of_trusts() {
+        use base64::Engine;
+        use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+
+        let (_tmp, auth) = open();
+        let (tomas, passkey) = claim(&auth);
+        let tomas_id = tomas.person_id.unwrap();
+        let (_other_tmp, other) = open();
+        // Two of this daemon's challenges and one of another's, signed at once.
+        let raw = |challenge: herder_protocol::PasskeyChallenge| {
+            URL_SAFE_NO_PAD.decode(challenge.challenge).unwrap()
+        };
+        let signed = URL_SAFE_NO_PAD.encode(
+            [
+                raw(bound(&auth, MAC)),
+                raw(bound(&other, MAC)),
+                raw(bound(&auth, MAC)),
+            ]
+            .concat(),
+        );
+        let assertion = passkey.assert_raw(&signed, "https://herder.sh");
+        // A single assertion's check refuses a batch.
+        assert!(
+            auth.verify_assertion(&tomas_id, &assertion, on(MAC))
+                .is_err()
+        );
+        // Each of this daemon's challenges in it is good for one use.
+        auth.verify_batch_assertion(&tomas_id, &assertion, on(MAC))
+            .unwrap();
+        auth.verify_batch_assertion(&tomas_id, &assertion, on(MAC))
+            .unwrap();
+        assert!(
+            auth.verify_batch_assertion(&tomas_id, &assertion, on(MAC))
+                .is_err()
+        );
     }
 
     /// Tomas's second passkey, the recorded `carol`, created from `auth`'s creation for him.

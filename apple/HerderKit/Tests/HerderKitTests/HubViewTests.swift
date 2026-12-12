@@ -72,6 +72,26 @@ struct SetupTests {
         #expect(HubProblem.status(found) == "Everything is set up")
     }
 
+    /// Machines claimed before a claim linked them to your hub: Link puts those whose herder
+    /// takes it on the hub; an older one is updated first.
+    @Test func machinesNotOnYourHubAreLinkedOrUpdatedFirst() {
+        var machines = sampleFleetMachines(now: now)
+        machines[0].herderVersion = "0.29.5"
+        machines[1].herderVersion = "0.29.4"
+        let linking = HubProblem.linkToHub([machines[0], machines[1]])
+        #expect(linking?.title == "2 machines aren’t on your hub")
+        #expect(linking?.detail == "Your other devices don’t get them on their own. Update herder on \(machines[1].name) first.")
+        #expect(linking?.action == "Link" && linking?.fix == .linkToHub([machines[0].hostId]))
+        let old = HubProblem.linkToHub([machines[1]])
+        #expect(old?.title == "1 machine isn’t on your hub")
+        #expect(old?.fix == .updateHerder([machines[1].hostId]) && old?.action == "Update")
+        #expect(HubProblem.linkToHub([]) == nil)
+        // It needs you.
+        let found = HubProblem.found(machines: [], overview: overview([]), unclaimed: false, directory: nil,
+                                     notOnHub: [machines[0]])
+        #expect(found.needingYou.map(\.id) == ["not-on-hub"])
+    }
+
     /// Hub's one Add asks which, in plain words: a device of yours opens the screen that waits
     /// for it, a machine opens Add a machine.
     @Test func addAsksForADeviceOfYoursOrAMachine() {
