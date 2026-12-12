@@ -960,6 +960,12 @@ Picking one opens the draft, an empty chat with the composer preselected for tha
 machine, model and permission mode; the first message creates the session and the draft becomes
 it. The draft shows in the session pane on Mac/iPad and full screen on iPhone.
 
+Its machine menu lists every connected machine that is not a hub, not only those with a clone
+of the project, so a machine just added runs a session at once. One without a clone says
+"Clones it first": starting there clones the project's remote into the machine's projects
+folder, then creates the session (`Fleet.start`). It cannot when the project has no remote
+("No clone") or the user is not the machine's owner ("Owner only").
+
 Screenshots: `mac-session.png`, `mac-session-approval.png`, `mac-session-running.png`,
 `mac-session-terminal.png`, `ios-session.png`, `ios-session-keyboard.png`,
 `ios-session-approval.png`, `ios-session-running.png`, `ios-session-menu.png`.
@@ -1260,9 +1266,10 @@ protocol has no plan and no daily usage. Screenshot:
   updates herder can run there, fixed by **Update** / **Update both** / **Update all** (install
   jobs in Activity). Only the owner can fix them; a member sees no updates.
 - **Accounts**: a row per account with what is left of its tightest limit as a bar, or "Signed
-  out"; it opens the account's page, where its settings are edited. Below, each login the user's
-  other machines have that this one lacks, as "Missing here", with **Set Up**; then
-  **Add Account**.
+  out"; it opens the account's page, where its settings are edited; then **Add Account**. The
+  logins the user's other machines have that this one lacks are optional, so they fold into one
+  quiet row, "4 accounts on your other machines · Optional", that unfolds to each with **Set Up
+  Here**; owners only. One of the hub's logins signed in as the same email counts as having it.
 - **Provider CLIs**, **MCP servers**.
 - **Capacity**: "Turns at once" as a stepper (`TurnLimitRow`), its hint the machine's memory and
   cores and about how many turns fit (`TurnLoad.fit`: a core and 2 GB a turn, a quarter of the

@@ -162,6 +162,14 @@ struct ProviderAccounts: Equatable {
                     ?? Self.identity(first).map { _ in first.label.trimmingCharacters(in: .whitespaces) }
             }
             let has = { (machine: Machine) in machine.accounts.contains { Self.key($0) == id } }
+            // A machine with one of the hub's logins signed in as this login's email lacks
+            // nothing: setting the same person up again there would only list them twice.
+            let who = account.hubLogin == nil && account.endpoint == nil ? Self.identity(account) : nil
+            let covered = { (machine: Machine) in
+                has(machine) || who != nil && machine.accounts.contains { other in
+                    other.provider == account.provider && other.hubLogin != nil && Self.person(other) == who
+                }
+            }
             let place = { (machine: Machine) in
                 let status = machine.providers.first { $0.provider == account.provider }
                 let here = machine.accounts.filter { Self.key($0) == id }
@@ -182,7 +190,7 @@ struct ProviderAccounts: Equatable {
             return Login(provider: account.provider, email: account.email, account: account,
                          // A hub login is on every host of its hub by itself: none sets it up.
                          on: on.map(place),
-                         missing: account.hubLogin == nil ? daemons.filter { !has($0) }.map(place) : [],
+                         missing: account.hubLogin == nil ? daemons.filter { !covered($0) }.map(place) : [],
                          session: Self.latest("Session", of: windows, now: now),
                          weekly: Self.latest("Weekly", of: windows, now: now), hub: hub)
         }
@@ -212,11 +220,24 @@ struct ProviderAccounts: Equatable {
     /// Who an account is signed in as, the same however a machine spells it: its email, or
     /// before the machine has probed one the label it was added under when that is an email.
     static func identity(_ account: Herder.Account) -> String? {
-        let label = account.label.trimmingCharacters(in: .whitespaces)
-        let parts = label.split(separator: "@", omittingEmptySubsequences: false)
-        let looksLikeEmail = parts.count == 2 && !parts[0].isEmpty && parts[1].contains(".") && !label.contains(" ")
-        let email = account.email ?? (looksLikeEmail ? label : nil)
-        return email?.trimmingCharacters(in: .whitespaces).lowercased()
+        (account.email ?? emailLike(account.label))?.trimmingCharacters(in: .whitespaces).lowercased()
+    }
+
+    /// Who any account is signed in as, one of the hub's logins too: its identity, else the
+    /// email in the hub login's name, which the hub's proxy names `<provider>-<email>.json`.
+    static func person(_ account: Herder.Account) -> String? {
+        identity(account) ?? account.hubLogin.flatMap { name in
+            var stem = name.hasSuffix(".json") ? String(name.dropLast(5)) : name
+            if stem.hasPrefix("\(account.provider)-") { stem = String(stem.dropFirst(account.provider.count + 1)) }
+            return emailLike(stem)?.lowercased()
+        }
+    }
+
+    /// `text` trimmed when it reads as an email.
+    private static func emailLike(_ text: String) -> String? {
+        let text = text.trimmingCharacters(in: .whitespaces)
+        let parts = text.split(separator: "@", omittingEmptySubsequences: false)
+        return parts.count == 2 && !parts[0].isEmpty && parts[1].contains(".") && !text.contains(" ") ? text : nil
     }
 
     /// The login of `provider`'s accounts on the hub login `name`.

@@ -74,6 +74,8 @@ struct MachinePage: View {
     @State private var newAddress = ""
     @State private var addingAccount = false
     @State private var setup: ProvidersView.Setup?
+    /// The accounts its other machines have that it lacks are listed.
+    @State private var showingOthers = false
     @State private var confirming: DestructiveAction?
     @State private var showingAddresses = false
     @State private var error: String?
@@ -215,7 +217,8 @@ struct MachinePage: View {
     // MARK: Accounts
 
     /// The machine's accounts, each with its tightest limit and opening its page; adding one;
-    /// and the logins its other machines have that it lacks, to set up here.
+    /// and, folded into one optional row, the logins its other machines have that it lacks,
+    /// to set up here.
     private func accounts(_ machine: Machine) -> some View {
         let owner = machine.role == .owner
         let connected = machine.connection == .connected
@@ -232,24 +235,6 @@ struct MachinePage: View {
             ForEach(Array(machine.accounts.enumerated()), id: \.element.accountId) { index, account in
                 if index > 0 { RowDivider() }
                 accountRow(account, login: logins[ProviderAccounts.key(account)])
-            }
-            ForEach(missing, id: \.login.id) { gap in
-                RowDivider()
-                DataRow(title: Self.title(gap.login.provider, gap.login.email ?? gap.login.account.label),
-                        subtitle: "Not set up here · on \(gap.login.on.map(\.name).joined(separator: ", "))") {
-                    ProviderMark(provider: gap.login.provider, size: 16).frame(width: 18).opacity(0.6)
-                } accessories: {
-                    if owner {
-                        Button(gap.place.needsInstall ? "Install & Set Up" : "Set Up") {
-                            let taken = AccountDraft.taken(on: machine, pending: fleet.activity.pendingIds(on: hostId))
-                            if gap.place.needsInstall { fleet.install(gap.login.provider, on: hostId) }
-                            setup = ProvidersView.Setup(hostId: hostId, draft: gap.login.draft(taken: taken))
-                        }
-                        .buttonStyle(.secondary)
-                        .controlSize(.small)
-                        .disabled(!connected)
-                    }
-                }
             }
             RowDivider()
             HStack(spacing: Space.p12) {
@@ -272,6 +257,37 @@ struct MachinePage: View {
                 }
             }
             .padding(.trailing, Theme.cellPadding)
+            // Only the owner sets one up here, and none has to be: folded into one quiet row,
+            // so the list above is what this machine has.
+            if owner && !missing.isEmpty {
+                RowDivider()
+                DisclosureRow(title: missing.count == 1 ? "1 account on your other machines"
+                                  : "\(missing.count) accounts on your other machines",
+                              value: "Optional", isExpanded: $showingOthers) {
+                    Image(systemName: "ellipsis.circle").foregroundStyle(Theme.tertiary).frame(width: 18)
+                } content: {
+                    EmptyView()
+                }
+                .help("Set one up here too to use it on this machine")
+                if showingOthers {
+                    ForEach(missing, id: \.login.id) { gap in
+                        RowDivider()
+                        DataRow(title: Self.title(gap.login.provider, gap.login.email ?? gap.login.account.label),
+                                subtitle: "On \(gap.login.on.map(\.name).joined(separator: ", "))") {
+                            ProviderMark(provider: gap.login.provider, size: 16).frame(width: 18).opacity(0.6)
+                        } accessories: {
+                            Button(gap.place.needsInstall ? "Install & Set Up" : "Set Up Here") {
+                                let taken = AccountDraft.taken(on: machine, pending: fleet.activity.pendingIds(on: hostId))
+                                if gap.place.needsInstall { fleet.install(gap.login.provider, on: hostId) }
+                                setup = ProvidersView.Setup(hostId: hostId, draft: gap.login.draft(taken: taken))
+                            }
+                            .buttonStyle(.secondary)
+                            .controlSize(.small)
+                            .disabled(!connected)
+                        }
+                    }
+                }
+            }
         }
     }
 

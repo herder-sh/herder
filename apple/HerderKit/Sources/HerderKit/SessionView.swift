@@ -1098,13 +1098,19 @@ struct DraftSessionView: View {
     #endif
 
     private var machine: Machine? { fleet.machines.first { $0.hostId == hostId } }
-    /// Machines the draft can run on: the connected ones with the project, or any for a path
-    /// or a chat.
+    /// Machines the draft can run on: every connected one that is not a hub. One without the
+    /// project clones it on start (`Fleet.start`), so a machine just added runs it right away;
+    /// `blocker` says when it cannot.
     private var machines: [Machine] {
-        fleet.machines.filter { machine in
-            machine.connection == .connected && machine.hosts.isEmpty
-                && (draft.projectId == nil || machine.projects.contains { $0.projectId == draft.projectId })
-        }
+        fleet.machines.filter { $0.connection == .connected && $0.hosts.isEmpty }
+    }
+    /// Why the draft cannot start on `machine`, which lacks its project: only a project with a
+    /// remote is cloned, and only by the machine's owners. A path or a chat starts anywhere.
+    private func blocker(_ machine: Machine) -> String? {
+        guard let projectId = draft.projectId, !machine.projects.contains(where: { $0.projectId == projectId })
+        else { return nil }
+        if ProjectReach(projectId: projectId, machines: fleet.machines).remote == nil { return "No clone" }
+        return machine.role == .owner ? nil : "Owner only"
     }
     /// The account the session starts on.
     private var account: Account? {
@@ -1112,7 +1118,7 @@ struct DraftSessionView: View {
             ?? fleet.defaultAccount(on: hostId, projectId: draft.projectId, provider: choice.provider)
     }
     private var place: String {
-        machine?.projects.first { $0.projectId == draft.projectId }?.name
+        fleet.machines.lazy.flatMap(\.projects).first { $0.projectId == draft.projectId }?.name
             ?? draft.repo.map { URL(fileURLWithPath: $0).lastPathComponent } ?? ""
     }
 
@@ -1292,7 +1298,15 @@ struct DraftSessionView: View {
 
     /// The machines it can start on; picking one moves the draft there.
     private var machineSection: SettingsSection {
-        SettingsSection(kind: .machine, options: SettingsOption.machines(machines, current: hostId) { _ in nil }) { id in
+        let options = SettingsOption.machines(machines, current: hostId, unavailable: blocker).map { option in
+            guard option.unavailable == nil, let projectId = draft.projectId,
+                  let machine = machines.first(where: { $0.hostId == option.id }),
+                  !machine.projects.contains(where: { $0.projectId == projectId }) else { return option }
+            var option = option
+            option.detail = "Clones it first"
+            return option
+        }
+        return SettingsSection(kind: .machine, options: options) { id in
             hostId = id
             if draft.projectId != nil || draft.isChat { MachinePreference.remember(id, for: draft.key) }
             choice = fleet.draftChoice(choice, movedTo: id, projectId: draft.projectId)

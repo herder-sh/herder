@@ -88,6 +88,18 @@ struct ProvidersListTests {
         #expect(sam.title == "sam@example.com" && sam.subtitle == nil)
     }
 
+    @Test func aHubLoginOfTheSameEmailIsNotMissingThere() throws {
+        let claude = try #require(groups().first { $0.provider == "claude" })
+        // studio-mac has sam.security@ only as one of the hub's logins: nothing to set up there.
+        let security = try #require(claude.own.first { $0.title == "sam.security@example.com" })
+        #expect(security.missing.map(\.name) == ["draugelis"])
+        // A hub login not probed yet, under a label that is no email, is still known by its name.
+        let unprobed = Account(accountId: "vault-ada", provider: "claude", label: "Ada", configDir: nil, email: nil,
+                               usage: [], endpoint: "http://10.0.0.5:8317", keySecret: AccountDraft.hubKeySecret,
+                               hubLogin: "claude-Ada@example.com.json")
+        #expect(ProviderAccounts.person(unprobed) == "ada@example.com")
+    }
+
     @Test func theSetUpHintIsOneLine() {
         let gaps = ProvidersFixture.tidyOverview(now: now).gaps
         #expect(!gaps.isEmpty)

@@ -880,7 +880,8 @@ public final class Fleet {
             defer { starting.removeAll { $0.id == pending.id } }
             do {
                 return .success(try await createSession(
-                    on: draft.hostId, repo: draft.createArguments.repo, projectId: draft.createArguments.projectId,
+                    on: draft.hostId, repo: draft.createArguments.repo,
+                    projectId: try await cloneIfMissing(draft.createArguments.projectId, on: draft.hostId),
                     chat: draft.isChat, accountId: accountId, model: model, mode: mode, prompt: prompt,
                     images: images, files: files, created: { starting.removeAll { $0.id == pending.id } }))
             } catch {
@@ -891,6 +892,17 @@ public final class Fleet {
                 return .failure(error)
             }
         }
+    }
+
+    /// `projectId` on `hostId`, cloned there first from its remote when the machine has no
+    /// clone of it, as a machine just added has none: a new session in a project starts on any
+    /// machine.
+    private func cloneIfMissing(_ projectId: ProjectId?, on hostId: HostId) async throws -> ProjectId? {
+        guard let projectId, let machine = machines.first(where: { $0.hostId == hostId }),
+              !machine.projects.contains(where: { $0.projectId == projectId }),
+              let remote = ProjectReach(projectId: projectId, machines: machines).remote
+        else { return projectId }
+        return try await cloneProject(remote, into: nil, on: hostId)
     }
 
     /// Sends what the user typed, with its attachments: the answer to the session's oldest
