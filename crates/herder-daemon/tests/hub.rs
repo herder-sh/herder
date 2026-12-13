@@ -3283,8 +3283,8 @@ async fn a_host_reaches_the_hubs_cliproxyapi_through_the_hub() {
     let pin_proxy = PinProxy::start(upstream, CancellationToken::new())
         .await
         .unwrap();
-    let call = |path: &'static str, body: &'static str| {
-        let url = format!("{}{path}", pin_proxy.url("claude-ada"));
+    let at = |base: String, path: &'static str, body: &'static str| {
+        let url = format!("{base}{path}");
         tokio::task::spawn_blocking(move || {
             // A refusal is an answer here, not an error.
             let agent: ureq::Agent = ureq::Agent::config_builder()
@@ -3301,6 +3301,7 @@ async fn a_host_reaches_the_hubs_cliproxyapi_through_the_hub() {
             (status, response.body_mut().read_to_string().unwrap())
         })
     };
+    let call = |path, body| at(pin_proxy.url("claude-ada"), path, body);
     let answered = call(
         "/v1/messages?beta=true",
         r#"{"model":"opus","max_tokens":1}"#,
@@ -3324,11 +3325,22 @@ async fn a_host_reaches_the_hubs_cliproxyapi_through_the_hub() {
     let body: serde_json::Value = serde_json::from_str(body).unwrap();
     assert_eq!(body["model"], "claude-ada/opus");
     assert!(seen[1].0.starts_with("POST /v1/messages/count_tokens "));
+    // Hub's CLI, on the unpinned URL, leaves the model as it is: the proxy picks the login.
+    let answered = at(
+        pin_proxy.unpinned_url(),
+        "/v1/messages",
+        r#"{"model":"opus","max_tokens":1}"#,
+    );
+    assert_eq!(answered.await.unwrap().0, 200);
+    let seen = requests.lock().unwrap().clone();
+    assert!(seen[2].0.starts_with("POST /v1/messages "), "{}", seen[2].0);
+    let body: serde_json::Value = serde_json::from_str(&seen[2].1).unwrap();
+    assert_eq!(body["model"], "opus");
     // The proxy's management API stays the hub's alone: a request for it is refused by
     // the hub and never reaches the proxy.
     let refused = call("/v8/management/config/access/api-keys", "[]");
     assert_eq!(refused.await.unwrap().0, 403);
-    assert_eq!(requests.lock().unwrap().len(), 2);
+    assert_eq!(requests.lock().unwrap().len(), 3);
 
     // Only a host the hub forwards may come this way: not a client's device.
     let device = phone(&hub);
