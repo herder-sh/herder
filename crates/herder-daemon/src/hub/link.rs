@@ -18,7 +18,7 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use herder_protocol::{CommandBody, CommandResult, ErrorCode, ErrorInfo, LinkedHub};
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
@@ -109,6 +109,25 @@ impl Link {
             Some(hub) => self.replicate(hub),
             None => Ok(()),
         }
+    }
+
+    /// A connection to `address`, the hub's herder port inside herder's WireGuard on it, with
+    /// this host's enrollment there: for a client on this machine that the daemon is the
+    /// gateway of.
+    pub async fn connect_hub_wireguard(
+        &self,
+        address: &str,
+    ) -> Result<herder_wireguard::TcpStream> {
+        let hub = self.hub().context("this machine is linked to no hub")?;
+        let (stream, reached) = self
+            .route
+            .connect(&hub.fingerprint)
+            .await?
+            .context("this machine's herder has no WireGuard of its hub")?;
+        if reached.to_string() != address {
+            anyhow::bail!("this machine's hub has its WireGuard at {reached}, not {address}");
+        }
+        Ok(stream)
     }
 
     /// The hub this host replicates to now.

@@ -225,6 +225,27 @@ pub async fn serve(
         },
         config.hub.clone(),
     )?);
+    // The machine's own VPN, as the apps and `herder vpn` on it imported it: the daemon's
+    // connections to its hub, and those it opens for the clients on this machine, go through
+    // it (`docs/remote-access.md`, The daemon is the brain).
+    let own_vpn = config
+        .profile_dir
+        .clone()
+        .map(|dir| Arc::new(herder_client_core::wireguard::Tunnels::new(dir)));
+    if let Some(own_vpn) = &own_vpn {
+        tokio::spawn({
+            let (own_vpn, shutdown) = (Arc::clone(own_vpn), shutdown.clone());
+            async move {
+                let mut every = tokio::time::interval(std::time::Duration::from_secs(5));
+                loop {
+                    tokio::select! {
+                        () = shutdown.cancelled() => return,
+                        _ = every.tick() => own_vpn.close_idle(),
+                    }
+                }
+            }
+        });
+    }
     tokio::spawn(
         projects::Discovery {
             host: host.id.clone(),
@@ -369,6 +390,9 @@ pub async fn serve(
     server.manage_providers(providers)?;
     link.serve_relayed(server.relayed(shutdown.clone()))?;
     server.link_hub(link)?;
+    if let Some(own_vpn) = own_vpn {
+        server.serve_gateway(own_vpn)?;
+    }
     server.manage_settings(settings)?;
     server.manage_bots(bots)?;
     sessions.serve_control(server.control())?;
@@ -410,6 +434,7 @@ mod tests {
             tunnel: Some("127.0.0.1:0".parse().unwrap()),
             public_addresses: Vec::new(),
             data_dir: tmp.path().join("data"),
+            profile_dir: None,
             log: config::LogConfig::default(),
             migrated: Vec::new(),
             accounts: session::Accounts::new(),

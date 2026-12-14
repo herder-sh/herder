@@ -10,7 +10,9 @@
 //! `MTU` and `ListenPort` are read and ignored: herder resolves nothing through the tunnel.
 //!
 //! Configs are kept in `<config_dir>/wireguard.json`, private to the user as the device keys
-//! are ([`crate::profile`]). The private key never leaves this device.
+//! are ([`crate::profile`]). The private key never leaves this device. A herder daemon on the
+//! device reads them from the same profile, and its clients' connections and its own go
+//! through them there (`docs/remote-access.md`, The daemon is the brain).
 
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
@@ -279,9 +281,15 @@ const IDLE: Duration = Duration::from_secs(30);
 
 /// The tunnels up now, opened by the first connection through each and closed once none has
 /// used it for [`IDLE`]: nothing of a tunnel runs while no route through it is in use.
-pub(crate) struct Tunnels {
+///
+/// A client's also hold the daemon on its device that its connections go out through instead
+/// ([`crate::GatewayState`]); a daemon holds its machine's, for the connections it opens for
+/// its clients and its own to its hub (`docs/remote-access.md`, The daemon is the brain).
+pub struct Tunnels {
     config_dir: PathBuf,
     up: Mutex<HashMap<String, Up>>,
+    /// The daemon on this device, for a client's.
+    pub(crate) gateway: crate::gateway::Gateway,
 }
 
 struct Up {
@@ -296,10 +304,11 @@ struct Up {
 impl Tunnels {
     /// The tunnels of the configs imported in `config_dir`, and of the hubs enrolled with in
     /// its profile.
-    pub(crate) fn new(config_dir: PathBuf) -> Self {
+    pub fn new(config_dir: PathBuf) -> Self {
         Self {
             config_dir,
             up: Mutex::new(HashMap::new()),
+            gateway: crate::gateway::Gateway::default(),
         }
     }
 
@@ -310,7 +319,7 @@ impl Tunnels {
 
     /// A connection to `address`, `host:port`, through the imported tunnel `id`, which is
     /// opened if it is not up.
-    pub(crate) async fn connect(&self, id: &str, address: &str) -> anyhow::Result<TcpStream> {
+    pub async fn connect(&self, id: &str, address: &str) -> anyhow::Result<TcpStream> {
         let config = load(&self.config_dir)
             .map_err(|err| anyhow!("{err}"))?
             .into_iter()
@@ -319,6 +328,31 @@ impl Tunnels {
         let opened_with = serde_json::to_string(&config)?;
         self.reach(id.to_owned(), opened_with, tunnel_config(&config)?, address)
             .await
+    }
+
+    /// A connection to `address`, `ip:port`, through the first imported tunnel whose
+    /// `AllowedIPs` cover its IP, and that tunnel's id; `None` when none does.
+    pub async fn connect_covering(
+        &self,
+        address: &str,
+    ) -> anyhow::Result<Option<(String, TcpStream)>> {
+        let Ok(remote) = address.parse::<SocketAddr>() else {
+            return Ok(None);
+        };
+        let covering = load(&self.config_dir)
+            .map_err(|err| anyhow!("{err}"))?
+            .into_iter()
+            .find(|tunnel| {
+                tunnel
+                    .allowed_ips
+                    .iter()
+                    .any(|cidr| covers(cidr, remote.ip()))
+            });
+        let Some(tunnel) = covering else {
+            return Ok(None);
+        };
+        let stream = self.connect(&tunnel.id, address).await?;
+        Ok(Some((tunnel.id, stream)))
     }
 
     /// A connection to `address`, `ip:port`, through the WireGuard of the hub `hub`, which
@@ -435,7 +469,7 @@ impl Tunnels {
     }
 
     /// Closes each tunnel no connection has used for [`IDLE`].
-    pub(crate) fn close_idle(&self) {
+    pub fn close_idle(&self) {
         let now = Instant::now();
         self.lock().retain(|_, held| {
             if held.tunnel.connections() > 0 {
