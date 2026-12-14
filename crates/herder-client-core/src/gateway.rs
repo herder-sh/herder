@@ -47,8 +47,8 @@ const LOCAL_TIMEOUT: Duration = Duration::from_secs(2);
 /// The port a daemon listens on unless its config says otherwise.
 const DEFAULT_PORT: u16 = 7447;
 
-/// What a daemon is asked for to tell whether it takes this client as a gateway: port 0, where
-/// nothing listens, so it dials nothing. A gateway answers that it cannot reach it; a hub, a
+/// What a daemon is asked for to tell whether it takes this client as a gateway: port 0, of no
+/// machine, so it dials nothing. A gateway answers that it opens no connection there; a hub, a
 /// daemon from before or one this device is no owner of refuses the request itself.
 const PROBE: &str = "127.0.0.1:0";
 
@@ -117,6 +117,9 @@ enum Failure {
     NotAGateway,
     /// The daemon could not reach the address: the route failed.
     Refused(anyhow::Error),
+    /// The daemon opens no connection to the address: it is of no machine in the device's
+    /// profile, as one being signed in to. The client opens it itself.
+    Unknown,
 }
 
 impl Gateway {
@@ -189,6 +192,10 @@ impl Gateway {
                 Err(Failure::Refused(err)) => {
                     self.answered();
                     return Some(Err(err));
+                }
+                Err(Failure::Unknown) => {
+                    self.answered();
+                    return None;
                 }
                 Err(Failure::NotAGateway) => {
                     self.lock()
@@ -339,7 +346,7 @@ async fn look(machines: &[SavedMachine]) -> Vec<Local> {
                 device_key: machine.device_key.clone(),
             };
             match stream(&local, PROBE).await {
-                Ok(_) | Err(Failure::Refused(_)) => {
+                Ok(_) | Err(Failure::Refused(_) | Failure::Unknown) => {
                     found.push(local);
                     break;
                 }
@@ -390,6 +397,7 @@ async fn stream(local: &Local, target: &str) -> Result<Box<dyn Io>, Failure> {
                 .as_deref()
                 .and_then(|body| serde_json::from_slice::<RelayError>(body).ok());
             match refusal {
+                Some(error) if error.code == RelayErrorCode::UnknownHost => Err(Failure::Unknown),
                 Some(error)
                     if matches!(
                         error.code,

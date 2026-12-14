@@ -11,7 +11,10 @@
 //! runs inside, pinned and with its own device key, so the daemon forwards ciphertext and
 //! grants nothing: the far machine authenticates and authorizes the device as on any route.
 //!
-//! Only an owner of this daemon, connecting from this machine, may use it.
+//! Only an owner of this daemon, connecting from this machine, may use it, and only to an
+//! address of a machine in the machine's profile (as the apps and the TUI saved it, routes
+//! included), the socket under one of its tunnel or relay URLs, or this machine's hub. Every
+//! refusal is logged.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -63,7 +66,7 @@ pub(super) async fn serve<B: Backend>(
     };
     drop(pass);
     if let Some(refusal) = refusal {
-        debug!(%peer, "refused a gateway stream: {}", refusal.message);
+        info!(%peer, target, "refused a gateway stream: {}", refusal.message);
         let _ = upgrade.refuse(refusal.code.status(), Some(&refusal)).await;
         return;
     }
@@ -72,6 +75,18 @@ pub(super) async fn serve<B: Backend>(
         return;
     };
     let link = shared.link.get().map(Arc::as_ref);
+    // Only the machines the device's profile has, and this machine's hub: no proxy to
+    // anywhere a client names.
+    let hub = link.and_then(Link::hub).map(|hub| hub.address);
+    if !tunnels.allows(&target) && hub.as_deref() != Some(target.as_str()) {
+        let refusal = refuse(
+            RelayErrorCode::UnknownHost,
+            format!("{target} is no address of a machine this device has"),
+        );
+        info!(%peer, target, "refused a gateway stream: {}", refusal.message);
+        let _ = upgrade.refuse(refusal.code.status(), Some(&refusal)).await;
+        return;
+    }
     let dialling = tokio::time::timeout(DIAL_TIMEOUT, dial(&target, tunnels, link));
     let dialled = tokio::select! {
         () = cancel.cancelled() => return,

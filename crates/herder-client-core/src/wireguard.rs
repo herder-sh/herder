@@ -331,28 +331,23 @@ impl Tunnels {
     }
 
     /// A connection to `address`, `ip:port`, through the first imported tunnel whose
-    /// `AllowedIPs` cover its IP, and that tunnel's id; `None` when none does.
+    /// `AllowedIPs` cover its IP, and that tunnel's id and name; `None` when none does.
     pub async fn connect_covering(
         &self,
         address: &str,
-    ) -> anyhow::Result<Option<(String, TcpStream)>> {
+    ) -> anyhow::Result<Option<(String, String, TcpStream)>> {
         let Ok(remote) = address.parse::<SocketAddr>() else {
             return Ok(None);
         };
         let covering = load(&self.config_dir)
             .map_err(|err| anyhow!("{err}"))?
             .into_iter()
-            .find(|tunnel| {
-                tunnel
-                    .allowed_ips
-                    .iter()
-                    .any(|cidr| covers(cidr, remote.ip()))
-            });
+            .find(|tunnel| tunnel.covers(remote.ip()));
         let Some(tunnel) = covering else {
             return Ok(None);
         };
         let stream = self.connect(&tunnel.id, address).await?;
-        Ok(Some((tunnel.id, stream)))
+        Ok(Some((tunnel.id, tunnel.name, stream)))
     }
 
     /// A connection to `address`, `ip:port`, through the WireGuard of the hub `hub`, which
@@ -468,6 +463,20 @@ impl Tunnels {
         Ok(stream?)
     }
 
+    /// Whether `target`, an address a client on this machine asks its daemon to open, is one
+    /// the daemon opens: an address of a machine saved in this profile, its routes included,
+    /// or the `host:port` under one of its tunnel or relay URLs. Nothing else, so the daemon
+    /// is no proxy to anywhere its clients name.
+    pub fn allows(&self, target: &str) -> bool {
+        let Ok(machines) = profile::load(&self.config_dir) else {
+            return false;
+        };
+        machines
+            .iter()
+            .flat_map(|machine| machine.addresses.iter())
+            .any(|address| address == target || socket_under(address).as_deref() == Some(target))
+    }
+
     /// Closes each tunnel no connection has used for [`IDLE`].
     pub fn close_idle(&self) {
         let now = Instant::now();
@@ -490,7 +499,7 @@ impl Tunnels {
     }
 
     /// Whether the imported tunnel `id` is up.
-    pub(crate) fn is_up(&self, id: &str) -> bool {
+    pub fn is_up(&self, id: &str) -> bool {
         self.lock().contains_key(id)
     }
 
@@ -502,6 +511,21 @@ impl Tunnels {
 
 /// What names the tunnel to the hub `hub`'s WireGuard among the tunnels up: no imported id
 /// has a `/`.
+/// The `host:port` a tunnel URL (`wss://`, `ws://`) or a relay's (`relay+wss://`) opens its
+/// socket to; `None` for any other address.
+fn socket_under(address: &str) -> Option<String> {
+    let url = address.strip_prefix("relay+").unwrap_or(address);
+    if !url.starts_with("wss://") && !url.starts_with("ws://") {
+        return None;
+    }
+    let parsed = url::Url::parse(url).ok()?;
+    Some(format!(
+        "{}:{}",
+        parsed.host_str()?,
+        parsed.port_or_known_default()?
+    ))
+}
+
 fn hub_key(hub: &HostId) -> String {
     format!("{HUB}/{hub}")
 }

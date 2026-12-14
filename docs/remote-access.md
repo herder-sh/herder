@@ -128,7 +128,8 @@ joins it on its own, on its next connection: there is no per-device switch.
 - **Hosts through an imported WireGuard**: a host whose machine has a WireGuard config
   imported into herder (`herder vpn import`, or the apps' Remote access › Import WireGuard
   config…, kept in the client profile's `wireguard.json`, `$XDG_CONFIG_HOME/herder` or
-  `~/.config/herder`, which the daemon of the same user reads) reaches its hub through it too,
+  `~/.config/herder`, or `profile_dir` in `daemon.toml`, which the daemon of the same user
+  reads) reaches its hub through it too,
   as the apps on that machine do. The same rule applies to every connection the host makes to
   the hub: when the hub's address does not answer in 5 s, the connection goes through the hub's
   own WireGuard if the host is enrolled, else through the first imported config whose
@@ -416,9 +417,9 @@ app/TUI ──TLS(This Mac's cert, device cert) + WS GET /gateway/<address>─�
 - **One VPN config.** The daemon reads the WireGuard configs in the machine's herder profile,
   `~/.config/herder/wireguard.json` (`profile_dir` in `daemon.toml`), the file the Mac app, the
   Linux app, the TUI and `herder vpn import` write. Importing a config in the app stores it
-  there once; the daemon carries the app's connections through it, and its own to its hub:
-  the daemon tries the hub's address, then (when it is inside the config's `AllowedIPs`) the
-  config, then herder's WireGuard on the hub (P26.37). One tunnel per config, in the daemon.
+  there once; the daemon carries the app's connections through it, and its own to its hub
+  (Hosts through an imported WireGuard, above). One tunnel per config, in the daemon, shared
+  by both: two tunnels under one key would steal the server's session from each other.
 - **Finding the daemon.** client-core looks for it among the client's machines: each that
   answers at `127.0.0.1` (on 7447 or a port its addresses name), pinned to its certificate, is
   this device's daemon. It looks once per list of machines and again at each wake. A daemon
@@ -485,7 +486,7 @@ connection is needed; never a move mid-use.
 | No clash with other VPNs | herder's WireGuard is userspace and herder-only: no system profile, routes or DNS. |
 | Provider login tokens | Untouched by every route. The Cloudflare API token is a hub secret, used by the hub only. |
 | Terminals owner-only | Untouched: roles come from each machine's own auth. |
-| The local gateway forwards ciphertext and grants nothing (#1107) | The daemon opens a gateway stream only for a device paired with it as an owner, connected from loopback; any other is refused `403`. It dials only what the client could dial itself with the machine's config: it holds no key of the inner TLS, which pins the far machine's certificate and presents the client's own device key, so the far machine authenticates and authorizes the device exactly as on a direct connection. A stream is cut when the device is revoked on the daemon. The imported WireGuard private key stays on the device, read by the daemon running as the same user from the same 0600 file. |
+| The local gateway forwards ciphertext and grants nothing (#1107) | The daemon opens a gateway stream only for a device paired with it as an owner, connected from loopback; any other (a member, an unpaired or unauthenticated device, a host or the hub) is refused `403`. It is no proxy: it opens only an address of a machine saved in the machine's profile (a route as saved, or the socket under its tunnel or relay URL, so on that machine's herder port) or of the hub it is linked to; anything else is refused `404 unknown_host`, and the client dials that itself (a machine it is signing in to, until saved). Every refusal is logged with the peer and target. It dials only what the client could dial itself with the machine's config: it holds no key of the inner TLS, which pins the far machine's certificate and presents the client's own device key, so the far machine authenticates and authorizes the device exactly as on a direct connection. A stream is cut when the device is revoked on the daemon. The imported WireGuard private key stays on the device, read by the daemon running as the same user from the same 0600 file. |
 
 ## Failure modes
 

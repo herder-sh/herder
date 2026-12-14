@@ -298,7 +298,8 @@ everything stops once the last clone is dropped.
 - `Tunnels` — the WireGuard configs imported in a profile, as tunnels opened by the first
   connection through each: `new(config_dir)`, `async connect(id, address)`,
   `async connect_covering(address)` (through the first config whose `AllowedIPs` cover it),
-  `close_idle()`. The daemon carries its own and its clients' connections through the
+  `close_idle()`, `is_up(id)`, `allows(target)` (whether `target` is an address of a machine
+  saved in the profile, or the socket under one's tunnel or relay URL). The daemon carries its own and its clients' connections through the
   machine's profile's configs with it.
 
 ## App lifecycle

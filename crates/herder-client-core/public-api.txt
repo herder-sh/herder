@@ -460,12 +460,22 @@ impl Tunnels {
     pub async fn connect_covering(
         &self,
         address: &str,
-    ) -> anyhow::Result<Option<(String, TcpStream)>> {}
+    ) -> anyhow::Result<Option<(String, String, TcpStream)>> {}
+}
+
+// mod wireguard
+impl Tunnels {
+    pub fn allows(&self, target: &str) -> bool {}
 }
 
 // mod wireguard
 impl Tunnels {
     pub fn close_idle(&self) {}
+}
+
+// mod wireguard
+impl Tunnels {
+    pub fn is_up(&self, id: &str) -> bool {}
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
