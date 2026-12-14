@@ -211,20 +211,6 @@ pub async fn serve(
         },
         &config.bots,
     )?;
-    let link = Arc::new(hub::Link::start(
-        hub::LinkSetup {
-            config_file: config.path.clone(),
-            host: host.clone(),
-            sessions: sessions.clone(),
-            changed: journal_grew,
-            data_dir: data_dir.root().to_owned(),
-            profile_dir: config::profile_dir(),
-            shutdown: shutdown.clone(),
-            secrets,
-            local: local_hub,
-        },
-        config.hub.clone(),
-    )?);
     // The machine's own VPN, as the apps and `herder vpn` on it imported it: the daemon's
     // connections to its hub, and those it opens for the clients on this machine, go through
     // it (`docs/remote-access.md`, The daemon is the brain).
@@ -246,6 +232,20 @@ pub async fn serve(
             }
         });
     }
+    let link = Arc::new(hub::Link::start(
+        hub::LinkSetup {
+            config_file: config.path.clone(),
+            host: host.clone(),
+            sessions: sessions.clone(),
+            changed: journal_grew,
+            data_dir: data_dir.root().to_owned(),
+            own_vpn: own_vpn.clone(),
+            shutdown: shutdown.clone(),
+            secrets,
+            local: local_hub,
+        },
+        config.hub.clone(),
+    )?);
     tokio::spawn(
         projects::Discovery {
             host: host.id.clone(),

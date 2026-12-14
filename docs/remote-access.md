@@ -128,7 +128,8 @@ joins it on its own, on its next connection: there is no per-device switch.
 - **Hosts through an imported WireGuard**: a host whose machine has a WireGuard config
   imported into herder (`herder vpn import`, or the apps' Remote access › Import WireGuard
   config…, kept in the client profile's `wireguard.json`, `$XDG_CONFIG_HOME/herder` or
-  `~/.config/herder`, which the daemon of the same user reads) reaches its hub through it too,
+  `~/.config/herder`, or `profile_dir` in `daemon.toml`, which the daemon of the same user
+  reads) reaches its hub through it too,
   as the apps on that machine do. The same rule applies to every connection the host makes to
   the hub: when the hub's address does not answer in 5 s, the connection goes through the hub's
   own WireGuard if the host is enrolled, else through the first imported config whose
@@ -416,9 +417,9 @@ app/TUI ──TLS(This Mac's cert, device cert) + WS GET /gateway/<address>─�
 - **One VPN config.** The daemon reads the WireGuard configs in the machine's herder profile,
   `~/.config/herder/wireguard.json` (`profile_dir` in `daemon.toml`), the file the Mac app, the
   Linux app, the TUI and `herder vpn import` write. Importing a config in the app stores it
-  there once; the daemon carries the app's connections through it, and its own to its hub:
-  the daemon tries the hub's address, then (when it is inside the config's `AllowedIPs`) the
-  config, then herder's WireGuard on the hub (P26.37). One tunnel per config, in the daemon.
+  there once; the daemon carries the app's connections through it, and its own to its hub
+  (Hosts through an imported WireGuard, above). One tunnel per config, in the daemon, shared
+  by both: two tunnels under one key would steal the server's session from each other.
 - **Finding the daemon.** client-core looks for it among the client's machines: each that
   answers at `127.0.0.1` (on 7447 or a port its addresses name), pinned to its certificate, is
   this device's daemon. It looks once per list of machines and again at each wake. A daemon
