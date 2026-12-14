@@ -331,28 +331,23 @@ impl Tunnels {
     }
 
     /// A connection to `address`, `ip:port`, through the first imported tunnel whose
-    /// `AllowedIPs` cover its IP, and that tunnel's id; `None` when none does.
+    /// `AllowedIPs` cover its IP, and that tunnel's id and name; `None` when none does.
     pub async fn connect_covering(
         &self,
         address: &str,
-    ) -> anyhow::Result<Option<(String, TcpStream)>> {
+    ) -> anyhow::Result<Option<(String, String, TcpStream)>> {
         let Ok(remote) = address.parse::<SocketAddr>() else {
             return Ok(None);
         };
         let covering = load(&self.config_dir)
             .map_err(|err| anyhow!("{err}"))?
             .into_iter()
-            .find(|tunnel| {
-                tunnel
-                    .allowed_ips
-                    .iter()
-                    .any(|cidr| covers(cidr, remote.ip()))
-            });
+            .find(|tunnel| tunnel.covers(remote.ip()));
         let Some(tunnel) = covering else {
             return Ok(None);
         };
         let stream = self.connect(&tunnel.id, address).await?;
-        Ok(Some((tunnel.id, stream)))
+        Ok(Some((tunnel.id, tunnel.name, stream)))
     }
 
     /// A connection to `address`, `ip:port`, through the WireGuard of the hub `hub`, which
@@ -490,7 +485,7 @@ impl Tunnels {
     }
 
     /// Whether the imported tunnel `id` is up.
-    pub(crate) fn is_up(&self, id: &str) -> bool {
+    pub fn is_up(&self, id: &str) -> bool {
         self.lock().contains_key(id)
     }
 
