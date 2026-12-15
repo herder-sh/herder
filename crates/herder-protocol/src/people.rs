@@ -26,7 +26,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::{PersonId, Role, Timestamp, UserDevice};
+use crate::{HostId, PersonId, Role, Timestamp, UserDevice};
 
 /// The WebAuthn relying party every herder passkey belongs to.
 pub const PASSKEY_RP_ID: &str = "herder.sh";
@@ -237,6 +237,25 @@ pub struct PasskeyChallenge {
     /// person's passkeys, so the device offers only theirs.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub allow_credentials: Vec<String>,
+}
+
+/// A sign-in challenge of a host a hub relays, which the hub carries in its own
+/// `sign_in_challenge` so one passkey assertion signs a new device in to the hub and to every
+/// host behind it at once (`docs/remote-access.md`, One Face ID for the hub and its machines).
+///
+/// The host minted it for the certificate of the device asking the hub, as its own
+/// `sign_in_challenge` would have, and checks the assertion itself, as any sign-in: the hub
+/// only carries it. The device binds it ([`bind_passkey_challenge`]) to `fingerprint` and its
+/// own certificate, signs it in one batch with the hub's, and hands the same assertion to the
+/// host through the hub, on a connection with that certificate, once the hub has let it in.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct HostChallenge {
+    /// The host.
+    pub host_id: HostId,
+    /// SHA-256 of the host's TLS certificate, lowercase hex, as its replication hello said.
+    pub fingerprint: String,
+    /// The host's challenge.
+    pub challenge: PasskeyChallenge,
 }
 
 /// What a new passkey is created from: the arguments of the platform's registration request.

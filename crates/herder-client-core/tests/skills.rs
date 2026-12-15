@@ -202,6 +202,7 @@ impl Fake {
                 allow_credentials: Vec::new(),
             },
             registration: None,
+            hosts: Vec::new(),
         };
         if ws.send(send(&challenge)).await.is_err() {
             return;

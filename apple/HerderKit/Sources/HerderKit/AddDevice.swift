@@ -142,9 +142,6 @@ final class FleetJoin {
     typealias Check = @MainActor (FleetMachine) async throws -> Void
     /// Signs this device in to a machine with your passkey: its name.
     typealias SignIn = @MainActor (FleetMachine) async throws -> String
-    /// Signs this device in to several machines at once, with one Face ID: how each went, in
-    /// their order, its name or why not.
-    typealias SignInAll = @MainActor ([FleetMachine]) async -> [Result<String, Error>]
 
     /// Who shared the machines, and the passkeys of theirs that sign in.
     let person: FleetPerson
@@ -154,13 +151,13 @@ final class FleetJoin {
     private(set) var started = false
     private let reach: Check
     private let signer: SignIn
-    private let signAll: SignInAll
+    /// Names a machine this device has, by its fingerprint.
+    private let known: (String) -> String?
     /// Whether the link brings a hub this device is not on: the sheet then shows only the
-    /// hub, and once on it signs in to every other machine through it, in the background,
-    /// with one more Face ID. One that fails shows on the Machines list, not here.
+    /// hub, whose one Face ID signs this device in to every other machine through it too (the
+    /// hub carries their challenges). One that is not signed in shows on the Machines list,
+    /// not here.
     let hubFirst: Bool
-    /// Signing in to the machines behind the hub, in the background, is under way.
-    private(set) var addingBehindHub = false
     /// Where the machines left are kept for the Machines list (`UnsignedMachines`).
     var defaults = UserDefaults.standard
     /// This device's WireGuard configs, which a device away from home brings to reach its
@@ -178,20 +175,14 @@ final class FleetJoin {
     /// names this device answers to (`MachineRow.localNames`): a machine of the link by one of
     /// them that this device does not have is this device's old self, from before it was reset,
     /// and is left out. Every other machine starts out being reached (`check()`).
-    init(_ link: FleetLink, known: (String) -> String?, here: Set<String> = [], check: @escaping Check,
-         signAll: SignInAll? = nil, signIn: @escaping SignIn) {
+    init(_ link: FleetLink, known: @escaping (String) -> String?, here: Set<String> = [],
+         check: @escaping Check, signIn: @escaping SignIn) {
         person = link.person
         rows = FleetJoin.machines(link.machines, known: known, here: here)
             .map { Row(machine: $0, state: known($0.fingerprint).map(State.added) ?? .checking) }
         reach = check
         signer = signIn
-        self.signAll = signAll ?? { machines in
-            var results: [Result<String, Error>] = []
-            for machine in machines {
-                do { results.append(.success(try await signIn(machine))) } catch { results.append(.failure(error)) }
-            }
-            return results
-        }
+        self.known = known
         hubFirst = rows.contains { row in
             guard row.machine.pass != nil else { return false }
             if case .added = row.state { return false }
@@ -324,49 +315,33 @@ final class FleetJoin {
             await signIn(at: index)
         }
         if hubFirst {
-            startBehindHub()
+            behindHub()
             return
         }
         await throughHub()
     }
 
-    /// On the hub now, signs in to every other machine through it, in the background, with
-    /// one Face ID; keeps those that fail for the Machines list, with why.
-    private func startBehindHub() {
+    /// On the hub now, every other machine was signed in to through it with the hub's one
+    /// Face ID, as the hub carried their challenges: each this device has now is signed in;
+    /// the rest are kept for the Machines list, with why, never asked for another Face ID here.
+    private func behindHub() {
         let onHub = rows.contains { row in
             guard row.machine.pass != nil else { return false }
             if case .signedIn = row.state { return true }
             return false
         }
+        guard onHub else { return }
         let others = rows.indices.filter { !shows($0) && rows[$0].state.pending }
-        guard onHub, !others.isEmpty, !addingBehindHub else { return }
-        addingBehindHub = true
-        for index in others { rows[index].state = .signingIn }
-        // Not tied to the sheet: closing it does not stop it.
-        Task { await addBehindHub(others) }
-    }
-
-    /// Signs in to the machines at `indices`, behind the hub, and says how each went.
-    func addBehindHub(_ indices: [Int]) async {
-        let results = await signAll(indices.map { rows[$0].machine })
-        for (index, result) in zip(indices, results) {
-            switch result {
-            case .success(let name): rows[index].state = .signedIn(name)
-            case .failure(let error) where isCancelled(error): rows[index].state = .cancelled
-            case .failure(let error):
-                note(error, at: index)
-                rows[index].state = Self.state(of: error)
+        var reasons: [String: String?] = [:]
+        for index in others {
+            if let name = known(rows[index].machine.fingerprint) {
+                rows[index].state = .signedIn(name)
+                reasons[rows[index].machine.fingerprint] = .some(nil)
+            } else {
+                reasons[rows[index].machine.fingerprint] = "Your hub couldn’t sign you in to it. Try again."
             }
         }
-        addingBehindHub = false
         keepUnsigned(defaults)
-        // Each that failed says why on the Machines list.
-        var reasons: [String: String?] = [:]
-        for index in indices {
-            let row = rows[index]
-            reasons[row.machine.fingerprint] = row.state.pending
-                ? row.status(device: Self.device, biometry: Biometry.name) : nil
-        }
         UnsignedMachines.note(reasons, defaults)
     }
 
@@ -571,27 +546,12 @@ final class FleetJoin {
     /// hub once on it.
     var toSign: Int { shown.filter { $0.state == .ready || $0.state == .throughHub }.count }
 
-    /// How many Touch ID prompts the one button brings: with a hub, one for the hub and one
-    /// for the batch of the machines behind it, when any is left; else one per machine, as
-    /// each daemon asks its own challenge, bound to its own connection.
-    var prompts: Int {
-        guard hubFirst else { return toSign }
-        let behind = rows.indices.contains { !shows($0) && rows[$0].state.pending }
-        return behind ? 2 : 1
-    }
-
-    /// The one button: what it does and how many prompts it brings, "Sign in to your hub
-    /// (Touch ID twice: your hub, then 3 machines through it)", "Sign in to 2 machines (Touch
-    /// ID once per machine: 2)".
+    /// The one button: what it does, "Sign in to your hub with Touch ID", "Sign in to 3
+    /// machines with Touch ID". With a hub, its one Face ID signs in to the machines behind it
+    /// too.
     func signInTitle(biometry: String) -> String {
-        if hubFirst {
-            let behind = rows.indices.filter { !shows($0) && rows[$0].state.pending }.count
-            guard behind > 0 else { return "Sign in to your hub (\(biometry) once)" }
-            let them = behind == 1 ? "1 machine" : "\(behind) machines"
-            return "Sign in to your hub (\(biometry) twice: your hub, then \(them) through it)"
-        }
-        if toSign == 1 { return "Sign in to 1 machine (\(biometry) once)" }
-        return "Sign in to \(toSign) machines (\(biometry) once per machine: \(toSign))"
+        if hubFirst { return "Sign in to your hub with \(biometry)" }
+        return "Sign in to \(toSign == 1 ? "1 machine" : "\(toSign) machines") with \(biometry)"
     }
     /// The machines that need you, by name.
     var left: [String] { shown.filter(\.state.needsYou).map(\.name) }
@@ -662,9 +622,9 @@ final class FleetJoin {
             if signedIn == 0 {
                 return "Your other machines are added through your hub once you’re on it."
             }
-            return addingBehindHub
-                ? "Adding your other machines through your hub…"
-                : "Your other machines were added through your hub. Any that couldn’t be are on your Machines list, with why."
+            return rows.contains(where: { $0.state.pending })
+                ? "Your other machines were added through your hub. Any that couldn’t be are on your Machines list, with why."
+                : "Your other machines were added through your hub."
         }
         guard started, !running, ready == 0 else {
             return "Another device of yours shared these. Each one lets you in with your passkey."
@@ -781,52 +741,10 @@ extension Fleet {
     /// name. The hub's sign-in pass, and the routes through the hub, go with it.
     func join(_ machine: FleetMachine, as person: FleetPerson, with authenticator: Authenticator) async throws -> String {
         let pending = try await client.signInShared(machine: machine, passkeys: person.passkeys)
-        let assertion = try await authenticator.sign(pending.challenge())
+        // On a hub, with the challenges of the machines behind it: one Face ID signs in to all.
+        let assertion = try await authenticator.sign(pending.challengeWithHosts())
         let hostId = try await pending.finish(signIn: .passkey(assertion: assertion)).hostId
         return client.machines().first { $0.hostId == hostId }?.name ?? FleetJoin.name(machine)
-    }
-
-    /// Signs this device in to each of `machines`, reached through the hub it is on, with one
-    /// Face ID: each asks its challenge, bound to its own connection, and one assertion signs
-    /// them all, as a batch, which each machine takes for its own. How each went, in order.
-    func joinAll(_ machines: [FleetMachine], as person: FleetPerson,
-                 with authenticator: Authenticator) async -> [Result<String, Error>] {
-        var results: [Result<String, Error>] = []
-        var pendings: [(index: Int, pending: PendingSignIn)] = []
-        for machine in machines {
-            do {
-                let pending = try await client.signInShared(machine: machine, passkeys: person.passkeys)
-                pendings.append((results.count, pending))
-                results.append(.failure(HerderError.Local(detail: "not signed in")))
-            } catch {
-                results.append(.failure(error))
-            }
-        }
-        guard var batch = pendings.first?.pending.challenge() else { return results }
-        do {
-            var bytes = Data()
-            for (_, pending) in pendings {
-                guard let challenge = Data(base64URL: pending.challenge().challenge) else {
-                    throw HerderError.Local(detail: "the machine sent a challenge that is not base64url")
-                }
-                bytes += challenge
-            }
-            batch.challenge = bytes.base64URLEncodedString()
-            batch.expiresAt = pendings.map { $0.pending.challenge().expiresAt }.min() ?? batch.expiresAt
-            let assertion = try await authenticator.sign(batch)
-            for (index, pending) in pendings {
-                do {
-                    let hostId = try await pending.finish(signIn: .passkey(assertion: assertion)).hostId
-                    results[index] = .success(client.machines().first { $0.hostId == hostId }?.name
-                                              ?? FleetJoin.name(machines[index]))
-                } catch {
-                    results[index] = .failure(error)
-                }
-            }
-        } catch {
-            for (index, _) in pendings { results[index] = .failure(error) }
-        }
-        return results
     }
 
     /// Whether this device may share its machines: one of them knows it as a person.
@@ -846,7 +764,6 @@ extension FleetJoin {
         self.init(link, known: { fleet.machine(fingerprint: $0)?.name },
                   here: MachineRow.localNames.union(FleetJoin.deviceNames),
                   check: { try await fleet.reach($0) },
-                  signAll: { await fleet.joinAll($0, as: link.person, with: authenticator) },
                   signIn: { try await fleet.join($0, as: link.person, with: authenticator) })
         wireGuard = WireGuardConfigs(tunnels: { fleet.wireGuardTunnels() },
                                      importConfig: { try fleet.importWireGuard(name: $0, config: $1) },

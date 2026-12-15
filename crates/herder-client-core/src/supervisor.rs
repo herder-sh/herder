@@ -2940,10 +2940,12 @@ pub(crate) enum Opened {
     Hello(Box<ServerHello>),
     /// It asks the device, which set `sign_in`, to sign in.
     SignIn {
-        /// What an existing passkey signs.
-        challenge: PasskeyChallenge,
+        /// What an existing passkey signs; boxed, as the variant is large.
+        challenge: Box<PasskeyChallenge>,
         /// What a new passkey is created from, when the daemon takes a claim or an invite.
         registration: Option<PasskeyCreation>,
+        /// On a hub, the challenges of the hosts behind it, for one assertion over all.
+        hosts: Vec<herder_protocol::HostChallenge>,
     },
 }
 
@@ -3429,9 +3431,11 @@ async fn greet(ws: &mut Ws, hello: &ClientHello) -> anyhow::Result<Opened> {
         ServerMessage::SignInChallenge {
             challenge,
             registration,
+            hosts,
         } if hello.sign_in => Ok(Opened::SignIn {
-            challenge,
+            challenge: Box::new(challenge),
             registration,
+            hosts,
         }),
         ServerMessage::Error { error, .. } => Err(TurnedAway(error.message).into()),
         _ => Err(anyhow!("the daemon did not say hello")),

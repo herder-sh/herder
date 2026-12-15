@@ -40,7 +40,12 @@ pub(crate) use tunnel::Transport;
 pub struct Relayed {
     serve: Arc<ServeRelayed>,
     card: Arc<HostCard>,
+    challenge: Arc<HostChallenge>,
 }
+
+/// A sign-in challenge of this daemon for the device with the certificate of that
+/// fingerprint, which its hub asked for on the device's behalf.
+type HostChallenge = dyn Fn(&str) -> Option<herder_protocol::PasskeyChallenge> + Send + Sync;
 
 /// The fingerprint of the daemon's certificate, and where it tells devices to reach it.
 type HostCard = dyn Fn() -> (String, Vec<String>) + Send + Sync;
@@ -61,6 +66,14 @@ impl Relayed {
     /// devices of its people add it ([`herder_protocol::FleetHost::fingerprint`]).
     pub(crate) fn card(&self) -> (String, Vec<String>) {
         (self.card)()
+    }
+
+    /// A sign-in challenge for the device with the certificate of `device`, bound to it as
+    /// this daemon's own `sign_in_challenge` would be: what the hub carries in the device's
+    /// sign-in to the hub, so one assertion signs it in here too. The assertion comes later,
+    /// on the device's own connection, and is checked as any sign-in.
+    pub(crate) fn challenge(&self, device: &str) -> Option<herder_protocol::PasskeyChallenge> {
+        (self.challenge)(device)
     }
 }
 
@@ -244,12 +257,22 @@ struct Shared<B> {
     gates: tunnel::Gates,
     /// Signs a device's tokens for the hub's Cloudflare relay, on a hub that has one.
     relay_tokens: OnceLock<RelayTokens>,
+    /// The sign-in challenges of the hosts a hub relays, for a device signing in to it.
+    host_challenges: OnceLock<HostChallenges>,
     /// The browsers signing in on the hub's web hostname, on a hub that serves one.
     browsers: OnceLock<Arc<BrowserLogins>>,
     /// The machine's WireGuard tunnels, through which it is the gateway of the clients on it;
     /// a hub has none.
     gateway: OnceLock<Arc<herder_client_core::wireguard::Tunnels>>,
 }
+
+/// The sign-in challenges of the hosts a hub relays, for the device with the certificate of
+/// that fingerprint ([`herder_protocol::HostChallenge`]).
+pub(crate) type HostChallenges = Arc<
+    dyn Fn(String) -> futures_util::future::BoxFuture<'static, Vec<herder_protocol::HostChallenge>>
+        + Send
+        + Sync,
+>;
 
 /// A device's token for the hub's Cloudflare relay lasting the time given, while the relay is
 /// up.
@@ -1148,6 +1171,7 @@ impl<B: Backend> Server<B> {
                 settings: OnceLock::new(),
                 bots: OnceLock::new(),
                 relay_tokens: OnceLock::new(),
+                host_challenges: OnceLock::new(),
                 browsers: OnceLock::new(),
                 gateway: OnceLock::new(),
                 providers: OnceLock::new(),
@@ -1194,6 +1218,15 @@ impl<B: Backend> Server<B> {
             .map_err(|_| anyhow::anyhow!("the relay's tokens are issued already"))
     }
 
+    /// Carries the sign-in challenges `challenges` gives, of the hosts a hub relays, in the
+    /// sign-in challenge of each device signing in to it; once per server, on a hub.
+    pub(crate) fn carry_host_challenges(&self, challenges: HostChallenges) -> anyhow::Result<()> {
+        self.shared
+            .host_challenges
+            .set(challenges)
+            .map_err(|_| anyhow::anyhow!("the hosts' challenges are carried already"))
+    }
+
     /// Answers the browser sign-in commands with `browsers`; once per server, on a hub with
     /// a web hostname.
     pub(crate) fn sign_in_browsers(&self, browsers: Arc<BrowserLogins>) -> anyhow::Result<()> {
@@ -1208,6 +1241,7 @@ impl<B: Backend> Server<B> {
     pub fn relayed(&self, shutdown: CancellationToken) -> Relayed {
         let shared = Arc::clone(&self.shared);
         let card = Arc::clone(&self.shared);
+        let minting = Arc::clone(&self.shared);
         Relayed {
             serve: Arc::new(move |stream, peer, device| {
                 let (shared, cancel) = (Arc::clone(&shared), shutdown.child_token());
@@ -1220,6 +1254,19 @@ impl<B: Backend> Server<B> {
                     card.tls.fingerprint().to_owned(),
                     card.advertised().unwrap_or_default(),
                 )
+            }),
+            challenge: Arc::new(move |device| {
+                let binding = Binding {
+                    daemon: minting.tls.fingerprint(),
+                    device: &device.to_ascii_lowercase(),
+                };
+                minting
+                    .auth
+                    .challenge(binding)
+                    .map_err(|err| {
+                        tracing::warn!("cannot mint a sign-in challenge: {}", err.message)
+                    })
+                    .ok()
             }),
         }
     }

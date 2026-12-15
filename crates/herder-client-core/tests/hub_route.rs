@@ -438,11 +438,11 @@ async fn a_new_device_signs_in_to_the_hub_first_then_through_it_to_a_machine_it_
     hub.stop().await;
 }
 
-/// With a hub, a new device signs in to the hub alone, then to every machine behind it, which
-/// it reaches only through the hub, with one more assertion: one Face ID over a batch of their
-/// challenges, each bound to its own connection.
+/// With a hub, one assertion signs a new device in to the hub and to every machine behind it,
+/// which it reaches only through the hub: the hub carries each host's challenge, minted for the
+/// device, and each host checks the passkey itself. One Face ID for all.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn on_the_hub_one_assertion_signs_a_new_device_in_to_every_machine_behind_it() {
+async fn one_assertion_signs_a_new_device_in_to_the_hub_and_every_machine_behind_it() {
     use base64::Engine as _;
     use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 
@@ -525,42 +525,27 @@ async fn on_the_hub_one_assertion_signs_a_new_device_in_to_every_machine_behind_
         pass: None,
     };
     let pending = phone.sign_in_shared(hub_machine, Vec::new()).await.unwrap();
-    let assertion = passkey.assert(&pending.challenge());
+    // The hub carries each host's challenge, minted for this device: one assertion signs the
+    // hub's and theirs.
+    let alone = URL_SAFE_NO_PAD
+        .decode(pending.challenge().challenge)
+        .unwrap();
+    let all = pending.challenge_with_hosts();
+    let bytes = URL_SAFE_NO_PAD.decode(&all.challenge).unwrap();
+    assert_eq!(
+        bytes.len(),
+        alone.len() * 3,
+        "the hub's and two hosts' challenges"
+    );
+    assert_eq!(bytes[..alone.len()], alone[..]);
+    let assertion = passkey.assert(&all);
     pending
         .finish(herder_protocol::SignIn::Passkey { assertion })
         .await
         .unwrap();
 
-    // On the hub, each machine behind it asks its challenge through the hub; one assertion
-    // signs them all.
-    let mut pendings = Vec::new();
-    for machine in &behind {
-        let pending =
-            tokio::time::timeout(TIMEOUT, phone.sign_in_shared(machine.clone(), Vec::new()))
-                .await
-                .unwrap()
-                .unwrap();
-        pendings.push(pending);
-    }
-    let mut batch = Vec::new();
-    for pending in &pendings {
-        batch.extend(
-            URL_SAFE_NO_PAD
-                .decode(pending.challenge().challenge)
-                .unwrap(),
-        );
-    }
-    let mut challenge = pendings[0].challenge();
-    challenge.challenge = URL_SAFE_NO_PAD.encode(batch);
-    let assertion = passkey.assert(&challenge);
-    for pending in pendings {
-        pending
-            .finish(herder_protocol::SignIn::Passkey {
-                assertion: assertion.clone(),
-            })
-            .await
-            .unwrap();
-    }
+    // Once on the hub, the device is signed in to each host through it, with no other
+    // assertion: each host checked the passkey itself.
     for machine in &behind {
         let host_id = machine.host_id.clone().unwrap();
         let through = format!("hub://{}", on_hub.host_id);

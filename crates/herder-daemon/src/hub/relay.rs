@@ -24,7 +24,9 @@ use std::time::Duration;
 
 use anyhow::{Result, anyhow, bail};
 use futures_util::{Sink, SinkExt, Stream, StreamExt};
-use herder_protocol::{DeviceId, HostId, RelayError, RelayErrorCode, RelayRoute};
+use herder_protocol::{
+    DeviceId, HostChallenge, HostId, PasskeyChallenge, RelayError, RelayErrorCode, RelayRoute,
+};
 use http_body_util::combinators::BoxBody;
 use http_body_util::{BodyExt, Full};
 use hyper::body::{Bytes, Incoming};
@@ -88,6 +90,13 @@ const SILENCE: Duration = Duration::from_secs(90);
 /// stream at some 64 KiB per round trip between the host and the hub: 2 MB/s at 30 ms.
 const HOST_READ_AHEAD: usize = 32 * 1024;
 
+/// How long a device signing in to the hub waits for the hosts' sign-in challenges: a host
+/// slower than this is left out, and is signed in to on its own later.
+pub(super) const CHALLENGE_WAIT: Duration = Duration::from_secs(3);
+
+/// The most hosts whose challenges one sign-in to the hub carries.
+pub(super) const MAX_HOST_CHALLENGES: usize = 64;
+
 /// Time to deliver an answer or a close frame before the socket is dropped.
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(1);
 
@@ -98,6 +107,25 @@ pub(super) struct Open {
     pub(super) stream_id: String,
     /// The hub's id of the device that asked.
     pub(super) device_id: DeviceId,
+}
+
+/// A device signing in to the hub asks a host for its sign-in challenge
+/// ([`herder_protocol::HostChallenge`]).
+#[derive(Debug)]
+pub(super) struct Ask {
+    /// The fingerprint of the device's certificate, which the host binds the challenge to.
+    pub(super) device: String,
+    /// Where the host's challenge goes.
+    pub(super) answer: oneshot::Sender<PasskeyChallenge>,
+}
+
+/// What a host's replication connection is asked to pass on to it.
+#[derive(Debug)]
+pub(super) enum Asked {
+    /// Open its end of a stream.
+    Open(Open),
+    /// Mint a sign-in challenge.
+    Challenge(Ask),
 }
 
 /// The host's end of a stream: its connection, its upgrade not answered yet, and what
@@ -119,9 +147,10 @@ pub(super) struct Relays {
 
 #[derive(Default)]
 struct State {
-    /// Each connected host that takes relayed connections: its registration, and where its
-    /// replication connection takes the streams to open.
-    hosts: HashMap<HostId, (u64, mpsc::UnboundedSender<Open>)>,
+    /// Each connected host that takes relayed connections: its registration, where its
+    /// replication connection takes the streams to open and the sign-in challenges to mint,
+    /// and its certificate's fingerprint, as its hello said.
+    hosts: HashMap<HostId, Registered>,
     registrations: u64,
     /// Streams whose host has not opened its end yet, by stream id.
     waiting: HashMap<String, (HostId, oneshot::Sender<End>)>,
@@ -129,6 +158,14 @@ struct State {
     by_host: HashMap<HostId, usize>,
     /// Streams to the CLIProxyAPI each host has open.
     proxied: HashMap<HostId, usize>,
+}
+
+/// A host's registration with [`Relays`].
+struct Registered {
+    registration: u64,
+    opens: mpsc::UnboundedSender<Open>,
+    asks: mpsc::UnboundedSender<Ask>,
+    fingerprint: Option<String>,
 }
 
 impl Default for Relays {
@@ -202,16 +239,30 @@ impl Relays {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Notes that `host`, which takes relayed connections, is connected: until the returned
-    /// end is dropped, its streams to open come out of it.
-    pub(super) fn host_connected(self: &Arc<Self>, host: &HostId) -> HostEnd {
+    /// Notes that `host`, which takes relayed connections, is connected, with the
+    /// certificate of `fingerprint`: until the returned end is dropped, its streams to open
+    /// and the sign-in challenges it is asked for come out of it.
+    pub(super) fn host_connected(
+        self: &Arc<Self>,
+        host: &HostId,
+        fingerprint: Option<String>,
+    ) -> HostEnd {
         let (sender, opens) = mpsc::unbounded_channel();
+        let (asking, asks) = mpsc::unbounded_channel();
         let registration = {
             let mut state = self.lock();
             state.registrations += 1;
             let registration = state.registrations;
             // A host that reconnects replaces its old connection's registration.
-            state.hosts.insert(host.clone(), (registration, sender));
+            state.hosts.insert(
+                host.clone(),
+                Registered {
+                    registration,
+                    opens: sender,
+                    asks: asking,
+                    fingerprint,
+                },
+            );
             registration
         };
         self.host_connected.notify_waiters();
@@ -220,7 +271,51 @@ impl Relays {
             host: host.clone(),
             registration,
             opens,
+            asks,
         }
+    }
+
+    /// The sign-in challenges, for the device with the certificate of `device`, of the hosts
+    /// that take relayed connections and answer within [`CHALLENGE_WAIT`]; at most
+    /// [`MAX_HOST_CHALLENGES`]. A host whose hello named no certificate is left out, as a
+    /// device could not bind its challenge.
+    pub(super) async fn challenges(&self, device: &str) -> Vec<HostChallenge> {
+        let asked: Vec<_> = {
+            let state = self.lock();
+            state
+                .hosts
+                .iter()
+                .filter_map(|(host, registered)| {
+                    let fingerprint = registered.fingerprint.clone()?;
+                    let (answer, challenge) = oneshot::channel();
+                    let ask = Ask {
+                        device: device.to_owned(),
+                        answer,
+                    };
+                    registered.asks.send(ask).ok()?;
+                    Some((host.clone(), fingerprint, challenge))
+                })
+                .take(MAX_HOST_CHALLENGES)
+                .collect()
+        };
+        let answers = asked
+            .into_iter()
+            .map(|(host_id, fingerprint, challenge)| async move {
+                let challenge = tokio::time::timeout(CHALLENGE_WAIT, challenge)
+                    .await
+                    .ok()?
+                    .ok()?;
+                Some(HostChallenge {
+                    host_id,
+                    fingerprint,
+                    challenge,
+                })
+            });
+        futures_util::future::join_all(answers)
+            .await
+            .into_iter()
+            .flatten()
+            .collect()
     }
 
     /// Whether `host` is connected and takes relayed connections.
@@ -265,7 +360,7 @@ impl Relays {
             connected.as_mut().enable();
             {
                 let mut state = self.lock();
-                if let Some((_, opens)) = state.hosts.get(host) {
+                if let Some(Registered { opens, .. }) = state.hosts.get(host) {
                     let open = Open {
                         stream_id: stream_id.clone(),
                         device_id: device.clone(),
@@ -308,15 +403,18 @@ pub(super) struct HostEnd {
     host: HostId,
     registration: u64,
     opens: mpsc::UnboundedReceiver<Open>,
+    asks: mpsc::UnboundedReceiver<Ask>,
 }
 
 impl HostEnd {
-    /// The next stream the host is to open its end of.
-    pub(super) async fn next(&mut self) -> Open {
-        match self.opens.recv().await {
-            Some(open) => open,
+    /// The next thing the host is asked: a stream to open its end of, or a sign-in challenge
+    /// to mint.
+    pub(super) async fn next_asked(&mut self) -> Asked {
+        tokio::select! {
+            Some(open) = self.opens.recv() => Asked::Open(open),
+            Some(ask) = self.asks.recv() => Asked::Challenge(ask),
             // A newer connection of the host took the registration over.
-            None => std::future::pending().await,
+            else => std::future::pending().await,
         }
     }
 }
@@ -327,7 +425,7 @@ impl Drop for HostEnd {
         if state
             .hosts
             .get(&self.host)
-            .is_some_and(|(registration, _)| *registration == self.registration)
+            .is_some_and(|registered| registered.registration == self.registration)
         {
             state.hosts.remove(&self.host);
         }
@@ -856,9 +954,11 @@ mod tests {
             async move { relays.open(&device, &host).await.is_some() }
         });
         tokio::time::sleep(Duration::from_millis(10)).await;
-        let mut end = relays.host_connected(&host);
+        let mut end = relays.host_connected(&host, None);
         assert!(relays.takes(&host));
-        let open = end.next().await;
+        let Asked::Open(open) = end.next_asked().await else {
+            panic!("a stream to open");
+        };
         assert_eq!(open.device_id, device);
         assert!(
             relays
@@ -876,10 +976,45 @@ mod tests {
         assert!(waiting.is_closed());
 
         // A newer connection of the host takes over; the older one's end leaves it alone.
-        let newer = relays.host_connected(&host);
+        let newer = relays.host_connected(&host, None);
         drop(end);
         assert!(relays.takes(&host));
         drop(newer);
         assert!(!relays.takes(&host));
+    }
+
+    /// A device signing in to the hub gets the challenges of the hosts that take relayed
+    /// connections and answer in time, each asked for that device: a host that does not
+    /// answer, or whose certificate the hub does not know, is left out.
+    #[tokio::test]
+    async fn a_sign_in_carries_the_challenges_of_the_hosts_that_answer() {
+        let relays = relays(8, 8);
+        let challenge = |text: &str| PasskeyChallenge {
+            rp_id: herder_protocol::PASSKEY_RP_ID.to_owned(),
+            challenge: text.to_owned(),
+            expires_at: herder_protocol::Timestamp::UNIX_EPOCH,
+            allow_credentials: Vec::new(),
+        };
+        let mut answering = relays.host_connected(&HostId::new("answering"), Some("aa".into()));
+        let _silent = relays.host_connected(&HostId::new("silent"), Some("bb".into()));
+        let _unknown = relays.host_connected(&HostId::new("unknown"), None);
+        let asking = tokio::spawn({
+            let relays = Arc::clone(&relays);
+            async move { relays.challenges("device-fp").await }
+        });
+        let Asked::Challenge(ask) = answering.next_asked().await else {
+            panic!("a challenge to mint");
+        };
+        assert_eq!(ask.device, "device-fp");
+        ask.answer.send(challenge("c1")).unwrap();
+        let hosts = asking.await.unwrap();
+        assert_eq!(
+            hosts,
+            vec![HostChallenge {
+                host_id: HostId::new("answering"),
+                fingerprint: "aa".into(),
+                challenge: challenge("c1"),
+            }]
+        );
     }
 }

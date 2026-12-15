@@ -1,6 +1,6 @@
 # herder-client-core public API
 
-`CLIENT_API_VERSION = 34`
+`CLIENT_API_VERSION = 35`
 
 This is the reviewed reference for the API the TUI, the `herder` CLI and the native apps
 (SwiftUI, GTK4, Compose) build on. The rustdoc of each item is the detailed contract; this file
@@ -514,6 +514,7 @@ key with `sign_in` set, and returns a `PendingSignIn` once the machine answers:
 | Method | Does |
 | ------ | ---- |
 | `challenge() -> PasskeyChallenge` | What an existing passkey signs (`rp_id`, `challenge`, `expires_at`), bound to this connection (see Passkeys), and the passkeys `sign_in` allowed (`allow_credentials`, the platform's `allowCredentials`). |
+| `challenge_with_hosts() -> PasskeyChallenge` | On a hub, `challenge` with the challenges of the hosts behind it after it, each bound to its host's certificate and this device's (a batch). Signed for `SignIn::Passkey`, `finish` signs in to the hub and then, through it and under the same device key, to each host with the same assertion: one Face ID for the hub and its machines. The same as `challenge` for any other machine. |
 | `registration() -> Option<PasskeyCreation>` | What a new passkey is created from, to claim the machine or accept an invite with one; `None` while the machine takes neither. |
 | `async finish(sign_in: SignIn) -> Result<Machine, Error>` | Sends `sign_in` (`Passkey`, `ClaimOwnership` or `AcceptInvite`), and once the machine says hello saves it, replacing it if paired before. Fails with `Rejected` when the machine refuses (e.g. `forbidden` for a bad assertion or code), `Local` for `StartLogin`, and `Closed` when called again. |
 
@@ -609,6 +610,12 @@ certificate fingerprint. An app passes it to the platform authenticator as it is
 (one Face ID over several machines) is the bound challenges one after the other. A machine
 refuses an assertion handed in by any other device, or bound to another certificate, so a fake
 machine that relays a real one's challenge signs nobody in there.
+
+## Changes in version 35
+
+| Before | Now | Why |
+| ------ | --- | --- |
+| A new device signed in to the machines behind a hub with a second assertion, once on the hub | `PendingSignIn::challenge_with_hosts()`: the hub carries its hosts' challenges (`SignInChallenge::hosts`), and `finish` with an assertion over it signs in to them too | One Face ID for the hub and its machines (#1144). Additions only; `ServerMessage::SignInChallenge` has a new `hosts` field, which breaks a struct literal. |
 
 ## Changes in version 34
 

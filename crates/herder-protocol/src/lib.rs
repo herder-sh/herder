@@ -57,11 +57,11 @@ pub use ids::{
     SessionId, TerminalId, TurnId, UserId,
 };
 pub use people::{
-    AssertionResponse, CODE_ALPHABET, DeviceCard, LeftoverDecision, MAX_DEVICE_CARDS, NewPerson,
-    PASSKEY_CHALLENGE_SECS, PASSKEY_RP_ID, PasskeyAssertion, PasskeyChallenge, PasskeyCreation,
-    PasskeyKey, PasskeyRegistration, PersonCard, PersonInfo, PersonPasskey, RefusedPasskey,
-    RegistrationResponse, SignIn, SignInRefusal, bind_passkey_challenge, login_code,
-    login_commitment,
+    AssertionResponse, CODE_ALPHABET, DeviceCard, HostChallenge, LeftoverDecision,
+    MAX_DEVICE_CARDS, NewPerson, PASSKEY_CHALLENGE_SECS, PASSKEY_RP_ID, PasskeyAssertion,
+    PasskeyChallenge, PasskeyCreation, PasskeyKey, PasskeyRegistration, PersonCard, PersonInfo,
+    PersonPasskey, RefusedPasskey, RegistrationResponse, SignIn, SignInRefusal,
+    bind_passkey_challenge, login_code, login_commitment,
 };
 pub use project::{MAX_PROJECT_ICON_BYTES, PROJECT_ICON_MEDIA_TYPES, Project, ProjectId};
 pub use provider_logins::{ProviderLogin, ProviderLoginState};
