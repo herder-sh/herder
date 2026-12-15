@@ -656,6 +656,7 @@ impl Client {
         let ServerMessage::SignInChallenge {
             challenge,
             registration,
+            ..
         } = self.recv().await
         else {
             panic!("expected a sign-in challenge");

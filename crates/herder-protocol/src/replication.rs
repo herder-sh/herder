@@ -142,6 +142,14 @@ pub enum HostMessage {
         /// Where it is.
         status: ArtifactEditStatus,
     },
+    /// A sign-in challenge for the device a [`HubMessage::SignInChallenge`] named, bound to
+    /// it as the host's own `sign_in_challenge` would be.
+    SignInChallenge {
+        /// The request's id.
+        request_id: u64,
+        /// The challenge.
+        challenge: crate::PasskeyChallenge,
+    },
     /// List the secrets in the sets granted to this host, without values; answered with
     /// [`HubMessage::SecretList`].
     ListSecrets {
@@ -491,6 +499,18 @@ pub enum HubMessage {
         /// connections that have not authenticated yet: it knows the device by the
         /// certificate it presents inside the stream, never by this.
         device_id: DeviceId,
+    },
+    /// A device signing in to the hub asks for this host's sign-in challenge too, so one
+    /// passkey assertion signs it in to both ([`crate::HostChallenge`]): mint one for the
+    /// device with that certificate and answer [`HostMessage::SignInChallenge`]. Sent only to a
+    /// host whose hello set `relay`, as only those are reached through the hub; the hub waits a
+    /// few seconds for the answer, then leaves the host out. The host checks the assertion
+    /// itself, as any sign-in: the hub cannot sign anyone in with it.
+    SignInChallenge {
+        /// Chosen by the hub to match the answer.
+        request_id: u64,
+        /// SHA-256 of the certificate of the device signing in, lowercase hex.
+        device: String,
     },
     /// A fresh token for the hub's Durable Object relay, or `None` once the relay is gone;
     /// sent to a host whose hello set `cloudflare_relay`, before the one it holds expires and
