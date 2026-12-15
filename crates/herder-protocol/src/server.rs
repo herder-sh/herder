@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     AccountId, AgentMessage, BrowserSessionId, Bytes, CommandId, DaemonSettings, DeviceId, Event,
-    FailoverTotal, HostId, HostResources, HubFailoverTotal, HubUsageTotal, Item, ItemId,
-    PasskeyChallenge, PasskeyCreation, PersonId, PersonInfo, Project, ProjectId, PromptId,
+    FailoverTotal, HostChallenge, HostId, HostResources, HubFailoverTotal, HubUsageTotal, Item,
+    ItemId, PasskeyChallenge, PasskeyCreation, PersonId, PersonInfo, Project, ProjectId, PromptId,
     Provider, SecretAccess, SecretInfo, SecretRef, SecretSet, SecretValue, Seq, SessionId,
     SessionStatus, SessionUsage, TerminalId, Timestamp, UsagePeriod, UsageTotal, UserId,
 };
@@ -62,6 +62,12 @@ pub enum ServerMessage {
         /// `register`; absent while the daemon takes neither a claim nor an invite.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         registration: Option<PasskeyCreation>,
+        /// On a hub, the challenges of the hosts it relays that answered in time, each minted
+        /// for this device's certificate: the device signs them in one batch with
+        /// `challenge`, so one assertion signs it in to the hub and then, through the hub, to
+        /// each of them. Empty from any other daemon.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        hosts: Vec<HostChallenge>,
     },
     /// A device of the person this connection acts for, one that holds no passkey such as a
     /// terminal signed in with `herder login`, asks to do something that needs one: approve it

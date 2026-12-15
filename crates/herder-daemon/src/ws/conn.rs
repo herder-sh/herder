@@ -954,9 +954,16 @@ async fn sign_in<B: Backend>(
         device,
     };
     let (challenge, registration) = shared.auth.sign_in_challenge(binding)?;
+    // On a hub, the hosts behind it mint theirs for this device too: one assertion then signs
+    // it in to all of them.
+    let hosts = match shared.host_challenges.get() {
+        Some(challenges) => challenges(device.to_owned()).await,
+        None => Vec::new(),
+    };
     outbox.push(ServerMessage::SignInChallenge {
         challenge,
         registration,
+        hosts,
     });
     let refused = |message: &str| {
         auth::SignInRefused::from(ErrorInfo {

@@ -25,6 +25,13 @@
           "description": "What an existing passkey signs, for every method but `start_login`.",
           "$ref": "#/$defs/PasskeyChallenge"
         },
+        "hosts": {
+          "description": "On a hub, the challenges of the hosts it relays that answered in time, each minted\nfor this device's certificate: the device signs them in one batch with\n`challenge`, so one assertion signs it in to the hub and then, through the hub, to\neach of them. Empty from any other daemon.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/HostChallenge"
+          }
+        },
         "registration": {
           "description": "What a new passkey is created from, for `claim_ownership` and `accept_invite` with\n`register`; absent while the daemon takes neither a claim nor an invite.",
           "anyOf": [
@@ -3789,6 +3796,29 @@
         "pr_events",
         "stall_after_secs",
         "max_stall_nudges"
+      ]
+    },
+    "HostChallenge": {
+      "description": "A sign-in challenge of a host a hub relays, which the hub carries in its own\n`sign_in_challenge` so one passkey assertion signs a new device in to the hub and to every\nhost behind it at once (`docs/remote-access.md`, One Face ID for the hub and its machines).\n\nThe host minted it for the certificate of the device asking the hub, as its own\n`sign_in_challenge` would have, and checks the assertion itself, as any sign-in: the hub\nonly carries it. The device binds it ([`bind_passkey_challenge`]) to `fingerprint` and its\nown certificate, signs it in one batch with the hub's, and hands the same assertion to the\nhost through the hub, on a connection with that certificate, once the hub has let it in.",
+      "type": "object",
+      "properties": {
+        "challenge": {
+          "description": "The host's challenge.",
+          "$ref": "#/$defs/PasskeyChallenge"
+        },
+        "fingerprint": {
+          "description": "SHA-256 of the host's TLS certificate, lowercase hex, as its replication hello said.",
+          "type": "string"
+        },
+        "host_id": {
+          "description": "The host.",
+          "$ref": "#/$defs/HostId"
+        }
+      },
+      "required": [
+        "host_id",
+        "fingerprint",
+        "challenge"
       ]
     },
     "HostId": {

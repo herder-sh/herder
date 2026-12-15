@@ -7,6 +7,7 @@
 //! acknowledged once durable. An image the host's cap leaves no room for is dropped, never
 //! failing the connection.
 
+use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
@@ -357,7 +358,10 @@ async fn serve(
     send(ws, HubMessage::Hello(answer)).await?;
 
     // Before the host is shown online, so it is never online without its relay.
-    let mut relay = hello.relay.then(|| shared.relays.host_connected(&host));
+    let mut relay = hello.relay.then(|| {
+        let fingerprint = hello.fingerprint.as_ref().map(|f| f.to_ascii_lowercase());
+        shared.relays.host_connected(&host, fingerprint)
+    });
     let presence = shared.fleet.presence();
     let card = hello
         .fingerprint
@@ -440,15 +444,30 @@ async fn receive(
     }
     // Sending the host its logins is no sign of life from it.
     let mut deadline = tokio::time::Instant::now() + shared.liveness;
+    // The sign-in challenges asked of the host, by request id, for their devices.
+    let mut asked: HashMap<u64, tokio::sync::oneshot::Sender<herder_protocol::PasskeyChallenge>> =
+        HashMap::new();
+    let mut requests: u64 = 0;
     loop {
         let frame = tokio::select! {
             listed = next_logins(&mut logins) => {
                 send(ws, HubMessage::ProviderLogins { logins: listed }).await?;
                 continue;
             }
-            open = next_open(relay) => {
-                let relay::Open { stream_id, device_id } = open;
-                send(ws, HubMessage::RelayOpen { stream_id, device_id }).await?;
+            next = next_asked(relay) => {
+                match next {
+                    relay::Asked::Open(relay::Open { stream_id, device_id }) => {
+                        send(ws, HubMessage::RelayOpen { stream_id, device_id }).await?;
+                    }
+                    relay::Asked::Challenge(relay::Ask { device, answer }) => {
+                        requests += 1;
+                        // A device that gave up is no longer waiting.
+                        asked.retain(|_, answer| !answer.is_closed());
+                        asked.insert(requests, answer);
+                        let request_id = requests;
+                        send(ws, HubMessage::SignInChallenge { request_id, device }).await?;
+                    }
+                }
                 continue;
             }
             () = next_grant(grants, &mut renew) => {
@@ -671,6 +690,15 @@ async fn receive(
                 }
                 continue;
             }
+            Ok(HostMessage::SignInChallenge {
+                request_id,
+                challenge,
+            }) => {
+                if let Some(answer) = asked.remove(&request_id) {
+                    let _ = answer.send(challenge);
+                }
+                continue;
+            }
             Ok(HostMessage::Unknown) => continue,
             Err(err) => return fail(ws, bad(&err)).await,
         };
@@ -763,9 +791,9 @@ fn host_grant(shared: &Shared, host: &HostId) -> Option<RelayGrant> {
 }
 
 /// The next stream the host is to open its end of; never, for a host that takes none.
-async fn next_open(relay: &mut Option<relay::HostEnd>) -> relay::Open {
+async fn next_asked(relay: &mut Option<relay::HostEnd>) -> relay::Asked {
     match relay {
-        Some(relay) => relay.next().await,
+        Some(relay) => relay.next_asked().await,
         None => std::future::pending().await,
     }
 }

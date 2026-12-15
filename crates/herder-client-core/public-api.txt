@@ -1,4 +1,4 @@
-pub const CLIENT_API_VERSION: u32 = 34;
+pub const CLIENT_API_VERSION: u32 = 35;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewAccount {
@@ -626,6 +626,10 @@ pub struct PendingSignIn {}
 
 impl PendingSignIn {
     pub fn challenge(&self) -> PasskeyChallenge {}
+}
+
+impl PendingSignIn {
+    pub fn challenge_with_hosts(&self) -> PasskeyChallenge {}
 }
 
 impl PendingSignIn {

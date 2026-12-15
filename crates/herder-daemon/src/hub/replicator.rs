@@ -294,6 +294,14 @@ impl Replicator {
                                 HubMessage::RelayGrant { grant } => {
                                     grants.send_replace(grant);
                                 }
+                                HubMessage::SignInChallenge { request_id, device } => {
+                                    // Not served yet, the host has no challenge to give: the
+                                    // hub leaves it out.
+                                    let challenge = self.relayed.get().and_then(|relayed| relayed.challenge(&device));
+                                    if let Some(challenge) = challenge {
+                                        send(&mut ws, HostMessage::SignInChallenge { request_id, challenge }).await?;
+                                    }
+                                }
                                 HubMessage::EditArtifact(edit) => {
                                     if let Some(editing) = &mut editing {
                                         editing.sent.remove(&edit.edit_id);
@@ -744,6 +752,7 @@ impl Link {
             HubMessage::ProviderLogins { .. }
             | HubMessage::RelayOpen { .. }
             | HubMessage::RelayGrant { .. }
+            | HubMessage::SignInChallenge { .. }
             | HubMessage::Hello(_)
             | HubMessage::EditArtifact(_)
             | HubMessage::Unknown => {}

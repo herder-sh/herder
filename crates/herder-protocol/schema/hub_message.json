@@ -262,6 +262,31 @@
       ]
     },
     {
+      "description": "A device signing in to the hub asks for this host's sign-in challenge too, so one\npasskey assertion signs it in to both ([`crate::HostChallenge`]): mint one for the\ndevice with that certificate and answer [`HostMessage::SignInChallenge`]. Sent only to a\nhost whose hello set `relay`, as only those are reached through the hub; the hub waits a\nfew seconds for the answer, then leaves the host out. The host checks the assertion\nitself, as any sign-in: the hub cannot sign anyone in with it.",
+      "type": "object",
+      "properties": {
+        "device": {
+          "description": "SHA-256 of the certificate of the device signing in, lowercase hex.",
+          "type": "string"
+        },
+        "request_id": {
+          "description": "Chosen by the hub to match the answer.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "type": {
+          "type": "string",
+          "const": "sign_in_challenge"
+        }
+      },
+      "required": [
+        "type",
+        "request_id",
+        "device"
+      ]
+    },
+    {
       "description": "A fresh token for the hub's Durable Object relay, or `None` once the relay is gone;\nsent to a host whose hello set `cloudflare_relay`, before the one it holds expires and\nwhenever the relay changes.",
       "type": "object",
       "properties": {

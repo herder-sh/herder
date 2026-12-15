@@ -3687,4 +3687,75 @@ mod people_tests {
             }
         }
     }
+
+    /// One Face ID for the hub and its machines (#1144): a host's sign-in challenge, minted
+    /// for the device signing in to the hub and carried by it, signed in one batch with the
+    /// hub's, signs the device in to the host as the person the host already has, with their
+    /// role there. A host that does not know the person refuses it and adds nobody.
+    #[test]
+    fn a_hosts_challenge_carried_by_the_hub_signs_in_only_a_person_it_has() {
+        use base64::Engine as _;
+        use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+
+        let (_hub_tmp, hub) = open();
+        let (_host_tmp, host) = open();
+        let (_other_tmp, other) = open();
+        let (_, passkey) = claim(&host);
+        let (sam, _) = claim(&other);
+        const PHONE: &str = "fp-phone";
+        // The hub's challenge, bound to the hub; the hosts', minted for the phone, as the hub
+        // asked them for it (`Relayed::challenge`), bound to each host.
+        let on_hub = super::Binding {
+            daemon: "fp-hub",
+            device: PHONE,
+        };
+        let decode = |auth: &Auth, binding: super::Binding<'_>| {
+            let challenge = auth.challenge(binding).unwrap().challenge;
+            URL_SAFE_NO_PAD.decode(binding.bind(&challenge)).unwrap()
+        };
+        let batch = [
+            decode(&hub, on_hub),
+            decode(&host, on(PHONE)),
+            decode(&other, on(PHONE)),
+        ]
+        .concat();
+        let assertion = passkey.assert_raw(&URL_SAFE_NO_PAD.encode(batch), "https://herder.sh");
+
+        let signed_in = sign_in(
+            &host,
+            PHONE,
+            SignIn::Passkey {
+                assertion: assertion.clone(),
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            signed_in.person_id,
+            host.people()[0].person_id.clone().into()
+        );
+        assert_eq!(signed_in.role, Role::Owner);
+        // Its challenge is used up: the same assertion signs in there once.
+        assert!(
+            sign_in(
+                &host,
+                PHONE,
+                SignIn::Passkey {
+                    assertion: assertion.clone(),
+                },
+            )
+            .is_err()
+        );
+
+        // A host that does not know the person refuses, and adds nobody.
+        let refused = refused(&other, PHONE, SignIn::Passkey { assertion })
+            .map(|_| ())
+            .unwrap_err();
+        assert_eq!(refused.error.code, ErrorCode::Forbidden);
+        assert!(matches!(
+            refused.refusal,
+            Some(SignInRefusal::UnknownPerson { .. })
+        ));
+        assert_eq!(other.people().len(), 1);
+        assert_eq!(other.people()[0].person_id, sam.person_id.unwrap());
+    }
 }
