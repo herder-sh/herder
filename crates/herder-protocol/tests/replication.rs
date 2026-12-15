@@ -142,6 +142,7 @@ impl Host {
             HubMessage::SecretList { .. }
             | HubMessage::RelayOpen { .. }
             | HubMessage::RelayGrant { .. }
+            | HubMessage::SignInChallenge { .. }
             | HubMessage::ProviderLogins { .. }
             | HubMessage::SecretValues { .. }
             | HubMessage::SecretsRefused { .. }
@@ -272,6 +273,7 @@ impl Hub {
             | HostMessage::PublishArtifact { .. }
             | HostMessage::ArtifactEditors { .. }
             | HostMessage::ArtifactEditStatus { .. }
+            | HostMessage::SignInChallenge { .. }
             | HostMessage::Unknown => Vec::new(),
         }
     }

@@ -839,6 +839,12 @@ impl PendingSignIn {
         self.inner.challenge()
     }
 
+    /// `challenge` with, on a hub, the challenges of the hosts behind it: signed for a
+    /// `SignIn::Passkey`, one assertion signs in to the hub and to each of them.
+    pub fn challenge_with_hosts(&self) -> PasskeyChallenge {
+        self.inner.challenge_with_hosts()
+    }
+
     /// What a new passkey is created from, to claim the machine or accept an invite with one.
     pub fn registration(&self) -> Option<PasskeyCreation> {
         self.inner.registration()

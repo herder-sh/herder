@@ -254,15 +254,13 @@ home, without Tailscale, could reach no machine of the link. So the link also ca
 - **Expiry**: the hub drops a temporary peer 15 minutes after making it (its connections end
   with it), and keeps peers in memory only, so a restart drops them too. The relay refuses the
   token once it expired.
-- **With a hub, the hub alone** (decided 2026-12-15): when the link brings a hub (the machine
-  with a pass), the Mac and iPhone sign-in shows only the hub, as one row with one button, "Sign
-  in to your hub with Touch ID". Once on the hub, the app signs in to every other machine of the
-  link through it, in the background, with one more Face ID. Each machine asks its own
-  challenge, bound to its own connection. One assertion signs them as a batch, which each
-  machine takes for its own, as a claim's does (`SignIn::Passkey` takes a batch). A machine
-  that fails is kept, with why, for the Machines list, which offers Sign In or Try Again. It
-  never shows during onboarding
-  (`on_the_hub_one_assertion_signs_a_new_device_in_to_every_machine_behind_it`, in
+- **With a hub, the hub alone, with one Face ID** (decided 2026-12-15; #1144): when the link
+  brings a hub (the machine with a pass), the Mac and iPhone sign-in shows only the hub, as one
+  row with one button, "Sign in to your hub with Touch ID". That one Face ID signs this device
+  in to the hub and to every machine behind it (see One Face ID for the hub and its machines,
+  below). A machine the hub could not sign in to is kept, with why, for the Machines list, which
+  offers Sign In or Try Again. It never shows during onboarding, and no second Face ID is asked
+  (`one_assertion_signs_a_new_device_in_to_the_hub_and_every_machine_behind_it`, in
   `herder-client-core/tests/hub_route.rs`). A link without a hub keeps the list of every
   machine, each row with its reason and its own Try Again. The Linux app and the TUI approve
   a code per machine, which no batch replaces: they sign in to the hub first, then to each
@@ -410,6 +408,59 @@ QR, an iPhone or Mac of yours approves it with the passkey, and step 1 and 2 fol
 - **Revocation is unchanged.** Revoking a device on a machine refuses it there at once
   (`revoke_device`), on the hub drops its WireGuard peer and relay token; a revoked device that
   tries a host again is refused like any stranger.
+
+## One Face ID for the hub and its machines (#1144)
+
+A new device signs in to the hub and to every machine behind it with one passkey assertion.
+The hub never vouches for the device: it carries each host's challenge, and each host checks
+the passkey itself, as on any sign-in.
+
+1. **The hub carries the hosts' challenges.** A device the hub does not know says hello with
+   `sign_in`. Before the hub answers `sign_in_challenge`, it asks each host that replicates to it
+   and takes relayed connections (its hello set `relay`) for a challenge for this device
+   (`HubMessage::SignInChallenge { request_id, device }`, `device` being the fingerprint of the
+   certificate the device connected with). The host mints one as its own `sign_in_challenge`
+   would, bound to that certificate and its own, and answers
+   `HostMessage::SignInChallenge { request_id, challenge }`. The hub waits 3 seconds at most,
+   for at most 64 hosts, and puts the answers in `SignInChallenge::hosts`, each a
+   `HostChallenge { host_id, fingerprint, challenge }`. The fingerprint is the one the host's
+   replication hello gave. A host that is offline, slow, or has no certificate in its hello
+   is left out.
+2. **One assertion over all.** `PendingSignIn::challenge_with_hosts()` puts together the hub's
+   challenge bound to the hub, then each host's challenge bound to that host's fingerprint
+   (`bind_passkey_challenge`), all bound to this device's certificate, one after the other: a
+   batch, as a claim's. The app signs it once. The hub takes it for its own (`SignIn::Passkey`
+   verifies a batch).
+3. **Then each host, through the hub.** Once the hub says hello, `finish` connects to each host
+   through `hub://`, under the device key it signed in to the hub with (the certificate the
+   challenges were minted for), and hands it the same assertion as `SignIn::Passkey`. The host
+   finds its own challenge in the batch, unused and unexpired, and checks it was bound to this
+   connection's certificate and its own. Then it checks the passkey exactly as on any sign-in:
+   the person must already be on that host, with that passkey, and the device gets that
+   person's role there. A host that refuses, or does not answer within 20 seconds, is left
+   for the Machines list.
+
+**Why this is safe.**
+
+- **Each host still decides.** The hub cannot sign anyone in to a host. A host takes the device
+  only on an assertion by a passkey of a person it already has, over its own challenge, and
+  gives the device that person's role. Owner checks and owner-only terminals are as on any
+  sign-in. A host that does not know the person refuses (`unknown_person`). So the device ends
+  up only on hosts that replicate to this hub (only they are asked) and belong to the same
+  person.
+- **The challenge is bound to the device and the host.** The host minted it for the
+  certificate of the device that asked the hub, and the device binds it to the host's
+  fingerprint. If a hub asked for challenges bound to a key of its own, the device's
+  assertion would not match them. If a hub gave a wrong fingerprint, the challenge would be
+  bound to a host that does not exist, so it would sign in nowhere, and the TLS pin would fail
+  first. As before, an assertion handed in on another connection is refused.
+- **Nothing new is trusted.** No token or statement from the hub counts on a host. The passkey
+  is the only approval, as with a claim's batch (P28.23). Revocation is unchanged.
+- **What the hub tells a stranger.** Any device the hub does not know learns, in
+  `sign_in_challenge`, how many hosts it relays, their host ids and certificate fingerprints.
+  Fingerprints are public, and a host's certificate shows it to anyone who connects. Each
+  host keeps one more unused challenge per such hello until it expires, as the hub keeps its
+  own.
 
 ## The daemon is the brain (#1107)
 
@@ -570,6 +621,12 @@ Vec<DeviceCard { fingerprint, client }>`, `CommandBody::TrustDevice { device, as
 **Replication**: `HostHello::cloudflare_relay` (the host keeps a control socket to the hub's
 Durable Object relay when granted one), `HubHello::relay_grant: Option<RelayGrant>` and
 `HubMessage::RelayGrant { grant }` (sent only to hosts that set it).
+
+**#1144** (one Face ID for the hub and its machines): `ServerMessage::SignInChallenge::hosts:
+Vec<HostChallenge { host_id, fingerprint, challenge }>`, `HubMessage::SignInChallenge {
+request_id, device }` and `HostMessage::SignInChallenge { request_id, challenge }`; an optional
+field and new messages, so `PROTOCOL_VERSION` and `REPLICATION_VERSION` stay. Client API 35:
+`PendingSignIn::challenge_with_hosts`.
 
 **#1107** (the daemon is the brain): `RelayRoute::Gateway(address)` (`/gateway/<address>`, on
 a daemon, from a client on its machine) and `RelayErrorCode::Unreachable` (502); no message

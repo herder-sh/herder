@@ -1052,6 +1052,7 @@ fn server_fixtures() -> Vec<ServerMessage> {
                 user_handle: "AZOq8nYbd1CnA0p0V0f1Rw".into(),
                 expires_at: "2026-10-03T12:01:00Z".parse().unwrap(),
             }),
+            hosts: Vec::new(),
         },
         ServerMessage::SignInChallenge {
             challenge: PasskeyChallenge {
@@ -1061,6 +1062,16 @@ fn server_fixtures() -> Vec<ServerMessage> {
                 allow_credentials: vec!["Y3JlZC0x".into(), "Y3JlZC0y".into()],
             },
             registration: None,
+            hosts: vec![HostChallenge {
+                host_id: HostId::new("01J9HOST"),
+                fingerprint: "ab".repeat(32),
+                challenge: PasskeyChallenge {
+                    rp_id: PASSKEY_RP_ID.into(),
+                    challenge: "aG9zdA".into(),
+                    expires_at: "2026-10-03T12:01:00Z".parse().unwrap(),
+                    allow_credentials: Vec::new(),
+                },
+            }],
         },
         ServerMessage::ApprovalRequest(ApprovalRequest {
             request_id: "01J9REQUEST".into(),

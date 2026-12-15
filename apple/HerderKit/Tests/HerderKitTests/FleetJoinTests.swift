@@ -56,10 +56,11 @@ import Testing
         #expect(FleetJoin.name(Self.machine(2)) == "10.0.4.2")
     }
 
-    /// With a hub, the sheet shows the hub alone, with one button that says so. Once on it,
-    /// every other machine is signed in to through it, in the background, at once, with one
-    /// Face ID; one that fails is kept for the Machines list, never shown here.
-    @Test func withAHubOnlyTheHubSignsInAndTheRestFollowThroughIt() async throws {
+    /// With a hub, the sheet shows the hub alone, with one button that says so. Its one Face ID
+    /// signs this device in to every other machine through it too, as the hub carries their
+    /// challenges: no other prompt. One the hub couldn't sign in to is kept for the Machines
+    /// list, never shown here.
+    @Test func withAHubOneFaceIDSignsInToTheHubAndEveryMachineBehindIt() async throws {
         var hub = Self.machine(1)
         hub.pass = SignInPass(wireguard: nil, relay: RelayGrant(url: "https://relay.example.workers.dev", token: "t",
                                                                 expiresAt: "2096-10-02T07:06:40Z"))
@@ -67,34 +68,30 @@ import Testing
         behind.hosts.append("hub://hub-1")
         let down = Self.machine(3)
         var checked: [String] = []
-        var batches: [[String]] = []
-        let join = FleetJoin(FleetLink(person: Self.person, machines: [hub, behind, down]), known: { _ in nil },
-                             check: { checked.append($0.hosts[0]) },
-                             signAll: { machines in
-                                 batches.append(machines.map { $0.hosts[0] })
-                                 return machines.map { machine in
-                                     machine.hosts[0] == "10.0.4.3:7447"
-                                         ? .failure(HerderError.Unreachable(detail: "10.0.4.3:7447: timed out"))
-                                         : .success("host-\(machine.hosts[0])")
-                                 }
-                             }) { machine in "host-\(machine.hosts[0])" }
+        var signed: [String] = []
+        // What this device has: signing in to the hub signs in to the machine behind it too.
+        var onDevice: [String: String] = [:]
+        let join = FleetJoin(FleetLink(person: Self.person, machines: [hub, behind, down]),
+                             known: { onDevice[$0] },
+                             check: { checked.append($0.hosts[0]) }) { machine in
+            signed.append(machine.hosts[0])
+            onDevice[behind.fingerprint] = "host-10.0.4.2:7447"
+            return "host-\(machine.hosts[0])"
+        }
         let defaults = try #require(UserDefaults(suiteName: "FleetJoinTests.hubFirst"))
         defaults.removePersistentDomain(forName: "FleetJoinTests.hubFirst")
         join.defaults = defaults
         #expect(join.hubFirst)
         #expect(join.shown.map(\.machine.fingerprint) == [hub.fingerprint])
         #expect(join.title(device: "Mac") == "Sign in to your hub")
-        // It says how many Touch ID prompts are coming: the hub's, then one for the rest.
-        #expect(join.prompts == 2)
-        #expect(join.signInTitle(biometry: "Touch ID")
-            == "Sign in to your hub (Touch ID twice: your hub, then 2 machines through it)")
+        #expect(join.signInTitle(biometry: "Touch ID") == "Sign in to your hub with Touch ID")
         await join.check()
         // Only the hub is reached first: the rest are reached through it.
         #expect(checked == ["10.0.4.1:7447"])
         await join.run()
-        while join.addingBehindHub { await Task.yield() }
-        #expect(batches == [["10.0.4.2:7447", "10.0.4.3:7447"]])
-        #expect(join.rows.map(\.state) == [.signedIn("host-10.0.4.1:7447"), .signedIn("host-10.0.4.2:7447"), .unreachable])
+        // One sign-in, the hub's: one Face ID.
+        #expect(signed == ["10.0.4.1:7447"])
+        #expect(join.rows.map(\.state) == [.signedIn("host-10.0.4.1:7447"), .signedIn("host-10.0.4.2:7447"), .checking])
         #expect(join.title(device: "Mac") == "This Mac is on your hub")
         #expect(join.pending == 0 && join.step == 3)
         #expect(join.unsigned == [down])

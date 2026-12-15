@@ -21,14 +21,19 @@ use std::time::Duration;
 use futures_util::SinkExt;
 use herder_protocol::{
     ClientHello, ClientMessage, Command, CommandBody, CommandResult, ErrorCode, ErrorInfo,
-    PROTOCOL_VERSION, PasskeyChallenge, PasskeyCreation, ServerMessage, SignIn, SignInPass,
-    Timestamp, bind_passkey_challenge, login_code, login_commitment,
+    HostChallenge, HostId, PROTOCOL_VERSION, PasskeyAssertion, PasskeyChallenge, PasskeyCreation,
+    ServerMessage, SignIn, SignInPass, Timestamp, bind_passkey_challenge, login_code,
+    login_commitment,
 };
 use ring::rand::{SecureRandom, SystemRandom};
 use tokio::sync::Mutex;
 use tokio_tungstenite::tungstenite::Message;
 use tracing::{info, warn};
 
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+
+use crate::auth::DeviceKey;
 use crate::profile::{HubEnrollment, SavedMachine};
 use crate::relay::Via;
 use crate::supervisor::{self, Opened, Ws};
@@ -39,10 +44,18 @@ use crate::{
 /// Time the daemon gets to answer a sign-in that needs nobody's approval.
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// Time a sign-in to a host behind the hub, through it, gets once on the hub.
+const BEHIND_HUB_TIMEOUT: Duration = Duration::from_secs(20);
+
 /// A machine that asked this device to sign in, with the connection that waits for it.
 pub struct PendingSignIn {
     client: Client,
     challenge: PasskeyChallenge,
+    /// `challenge` with the bound challenges of the hosts behind the hub after it; the same
+    /// as `challenge` for a machine that is no hub.
+    with_hosts: PasskeyChallenge,
+    /// The hosts behind the hub whose challenges `with_hosts` carries.
+    hosts: Vec<HostChallenge>,
     registration: Option<PasskeyCreation>,
     /// Taken by the one [`PendingSignIn::finish`].
     connection: Mutex<Option<Connection>>,
@@ -97,8 +110,9 @@ pub(crate) async fn start(
             .await
             .map_err(|message| Error::Unreachable { message })?;
     let Opened::SignIn {
-        mut challenge,
+        challenge,
         registration,
+        hosts: behind,
     } = opened
     else {
         // A key made just now cannot be known to the machine.
@@ -106,15 +120,19 @@ pub(crate) async fn start(
             message: "the machine knew a device key made just now".to_owned(),
         });
     };
+    let mut challenge = *challenge;
     challenge.allow_credentials = passkeys;
     challenge.challenge = bind_passkey_challenge(
         &challenge.challenge,
         &saved.fingerprint,
         &device.fingerprint(),
     );
+    let (with_hosts, behind) = batch(&challenge, behind, &device.fingerprint());
     Ok(PendingSignIn {
         client: client.clone(),
         challenge,
+        with_hosts,
+        hosts: behind,
         registration,
         connection: Mutex::new(Some(Connection {
             ws,
@@ -123,6 +141,100 @@ pub(crate) async fn start(
             pass: machine.pass,
         })),
     })
+}
+
+/// `challenge`, bound already, with the challenges of the hosts behind the hub after it, each
+/// bound to its host's certificate and `device`: what one assertion signs to sign in to the hub
+/// and to each of them. A host whose challenge is not base64url is left out.
+fn batch(
+    challenge: &PasskeyChallenge,
+    hosts: Vec<HostChallenge>,
+    device: &str,
+) -> (PasskeyChallenge, Vec<HostChallenge>) {
+    let decode = |text: &str| URL_SAFE_NO_PAD.decode(text).ok();
+    let Some(mut bytes) = decode(&challenge.challenge) else {
+        return (challenge.clone(), Vec::new());
+    };
+    let mut batch = challenge.clone();
+    let mut kept = Vec::new();
+    for host in hosts {
+        let bound = bind_passkey_challenge(&host.challenge.challenge, &host.fingerprint, device);
+        let Some(host_bytes) = decode(&bound) else {
+            continue;
+        };
+        bytes.extend(host_bytes);
+        batch.expires_at = batch.expires_at.min(host.challenge.expires_at);
+        kept.push(host);
+    }
+    batch.challenge = URL_SAFE_NO_PAD.encode(bytes);
+    (batch, kept)
+}
+
+/// The challenge `assertion` signed, from its client data; `None` when it names none.
+fn signed(assertion: &PasskeyAssertion) -> Option<String> {
+    let json = URL_SAFE_NO_PAD
+        .decode(&assertion.response.client_data_json)
+        .ok()?;
+    let data: serde_json::Value = serde_json::from_slice(&json).ok()?;
+    data.get("challenge")?.as_str().map(str::to_owned)
+}
+
+/// Signs this device in to `host`, behind `hub`, through the hub, under `key`, the device key
+/// it signed in to the hub with, with `assertion`, which signed the host's challenge in a
+/// batch with the hub's; saves it once it says hello.
+async fn behind_hub(
+    client: &Client,
+    hub: &HostId,
+    key: &str,
+    host: HostChallenge,
+    assertion: PasskeyAssertion,
+) -> Result<Machine, Error> {
+    let local = |message: String| Error::Local { message };
+    let (mut saved, _) = unsaved(&[address::through_hub(hub)], &host.fingerprint).map_err(local)?;
+    let device = DeviceKey::from_pem(key).map_err(|err| local(format!("{err:#}")))?;
+    saved.device_key = key.to_owned();
+    let hello = ClientHello {
+        protocol_version: PROTOCOL_VERSION,
+        client: client.inner.client.clone(),
+        resume: Vec::new(),
+        pairing_code: None,
+        sign_in: true,
+        passkey: false,
+        deflate: false,
+    };
+    let via = Via::signing_in(
+        Some(host.host_id.clone()),
+        std::sync::Arc::downgrade(&client.inner.machines),
+        std::sync::Arc::clone(&client.inner.tunnels),
+        None,
+    );
+    let (ws, opened, _) =
+        supervisor::open(&saved.addresses, &saved.fingerprint, &device, hello, &via)
+            .await
+            .map_err(|message| Error::Unreachable { message })?;
+    // A host that knows the key already says hello: nothing left to sign.
+    let mut connection = Connection {
+        ws,
+        saved,
+        device: device.fingerprint(),
+        pass: None,
+    };
+    let answer = match opened {
+        Opened::Hello(hello) => ServerMessage::Hello(*hello),
+        Opened::SignIn { .. } => {
+            connection.send(SignIn::Passkey { assertion }).await?;
+            connection.answer(ANSWER_TIMEOUT).await?
+        }
+    };
+    if let ServerMessage::Hello(hello) = &answer
+        && hello.host_id != host.host_id
+    {
+        return Err(local(format!(
+            "the hub listed {} but another machine answered",
+            host.host_id
+        )));
+    }
+    connection.welcomed(client, answer).await
 }
 
 /// The routes through the Cloudflare relays of the hubs `hosts` goes through (`hub://`), as
@@ -215,6 +327,14 @@ impl PendingSignIn {
         self.challenge.clone()
     }
 
+    /// [`PendingSignIn::challenge`] with, on a hub, the challenges of the hosts behind it after
+    /// it, each bound to its host and this device: signed for a `SignIn::Passkey`, the one
+    /// assertion signs this device in to the hub and then, through it, to each of them, so one
+    /// Face ID does for all. The same as `challenge` for any other machine.
+    pub fn challenge_with_hosts(&self) -> PasskeyChallenge {
+        self.with_hosts.clone()
+    }
+
     /// What a new passkey is created from, to claim a machine or accept an invite with a new
     /// passkey; `None` while the machine takes neither.
     pub fn registration(&self) -> Option<PasskeyCreation> {
@@ -248,11 +368,51 @@ impl PendingSignIn {
         {
             *devices = discover::claim_devices(&self.client, hub, person).await;
         }
+        // An assertion over the hosts' challenges too signs in to them once on the hub.
+        let behind = match &sign_in {
+            SignIn::Passkey { assertion }
+                if !self.hosts.is_empty()
+                    && signed(assertion).as_deref() == Some(&self.with_hosts.challenge) =>
+            {
+                Some((assertion.clone(), connection.saved.device_key.clone()))
+            }
+            _ => None,
+        };
         connection.send(sign_in).await?;
         let answer = connection.answer(ANSWER_TIMEOUT).await?;
-        connection
+        let machine = connection
             .welcomed_linking(&self.client, answer, hub.map(|(hub, _)| hub))
-            .await
+            .await?;
+        if let Some((assertion, key)) = behind {
+            self.sign_in_behind(&machine.host_id, &key, &assertion)
+                .await;
+        }
+        Ok(machine)
+    }
+
+    /// Signs in to each host behind `hub` whose challenge the assertion signed, through the
+    /// hub, all at once, within [`BEHIND_HUB_TIMEOUT`]; one that refuses or does not answer is
+    /// logged and left for the device to sign in to later.
+    async fn sign_in_behind(&self, hub: &HostId, key: &str, assertion: &PasskeyAssertion) {
+        let tries = self.hosts.iter().map(|host| {
+            let host = host.clone();
+            async move {
+                let host_id = host.host_id.clone();
+                let result = tokio::time::timeout(
+                    BEHIND_HUB_TIMEOUT,
+                    behind_hub(&self.client, hub, key, host, assertion.clone()),
+                )
+                .await;
+                match result {
+                    Ok(Ok(machine)) => {
+                        info!(host = %host_id, name = %machine.name, "signed in through the hub")
+                    }
+                    Ok(Err(err)) => warn!(host = %host_id, "cannot sign in through the hub: {err}"),
+                    Err(_) => warn!(host = %host_id, "signing in through the hub timed out"),
+                }
+            }
+        });
+        futures_util::future::join_all(tries).await;
     }
 }
 

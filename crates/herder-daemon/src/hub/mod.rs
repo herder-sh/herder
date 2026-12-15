@@ -203,6 +203,14 @@ impl Server {
         if let Err(err) = issued {
             warn!("{err:#}");
         }
+        let asking = Arc::clone(&relays);
+        let carried = clients.carry_host_challenges(Arc::new(move |device| {
+            let relays = Arc::clone(&asking);
+            Box::pin(async move { relays.challenges(&device).await })
+        }));
+        if let Err(err) = carried {
+            warn!("{err:#}");
+        }
         Self {
             shared: Arc::new(Shared {
                 tls,
