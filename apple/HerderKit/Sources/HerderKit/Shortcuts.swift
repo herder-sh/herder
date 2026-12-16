@@ -11,7 +11,7 @@ import KeyboardShortcuts
 enum Shortcut: String, CaseIterable, Identifiable, Sendable {
     case newSession, newChat, speakToChat, reconnect, cheatSheet
     case sidebar, sessionList, inspector
-    case board, machines, providers, hub, bots, chats, skills, back
+    case board, machines, providers, hub, integrations, bots, chats, skills, back
     case commentSelection, dictate, send, find, previousMatch, nextMatch, terminal
     case previousArtifact, nextArtifact, fitWidth, zoomOut, actualSize, zoomIn, saveArtifact
 
@@ -33,7 +33,7 @@ enum Shortcut: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .newSession, .newChat, .speakToChat, .reconnect, .cheatSheet: .general
         case .sidebar, .sessionList, .inspector: .view
-        case .board, .machines, .providers, .hub, .bots, .chats, .skills, .back: .go
+        case .board, .machines, .providers, .hub, .integrations, .bots, .chats, .skills, .back: .go
         case .commentSelection, .dictate, .send, .find, .previousMatch, .nextMatch, .terminal: .session
         case .previousArtifact, .nextArtifact, .fitWidth, .zoomOut, .actualSize, .zoomIn, .saveArtifact: .artifacts
         }
@@ -49,7 +49,7 @@ enum Shortcut: String, CaseIterable, Identifiable, Sendable {
         case .sidebar: "Collapse or Expand the Sidebar"
         case .sessionList: "Hide or Show the Session List"
         case .inspector: "Events and Statistics"
-        case .board, .machines, .providers, .hub, .bots, .chats, .skills: section?.title ?? ""
+        case .board, .machines, .providers, .hub, .integrations, .bots, .chats, .skills: section?.title ?? ""
         case .back: "Back"
         case .dictate: "Dictate"
         case .send: "Send"
@@ -87,6 +87,7 @@ enum Shortcut: String, CaseIterable, Identifiable, Sendable {
         case .providers: .providers
         case .skills: .skills
         case .hub: .hub
+        case .integrations: .integrations
         default: nil
         }
     }
@@ -108,7 +109,7 @@ enum Shortcut: String, CaseIterable, Identifiable, Sendable {
         case .sidebar: KeyboardShortcut("\\", modifiers: [.command, .shift])
         case .sessionList: KeyboardShortcut("\\")
         case .inspector: KeyboardShortcut("i", modifiers: [.command, .option])
-        case .board, .machines, .providers, .hub, .bots, .chats, .skills:
+        case .board, .machines, .providers, .hub, .integrations, .bots, .chats, .skills:
             KeyboardShortcut(KeyEquivalent(section?.key ?? "1"))
         case .back, .previousArtifact: KeyboardShortcut("[")
         case .dictate: KeyboardShortcut("d", modifiers: [.command, .shift])

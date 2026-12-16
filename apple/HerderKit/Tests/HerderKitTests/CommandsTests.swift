@@ -134,11 +134,13 @@ struct CommandsTests {
     @Test func eachSectionHasItsOwnKey() throws {
         let fleet = try Fleet.demo()
         let sections = AppCommand.Section.allCases
-        #expect(sections.map(\.key) == ["1", "2", "3", "4", "5", "6", "7"])
-        #expect(sections.map(\.title) == ["Sessions", "Machines", "Providers", "Hub", "Bots", "Chats", "Skills"])
+        #expect(sections.map(\.key) == ["1", "2", "3", "4", "5", "6", "7", "8"])
+        #expect(sections.map(\.title) == ["Sessions", "Machines", "Providers", "Hub", "Integrations", "Bots", "Chats", "Skills"])
         #expect(CommandRoute(.go(.machines), fleet: fleet, item: .board) == .section(.machines))
         #expect(CommandRoute(.go(.bots), fleet: fleet, item: .board) == .section(.bots(nil)))
         #expect(CommandRoute(.go(.hub), fleet: fleet, item: .chats) == .section(.hub))
+        // The demo owns its machines, so it lists Integrations, fifth as in the sidebar.
+        #expect(CommandRoute(.go(.integrations), fleet: fleet, item: .board) == .section(.integrations))
         #expect(CommandRoute(.reconnect, fleet: fleet, item: .board) == .reconnect)
     }
 }

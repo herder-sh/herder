@@ -14,7 +14,8 @@ struct ShortcutsTests {
         let expected: [Shortcut: String] = [
             .newSession: "⌘N", .newChat: "⌥⌘N", .speakToChat: "⌃⌥⌘D", .reconnect: "⌘R", .cheatSheet: "⌘/",
             .sidebar: "⇧⌘\\", .sessionList: "⌘\\", .inspector: "⌥⌘I",
-            .board: "⌘1", .machines: "⌘2", .providers: "⌘3", .hub: "⌘4", .bots: "⌘5", .chats: "⌘6", .skills: "⌘7",
+            .board: "⌘1", .machines: "⌘2", .providers: "⌘3", .hub: "⌘4", .integrations: "⌘5", .bots: "⌘6", .chats: "⌘7",
+            .skills: "⌘8",
             .back: "⌘[",
             .commentSelection: "⇧⌘M", .dictate: "⇧⌘D", .send: "⌘↩", .find: "⌘F", .previousMatch: "⇧⌘G", .nextMatch: "⌘G", .terminal: "⌘`",
             .previousArtifact: "⌘[", .nextArtifact: "⌘]", .fitWidth: "⌘9", .zoomOut: "⌘-", .actualSize: "⌘0",
