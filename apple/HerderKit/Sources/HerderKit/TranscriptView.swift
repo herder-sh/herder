@@ -248,7 +248,7 @@ struct NoticeLine: View {
                         .rotationEffect(.degrees(expanded ? 90 : 0))
                         .foregroundStyle(Theme.tertiary)
                         .frame(width: Space.p16, height: Space.p16)
-                        .contentShape(.rect)
+                        .hitOutset()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(expanded ? "Show less" : "Show more")

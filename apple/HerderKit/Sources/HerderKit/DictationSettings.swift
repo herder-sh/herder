@@ -2,6 +2,12 @@ import SwiftUI
 
 // screen: dictation-settings
 struct DictationSettings: View {
+    /// Who sizes and removes Apple's shared speech models: the system the app runs on.
+    #if os(macOS)
+    static let sharedModelsNote = "macOS manages the size and removal of shared Apple speech models."
+    #else
+    static let sharedModelsNote = "iOS manages the size and removal of shared Apple speech models."
+    #endif
     @AppStorage(Dictation.Engine.preferenceKey) private var engine: Dictation.Engine = Dictation.Engine.defaultEngine
     @AppStorage(ComposerWhisper.Model.preferenceKey) private var whisperModel: ComposerWhisper.Model = .turbo
     @AppStorage(Dictation.Engine.languagePreferenceKey) private var languages = Dictation.Engine.defaultLanguages
@@ -83,7 +89,7 @@ struct DictationSettings: View {
                         confirmingRemoval = true
                     }
                         .disabled(busy || appleReserved.isEmpty)
-                    Text("macOS manages the size and removal of shared Apple speech models.")
+                    Text(Self.sharedModelsNote)
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 if busy {

@@ -29,3 +29,24 @@ private struct HitTarget: ViewModifier {
             .contentShape(.rect)
     }
 }
+
+extension View {
+    /// Grows a small control's hit area out to the platform's minimum without moving or
+    /// resizing it: for a glyph in an overlay, a chip or a line of text, where `hitTarget()`'s
+    /// larger frame would push the layout about.
+    func hitOutset() -> some View {
+        modifier(HitOutset())
+    }
+}
+
+private struct HitOutset: ViewModifier {
+    @Environment(\.minimumHitSize) private var minimum
+    @State private var size = CGSize.zero
+
+    func body(content: Content) -> some View {
+        let short = min(size.width, size.height)
+        content
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+            .contentShape(.rect.inset(by: -max(0, (minimum - short) / 2)))
+    }
+}

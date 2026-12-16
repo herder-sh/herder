@@ -582,7 +582,7 @@ struct ChildBanner: View {
             .padding(.horizontal, Space.p8)
             .frame(height: ControlHeight.sm)
             .surface(radius: Radius.sm, fill: Theme.raised)
-            .contentShape(.rect)
+            .hitOutset()
     }
 }
 

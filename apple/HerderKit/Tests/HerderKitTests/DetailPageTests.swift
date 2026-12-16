@@ -256,3 +256,17 @@ struct SettingsPatternTests {
         #expect(PageNavigator(scope: "tab.board") != PageNavigator(scope: "tab.chats"))
     }
 }
+
+struct HeaderWidthsTests {
+    /// Remote access's "Import WireGuard config…" squeezed its title into a narrow column on the
+    /// iPhone: actions that leave the title too little room go under it.
+    @Test func actionsGoUnderATitleTheyCrowd() {
+        #expect(HeaderWidths(header: 390, title: 220, actions: 230).stacks)
+        #expect(!HeaderWidths(header: 390, title: 120, actions: 44).stacks)
+    }
+
+    @Test func noActionsOrNoWidthYetStaysOnOneLine() {
+        #expect(!HeaderWidths(header: 390, title: 500, actions: 0).stacks)
+        #expect(!HeaderWidths(header: 0, title: 220, actions: 230).stacks)
+    }
+}

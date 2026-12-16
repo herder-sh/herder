@@ -508,6 +508,7 @@ private struct SessionPane: View {
         }
         .modifier(HeaderMenuStyle(applies: !inToolbar))
         .help("More actions")
+        .accessibilityLabel("Session Actions")
     }
 
     // MARK: Controls
@@ -1090,6 +1091,9 @@ struct DraftSessionView: View {
     /// The fleet's start of the session, followed while this view is open.
     @State private var sent: Task<Result<SessionKey, any Error>, Never>?
     @State private var picking = false
+    /// The heading's sizes, which follow the reader's text size.
+    @ScaledMetric(relativeTo: .title) private var headingSize: CGFloat = 24
+    @ScaledMetric(relativeTo: .title) private var wideHeadingSize: CGFloat = 30
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
     /// A phone's width: the chat sits closer to the edges and the footer says less.
@@ -1250,7 +1254,7 @@ struct DraftSessionView: View {
     /// What it asks, with where it runs as a button that picks another project; a chat just
     /// asks, as it runs in no project.
     @ViewBuilder private var heading: some View {
-        let font = Font.system(size: compact ? 24 : 30, weight: .medium)
+        let font = Font.system(size: compact ? headingSize : wideHeadingSize, weight: .medium)
         if draft.isChat {
             Text("Ask anything").font(font).foregroundStyle(Theme.text)
         } else {
@@ -1262,9 +1266,9 @@ struct DraftSessionView: View {
         let project = Button { picking = true } label: {
             HStack(spacing: 8) {
                 ProjectIcon(projectId: draft.projectId ?? draft.repo, name: place,
-                            image: fleet.projectIcon(draft.projectId), size: compact ? 24 : 30)
+                            image: fleet.projectIcon(draft.projectId), size: compact ? headingSize : wideHeadingSize)
                 Text("\(machine?.name ?? "")/\(place)").lineLimit(1).truncationMode(.middle)
-                SwiftUI.Image(systemName: "chevron.down").font(.system(size: compact ? 13 : 15, weight: .bold))
+                SwiftUI.Image(systemName: "chevron.down").font(.system(size: (compact ? headingSize : wideHeadingSize) / 2, weight: .bold))
                     .foregroundStyle(Theme.secondary)
             }
             .contentShape(.rect)

@@ -186,6 +186,9 @@ struct RequestCard: View {
                 .foregroundStyle(Theme.text)
                 .lineLimit(1)
                 .truncationMode(.tail)
+                // Whole before the age: at the largest text sizes it was "Questi…" beside
+                // "3 min. ago" on two lines.
+                .layoutPriority(1)
             if let step = request.step {
                 StepDots(number: step.number, of: step.of)
             } else if request.more > 0 {
@@ -195,6 +198,7 @@ struct RequestCard: View {
             // "now", "5 min. ago", "11 mo. ago": as the system says how long ago, never "340d".
             Text(request.since, format: .relative(presentation: .named, unitsStyle: .abbreviated))
                 .font(Theme.meta).foregroundStyle(Theme.tertiary)
+                .lineLimit(1)
         }
     }
 
@@ -314,6 +318,7 @@ struct RequestCard: View {
                     .foregroundStyle(typed.isEmpty ? Theme.tertiary : Theme.onAccent)
                     .frame(width: 24, height: 24)
                     .primaryFill(in: .circle, on: !typed.isEmpty)
+                    .hitOutset()
             }
             .buttonStyle(.plain)
             .disabled(typed.isEmpty)
@@ -384,13 +389,23 @@ private struct FitsOrScrolls<Content: View>: View {
     var anchor: UnitPoint = .top
     @ViewBuilder let content: Content
 
+    private var scroll: some View {
+        ScrollView { content }
+            .defaultScrollAnchor(anchor, for: .initialOffset)
+            .scrollIndicatorsFlash(onAppear: true)
+            .frame(minHeight: least, maxHeight: most)
+    }
+
     var body: some View {
         ViewThatFits(in: .vertical) {
             content
-            ScrollView { content }
-                .defaultScrollAnchor(anchor, for: .initialOffset)
-                .scrollIndicatorsFlash(onAppear: true)
-                .frame(minHeight: least, maxHeight: most)
+            if anchor == .top {
+                // The choices fade where they are cut off, as more to scroll to: cut mid-line,
+                // "Firefox" read as broken.
+                scroll.fadesLowerEdge()
+            } else {
+                scroll
+            }
         }
     }
 }

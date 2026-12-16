@@ -457,6 +457,7 @@ struct AddMenu: View {
         }
         .modifier(AddMenuStyle(inHeader: inHeader, compact: compact))
         .help("Add a device of yours or a machine")
+        .accessibilityLabel("Add")
         .accessibilityIdentifier("add")
     }
 }
@@ -507,6 +508,9 @@ struct NeedsYouSection: View {
 struct NeedsYouCard: View {
     let problem: HubProblem
     let action: () -> Void
+    /// The glyph's column, as wide as the glyph at the text size: at a fixed 20 points the
+    /// largest sizes drew it over the card's edge.
+    @ScaledMetric(relativeTo: .callout) private var markWidth: CGFloat = 20
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -520,7 +524,11 @@ struct NeedsYouCard: View {
                 mark
                 VStack(alignment: .leading, spacing: Space.p8) {
                     text
-                    button
+                    // Under the text it may shorten: whole, the largest sizes pushed the card
+                    // past the screen's margins.
+                    Button(problem.action, action: action)
+                        .buttonStyle(.secondary)
+                        .controlSize(.small)
                 }
                 Spacer(minLength: 0)
             }
@@ -536,7 +544,7 @@ struct NeedsYouCard: View {
         Image(systemName: problem.symbol)
             .font(.callout.weight(.semibold))
             .foregroundStyle(Theme.attention)
-            .frame(width: 20)
+            .frame(width: markWidth)
     }
 
     private var text: some View {

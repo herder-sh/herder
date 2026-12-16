@@ -592,7 +592,7 @@ struct Sidebar: View {
                 }
             if !query.isEmpty {
                 Button { query = "" } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.tertiary)
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.tertiary).hitOutset()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clear Search")
@@ -837,6 +837,11 @@ struct ProjectSessions: View {
             tree.toggleArchived(fleet: fleet, undoManager: undoManager)
         }
         .equatable()
+        #if os(iOS)
+        // iOS takes an equatable row's list-row settings only from outside it: inside, its
+        // separators and black cell background came back.
+        .taskListRow()
+        #endif
     }
 
     /// Whether `sessions` run on more than one machine, so their rows name theirs.

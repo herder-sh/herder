@@ -73,8 +73,9 @@ struct ProjectIconRow: View {
                     PhotosPicker(selection: $photo, matching: .images) { Label("Photo Library", systemImage: "photo") }
                     Button { choosingFile = true } label: { Label("Files…", systemImage: "folder") }
                 } label: {
-                    label("Choose Image…")
+                    Text("Choose Image…")
                 }
+                .menuStyle(.button).buttonStyle(.secondary).menuIndicator(.hidden)
                 #else
                 button("Choose Image…") { choosingFile = true }
                 #endif
@@ -105,18 +106,9 @@ struct ProjectIconRow: View {
         return project.icon == nil ? "None found in the clone" : "Found in the clone"
     }
 
-    private func label(_ title: String) -> some View {
-        Text(title)
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(Theme.text)
-            .padding(.horizontal, 12)
-            .frame(height: 32)
-            .background(Theme.raised, in: .rect(cornerRadius: 7))
-    }
-
     private func button(_ title: String, action: @escaping () async -> Void) -> some View {
-        Button { Task { await action() } } label: { label(title) }
-            .buttonStyle(.plain)
+        Button(title) { Task { await action() } }
+            .buttonStyle(.secondary)
     }
 
     private func pick(_ result: Result<URL, any Error>) async {

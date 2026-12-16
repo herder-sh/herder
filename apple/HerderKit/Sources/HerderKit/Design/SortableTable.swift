@@ -296,6 +296,7 @@ struct DataRow<Leading: View, Accessories: View, Items: View>: View {
     private var subtitleTone: Tone?
     @State private var hovered = false
     @Environment(\.touchLayout) private var touch
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     init(title: String, subtitle: String = "", titleTruncation: Text.TruncationMode = .tail,
          open: (() -> Void)? = nil, @ViewBuilder leading: () -> Leading,
@@ -340,7 +341,15 @@ struct DataRow<Leading: View, Accessories: View, Items: View>: View {
                 // move them.
                 VStack(alignment: .leading, spacing: Space.p2) {
                     titleText
-                    if twoLines {
+                    if twoLines && typeSize.isAccessibilitySize {
+                        // Their own line at the largest sizes: beside the subtitle, a usage
+                        // meter and "70% weekly left" ran off an iPhone mini's screen.
+                        if !subtitle.isEmpty { subtitleText }
+                        if hasAccessories {
+                            HStack(spacing: Space.p6) { accessories }
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    } else if twoLines {
                         HStack(alignment: .firstTextBaseline, spacing: Space.p8) {
                             subtitleText
                             Spacer(minLength: Space.p8)

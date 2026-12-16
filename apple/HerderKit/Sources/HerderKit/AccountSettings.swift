@@ -286,6 +286,10 @@ struct AddAccountSheet: View {
             Spacer()
             Button(sending ? "Adding…" : Self.title(chosen.count, endpoint: draft.sendsEndpoint)) { add() }
                 .buttonStyle(.primary)
+                // Its words before the hint's, which wraps instead: its count shortened to
+                // "machin…". No wider than the footer: fixed, the largest text sizes pushed the
+                // sheet off the screen.
+                .layoutPriority(1)
                 .disabled(chosen.isEmpty || !draft.complete || sending)
                 .keyboardShortcut(.defaultAction)
         }

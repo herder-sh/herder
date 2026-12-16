@@ -238,7 +238,7 @@ struct TerminalPane: View {
                     .padding(.horizontal, Space.p8)
                     .frame(height: ControlHeight.sm)
                     .background(index == store.selected ? Theme.raised : .clear, in: .rect(cornerRadius: Radius.sm))
-                    .contentShape(.rect)
+                    .hitOutset()
                 }
                 .buttonStyle(.plain)
             }

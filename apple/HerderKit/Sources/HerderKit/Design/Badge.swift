@@ -32,7 +32,10 @@ struct Badge: View {
         }
         .font(Theme.caption)
         .frame(minHeight: 18)
-        .fixedSize()
+        // Its whole words before its neighbours', but no wider than its place: fixed, a long
+        // state ("127.0.0.1:…: connecting: Connection refused…") ran off the iPhone's screen.
+        .fixedSize(horizontal: false, vertical: true)
+        .layoutPriority(1)
     }
 }
 

@@ -102,6 +102,11 @@ struct BotSessions: View {
             tree.toggleArchived(fleet: fleet, undoManager: undoManager)
         }
         .equatable()
+        #if os(iOS)
+        // iOS takes an equatable row's list-row settings only from outside it: inside, its
+        // separators and black cell background came back.
+        .taskListRow()
+        #endif
     }
 
     /// "Archived · N", which shows or hides the archived tasks.

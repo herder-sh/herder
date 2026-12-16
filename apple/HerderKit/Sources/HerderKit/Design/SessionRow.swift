@@ -213,7 +213,12 @@ struct CatchingUpMark: View {
         // Empty while it shows nothing, and still in the view, for its timer.
         HStack(spacing: 4) {
             if catchingUp && behindLong {
-                ProgressView().controlSize(.mini).tint(Theme.secondary)
+                // On a line of text, which rows line up by their first baseline: the spinner's
+                // own baseline sat under the title, and its row grew while it showed.
+                Text(verbatim: "0").font(Theme.meta).hidden()
+                    .frame(width: 16)
+                    .overlay { ProgressView().controlSize(.mini).tint(Theme.secondary) }
+                    .accessibilityElement()
                     .accessibilityLabel("Catching up")
                     .accessibilityIdentifier("catchingUp")
                 if labelled {

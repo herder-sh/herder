@@ -64,7 +64,13 @@ private struct HerderButtonBody: View {
             .lineLimit(1)
             .foregroundStyle(foreground)
             .padding(.horizontal, small ? Space.p8 : size == .large ? Space.p16 : Space.p12)
+            #if os(macOS)
             .frame(minHeight: ControlHeight.of(size), maxHeight: ControlHeight.of(size))
+            #else
+            // As tall as its words at the larger text sizes: held to its height, "Scan QR
+            // Code…" lost its tops and tails.
+            .frame(minHeight: ControlHeight.of(size))
+            #endif
             .background(fill, in: shape)
             .overlay(shape.strokeBorder(border))
             .shadow(color: .black.opacity(kind == .ghost ? 0 : 0.08), radius: 0.5, y: 0.5)

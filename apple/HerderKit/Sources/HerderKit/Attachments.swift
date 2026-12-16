@@ -298,7 +298,7 @@ struct FileChip: View {
             Text(FileAttachment.size(size)).foregroundStyle(Theme.tertiary).monospacedDigit().fixedSize()
             if let remove {
                 Button(action: remove) {
-                    SwiftUI.Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.tertiary)
+                    SwiftUI.Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.tertiary).hitOutset()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Remove \(name)")
@@ -403,6 +403,7 @@ struct AttachmentStrip: View {
                             Button { remove(index) } label: {
                                 SwiftUI.Image(systemName: "xmark.circle.fill")
                                     .foregroundStyle(Theme.text, .ground)
+                                    .hitOutset()
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel("Remove image \(index + 1)")

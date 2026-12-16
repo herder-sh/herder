@@ -531,7 +531,7 @@ struct ProvidersView: View {
                         .rotationEffect(.degrees(showsModels ? 90 : 0))
                 }
                 .frame(minHeight: Theme.sectionHeight)
-                .contentShape(.rect)
+                .hitOutset()
             }
             .buttonStyle(.plain)
             if showsModels {

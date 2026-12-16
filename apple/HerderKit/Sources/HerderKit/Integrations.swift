@@ -452,6 +452,9 @@ private struct IntegrationRow: View {
                 Button("Set up", action: setUp)
                     .buttonStyle(.secondary).controlSize(.small)
                     .disabled(!canSetUp)
+                    // On the subtitle's line: at its full hit height it pushed the subtitle
+                    // down from the name, off the row's other lines.
+                    .padding(.vertical, -Space.p8)
                     .accessibilityIdentifier("set-up-\(id)")
             }
         }

@@ -660,13 +660,9 @@ struct AccountPage: View {
                             }
                         } label: {
                             Text("Remove Account…")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(Theme.danger)
-                                .padding(.horizontal, 12)
-                                .frame(height: 32)
-                                .background(Theme.raised, in: .rect(cornerRadius: 7))
                         }
-                        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+                        // The single machine's DangerButton's look, with its hit area.
+                        .menuStyle(.button).buttonStyle(.danger).menuIndicator(.hidden)
                         .fixedSize()
                         .accessibilityIdentifier("account-remove")
                     }

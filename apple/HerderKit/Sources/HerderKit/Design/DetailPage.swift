@@ -20,6 +20,8 @@ struct DetailPage<Leading: View, Actions: View, Content: View>: View {
     /// raised in the index; the index's own jump picks it at once.
     @State private var reached: Set<String> = []
     @State private var picked: String?
+    /// The header's widths, for whether its actions go under its title on a phone.
+    @State private var widths = HeaderWidths()
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
@@ -44,7 +46,15 @@ struct DetailPage<Leading: View, Actions: View, Content: View>: View {
                         header
                         content
                     }
+                    #if os(iOS)
+                    // The screen's width at most: a row that would not fit widened the whole
+                    // column past the phone's edges, cutting every section off at both.
+                    .containerRelativeFrame(.horizontal, alignment: .leading) { width, _ in
+                        min(Theme.settingsWidth, max(0, width - 2 * Theme.margin))
+                    }
+                    #else
                     .frame(maxWidth: Theme.settingsWidth, alignment: .leading)
+                    #endif
                     .padding(.horizontal, Theme.margin)
                     .padding(.bottom, 32)
                     .frame(maxWidth: .infinity)
@@ -75,30 +85,54 @@ struct DetailPage<Leading: View, Actions: View, Content: View>: View {
     }
 
     private var header: some View {
-        HStack(alignment: .center, spacing: 12) {
-            leading
-            VStack(alignment: .leading, spacing: 4) {
-                // The title keeps its width: the chip goes under it where both do not fit.
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 10) {
-                        Text(title).font(Theme.page).foregroundStyle(Theme.text).lineLimit(1)
-                        if let chip { chip }
-                    }
-                    // In the touch layout a long title wraps to a second line, no more, rather than being cut.
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(title).font(Theme.page).foregroundStyle(Theme.text).lineLimit(touch ? 2 : 1)
-                        if let chip { chip }
-                    }
+        Group {
+            if touch && widths.stacks {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(alignment: .center, spacing: 12) { leading; titleBlock }
+                    actionRow
                 }
-                if !status.isEmpty {
-                    Text(status).font(Theme.body).foregroundStyle(Theme.secondary).lineLimit(2)
+            } else {
+                HStack(alignment: .center, spacing: 12) {
+                    leading
+                    titleBlock
+                    Spacer(minLength: 8)
+                    actionRow.layoutPriority(1)
                 }
             }
-            Spacer(minLength: 8)
-            HStack(spacing: 8) { actions }
-                .layoutPriority(1)
+        }
+        // On a phone, the actions go under the title where both do not fit its line: beside
+        // it, a wide one ("Import WireGuard config…") squeezed the title to a word a line.
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { widths.header = $0 }
+        .background(alignment: .leading) {
+            Text(title).font(Theme.page).lineLimit(1).fixedSize().hidden()
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { widths.title = $0 }
         }
         .padding(.top, 22)
+    }
+
+    private var actionRow: some View {
+        HStack(spacing: 8) { actions }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { widths.actions = $0 }
+    }
+
+    private var titleBlock: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            // The title keeps its width: the chip goes under it where both do not fit.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) {
+                    Text(title).font(Theme.page).foregroundStyle(Theme.text).lineLimit(1)
+                    if let chip { chip }
+                }
+                // In the touch layout a long title wraps to a second line, no more, rather than being cut.
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(Theme.page).foregroundStyle(Theme.text).lineLimit(touch ? 2 : 1)
+                    if let chip { chip }
+                }
+            }
+            if !status.isEmpty {
+                Text(status).font(Theme.body).foregroundStyle(Theme.secondary).lineLimit(2)
+            }
+        }
     }
 }
 
@@ -255,7 +289,7 @@ struct AboutSection<Content: View>: View {
                         .rotationEffect(.degrees(expanded ? 90 : 0))
                 }
                 .frame(minHeight: 24)
-                .contentShape(.rect)
+                .hitOutset()
             }
             .buttonStyle(.plain)
             .accessibilityLabel(expanded ? "Hide About" : "Show About")
@@ -380,4 +414,18 @@ struct SaveMark: View {
         }
     }
     .frame(width: 960, height: 760)
+}
+
+/// A page header's width, its title's on one line and its actions': on a phone the actions go
+/// under the title when the title and they do not fit its line together.
+struct HeaderWidths: Equatable {
+    var header: CGFloat = 0
+    var title: CGFloat = 0
+    var actions: CGFloat = 0
+
+    /// Whether the actions go under the title: only when there are some, the title wider than
+    /// the room they leave it.
+    var stacks: Bool {
+        actions > 0 && header > 0 && title + 8 + 12 + actions > header
+    }
 }

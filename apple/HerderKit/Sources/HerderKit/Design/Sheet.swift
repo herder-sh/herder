@@ -17,6 +17,7 @@ struct SheetScaffold<Content: View, Footer: View>: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.touchLayout) private var touch
     @Environment(\.sheetRoom) private var room
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(spacing: 0) {
@@ -42,12 +43,20 @@ struct SheetScaffold<Content: View, Footer: View>: View {
                     .padding(.bottom, Space.p20)
             }
             Rectangle().fill(Theme.stroke).frame(height: 1)
-            HStack(spacing: Space.p12) {
-                if !hint.isEmpty {
-                    Text(LocalizedStringKey(hint)).font(Theme.meta).foregroundStyle(Theme.tertiary)
-                        .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+            Group {
+                if typeSize.isAccessibilitySize {
+                    // The hint over the buttons at the largest sizes: beside them it was down
+                    // to a letter a line.
+                    VStack(alignment: .leading, spacing: Space.p8) {
+                        if !hint.isEmpty { hintText }
+                        HStack(spacing: Space.p12) { footer }
+                    }
+                } else {
+                    HStack(spacing: Space.p12) {
+                        if !hint.isEmpty { hintText }
+                        footer
+                    }
                 }
-                footer
             }
             .padding(.horizontal, Space.p20)
             .padding(.vertical, Space.p16)
@@ -67,6 +76,11 @@ struct SheetScaffold<Content: View, Footer: View>: View {
         .presentationBackground(Theme.sheet)
         #endif
         .forcedColorScheme()
+    }
+
+    private var hintText: some View {
+        Text(LocalizedStringKey(hint)).font(Theme.meta).foregroundStyle(Theme.tertiary)
+            .lineLimit(2).fixedSize(horizontal: false, vertical: true)
     }
 }
 
