@@ -42,3 +42,17 @@ struct RelativeTime: View {
     .padding()
     .background(Theme.canvas)
 }
+
+/// How long something has run, as the UI shows it: "42s", "3m 12s", "1h 4m", "2d 5h". Days take
+/// over from hours, so a turn left running for weeks never reads "1 143h".
+enum Elapsed {
+    static func text(_ seconds: TimeInterval, width: Duration.UnitsFormatStyle.UnitWidth = .narrow) -> String {
+        Duration.seconds(max(0, seconds.rounded()))
+            .formatted(.units(allowed: [.days, .hours, .minutes, .seconds], width: width, maximumUnitCount: 2))
+    }
+
+    /// A running clock: "4:07" under an hour, else as `text`.
+    static func clock(_ seconds: TimeInterval) -> String {
+        seconds < 3600 ? Duration.seconds(max(0, seconds)).formatted(.time(pattern: .minuteSecond)) : text(seconds)
+    }
+}

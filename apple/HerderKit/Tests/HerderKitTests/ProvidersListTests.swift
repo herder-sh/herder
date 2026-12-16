@@ -56,6 +56,11 @@ struct ProvidersListTests {
         let spare = try login("claude", "spare@example.com")
         #expect(ProviderAccountRow.state(spare).text == "Fallback")
         #expect(ProviderAccountRow.state(hubSam).text == "Ready")
+        // Out of its session window it is not ready, though it is signed in.
+        var spent = hubSam
+        spent.session = WindowLeft(percentUsed: 100, resets: "2h 10m")
+        #expect(ProviderAccountRow.state(spent).text == "At limit")
+        #expect(ProviderAccountRow.state(spent).tone == .danger)
         // The same email as a Codex login is a row of Codex's.
         let codex = try login("codex", "sam@example.com")
         #expect(codex.subtitle == "ChatGPT" && !codex.throughHub)

@@ -522,7 +522,7 @@ struct YouSections: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.p24) {
             VStack(alignment: .leading, spacing: Space.p8) {
-                SectionHeader("Passkeys", count: you.passkeys.count).padding(.horizontal, Space.p4)
+                SectionHeader("Passkeys", count: you.passkeys.count)
                 SettingsGroup {
                     ForEach(you.passkeys) { passkey in
                         passkeyRow(passkey)
@@ -533,7 +533,7 @@ struct YouSections: View {
                 }
             }
             VStack(alignment: .leading, spacing: Space.p8) {
-                SectionHeader("Devices", count: you.devices.count).padding(.horizontal, Space.p4)
+                SectionHeader("Devices", count: you.devices.count)
                 SettingsGroup {
                     ForEach(Array(you.devices.enumerated()), id: \.element.id) { index, device in
                         if index > 0 { RowDivider() }
@@ -549,12 +549,11 @@ struct YouSections: View {
                 if signOutOf != nil {
                     Text(Self.switchesNote).font(Theme.meta).foregroundStyle(Theme.tertiary)
                         .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, Space.p4)
                 }
             }
             if let approveBrowser {
                 VStack(alignment: .leading, spacing: Space.p8) {
-                    SectionHeader("Browsers").padding(.horizontal, Space.p4)
+                    SectionHeader("Browsers")
                     SettingsGroup {
                         AddRow(title: Self.adding("Approve a browser"), action: approveBrowser)
                             .accessibilityIdentifier("you-approve-browser")
@@ -562,7 +561,7 @@ struct YouSections: View {
                 }
             }
             VStack(alignment: .leading, spacing: Space.p8) {
-                SectionHeader("Recovery").padding(.horizontal, Space.p4)
+                SectionHeader("Recovery")
                 SettingsGroup {
                     DataRow(title: "If you lose your devices", subtitle: Self.cover(you), open: recovery) {
                         EmptyView()

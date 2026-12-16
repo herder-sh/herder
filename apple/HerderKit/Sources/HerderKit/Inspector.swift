@@ -284,10 +284,9 @@ private struct MomentLine<Content: View>: View {
 }
 
 enum InspectorFormat {
-    /// "42s", "3m 12s", "1h 4m".
+    /// "42s", "3m 12s", "1h 4m", "2d 5h".
     static func duration(_ seconds: TimeInterval) -> String {
-        let units: Set<Duration.UnitsFormatStyle.Unit> = seconds >= 3600 ? [.hours, .minutes] : [.minutes, .seconds]
-        return Duration.seconds(max(0, seconds.rounded())).formatted(.units(allowed: units, width: .narrow))
+        Elapsed.text(seconds)
     }
 }
 

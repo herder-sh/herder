@@ -80,7 +80,7 @@ extension HubProblem {
                 id: "herder-update", suggestion: true, symbol: "arrow.up",
                 title: "herder \(newest) is out",
                 detail: versions.count == 1 ? "\(names) \(run) \(versions.first ?? "")." : "\(names) \(run) an older herder.",
-                action: behind.count == 1 ? "Update" : "Update All \(behind.count)",
+                action: behind.count == 1 ? "Update" : "Update All (\(behind.count))",
                 fix: .updateHerder(behind.map { $0.machine.hostId })))
         }
         let clis = overview.updatable
@@ -107,7 +107,7 @@ extension HubProblem {
         guard !ready.isEmpty else {
             return HubProblem(id: "not-on-hub", symbol: "externaldrive.badge.exclamationmark", title: title,
                               detail: "Update herder on \(oldNames) first, then link \(old.count == 1 ? "it" : "them").",
-                              action: old.count == 1 ? "Update" : "Update All \(old.count)",
+                              action: old.count == 1 ? "Update" : "Update All (\(old.count))",
                               fix: .updateHerder(old.map(\.hostId)))
         }
         var detail = "Your other devices don’t get \(machines.count == 1 ? "it" : "them") on their own."

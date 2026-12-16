@@ -85,6 +85,9 @@ struct SetupTests {
         let old = HubProblem.linkToHub([machines[1]])
         #expect(old?.title == "1 machine isn’t on your hub")
         #expect(old?.fix == .updateHerder([machines[1].hostId]) && old?.action == "Update")
+        // Two to update first: the count in brackets, as Providers' Update All (3) writes it.
+        machines[0].herderVersion = "0.29.4"
+        #expect(HubProblem.linkToHub([machines[0], machines[1]])?.action == "Update All (2)")
         #expect(HubProblem.linkToHub([]) == nil)
         // It needs you.
         let found = HubProblem.found(machines: [], overview: overview([]), unclaimed: false, directory: nil,

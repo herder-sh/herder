@@ -175,8 +175,7 @@ private struct RunTime: View {
     }
 
     private func text(at now: Date) -> some View {
-        Text(Duration.seconds(session.runTime(at: now).rounded())
-            .formatted(.units(allowed: [.hours, .minutes, .seconds], width: .narrow, maximumUnitCount: 2)))
+        Text(Elapsed.text(session.runTime(at: now)))
             .help("Time spent working")
     }
 }

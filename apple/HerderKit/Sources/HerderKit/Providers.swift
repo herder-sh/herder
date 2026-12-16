@@ -834,9 +834,11 @@ struct ProviderAccountRow: View {
         return parts.compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
-    /// The login's state as a dot and a word: signed out somewhere, fallback-only, else ready.
+    /// The login's state as a dot and a word: signed out somewhere, out of a limit window,
+    /// fallback-only, else ready. One at 0% left is not ready, whatever its sign-in says.
     nonisolated static func state(_ login: ProviderAccounts.Login) -> (text: String, tone: Tone) {
         if login.on.contains(where: { !$0.signedOut.isEmpty }) { return ("Signed out", .warning) }
+        if let tightest = login.tightest, tightest.window.percentLeft.rounded() <= 0 { return ("At limit", .danger) }
         if !login.fallbackOn.isEmpty { return ("Fallback", .neutral) }
         return ("Ready", .success)
     }

@@ -268,6 +268,8 @@ private struct NeedsYou: View {
     @Environment(\.pageMargin) private var margin
     /// How tall the cards are together.
     @State private var height: CGFloat = 0
+    /// Whether more cards are below the pinned area's edge, which then fades out to say so.
+    @State private var moreBelow = false
     /// The most the cards take above the tasks: about two compact cards, and no more than a
     /// third of the Board, so a short window still shows its tasks below.
     private var tallest: CGFloat { min(280, board / 3) }
@@ -296,6 +298,20 @@ private struct NeedsYou: View {
                 }
                 .frame(height: min(height, tallest))
                 .scrollBounceBehavior(.basedOnSize)
+                .onScrollGeometryChange(for: Bool.self) { geometry in
+                    geometry.contentOffset.y + geometry.containerSize.height < geometry.contentSize.height - 1
+                } action: { _, below in
+                    moreBelow = below
+                }
+                .overlay(alignment: .bottom) {
+                    if moreBelow {
+                        Rectangle().fill(.ground)
+                            .mask(LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom))
+                            .frame(height: Space.p32)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
             }
             .padding(.horizontal, margin)
             .padding(.bottom, 4)

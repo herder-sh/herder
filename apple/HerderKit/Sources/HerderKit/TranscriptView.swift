@@ -803,8 +803,7 @@ private struct WorkingLine: View {
                 Text(waiting ? "Waiting for the agent to take it…" : "Working…")
                     .foregroundStyle(Theme.secondary)
                 if let since {
-                    Text(Duration.seconds(max(0, context.date.timeIntervalSince(since)))
-                        .formatted(.time(pattern: .minuteSecond)))
+                    Text(Elapsed.clock(context.date.timeIntervalSince(since)))
                         .monospacedDigit()
                         .foregroundStyle(Theme.tertiary)
                 }

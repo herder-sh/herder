@@ -22,7 +22,9 @@ struct SheetScaffold<Content: View, Footer: View>: View {
         VStack(spacing: 0) {
             HStack(alignment: .top, spacing: Space.p12) {
                 VStack(alignment: .leading, spacing: Space.p4) {
+                    // As tall as the close button, so the title's line sits level with its ×.
                     Text(title).font(Theme.heading).foregroundStyle(Theme.text)
+                        .frame(minHeight: ControlHeight.md)
                     if !subtitle.isEmpty {
                         Text(subtitle).font(Theme.body).foregroundStyle(Theme.secondary)
                     }

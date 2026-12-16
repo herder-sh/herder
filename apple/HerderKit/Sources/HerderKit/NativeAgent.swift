@@ -455,8 +455,7 @@ private struct AgentRunTime: View {
     }
 
     private func text(at now: Date) -> some View {
-        Label(Duration.seconds((agent.duration(at: now) ?? 0).rounded())
-            .formatted(.units(allowed: [.hours, .minutes, .seconds], width: .narrow, maximumUnitCount: 2)),
+        Label(Elapsed.text(agent.duration(at: now) ?? 0),
               systemImage: "clock")
             .labelStyle(.titleAndIcon)
             .help("Time the agent ran")

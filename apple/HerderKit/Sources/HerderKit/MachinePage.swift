@@ -685,6 +685,6 @@ struct MachinePage: View {
     }
 
     static func duration(_ seconds: TimeInterval) -> String {
-        Duration.seconds(max(0, seconds)).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 2))
+        Elapsed.text(seconds, width: .abbreviated)
     }
 }

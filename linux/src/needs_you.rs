@@ -238,7 +238,7 @@ pub fn found(
             action: if behind.len() == 1 {
                 "Update".to_owned()
             } else {
-                format!("Update all {}", behind.len())
+                format!("Update all ({})", behind.len())
             },
             fix: Fix::UpdateHerder(behind.iter().map(|(m, _)| m.host_id.clone()).collect()),
         });
@@ -626,7 +626,7 @@ mod tests {
             Some((
                 "herder 0.29.1 is out",
                 "trash-can-01 and work-mbp run 0.28.4.",
-                "Update all 2"
+                "Update all (2)"
             ))
         );
     }
