@@ -217,6 +217,8 @@ struct ArtifactBlock: View {
     /// once; its own, where nothing keeps it.
     @Environment(\.pageHeights) private var heights
     @State private var measured: CGFloat?
+    /// The thumbnail's width, which its picture is taken at.
+    @State private var width: CGFloat = 0
     #if os(macOS)
     @Environment(\.openWindow) private var openWindow
     #else
@@ -277,11 +279,24 @@ struct ArtifactBlock: View {
             case .page:
                 // A picture of the page, not a page to use: swipes scroll the thread, a click opens it.
                 let id = artifact.attachment.attachmentId
-                SandboxedWebView(html: String(decoding: page, as: UTF8.self), thumbnail: true, measured: { height in
-                    measured = height
-                    heights?.heights[id] = height
-                })
+                Group {
+                    // Drawn again at the width it showed at, it is the picture it was.
+                    if let picture = heights?.pictures[id], abs(picture.width - width) < 0.5 {
+                        Image(decorative: picture.image, scale: CGFloat(picture.image.width) / max(picture.width, 1))
+                            .resizable()
+                            .frame(maxWidth: .infinity, alignment: .top)
+                            .accessibilityIdentifier("artifact-picture")
+                    } else {
+                        SandboxedWebView(html: String(decoding: page, as: UTF8.self), thumbnail: true, measured: { height in
+                            measured = height
+                            heights?.heights[id] = height
+                        }, pictured: { image in
+                            heights?.pictures[id] = PagePicture(image: image, width: width)
+                        })
+                    }
+                }
                 .frame(height: (measured ?? heights?.heights[id]).map { min($0, Self.cap) } ?? 160)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
                 .allowsHitTesting(false)
                 .opening(open)
             case .pdf:

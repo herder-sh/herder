@@ -18,8 +18,18 @@ extension EnvironmentValues {
 /// card measuring its page as it scrolls into view redraws itself, not the whole transcript.
 @MainActor final class PageHeights {
     var heights: [AttachmentId: CGFloat]
+    /// Each card's page as a picture, at the width it was taken: a card drawn again shows it
+    /// rather than a web view of its own, which took a new web content process and a moment
+    /// on the main thread to show the same page again.
+    var pictures: [AttachmentId: PagePicture] = [:]
 
     init(_ heights: [AttachmentId: CGFloat] = [:]) { self.heights = heights }
+}
+
+/// A card's page as it showed, `width` points wide.
+struct PagePicture {
+    let image: CGImage
+    let width: CGFloat
 }
 
 /// One block of a transcript: prose in focus, tool calls as quiet one-line rows.

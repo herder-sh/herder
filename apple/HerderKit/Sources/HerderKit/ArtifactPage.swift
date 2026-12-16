@@ -47,6 +47,8 @@ struct SandboxedWebView {
     var scaled: (CGFloat) -> Void = { _ in }
     /// The page's height in points at its scale, as it lays out and on every resize.
     var measured: (CGFloat) -> Void = { _ in }
+    /// The page as a picture once it has settled, and again whenever it settles anew.
+    var pictured: ((CGImage) -> Void)?
 
     /// Lays the page out again whenever its own size changes, so a fitted page stays fitted.
     final class PageView: WKWebView {
@@ -70,7 +72,10 @@ struct SandboxedWebView {
         var declared: PageLayout.Declared?
         var scaled: (CGFloat) -> Void = { _ in }
         var measured: (CGFloat) -> Void = { _ in }
+        var pictured: ((CGImage) -> Void)?
         var open: (URL) -> Void = { _ in }
+        /// The picture to take once the page has held still a moment.
+        private var picture: Task<Void, Never>?
         weak var web: PageView?
         /// The page's scroll size in CSS pixels, as it last measured.
         var content = CGSize.zero
@@ -145,8 +150,30 @@ struct SandboxedWebView {
             // is what shows.
             scaled(zoom == .fit ? fit : web.scrollView.zoomScale)
             #endif
-            if content.height > 0 { measured(content.height * fit) }
+            if content.height > 0 {
+                measured(content.height * fit)
+                takePicture()
+            }
         }
+
+        /// Takes the page's picture once it has laid out the same for a moment: a page that
+        /// renders itself, as a React one does, sizes itself more than once as it loads.
+        private func takePicture() {
+            guard let pictured else { return }
+            picture?.cancel()
+            picture = Task { [weak self] in
+                guard (try? await Task.sleep(for: .milliseconds(500))) != nil, let web = self?.web,
+                      let image = try? await web.takeSnapshot(configuration: nil) else { return }
+                #if os(macOS)
+                guard let picture = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
+                #else
+                guard let picture = image.cgImage else { return }
+                #endif
+                pictured(picture)
+            }
+        }
+
+        deinit { picture?.cancel() }
 
         #if os(iOS)
         @objc private func pinched() {
@@ -264,6 +291,7 @@ struct SandboxedWebView {
     private func update(_ web: PageView, _ coordinator: Coordinator, _ openURL: OpenURLAction) {
         coordinator.scaled = scaled
         coordinator.measured = measured
+        coordinator.pictured = pictured
         coordinator.open = { openURL($0) }
         if coordinator.html != html { coordinator.load(html, in: web) }
         if coordinator.request != request.id {
