@@ -162,7 +162,7 @@ import Testing
     /// The Machines list shows each machine a hub lists that this device is not on, reached
     /// through that hub, and each a link left, once.
     @Test func theMachinesListShowsEveryMachineThisDeviceIsNotOn() {
-        var hub = machine("hub-1", name: "home · Hub", sessions: [])
+        var hub = HerderKitTests.machine("hub-1", name: "home · Hub", sessions: [])
         hub.hosts = [
             FleetHost(hostId: "coingate", hostName: "coingate", online: true, lastSeen: "",
                       fingerprint: String(repeating: "0c", count: 32), addresses: ["10.9.0.2:7447"]),
@@ -171,7 +171,7 @@ import Testing
             // A host that has not said its certificate yet can't be signed in to.
             FleetHost(hostId: "new", hostName: "new", online: true, lastSeen: ""),
         ]
-        var devbox = machine("devbox", name: "devbox", sessions: [])
+        var devbox = HerderKitTests.machine("devbox", name: "devbox", sessions: [])
         devbox.fingerprint = String(repeating: "0d", count: 32)
         let coingate = FleetMachine(hosts: ["10.9.0.2:7447"], fingerprint: String(repeating: "0c", count: 32))
         let listed = UnsignedMachine.listed([hub, devbox], left: [coingate, Self.machine(5)])
