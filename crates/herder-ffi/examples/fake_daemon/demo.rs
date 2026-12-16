@@ -505,10 +505,15 @@ pub struct Demo {
     pub client: Client,
     daemons: Vec<Daemon>,
     hub: DemoHub,
-    _tmp: TempDir,
+    tmp: TempDir,
 }
 
 impl Demo {
+    /// The directory every machine, origin and account of the demo lives under.
+    pub fn root(&self) -> &Path {
+        self.tmp.path()
+    }
+
     /// Starts the machines and sets the demo up on them, and the long session `extra` names.
     pub async fn start(extra: Extra) -> Result<Self> {
         let tmp = tempfile::tempdir()?;
@@ -572,7 +577,7 @@ impl Demo {
             client,
             daemons,
             hub,
-            _tmp: tmp,
+            tmp,
         })
     }
 

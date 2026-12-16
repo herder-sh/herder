@@ -9,6 +9,9 @@ use anyhow::{Context, Result};
 use herder_client_core::{Client, Demo, DemoAnswer, DemoMachine, Machine};
 use herder_protocol::{CommandBody, CommandResult, UsagePeriod};
 
+/// Where the recorded demo's machines say their files are.
+const DEMO_HOME: &str = "/Users/demo";
+
 /// How long recording any step may take.
 const TIMEOUT: Duration = Duration::from_secs(60);
 
@@ -24,8 +27,14 @@ pub async fn record(out: &Path) -> Result<()> {
         machines.push(tokio::time::timeout(TIMEOUT, record_machine(client, machine)).await??);
     }
     let demo = Demo { machines };
-    std::fs::write(out, serde_json::to_vec(&demo)?)
-        .with_context(|| format!("writing {}", out.display()))?;
+    // The machines live in a temporary directory; the demo shows their paths (a project's
+    // checkout, the skills' origin) under a plain home instead of this machine's.
+    let mut json = serde_json::to_string(&demo)?;
+    let root = fleet.root();
+    for prefix in [root.canonicalize()?, root.to_path_buf()] {
+        json = json.replace(&*prefix.to_string_lossy(), DEMO_HOME);
+    }
+    std::fs::write(out, json).with_context(|| format!("writing {}", out.display()))?;
     fleet.stop().await
 }
 

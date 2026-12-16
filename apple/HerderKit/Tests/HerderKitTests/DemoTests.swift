@@ -31,3 +31,13 @@ struct DemoTests {
         #expect(!people.isEmpty)
     }
 }
+
+/// The bundled demo was recorded in a temporary directory: none of its paths may show it.
+@Test func theDemoShowsNoPathOfTheMachineThatRecordedIt() throws {
+    let demo = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .appendingPathComponent("../../Sources/HerderKit/Resources/demo.json")
+    let text = try String(contentsOf: demo, encoding: .utf8)
+    for temporary in ["/var/folders/", "/private/var/", "/tmp/", "/.tmp"] {
+        #expect(!text.contains(temporary), "the demo shows \(temporary)")
+    }
+}

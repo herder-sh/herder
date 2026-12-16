@@ -12,6 +12,8 @@ async fn the_demo_sets_up_every_scene() -> anyhow::Result<()> {
     assert!(demo.link.starts_with("herder://fleet?"), "{}", demo.link);
     assert!(!demo.link.contains("code="), "{}", demo.link);
     assert!(demo.passkey.contains('.'), "{}", demo.passkey);
+    // Every machine lives under its root, which `--record-demo` writes as a plain home.
+    assert!(demo.root().join("devbox").is_dir());
     // The device that set it up, which `--record-demo` records from, has every machine.
     let names: Vec<String> = demo.client.machines().into_iter().map(|m| m.name).collect();
     assert_eq!(names, ["devbox", "studio", "laptop", "home · Hub"]);
