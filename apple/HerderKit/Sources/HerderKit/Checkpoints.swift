@@ -35,10 +35,15 @@ struct Checkpoints: Equatable {
     /// The checkpoint the block at the top of the view falls under.
     func current(top: String?) -> Int? { top.flatMap { owners[$0] } }
 
+    /// The start of `text` on one line: the rail shows a line of the prompt and three of the
+    /// reply. Not the whole of it, as it is built again on every round a turn streams.
     private static func flat(_ text: String) -> String {
-        text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+        text.prefix(shown).split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }.joined(separator: " ")
     }
+
+    /// More characters than three lines of the rail's card hold.
+    static let shown = 1000
 }
 
 /// The block at the top of the transcript, observed apart from the session view so only the

@@ -8,6 +8,28 @@ private func item(_ id: String, _ body: ItemBody, turn: String = "t1") -> EventB
 }
 
 struct TranscriptTests {
+    /// A call's line shows its output's first line that is not blank, trimmed, and counts the
+    /// others that are not, whatever ends the lines.
+    @Test func aCallsOutputIsItsFirstLineThatIsNotBlank() {
+        let cases: [(String, String, Int)] = [
+            ("", "", 0),
+            ("one", "one", 0),
+            ("\n\n  \t\n  first line  \r\nsecond\r\n\r\n \u{00A0}\nthird\u{2028}fourth\n", "first line", 3),
+            ("a\u{0085}b\u{000B}c\u{000C}d\re", "a", 4),
+            ("\t\u{3000}indented\u{3000}\n", "indented", 0),
+        ]
+        for (text, output, more) in cases {
+            let read = ToolCall.read(text)
+            #expect(read.line == output, "\(text.debugDescription)")
+            #expect(read.more == more, "\(text.debugDescription)")
+            // As it was read before it was read in one pass.
+            let lines = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty }
+            #expect(read.line == lines.first ?? "")
+            #expect(read.more == max(lines.count - 1, 0))
+        }
+    }
+
     @Test func toolCallsGroupWithTheirResults() {
         var script = Script()
         let model = script.model([

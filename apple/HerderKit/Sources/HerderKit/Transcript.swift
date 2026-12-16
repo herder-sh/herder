@@ -1,5 +1,6 @@
 import Foundation
 import Herder
+import Synchronization
 
 /// A tool call with what came back.
 struct ToolCall: Hashable, Identifiable {
@@ -205,13 +206,11 @@ enum Transcript {
         }
         var calls: [ToolCall] = []
         var callsTurn = ""
-        var completedGroups: [TurnId: [ItemId: Int]] = [:]
         var children: [ChildRef] = []
         var agents: [NativeAgent] = []
 
         func flushCalls() {
             if let first = calls.first {
-                for call in calls { completedGroups[callsTurn, default: [:]][call.id] = blocks.count }
                 append(.tools(id: "tools-\(callsTurn)/\(first.id)", calls: calls), turn: callsTurn)
             }
             calls = []
@@ -261,22 +260,18 @@ enum Transcript {
                     if calls.isEmpty { callsTurn = item.turnId }
                     var call = toolCall(id: item.id, name: name, input: input, running: streaming || model.turn == item.turnId)
                     // Results can arrive after intervening prose or another agent's output.
-                    if let result = results["\(item.turnId)/\(item.parentCallId ?? "")/\(item.id)"],
-                       case .toolResult(_, let output, let isError) = result.body {
-                        call.attach(output: output, isError: isError, streaming: model.streaming.contains(result))
+                    let resultKey = "\(item.turnId)/\(item.parentCallId ?? "")/\(item.id)"
+                    if let result = results[resultKey], case .toolResult(_, let output, let isError) = result.body {
+                        // A result in the journal was read as it was folded.
+                        let streaming = model.streaming.contains(result)
+                        call.attach(streaming ? ToolCall.read(output) : model.toolOutputs[resultKey] ?? ToolCall.read(output),
+                                    isError: isError, streaming: streaming)
                     }
                     calls.append(call)
                 }
-            case .toolResult(let callId, let output, let isError):
-                if callsTurn == item.turnId, let index = calls.lastIndex(where: { $0.id == callId }) {
-                    calls[index].attach(output: output, isError: isError, streaming: streaming)
-                } else if let blockIndex = completedGroups[item.turnId]?[callId],
-                          case .tools(let id, var group) = blocks[blockIndex],
-                          let index = group.lastIndex(where: { $0.id == callId }) {
-                    // Approval notices and agent prose can separate a call from its result.
-                    group[index].attach(output: output, isError: isError, streaming: streaming)
-                    blocks[blockIndex] = .tools(id: id, calls: group)
-                }
+            case .toolResult:
+                // Its call took it from `results` already, wherever it arrived.
+                break
             case .userMessage(let text, let attachments):
                 flushCalls(); flushChildren(); flushAgents()
                 append(.user(id: id, text: text, attachments: attachments, outgoing: nil, agentMessage: item.agentMessage,
@@ -356,19 +351,37 @@ enum Transcript {
     }
 
     static func toolCall(id: ItemId, name: String, input: Json, running: Bool) -> ToolCall {
+        let read = readInput(input)
+        var call = ToolCall(id: id, name: name, kind: kind(name), summary: read.summary,
+                            outcome: running ? .running : .unknown)
+        call.added = read.added
+        call.removed = read.removed
+        return call
+    }
+
+    /// What a call's line shows of its input, by the input. The transcript is built again on
+    /// every round a turn streams, and parsing every call's JSON each time took most of it.
+    private static func readInput(_ input: Json) -> (summary: String, added: Int, removed: Int) {
+        if let read = inputs.withLock({ $0[input] }) { return read }
         let object = (try? JSONSerialization.jsonObject(with: Data(input.utf8))) as? [String: Any] ?? [:]
         let keys = ["command", "file_path", "path", "pattern", "url", "query", "description", "prompt"]
         let summary = keys.lazy.compactMap { object[$0] as? String }.first.map(firstLine) ?? ""
-        var call = ToolCall(id: id, name: name, kind: kind(name), summary: summary,
-                            outcome: running ? .running : .unknown)
+        var read = (summary: summary, added: 0, removed: 0)
         if let new = object["new_string"] as? String {
-            call.added = lineCount(new)
-            call.removed = lineCount(object["old_string"] as? String ?? "")
+            read.added = lineCount(new)
+            read.removed = lineCount(object["old_string"] as? String ?? "")
         } else if let content = object["content"] as? String {
-            call.added = lineCount(content)
+            read.added = lineCount(content)
         }
-        return call
+        inputs.withLock { inputs in
+            // Bounded: a long-running app reads many sessions' calls.
+            if inputs.count >= 8192 { inputs.removeAll(keepingCapacity: true) }
+            inputs[input] = read
+        }
+        return read
     }
+
+    private static let inputs = Mutex<[Json: (summary: String, added: Int, removed: Int)]>([:])
 
     /// A run of tool calls in a line, by kind in the order they first ran: "Ran 4 commands,
     /// edited 2 files". Edits and reads count the files they touched.
@@ -408,11 +421,96 @@ enum Transcript {
 }
 
 extension ToolCall {
-    mutating func attach(output text: String, isError: Bool, streaming: Bool) {
-        let lines = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty }
-        output = lines.first ?? ""
-        moreLines = max(lines.count - 1, 0)
+    mutating func attach(_ read: Read, isError: Bool, streaming: Bool) {
+        (output, moreLines) = (read.line, read.more)
         outcome = streaming ? .running : isError ? .failed : .ok
+    }
+
+    /// What a call's line shows of its output.
+    struct Read: Hashable {
+        let line: String
+        let more: Int
+    }
+
+    /// `text`'s first line that is not blank, trimmed, and how many more such lines follow,
+    /// lines ending as `Character.isNewline` says and blank as `CharacterSet.whitespaces` does:
+    /// in one pass over the bytes that copies no line but the first, as an output runs to
+    /// thousands of lines.
+    static func read(_ text: String) -> Read {
+        var text = text
+        var lines = 0
+        let line = text.withUTF8 { bytes in
+            let (first, count) = Self.lines(bytes)
+            lines = count
+            return first.map { String(decoding: UnsafeBufferPointer(rebasing: bytes[$0]), as: UTF8.self) } ?? ""
+        }.trimmingCharacters(in: .whitespaces)
+        return Read(line: line, more: max(lines - 1, 0))
+    }
+
+    /// The byte range of the first line of `bytes` that is not blank, and how many are not.
+    private static func lines(_ bytes: UnsafeBufferPointer<UInt8>) -> (first: Range<Int>?, count: Int) {
+        var first: Range<Int>?
+        var count = 0
+        var start = 0
+        var blank = true
+        var index = 0
+        while index < bytes.count {
+            let byte = bytes[index]
+            let length = byte < 0x80 ? 1 : byte < 0xE0 ? 2 : byte < 0xF0 ? 3 : 4
+            let next = min(index + length, bytes.count)
+            switch kind(bytes, at: index, length: next - index) {
+            case .newline:
+                if !blank {
+                    count += 1
+                    if first == nil { first = start..<index }
+                }
+                start = next
+                blank = true
+            case .space:
+                break
+            case .other:
+                blank = false
+            }
+            index = next
+        }
+        if !blank {
+            count += 1
+            if first == nil { first = start..<bytes.count }
+        }
+        return (first, count)
+    }
+
+    private enum ByteKind { case newline, space, other }
+
+    /// What the scalar of `length` bytes at `index` is: one `Character.isNewline` holds for
+    /// (U+000A to U+000D, U+0085, U+2028, U+2029), one of `CharacterSet.whitespaces` (tab and
+    /// the space separators), or another.
+    private static func kind(_ bytes: UnsafeBufferPointer<UInt8>, at index: Int, length: Int) -> ByteKind {
+        let lead = bytes[index]
+        switch length {
+        case 1:
+            if (0x0A...0x0D).contains(lead) { return .newline }
+            return lead == 0x09 || lead == 0x20 ? .space : .other
+        case 2 where lead == 0xC2:
+            // U+0085, U+00A0
+            return bytes[index + 1] == 0x85 ? .newline : bytes[index + 1] == 0xA0 ? .space : .other
+        case 3:
+            let (second, third) = (bytes[index + 1], bytes[index + 2])
+            switch (lead, second) {
+            // U+2028, U+2029; U+2000 to U+200A, U+202F
+            case (0xE2, 0x80):
+                if third == 0xA8 || third == 0xA9 { return .newline }
+                return (0x80...0x8A).contains(third) || third == 0xAF ? .space : .other
+            // U+205F
+            case (0xE2, 0x81): return third == 0x9F ? .space : .other
+            // U+1680
+            case (0xE1, 0x9A): return third == 0x80 ? .space : .other
+            // U+3000
+            case (0xE3, 0x80): return third == 0x80 ? .space : .other
+            default: return .other
+            }
+        default:
+            return .other
+        }
     }
 }

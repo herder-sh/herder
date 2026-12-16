@@ -173,9 +173,9 @@ private struct SessionPane: View {
                 }
             }
             .overlay(alignment: .leading) {
-                let checkpoints = Checkpoints(blocks)
-                // Hover is how the rail reads; a phone has none, and no margin to spare.
-                if !compact && checkpoints.items.count > 1 {
+                // Hover is how the rail reads; a phone has none, and no margin to spare. Not
+                // built there either: the view builds it on every round a turn streams.
+                if !compact, case let checkpoints = Checkpoints(blocks), checkpoints.items.count > 1 {
                     CheckpointRail(checkpoints: checkpoints, top: top) { id in jump(to: id, anchor: .top, proxy) }
                 }
             }

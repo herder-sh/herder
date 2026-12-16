@@ -105,6 +105,10 @@ struct SessionModel {
     var updatedAt: Date?
     /// The transcript: completed items, events worth a line, and spawned children, in order.
     var log: [LogEntry] = []
+    /// What each tool result in `log` shows on its call's line, by turn, parent call and call:
+    /// read as it is folded, not on each of the transcript's builds, which come with every round
+    /// a turn streams.
+    var toolOutputs: [String: ToolCall.Read] = [:]
     /// What the user sent from this device, until the session takes it as a user message or
     /// the machine's queue lists it behind a running turn.
     var outbox: [Outgoing] = []
@@ -344,6 +348,9 @@ struct SessionModel {
         switch event.body {
         case .itemAdded(let item):
             log.append(.item(item))
+            if case .toolResult(let callId, let output, _) = item.body {
+                toolOutputs["\(item.turnId)/\(item.parentCallId ?? "")/\(callId)"] = ToolCall.read(output)
+            }
             // Only a message journaled after it was sent is it: a copy folding its journal from
             // the start passes the same words sent before.
             if item.parentCallId == nil, item.agentMessage == nil, item.followUp == nil,
