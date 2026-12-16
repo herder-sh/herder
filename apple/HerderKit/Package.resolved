@@ -1,5 +1,5 @@
 {
-  "originHash" : "987ce49f31c855ee450414f01eb09fedca014ae3c75ff5ec6c26142f341cfa0c",
+  "originHash" : "e558d7e3135b9e0548f737d915cc2d7ac44ce8d9e7ba2c4c969393bc8750cd54",
   "pins" : [
     {
       "identity" : "keyboardshortcuts",
@@ -17,6 +17,15 @@
       "state" : {
         "revision" : "733cff2106f706dd2df19b1cc4937ed554f8fe71",
         "version" : "9.36.0"
+      }
+    },
+    {
+      "identity" : "sparkle",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/sparkle-project/Sparkle",
+      "state" : {
+        "revision" : "bef2743ccad93e1c04e70c44cd80252d90d2637f",
+        "version" : "2.11.0"
       }
     },
     {
