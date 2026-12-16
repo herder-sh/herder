@@ -107,7 +107,7 @@ struct DesktopShell: View {
         case .project(let id):
             let project = lists.projects.first { $0.id == id }
             ListAndSession(fleet: fleet, session: $session, draft: $draft, typed: $typed, opened: opened,
-                           newSession: { perform(.newSession) }) {
+                           start: ("New Session", { perform(.newSession) })) {
                 Pane(fleet: fleet, title: project?.name ?? "Project",
                      status: project.map { ProjectSessions.status(live: $0.live, archived: $0.archived) } ?? "",
                      shortStatus: project.map { ProjectSessions.shortStatus(live: $0.live, archived: $0.archived) },
@@ -129,14 +129,14 @@ struct DesktopShell: View {
             }
         case .chats:
             ListAndSession(fleet: fleet, session: $session, draft: $draft, typed: $typed, opened: opened,
-                           newSession: { perform(.newSession) }) {
+                           start: ("New Chat", { perform(.newSession) })) {
                 Pane(fleet: fleet, title: "Chats",
-                     status: ProjectSessions.status(live: lists.chats, archived: lists.archivedChats),
-                     shortStatus: ProjectSessions.shortStatus(live: lists.chats, archived: lists.archivedChats),
+                     status: ProjectSessions.status(live: lists.chats, archived: lists.archivedChats, noun: .chat),
+                     shortStatus: ProjectSessions.shortStatus(live: lists.chats, archived: lists.archivedChats, noun: .chat),
                      switcher: switcher) {
                     drafting(\.isChat) {
                         ProjectSessions(fleet: fleet, live: lists.chats, archived: lists.archivedChats,
-                                        query: query, selection: $session)
+                                        query: query, selection: $session, chats: true)
                     }
                 } actions: {
                     BoardSortMenu(BoardSort.sessions, key: BoardSort.sessionsKey, inHeader: true)
@@ -148,7 +148,7 @@ struct DesktopShell: View {
         case .bots(let id):
             let groups = lists.bots(id)
             ListAndSession(fleet: fleet, session: $session, draft: $draft, typed: $typed, opened: opened,
-                           newSession: { perform(.newSession) }) {
+                           start: nil) {
                 Pane(fleet: fleet, title: id == nil ? "Bots" : groups.first.map(fleet.botName) ?? "Bots",
                      status: BotSessions.status(groups), switcher: switcher) {
                     BotSessions(fleet: fleet, groups: groups, query: query, selection: $session)
@@ -165,7 +165,7 @@ struct DesktopShell: View {
             }
         case .board:
             ListAndSession(fleet: fleet, session: $session, draft: $draft, typed: $typed, opened: opened,
-                           newSession: { perform(.newSession) }) {
+                           start: ("New Session", { perform(.newSession) })) {
                 Pane(fleet: fleet, title: "Sessions", status: boardStatus(lists), switcher: switcher) {
                     drafting { BoardView(fleet: fleet, selection: $session, query: query) }
                 } actions: {
@@ -207,7 +207,7 @@ struct DesktopShell: View {
             // Only owners list it; anywhere else it draws nothing, whatever selected it.
             if fleet.showsIntegrations {
                 // Just its name: each row says how its integration stands.
-                Pane(fleet: fleet, title: "Integrations") {
+                Pane(fleet: fleet, title: "Integrations", switcher: switcher) {
                     IntegrationsView(fleet: fleet, sheet: $sheet)
                 } actions: {
                     EmptyView()
@@ -268,8 +268,9 @@ private struct ListAndSession<List: View>: View {
     @Binding var draft: Draft?
     @Binding var typed: String
     let opened: (SessionKey) -> Void
-    /// Starts a session from the empty detail, as ⌘N does.
-    let newSession: () -> Void
+    /// What starts one from the empty detail, as ⌘N does: "New Chat" in Chats; `nil` where
+    /// none starts here, as in Bots, whose sessions start from Slack or Telegram.
+    let start: (title: String, action: () -> Void)?
     @ViewBuilder var list: List
     @AppStorage("listHidden") private var listHidden = false
     /// The session the list moved on to after archiving the open one: it opens with the keyboard
@@ -333,8 +334,10 @@ private struct ListAndSession<List: View>: View {
                 .environment(\.focusesPrompt, session != movedOn)
         } else {
             EmptyState(symbol: "text.bubble", title: "No session open", message: "Pick one from the list.") {
-                Button("New Session", systemImage: "plus", action: newSession)
-                    .buttonStyle(.secondary)
+                if let start {
+                    Button(start.title, systemImage: "plus", action: start.action)
+                        .buttonStyle(.secondary)
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -784,6 +787,8 @@ struct ProjectSessions: View {
     /// The sessions sent from a draft here that are still starting, on iPhone, which shows no
     /// draft cards beside its lists.
     var starting: [StartingSession] = []
+    /// Whether it lists Chats, whose empty state says so.
+    var chats = false
     @AppStorage(BoardSort.sessionsKey) private var sort = BoardSort.standard
     @State private var showsArchived = false
     @Environment(\.undoManager) private var undoManager
@@ -799,7 +804,12 @@ struct ProjectSessions: View {
             if open.isEmpty && archived.isEmpty && starting.isEmpty {
                 Group {
                     if query.isEmpty {
-                        EmptyState(symbol: "tray", title: "No sessions yet")
+                        if chats {
+                            EmptyState(symbol: Switcher.chatSymbol, title: "No chats yet",
+                                       message: "A chat is a session about no project: ask anything.")
+                        } else {
+                            EmptyState(symbol: "tray", title: "No sessions yet")
+                        }
                     } else {
                         EmptyState(symbol: "magnifyingglass", title: "No results", message: "No session matches “\(query)”.")
                     }
@@ -852,7 +862,7 @@ struct ProjectSessions: View {
 
     /// The project header's live status: how many of its tasks wait for you and work, then how
     /// many it has, archived ones too.
-    nonisolated static func status(live: [SessionSummary], archived: [SessionSummary]) -> String {
+    nonisolated static func status(live: [SessionSummary], archived: [SessionSummary], noun: Noun = .task) -> String {
         let open = TaskTree.trees(live)
         let total = open.count + TaskTree.trees(archived).count
         let waiting = open.filter { $0.state == .waitingForYou }.count
@@ -860,17 +870,25 @@ struct ProjectSessions: View {
         return [
             waiting > 0 ? "\(waiting) waiting for you" : "",
             working > 0 ? "\(working) working" : "",
-            tasks(total),
+            noun.count(total),
         ].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     /// The status for a narrow pane: how many tasks wait for you, then how many there are.
-    nonisolated static func shortStatus(live: [SessionSummary], archived: [SessionSummary]) -> String {
+    nonisolated static func shortStatus(live: [SessionSummary], archived: [SessionSummary], noun: Noun = .task) -> String {
         let open = TaskTree.trees(live)
         let waiting = open.filter { $0.state == .waitingForYou }.count
         let total = open.count + TaskTree.trees(archived).count
-        return [waiting > 0 ? "\(waiting) needs you" : "", tasks(total)].filter { !$0.isEmpty }.joined(separator: " · ")
+        return [waiting > 0 ? "\(waiting) needs you" : "", noun.count(total)].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
-    private nonisolated static func tasks(_ count: Int) -> String { count == 1 ? "1 task" : "\(count) tasks" }
+    /// What a list counts: a project's tasks, or Chats' chats.
+    enum Noun: Sendable {
+        case task, chat
+
+        func count(_ count: Int) -> String {
+            let word = self == .task ? "task" : "chat"
+            return count == 1 ? "1 \(word)" : "\(count) \(word)s"
+        }
+    }
 }

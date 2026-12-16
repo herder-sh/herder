@@ -408,6 +408,9 @@ struct BoardTests {
         let quiet = projectLists([idle.model([created(task: "Idle")])]).projects[0]
         #expect(ProjectSessions.status(live: quiet.live, archived: quiet.archived) == "1 task")
         #expect(ProjectSessions.shortStatus(live: quiet.live, archived: quiet.archived) == "1 task")
+        // Chats counts chats, not tasks.
+        #expect(ProjectSessions.status(live: [], archived: [], noun: .chat) == "0 chats")
+        #expect(ProjectSessions.shortStatus(live: quiet.live, archived: quiet.archived, noun: .chat) == "1 chat")
     }
 
     @Test func aULIDsTimeIsItsFirstTenCharacters() {

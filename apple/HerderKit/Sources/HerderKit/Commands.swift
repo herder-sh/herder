@@ -24,7 +24,7 @@ enum AppCommand: Hashable, Sendable {
 
     /// The sections ⌘1… go to, in the sidebar's order.
     enum Section: CaseIterable, Hashable, Sendable {
-        case board, machines, providers, hub, bots, chats, skills
+        case board, machines, providers, hub, integrations, bots, chats, skills
 
         var title: String {
             switch self {
@@ -32,6 +32,7 @@ enum AppCommand: Hashable, Sendable {
             case .machines: "Machines"
             case .providers: "Providers"
             case .hub: "Hub"
+            case .integrations: "Integrations"
             case .bots: "Bots"
             case .chats: "Chats"
             case .skills: "Skills"
@@ -44,6 +45,7 @@ enum AppCommand: Hashable, Sendable {
             case .machines: .machines
             case .providers: .providers
             case .hub: .hub
+            case .integrations: .integrations
             case .bots: .bots(nil)
             case .chats: .chats
             case .skills: .skills
@@ -186,6 +188,9 @@ enum CommandRoute: Equatable {
             }
         case .reconnect:
             self = .reconnect
+        // Integrations is listed only for a machine's owner; anyone else it would show nothing.
+        case .go(.integrations) where !fleet.showsIntegrations:
+            self = .problem("Integrations are for a machine’s owner")
         case .go(let section):
             self = .section(section.item)
         case .openProject(let id):
