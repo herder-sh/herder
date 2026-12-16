@@ -29,6 +29,27 @@ final class MermaidRenderer: NSObject, WKNavigationDelegate {
 
     func cached(_ source: String) -> Outcome? { results[source] }
 
+    /// A diagram as it showed inline, `width` points wide.
+    struct Picture {
+        let image: CGImage
+        let width: CGFloat
+    }
+
+    /// Each inline diagram as a picture, by its SVG: one drawn again shows it rather than a web
+    /// view of its own, which took a new web content process and a stall on the main thread
+    /// each time a scroll brought it back.
+    private var pictures: [String: Picture] = [:]
+
+    func picture(of svg: String, width: CGFloat) -> CGImage? {
+        guard let picture = pictures[svg], abs(picture.width - width) < 0.5 else { return nil }
+        return picture.image
+    }
+
+    func keep(_ image: CGImage, of svg: String, width: CGFloat) {
+        if pictures.count >= 64 { pictures.removeAll() }
+        pictures[svg] = Picture(image: image, width: width)
+    }
+
     func render(_ source: String) async -> Outcome {
         if let outcome = results[source] { return outcome }
         if let task = pending[source] { return await task.value }
@@ -181,6 +202,8 @@ struct MermaidBlock: View {
     @State private var showCode = false
     @State private var expanded = false
     @State private var copied = false
+    /// The diagram's width, which its picture is taken at.
+    @State private var width: CGFloat = 0
 
     init(source: String) {
         self.source = source
@@ -221,7 +244,19 @@ struct MermaidBlock: View {
     @ViewBuilder private var content: some View {
         switch showCode ? nil : outcome {
         case .diagram(let svg, let size):
-            MermaidWebView(svg: svg, interactive: false)
+            Group {
+                // Drawn again at the width it showed at, it is the picture it was.
+                if let picture = MermaidRenderer.shared.picture(of: svg, width: width) {
+                    Image(decorative: picture, scale: CGFloat(picture.width) / max(width, 1))
+                        .resizable()
+                        .accessibilityIdentifier("mermaid-picture")
+                } else {
+                    MermaidWebView(svg: svg, interactive: false) { image in
+                        MermaidRenderer.shared.keep(image, of: svg, width: width)
+                    }
+                }
+            }
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
                 .aspectRatio(size.width / size.height, contentMode: .fit)
                 .frame(maxWidth: size.width)
                 .frame(maxWidth: .infinity)
@@ -284,12 +319,31 @@ private struct MermaidExpanded: View {
 struct MermaidWebView {
     let svg: String
     let interactive: Bool
+    /// The diagram as a picture, once its page has loaded.
+    var pictured: ((CGImage) -> Void)?
 
     final class Coordinator: NSObject, WKNavigationDelegate {
         var svg = ""
+        var pictured: ((CGImage) -> Void)?
 
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
             action.navigationType == .other ? .allow : .cancel
+        }
+
+        /// Takes the picture a moment after the page loads, once it has painted: it runs no
+        /// script, so it changes no more.
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            guard pictured != nil else { return }
+            Task { [weak self, weak webView] in
+                guard (try? await Task.sleep(for: .milliseconds(300))) != nil, let webView, webView.bounds.width > 0,
+                      let image = try? await webView.takeSnapshot(configuration: nil) else { return }
+                #if os(macOS)
+                guard let picture = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
+                #else
+                guard let picture = image.cgImage else { return }
+                #endif
+                self?.pictured?(picture)
+            }
         }
     }
 
@@ -315,6 +369,7 @@ struct MermaidWebView {
     }
 
     private func update(_ web: WKWebView, _ coordinator: Coordinator) {
+        coordinator.pictured = pictured
         guard coordinator.svg != svg else { return }
         coordinator.svg = svg
         web.loadHTMLString(html, baseURL: nil)
