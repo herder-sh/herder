@@ -751,6 +751,11 @@
                     "null"
                   ]
                 },
+                "hub_proxy": {
+                  "description": "Whether it is the hub's proxy itself, unpinned: the account, named Hub, a host linked\nto a hub whose CLIProxyAPI holds logins has for each provider those logins serve. Its\nsessions run on whichever of them the proxy picks, one with room; the host adds it and\nremoves it with the logins, and its client key never leaves the host.",
+                  "type": "boolean",
+                  "default": false
+                },
                 "key_secret": {
                   "description": "The secret on the host's hub an endpoint account's client key is fetched from, when\nthe host does not keep the key itself; never the value.",
                   "type": [
@@ -770,6 +775,13 @@
                     "null"
                   ],
                   "format": "date-time"
+                },
+                "provided_by_hub": {
+                  "description": "The hub login that already provides this account, for one of the host's own accounts\nits hub makes redundant: an endpoint account pointed at the hub's own CLIProxyAPI, or a\nlogin signed in as the email of one of the hub's logins of its provider.\n`use_hub_accounts` removes every such account. Absent for the rest.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "provider": {
                   "description": "Provider the account belongs to.",
@@ -1334,6 +1346,7 @@
                   "add_account",
                   "add_endpoint_account",
                   "remove_account",
+                  "use_hub_accounts",
                   "install_provider",
                   "log_in_account",
                   "set_account_settings",
