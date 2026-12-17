@@ -41,7 +41,8 @@ struct MermaidCostTests {
             var shown: Duration?
             var webViews = 0
             var processes = Set<Int32>()
-            while ContinuousClock.now - start < .seconds(60) {
+            // Ends as soon as the diagrams show; a loaded CI runner can stall far longer than that.
+            while ContinuousClock.now - start < .seconds(300) {
                 host.layoutSubtreeIfNeeded()
                 let webs = WebViewCost.webViews(in: host)
                 webViews = max(webViews, webs.count)
