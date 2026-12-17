@@ -138,7 +138,7 @@ struct DictationSettings: View {
             if let choice = modelToRemove {
                 Button("Delete model", role: .destructive) { run { try ComposerWhisper.removeDownload(choice) } }
             } else {
-                Button("Release Downloads", role: .destructive) {
+                Button("Release downloads", role: .destructive) {
                     let reserved = appleReserved
                     run { try await ComposerApple.release(languages: reserved) }
                 }
