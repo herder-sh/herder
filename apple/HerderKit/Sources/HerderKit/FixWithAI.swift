@@ -171,7 +171,7 @@ extension View {
             asked?.title ?? "", isPresented: Binding(get: { key.wrappedValue != nil }, set: { if !$0 { key.wrappedValue = nil } }),
             titleVisibility: .visible, presenting: key.wrappedValue
         ) { job in
-            Button("Start Session") { Task { await fleet.fix(job) } }
+            Button("Start session") { Task { await fleet.fix(job) } }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
             Text(asked?.message ?? "")

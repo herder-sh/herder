@@ -409,7 +409,7 @@ private struct SelectableTextView: UIViewRepresentable {
         func textView(_ textView: UITextView, editMenuForTextIn range: NSRange,
                       suggestedActions: [UIMenuElement]) -> UIMenu? {
             guard let message else { return nil }
-            let copy = UIAction(title: "Copy Message", image: UIImage(systemName: "doc.on.doc")) { _ in
+            let copy = UIAction(title: "Copy message", image: UIImage(systemName: "doc.on.doc")) { _ in
                 Clipboard.string = message
             }
             // Next to Copy, ahead of Look Up and the rest, which a narrow menu pages away.
@@ -570,7 +570,7 @@ private struct SelectableTextView: NSViewRepresentable {
                 menu.insertItem(item, at: 0)
             }
             guard let message else { return menu }
-            let copy = NSMenuItem(title: "Copy Message", action: #selector(copyMessage), keyEquivalent: "")
+            let copy = NSMenuItem(title: "Copy message", action: #selector(copyMessage), keyEquivalent: "")
             copy.target = self
             copy.representedObject = message
             // Next to Copy, ahead of Look Up and the rest.

@@ -132,7 +132,7 @@ What the apps draw today is in §6; this is the full proposal.
   line of what it does, its capability chips, and **Install**.
 - **Search** across name, publisher and summary, plus **category chips** (All · Chat · Code ·
   Issues · Monitoring · Tools).
-- **Your own MCP server** is always the last card. It's today's Add MCP Server form, for
+- **Your own MCP server** is always the last card. It's today's Add MCP server form, for
   anything the catalog lacks.
 
 ## 4. How today's features map onto integrations
@@ -171,7 +171,7 @@ attention, What it provides, What it can access (scopes, secrets, projects), Set
 (`Fleet.showsIntegrations`), on a real fleet and in the demo alike: **Integrations** under
 a top-level section of its own, not part of Bots: a row after Hub on the Mac (sidebar, rail,
 the title's switcher), a tab of its own on iPhone (and a link in Hub's Workspace), and a
-sidebar row in herder-gtk. Bots keeps its Add Bot; its settings are here. No search or
+sidebar row in herder-gtk. Bots keeps its Add bot; its settings are here. No search or
 category chips while the catalog is this short.
 
 One list, with one row per integration whatever number of bots or hubs it has (P35.1): Slack,

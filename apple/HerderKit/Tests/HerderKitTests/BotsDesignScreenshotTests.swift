@@ -141,7 +141,7 @@ import Testing
                 setup.kind = kind
                 await setup.check([BotTarget(hostId: "studio", name: "studio"),
                                    BotTarget(hostId: "laptop", name: "laptop", problem: "Not connected.")])
-                let form = SheetScaffold(title: "Add Bot", height: 600, hint: "Tokens go straight to the hub; herder never shows them again.") {
+                let form = SheetScaffold(title: "Add bot", height: 600, hint: "Tokens go straight to the hub; herder never shows them again.") {
                     AddBotForm(setup: setup)
                 } footer: {
                     Spacer()

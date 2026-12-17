@@ -1434,7 +1434,7 @@ impl IntegrationsPage {
         sync(&chat);
         chat.connect_selected_notify(move |chat| sync(chat));
         let dialog = adw::AlertDialog::builder()
-            .heading(format!("Add a {} Bot", kind_label(kind)))
+            .heading(format!("Add a {} bot", kind_label(kind)))
             .body(
                 "The tokens go to the machine’s hub as its secrets, never shown again. Your \
                  other devices may ask you to approve it.",

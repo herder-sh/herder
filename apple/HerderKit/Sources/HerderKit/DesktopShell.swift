@@ -107,7 +107,7 @@ struct DesktopShell: View {
         case .project(let id):
             let project = lists.projects.first { $0.id == id }
             ListAndSession(fleet: fleet, session: $session, draft: $draft, typed: $typed, opened: opened,
-                           start: ("New Session", { perform(.newSession) })) {
+                           start: ("New session", { perform(.newSession) })) {
                 Pane(fleet: fleet, title: project?.name ?? "Project",
                      status: project.map { ProjectSessions.status(live: $0.live, archived: $0.archived) } ?? "",
                      shortStatus: project.map { ProjectSessions.shortStatus(live: $0.live, archived: $0.archived) },
@@ -121,15 +121,15 @@ struct DesktopShell: View {
                     }
                 } actions: {
                     BoardSortMenu(BoardSort.sessions, key: BoardSort.sessionsKey, inHeader: true)
-                    PaneButton(title: "New Session", symbol: "plus", prominent: true) { draft = Draft.inProject(id, fleet: fleet) }
+                    PaneButton(title: "New session", symbol: "plus", prominent: true) { draft = Draft.inProject(id, fleet: fleet) }
                     HeaderButton(symbol: "gearshape") { pages.open(.projectSettings(projectId: id)) }
-                        .help("Project Settings")
-                        .accessibilityLabel("Project Settings")
+                        .help("Project settings")
+                        .accessibilityLabel("Project settings")
                 }
             }
         case .chats:
             ListAndSession(fleet: fleet, session: $session, draft: $draft, typed: $typed, opened: opened,
-                           start: ("New Chat", { perform(.newSession) })) {
+                           start: ("New chat", { perform(.newSession) })) {
                 Pane(fleet: fleet, title: "Chats",
                      status: ProjectSessions.status(live: lists.chats, archived: lists.archivedChats, noun: .chat),
                      shortStatus: ProjectSessions.shortStatus(live: lists.chats, archived: lists.archivedChats, noun: .chat),
@@ -141,7 +141,7 @@ struct DesktopShell: View {
                 } actions: {
                     BoardSortMenu(BoardSort.sessions, key: BoardSort.sessionsKey, inHeader: true)
                     let started = Draft.chat(fleet: fleet)
-                    PaneButton(title: "New Chat", symbol: "plus", prominent: true) { draft = started }
+                    PaneButton(title: "New chat", symbol: "plus", prominent: true) { draft = started }
                         .disabled(started == nil)
                 }
             }
@@ -159,18 +159,18 @@ struct DesktopShell: View {
                             .help("Bot settings")
                             .accessibilityLabel("Bot settings")
                     }
-                    PaneButton(title: "Add Bot", symbol: "plus", prominent: true) { sheet = .addBot(.slack) }
+                    PaneButton(title: "Add bot", symbol: "plus", prominent: true) { sheet = .addBot(.slack) }
                         .disabled(fleet.botMachines.isEmpty)
                 }
             }
         case .board:
             ListAndSession(fleet: fleet, session: $session, draft: $draft, typed: $typed, opened: opened,
-                           start: ("New Session", { perform(.newSession) })) {
+                           start: ("New session", { perform(.newSession) })) {
                 Pane(fleet: fleet, title: "Sessions", status: boardStatus(lists), switcher: switcher) {
                     drafting { BoardView(fleet: fleet, selection: $session, query: query) }
                 } actions: {
                     BoardSortMenu(inHeader: true)
-                    PaneButton(title: "New Session", symbol: "plus", prominent: true) { sheet = .newSession }
+                    PaneButton(title: "New session", symbol: "plus", prominent: true) { sheet = .newSession }
                 }
             }
         case .machines:
@@ -181,7 +181,7 @@ struct DesktopShell: View {
                 .background(.ground)
                 .refreshable { fleet.wake() }
             } actions: {
-                PaneButton(title: "Add Machine", symbol: "plus", prominent: true) { sheet = .addMachine() }
+                PaneButton(title: "Add machine", symbol: "plus", prominent: true) { sheet = .addMachine() }
                     .accessibilityIdentifier("add-machine")
             }
         case .skills:
@@ -268,7 +268,7 @@ private struct ListAndSession<List: View>: View {
     @Binding var draft: Draft?
     @Binding var typed: String
     let opened: (SessionKey) -> Void
-    /// What starts one from the empty detail, as ⌘N does: "New Chat" in Chats; `nil` where
+    /// What starts one from the empty detail, as ⌘N does: "New chat" in Chats; `nil` where
     /// none starts here, as in Bots, whose sessions start from Slack or Telegram.
     let start: (title: String, action: () -> Void)?
     @ViewBuilder var list: List
@@ -516,7 +516,7 @@ struct Sidebar: View {
 
             heading("Projects") {
                 Menu {
-                    Picker("Sort Projects", selection: $sort) {
+                    Picker("Sort projects", selection: $sort) {
                         ForEach(ProjectSort.allCases, id: \.self) { Text($0.label).tag($0) }
                     }
                     .pickerStyle(.inline)
@@ -525,9 +525,9 @@ struct Sidebar: View {
                 }
                 .buttonStyle(IconButtonStyle())
                 .menuStyle(.button).menuIndicator(.hidden).fixedSize()
-                .help("Sort Projects")
-                .accessibilityLabel("Sort Projects")
-                IconButton(symbol: "plus", help: "Add Project") { sheet = .newProject }
+                .help("Sort projects")
+                .accessibilityLabel("Sort projects")
+                IconButton(symbol: "plus", help: "Add project") { sheet = .newProject }
             }
             .controlSize(.small)
             ScrollView {
@@ -598,7 +598,7 @@ struct Sidebar: View {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.tertiary).hitOutset()
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Clear Search")
+                .accessibilityLabel("Clear search")
             }
         }
         .font(Theme.body)
@@ -634,7 +634,7 @@ struct Sidebar: View {
         ) { select(.project(project.id)) }
         .contextMenu {
             if project.projectId != nil {
-                Button("Project Settings", systemImage: "gearshape") {
+                Button("Project settings", systemImage: "gearshape") {
                     select(.project(project.id))
                     pages.open(.projectSettings(projectId: project.id))
                 }

@@ -15,7 +15,7 @@ final class FakeFleetUITests: XCTestCase {
         let notAll = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH 'machines connected'")).firstMatch
         let joined = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: notAll)
         XCTAssertEqual(XCTWaiter().wait(for: [joined], timeout: 15), .completed, "a fake machine never connected")
-        let prs = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Pull Requests'")).firstMatch
+        let prs = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Pull requests'")).firstMatch
         XCTAssertFalse(prs.exists, "the Board still leads to Pull Requests")
     }
 }

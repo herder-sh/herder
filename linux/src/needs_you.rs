@@ -343,7 +343,7 @@ pub fn missing_devices(directory: &Directory) -> Vec<Problem> {
                     "Show the code here, and scan it on your {} to sign in to the rest.",
                     device.title()
                 ),
-                action: "Show Code".to_owned(),
+                action: "Show code".to_owned(),
                 fix: Fix::AddDevice,
             })
         })
@@ -502,7 +502,7 @@ mod tests {
                 (
                     "Your iPhone isn’t on trash-can-01 yet",
                     "Show the code here, and scan it on your iPhone to sign in to the rest.",
-                    "Show Code"
+                    "Show code"
                 ),
                 (
                     "herder 0.21.0 is out",

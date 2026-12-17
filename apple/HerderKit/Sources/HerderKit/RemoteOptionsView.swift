@@ -82,16 +82,16 @@ struct MachineRoutesList: View {
                             perform { try actions.setRoute(machine.hostId, entry.address, choice) }
                         })) {
                             Text("Automatic").tag(RouteChoice.auto)
-                            Text("Use Only This").tag(RouteChoice.pinned)
-                            Text("Don’t Use").tag(RouteChoice.disabled)
+                            Text("Use only this").tag(RouteChoice.pinned)
+                            Text("Don’t use").tag(RouteChoice.disabled)
                         }
                         .pickerStyle(.inline)
                         Divider()
-                        Button("Try Earlier", systemImage: "arrow.up") {
+                        Button("Try earlier", systemImage: "arrow.up") {
                             perform { try actions.setAddresses(machine.hostId, Self.moving(addresses, from: index, by: -1)) }
                         }
                         .disabled(index == 0)
-                        Button("Try Later", systemImage: "arrow.down") {
+                        Button("Try later", systemImage: "arrow.down") {
                             perform { try actions.setAddresses(machine.hostId, Self.moving(addresses, from: index, by: 1)) }
                         }
                         .disabled(index == addresses.count - 1)
@@ -137,7 +137,7 @@ struct OwnVpnFacts: View {
     let access: FleetReach
     let actions: RemoteActions
     @Binding var importing: Bool
-    /// Whether scanning the router's QR code comes first, as setup offers it: **Scan QR Code…**
+    /// Whether scanning the router's QR code comes first, as setup offers it: **Scan QR code…**
     /// is the button, and a file or the config's text one step in.
     var scanFirst = false
     private var options: RemoteOptions { access.options }
@@ -146,7 +146,7 @@ struct OwnVpnFacts: View {
     @State private var name = ""
     @State private var config: String
     @State private var error: String?
-    /// The config **Try It Now** is reconnecting through.
+    /// The config **Try it now** is reconnecting through.
     @State private var trying: String?
     @State private var removal: DestructiveAction?
 
@@ -188,16 +188,16 @@ struct OwnVpnFacts: View {
                 form
             } else if scanFirst {
                 HStack(spacing: Space.p8) {
-                    Button("Scan QR Code…") { scanning = true }
+                    Button("Scan QR code…") { scanning = true }
                         .buttonStyle(.primary)
                         .accessibilityIdentifier("remote-access-scan-vpn")
-                    Button("File or Text…") { importing = true }
+                    Button("File or text…") { importing = true }
                         .buttonStyle(.secondary)
                         .accessibilityIdentifier("remote-access-import-vpn")
                 }
                 .controlSize(.small)
             } else {
-                Button(options.imported.isEmpty ? "Import WireGuard config…" : "Import Another…") { importing = true }
+                Button(options.imported.isEmpty ? "Import WireGuard config…" : "Import another…") { importing = true }
                     .buttonStyle(.secondary).controlSize(.small)
                     .accessibilityIdentifier("remote-access-import-vpn")
             }
@@ -233,7 +233,7 @@ struct OwnVpnFacts: View {
     }
 
     /// An imported config's row: its mark, name and status (why it is not in use, when it is
-    /// not), **Try It Now** while a machine it reaches is connected over another route, and its
+    /// not), **Try it now** while a machine it reaches is connected over another route, and its
     /// removal in the menu.
     private func row(_ tunnel: RemoteOptions.Tunnel) -> some View {
         let working = tunnel.up || access.tunnelUses[tunnel.id]?.contains(where: \.carried) == true
@@ -242,7 +242,7 @@ struct OwnVpnFacts: View {
             RouteMark(state: working ? .working : .idle)
         } accessories: {
             if let use = access.tryable(tunnel) {
-                Button(trying == tunnel.id ? "Trying…" : "Try It Now") {
+                Button(trying == tunnel.id ? "Trying…" : "Try it now") {
                     run(tunnel.id) { try await actions.connectThrough(use.hostId, use.address) }
                 }
                 .buttonStyle(.secondary).controlSize(.small)
@@ -250,7 +250,7 @@ struct OwnVpnFacts: View {
                 .accessibilityIdentifier("remote-access-try-vpn")
             }
         } menu: {
-            Button("Remove from This Device…", systemImage: "trash", role: .destructive) { remove(tunnel) }
+            Button("Remove from this device…", systemImage: "trash", role: .destructive) { remove(tunnel) }
                 .accessibilityIdentifier("remote-access-remove-vpn")
         }
     }
@@ -285,12 +285,12 @@ struct OwnVpnFacts: View {
     /// then a file, the config or a screenshot of its code; on the Mac a pasted screenshot.
     @ViewBuilder private var sources: some View {
         // The primary button until there is text to import.
-        Button("Scan QR Code…") { scanning = true }
+        Button("Scan QR code…") { scanning = true }
             .buttonStyle(HerderButtonStyle(config.isEmpty ? .primary : .secondary))
             .accessibilityIdentifier("remote-access-scan-vpn")
-        Button("Choose File…") { choosingFile = true }.buttonStyle(.secondary)
+        Button("Choose file…") { choosingFile = true }.buttonStyle(.secondary)
         #if os(macOS)
-        Button("Paste Image") { pasteImage() }
+        Button("Paste image") { pasteImage() }
             .buttonStyle(.secondary)
             .help("Imports the QR code in a screenshot you copied.")
         #endif
@@ -491,7 +491,7 @@ struct HubWireGuardFacts: View {
                 if editing {
                     Button("Cancel") { editing = false }.buttonStyle(.ghost)
                 }
-                Button(options.hubWireGuard == nil ? "Turn On" : "Save") {
+                Button(options.hubWireGuard == nil ? "Turn on" : "Save") {
                     let settings = WireGuardSettings(port: UInt16(port) ?? RemoteOptions.defaultPort,
                                                      endpoint: endpoint.trimmingCharacters(in: .whitespaces))
                     run {
@@ -582,7 +582,7 @@ struct CloudflareFacts: View {
                     form
                 } else {
                     HStack(spacing: Space.p8) {
-                        Button(options.cloudflare == nil ? "Set Up…" : "Change…") { edit() }
+                        Button(options.cloudflare == nil ? "Set up…" : "Change…") { edit() }
                             .buttonStyle(.secondary)
                             .accessibilityIdentifier("remote-access-cloudflare-set-up")
                         if options.cloudflare != nil {
@@ -620,7 +620,7 @@ struct CloudflareFacts: View {
             }
             HStack(spacing: Space.p8) {
                 Button("Cancel") { editing = false }.buttonStyle(.ghost)
-                Button("Set Up") { save() }
+                Button("Set up") { save() }
                     .buttonStyle(.primary)
                     .disabled(!complete)
                     .accessibilityIdentifier("remote-access-cloudflare-save")

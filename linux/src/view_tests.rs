@@ -894,7 +894,7 @@ pub fn joining_with_pass() -> (MainWindow, Logins) {
     window.open_link(&link_with_pass().to_string());
     until("the add-machine dialog", || {
         settle(Duration::from_millis(10));
-        has(&window.window_texts(), "Add a machine")
+        has(&window.window_texts(), "Add machine")
     });
     window.respond("sign-in");
     until("the code", || {
@@ -936,7 +936,7 @@ fn a_device_away_imports_a_wireguard_config_and_signs_in_through_it() {
     window.open_link(&link.to_string());
     until("the add-machine dialog", || {
         settle(Duration::from_millis(10));
-        has(&window.window_texts(), "Add a machine")
+        has(&window.window_texts(), "Add machine")
     });
     window.respond("sign-in");
     until("the import offered", || {
@@ -4234,7 +4234,7 @@ fn hubs_add_shows_a_device_of_yours_the_fleet_code_and_link() {
     let shown = code.paintable().expect("drawn");
     assert_eq!(shown.intrinsic_width(), texture.width());
     assert!(dialog.is_response_enabled("copy"));
-    assert_eq!(dialog.response_label("copy"), "Copy Link");
+    assert_eq!(dialog.response_label("copy"), "Copy link");
     // Copy Link copies the link, and the code stays up.
     window.respond("copy");
     assert_eq!(dialog.response_label("copy"), "Copied");

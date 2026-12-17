@@ -116,10 +116,10 @@ struct DiagnosticsAsk: View {
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: Space.p8) {
                 Spacer(minLength: 0)
-                Button("Not Now") { answer(false) }
+                Button("Not now") { answer(false) }
                     .buttonStyle(.secondary)
                     .accessibilityIdentifier("diagnostics-not-now")
-                Button("Share Diagnostics") { answer(true) }
+                Button("Share diagnostics") { answer(true) }
                     .buttonStyle(.primary)
                     .accessibilityIdentifier("diagnostics-share")
             }

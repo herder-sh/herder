@@ -425,9 +425,9 @@ struct AddMachineView: View {
     var height: CGFloat?
 
     #if os(iOS)
-    private static let sheetTitle = "Add a Machine"
+    private static let sheetTitle = "Add machine"
     #else
-    private static let sheetTitle = "Add a machine"
+    private static let sheetTitle = "Add machine"
     #endif
 
     /// Each step's height on the Mac: the content scrolls past it.
@@ -601,7 +601,7 @@ struct AddMachineView: View {
             ForEach(Array(hubs.enumerated()), id: \.element.id) { index, hub in
                 if index > 0 { RowDivider() }
                 SettingRow(label: hub.name, hint: hub.backsUp) {
-                    Button("Sign In", action: { actions.signIn(hub) })
+                    Button("Sign in", action: { actions.signIn(hub) })
                         .buttonStyle(.secondary)
                         .controlSize(.small)
                         .accessibilityIdentifier("sign-in-hub")
@@ -699,7 +699,7 @@ struct AddMachineView: View {
             }
             Spacer(minLength: Space.p8)
             if !device.current, device.kind != .terminal, let addDevice = actions.addDevice {
-                Button("Show Code", action: addDevice).buttonStyle(.secondary).controlSize(.small)
+                Button("Show code", action: addDevice).buttonStyle(.secondary).controlSize(.small)
             }
         }
         .padding(.horizontal, Theme.cellPadding)
@@ -722,10 +722,10 @@ struct AddMachineView: View {
             #if os(iOS)
             VStack(spacing: Space.p6) {
                 if let scan = actions.scan {
-                    FlowButton(title: "Scan the Code", symbol: "camera", forward: true, action: scan)
+                    FlowButton(title: "Scan the code", symbol: "camera", forward: true, action: scan)
                         .accessibilityIdentifier("scan-pairing-code")
                 }
-                FlowButton(title: "Paste a Link", plain: true, action: actions.paste)
+                FlowButton(title: "Paste a link", plain: true, action: actions.paste)
                     .accessibilityIdentifier("pairing-link")
             }
             #else
@@ -737,7 +737,7 @@ struct AddMachineView: View {
         case .approve(let target):
             gap
             if case .machine = target {
-                FlowButton(title: "Not Mine", danger: true, action: actions.decline)
+                FlowButton(title: "Not mine", danger: true, action: actions.decline)
                     .accessibilityIdentifier("decline")
             }
             FlowButton(title: approveTitle(target), symbol: Biometry.name == "Face ID" ? "faceid" : "touchid", forward: true, run: actions.approve)
@@ -747,7 +747,7 @@ struct AddMachineView: View {
         case .done:
             gap
             if let startSession = actions.startSession {
-                FlowButton(title: "Start a Session", action: startSession)
+                FlowButton(title: "Start a session", action: startSession)
             }
             FlowButton(title: "Done", forward: true, action: actions.finish)
                 .keyboardShortcut(.defaultAction)
@@ -763,10 +763,10 @@ struct AddMachineView: View {
     }
 
     private func approveTitle(_ target: AddMachineTarget) -> String {
-        if newName != nil { return "Create Passkey and Approve" }
+        if newName != nil { return "Create passkey and approve" }
         switch target {
         case .machine: return "Approve with \(Biometry.name)"
-        case .hub: return "Sign In with \(Biometry.name)"
+        case .hub: return "Sign in with \(Biometry.name)"
         }
     }
 }

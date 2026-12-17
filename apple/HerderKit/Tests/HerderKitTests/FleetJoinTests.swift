@@ -134,7 +134,7 @@ import Testing
         await join.check()
         await join.run()
         #expect(join.action(for: join.rows[0]) == nil)
-        #expect(join.action(for: join.rows[1]) == "Try Again")
+        #expect(join.action(for: join.rows[1]) == "Try again")
         #expect(join.unsigned == [Self.machine(2)])
         down = []
         await join.signIn(join.rows[1].id)
@@ -471,7 +471,7 @@ import Testing
         #expect(join.rows.map(\.state) == [.unreachable, .signedIn("ok"), .cancelled, .failed("busy"), .signedIn("ok")])
         #expect(join.rows[2].status(device: "Mac", biometry: "Touch ID") == "Touch ID was closed")
         #expect(join.rows[3].status(device: "Mac", biometry: "Touch ID") == "Couldn’t sign in: busy")
-        #expect(join.action(for: join.rows[2]) == "Try Again" && join.action(for: join.rows[3]) == "Try Again")
+        #expect(join.action(for: join.rows[2]) == "Try again" && join.action(for: join.rows[3]) == "Try again")
 
         cancel = false
         asked = []

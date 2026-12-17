@@ -333,7 +333,7 @@ struct RemoteAccessView: View {
             if let problem = access.options.problem {
                 Callout(tone: .warning, title: "Couldn’t read what \(access.hub.name ?? "the hub") sets up",
                         message: problem) {
-                    Button("Try Again") { actions.refresh() }.buttonStyle(.secondary)
+                    Button("Try again") { actions.refresh() }.buttonStyle(.secondary)
                 }
             }
             if !machines.isEmpty {
@@ -441,7 +441,7 @@ private struct WayInDetail: View {
     }
 }
 
-/// The browser sign-in's facts: **Sign In…** while the login in front of the hub's tunnel asks
+/// The browser sign-in's facts: **Sign in…** while the login in front of the hub's tunnel asks
 /// for one, opening it in a browser sheet that closes once the hub has the token.
 struct FrontDoorFacts: View {
     let hub: FleetReach.Hub
@@ -494,7 +494,7 @@ struct SetupOption: Hashable, Identifiable {
     let steps: [String]
 
     static let hub = SetupOption(title: "First, a hub", steps: [
-        "Add one with **Add a Machine › Kubernetes**, or turn a machine that is always on into one.",
+        "Add one with **Add machine › Kubernetes**, or turn a machine that is always on into one.",
     ])
 
     /// How to set `way` up, a hub first when it needs one and there is none.
@@ -520,11 +520,11 @@ struct SetupOption: Hashable, Identifiable {
     static func ownVpn(_ access: FleetReach) -> [SetupOption] {
         let subnets = access.homeSubnets.isEmpty ? "" : " (`\(access.homeSubnets.joined(separator: ", "))`)"
         // The button as it reads above the steps.
-        let importLabel = access.options.imported.isEmpty ? "Import WireGuard config…" : "Import Another…"
+        let importLabel = access.options.imported.isEmpty ? "Import WireGuard config…" : "Import another…"
         #if os(iOS)
-        let bring = "Tap **\(importLabel)**, then **Scan QR Code…** and point it at the code your server shows, or choose its `.conf` file."
+        let bring = "Tap **\(importLabel)**, then **Scan QR code…** and point it at the code your server shows, or choose its `.conf` file."
         #else
-        let bring = "Click **\(importLabel)**, then **Choose File…** for its `.conf`, or paste the config’s text."
+        let bring = "Click **\(importLabel)**, then **Choose file…** for its `.conf`, or paste the config’s text."
         #endif
         return [
             SetupOption(title: "Import your WireGuard server’s config", steps: [
@@ -541,7 +541,7 @@ struct SetupOption: Hashable, Identifiable {
         let port = access.options.wireGuardPort ?? RemoteOptions.defaultPort
         return [
             SetupOption(title: "Turn it on", steps: [
-                "An owner enters your router’s public name or IP (a dynamic DNS name is fine) and the port, then **Turn On**.",
+                "An owner enters your router’s public name or IP (a dynamic DNS name is fine) and the port, then **Turn on**.",
                 "On your router, forward UDP port `\(port)` to \(name). A hub in Kubernetes has it on its Service already.",
                 "Each device signed in to the hub joins it on its own, on its next connection.",
             ]),
@@ -553,7 +553,7 @@ struct SetupOption: Hashable, Identifiable {
         [
             SetupOption(title: "Set up by the hub", steps: [
                 "In Cloudflare, **My Profile › API Tokens**, create a token with Workers Scripts, Cloudflare Tunnel and DNS edit.",
-                "**Set Up…** above with your account ID and the token. Give a hostname on your zone for a tunnel, or turn on **Relay** for no public IP and no domain.",
+                "**Set up…** above with your account ID and the token. Give a hostname on your zone for a tunnel, or turn on **Relay** for no public IP and no domain.",
                 "Every device picks the new address up when it next connects.",
             ]),
         ]
@@ -567,7 +567,7 @@ struct SetupOption: Hashable, Identifiable {
             SetupOption(title: "Cloudflare Access", steps: [
                 "In Zero Trust, **Access › Applications › Add an application › Self-hosted**, for `\(host)`.",
                 "Add a policy that **Allow**s the people who may sign in: their emails, a domain or a group.",
-                "On each device, **Sign In…** shows here once the login asks for it.",
+                "On each device, **Sign in…** shows here once the login asks for it.",
             ]),
         ]
     }

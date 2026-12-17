@@ -69,7 +69,7 @@ extension HubProblem {
                 id: "signed-out.\(signedOut.id)", symbol: "person.crop.circle.badge.exclamationmark",
                 title: "\(ModelCatalog.providerName(login.provider)) · \(account) is signed out",
                 detail: "Sessions on \(signedOut.place.name) can’t use this login until someone signs in again.",
-                action: "Sign In…", fix: .signIn(loginId: login.id)))
+                action: "Sign in…", fix: .signIn(loginId: login.id)))
         }
         let behind = HerderVersionsSection.behind(machines, latest: latest).filter { $0.machine.herderVersion != nil }
         if let newest = behind.first?.newest {
@@ -80,7 +80,7 @@ extension HubProblem {
                 id: "herder-update", suggestion: true, symbol: "arrow.up",
                 title: "herder \(newest) is out",
                 detail: versions.count == 1 ? "\(names) \(run) \(versions.first ?? "")." : "\(names) \(run) an older herder.",
-                action: behind.count == 1 ? "Update" : "Update All (\(behind.count))",
+                action: behind.count == 1 ? "Update" : "Update all (\(behind.count))",
                 fix: .updateHerder(behind.map { $0.machine.hostId })))
         }
         let clis = overview.updatable
@@ -91,7 +91,7 @@ extension HubProblem {
             found.append(HubProblem(
                 id: "cli-updates", suggestion: true, symbol: "arrow.down.circle",
                 title: "\(providers) \(clis.count == 1 ? "has an update" : names == 1 ? "has updates" : "have updates")",
-                detail: "On \(hosts).", action: clis.count == 1 ? "Update" : "Update All", fix: .updateCLIs))
+                detail: "On \(hosts).", action: clis.count == 1 ? "Update" : "Update all", fix: .updateCLIs))
         }
         return found
     }
@@ -107,7 +107,7 @@ extension HubProblem {
         guard !ready.isEmpty else {
             return HubProblem(id: "not-on-hub", symbol: "externaldrive.badge.exclamationmark", title: title,
                               detail: "Update herder on \(oldNames) first, then link \(old.count == 1 ? "it" : "them").",
-                              action: old.count == 1 ? "Update" : "Update All (\(old.count))",
+                              action: old.count == 1 ? "Update" : "Update all (\(old.count))",
                               fix: .updateHerder(old.map(\.hostId)))
         }
         var detail = "Your other devices don’t get \(machines.count == 1 ? "it" : "them") on their own."
@@ -126,7 +126,7 @@ extension HubProblem {
     static func onlyAtHome(_ reach: FleetReach) -> HubProblem? {
         guard reach.onlyAtHome, let hub = reach.hub.hostId else { return nil }
         return HubProblem(id: "only-at-home", symbol: "house", title: "Your machines work only at home",
-                          detail: routerVpn, action: "Scan QR Code…", fix: .setUpRemoteAccess(hub))
+                          detail: routerVpn, action: "Scan QR code…", fix: .setUpRemoteAccess(hub))
     }
 
     /// The reach of the first connected hub you own, from what it last said of its remote
@@ -167,7 +167,7 @@ extension HubProblem {
         if ThisMacAgent.shared.waiting {
             return HubProblem(id: "herder-this-mac", suggestion: true, symbol: "desktopcomputer",
                               title: "herder on this Mac", detail: SwitchToAppRow.waitingHint,
-                              action: "Switch Now…", fix: .switchToAppNow(host))
+                              action: "Switch now…", fix: .switchToAppNow(host))
         }
         return HubProblem(id: "herder-this-mac", suggestion: true, symbol: "desktopcomputer",
                           title: "herder on this Mac", detail: SwitchToAppRow.question(version),
@@ -183,7 +183,7 @@ extension HubProblem {
             : current.map { "The app on this Mac is \($0)." } ?? "The app on this Mac."
         return HubProblem(id: "app-update", suggestion: true, symbol: "desktopcomputer",
                           title: "herder \(app.version) for this Mac", detail: detail,
-                          action: app.ready ? "Restart to Update" : "Update", fix: .updateApp)
+                          action: app.ready ? "Restart to update" : "Update", fix: .updateApp)
     }
 
     /// The Hub header's line: "2 need you", or "Everything is set up" with nothing to fix.

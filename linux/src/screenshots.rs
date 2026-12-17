@@ -986,7 +986,7 @@ fn integrations_screenshots() {
     settle(Duration::from_millis(800));
     let texts = window.window_texts();
     assert!(
-        texts.iter().any(|text| text == "Add a Slack Bot"),
+        texts.iter().any(|text| text == "Add a Slack bot"),
         "{texts:?}"
     );
     capture(&window.dialog(), &dir.join("add-bot.png"));

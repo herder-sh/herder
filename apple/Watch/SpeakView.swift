@@ -120,7 +120,7 @@ struct SpeakView: View {
         }
         .buttonStyle(.plain)
         .disabled(step == .starting || step == .listening || step == .transcribing)
-        .accessibilityLabel(step == .listening ? "Listening" : "Say It Again")
+        .accessibilityLabel(step == .listening ? "Listening" : "Say it again")
     }
 
     /// The white round button: Done while it listens, then Send.
@@ -134,7 +134,7 @@ struct SpeakView: View {
         case .heard(let words):
             RoundButton(title: "Send", systemImage: "arrow.up") { send(words) }
         case .failed:
-            RoundButton(title: "Try Again", systemImage: "mic.fill") { Task { await listen() } }
+            RoundButton(title: "Try again", systemImage: "mic.fill") { Task { await listen() } }
         }
     }
 

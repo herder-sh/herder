@@ -62,7 +62,7 @@ struct HandoffTests {
         #expect(section.opens(.option(.machine, "two")))
         section.perform(.option(.machine, "two"))
         section.perform(.child(.machine, "two", "work"))
-        // The current machine changes nothing; "Fork Session" forks onto it.
+        // The current machine changes nothing; "Fork session" forks onto it.
         section.perform(.option(.machine, "source"))
         section.perform(.action(.machine))
         #expect(picked == ["one/default", "two/work", "source/default"])
@@ -90,7 +90,7 @@ struct HandoffTests {
         #expect(await eventually { fleet.sessions[original]?.lastMessage != nil && fleet.sessions[original]?.status == .idle })
         let provider = try #require(fleet.sessions[original]?.provider)
 
-        // "Fork Session" in the machine menu forks onto the same machine and opens the fork.
+        // "Fork session" in the machine menu forks onto the same machine and opens the fork.
         var opened: [SessionKey] = []
         let section = fleet.machineSection(for: original, provider: provider, forkable: true) { target, account in
             Task {

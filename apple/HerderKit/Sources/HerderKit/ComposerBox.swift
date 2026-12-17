@@ -331,7 +331,7 @@ struct ComposerBox<Footer: View>: View {
 
     private var dictationLanguageMenu: some View {
         let selection = dictationEngine == .apple ? $appleDictationLanguage : $dictationLanguage
-        let defaultName = dictationEngine == .apple ? "Preferred Language" : "Auto-detect"
+        let defaultName = dictationEngine == .apple ? "Preferred language" : "Auto-detect"
         return Menu {
             Picker("Dictation language", selection: Binding(
                 get: { activeDictationLanguage ?? "" }, set: { selection.wrappedValue = $0 }
@@ -342,12 +342,12 @@ struct ComposerBox<Footer: View>: View {
                 }
             }
             if dictation.canRetry, let dictatedDraft, dictatedDraft.result == text, activeDictationLanguage != nil {
-                Button("Retry Last Dictation", action: retryDictation)
+                Button("Retry last dictation", action: retryDictation)
             }
             #if os(iOS)
-            Button("Dictation Settings…") { showsDictationSettings = true }
+            Button("Dictation settings…") { showsDictationSettings = true }
             #else
-            SettingsLink { Text("Dictation Settings…") }
+            SettingsLink { Text("Dictation settings…") }
             #endif
         } label: {
             SwiftUI.Image(systemName: "globe")
@@ -375,13 +375,13 @@ struct ComposerBox<Footer: View>: View {
         #else
         Menu {
             if CameraPicker.available {
-                Button { takingPhoto = true } label: { Label("Take Photo", systemImage: "camera") }
+                Button { takingPhoto = true } label: { Label("Take photo", systemImage: "camera") }
                     .accessibilityIdentifier("attach-camera")
             }
             // A `PhotosPicker` in a menu goes with the menu as it closes, before it presents.
-            Button { pickingPhotos = true } label: { Label("Photo Library", systemImage: "photo.on.rectangle") }
+            Button { pickingPhotos = true } label: { Label("Photo library", systemImage: "photo.on.rectangle") }
                 .accessibilityIdentifier("attach-images")
-            Button { importing = true } label: { Label("Choose Files", systemImage: "folder") }
+            Button { importing = true } label: { Label("Choose files", systemImage: "folder") }
                 .accessibilityIdentifier("attach-files")
         } label: {
             attachLabel

@@ -98,7 +98,7 @@ struct HerderUpdateButton: View {
                                 isPresented: $asking, titleVisibility: .visible) {
                 Button("Update when idle") { fleet.updateHerder(on: hostId, when: .idle) }
                     .keyboardShortcut(.defaultAction)
-                Button(running == 1 ? "Update Now and End It" : "Update Now and End Them", role: .destructive) {
+                Button(running == 1 ? "Update now and end it" : "Update now and end them", role: .destructive) {
                     fleet.updateHerder(on: hostId, when: .now)
                 }
             } message: {

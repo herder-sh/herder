@@ -15,10 +15,10 @@ final class TranscriptCopyUITests: XCTestCase {
         XCTAssertTrue(message.waitForExistence(timeout: 10))
 
         XCTAssertTrue(longPress(message, until: app.menuItems["Copy"]), "a long press selected nothing")
-        XCTAssertTrue(app.menuItems["Copy Message"].exists, "the edit menu does not copy the message")
+        XCTAssertTrue(app.menuItems["Copy message"].exists, "the edit menu does not copy the message")
         // The selection stays in the transcript: no menu of the whole message lifted out of it.
         XCTAssertTrue(message.isHittable)
-        app.menuItems["Copy Message"].tap()
+        app.menuItems["Copy message"].tap()
         XCTAssertTrue(app.menuItems["Copy"].waitForNonExistence(timeout: 5))
     }
 

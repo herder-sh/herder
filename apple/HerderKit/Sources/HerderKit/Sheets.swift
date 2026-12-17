@@ -298,7 +298,7 @@ struct ProjectPicker: View {
                 if input.addError != nil && input.cloning {
                     Callout(tone: .info, title: "Already cloned there?",
                             message: "If this folder already holds the repository, add it as it is.") {
-                        Button("Use Existing Folder") { input.useExistingRepository() }
+                        Button("Use existing folder") { input.useExistingRepository() }
                             .buttonStyle(.secondary)
                             .disabled(submitting)
                     }
@@ -306,7 +306,7 @@ struct ProjectPicker: View {
             }
         } footer: {
             Spacer()
-            ActionButton(title: input.cloning ? "Clone and Add" : "Add Project", style: .primary) {
+            ActionButton(title: input.cloning ? "Clone and add" : "Add project", style: .primary) {
                 await submitPath()
             }
             .frame(width: 180)

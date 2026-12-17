@@ -11,7 +11,7 @@ final class TranscriptInlineCodeUITests: XCTestCase {
         try app.launchOnFakeFleet()
 
         app.tabBars.buttons["Chats"].tap()
-        app.navigationBars["Chats"].buttons["New Chat"].tap()
+        app.navigationBars["Chats"].buttons["New chat"].tap()
         let composer = app.textViews["composer"].firstMatch
         XCTAssertTrue(composer.waitForExistence(timeout: 10))
         composer.tap()

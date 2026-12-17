@@ -14,7 +14,7 @@ import Testing
         ("HeaderLabel", AnyView(HeaderLabel(symbol: "info.circle", title: nil))),
         ("labelled HeaderLabel", AnyView(HeaderLabel(symbol: "terminal", title: "Terminal"))),
         ("IconButton", AnyView(IconButton(symbol: "gearshape", help: "Settings") {})),
-        ("PaneButton", AnyView(PaneButton(title: "New Session", symbol: "plus") {})),
+        ("PaneButton", AnyView(PaneButton(title: "New session", symbol: "plus") {})),
         ("DictationButton", AnyView(DictationButton(listening: false) {})),
         ("FooterMenu", AnyView(FooterMenu(section: SettingsSection(kind: .machine, options: [], choose: { _ in }), text: "studio"))),
     ]
@@ -38,8 +38,8 @@ import Testing
         let controls: [(String, AnyView)] = [
             ("HeaderButton", AnyView(HeaderButton(symbol: "info.circle") {})),
             ("labelled HeaderLabel", AnyView(HeaderLabel(symbol: "arrow.triangle.pull", title: "1 open"))),
-            ("PaneButton", AnyView(PaneButton(title: "New Session", symbol: "plus", prominent: true) {})),
-            ("narrow PaneButton", AnyView(PaneButton(title: "New Session", symbol: "plus", prominent: true) {}
+            ("PaneButton", AnyView(PaneButton(title: "New session", symbol: "plus", prominent: true) {})),
+            ("narrow PaneButton", AnyView(PaneButton(title: "New session", symbol: "plus", prominent: true) {}
                 .environment(\.compactActions, true))),
             ("BoardSortMenu", AnyView(BoardSortMenu(inHeader: true))),
             ("narrow BoardSortMenu", AnyView(BoardSortMenu(inHeader: true).environment(\.compactActions, true))),
@@ -47,7 +47,7 @@ import Testing
         for (name, control) in controls {
             #expect(size(control, ios: false).height == HeaderControl.height, "\(name) is \(size(control, ios: false))")
         }
-        #expect(size(PaneButton(title: "New Session", symbol: "plus") {}.environment(\.compactActions, true), ios: false)
+        #expect(size(PaneButton(title: "New session", symbol: "plus") {}.environment(\.compactActions, true), ios: false)
             == CGSize(width: HeaderControl.height, height: HeaderControl.height))
     }
 }

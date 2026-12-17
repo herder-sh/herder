@@ -379,7 +379,7 @@ struct SecretEditorSheet: View {
             Text("\(file) · \(SecretStoreAsk.size(UInt64(editor.value.text.utf8.count)))")
                 .font(Theme.body).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.middle)
             Spacer(minLength: 0)
-            IconButton(symbol: "xmark", help: "Type a Value Instead") { editor.clearFile() }
+            IconButton(symbol: "xmark", help: "Type a value instead") { editor.clearFile() }
                 .controlSize(.small)
         }
         .padding(.leading, Space.p12)

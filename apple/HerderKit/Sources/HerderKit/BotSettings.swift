@@ -104,7 +104,7 @@ struct AddBotSheet: View {
     }
 
     var body: some View {
-        SheetScaffold(title: "Add Bot", height: 600, hint: "Tokens go straight to the hub; herder never shows them again.") {
+        SheetScaffold(title: "Add bot", height: 600, hint: "Tokens go straight to the hub; herder never shows them again.") {
             AddBotForm(setup: setup)
         } footer: {
             Spacer()

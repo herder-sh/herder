@@ -97,8 +97,8 @@ private struct McpAddButtons: View {
     var body: some View {
         HStack(spacing: Space.p6) {
             Button("Paste JSON", action: paste).buttonStyle(.ghost)
-            Button("Add Server", systemImage: "plus", action: add).buttonStyle(.secondary)
-                .accessibilityLabel("Add MCP Server")
+            Button("Add server", systemImage: "plus", action: add).buttonStyle(.secondary)
+                .accessibilityLabel("Add MCP server")
         }
         .controlSize(.small)
         .fixedSize()
@@ -254,13 +254,13 @@ struct McpServersSection: View {
         }
         if let lists, !others.isEmpty, let place = places.first {
             let changes = McpChanges(fleet: fleet, lists: lists)
-            Menu("Copy to Machine", systemImage: "square.on.square") {
+            Menu("Copy to machine", systemImage: "square.on.square") {
                 ForEach(others, id: \.hostId) { other in
                     Button(other.name) { confirming = changes.copy(place.server, from: place.machine, to: [other]) }
                 }
                 if others.count > 1 {
                     Divider()
-                    Button("All Other Machines") { confirming = changes.copy(place.server, from: place.machine, to: others) }
+                    Button("All other machines") { confirming = changes.copy(place.server, from: place.machine, to: others) }
                 }
             }
         }
@@ -277,7 +277,7 @@ struct McpServersSection: View {
                         Button("\(machine.name)…", role: .destructive) { confirming = changes.removal(server, from: [machine]) }
                     }
                     Divider()
-                    Button("All \(owned.count) Machines…", role: .destructive) {
+                    Button("All \(owned.count) machines…", role: .destructive) {
                         confirming = changes.removal(server, from: owned)
                     }
                 }
@@ -314,7 +314,7 @@ struct McpServersSection: View {
         ForEach(machines, id: \.hostId) { machine in
             if case .failed(let message)? = lists.lists[machine.hostId] {
                 Callout(tone: .danger, title: "\(machine.name) didn't list its MCP servers", message: message) {
-                    Button("Try Again") { Task { await lists.reload(machine.hostId) } }.buttonStyle(.secondary)
+                    Button("Try again") { Task { await lists.reload(machine.hostId) } }.buttonStyle(.secondary)
                 }
             }
         }
@@ -435,7 +435,7 @@ struct McpMachineServers: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: Space.p8)
-                    Button("Try Again") { Task { await lists.reload(machine.hostId) } }
+                    Button("Try again") { Task { await lists.reload(machine.hostId) } }
                         .buttonStyle(.secondary).controlSize(.small)
                 }
                 .padding(Theme.cellPadding)
@@ -485,13 +485,13 @@ struct McpMachineServers: View {
         Button("Edit…", systemImage: "pencil") { sheet = .edit(machine.hostId, server) }
             .disabled(!connected)
         if !others.isEmpty {
-            Menu("Copy to Machine", systemImage: "square.on.square") {
+            Menu("Copy to machine", systemImage: "square.on.square") {
                 ForEach(others, id: \.hostId) { other in
                     Button(other.name) { confirming = changes.copy(server, from: machine.name, to: [other]) }
                 }
                 if others.count > 1 {
                     Divider()
-                    Button("All Other Machines") { confirming = changes.copy(server, from: machine.name, to: others) }
+                    Button("All other machines") { confirming = changes.copy(server, from: machine.name, to: others) }
                 }
             }
         }
@@ -570,7 +570,7 @@ struct McpServerSheet: View {
 
     var body: some View {
         let machineName = editing.flatMap { editing in fleet.machines.first { $0.hostId == editing.host }?.name }
-        SheetScaffold(title: editing == nil ? "Add MCP Server" : "Edit \(editing?.server.name ?? "")",
+        SheetScaffold(title: editing == nil ? "Add MCP server" : "Edit \(editing?.server.name ?? "")",
                       subtitle: machineName.map { "On \($0)" } ?? "Every session on the machines gets it", height: 680,
                       hint: "Sessions get changes the next time their agent starts.") {
             McpServerForm(draft: $draft, projects: projects, adding: editing == nil)
@@ -603,8 +603,8 @@ struct McpServerSheet: View {
 
     private var saveTitle: String {
         if editing != nil { return "Save" }
-        if !replacing.isEmpty { return targets.count == 1 ? "Replace Server" : "Add and Replace" }
-        return targets.count > 1 ? "Add to \(targets.count) Machines" : "Add Server"
+        if !replacing.isEmpty { return targets.count == 1 ? "Replace server" : "Add and replace" }
+        return targets.count > 1 ? "Add to \(targets.count) machines" : "Add server"
     }
 
     /// The projects of the machines it goes to, by id.
@@ -749,7 +749,7 @@ struct McpPairsEditor: View {
                 }
                 #endif
             }
-            Button(pairs.isEmpty ? "Add" : "Add Another", systemImage: "plus") { pairs.append(McpPair()) }
+            Button(pairs.isEmpty ? "Add" : "Add another", systemImage: "plus") { pairs.append(McpPair()) }
                 .buttonStyle(.ghost).controlSize(.small).fixedSize()
         }
     }
@@ -881,13 +881,13 @@ struct McpImportSheet: View {
         let parsed = parsed
         let servers = (try? parsed.get()) ?? []
         let replaced = replacements(servers)
-        SheetScaffold(title: "Import MCP Servers", subtitle: "From a README or Claude Desktop’s config", height: 680,
+        SheetScaffold(title: "Import MCP servers", subtitle: "From a README or Claude Desktop’s config", height: 680,
                       hint: "Entries with a `url` are HTTP unless their `type` says `sse`.") {
             FormField(label: "JSON", error: text.isEmpty ? "" : failure(parsed)) {
                 TextInput(placeholder: "{\n  \"mcpServers\": { … }\n}", text: $text, mono: true, lines: 6...14)
                     .accessibilityIdentifier("mcp-json")
             }
-            Button("Paste from Clipboard", systemImage: "doc.on.clipboard") {
+            Button("Paste from clipboard", systemImage: "doc.on.clipboard") {
                 if let pasted = Clipboard.string { text = pasted }
             }
             .buttonStyle(.ghost).controlSize(.small).fixedSize()
@@ -905,7 +905,7 @@ struct McpImportSheet: View {
         } footer: {
             Spacer()
             let count = servers.count
-            ActionButton(title: count == 0 ? "Import" : count == 1 ? "Import 1 Server" : "Import \(count) Servers",
+            ActionButton(title: count == 0 ? "Import" : count == 1 ? "Import 1 server" : "Import \(count) servers",
                          style: .primary) { await save() }
                 .frame(maxWidth: 240)
                 .disabled(count == 0 || targets.isEmpty)

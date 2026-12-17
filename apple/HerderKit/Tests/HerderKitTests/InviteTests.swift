@@ -132,7 +132,7 @@ struct InviteTests {
         #expect(join.name == "Lina")
         #expect(join.title == "Tomas invited you to herder")
         #expect(join.subtitle == "As a member on 4 machines.")
-        #expect(join.action(biometry: "Face ID") == "Create Passkey and Join")
+        #expect(join.action(biometry: "Face ID") == "Create passkey and join")
         #expect(join.hint(biometry: "Face ID") == "Face ID asks once for each machine.")
         #expect(join.rows[3].state == .added("laptop") && join.toJoin == 3)
         join.name = " Lina M "
@@ -141,7 +141,7 @@ struct InviteTests {
         #expect(accepted == ["tok-3 as p-lina"])
         #expect(join.rows.map(\.state) == [.unreachable, .joined("host-tok-2"), .joined("host-tok-3"), .added("laptop")])
         #expect(join.title == "You’re on 2 of 3 machines")
-        #expect(join.action(biometry: "Face ID") == "Try Again")
+        #expect(join.action(biometry: "Face ID") == "Try again")
         #expect(InviteJoin.State.unreachable.help(by: "Tomas").contains("Tailscale"))
     }
 

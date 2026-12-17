@@ -157,7 +157,7 @@ struct ActivityList: View {
                 Text("Activity").font(Theme.heading).foregroundStyle(Theme.text)
                 Spacer()
                 if items.contains(where: \.progress.finished) {
-                    Button("Clear Finished", action: clear).buttonStyle(.ghost)
+                    Button("Clear finished", action: clear).buttonStyle(.ghost)
                 }
                 if let close {
                     Button("Done", action: close).buttonStyle(.secondary)
@@ -240,7 +240,7 @@ struct ActivityRow: View {
             }
             Group {
                 switch progress {
-                case .running: Button("Open Login", action: open).buttonStyle(.primary)
+                case .running: Button("Open login", action: open).buttonStyle(.primary)
                 case .failed:
                     if item.fixable { Button("Fix with AI…", systemImage: "sparkles", action: fix).buttonStyle(.ghost) }
                     Button("Retry", action: retry).buttonStyle(.secondary)
@@ -276,7 +276,7 @@ struct ActivityDetail: View {
                 Button("Activity", systemImage: "chevron.left", action: back).buttonStyle(.ghost)
                 Spacer()
                 if let connection, progress.group != .queued {
-                    Button("Copy Log", systemImage: "doc.on.doc") { Clipboard.string = connection.log }
+                    Button("Copy log", systemImage: "doc.on.doc") { Clipboard.string = connection.log }
                         .buttonStyle(.ghost)
                 }
             }
@@ -331,7 +331,7 @@ struct ActivityDetail: View {
             HStack(spacing: Space.p8) {
                 Text("Updating now ends the running turns.").font(Theme.meta).foregroundStyle(Theme.tertiary)
                 Spacer()
-                Button("Update Now") { fleet.updateHerder(on: key.hostId, when: .now) }
+                Button("Update now") { fleet.updateHerder(on: key.hostId, when: .now) }
                     .buttonStyle(.secondary).controlSize(.small)
             }
         case (_, .failed):
@@ -477,18 +477,18 @@ struct CancelLoginButton: View {
 
     var body: some View {
         let machine = fleet.machineName(key.hostId)
-        Button("Cancel Login") { confirming = true }
+        Button("Cancel login") { confirming = true }
             .buttonStyle(.secondary)
             .controlSize(.small)
             // The terminal has an id once the machine opened it.
             .disabled(fleet.activity[key]?.connection?.terminalId == nil)
-            .accessibilityLabel("Cancel Login \(subject)")
+            .accessibilityLabel("Cancel login \(subject)")
             .confirmationDialog("Cancel the login of \(subject) on \(machine)?", isPresented: $confirming,
                                 titleVisibility: .visible) {
-                Button("Cancel Login", role: .destructive) {
+                Button("Cancel login", role: .destructive) {
                     Task { await cancel() }
                 }
-                Button("Keep Running", role: .cancel) {}
+                Button("Keep running", role: .cancel) {}
             } message: {
                 Text(key.kind == .relogin(subject)
                      ? "\(machine) closes the login’s terminal. \(subject) keeps the login it has now."

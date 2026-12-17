@@ -101,7 +101,7 @@ struct SkillsPage: View {
                            message: library.writer == nil ? "A machine's owner adds them."
                                                           : "Write one, or import a folder or a git repository.") {
                     if library.writer != nil {
-                        Button("New Skill", systemImage: "plus") { sheet = .skill(.new) }.buttonStyle(.secondary)
+                        Button("New skill", systemImage: "plus") { sheet = .skill(.new) }.buttonStyle(.secondary)
                     }
                 }
             } else if library.writer != nil {
@@ -306,7 +306,7 @@ struct SkillsPage: View {
     }
 }
 
-/// The Skills page's actions: **Pull** once there is a repository, **Import** and **New Skill**
+/// The Skills page's actions: **Pull** once there is a repository, **Import** and **New skill**
 /// for an owner.
 struct SkillActions: View {
     let fleet: Fleet
@@ -320,7 +320,7 @@ struct SkillActions: View {
         }
         if library.writer != nil {
             button("Import", symbol: "square.and.arrow.down") { sheet = .importSkill }
-            button("New Skill", symbol: "plus", prominent: true) { sheet = .skill(.new) }
+            button("New skill", symbol: "plus", prominent: true) { sheet = .skill(.new) }
         }
     }
 
@@ -430,7 +430,7 @@ struct SkillEditorSheet: View {
     var body: some View {
         let library = SkillLibrary(fleet.machines)
         let exists = library.skills.contains { $0.name == document.name }
-        SheetScaffold(title: isNew ? "New Skill" : "Replace \(document.name)",
+        SheetScaffold(title: isNew ? "New skill" : "Replace \(document.name)",
                       subtitle: "Saved to the library on your machines") {
             if exists {
                 Callout(.warning, title: "Saving replaces \(document.name) on \(library.scope(of: document.name).place)",
@@ -519,7 +519,7 @@ struct SkillImportSheet: View {
     var body: some View {
         let library = SkillLibrary(fleet.machines)
         let exists = source == .folder && library.skills.contains { $0.name == name }
-        SheetScaffold(title: "Import Skill", subtitle: "Copied into the library on your machines", height: 480) {
+        SheetScaffold(title: "Import skill", subtitle: "Copied into the library on your machines", height: 480) {
             ChoiceChips(options: [(Source.folder, "Folder", "On this device"), (.git, "Git", "From a repository")],
                         selection: $source)
             switch source {
@@ -527,7 +527,7 @@ struct SkillImportSheet: View {
                 FormField(label: "Folder", help: "A folder with a SKILL.md at its top; all of it is copied.") {
                     Button { choosing = true } label: {
                         Label(folder.map { "\($0.lastPathComponent) · \(files.count) file\(files.count == 1 ? "" : "s")" }
-                              ?? "Choose Folder…", systemImage: "folder")
+                              ?? "Choose folder…", systemImage: "folder")
                     }
                     .buttonStyle(.secondary)
                     .fixedSize()

@@ -976,7 +976,7 @@ impl SkillsPage {
         let mut groups = Vec::new();
         if library.skills.is_empty() {
             let lead = if library.writer().is_some() {
-                "Write one with New Skill, or import a folder or a git repository. "
+                "Write one with New skill, or import a folder or a git repository. "
             } else {
                 ""
             };

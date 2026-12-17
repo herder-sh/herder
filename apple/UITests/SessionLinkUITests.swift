@@ -27,7 +27,7 @@ final class SessionLinkUITests: XCTestCase {
 
         let alert = app.alerts["Machine not paired"]
         XCTAssertTrue(alert.waitForExistence(timeout: 10))
-        alert.buttons["Add a Machine"].tap()
+        alert.buttons["Add machine"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["pairing-link"].waitForExistence(timeout: 5))
     }
 }

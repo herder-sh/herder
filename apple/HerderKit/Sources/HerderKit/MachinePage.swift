@@ -232,7 +232,7 @@ struct MachinePage: View {
                     AttentionRow(title: "\(ModelCatalog.providerName(account.provider)) · \(account.label) is signed out",
                                  detail: MachineAttention.detail(signedOut, now: .now)) {
                         // One primary in the card: the first sign-in, unless Install has it.
-                        Button("Sign In Again") { fleet.relogin(account.accountId, on: hostId) }
+                        Button("Sign in again") { fleet.relogin(account.accountId, on: hostId) }
                             .buttonStyle(HerderButtonStyle(index == 0 && !attention.needs.contains(.developerTools)
                                                                ? .primary : .secondary))
                             .controlSize(.small)
@@ -256,7 +256,7 @@ struct MachinePage: View {
                     if !attention.needs.isEmpty || !attention.signedOut.isEmpty || !attention.updates.isEmpty { RowDivider() }
                     AttentionRow(title: MachineAttention.providedTitle(attention.providedByHub.count, machine: machine.name),
                                  detail: attention.providedNames) {
-                        Button("Use the Hub’s…") { confirming = usingHub(machine.name, attention) }
+                        Button("Use the hub’s…") { confirming = usingHub(machine.name, attention) }
                             .buttonStyle(.secondary)
                             .controlSize(.small)
                             .disabled(!canFix)
@@ -314,7 +314,7 @@ struct MachinePage: View {
                 if owner {
                     AddRow(title: "Add account…") { addingAccount = true }
                         .disabled(!connected)
-                        .accessibilityLabel("Add Account")
+                        .accessibilityLabel("Add account")
                 } else {
                     Text("Only the machine’s owner can add accounts.").font(Theme.meta).foregroundStyle(Theme.tertiary)
                         .padding(.leading, Theme.cellPadding)
@@ -349,7 +349,7 @@ struct MachinePage: View {
                                 subtitle: "On \(gap.login.on.map(\.name).joined(separator: ", "))") {
                             ProviderMark(provider: gap.login.provider, size: 16).frame(width: 18).opacity(0.6)
                         } accessories: {
-                            Button(gap.place.needsInstall ? "Install & Set Up" : "Set Up Here") {
+                            Button(gap.place.needsInstall ? "Install & set up" : "Set up here") {
                                 let taken = AccountDraft.taken(on: machine, pending: fleet.activity.pendingIds(on: hostId))
                                 if gap.place.needsInstall { fleet.install(gap.login.provider, on: hostId) }
                                 setup = ProvidersView.Setup(hostId: hostId, draft: gap.login.draft(taken: taken))

@@ -30,7 +30,7 @@ final class TooltipUITests: XCTestCase {
     func testButtonsWithAShortcutNameItOnHover() throws {
         open(Self.idle)
         try expectTooltip(on: app.buttons["Dictate"].firstMatch, "Dictate, on this device (⇧⌘D)", shot: "mic-tooltip")
-        try expectTooltip(on: app.buttons["Find in Transcript"].firstMatch, "Find in the transcript (⌘F)", shot: "find-tooltip")
+        try expectTooltip(on: app.buttons["Find in transcript"].firstMatch, "Find in the transcript (⌘F)", shot: "find-tooltip")
     }
 
     func testCommandSlashShowsEveryShortcut() {
@@ -39,7 +39,7 @@ final class TooltipUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 2)
         app.typeKey("/", modifierFlags: .command)
         XCTAssertTrue(sheet.waitForExistence(timeout: 5), "⌘/ showed no cheat sheet")
-        XCTAssertTrue(sheet.staticTexts["Speak to Chat"].exists)
+        XCTAssertTrue(sheet.staticTexts["Speak to chat"].exists)
         XCTAssertTrue(sheet.staticTexts["⌃⌥⌘D"].exists)
         shoot("cheat-sheet-app")
         app.typeKey(.escape, modifierFlags: [])
@@ -50,8 +50,8 @@ final class TooltipUITests: XCTestCase {
         XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 30))
         app.typeKey(",", modifierFlags: .command)
         XCTAssertTrue(app.buttons["Reset Dictate"].waitForExistence(timeout: 10), "⌘, showed no Shortcuts pane")
-        XCTAssertTrue(app.buttons["Reset Speak to Chat"].exists)
-        XCTAssertTrue(app.buttons["Reset Save As…"].exists)
+        XCTAssertTrue(app.buttons["Reset Speak to chat"].exists)
+        XCTAssertTrue(app.buttons["Reset Save as…"].exists)
         shoot("settings-shortcuts-app")
     }
 

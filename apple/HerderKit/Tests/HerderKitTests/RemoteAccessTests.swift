@@ -28,9 +28,9 @@ func interface(_ name: String, _ address: String, _ netmask: String = "255.255.2
         let none = FleetReach(machines: [], now: now)
         let one = FleetReach(machines: [], options: RemoteOptions(tunnels: [homeTunnel()]), now: now)
         #expect(SetupOption.ownVpn(none)[0].steps[1].contains("**Import WireGuard config…**"))
-        #expect(SetupOption.ownVpn(one)[0].steps[1].contains("**Import Another…**"))
-        let step = SetupSteps.unbrokenCode("Run `herder-hub install` then **Set Up…**")
-        #expect(step == "Run `\("herder-hub install".unbroken)` then **Set Up…**")
+        #expect(SetupOption.ownVpn(one)[0].steps[1].contains("**Import another…**"))
+        let step = SetupSteps.unbrokenCode("Run `herder-hub install` then **Set up…**")
+        #expect(step == "Run `\("herder-hub install".unbroken)` then **Set up…**")
         #expect(step.contains("herder\u{2060}-\u{2060}hub"))
     }
 

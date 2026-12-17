@@ -41,30 +41,30 @@ enum Shortcut: String, CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
-        case .newSession: "New Session"
-        case .newChat: "New Chat"
-        case .speakToChat: "Speak to Chat"
+        case .newSession: "New session"
+        case .newChat: "New chat"
+        case .speakToChat: "Speak to chat"
         case .reconnect: "Reconnect"
-        case .cheatSheet: "Keyboard Shortcuts"
-        case .sidebar: "Collapse or Expand the Sidebar"
-        case .sessionList: "Hide or Show the Session List"
-        case .inspector: "Events and Statistics"
+        case .cheatSheet: "Keyboard shortcuts"
+        case .sidebar: "Collapse or expand the sidebar"
+        case .sessionList: "Hide or show the session list"
+        case .inspector: "Events and statistics"
         case .board, .machines, .providers, .hub, .integrations, .bots, .chats, .skills: section?.title ?? ""
         case .back: "Back"
         case .dictate: "Dictate"
         case .send: "Send"
-        case .commentSelection: "Comment on Selection"
-        case .find: "Find in Transcript"
-        case .previousMatch: "Previous Match"
-        case .nextMatch: "Next Match"
-        case .terminal: "Terminal or Chat"
-        case .previousArtifact: "Previous Artifact"
-        case .nextArtifact: "Next Artifact"
-        case .fitWidth: "Fit Width"
-        case .zoomOut: "Zoom Out"
-        case .actualSize: "Actual Size"
-        case .zoomIn: "Zoom In"
-        case .saveArtifact: "Save As…"
+        case .commentSelection: "Comment on selection"
+        case .find: "Find in transcript"
+        case .previousMatch: "Previous match"
+        case .nextMatch: "Next match"
+        case .terminal: "Terminal or chat"
+        case .previousArtifact: "Previous artifact"
+        case .nextArtifact: "Next artifact"
+        case .fitWidth: "Fit width"
+        case .zoomOut: "Zoom out"
+        case .actualSize: "Actual size"
+        case .zoomIn: "Zoom in"
+        case .saveArtifact: "Save as…"
         }
     }
 
@@ -170,11 +170,11 @@ struct KeyGroup: Identifiable, Equatable {
     /// down a list. Settings and the cheat sheet list them with the rest.
     static let fixed: [KeyGroup] = {
         var groups = [KeyGroup(title: "Composer", rows: [
-            Row(title: "Send", key: "↩"), Row(title: "New Line", key: "⇧↩"), Row(title: "Complete a Skill", key: "⇥"),
+            Row(title: "Send", key: "↩"), Row(title: "New line", key: "⇧↩"), Row(title: "Complete a skill", key: "⇥"),
         ])]
         #if os(macOS)
         groups.append(KeyGroup(title: "Sessions", rows: [
-            Row(title: "Next Task", key: "J"), Row(title: "Previous Task", key: "K"), Row(title: "Open", key: "↩"),
+            Row(title: "Next task", key: "J"), Row(title: "Previous task", key: "K"), Row(title: "Open", key: "↩"),
             Row(title: "Archive", key: "E"), Row(title: "Undo", key: "⌘Z"),
         ]))
         #endif

@@ -168,7 +168,7 @@ struct RequestCard: View {
         .foregroundStyle(Theme.text)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(text)
-        .contextMenu { Button("Copy Command") { Clipboard.string = text } }
+        .contextMenu { Button("Copy command") { Clipboard.string = text } }
         .padding(Space.p8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.raised, in: .rect(cornerRadius: Radius.md))

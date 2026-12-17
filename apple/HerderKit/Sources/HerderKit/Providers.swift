@@ -647,7 +647,7 @@ struct ProvidersPage: View {
                 Callout(tone: .warning,
                         title: "\(ModelCatalog.providerName(signedOut.login.provider)) · \(signedOut.login.title) is signed out on \(signedOut.place.name)",
                         message: Self.signedOutDetail(signedOut.place.signedOutSince)) {
-                    Button("Sign In Again") { actions.signIn(signedOut) }
+                    Button("Sign in again") { actions.signIn(signedOut) }
                         .buttonStyle(.secondary)
                         .disabled(!signedOut.place.owner || !signedOut.place.connected)
                         .help(!signedOut.place.owner ? "Only the machine’s owner can sign in on it."
@@ -663,7 +663,7 @@ struct ProvidersPage: View {
                         Button("Fix with AI…", systemImage: "sparkles") { actions.fix(failed.key) }.buttonStyle(.secondary)
                     }
                     if !failed.output.isEmpty {
-                        Button(details.contains(failed.key) ? "Hide Output" : "Show Output") {
+                        Button(details.contains(failed.key) ? "Hide output" : "Show output") {
                             if details.contains(failed.key) { details.remove(failed.key) } else { details.insert(failed.key) }
                         }
                         .buttonStyle(.ghost)
@@ -687,7 +687,7 @@ struct ProvidersPage: View {
         HStack(spacing: Space.p6) {
             Image(systemName: "info.circle")
             Text(overview.gaps.title).lineLimit(1)
-            Button("Set Up…") { actions.setUp() }
+            Button("Set up…") { actions.setUp() }
                 .buttonStyle(.ghost)
                 .controlSize(.small)
                 .accessibilityIdentifier("providers-set-up")
@@ -726,10 +726,10 @@ struct ProviderAccountRow: View {
     }
 
     /// The removals `target` offers, each asking first through `ask` with the machine it is from:
-    /// "Delete Hub Login…", or "Remove from trash-can-01…" for each machine.
+    /// "Delete hub login…", or "Remove from trash-can-01…" for each machine.
     static func removals(_ target: LoginTarget, ask: @escaping (AccountMachine?) -> Void) -> [Removal] {
         switch target {
-        case .hubLogin: [Removal(title: "Delete Hub Login…") { ask(nil) }]
+        case .hubLogin: [Removal(title: "Delete hub login…") { ask(nil) }]
         case .accounts(let rows): rows.map { row in Removal(title: "Remove from \(row.place.name)…") { ask(row) } }
         }
     }
@@ -809,7 +809,7 @@ struct ProviderAccountRow: View {
     @ViewBuilder private var menuItems: some View {
         Button("Open", systemImage: "arrow.right.circle", action: open)
         if let email = login.email {
-            Button("Copy Email", systemImage: "doc.on.doc") { Clipboard.string = email }
+            Button("Copy email", systemImage: "doc.on.doc") { Clipboard.string = email }
         }
         if let rename { Button("Rename…", systemImage: "pencil", action: rename) }
         if !removals.isEmpty { Divider() }
@@ -1087,7 +1087,7 @@ struct SetUpSheet: View {
 
     var body: some View {
         let gaps = SetUpGaps(ProviderAccounts(machines: fleet.machines))
-        SheetScaffold(title: "Set Up on Other Machines", hint: "herder runs the provider’s own login on each machine.") {
+        SheetScaffold(title: "Set up on other machines", hint: "herder runs the provider’s own login on each machine.") {
             if gaps.isEmpty {
                 EmptyState(symbol: "checkmark.circle", title: "Every account is on every machine")
             }
@@ -1132,7 +1132,7 @@ struct SetUpRow: View {
             if !place.connected {
                 Text("Not connected").font(Theme.meta).foregroundStyle(Theme.tertiary)
             }
-            Button(place.needsInstall ? "Install & Set Up" : "Set Up") {
+            Button(place.needsInstall ? "Install & set up" : "Set up") {
                 let taken = AccountDraft.taken(on: fleet.machines.first { $0.hostId == place.hostId },
                                                pending: fleet.activity.pendingIds(on: place.hostId))
                 if place.needsInstall { fleet.install(login.provider, on: place.hostId) }

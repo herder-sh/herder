@@ -128,7 +128,7 @@ struct InviteSheetView: View {
                 InviteForm(maker: maker)
             } footer: {
                 Spacer()
-                ActionButton(title: "Create Invite Link", style: .primary) { await maker.make(sign: sign) }
+                ActionButton(title: "Create invite link", style: .primary) { await maker.make(sign: sign) }
                     .frame(maxWidth: 220)
                     .disabled(maker.picked.isEmpty)
                     .keyboardShortcut(.defaultAction)
@@ -263,7 +263,7 @@ struct InviteLinkButtons: View {
     @State private var copied = false
 
     var body: some View {
-        ActionButton(title: copied ? "Copied" : "Copy Link", style: .secondary) {
+        ActionButton(title: copied ? "Copied" : "Copy link", style: .secondary) {
             Clipboard.string = link
             copied = true
         }

@@ -48,7 +48,7 @@ struct BotPage: View {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity, minHeight: 120)
             case .failed(let why):
                 Callout(tone: .danger, title: "Couldn’t load the bots on \(machineName)", message: why) {
-                    Button("Try Again") { Task { await bots.reload() } }.buttonStyle(.secondary)
+                    Button("Try again") { Task { await bots.reload() } }.buttonStyle(.secondary)
                 }
             case .loaded:
                 if let bot {

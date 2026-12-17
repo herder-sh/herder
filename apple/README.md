@@ -137,12 +137,12 @@ starts with no machines.
 
 To try the app against it, launch the app with `HERDER_FAKE_FLEET` set to the link
 `fake_daemon` prints and `HERDER_FAKE_PASSKEY` to the passkey after it: it signs in to those
-machines at launch. For a real machine, open **Add a Machine** and run the command it shows
+machines at launch. For a real machine, open **Add machine** and run the command it shows
 there (`herder claim` on a machine that has herder already): on iOS, scan the QR code it
-prints with **Scan the Code**; the Mac picks the link up as soon as you copy it. Then approve
+prints with **Scan the code**; the Mac picks the link up as soon as you copy it. Then approve
 with your passkey. To add another device of yours to every machine one already has, open
 **People › You › Add a device…** (or **Fleet › Add a device…**) on that one, then on the new
-device choose **I already use herder** (or **Add a Machine**) and scan or copy the
+device choose **I already use herder** (or **Add machine**) and scan or copy the
 link it shows.
 
 To measure how the app opens and resumes against a fleet of a real one's size, run machines

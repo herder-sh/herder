@@ -164,7 +164,7 @@ fn first_a_hub() -> SetupOption {
     SetupOption {
         title: "First, a hub",
         steps: vec![
-            "Add one with **Add a machine › Kubernetes**, or turn a machine that is always on \
+            "Add one with **Add machine › Kubernetes**, or turn a machine that is always on \
              into one."
                 .to_owned(),
         ],
@@ -216,7 +216,7 @@ fn hub_wireguard_steps(reach: &Reach) -> Vec<SetupOption> {
         title: "Turn it on",
         steps: vec![
             "An owner enters your router’s public name or IP (a dynamic DNS name is fine) and \
-             the port, then **Turn On**."
+             the port, then **Turn on**."
                 .to_owned(),
             format!(
                 "On your router, forward UDP port `{port}` to {name}. A hub in Kubernetes has it \
@@ -235,7 +235,7 @@ fn cloudflare_steps() -> Vec<SetupOption> {
             "In Cloudflare, **My Profile › API Tokens**, create a token with Workers \
                  Scripts, Cloudflare Tunnel and DNS edit."
                 .to_owned(),
-            "**Set Up…** above with your account ID and the token. Give a hostname on your \
+            "**Set up…** above with your account ID and the token. Give a hostname on your \
                  zone for a tunnel, or turn on **Relay** for no public IP and no domain."
                 .to_owned(),
             "Every device picks the new address up when it next connects.".to_owned(),
@@ -824,7 +824,7 @@ impl RemotePage {
         for (title, value) in [
             ("Automatic", "auto"),
             ("Use only this", "pinned"),
-            ("Don’t Use", "disabled"),
+            ("Don’t use", "disabled"),
         ] {
             choices.append(Some(title), Some(&format!("route.choice::{value}")));
         }
@@ -1765,7 +1765,7 @@ pub fn import_wireguard(
         let (buffer, name) = (text.buffer(), name.clone());
         choose.connect_clicked(move |choose| {
             let dialog = gtk::FileDialog::builder()
-                .title("Choose a WireGuard Config")
+                .title("Choose a WireGuard config")
                 .build();
             let (buffer, name) = (buffer.clone(), name.clone());
             let window = choose.root().and_downcast::<gtk::Window>();
@@ -1786,7 +1786,7 @@ pub fn import_wireguard(
             });
         });
     }
-    let dialog = sheet("Import WireGuard Config", None, &form, &import);
+    let dialog = sheet("Import WireGuard config", None, &form, &import);
     let closing = dialog.clone();
     import.connect_clicked(move |_| {
         let buffer = text.buffer();
@@ -1936,8 +1936,8 @@ mod tests {
     #[test]
     fn steps_read_as_markup() {
         assert_eq!(
-            markup("Run `a <b>` then **Set Up…** & go"),
-            "Run <tt>a &lt;b&gt;</tt> then <b>Set Up…</b> &amp; go"
+            markup("Run `a <b>` then **Set up…** & go"),
+            "Run <tt>a &lt;b&gt;</tt> then <b>Set up…</b> &amp; go"
         );
         // Stars inside code stay.
         assert_eq!(markup("`**x**`"), "<tt>**x**</tt>");

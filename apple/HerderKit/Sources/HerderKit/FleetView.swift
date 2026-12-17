@@ -126,7 +126,7 @@ struct FleetView: View {
             .alert(linkProblem.map(\.title) ?? "", isPresented: linkProblemShown, presenting: linkProblem) { problem in
                 switch problem {
                 case .unpaired:
-                    Button("Add a Machine") { sheet = .addMachine() }
+                    Button("Add machine") { sheet = .addMachine() }
                     Button("Cancel", role: .cancel) {}
                 default:
                     Button("OK", role: .cancel) {}
@@ -326,7 +326,7 @@ struct FleetView: View {
         } message: { refusal in
             Text(refusal.reason)
         }
-        .alert("Rename Session", isPresented: Binding(get: { fleet.renaming != nil }, set: { if !$0 { fleet.renaming = nil } })) {
+        .alert("Rename session", isPresented: Binding(get: { fleet.renaming != nil }, set: { if !$0 { fleet.renaming = nil } })) {
             RenameSessionField(title: fleet.renaming.flatMap { fleet.session($0)?.title } ?? "") { title in
                 guard let key = fleet.renaming else { return }
                 Task { await fleet.rename(key, to: title) }
@@ -689,7 +689,7 @@ struct FleetView: View {
                 ProjectsTab(fleet: fleet)
                     .toolbar {
                         ActivityToolbarButton(fleet: fleet) { sheet = .activity }
-                        Button("Add Project", systemImage: "plus") { sheet = .newProject }
+                        Button("Add project", systemImage: "plus") { sheet = .newProject }
                     }
                     .navigationDestination(for: NavRoute.self, destination: destination)
             }
@@ -718,7 +718,7 @@ struct FleetView: View {
                     .toolbar {
                         ActivityToolbarButton(fleet: fleet) { sheet = .activity }
                         BoardSortMenu()
-                        Button("New Session", systemImage: "plus") { sheet = .newSession }
+                        Button("New session", systemImage: "plus") { sheet = .newSession }
                     }
                     .navigationDestination(for: NavRoute.self, destination: destination)
             }
@@ -885,9 +885,9 @@ struct ProjectView: View {
         .toolbar {
             BoardSortMenu(BoardSort.sessions, key: BoardSort.sessionsKey)
             if let projectId = project?.projectId {
-                Button("Project Settings", systemImage: "gearshape") { pages.open(.projectSettings(projectId: id)) }
+                Button("Project settings", systemImage: "gearshape") { pages.open(.projectSettings(projectId: id)) }
                 let started = Draft.inProject(projectId, fleet: fleet)
-                Button("New Session", systemImage: "plus") { draft = started }
+                Button("New session", systemImage: "plus") { draft = started }
                     .disabled(started == nil)
             }
         }
@@ -984,7 +984,7 @@ private struct NewChatButton: View {
 
     var body: some View {
         let started = Draft.chat(fleet: fleet)
-        Button("New Chat", systemImage: "plus") { draft = started }
+        Button("New chat", systemImage: "plus") { draft = started }
             .disabled(started == nil)
     }
 }

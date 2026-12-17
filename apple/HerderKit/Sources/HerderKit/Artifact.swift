@@ -332,7 +332,7 @@ struct ArtifactBlock: View {
             .padding(.leading, Space.p12).padding(.trailing, Space.p8).padding(.vertical, Space.p8)
             .contextMenu {
                 if let link {
-                    Button("Copy Link", systemImage: "link") { Clipboard.string = link.absoluteString }
+                    Button("Copy link", systemImage: "link") { Clipboard.string = link.absoluteString }
                     ShareLink(item: link, subject: Text(artifact.title))
                 }
             }
@@ -371,8 +371,8 @@ struct ArtifactBlock: View {
         switch action {
         case .open: "Open"
         case .download: "Download"
-        case .copyLink: "Copy Link"
-        case .browser: "Open in Browser"
+        case .copyLink: "Copy link"
+        case .browser: "Open in browser"
         }
     }
 

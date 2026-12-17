@@ -30,7 +30,7 @@ struct FleetReach: Equatable {
         var address: String?
         /// The headers this device sends a proxy in front of that address (P26.2).
         var frontDoor: [String] = []
-        /// "Sign In…" or "Sign In Again…" while a login proxy in front of that address wants a
+        /// "Sign in…" or "Sign in again…" while a login proxy in front of that address wants a
         /// browser sign-in (P28.7); nil otherwise.
         var signIn: String?
         /// Whether this device is signed in to that login proxy.
@@ -233,7 +233,7 @@ struct FleetReach: Equatable {
     }
 
     /// A machine connected over another route that has an address through `tunnel`: the one
-    /// **Try It Now** reconnects through it. Connections stay on the route in use, so the
+    /// **Try it now** reconnects through it. Connections stay on the route in use, so the
     /// config is never tried while that route works.
     func tryable(_ tunnel: RemoteOptions.Tunnel) -> TunnelUse? {
         guard !tunnel.up else { return nil }

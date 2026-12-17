@@ -17,7 +17,7 @@ struct BrowserApproveSheet: View {
         if let approval {
             ApprovalSheet(approval: approval)
         } else {
-            SheetScaffold(title: "Approve a Browser", subtitle: "Enter the code the browser shows.", height: 300) {
+            SheetScaffold(title: "Approve a browser", subtitle: "Enter the code the browser shows.", height: 300) {
                 FormField(label: "Code", error: problem) {
                     TextInput(placeholder: "MNPA-QRRW", text: $code, mono: true)
                         .accessibilityIdentifier("browser-code")

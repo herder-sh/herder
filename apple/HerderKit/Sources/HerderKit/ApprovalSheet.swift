@@ -163,7 +163,7 @@ struct ApprovalSheet: View {
             }
             HStack {
                 Spacer(minLength: 0)
-                Button("Create Passkey as \(name.isEmpty ? "…" : name)") {
+                Button("Create passkey as \(name.isEmpty ? "…" : name)") {
                     Task { await approval.approve(newPasskey: name) }
                 }
                 .buttonStyle(.secondary)
@@ -194,7 +194,7 @@ struct ApprovalSheet: View {
         buttons {
             if request.kind == .machine, !hubs.isEmpty {
                 Button(action: linkHub) {
-                    Text("Link a Hub…").frame(maxWidth: touch ? .infinity : nil)
+                    Text("Link a hub…").frame(maxWidth: touch ? .infinity : nil)
                 }
                 .buttonStyle(.secondary)
                 .help("Backs the machine up to a hub and gives it the hub’s secrets")
