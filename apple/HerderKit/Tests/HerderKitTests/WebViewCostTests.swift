@@ -76,7 +76,9 @@ struct WebViewCostTests {
             var shown: Duration?
             var webViews = 0
             var processes = Set<Int32>()
-            while ContinuousClock.now - start < .seconds(60) {
+            // Ends as soon as the pages show, in seconds; CI's runner, under the whole suite,
+            // stalled the main thread for 72 s before WebKit had loaded them.
+            while ContinuousClock.now - start < .seconds(300) {
                 host.layoutSubtreeIfNeeded()
                 let webs = Self.webViews(in: host)
                 webViews = max(webViews, webs.count)
