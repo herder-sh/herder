@@ -238,21 +238,21 @@ public struct HerderCommands: Commands {
     public var body: some Commands {
         // One window: ⌘N starts a session instead of opening another.
         CommandGroup(replacing: .newItem) {
-            Button("New Session") { send(.newSession) }
+            Button("New session") { send(.newSession) }
                 .keyboardShortcut(.newSession)
-            Button("New Chat") { send(.newChat) }
+            Button("New chat") { send(.newChat) }
                 .keyboardShortcut(.newChat)
             // On the Mac its key is also the system-wide hotkey (`AppCommands.followHotkey`).
-            Button("Speak to Chat") { send(.speakToChat) }
+            Button("Speak to chat") { send(.speakToChat) }
                 .keyboardShortcut(.speakToChat)
         }
         CommandGroup(after: .sidebar) {
-            Button(sidebarCollapsed ? "Expand Sidebar" : "Collapse Sidebar") { sidebarCollapsed.toggle() }
+            Button(sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar") { sidebarCollapsed.toggle() }
                 .keyboardShortcut(.sidebar)
-            Button(session?.listHidden == true ? "Show Session List" : "Hide Session List") { session?.list?() }
+            Button(session?.listHidden == true ? "Show session list" : "Hide session list") { session?.list?() }
                 .keyboardShortcut(.sessionList)
                 .disabled(session?.list == nil)
-            Button("Events and Statistics") { session?.inspector() }
+            Button("Events and statistics") { session?.inspector() }
                 .keyboardShortcut(.inspector)
                 .disabled(session == nil)
             Divider()
@@ -267,25 +267,25 @@ public struct HerderCommands: Commands {
         }
         CommandMenu("Session") {
             #if os(macOS)
-            Button("Comment on Selection") {
+            Button("Comment on selection") {
                 session?.passageComments?.selectionAction?()
             }
             .keyboardShortcut(.commentSelection)
             .disabled(session?.passageComments?.selectionAction == nil)
             #endif
-            Button(dictation?.listening == true ? "Stop Dictating" : "Dictate") { dictation?.toggle() }
+            Button(dictation?.listening == true ? "Stop dictating" : "Dictate") { dictation?.toggle() }
                 .keyboardShortcut(.dictate)
                 .disabled(dictation == nil)
-            Button("Find in Transcript") { session?.find?() }
+            Button("Find in transcript") { session?.find?() }
                 .keyboardShortcut(.find)
                 .disabled(session?.find == nil)
-            Button(session?.showsTerminal == true ? "Back to the Chat" : "Terminal") { session?.terminal?() }
+            Button(session?.showsTerminal == true ? "Back to the chat" : "Terminal") { session?.terminal?() }
                 .keyboardShortcut(.terminal)
                 .disabled(session?.terminal == nil)
         }
         // herder has no help book: Help lists the keys instead.
         CommandGroup(replacing: .help) {
-            Button("Keyboard Shortcuts") { AppCommands.shared.showsCheatSheet.toggle() }
+            Button("Keyboard shortcuts") { AppCommands.shared.showsCheatSheet.toggle() }
                 .keyboardShortcut(.cheatSheet)
         }
     }

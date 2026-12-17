@@ -211,7 +211,7 @@ private struct PartsSheet: View {
     @State private var choice = "claude"
 
     var body: some View {
-        SheetScaffold(title: "Add Account", subtitle: "On the machines you pick", height: 620,
+        SheetScaffold(title: "Add account", subtitle: "On the machines you pick", height: 620,
                       hint: "Logins run in Activity; this sheet closes.") {
             NumberedStep(number: 1, title: "Pick a provider") {
                 ChoiceChips(options: [("claude", "Claude", "Anthropic"), ("codex", "Codex", "OpenAI"),
@@ -231,7 +231,7 @@ private struct PartsSheet: View {
             }
         } footer: {
             Spacer()
-            ActionButton(title: "Add Account", style: .primary) {}.frame(width: 200)
+            ActionButton(title: "Add account", style: .primary) {}.frame(width: 200)
         }
     }
 }

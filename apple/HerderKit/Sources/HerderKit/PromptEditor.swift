@@ -398,7 +398,7 @@ struct ChipDetail: View {
                 Text(chip.name).font(Theme.heading).foregroundStyle(Theme.text)
                 Text(chip.detail).font(Theme.meta).foregroundStyle(Theme.tertiary)
                 Spacer()
-                Button("Remove from Prompt", role: .destructive, action: remove)
+                Button("Remove from prompt", role: .destructive, action: remove)
                     .buttonStyle(.danger).controlSize(.small)
             }
             if let skill = chip.skill {

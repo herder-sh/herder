@@ -1086,7 +1086,7 @@ impl Reach {
     }
 
     /// A machine connected over another route that has an address through `tunnel`: the
-    /// one **Try It Now** reconnects through it.
+    /// one **Try it now** reconnects through it.
     pub fn tryable(&self, tunnel: &Tunnel) -> Option<TunnelUse> {
         if tunnel.up {
             return None;

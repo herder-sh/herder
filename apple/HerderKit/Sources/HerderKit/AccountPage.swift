@@ -276,7 +276,7 @@ struct AccountPage: View {
                         ?? "Shared by the hub with every machine connected to it",
                     message: Self.hubNote(owner: hub?.role == .owner)) {
                 if let hub, hub.role == .owner {
-                    Button("Open Hub Logins", systemImage: "arrow.up.right") { pages.open(.hub(hub.hostId, tab: .logins)) }
+                    Button("Open hub logins", systemImage: "arrow.up.right") { pages.open(.hub(hub.hostId, tab: .logins)) }
                         .buttonStyle(.ghost)
                         .accessibilityIdentifier("account-hub-logins")
                 }
@@ -505,12 +505,12 @@ struct AccountPage: View {
         return HStack(spacing: Space.p6) {
             switch row.state {
             case .notSetUp:
-                Button(row.place.needsInstall ? "Install & Set Up" : "Set Up") { setUp(login, on: row.place) }
+                Button(row.place.needsInstall ? "Install & set up" : "Set up") { setUp(login, on: row.place) }
                     .buttonStyle(.secondary)
                     .controlSize(.small)
                     .disabled(!canManage)
             case .signedOut:
-                Button("Sign In Again") { row.signIn(in: fleet) }
+                Button("Sign in again") { row.signIn(in: fleet) }
                     .buttonStyle(.secondary)
                     .controlSize(.small)
                     .disabled(!canManage)
@@ -523,10 +523,10 @@ struct AccountPage: View {
 
     private func more(_ row: AccountMachine) -> some View {
         MoreMenu(help: "More for \(row.place.name)") {
-            Button("Sign In Again", systemImage: "person.crop.circle.badge.checkmark") {
+            Button("Sign in again", systemImage: "person.crop.circle.badge.checkmark") {
                 row.signIn(in: fleet)
             }
-            Button("Change Config Directory…", systemImage: "folder") {
+            Button("Change config directory…", systemImage: "folder") {
                 directory = row.account?.configDir ?? ""
                 editingDirectory = row
             }
@@ -576,7 +576,7 @@ struct AccountPage: View {
                            saved: saves["Key"]) {
                     HStack(spacing: Space.p8) {
                         if login.keyFromHub && !typingKey {
-                            Button("Use Own Key") { typingKey = true }
+                            Button("Use own key") { typingKey = true }
                                 .buttonStyle(.secondary).controlSize(.small)
                                 .accessibilityIdentifier("account-key-hub")
                         } else {
@@ -593,7 +593,7 @@ struct AccountPage: View {
                                 Button("Cancel") { typingKey = false; key = "" }
                                     .buttonStyle(.ghost).controlSize(.small)
                             } else if canUseHubKey(login, rows: rows) {
-                                Button("Use the Hub’s Key") { useHubKey(rows) }
+                                Button("Use the hub’s key") { useHubKey(rows) }
                                     .buttonStyle(.secondary).controlSize(.small)
                             }
                         }
@@ -650,7 +650,7 @@ struct AccountPage: View {
                            hint: removable.count == 1 ? "From \(removable[0].place.name); its config directory stays"
                                : "From one machine; its config directory stays") {
                     if removable.count == 1 {
-                        DangerButton(title: "Remove Account…") { ask(removable[0], login, rows: rows) }
+                        DangerButton(title: "Remove account…") { ask(removable[0], login, rows: rows) }
                             .disabled(!removable[0].place.connected)
                             .accessibilityIdentifier("account-remove")
                     } else {
@@ -659,7 +659,7 @@ struct AccountPage: View {
                                 Button(row.place.name) { ask(row, login, rows: rows) }.disabled(!row.place.connected)
                             }
                         } label: {
-                            Text("Remove Account…")
+                            Text("Remove account…")
                         }
                         // The single machine's DangerButton's look, with its hit area.
                         .menuStyle(.button).buttonStyle(.danger).menuIndicator(.hidden)

@@ -292,16 +292,16 @@ final class ScreenshotTests: XCTestCase {
         press(card)
         // Open in Browser shows for a public link, or on the Mac; this mockup has no link.
         #if os(macOS)
-        let labels = ["Fit Width", "Zoom Out", "Actual Size", "Zoom In", "Open in Browser"]
+        let labels = ["Fit width", "Zoom out", "Actual size", "Zoom in", "Open in browser"]
         #else
-        let labels = ["Fit Width", "Zoom Out", "Actual Size", "Zoom In"]
+        let labels = ["Fit width", "Zoom out", "Actual size", "Zoom in"]
         #endif
         for label in labels {
             _ = wait(app.buttons[label].firstMatch, "artifact viewer's \(label)")
         }
         settle()
         shoot(platform("artifact"))
-        press(app.buttons["Actual Size"].firstMatch)
+        press(app.buttons["Actual size"].firstMatch)
         settle()
         shoot(platform("artifact-actual"))
         #if os(macOS)
@@ -554,8 +554,8 @@ final class ScreenshotTests: XCTestCase {
     /// A shell in a session's worktree, from the session's menu, with a command run in it.
     private func terminal() {
         guard open("Roll out 30-day log retention") else { return }
-        let menu = app.buttons["Session Actions"].firstMatch
-        guard wait(menu, "Session Actions") else { return }
+        let menu = app.buttons["Session actions"].firstMatch
+        guard wait(menu, "Session actions") else { return }
         press(menu)
         let item = app.buttons["Terminal"].firstMatch
         guard wait(item, "Terminal in Session Actions") else { return }
@@ -595,8 +595,8 @@ final class ScreenshotTests: XCTestCase {
         shoot(platform("add-account-form"))
         onlyOnDevbox()
         // Logging in closes the sheet: each machine's login runs in Activity, which needs you.
-        let start = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Log in on'")).firstMatch
-        guard wait(start, "Log in on") else { return dismiss() }
+        let start = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Sign in on'")).firstMatch
+        guard wait(start, "Sign in on") else { return dismiss() }
         press(start)
         settle()
         guard openActivity() else { return }
@@ -627,7 +627,7 @@ final class ScreenshotTests: XCTestCase {
             let codex = app.radioButtons["Codex"].firstMatch
             if wait(codex, "Codex choice") { press(codex) }
             onlyOnDevbox()
-            if wait(start, "Log in on, for Codex") {
+            if wait(start, "Sign in on, for Codex") {
                 press(start)
                 settle()
             }
@@ -681,7 +681,7 @@ final class ScreenshotTests: XCTestCase {
     private func updateAll() {
         guard section("Providers") else { return }
         let update = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] 'update all ('")).firstMatch
-        guard wait(update, "Update All") else { return }
+        guard wait(update, "Update all") else { return }
         press(update)
         guard openActivity() else { return }
         let queued = app.descendants(matching: .any).matching(NSPredicate(
@@ -768,8 +768,8 @@ final class ScreenshotTests: XCTestCase {
     /// Cancels the login whose detail is open, from its Cancel Login button, and waits for it to
     /// say it stopped.
     private func cancelLogin(named id: String) {
-        let cancel = app.buttons.matching(NSPredicate(format: "label == %@", "Cancel Login \(id)")).firstMatch
-        guard wait(cancel, "Cancel Login \(id)") else { return }
+        let cancel = app.buttons.matching(NSPredicate(format: "label == %@", "Cancel login \(id)")).firstMatch
+        guard wait(cancel, "Cancel login \(id)") else { return }
         press(cancel)
         // A press while the terminal takes the keyboard can land as the layout moves and open
         // nothing; one more opens the confirmation.
@@ -804,8 +804,8 @@ final class ScreenshotTests: XCTestCase {
         reveal(github)
         settle()
         shoot(platform("mcp-servers"))
-        let add = app.buttons["Add MCP Server"].firstMatch
-        if wait(add, "Add MCP Server") {
+        let add = app.buttons["Add MCP server"].firstMatch
+        if wait(add, "Add MCP server") {
             press(add)
             // Return puts the keyboard away, so the sheet holds still while the transport changes
             // and the URL field takes the next press.
@@ -837,7 +837,7 @@ final class ScreenshotTests: XCTestCase {
             settle()
             shoot(platform("mcp-import"))
             let importing = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Import 2'")).firstMatch
-            if wait(importing, "Import 2 Servers") { press(importing) }
+            if wait(importing, "Import 2 servers") { press(importing) }
             settle()
             let imported = app.descendants(matching: .any)["mcp-server-context7"].firstMatch
             if wait(imported, "imported server") {
@@ -863,7 +863,7 @@ final class ScreenshotTests: XCTestCase {
 
     /// The Cancel Login confirmation's button.
     private func confirmation() -> XCUIElement {
-        app.buttons.matching(NSPredicate(format: "label == 'Cancel Login'")).firstMatch
+        app.buttons.matching(NSPredicate(format: "label == 'Cancel login'")).firstMatch
     }
 
     /// Types `text` into the field with accessibility id `field`, once it has the keyboard: a
@@ -882,7 +882,7 @@ final class ScreenshotTests: XCTestCase {
     /// Opens Add Account and picks `devbox` when it asks for a machine.
     private func openAddAccount() -> Bool {
         let add = app.buttons.matching(NSPredicate(format: "label ==[c] 'add account'")).firstMatch
-        guard wait(add, "Add Account") else { return false }
+        guard wait(add, "Add account") else { return false }
         // A click that only closes an open popover leaves the sheet shut; press it again then.
         let sheet = app.descendants(matching: .any)["account-label"].firstMatch
         for _ in 0..<2 where !sheet.exists {

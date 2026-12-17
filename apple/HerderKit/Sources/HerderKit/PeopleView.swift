@@ -130,7 +130,7 @@ struct PersonSheet: View {
                     + "Approve with the passkey \(person.name) was made with.")
                     .font(Theme.meta).foregroundStyle(Theme.tertiary)
                     .fixedSize(horizontal: false, vertical: true)
-                Button("This Is Me…", action: itsMe)
+                Button("This is me…", action: itsMe)
                     .buttonStyle(.secondary)
                     .controlSize(.small)
             }
@@ -241,7 +241,7 @@ struct PersonSheet: View {
         } accessories: {
             EmptyView()
         } menu: {
-            Button("Sign Out of \(device.paired.count == 1 ? "1 Machine" : "\(device.paired.count) Machines")…",
+            Button("Sign out of \(device.paired.count == 1 ? "1 machine" : "\(device.paired.count) machines")…",
                    systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
                 confirming = signOutConfirmation(device)
             }

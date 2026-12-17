@@ -394,8 +394,8 @@ final class FleetJoin {
     /// may fix, Sign In for one reached and left waiting once signing in started; nil for the
     /// rest, which need nothing or only someone else.
     func action(for row: Row) -> String? {
-        if row.state.needsYou && !row.state.waitsOnSomeoneElse { return "Try Again" }
-        if row.state == .ready && started { return "Sign In" }
+        if row.state.needsYou && !row.state.waitsOnSomeoneElse { return "Try again" }
+        if row.state == .ready && started { return "Sign in" }
         return nil
     }
 
@@ -895,7 +895,7 @@ struct NearbyRequestCard: View {
                 .accessibilityIdentifier("nearby-dropped")
         case .failed(let why):
             Callout(tone: .danger, title: "Couldn’t look for devices nearby", message: why) {
-                Button("Try Again") { approval.retry() }
+                Button("Try again") { approval.retry() }
                     .accessibilityIdentifier("nearby-retry")
             }
         case .off:
@@ -991,7 +991,7 @@ struct AddDeviceButtons: View {
     var body: some View {
         Spacer()
         if let link {
-            ActionButton(title: copied ? "Copied" : "Copy Link", style: .secondary) {
+            ActionButton(title: copied ? "Copied" : "Copy link", style: .secondary) {
                 Clipboard.string = fleetLinkToString(link: link)
                 copied = true
             }
@@ -1073,7 +1073,7 @@ struct JoinFleetContent: View {
             }
         }
         if join.canRetry {
-            Button("Try Again") { Task { await join.retry() } }
+            Button("Try again") { Task { await join.retry() } }
                 .buttonStyle(.secondary)
                 .controlSize(.small)
                 .accessibilityIdentifier("join-retry")
@@ -1130,7 +1130,7 @@ struct JoinFleetButtons: View {
         Spacer()
         if join.toSign > 0 || join.running || !join.started && join.pending > 0 {
             if join.started && !join.running {
-                close("Finish Later", style: .secondary).frame(maxWidth: 140)
+                close("Finish later", style: .secondary).frame(maxWidth: 140)
             }
             ActionButton(title: join.signInTitle(biometry: biometry), style: .primary) { await join.run() }
                 .frame(maxWidth: 300)
@@ -1138,7 +1138,7 @@ struct JoinFleetButtons: View {
                 .keyboardShortcut(.defaultAction)
                 .accessibilityIdentifier("join-fleet")
         } else if join.pending > 0 {
-            close("Finish Later", style: .primary).frame(maxWidth: 160).keyboardShortcut(.defaultAction)
+            close("Finish later", style: .primary).frame(maxWidth: 160).keyboardShortcut(.defaultAction)
         } else {
             close("Done", style: .primary).frame(maxWidth: 120).keyboardShortcut(.defaultAction)
         }

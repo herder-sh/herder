@@ -227,7 +227,7 @@ dashboard:
    (**Access → Service Auth → Create Service Token**). Enter its two headers on that machine
    as above.
 
-Then, on each device, the tunnel address shows **Sign In…** once Access has turned the
+Then, on each device, the tunnel address shows **Sign in…** once Access has turned the
 device away to its login: on the machine's page in the Mac or iPhone app, or as **sign in
 with s** in the TUI's routes (`o`, then `s` on the address). The app opens Access's login in
 a browser sheet (`ASWebAuthenticationSession`); the TUI opens the system browser, or shows
@@ -236,7 +236,7 @@ token, the way `cloudflared access login` does: sealed to a key the device made 
 sign-in, through Cloudflare's transfer service. It sends the token as `cf-access-token` on
 the upgrade and reconnects (`Client::begin_front_door_sign_in`, P28.7). The token stays on
 the device with its other headers. When it expires, or Access refuses it, the address shows
-**Sign In Again…** (**sign in again with s** in the TUI).
+**Sign in again…** (**sign in again with s** in the TUI).
 
 Other login proxies (Authelia, oauth2-proxy) take a header of your own for now, as above.
 

@@ -373,7 +373,7 @@ struct ProviderLoginsSection: View {
         let notice = HubLogins.signedOutNotice(signedOut, among: logins.logins, hub: Scope.hub(hub).place)
         return Callout(tone: .danger, title: notice.title, message: notice.message) {
             if owner, signedOut.count == 1, let login = signedOut.first {
-                Button("Sign In Again…") { signInAgain(login) }
+                Button("Sign in again…") { signInAgain(login) }
                     .buttonStyle(.secondary)
                     .accessibilityIdentifier("provider-login-again-\(login.name)")
             }
@@ -442,11 +442,11 @@ struct ProviderLoginsSection: View {
             renaming = login
         }
         .accessibilityIdentifier("provider-login-rename-\(login.name)")
-        Toggle("Use Only as Fallback", isOn: Binding(get: { login.fallback },
+        Toggle("Use only as fallback", isOn: Binding(get: { login.fallback },
                                                       set: { on in Task { await logins.setFallback(login, on) } }))
             .disabled(logins.changing.contains(login.name))
             .accessibilityIdentifier("provider-login-fallback-\(login.name)")
-        Button("Sign In Again…", systemImage: "arrow.clockwise") { signInAgain(login) }
+        Button("Sign in again…", systemImage: "arrow.clockwise") { signInAgain(login) }
         Divider()
         Button("Delete from \(Scope.hub(hub).place)…", systemImage: "trash", role: .destructive) { remove(login) }
             .accessibilityIdentifier("provider-login-remove-\(login.name)")
@@ -464,7 +464,7 @@ struct AddProviderLoginSheet: View {
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        SheetScaffold(title: adder.again == nil ? "Add a Login" : "Sign In Again",
+        SheetScaffold(title: adder.again == nil ? "Add a login" : "Sign in again",
                       subtitle: subtitle, height: adder.started == nil ? 320 : 380,
                       hint: adder.started == nil ? "" : "The sign-in link works for 5 minutes.") {
             if adder.started == nil, adder.again == nil {
@@ -483,12 +483,12 @@ struct AddProviderLoginSheet: View {
                           help: adder.again.map { "In your browser, as \($0.email ?? "the login’s own account"); another account is refused." }
                               ?? "In your browser, as the account to add.") {
                     HStack(spacing: Space.p8) {
-                        Button("Open Sign-in Page", systemImage: "safari") {
+                        Button("Open sign-in page", systemImage: "safari") {
                             if let url = URL(string: started.url) { openURL(url) }
                         }
                         .buttonStyle(.secondary)
                         .accessibilityIdentifier("provider-login-open")
-                        Button("Copy Link", systemImage: "doc.on.doc") { Clipboard.string = started.url }
+                        Button("Copy link", systemImage: "doc.on.doc") { Clipboard.string = started.url }
                             .buttonStyle(.ghost)
                     }
                 }
@@ -512,7 +512,7 @@ struct AddProviderLoginSheet: View {
                     .accessibilityIdentifier("provider-login-start")
             } else {
                 Button { Task { if await adder.complete() { dismiss() } } } label: {
-                    label(adder.again == nil ? "Add login" : "Sign In Again")
+                    label(adder.again == nil ? "Add login" : "Sign in again")
                 }
                 .buttonStyle(.primary)
                 .disabled(adder.sending || adder.address.trimmingCharacters(in: .whitespaces).isEmpty)

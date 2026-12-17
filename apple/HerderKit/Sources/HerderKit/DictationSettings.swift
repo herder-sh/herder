@@ -27,7 +27,7 @@ struct DictationSettings: View {
 
     var body: some View {
         Form {
-            Section("Speech Recognition") {
+            Section("Speech recognition") {
                 Picker("Engine", selection: $engine) {
                     ForEach(Dictation.Engine.allCases, id: \.self) { engine in
                         Text(engine.title).tag(engine)
@@ -47,13 +47,13 @@ struct DictationSettings: View {
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }
-            Section("Model Storage") {
+            Section("Model storage") {
                 if engine == .whisper {
-                    LabeledContent("On Disk", value: ByteCountFormatter.string(fromByteCount: whisperBytes, countStyle: .file))
-                    LabeledContent("Download Size", value: ByteCountFormatter.string(
+                    LabeledContent("On disk", value: ByteCountFormatter.string(fromByteCount: whisperBytes, countStyle: .file))
+                    LabeledContent("Download size", value: ByteCountFormatter.string(
                         fromByteCount: whisperModel.downloadBytes, countStyle: .file
                     ))
-                    Button(whisperInstalled ? "Downloaded" : "Download Model") {
+                    Button(whisperInstalled ? "Downloaded" : "Download model") {
                         let choice = whisperModel
                         run {
                             try await ComposerWhisper.prepare(choice, downloadIfMissing: true) { progress in
@@ -63,15 +63,15 @@ struct DictationSettings: View {
                         }
                     }
                     .disabled(busy || whisperInstalled)
-                    Button("Delete Model", role: .destructive) {
+                    Button("Delete model", role: .destructive) {
                         modelToRemove = whisperModel
                         confirmingRemoval = true
                     }
                         .disabled(busy || whisperBytes == 0)
                 } else {
-                    LabeledContent("On Disk", value: "Managed by Apple")
-                    LabeledContent("Downloaded Languages", value: "\(appleInstalled.count)")
-                    Button("Download Selected Languages") {
+                    LabeledContent("On disk", value: "Managed by Apple")
+                    LabeledContent("Downloaded languages", value: "\(appleInstalled.count)")
+                    Button("Download selected languages") {
                         let chosen = selected.intersection(appleLanguages)
                         run {
                             if chosen.isEmpty {
@@ -84,7 +84,7 @@ struct DictationSettings: View {
                         }
                     }
                     .disabled(busy || appleLanguages.isEmpty || (!selected.isEmpty && selected.isDisjoint(with: appleLanguages)))
-                    Button("Release Apple Downloads") {
+                    Button("Release Apple downloads") {
                         modelToRemove = nil
                         confirmingRemoval = true
                     }
@@ -101,7 +101,7 @@ struct DictationSettings: View {
                 }
                 if let error { Text(error).foregroundStyle(Theme.failure) }
             }
-            Section("Spoken Languages") {
+            Section("Spoken languages") {
                 if engine == .whisper {
                     Text("Whisper detects which selected language you speak. Select none to detect any supported language.")
                         .font(.footnote).foregroundStyle(.secondary)
@@ -136,7 +136,7 @@ struct DictationSettings: View {
         .confirmationDialog(modelToRemove.map { "Delete \($0.title)?" } ?? "Release Apple speech models?",
                             isPresented: $confirmingRemoval, titleVisibility: .visible) {
             if let choice = modelToRemove {
-                Button("Delete Model", role: .destructive) { run { try ComposerWhisper.removeDownload(choice) } }
+                Button("Delete model", role: .destructive) { run { try ComposerWhisper.removeDownload(choice) } }
             } else {
                 Button("Release Downloads", role: .destructive) {
                     let reserved = appleReserved

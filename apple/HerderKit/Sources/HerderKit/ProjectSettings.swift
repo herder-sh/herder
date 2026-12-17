@@ -25,7 +25,7 @@ struct ProjectSettingsPage: View {
             ProjectIcon(projectId: group?.projectId, name: group?.name, image: fleet.projectIcon(group?.projectId),
                         size: 34)
         } actions: {
-            PaneButton(title: "Add to Machine", symbol: "plus") { addingMachine = true }
+            PaneButton(title: "Add to machine", symbol: "plus") { addingMachine = true }
         } content: {
             if let machine, let project = machine.projects.first(where: { $0.projectId == projectId }) {
                 if machine.role != .owner {
@@ -73,7 +73,7 @@ struct ProjectSettingsPage: View {
                         .font(Theme.meta).foregroundStyle(Theme.secondary).monospacedDigit()
                 } menu: {
                     ForEach(clone.paths, id: \.self) { path in
-                        Button(clone.paths.count == 1 ? "Copy Path" : "Copy \(path)") { Clipboard.string = path }
+                        Button(clone.paths.count == 1 ? "Copy path" : "Copy \(path)") { Clipboard.string = path }
                     }
                 }
             }

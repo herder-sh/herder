@@ -106,7 +106,7 @@ linux = { na = "scans a code with the iPhone's camera; Linux signs in from the l
 
 [[screen]]
 id = "new-session"
-name = "New Session"
+name = "New session"
 apple = "ProjectPicker"
 linux = "linux/src/new_session.rs:dialog"
 
@@ -288,7 +288,7 @@ linux = { todo = "P26.46" }
 
 [[screen]]
 id = "machines-unsigned"
-name = "Hub: a machine of yours this device is not signed in to, with Sign In"
+name = "Hub: a machine of yours this device is not signed in to, with Sign in"
 apple = "UnsignedLine"
 linux = "linux/src/hub.rs:unsigned_row"
 
@@ -366,7 +366,7 @@ linux = "linux/src/remote_page.rs:address_headers"
 
 [[screen]]
 id = "add-machine"
-name = "Add a Machine"
+name = "Add machine"
 apple = "AddMachineSheet"
 linux = "linux/src/machines.rs:add_machine"
 
@@ -392,7 +392,7 @@ linux = { todo = "P26.49" }
 
 [[screen]]
 id = "add-account"
-name = "Add Account"
+name = "Add account"
 apple = "AddAccountSheet"
 linux = { todo = "P26.49" }
 
@@ -552,7 +552,7 @@ linux = "linux/src/integrations.rs:BotPage"
 
 [[screen]]
 id = "add-bot"
-name = "Add Bot"
+name = "Add bot"
 apple = "AddBotSheet"
 linux = "linux/src/integrations.rs:add_bot"
 

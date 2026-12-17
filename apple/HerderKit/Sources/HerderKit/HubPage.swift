@@ -61,7 +61,7 @@ struct HubPage: View {
                     }
                 }
             }
-            IconButton(symbol: "gearshape", help: "Machine Settings") { pages.open(.machine(hub)) }
+            IconButton(symbol: "gearshape", help: "Machine settings") { pages.open(.machine(hub)) }
         } content: {
             if owned {
                 Picker("View", selection: $tab) {

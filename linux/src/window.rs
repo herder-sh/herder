@@ -568,7 +568,7 @@ impl MainWindow {
         this.hub
             .set_add(Rc::new(move || adder.hub.add_machine(&adder.window, "")));
         let adder = this.clone();
-        let add_first = gtk::Button::builder().label("Add a machine").build();
+        let add_first = gtk::Button::builder().label("Add machine").build();
         add_first.add_css_class("pill");
         add_first.add_css_class("suggested-action");
         add_first.set_halign(gtk::Align::Center);
@@ -2655,7 +2655,7 @@ mod tests {
         // Someone who uses herder signs in with a link or a code an app of theirs approves.
         window.welcome_choose("Set up from my other device");
         settle(Duration::from_millis(50));
-        assert!(window.window_texts().iter().any(|t| t == "Add a machine"));
+        assert!(window.window_texts().iter().any(|t| t == "Add machine"));
         // Someone new installs herder on a machine first.
         window.welcome_choose("Get started");
         settle(Duration::from_millis(50));

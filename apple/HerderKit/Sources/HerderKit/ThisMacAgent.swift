@@ -339,7 +339,7 @@ struct SwitchToAppRow: View {
             if agent.switching {
                 ProgressView().controlSize(.small)
             } else if agent.waiting {
-                Button("Switch Now…") { confirming = agent.switchingNow(fleet: fleet, host: hostId) }
+                Button("Switch now…") { confirming = agent.switchingNow(fleet: fleet, host: hostId) }
                     .buttonStyle(.secondary)
                     .controlSize(.small)
                     .accessibilityIdentifier("switch-to-app-now")
@@ -462,7 +462,7 @@ struct RunAgentsStep: View {
             } else if !running {
                 WelcomeButton(title: "Skip", kind: .secondary, action: done)
                     .accessibilityIdentifier("run-agents-not-now")
-                WelcomeButton(title: "Try Again") { attempt += 1 }
+                WelcomeButton(title: "Try again") { attempt += 1 }
                     .keyboardShortcut(.defaultAction)
                     .accessibilityIdentifier("run-agents-here")
             }

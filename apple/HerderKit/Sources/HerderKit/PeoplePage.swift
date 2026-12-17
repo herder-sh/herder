@@ -345,7 +345,7 @@ struct PeoplePage: View {
                     PeopleSection(fleet: fleet, people: people, directory: directory, hostId: hostId, sheet: $sheet)
                 } else if let failure = people.failures[hostId] {
                     Callout(tone: .warning, title: "Couldn’t list the people on \(machine?.name ?? "this machine")", message: failure) {
-                        Button("Try Again") { Task { await people.reload(machines) } }.buttonStyle(.secondary)
+                        Button("Try again") { Task { await people.reload(machines) } }.buttonStyle(.secondary)
                     }
                 } else if let machine, machine.connection != .connected {
                     EmptyState(symbol: "bolt.horizontal.circle", title: "\(machine.name) is offline",

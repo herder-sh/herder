@@ -128,7 +128,7 @@ struct BotSessions: View {
         .font(Theme.meta)
         .foregroundStyle(Theme.tertiary)
         .padding(.vertical, Space.p12)
-        .accessibilityLabel(showsArchived ? "Hide Archived" : "Show Archived")
+        .accessibilityLabel(showsArchived ? "Hide archived" : "Show archived")
         .taskListRow()
     }
 

@@ -157,7 +157,7 @@ struct SettingsSection: Identifiable {
     var hint: String?
     /// A line under the options, as what happens when an account hits its limit.
     var caption: String?
-    /// A last row that is not an option, as "Fork Session" under the machines.
+    /// A last row that is not an option, as "Fork session" under the machines.
     var action: Action?
     /// Picks an option's child: the option, then the child.
     var chooseChild: ((SettingsOption.ID, SettingsOption.ID) -> Void)?

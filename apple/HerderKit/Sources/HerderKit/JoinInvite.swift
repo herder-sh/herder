@@ -128,8 +128,8 @@ final class InviteJoin {
 
     /// The primary button: what it does, by Face ID.
     func action(biometry: String) -> String {
-        if started { return "Try Again" }
-        return newPasskey ? "Create Passkey and Join" : "Join with \(biometry)"
+        if started { return "Try again" }
+        return newPasskey ? "Create passkey and join" : "Join with \(biometry)"
     }
 
     /// The one line beside the button.
@@ -308,7 +308,7 @@ struct JoinInviteButtons: View {
                 .keyboardShortcut(.defaultAction)
                 .accessibilityIdentifier("invite-join")
         } else {
-            ActionButton(title: "Start Using herder", style: .primary) { dismiss() }
+            ActionButton(title: "Start using herder", style: .primary) { dismiss() }
                 .frame(maxWidth: 220)
                 .keyboardShortcut(.defaultAction)
         }

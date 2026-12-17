@@ -73,7 +73,7 @@ struct PassageCommentField: View {
             HStack {
                 Button(action: cancel) { Text("Cancel").hitTarget() }.keyboardShortcut(.cancelAction)
                 Spacer()
-                Button { submit(text) } label: { Text("Add Comment").hitTarget() }
+                Button { submit(text) } label: { Text("Add comment").hitTarget() }
                     .accessibilityIdentifier("add-passage-comment")
             }
             .buttonStyle(.plain).font(Theme.meta)
@@ -128,7 +128,7 @@ struct PassageCommentButton: View {
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.stroke))
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Comment on Selection")
+        .accessibilityLabel("Comment on selection")
         .accessibilityHint("Add a comment about the selected assistant passage")
     }
 }

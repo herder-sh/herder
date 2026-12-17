@@ -195,7 +195,7 @@ struct PRList: View {
                 .frame(width: 520)
                 .layer(.sheet)
             case .sheet:
-                SheetScaffold(title: "Pull Requests", subtitle: rollup.groups.count > 1
+                SheetScaffold(title: "Pull requests", subtitle: rollup.groups.count > 1
                               ? "Linked to this session and its agents." : "Linked to this session.") {
                     if hasControls { controls }
                     LazyVStack(alignment: .leading, spacing: Space.p12) { groups }
@@ -353,8 +353,8 @@ struct PRLine: View {
         .help(pr.headBranch.map { "\($0) · \(pr.url)" } ?? pr.url)
         .accessibilityLabel("Pull request \(pr.number), \(pr.title), \(pr.state.word)")
         .contextMenu {
-            Button("Open in Browser", systemImage: "safari") { open() }
-            Button("Copy Link", systemImage: "link") { Clipboard.string = pr.url }
+            Button("Open in browser", systemImage: "safari") { open() }
+            Button("Copy link", systemImage: "link") { Clipboard.string = pr.url }
             Divider()
             Button("Unlink #\(String(pr.number)) from this session", systemImage: "minus.circle") { Task { await fleet.unlinkPR(pr.number, from: key) } }
         }

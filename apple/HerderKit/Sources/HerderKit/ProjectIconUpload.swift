@@ -70,14 +70,14 @@ struct ProjectIconRow: View {
                 }
                 #if os(iOS)
                 Menu {
-                    PhotosPicker(selection: $photo, matching: .images) { Label("Photo Library", systemImage: "photo") }
+                    PhotosPicker(selection: $photo, matching: .images) { Label("Photo library", systemImage: "photo") }
                     Button { choosingFile = true } label: { Label("Files…", systemImage: "folder") }
                 } label: {
-                    Text("Choose Image…")
+                    Text("Choose image…")
                 }
                 .menuStyle(.button).buttonStyle(.secondary).menuIndicator(.hidden)
                 #else
-                button("Choose Image…") { choosingFile = true }
+                button("Choose image…") { choosingFile = true }
                 #endif
             }
             .disabled(busy)

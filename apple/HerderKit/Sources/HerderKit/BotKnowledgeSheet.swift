@@ -20,7 +20,7 @@ struct BotKnowledgeSheet: View {
         } footer: {
             Spacer()
             if knowledge.editable {
-                Button("Clear Memory…", role: .destructive) { removal = clearing }
+                Button("Clear memory…", role: .destructive) { removal = clearing }
                     .buttonStyle(.danger)
                     .disabled(knowledge.list.isEmpty)
                     .accessibilityIdentifier("bot-clear-memory")

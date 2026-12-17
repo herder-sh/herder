@@ -9,10 +9,10 @@ enum FrontDoorPrompt {
         machine.frontDoors.first { $0.address == address }
     }
 
-    /// The row's button: "Sign In…" before the first sign-in, "Sign In Again…" once the proxy
+    /// The row's button: "Sign in…" before the first sign-in, "Sign in again…" once the proxy
     /// refused the token or it expired; `nil` while signed in.
     static func action(_ door: FrontDoor) -> String? {
         guard door.signIn else { return nil }
-        return door.expiresAt == nil ? "Sign In…" : "Sign In Again…"
+        return door.expiresAt == nil ? "Sign in…" : "Sign in again…"
     }
 }

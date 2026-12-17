@@ -203,7 +203,7 @@ func homeTunnel(up: Bool = false) -> RemoteOptions.Tunnel {
         #expect(FleetReach(machines: machines, now: now).frontDoorState == .notSetUp)
         machines[3].frontDoors = [FrontDoor(address: "wss://hub.example.com", expiresAt: nil, signIn: true)]
         let asks = FleetReach(machines: machines, now: now)
-        #expect(asks.hub.signIn == "Sign In…" && asks.frontDoorState == .unseen)
+        #expect(asks.hub.signIn == "Sign in…" && asks.frontDoorState == .unseen)
         #expect(WayIn.frontDoor.value(asks) == "Sign-in needed")
         machines[3].frontDoors = [FrontDoor(address: "wss://hub.example.com", expiresAt: nil, signIn: false)]
         let signedIn = FleetReach(machines: machines, now: now)

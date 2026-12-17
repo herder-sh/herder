@@ -7,7 +7,7 @@ import HerderKit
 
 /// A new chat with dictation listening: talk, then press again or Return.
 struct SpeakToChatIntent: AppIntent {
-    static var title: LocalizedStringResource { "Speak to Chat" }
+    static var title: LocalizedStringResource { "Speak to chat" }
     static var description: IntentDescription {
         IntentDescription("Opens a new chat in herder with dictation listening.")
     }
@@ -44,7 +44,7 @@ struct AskIntent: AppIntent {
 
 /// A session in a project, started with a prompt.
 struct NewSessionIntent: AppIntent {
-    static var title: LocalizedStringResource { "New Session in Project" }
+    static var title: LocalizedStringResource { "New session in project" }
     static var description: IntentDescription {
         IntentDescription("Starts a session in a herder project with your prompt, and opens it.")
     }
@@ -68,7 +68,7 @@ struct NewSessionIntent: AppIntent {
 }
 
 struct OpenProjectIntent: OpenIntent {
-    static var title: LocalizedStringResource { "Open Project" }
+    static var title: LocalizedStringResource { "Open project" }
     static var description: IntentDescription { IntentDescription("Opens a project in herder.") }
 
     @Parameter(title: "Project")
@@ -82,7 +82,7 @@ struct OpenProjectIntent: OpenIntent {
 }
 
 struct OpenSessionIntent: OpenIntent {
-    static var title: LocalizedStringResource { "Open Session" }
+    static var title: LocalizedStringResource { "Open session" }
     static var description: IntentDescription { IntentDescription("Opens a session or chat in herder.") }
 
     @Parameter(title: "Session")
@@ -97,7 +97,7 @@ struct OpenSessionIntent: OpenIntent {
 
 /// How many sessions wait for you, opening the first.
 struct WhatNeedsMeIntent: AppIntent {
-    static var title: LocalizedStringResource { "What Needs Me" }
+    static var title: LocalizedStringResource { "What needs me" }
     static var description: IntentDescription {
         IntentDescription("Says how many herder sessions wait for you, and opens the first.")
     }
@@ -204,7 +204,7 @@ struct HerderShortcuts: AppShortcutsProvider {
                 "Talk to \(.applicationName)",
                 "Dictate to \(.applicationName)",
             ],
-            shortTitle: "Speak to Chat",
+            shortTitle: "Speak to chat",
             systemImageName: "mic")
         AppShortcut(
             intent: AskIntent(),
@@ -222,7 +222,7 @@ struct HerderShortcuts: AppShortcutsProvider {
                 "New \(.applicationName) session in \(\.$project)",
                 "Start a \(.applicationName) session",
             ],
-            shortTitle: "New Session",
+            shortTitle: "New session",
             systemImageName: "plus.bubble")
         AppShortcut(
             intent: WhatNeedsMeIntent(),
@@ -231,7 +231,7 @@ struct HerderShortcuts: AppShortcutsProvider {
                 "What does \(.applicationName) need",
                 "Check \(.applicationName)",
             ],
-            shortTitle: "What Needs Me",
+            shortTitle: "What needs me",
             systemImageName: "exclamationmark.bubble")
         AppShortcut(
             intent: OpenProjectIntent(),
@@ -239,14 +239,14 @@ struct HerderShortcuts: AppShortcutsProvider {
                 "Open \(\.$target) in \(.applicationName)",
                 "Open a project in \(.applicationName)",
             ],
-            shortTitle: "Open Project",
+            shortTitle: "Open project",
             systemImageName: "shippingbox")
         AppShortcut(
             intent: OpenSessionIntent(),
             phrases: [
                 "Open a session in \(.applicationName)",
             ],
-            shortTitle: "Open Session",
+            shortTitle: "Open session",
             systemImageName: "text.bubble")
     }
 }

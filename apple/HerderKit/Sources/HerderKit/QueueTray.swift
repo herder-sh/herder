@@ -27,7 +27,7 @@ struct QueueTray: View {
         VStack(alignment: .leading, spacing: 0) {
             SectionHeader(title: running ? "Runs after this turn" : "Queued", count: shown.count) {
                 if !mergeable.isEmpty {
-                    Button("Merge into One", systemImage: "arrow.triangle.merge") { merge(mergeable) }
+                    Button("Merge into one", systemImage: "arrow.triangle.merge") { merge(mergeable) }
                         .buttonStyle(.ghost)
                         .help("Merge your queued messages into one, so they run as one turn")
                 }
@@ -74,19 +74,19 @@ struct QueueTray: View {
         _ prompt: QueuedPrompt, at index: Int, in shown: [QueuedPrompt], merging mergeable: [PromptId]
     ) -> some View {
         Button { Task { await fleet.sendQueuedNow(prompt.promptId, in: key) } } label: {
-            Label("Send Now", systemImage: "arrow.up")
+            Label("Send now", systemImage: "arrow.up")
         }
-        Button { move(index, to: index - 1, in: shown) } label: { Label("Move Up", systemImage: "arrow.up.to.line") }
+        Button { move(index, to: index - 1, in: shown) } label: { Label("Move up", systemImage: "arrow.up.to.line") }
             .disabled(index == 0)
-        Button { move(index, to: index + 2, in: shown) } label: { Label("Move Down", systemImage: "arrow.down.to.line") }
+        Button { move(index, to: index + 2, in: shown) } label: { Label("Move down", systemImage: "arrow.down.to.line") }
             .disabled(index == shown.count - 1)
         if mergeable.contains(prompt.promptId) {
             Button { merge(mergeable) } label: {
-                Label("Merge into One Message", systemImage: "arrow.triangle.merge")
+                Label("Merge into one message", systemImage: "arrow.triangle.merge")
             }
         }
         Divider()
-        Button(role: .destructive) { remove(prompt) } label: { Label("Remove from Queue", systemImage: "trash") }
+        Button(role: .destructive) { remove(prompt) } label: { Label("Remove from queue", systemImage: "trash") }
     }
 
     private func remove(_ prompt: QueuedPrompt) {
@@ -172,13 +172,13 @@ private struct QueuedRow: View {
             if showsActions {
                 #if os(iOS)
                 // A phone leaves the text the room; the label stays for VoiceOver.
-                IconButton(symbol: "arrow.up", help: "Send Now", bordered: true) { sendNow() }
+                IconButton(symbol: "arrow.up", help: "Send now", bordered: true) { sendNow() }
                     .controlSize(.small)
                 #else
-                Button("Send Now", systemImage: "arrow.up") { sendNow() }
+                Button("Send now", systemImage: "arrow.up") { sendNow() }
                     .buttonStyle(.secondary).controlSize(.small)
                     .help("Stop the running turn and run this message next")
-                IconButton(symbol: "xmark", help: "Remove from Queue") {
+                IconButton(symbol: "xmark", help: "Remove from queue") {
                     Task { await fleet.removeQueued(prompt.promptId, from: key) }
                 }
                 .controlSize(.small)

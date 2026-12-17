@@ -167,7 +167,7 @@ struct WaitingForCapacityNote: View {
                 .font(Theme.meta)
                 .foregroundStyle(Theme.tertiary)
                 .multilineTextAlignment(.center)
-            Button("Machine Settings…", action: settings)
+            Button("Machine settings…", action: settings)
                 .buttonStyle(.secondary)
                 .controlSize(.small)
                 .padding(.top, Space.p4)

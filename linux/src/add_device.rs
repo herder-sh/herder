@@ -44,7 +44,7 @@ pub fn add_device(parent: &impl IsA<gtk::Widget>, ops: &Rc<dyn MachineOps>) {
         .default_response("copy")
         .close_response("close")
         .build();
-    dialog.add_responses(&[("close", "Close"), ("copy", "Copy Link")]);
+    dialog.add_responses(&[("close", "Close"), ("copy", "Copy link")]);
     dialog.set_response_appearance("copy", adw::ResponseAppearance::Suggested);
     dialog.set_response_enabled("copy", false);
     let link = Rc::new(std::cell::RefCell::new(None::<String>));

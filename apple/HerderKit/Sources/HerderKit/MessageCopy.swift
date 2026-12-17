@@ -35,7 +35,7 @@ private struct MessageCopy: ViewModifier {
         .onHover { hovering = $0 }
         .contextMenu {
             Button("Copy", systemImage: "doc.on.doc") { Clipboard.string = text }
-            Button("Select Text", systemImage: "text.cursor") { selecting = true }
+            Button("Select text", systemImage: "text.cursor") { selecting = true }
         }
         .sheet(isPresented: $selecting) { SelectTextSheet(text: text) }
         .environment(\.messageText, text)
@@ -57,7 +57,7 @@ private struct MessageCopy: ViewModifier {
                     .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .help("Select Text")
+            .help("Select text")
         }
         .opacity(hovering ? 1 : 0)
     }
@@ -73,7 +73,7 @@ private struct SelectTextSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: Space.p8) {
-                Text("Select Text").font(Theme.heading).foregroundStyle(Theme.text)
+                Text("Select text").font(Theme.heading).foregroundStyle(Theme.text)
                 Spacer()
                 IconButton(symbol: "doc.on.doc", help: "Copy") { Clipboard.string = text }
                 IconButton(symbol: "xmark", help: "Close") { dismiss() }

@@ -570,7 +570,7 @@ struct BoardSortMenu: View {
 
     var body: some View {
         Menu {
-            Picker("Sort By", selection: $sort) {
+            Picker("Sort by", selection: $sort) {
                 ForEach(choices) { Text($0.title).tag($0) }
             }
             .pickerStyle(.inline)
@@ -994,7 +994,7 @@ struct ArchivedDisclosure: View {
         .font(Theme.meta)
         .foregroundStyle(Theme.tertiary)
         .padding(.vertical, Space.p12)
-        .accessibilityLabel(shown ? "Hide Archived" : "Show Archived")
+        .accessibilityLabel(shown ? "Hide archived" : "Show archived")
         .accessibilityValue("\(count)")
         .taskListRow()
     }

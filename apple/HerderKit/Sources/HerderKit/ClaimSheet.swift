@@ -64,16 +64,16 @@ struct ClaimButtons: View {
         Spacer()
         Group {
             if claim.claimable {
-                primary(claim.plan.known.isEmpty ? "Create Passkey and Claim" : "Claim with Passkey") {
+                primary(claim.plan.known.isEmpty ? "Create passkey and claim" : "Claim with passkey") {
                     Task { await claim.claim() }
                 }
                 .disabled(claim.working || claim.name.trimmingCharacters(in: .whitespaces).isEmpty)
                 .accessibilityIdentifier("claim")
             } else if !claim.outdated.isEmpty {
-                primary("Update All") { claim.updateAll() }
+                primary("Update all") { claim.updateAll() }
                     .accessibilityIdentifier("update-all")
             } else if claim.claimed && !claim.done {
-                primary("Apply Decisions") { decide() }
+                primary("Apply decisions") { decide() }
                     .disabled(claim.working)
                     .accessibilityIdentifier("decide")
             } else if claim.done {

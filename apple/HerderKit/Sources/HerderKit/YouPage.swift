@@ -378,7 +378,7 @@ struct YouPage: View {
                 } else {
                     EmptyState(symbol: "exclamationmark.triangle", title: "Couldn’t load your passkeys",
                                message: people.failures.values.sorted().joined(separator: "\n")) {
-                        Button("Try Again") { Task { await people.reload(machines) } }.buttonStyle(.secondary)
+                        Button("Try again") { Task { await people.reload(machines) } }.buttonStyle(.secondary)
                     }
                 }
                 ThisAppSection(diagnostics: .shared)
@@ -677,7 +677,7 @@ struct YouSections: View {
             } accessories: {
                 EmptyView()
             } menu: {
-                Button("Sign Out…", role: .destructive) { signOut(device) }
+                Button("Sign out…", role: .destructive) { signOut(device) }
             }
             .accessibilityIdentifier("you-device-\(device.id)")
         }
@@ -786,7 +786,7 @@ struct PasskeyDetails: View {
 
     var body: some View {
         DetailSheet(title: passkey.store.map { "\($0) passkey" } ?? "Passkey", id: You.short(passkey.id),
-                    destructive: you.passkeys.count > 1 ? (removing ? "Removing…" : "Remove Passkey…") : "",
+                    destructive: you.passkeys.count > 1 ? (removing ? "Removing…" : "Remove passkey…") : "",
                     onDestructive: { if !removing { remove() } }) {
             KeyValueList(keyWidth: 96) {
                 KeyValueRow("Added", passkey.addedAt?.formatted(.dateTime.month(.abbreviated).day().year()) ?? "—")
@@ -858,7 +858,7 @@ struct AddPasskeyView: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        SheetScaffold(title: "Add a Passkey", subtitle: "Keep a second passkey, so losing one never locks you out.",
+        SheetScaffold(title: "Add a passkey", subtitle: "Keep a second passkey, so losing one never locks you out.",
                       // Two choices need about half the room the machines' list does.
                       height: adding.started ? 560 : 340, hint: adding.summary(biometry: biometry)) {
             if adding.started {
@@ -880,13 +880,13 @@ struct AddPasskeyView: View {
         } footer: {
             Spacer()
             if !adding.started {
-                Button("Create Passkey") { Task { await adding.run() } }
+                Button("Create passkey") { Task { await adding.run() } }
                     .buttonStyle(.primary)
                     .keyboardShortcut(.defaultAction)
                     .accessibilityIdentifier("create-passkey")
             } else if adding.pending > 0 && !adding.running {
                 Button("Done") { dismiss() }.buttonStyle(.secondary)
-                Button("Try Again") { Task { await adding.run() } }
+                Button("Try again") { Task { await adding.run() } }
                     .buttonStyle(.primary)
                     .keyboardShortcut(.defaultAction)
             } else {

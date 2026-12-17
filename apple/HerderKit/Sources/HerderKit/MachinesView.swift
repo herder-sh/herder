@@ -420,7 +420,7 @@ struct MachinesView: View {
             if structure.hubs.isEmpty && structure.others.isEmpty {
                 EmptyState(symbol: "desktopcomputer", title: "No machines yet",
                            message: "Install herder on a Linux box or a Mac to run sessions there.") {
-                    Button("Add a Machine…") { sheet = .addMachine() }
+                    Button("Add machine…") { sheet = .addMachine() }
                         .buttonStyle(.primary)
                         .accessibilityIdentifier("add-first-machine")
                 }
@@ -518,7 +518,7 @@ struct MachinesView: View {
                 .font(Theme.meta).foregroundStyle(Theme.tertiary)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: Space.p8)
-            Button("Add a Hub…") { sheet = .addMachine(.kubernetes) }
+            Button("Add a hub…") { sheet = .addMachine(.kubernetes) }
                 .buttonStyle(.secondary)
                 .controlSize(.small)
                 .fixedSize()
@@ -561,7 +561,7 @@ private struct HubLine: View {
                 .frame(width: Self.leadingWidth)
         } accessories: {
             if hub.hostId == nil {
-                Button("Sign In", action: signIn)
+                Button("Sign in", action: signIn)
                     .buttonStyle(.primary)
                     .controlSize(.small)
                     .accessibilityIdentifier("sign-in-hub")
@@ -628,7 +628,7 @@ private struct UnsignedLine: View {
             if row.state == .signingIn {
                 ProgressView().controlSize(.small)
             } else if row.state.pending {
-                Button(row.state.needsYou || earlier != nil ? "Try Again" : "Sign In", action: signIn)
+                Button(row.state.needsYou || earlier != nil ? "Try again" : "Sign in", action: signIn)
                     .buttonStyle(.primary)
                     .controlSize(.small)
                     .accessibilityIdentifier("sign-in-machine")

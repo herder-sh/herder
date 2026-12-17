@@ -266,7 +266,7 @@ struct ConnectionCard: View {
                     OutboxRow(fleet: fleet, hostId: hostId)
                 }
                 if let openMachine {
-                    Button("Open Machine Page", action: openMachine)
+                    Button("Open machine page", action: openMachine)
                         .buttonStyle(.secondary)
                         .controlSize(.small)
                         .accessibilityIdentifier("connection-machine-page")

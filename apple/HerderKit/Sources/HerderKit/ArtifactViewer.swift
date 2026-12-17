@@ -156,14 +156,14 @@ struct ArtifactViewer: View {
     }
 
     private var previousButton: some View {
-        Button("Previous Artifact", systemImage: "chevron.left") { step(-1) }
+        Button("Previous artifact", systemImage: "chevron.left") { step(-1) }
             .keyboardShortcut(.previousArtifact)
             .disabled(index == 0)
             .help(Keymap.shared.help("Previous artifact", .previousArtifact))
     }
 
     private var nextButton: some View {
-        Button("Next Artifact", systemImage: "chevron.right") { step(1) }
+        Button("Next artifact", systemImage: "chevron.right") { step(1) }
             .keyboardShortcut(.nextArtifact)
             .disabled(index.map { $0 + 1 >= artifacts.count } ?? true)
             .help(Keymap.shared.help("Next artifact", .nextArtifact))
@@ -182,10 +182,10 @@ struct ArtifactViewer: View {
     }
 
     @ViewBuilder private var zooming: some View {
-        Button("Fit Width", systemImage: "arrow.left.and.right.square") { zoom(.fit) }
+        Button("Fit width", systemImage: "arrow.left.and.right.square") { zoom(.fit) }
             .keyboardShortcut(.fitWidth)
             .help(Keymap.shared.help("Fit width", .fitWidth))
-        Button("Zoom Out", systemImage: "minus.magnifyingglass") { zoom(Zoom.smaller(than: scale)) }
+        Button("Zoom out", systemImage: "minus.magnifyingglass") { zoom(Zoom.smaller(than: scale)) }
             .keyboardShortcut(.zoomOut)
             .help(Keymap.shared.help("Zoom out", .zoomOut))
         Button { zoom(.scale(1)) } label: {
@@ -193,8 +193,8 @@ struct ArtifactViewer: View {
         }
         .keyboardShortcut(.actualSize)
         .help(Keymap.shared.help("Actual size", .actualSize))
-        .accessibilityLabel("Actual Size")
-        Button("Zoom In", systemImage: "plus.magnifyingglass") { zoom(Zoom.larger(than: scale)) }
+        .accessibilityLabel("Actual size")
+        Button("Zoom in", systemImage: "plus.magnifyingglass") { zoom(Zoom.larger(than: scale)) }
             .keyboardShortcut(.zoomIn)
             .help(Keymap.shared.help("Zoom in", .zoomIn))
     }
@@ -203,10 +203,10 @@ struct ArtifactViewer: View {
     @ViewBuilder private var browserButton: some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
             if let link = artifact?.link(at: context.date) {
-                Button("Open in Browser", systemImage: "safari") { openURL(link) }
+                Button("Open in browser", systemImage: "safari") { openURL(link) }
                     .help(link.absoluteString)
             } else if ArtifactBrowser.opensFiles, let artifact, let data {
-                Button("Open in Browser", systemImage: "safari") { ArtifactBrowser.open(artifact, data) }
+                Button("Open in browser", systemImage: "safari") { ArtifactBrowser.open(artifact, data) }
                     .help("Open a copy of the file; this project's artifacts get no public link")
             }
         }
@@ -215,14 +215,14 @@ struct ArtifactViewer: View {
     private var copyButton: some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
             let link = artifact?.link(at: context.date)
-            Button("Copy Link", systemImage: "link") { Clipboard.string = link?.absoluteString }
+            Button("Copy link", systemImage: "link") { Clipboard.string = link?.absoluteString }
                 .disabled(link == nil)
                 .help(link == nil ? (artifact?.url == nil ? "Private: no public link" : "The link expired") : "Copy link")
         }
     }
 
     private var saveButton: some View {
-        Button("Save As…", systemImage: "square.and.arrow.down") { saving = true }
+        Button("Save as…", systemImage: "square.and.arrow.down") { saving = true }
             .keyboardShortcut(.saveArtifact)
             .disabled(data == nil)
             .help(Keymap.shared.help("Save as", .saveArtifact))
@@ -266,7 +266,7 @@ private struct ArtifactContent: View {
         case .file:
             EmptyState(symbol: artifact.symbol, title: artifact.name,
                        message: "\(artifact.summary). herder can’t show this kind of file; save it to open it.") {
-                Button("Save As…", action: save).buttonStyle(.primary)
+                Button("Save as…", action: save).buttonStyle(.primary)
             }
         }
     }

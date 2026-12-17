@@ -139,7 +139,7 @@ final class WelcomeFlow {
         guard let link = pairLink(in: text) else {
             if step == .code {
                 problem = text.isEmpty ? "Copy the link your other device shows, then paste it."
-                    : "That is not a herder link. On your other device, tap Add › A device of yours, then Copy Link."
+                    : "That is not a herder link. On your other device, tap Add › A device of yours, then Copy link."
             } else {
                 problem = text.isEmpty ? "Copy the herder://own link the machine prints, then paste it."
                     : "That is not the herder://own link the machine prints."
@@ -492,7 +492,7 @@ struct WelcomeScreen: View {
             }
         } dock: {
             if state.retries, let nearby {
-                WelcomeButton(title: "Try Again", symbol: "arrow.clockwise") { nearby.retry() }
+                WelcomeButton(title: "Try again", symbol: "arrow.clockwise") { nearby.retry() }
                     .accessibilityIdentifier("nearby-retry")
             }
             WelcomeButton(title: "Use a QR code or link instead", kind: .ghost) { flow.useCode() }
@@ -503,7 +503,7 @@ struct WelcomeScreen: View {
     /// The code your other device shows, scanned with the camera or its link pasted.
     private var codeStep: some View {
         WelcomePage(title: "Use the code on your other device",
-                    subtitle: "\(Self.onYourOtherDevice) It shows a QR code, and Copy Link.",
+                    subtitle: "\(Self.onYourOtherDevice) It shows a QR code, and Copy link.",
                     back: { flow.back() }) {
             if let problem = flow.problem {
                 Callout(.danger, title: "That link didn’t work", message: problem)

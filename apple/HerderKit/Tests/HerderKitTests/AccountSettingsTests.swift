@@ -168,7 +168,7 @@ struct AccountSettingsTests {
         #expect(targets.map(\.owner) == [false])
         #expect(AccountTarget.all([machine("b", name: "mine", sessions: [])], provider: "claude").map(\.owner) == [true])
         #expect(AddAccountSheet.title(2, endpoint: true) == "Add on 2 machines")
-        #expect(AddAccountSheet.title(1) == "Log in on 1 machine")
+        #expect(AddAccountSheet.title(1) == "Sign in on 1 machine")
     }
 
     @Test func aKnownEmailNamesTheSuggestion() {

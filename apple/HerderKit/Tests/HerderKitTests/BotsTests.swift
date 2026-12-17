@@ -171,7 +171,7 @@ struct BotsTests {
 
     @Test func thePrimaryButtonNamesTheBot() {
         let setup = Sent().setup()
-        #expect(setup.actionTitle == "Add Bot")
+        #expect(setup.actionTitle == "Add bot")
         setup.name = " trash-can "
         #expect(setup.actionTitle == "Add trash-can bot")
     }

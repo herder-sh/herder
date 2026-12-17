@@ -53,7 +53,7 @@ struct PublicAddressesSection: View {
                 }
             } else if let error {
                 Callout(tone: .warning, title: "Couldn’t read \(machine.name)’s public addresses", message: error) {
-                    Button("Try Again") {
+                    Button("Try again") {
                         self.error = nil
                         reads += 1
                     }

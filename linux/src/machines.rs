@@ -451,7 +451,7 @@ impl Machines {
         fields.append(&expander);
         fields.append(&message);
         let dialog = adw::AlertDialog::builder()
-            .heading("Add a machine")
+            .heading("Add machine")
             .body(
                 "On your iPhone or Mac, open herder and tap Add › A device of yours, then Copy \
                  Link, and paste it here. That device then approves this one with your passkey.",
@@ -584,7 +584,7 @@ impl Machines {
                         dialog.add_response("wireguard", "Import WireGuard config…");
                     }
                     *tries.left.borrow_mut() = tries.failed.into_iter().map(|(m, _)| m).collect();
-                    dialog.set_response_label("sign-in", "Try Again");
+                    dialog.set_response_label("sign-in", "Try again");
                     dialog.set_response_enabled("sign-in", true);
                 }
             }

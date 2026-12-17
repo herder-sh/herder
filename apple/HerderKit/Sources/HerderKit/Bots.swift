@@ -383,7 +383,7 @@ final class BotSetup {
     }
 
     /// What the primary button does: "Add trash-can bot".
-    var actionTitle: String { botName.isEmpty ? "Add Bot" : "Add \(botName) bot" }
+    var actionTitle: String { botName.isEmpty ? "Add bot" : "Add \(botName) bot" }
 
     /// The bot's id, from its name: lowercase letters, digits and single hyphens.
     var botId: String { Self.slug(botName) }

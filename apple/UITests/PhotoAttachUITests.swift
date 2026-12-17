@@ -14,7 +14,7 @@ final class PhotoAttachUITests: XCTestCase {
         XCTAssertTrue(attach.waitForExistence(timeout: 10))
         // A tap on a loaded CI simulator can land before the menu takes it, leaving it closed,
         // so tap until its items show.
-        let library = app.buttons["Photo Library"]
+        let library = app.buttons["Photo library"]
         for _ in 0..<3 where !library.exists {
             attach.tap()
             _ = library.waitForExistence(timeout: 5)

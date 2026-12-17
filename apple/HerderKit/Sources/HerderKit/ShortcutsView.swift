@@ -161,7 +161,7 @@ struct ShortcutsSettings: View {
             Section {
                 HStack {
                     Spacer()
-                    Button("Restore Defaults") {
+                    Button("Restore defaults") {
                         KeyboardShortcuts.reset(Shortcut.allCases.map(\.name))
                     }
                     .disabled(Shortcut.allCases.allSatisfy { isDefault($0, keymap: keymap) })

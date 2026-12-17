@@ -327,7 +327,7 @@ struct AddAccountSheet: View {
     }
 
     static func title(_ machines: Int, endpoint: Bool = false) -> String {
-        let verb = endpoint ? "Add" : "Log in"
+        let verb = endpoint ? "Add" : "Sign in"
         return machines == 1 ? "\(verb) on 1 machine" : "\(verb) on \(machines) machines"
     }
 
@@ -383,7 +383,7 @@ struct AddAccountForm: View {
                 .accessibilityIdentifier("account-kind")
             }
         }
-        FormField(label: draft.sendsEndpoint ? "Add on" : "Log in on") {
+        FormField(label: draft.sendsEndpoint ? "Add on" : "Sign in on") {
             SettingsGroup {
                 if targets.isEmpty {
                     EmptyRow(text: "Pair a machine first.")

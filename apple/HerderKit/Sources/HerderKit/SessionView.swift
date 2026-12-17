@@ -366,7 +366,7 @@ private struct SessionPane: View {
             }
             if !showsTerminal {
                 HeaderButton(symbol: "magnifyingglass", selected: find.shown) { toggleFind() }
-                    .accessibilityLabel("Find in Transcript")
+                    .accessibilityLabel("Find in transcript")
                     .help("Find in the transcript", shortcut: .find)
             }
             HeaderButton(symbol: "info.circle", selected: inspector == .pane && inspectorShown) {
@@ -378,7 +378,7 @@ private struct SessionPane: View {
             HeaderButton(symbol: listHidden ? "sidebar.squares.left" : "rectangle.expand.vertical") {
                 listHidden.toggle()
             }
-                .accessibilityLabel(listHidden ? "Show the Session List" : "Hide the Session List")
+                .accessibilityLabel(listHidden ? "Show the session list" : "Hide the session list")
                 .help(listHidden ? "Show the session list" : "Give the session the whole width", shortcut: .sessionList)
             #endif
             if let model {
@@ -478,7 +478,7 @@ private struct SessionPane: View {
                     }
                     Button("Inspector", systemImage: "info.circle") { showInspector() }
                     if !showsTerminal {
-                        Button("Find in Transcript", systemImage: "magnifyingglass") { toggleFind() }
+                        Button("Find in transcript", systemImage: "magnifyingglass") { toggleFind() }
                     }
                 }
             }
@@ -501,14 +501,14 @@ private struct SessionPane: View {
             }
         } label: {
             if inToolbar {
-                Label("Session Actions", systemImage: "ellipsis")
+                Label("Session actions", systemImage: "ellipsis")
             } else {
                 HeaderLabel(symbol: "ellipsis")
             }
         }
         .modifier(HeaderMenuStyle(applies: !inToolbar))
         .help("More actions")
-        .accessibilityLabel("Session Actions")
+        .accessibilityLabel("Session actions")
     }
 
     // MARK: Controls

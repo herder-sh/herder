@@ -1081,7 +1081,7 @@ impl McpServers {
         page.add(&notes);
 
         let title = match &editing {
-            None => "Add MCP Server".to_owned(),
+            None => "Add MCP server".to_owned(),
             Some(server) => format!("Edit {}", server.name),
         };
         let header = adw::HeaderBar::builder()
@@ -1356,8 +1356,8 @@ impl McpServers {
                 let count = parsed.map(|servers| servers.len()).unwrap_or(0);
                 save.set_label(&match count {
                     0 => "Import".to_owned(),
-                    1 => "Import 1 Server".to_owned(),
-                    n => format!("Import {n} Servers"),
+                    1 => "Import 1 server".to_owned(),
+                    n => format!("Import {n} servers"),
                 });
                 save.set_sensitive(count > 0 && !picked.borrow().is_empty());
             })
@@ -1417,7 +1417,7 @@ impl McpServers {
         let header = adw::HeaderBar::builder()
             .title_widget(
                 &adw::WindowTitle::builder()
-                    .title("Import MCP Servers")
+                    .title("Import MCP servers")
                     .subtitle("From a README or Claude Desktop’s config")
                     .build(),
             )

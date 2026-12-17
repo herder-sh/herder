@@ -60,7 +60,7 @@ enum HomeAddress: Equatable {
     }
 }
 
-/// Hub › Needs you's **Scan QR Code…** for an owner whose machines work only at home: the
+/// Hub › Needs you's **Scan QR code…** for an owner whose machines work only at home: the
 /// router's VPN first (`RouterVpnSetup`); herder's own VPN on the hub one link in, in three
 /// plain steps (`RemoteAccessSetup`).
 // screen: remote-access-setup
@@ -163,7 +163,7 @@ struct RemoteAccessSetup: View {
                     .buttonStyle(.primary)
                     .keyboardShortcut(.defaultAction)
             } else {
-                Button("Turn On") {
+                Button("Turn on") {
                     if let endpoint = home.endpoint { turnOn(endpoint, port: port) }
                 }
                 .buttonStyle(.primary)

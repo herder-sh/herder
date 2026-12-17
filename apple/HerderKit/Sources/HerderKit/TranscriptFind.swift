@@ -139,12 +139,12 @@ struct FindBar: View {
                 Text(position).font(Theme.meta.monospacedDigit()).foregroundStyle(Theme.tertiary)
                     .padding(.horizontal, Space.p4)
             }
-            IconButton(symbol: "chevron.up", help: "Previous Match", shortcut: .previousMatch) {
+            IconButton(symbol: "chevron.up", help: "Previous match", shortcut: .previousMatch) {
                 find.step(by: -1, in: matches)
             }
             .keyboardShortcut(.previousMatch)
             .disabled(matches.isEmpty)
-            IconButton(symbol: "chevron.down", help: "Next Match", shortcut: .nextMatch) {
+            IconButton(symbol: "chevron.down", help: "Next match", shortcut: .nextMatch) {
                 find.step(by: 1, in: matches)
             }
             .keyboardShortcut(.nextMatch)

@@ -73,7 +73,7 @@ the project header's gear).
 
 ### 2.2 Names in the UI
 
-- Sections are written in title case in the chrome ("Add Account", "New Session") and as
+- Buttons, menus, tabs, sheet titles and labels are in sentence case ("Add account", "New session"; proper nouns such as Claude, GitHub or Face ID keep their capitals), with
   `SectionHeading` capitals inside panes ("NEEDS YOU 2", "ACTIVE", "RECENT", "ARCHIVED").
 - The product is always lowercase `herder`.
 - A session is named by its title; its branch shows in monospace (`Theme.monoSmall`) as a
@@ -193,7 +193,7 @@ doing; a waiting dot replaces the old Needs you section.
   the top session and so its tree, with the toast's Undo and ⌘Z.
 - **Header:** the project's tile (`ProjectIcon`), name, and its live status rather than its
   machines (`ProjectSessions.status`): "1 waiting for you · 3 working · 156 sessions", after
-  the rolled-up state glyph, with the sort menu, settings and New Session. The iPhone's Projects
+  the rolled-up state glyph, with the sort menu, settings and New session. The iPhone's Projects
   list says the same status under each project's name.
 
 ### 4.2.1 Bots (`BotSessions`)
@@ -206,12 +206,12 @@ by activity (§4.7's rows, the person and the
 place in the activity line), counted by what waits for you.
 
 Bots keeps the conversations; the bots themselves are managed in **Integrations** (§4.11), a
-section of its own. A single bot's gear opens its page (`BotPage`) directly. **Add Bot** stays in the pane's header on the Mac. Screenshots:
+section of its own. A single bot's gear opens its page (`BotPage`) directly. **Add bot** stays in the pane's header on the Mac. Screenshots:
 `mac-bots.png`, `mac-bots-session.png`, `ios-bots.png` (`ScreenshotTests`).
 
-### 4.3 Pull Requests
+### 4.3 Pull requests
 
-The apps have no Pull Requests section (unlike the TUI's prs view), and nothing counts PRs
+The apps have no Pull requests section (unlike the TUI's prs view), and nothing counts PRs
 across sessions. A session shows its PRs as text: the chip in its header (§5.1) and the badges
 on its row.
 
@@ -226,7 +226,7 @@ understand your setup; what only diagnoses a machine is on that machine's page (
 Its header reads "2 need you" or "Everything is set up", and has one **Add** (`AddMenu`). Add is a native menu that asks one question in plain
 words (`AddChoice`): **A device of yours** ("iPhone, iPad or Mac: signs in as you to every
 machine", `AddDeviceSheet`, greyed until a machine knows this device as a person) or **A
-machine** ("A computer or server that runs agents", Add a machine). It is the pane header's
+machine** ("A computer or server that runs agents", Add machine). It is the pane header's
 primary button on the Mac and iPad, and the toolbar's + on iPhone. In order, the page has:
 
 - **Needs you** (`NeedsYouSection`), only while something does: a card per item, its mark in
@@ -235,7 +235,7 @@ primary button on the Mac and iPad, and the toolbar's + on iPhone. In order, the
   in the badge (`HubProblem.found`): machines that still know you by an earlier setup
   (Approve…), machines you own that back up to no hub while you have one, so your other
   devices don't get them (Link, `Fleet.linkToHub`; Update for a herder too old to link), an
-  account signed out on a machine you own (Sign In…, its Account page). A machine that is
+  account signed out on a machine you own (Sign in…, its Account page). A machine that is
   offline needs nothing.
 - **Hub and machines** (`MachinesView`, from `SetupStructure`): the page's centre, drawn as
   the structure it is.
@@ -246,7 +246,7 @@ primary button on the Mac and iPad, and the toolbar's + on iPhone. In order, the
     "Reachable on its network only" (`AddressScope`, by what its addresses name). The second
     says what it keeps, "Keeps copies of 7 sessions, your secrets and provider
     logins". It opens the hub's page. A hub your machines sync to that this device has not
-    signed in to is the same card, saying who syncs to it, with **Sign In**.
+    signed in to is the same card, saying who syncs to it, with **Sign in**.
   - The **machines that sync to it** hang under the card from a thin rail (`HubRail`), one
     row each (`MachineCard`): the name, "this Mac" on the one this app runs on, "Member"
     where you are not an owner, and how this device reaches it, said quietly with a small
@@ -273,21 +273,21 @@ primary button on the Mac and iPad, and the toolbar's + on iPhone. In order, the
   each opening that hub's page (`HubsRemoteAccessSection`). While an owner's hub runs no way in
   from outside and nothing else reaches the fleet (`FleetReach.onlyAtHome`), Needs you leads
   with "Your machines work only at home": "Away from home, herder connects through your
-  router’s VPN. Scan the QR code your router shows for this device." and **Scan QR Code…**
+  router’s VPN. Scan the QR code your router shows for this device." and **Scan QR code…**
   (Linux: **File or text…**, it has no QR reader). It opens `RemoteAccessSetupSheet` on
   `RouterVpnSetup`, the import of `OwnVpnFacts` with the scan first; once this device has an
   imported config the card goes, and the row says "Works from anywhere through your router’s
   VPN". herder's own VPN is the secondary link under it, "Or run herder’s own VPN on the
   hub…" (`RemoteAccessSetup`): the home's public address (an address in 100.64.0.0/10 is
   called out as CGNAT, pointing to Cloudflare), the router's UDP port forward with the hub's
-  own port and home address, then **Turn On**, which turns herder's VPN on at the hub and uses
+  own port and home address, then **Turn on**, which turns herder's VPN on at the hub and uses
   it on this device.
 - **Updates** (`UpdatesSection`), only while there are any: a quiet row each for a newer
   herder ("herder 0.21.0 is out", Update) and newer provider CLIs ("Claude and Codex have
-  updates", Update All). In the direct-download Mac app, a newer app for this Mac is one more
+  updates", Update all). In the direct-download Mac app, a newer app for this Mac is one more
   row (`AppUpdate`, from Sparkle's gentle reminders): "herder 0.29.0 for this Mac", **Update**
-  (Sparkle's window for it), or **Restart to Update** once downloaded. A scheduled check shows it
-  here rather than a window at launch; **herder › Check for Updates…** still opens Sparkle's
+  (Sparkle's window for it), or **Restart to update** once downloaded. A scheduled check shows it
+  here rather than a window at launch; **herder › Check for updates…** still opens Sparkle's
   window. An update never needs you, so it is not a card and not in the badge.
 - **Your devices**: a row per Mac, iPhone and terminal signed in as you, this one marked
   "This device", each with how many machines it is on. The rows open the You page (§8.9),
@@ -296,7 +296,7 @@ primary button on the Mac and iPad, and the toolbar's + on iPhone. In order, the
   says where they can do what ("Owner of every machine", "Owner on draugelis · member
   elsewhere") and a role menu: Owner on all my machines, Member on all my machines, Different
   per machine…. A row opens the person's sheet (`PersonSheet`): Owner on all, Member on all or
-  Per machine, each machine's role under Per machine, their devices with Sign Out…, "This is
+  Per machine, each machine's role under Per machine, their devices with Sign out…, "This is
   me…" to fold a duplicate of you into you, and **Remove** at the bottom left. Every change
   is signed with your passkey (§8.4 Face ID). A machine's page opens its own people
   (`PeoplePage`), the same rows narrowed to it.
@@ -335,10 +335,10 @@ where the machine backs up (`get_hub_link`), backs it up to a connected hub this
 then `revoke_hub_host` on the hub when it is paired here as its owner).
 
 On a machine's page or Providers an owner adds an account (`AddAccountSheet`, §8.8);
-**Log in on N machines** starts one login per machine in Activity (§4.9) and closes the sheet.
+**Sign in on N machines** starts one login per machine in Activity (§4.9) and closes the sheet.
 Each account opens its Account page (§8.6), where it is edited and signed in again.
 
-Providers › **Update All**, a CLI's Install or Update, and **Install & Set Up** queue each job in
+Providers › **Update all**, a CLI's Install or Update, and **Install & set up** queue each job in
 Activity with `Fleet.install`. The daemon checks the CLI's version again before it closes an
 install's terminal, so the machine's versions are current when the job ends.
 
@@ -352,11 +352,11 @@ the device gives itself, the six-digit code both screens show, and **Decline** o
 Face ID**; until one asks, a spinner says "Looking for new devices nearby…", then "Found ‹name›,
 connecting…" once one is seen. A request that drops before it finishes (the device went away, or
 did not ask within 10 s) shows "Lost ‹name›" with what to do, as a card that pops up too, closed
-with **Done**; a radio that cannot run says why, with **Try Again**. Under it, the fallback, **Or scan
+with **Done**; a radio that cannot run says why, with **Try again**. Under it, the fallback, **Or scan
 this code**: the `herder://fleet` link of `Client::share()`, which names you and your passkeys as
 your connected machines list them, as a QR code (or why it could not make one), and one line: scan
 it or copy the link, it holds names and addresses, not keys, and each machine still asks for your
-passkey. The footer has **Copy Link** and **Done**. Opening it hears again a device Not now
+passkey. The footer has **Copy link** and **Done**. Opening it hears again a device Not now
 put off. While herder is in the foreground with machines to share, a request also pops up on its
 own (`NearbyPopup`: the same card, a bottom sheet at medium height on iPhone, a sheet over the
 window on the Mac), one at a time, after any other sheet closes; closing it is **Not now**, which
@@ -386,36 +386,36 @@ machines are reached through it, then "WireGuard is on but your router didn't an
 VPN on your router." when none answered. A link's machine listed again by name at the same
 address (an older sharer lists a reinstalled machine twice, with no host id) is one row, the
 later; this Mac's old self is matched by its host name, computer name or model name ("MacBook
-Air"), ignoring case, hyphens and `.local`. One **Try Again** under
+Air"), ignoring case, hyphens and `.local`. One **Try again** under
 the list tries every machine that needs you again. While a machine can't be reached, the step
 offers the import of Remote access (`OwnVpnFacts`) under it, for a device away from home that
 brought its router's config (a UniFi gateway's one-click VPN shows it as a QR code), with
-**Scan QR Code…** as its button (`scanFirst`) and **File or Text…** beside it. The scanner is
+**Scan QR code…** as its button (`scanFirst`) and **File or text…** beside it. The scanner is
 the iPhone's camera, or on the Mac its camera read with Vision (`QRScanner`); a screenshot of the
 code is read too (`QRImage`), chosen as a file, dropped on the section, or on the Mac pasted with
-**Paste Image**. A code that holds a config is imported at once, with no step to confirm, and
+**Paste image**. A code that holds a config is imported at once, with no step to confirm, and
 once imported, every machine that needs you is tried again through it
 (`FleetJoin.importWireGuard`). The client holds the config before any machine is saved, and a
-sign-in from a link tries each home address through it too. Linux's Add a machine offers the
-same once a machine can't be reached. One button, **Sign In with Face ID**, signs
+sign-in from a link tries each home address through it too. Linux's Add machine offers the
+same once a machine can't be reached. One button, **Sign in with Face ID**, signs
 in to every machine reached; Face ID still asks once per machine, as each asks its own challenge,
 and the hint says so ("mini-k8s can wait"). Afterwards the title reads "Signed in to 3 of 5" and
-each row that needs you gives its cause and fix inline, with the one **Try Again** under the
+each row that needs you gives its cause and fix inline, with the one **Try again** under the
 list: can't reach it; or refused with the reason the machine gives (`SignInRefusal`): "Knows you by another
 passkey: Tomas in 1Password" (pick that one; the place comes from the passkey's AAGUID,
 `passkeyStore`), "Ask Tomas to add you" (it knows nobody by this passkey; it names its owners,
 or says to run `herder claim` when it has none to name), or "Face ID was skipped, try again"
 (the password manager signed without user verification, which machines require). Any other
 refusal shows the machine's error under a red ✗; amber `!` marks only what has a known fix.
-Each such row also has its own **Try Again**, which tries that machine alone. The hub signs in
+Each such row also has its own **Try again**, which tries that machine alone. The hub signs in
 first; once it has, each machine behind it that could not be reached is tried again through
-it. **Finish Later** closes with what is left named in the hint, and each machine left stays
-on the Machines list (`UnsignedMachines`) with **Sign In** and why its last try failed, as does
+it. **Finish later** closes with what is left named in the hint, and each machine left stays
+on the Machines list (`UnsignedMachines`) with **Sign in** and why its last try failed, as does
 every machine a hub you are on lists that this device is not on; once nothing
 is left the title reads "This iPhone is on all 5 machines" and the bar reaches Done. Marks:
 ✓ green on it, `!` amber needs you, ✗ red unexplained, a spinner while reached or signing in,
 a green dot ready.
-With a hub in the link, the sheet shows the hub alone, with "Sign in to your hub with Touch ID". That one Face ID signs this device in to every other machine through it too, as the hub carries their challenges (#1144; `docs/remote-access.md`, One Face ID for the hub and its machines). Any that could not be signed in to shows on the Machines list with why and Try Again, never here, and no other Face ID is asked (decided 2026-12-15). Without a hub, every machine shows: A machine reached only through the hub waits, neutral, with "Connects through your hub once you’re signed in to it", and is signed in to through the hub right after it, in the same pass. A reached machine reads "Waiting for you to sign in", and the button says what it does: "Sign in to 3 machines with Touch ID". A machine that fails, or whose Face ID is closed, says so on its own row with its Try Again, and the rest go on. A machine that can't be reached says how its route failed, never a guess. A machine this device has
+With a hub in the link, the sheet shows the hub alone, with "Sign in to your hub with Touch ID". That one Face ID signs this device in to every other machine through it too, as the hub carries their challenges (#1144; `docs/remote-access.md`, One Face ID for the hub and its machines). Any that could not be signed in to shows on the Machines list with why and Try again, never here, and no other Face ID is asked (decided 2026-12-15). Without a hub, every machine shows: A machine reached only through the hub waits, neutral, with "Connects through your hub once you’re signed in to it", and is signed in to through the hub right after it, in the same pass. A reached machine reads "Waiting for you to sign in", and the button says what it does: "Sign in to 3 machines with Touch ID". A machine that fails, or whose Face ID is closed, says so on its own row with its Try again, and the rest go on. A machine that can't be reached says how its route failed, never a guess. A machine this device has
 already shows "Already on this iPhone" and is never signed in again. A device with no machines
 shows Welcome instead (§4.10), which signs in to the machines inside its own flow rather than in
 `JoinFleetSheet`. `AddDeviceScreenshotTests` draws the device of yours waiting, and with a
@@ -427,18 +427,18 @@ its meaning in one line under it ("Drives sessions. Never gets a terminal."), an
 a checklist under **All my machines**, every machine you own and is connected ticked, or only the
 one whose People page it was opened from. Each daemon mints its own one-time invite (`invite`),
 so the link covers the machines ticked now; the caption says a machine added later needs its own
-invite. **Create Invite Link** asks each machine in turn, one Face ID each, and folds their
+invite. **Create invite link** asks each machine in turn, one Face ID each, and folds their
 invites into one `herder://invite` link (`InviteLink`): `by` (you), `for`, `role`, then each
 machine's `host`s, `fp`, `invite` and `name`. The link screen shows the QR code, "Member on 5
 machines", "Works once · expires in 9:41" (the earliest machine's expiry) and the link in short
-monospace, with **Copy Link** and **Share…** in the footer. A machine that did not mint is listed
+monospace, with **Copy link** and **Share…** in the footer. A machine that did not mint is listed
 under it in amber.
 
 **Joining from an invite** (`JoinInvite.swift`). An opened `herder://invite` link
 (`AppLink.invite`) opens `JoinInviteSheet` on any launch, the first included, skipping the
 new-or-existing choice: Tomas's avatar, "Tomas invited you to herder", "As a member on 5
 machines.", **Your name** (prefilled from `for`), a note that herder creates a passkey of that
-name in Apple Passwords, the machines, and **Create Passkey and Join**. The first machine that
+name in Apple Passwords, the machines, and **Create passkey and join**. The first machine that
 answers makes the passkey from its offer and takes it (`accept_invite` with `register`); each
 other machine takes the same person by that passkey (`existing`), one Face ID each. A device
 that already knows you joins with your passkey instead (**Join with Face ID**), so you stay one
@@ -448,7 +448,7 @@ Again** retries what is left, and **Start Using herder** closes it. `InviteScree
 draws the form, the link, and joining before and after.
 
 **Adding a machine** (`AddMachine.swift`, flow 3 of the onboarding design). Fleet's header
-action, and Welcome's "Add another machine", open **Add a machine**: one sheet that runs
+action, and Welcome's "Add another machine", open **Add machine**: one sheet that runs
 Install · Approve · Done under a `FlowProgress` bar (numbered circles joined by lines on the
 Mac, a bar per step on the iPhone). It replaces Add to Fleet's device / machine / hub chooser,
 the Claim your machines sheet that came up on launch and Fleet's claim banner.
@@ -470,20 +470,20 @@ the Claim your machines sheet that came up on launch and Fleet's claim banner.
   endpoint: any local account could read it, while `open` reaches only this GUI session. The Mac watches the
   clipboard and goes on as soon as a herder link is copied; the link can be pasted into the
   field too, and the hint says machines on Tailscale need Tailscale on this Mac. The iPhone's
-  footer is **Scan the Code** (the camera takes the sheet's place) and **Paste a Link**. Below,
+  footer is **Scan the code** (the camera takes the sheet's place) and **Paste a link**. Below,
   "Or a hub your machines use" lists the hubs your machines back up to that this device has
-  not signed in to (`UnpairedHub`), each with **Sign In**: a hub is added the way a machine
+  not signed in to (`UnpairedHub`), each with **Sign in**: a hub is added the way a machine
   is. A `herder://login` or `herder://fleet` link hands over to its own sheet, in this one's place.
 - **Approve** names the machine ("Make gpu-box yours"), with its address and short fingerprint in
   secondary monospace and the code its terminal shows to compare. **As** shows the passkey that
   approves: your name as your machines list you, and where your passkeys are kept, by their
   AAGUID (`PasskeyHome`: "Your passkey in Apple Passwords"). **Approve with Face ID** (or Touch
-  ID) is the one forward button, blue; **Not Mine** goes back to Install. On a device with no
+  ID) is the one forward button, blue; **Not mine** goes back to Install. On a device with no
   machines, "New to herder? Create a passkey" asks a name and makes the passkey as it approves.
 - **Done** reads "gpu-box is yours · You’re its owner." It lists your devices: this one signed
   in, and your other Macs and iPhones, which join it by themselves. When you own a connected
   hub and the machine still backs up nowhere (claimed before), **Back up to herder-hub-0** is on, and links the machine at once (`pair_hub_host`, then `link_hub`);
-  turning it off sets the link's backup and secrets off. The footer is **Start a Session on It**
+  turning it off sets the link's backup and secrets off. The footer is **Start a session on it**
   and **Done**.
 
 Claim your machines (`ClaimSheet`), which moves machines that still know you by an old
@@ -542,14 +542,14 @@ its name leading. A hub's own page has the same row.
    only at home. The hub's public address home.example.net doesn't reach it from outside."). Its one primary action,
    **Import WireGuard config…**, shows only while nothing reaches the fleet from outside; it
    opens Your WireGuard with its form.
-2. A warning `Callout` with **Try Again** when the hub could not say what it sets up (a hub too
+2. A warning `Callout` with **Try again** when the hub could not say what it sets up (a hub too
    old says "The hub's herder is too old for this. Update it from Hub › Updates.").
 3. **Machines** (`MachineRoutesList`): a `DisclosureRow` per machine, its route in use and round
    trip ("Tailscale · 38 ms", "Offline", "· pinned to Home network"). Opened, its routes in the
    order they are tried, numbered, each named by what carries it (Local network, Your
    WireGuard, Tailscale, Internet, Hub WireGuard, Tunnel, Through ‹hub›, Cloudflare relay), its
    address in monospace, an **In use** badge, and a small menu: **Automatic**, **Use Only
-   This** (pinned), **Don't Use** (drawn dimmed), Try Earlier and Try Later.
+   This** (pinned), **Don't Use** (drawn dimmed), Try earlier and Try later.
 4. **Ways in**: a `DisclosureRow` per way in, the one that won't work first, then those that
    work, are set up, then not set up. Each says its state in a few words ("On 2 machines · 1
    answering", "1 config · up now", "Failed", "Not set up", "Needs a hub"; while the hub is
@@ -562,21 +562,21 @@ its name leading. A hub's own page has the same row.
    - *Tailscale*: each machine with a Tailscale address ("Answers on it now", "Answered 3d
      ago"). *VPN app*: its home subnets.
    - *Your WireGuard* (`OwnVpnFacts`): a row per config, its status saying why when unused
-     ("Not used: work-mbp is connected through Tailscale", with **Try It Now**), its removal
+     ("Not used: work-mbp is connected through Tailscale", with **Try it now**), its removal
      in the row's menu; **Import WireGuard config…** opens Name and Config fields,
-     **Scan QR Code…** (the camera, on iPhone and Mac; the primary button until there is text),
-     **Choose File…** (a `.conf`, or a screenshot of its code), on the Mac **Paste Image**, and
+     **Scan QR code…** (the camera, on iPhone and Mac; the primary button until there is text),
+     **Choose file…** (a `.conf`, or a screenshot of its code), on the Mac **Paste image**, and
      **Import**; a code scanned, or read from a screenshot chosen, dropped or pasted, imports at
      once; it fits a 320-point iPhone at large text.
    - *Hub WireGuard* (`HubWireGuardFacts`): read-only, "This device uses it away from home"
      (or "joins it on its next connection"; every device joins on its own); to an owner, the router's
-     public name and port and the hub's UDP port (51900 by default) and **Turn On**; once on,
+     public name and port and the hub's UDP port (51900 by default) and **Turn on**; once on,
      **Change…** and **Turn Off…**.
    - *Cloudflare* (`CloudflareFacts`): Tunnel and Relay with their host or Cloudflare's
-     message; to an owner **Set Up…** (account ID, API token kept on the hub as the secret
+     message; to an owner **Set up…** (account ID, API token kept on the hub as the secret
      `cloudflare/CLOUDFLARE_API_TOKEN`, never read back, tunnel hostname, Relay), then
      **Change…** and **Remove…**.
-   - *Browser sign-in* (`FrontDoorFacts`): **Sign In…** while the login asks.
+   - *Browser sign-in* (`FrontDoorFacts`): **Sign in…** while the login asks.
 
 **Removals** each go through `DestructiveConfirmation`: a WireGuard config (from this device;
 its private key is deleted; machines it carried reconnect another way), Hub WireGuard (on the
@@ -631,7 +631,7 @@ under (`ProviderAccounts.identity`). The row lists the login's machines by name.
   `HubLogins.remove(named:)`), for the hub's owners only. The hub's proxy is removed like a
   machine's login, and has no label to rename. A refusal shows above the page.
 - **Not on every machine** is one quiet line under the accounts, "3 accounts aren't on every
-  machine · Set Up…", the machines on hover; Set Up… opens `SetUpSheet`.
+  machine · Set up…", the machines on hover; Set up… opens `SetUpSheet`.
 
 On iPhone the page is a `List`, so each account row swipes; on the Mac it stacks in a scroll
 view. Screenshots: `providers-tidy-mac.png`, `providers-tidy-iphone.png` (the fleet the todo
@@ -653,7 +653,7 @@ Fleet; on iPhone it is the Usage tab. Screenshots are still to come, in `docs/sc
 
 Mockups §8. The header says how the library stands ("14 in library · synced from git · 1 machine
 behind", `SkillLibrary.status`), with **Pull** once there is a repository, and **Import** and
-**New Skill** (primary) for an owner (`SkillActions`; on iPhone, in the toolbar). Under it, three
+**New skill** (primary) for an owner (`SkillActions`; on iPhone, in the toolbar). Under it, three
 tabs with their counts, each with an ⓘ that says where its skills come from:
 
 - **Library** (`SkillLibrary`, from each machine's `skills_status`): a `SortableTable` with the
@@ -674,7 +674,7 @@ tabs with their counts, each with an ⓘ that says where its skills come from:
 - **Project**: the skills checked in to a project's repository, read-only with their folder:
   the project of the session open beside the screen, or one picked from the menu above.
 
-An empty tab says what it would list and where that comes from. **New Skill** and **Edit** open
+An empty tab says what it would list and where that comes from. **New skill** and **Edit** open
 `SkillEditorSheet` (name, description, instructions; editing replaces the skill's folder, since
 the app cannot read a skill's files); **Import** opens `SkillImportSheet`: a folder picked on the
 device, every file in it but the hidden ones, named after it (`SkillFolder`), or a git URL and a
@@ -736,7 +736,7 @@ Machine.
 - **Archiving completes a task:** the check on the Mac, E on the Mac, a swipe on iOS, or the context menu
   archives the top session, and with it the tree (the daemon archives children first). The row
   goes at once; the toast's Undo stays 5 s, and ⌘Z (the window's undo manager) undoes too.
-  "Archived today · N" ends the list, with Show Archived listing the tasks archived today,
+  "Archived today · N" ends the list, with Show archived listing the tasks archived today,
   newest created first, dimmed, their circle filled: it or a swipe brings one back.
 - **Mac keyboard:** J and K move the highlighted row, Return opens it beside the list, E
   archives it; a legend under the list says so.
@@ -760,7 +760,7 @@ their terminal is on screen or not.
   action: **Open login** or **Retry**. **Clear finished** clears Done.
 - **Detail** (`ActivityDetail`): the outcome chip, the warnings read out of the vendor's output
   (`VendorWarning`: a second, npm-installed Claude, with the command that removes it to copy),
-  Cancel Login or Retry, the terminal and **Copy log** (`TerminalConnection.log`, the output
+  Cancel login or Retry, the terminal and **Copy log** (`TerminalConnection.log`, the output
   without its escape sequences).
 - **Queue** (`Activity.startable`): installs on the same machine run one at a time, as two
   package managers writing one prefix trip over each other; different machines run at once.
@@ -784,7 +784,7 @@ A device with no machines shows Welcome full screen, in place of the tabs or the
   Connecting…", then the code to compare while you approve there. Nothing found in 15 s keeps
   looking and says what to check (herder open on the other device, Wi-Fi and Bluetooth, Local
   Network access); found but not connected in 10 s, gone mid-way, declined or failed each say
-  which, with what to do and **Try Again**. Every step on both sides goes to the `nearby` log
+  which, with what to do and **Try again**. Every step on both sides goes to the `nearby` log
   category (`Nearby.log`). Under the button, quietly, **Use a QR
   code or link instead**: the code your other device shows, scanned on iPhone (§4.4) or its link
   pasted on the Mac. Either way the machines it sends are signed in to right in Welcome (the
@@ -797,7 +797,7 @@ A device with no machines shows Welcome full screen, in place of the tabs or the
   progress line, and a line with **Open System Settings** if macOS asks to allow herder in Login
   Items. The claim links this Mac to your hub and lets your other devices in. It ends on "You’re
   all set" and one quiet line, "This Mac runs agents too. You can turn it off on its page.", with
-  **Done**. A failure says why, with **Try Again** and **Skip** (the switch stays in Add › This
+  **Done**. A failure says why, with **Try again** and **Skip** (the switch stays in Add › This
   Mac). That Touch ID is the setup's second: the sign-in's assertion is bound to each machine it
   signs in to (P28.15), and this Mac's daemon only starts after it. The iPhone and the
   TestFlight Mac app have no such step.
@@ -826,7 +826,7 @@ The new path:
    (`Fleet.approve(_:with:newPasskey:)`, as `ApproveSheet`'s new-passkey path): one Face ID or
    Touch ID. Closing the prompt stays to try again; a refusal shows the machine's reason.
 4. **Done.** "trash-can-01 is yours", where the passkey is kept, then one forward button,
-   **Start a session** (New Session), with Add another machine, Use herder on your Mac/iPhone
+   **Start a session** (New session), with Add another machine, Use herder on your Mac/iPhone
    (Add a device) and Invite a teammate as rows.
 
 On the iPhone, Back is a chevron at the top and the buttons dock at the bottom: the forward one
@@ -850,7 +850,7 @@ artifacts. One calm page, two sections, no filters:
   machine offline, a member's, behind a hub, gone) has a row that says why and opens nothing; a
   machine that can't list its bots has a `BotsNote` line under them.
 - **Available**: the catalog (`Integration.catalog`) as cards: logo tile, name, one line of what
-  it does. Slack and Telegram have **Install**, which opens Add Bot (`AppSheet.addBot`) on that
+  it does. Slack and Telegram have **Install**, which opens Add bot (`AppSheet.addBot`) on that
   kind. **Web artifacts** has a row per hub this device owns, saying whether they are on, which
   opens their page (`WebArtifactsPage`). Every other entry says a quiet *Coming soon* and has
   no action.
@@ -915,12 +915,12 @@ list pane's title and the sidebar's top bar.
 
 Assistant passages use native text selection (`TranscriptText`). **Comment** appears after
 mouse-up, below the selection's last line, in a SwiftUI overlay outside the text's clipping.
-On Mac, **Session → Comment on Selection** (⇧⌘M) also opens the field; on iPhone, use the
+On Mac, **Session → Comment on selection** (⇧⌘M) also opens the field; on iPhone, use the
 selection menu. Pending passages have an underline so find and inline-code backgrounds
 remain visible. Comments are removable composer chips, saved with the session's draft and
 cleared on send. Quotes omit attachment placeholders, trim line endings, escape leading
 quote markers, and preserve code in a fenced block. A blank line separates quote and comment.
-Linux assistant labels offer **Comment on Selection** in their context menu, open a comment
+Linux assistant labels offer **Comment on selection** in their context menu, open a comment
 field, and insert the same quoted prompt format before the existing composer text. Linux
 has no pending comment chips or passage highlights: it inserts editable text directly into
 the composer. The action is disabled while the bottom area shows a question or another panel.
@@ -1007,7 +1007,7 @@ view, on every size class, with its shell tabs on top; Chat switches back. On iO
 
 ### 5.8 New session (`ProjectPicker`, `DraftSessionView`)
 
-New Session opens the project picker: search, one row per project, then "Other repository…".
+New session opens the project picker: search, one row per project, then "Other repository…".
 Picking one opens the draft, an empty chat with the composer preselected for that project's
 machine, model and permission mode; the first message creates the session and the draft becomes
 it. The draft shows in the session pane on Mac/iPad and full screen on iPhone.
@@ -1105,9 +1105,9 @@ and, at its foot, **Machine Page**, where the addresses are. Screenshots (`Conne
 | Terminal | replaces the transcript | replaces the transcript | `TerminalPane` |
 | Model, account, machine, permissions | popover (340 pt) | popover (fits 375 pt) | `ModelPicker`, `FooterMenu` |
 | ⋯ | menu | menu | SwiftUI `Menu` |
-| New Session | sheet | sheet, full width | `ProjectPicker` |
+| New session | sheet | sheet, full width | `ProjectPicker` |
 | Machine, account, project settings, hub, sub-agent | page in the main area (§8.5) | pushed | `DetailPage`, `Page` |
-| Add a machine, Add Account, Add Secret, New Skill, Import Skill, Add MCP Server, Fork | sheet, 560 pt (`SheetScaffold`) | system sheet, full width | `SheetScaffold` |
+| Add machine, Add account, Add Secret, New skill, Import skill, Add MCP server, Fork | sheet, 560 pt (`SheetScaffold`) | system sheet, full width | `SheetScaffold` |
 | Draft session | session pane | full screen | `DraftSessionView` |
 | Activity (installs, logins, sign-ins) | popover (560 pt) from the header chip | sheet from the toolbar | `ActivityPanel` |
 | Toasts (archived, undo) | bottom, centred capsule | same | `ToastView` |
@@ -1122,8 +1122,8 @@ Rules:
   scrolling content, a footer with its one hint line (`hint`) and the primary action on the
   right (§8.8).
 - **Sheets never open sheets.** A sheet is a short create flow or a confirmation. What it leads
-  to replaces it (Set Up on Other Machines hands its login to Add Account in its place; the
-  QR scanner takes Add a machine's place), or is a page. `NoNestedSheetsTests` fails on any view
+  to replaces it (Set up on other machines hands its login to Add account in its place; the
+  QR scanner takes Add machine's place), or is a page. `NoNestedSheetsTests` fails on any view
   that draws a `SheetScaffold` and presents a sheet or a full-screen cover.
 
 Screenshots: `mac-session-inspector.png`, `ios-session-inspector.png` (today's side pane on a
@@ -1156,22 +1156,22 @@ phone), `mac-new-session.png`, `ios-new-session.png`, `mac-machine-settings.png`
   read `Keymap`, so a rebound key shows at once in the menu bar, the tooltips and the cheat sheet.
   A tooltip ends with the key in brackets, "Dictate, on this device (⇧⌘D)", and drops it when
   the key is cleared.
-- **Defaults** are the keys the app had: ⌘N new session, ⌥⌘N new chat, ⌃⌥⌘D Speak to Chat,
+- **Defaults** are the keys the app had: ⌘N new session, ⌥⌘N new chat, ⌃⌥⌘D Speak to chat,
   ⌘R reconnect, ⌘/ the cheat sheet, ⇧⌘\ sidebar, ⌘\ session list, ⌥⌘I events, ⌘1–⌘6 the
   sections, ⌘[ back, ⇧⌘D dictate, ⌘↩ send, ⌘F find, ⌘G and ⇧⌘G next and previous match, ⌘\`
   terminal; in the artifact viewer ⌘[ and ⌘] step, ⌘9 fit width, ⌘- ⌘0 ⌘= zoom, ⌘S save.
   ⌘/ clashes with nothing on the Mac or iPad (⇧⌘/ is the system's Help search).
 - **Settings → Shortcuts (Mac)** lists them by group in a grouped form, each with a recorder
-  (KeyboardShortcuts) and a reset arrow, and Restore Defaults at the end. A key another
+  (KeyboardShortcuts) and a reset arrow, and Restore defaults at the end. A key another
   shortcut has where both can be pressed is refused, naming it; the viewer's keys may repeat
   the window's. While a recorder listens, the app's keys step aside. The typing and list keys
   (Return, ⇧Return, Tab in the composer; J, K, Return, E and ⌘Z on the Board) are listed under
   them as fixed.
-- **The cheat sheet** (⌘/, or Help → Keyboard Shortcuts) is a card over a dimmed window: two
+- **The cheat sheet** (⌘/, or Help → Keyboard shortcuts) is a card over a dimmed window: two
   columns of groups, each row a title and its key in a quiet cap (`KeyCaps`), a dash for a
   cleared key. Esc, a click outside or ⌘/ again closes it. On iPad the You page has a Keyboard
   Shortcuts row that opens it; iPad keys are the defaults and are not rebound.
-- **Speak to Chat** (⌃⌥⌘D) works with herder in the background: it brings herder forward and,
+- **Speak to chat** (⌃⌥⌘D) works with herder in the background: it brings herder forward and,
   with a session or a draft on show, starts or stops dictation in its composer; only with none
   open does it start a new chat, listening. Pressed again it stops.
 
@@ -1327,7 +1327,7 @@ protocol has no plan and no daily usage. Screenshot:
   jobs in Activity); and, as one row, the machine's own accounts its hub already provides
   (`Account.providedByHub`: an endpoint on the hub's own CLIProxyAPI, a login of an email the
   hub has a login of), "trash-can-01 has 3 accounts your hub already provides", their names
-  under it (the hub's proxy as **Hub proxy**), fixed by **Use the Hub’s…**. Its confirmation
+  under it (the hub's proxy as **Hub proxy**), fixed by **Use the hub’s…**. Its confirmation
   (`DestructiveConfirmation`) names the accounts, says the Hub proxy is replaced by Hub (the
   same proxy, nothing to set up), that they go from this machine only, that running sessions
   keep going and their next turn moves to Hub or the hub login of the same email, and that each
@@ -1336,9 +1336,9 @@ protocol has no plan and no daily usage. Screenshot:
   same row in Hub's Needs you, as it has no machine-page attention section. Only the owner can
   fix them; a member sees no updates.
 - **Accounts**: a row per account with what is left of its tightest limit as a bar, or "Signed
-  out"; it opens the account's page, where its settings are edited; then **Add Account**. The
+  out"; it opens the account's page, where its settings are edited; then **Add account**. The
   logins the user's other machines have that this one lacks are optional, so they fold into one
-  quiet row, "4 accounts on your other machines · Optional", that unfolds to each with **Set Up
+  quiet row, "4 accounts on your other machines · Optional", that unfolds to each with **Set up
   Here**; owners only. One of the hub's logins signed in as the same email counts as having it.
 - **Provider CLIs**, **MCP servers**.
 - **Capacity**: "Turns at once" as a stepper (`TurnLimitRow`), its hint the machine's memory and
@@ -1364,15 +1364,15 @@ app's ScreenshotTests also shoot `mac-machine-backup` and `mac-machine-member`.
 A create sheet is one sheet deep and short: its fields, each a label and a control with no hint
 under it (an example goes in the placeholder), at most one line of hint beside the footer's one
 primary button (`SheetScaffold(hint:)`), and no terminal. What it starts runs in Activity, and
-the sheet closes. Add Account, Add Secret, New Skill, Import Skill, Add MCP Server, Import MCP
-Servers and Add a machine follow it; Add a machine is a guided flow, with its progress and
+the sheet closes. Add account, Add Secret, New skill, Import skill, Add MCP server, Import MCP
+Servers and Add machine follow it; Add machine is a guided flow, with its progress and
 one blue forward button per step.
 
-**Add Account** (`AddAccountSheet`, `AddAccountForm`) adds one login on several machines at
+**Add account** (`AddAccountSheet`, `AddAccountForm`) adds one login on several machines at
 once: the provider as tiles, a checklist of the machines (`AccountTarget`; every one it can be
 added on starts ticked, or only the one it was opened from; a member's machine, one not
 connected, or one without the provider's CLI is disabled with the reason, the last with
-**Install** where herder can), and the label. **Log in on N machines** starts one login per
+**Install** where herder can), and the label. **Sign in on N machines** starts one login per
 machine in Activity (`Fleet.addAccount(_:on:)`), each under the first id free there, named after
 the label (`claude-work`, then `claude-work-2`), and closes. The config directory stays behind a
 disclosure. `CreateSheetScreenshotTests` draws it
@@ -1437,18 +1437,18 @@ Hub has no account page and no row on Providers or the machine page: its logins 
 **A passkey's sheet** (`PasskeySheet`, a `DetailSheet`): "Tomas · 1Password", where it is saved,
 when it was added, the machines that know it (each ✓), the credential id short and monospaced
 last, and what still works once it is gone ("You'll still sign in with your Apple Passwords
-passkey. Every machine forgets this one."). **Remove Passkey…** asks first, then removes it from
+passkey. Every machine forgets this one."). **Remove passkey…** asks first, then removes it from
 each machine with an assertion by a passkey that stays; a machine that knows you by it alone
 keeps it, and the sheet says so. The last passkey has no Remove.
 
 **Add a passkey** (`AddPasskeySheet`): two choices, in another password manager (the system's
-passkey sheet, where you pick it) or on a security key, then **Create Passkey**. It adds the
+passkey sheet, where you pick it) or on a security key, then **Create passkey**. It adds the
 passkey to every machine you are on, connected ones first, each row live: ✓ added, a spinner
 while adding, a dashed ring for next, `!` with the reason where it failed. The first machine
 makes it (your passkey approves, then the new one is created from that machine's registration);
 the rest learn it from the first's listing, with an assertion by each passkey over their own
 challenge. Until one assertion can cover many machines (a `[CONTRACT]` todo), Face ID asks per
-machine. A failed machine is left for **Try Again**; closing Face ID stops; a failure after the
+machine. A failed machine is left for **Try again**; closing Face ID stops; a failure after the
 passkey was made stops too, rather than make another.
 
 **Recovery** (`RecoveryPage`, `Page.recovery`): "You're covered" in green with "2 passkeys in 2

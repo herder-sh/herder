@@ -44,7 +44,7 @@ func nothingOffered() -> Herder.RemoteAccess {
         #expect(problem.title == "Your machines work only at home")
         #expect(problem.detail == "Away from home, herder connects through your router’s VPN. "
             + "Scan the QR code your router shows for this device.")
-        #expect(problem.action == "Scan QR Code…" && problem.fix == .setUpRemoteAccess("h-hub") && !problem.suggestion)
+        #expect(problem.action == "Scan QR code…" && problem.fix == .setUpRemoteAccess("h-hub") && !problem.suggestion)
 
         // Once this device has the router's VPN, the card goes, and that VPN is what carries them.
         var router = home

@@ -259,10 +259,10 @@ home, without Tailscale, could reach no machine of the link. So the link also ca
   row with one button, "Sign in to your hub with Touch ID". That one Face ID signs this device
   in to the hub and to every machine behind it (see One Face ID for the hub and its machines,
   below). A machine the hub could not sign in to is kept, with why, for the Machines list, which
-  offers Sign In or Try Again. It never shows during onboarding, and no second Face ID is asked
+  offers Sign in or Try again. It never shows during onboarding, and no second Face ID is asked
   (`one_assertion_signs_a_new_device_in_to_the_hub_and_every_machine_behind_it`, in
   `herder-client-core/tests/hub_route.rs`). A link without a hub keeps the list of every
-  machine, each row with its reason and its own Try Again. The Linux app and the TUI approve
+  machine, each row with its reason and its own Try again. The Linux app and the TUI approve
   a code per machine, which no batch replaces: they sign in to the hub first, then to each
   machine behind it through the hub, in the same pass.
 - **The hub route is the normal one** (decided 2026-12-15): with a hub, connecting through
@@ -283,7 +283,7 @@ home, without Tailscale, could reach no machine of the link. So the link also ca
 The Linux app and the TUI have no passkey. They take the same link and sign in with a code
 that a device of yours approves, over the pass's routes:
 
-- **Linux app**: Machines › **Add a Machine**, paste the link, **Sign in**.
+- **Linux app**: Machines › **Add machine**, paste the link, **Sign in**.
 - **TUI**: press `a` (add machine) and paste the link, or paste it anywhere,
   which opens the same dialog. After each machine, Enter goes on to the next.
 - **CLI**: `herder login '<herder://fleet link>'`.

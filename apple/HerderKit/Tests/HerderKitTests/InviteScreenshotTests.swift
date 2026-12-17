@@ -45,7 +45,7 @@ import Testing
             InviteForm(maker: maker)
         } footer: {
             Spacer()
-            ActionButton(title: "Create Invite Link", style: .primary) {}.frame(maxWidth: 220)
+            ActionButton(title: "Create invite link", style: .primary) {}.frame(maxWidth: 220)
         }, width: width, height: 760, named: "invite-form-\(platform).png")
     }
 

@@ -210,7 +210,7 @@ struct ProvidersListTests {
         #expect(asked == ["Remove from trash-can-01"])
         let hub = try login(machines) { $0.hubLogin == "claude-sam@example.com.json" }
         let hubTarget = try #require(LoginTarget(hub, machines: machines))
-        #expect(ProviderAccountRow.removals(hubTarget) { _ in }.map(\.title) == ["Delete Hub Login…"])
+        #expect(ProviderAccountRow.removals(hubTarget) { _ in }.map(\.title) == ["Delete hub login…"])
     }
 
     @Test func removingAHubLoginFromTheListDoesWhatTheLoginsTabDoes() async {
