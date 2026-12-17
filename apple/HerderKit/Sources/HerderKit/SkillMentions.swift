@@ -1,15 +1,19 @@
 import Herder
 import SwiftUI
 
-/// `$` skill mentions in the composer: typing `$` at the end of the prompt opens a picker of
-/// the session's skills, and the one chosen goes in as `$name`, which the adapters rewrite for
-/// each provider.
+/// `$` skill mentions in the composer: typing `$` at the caret opens a picker of the session's
+/// skills, and the one chosen goes in as `$name`, which the adapters rewrite for each provider.
+/// Where the caret is not known (the Mac's text view, whose chips are not the text's
+/// characters), it is taken to be at the end.
 enum SkillMention {
-    /// The skill name being typed at the end of `text`: what follows the `$` that starts its
-    /// last word; `nil` when that word is no mention.
-    static func query(in text: String) -> String? {
-        let start = text.lastIndex(where: \.isWhitespace).map(text.index(after:)) ?? text.startIndex
-        let word = text[start...]
+    /// The skill name being typed before `caret`, a UTF-16 offset into `text` (`nil`, its end):
+    /// what follows the `$` that starts the word ending there; `nil` when that word is no
+    /// mention. Text right after the caret, as a kept draft is when the caret is before it, is
+    /// left alone.
+    static func query(in text: String, caret: Int? = nil) -> String? {
+        let before = split(text, at: caret).0
+        let start = before.lastIndex(where: \.isWhitespace).map(before.index(after:)) ?? before.startIndex
+        let word = before[start...]
         guard word.first == "$" else { return nil }
         let name = word.dropFirst()
         guard name.allSatisfy({ $0.isASCII && ($0.isLowercase || $0.isNumber || $0 == "-") }) else { return nil }
@@ -25,10 +29,21 @@ enum SkillMention {
             + named.filter { !$0.name.hasPrefix(query) && $0.name.contains(query) }
     }
 
-    /// `text` with the mention being typed at its end completed to `name`, and a space after.
-    static func complete(_ text: String, with name: String) -> String {
-        guard let query = query(in: text) else { return text }
-        return String(text.dropLast(query.count + 1)) + "$\(name) "
+    /// `text` with the mention being typed before `caret` completed to `name`, a space after it
+    /// unless one follows already, and the caret after that space.
+    static func complete(_ text: String, with name: String, caret: Int? = nil) -> (text: String, caret: Int) {
+        guard let query = query(in: text, caret: caret) else { return (text, caret ?? text.utf16.count) }
+        let (before, after) = split(text, at: caret)
+        let spaced = after.first?.isWhitespace == true ? "" : " "
+        let head = before.dropLast(query.count + 1) + "$\(name)" + spaced
+        return (head + after, head.utf16.count + (spaced.isEmpty ? 1 : 0))
+    }
+
+    /// `text` before and after `caret`, a UTF-16 offset; `nil` is its end.
+    private static func split(_ text: String, at caret: Int?) -> (Substring, Substring) {
+        guard let caret else { return (text[...], "") }
+        let index = String.Index(utf16Offset: min(max(caret, 0), text.utf16.count), in: text)
+        return (text[..<index], text[index...])
     }
 
     /// The skills `text` mentions, in the order it first does.

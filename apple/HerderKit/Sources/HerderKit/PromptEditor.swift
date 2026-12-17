@@ -433,6 +433,9 @@ extension Array {
 struct PromptEditor: UIViewRepresentable {
     @Binding var text: String
     @Binding var focused: Bool
+    /// The caret, as a UTF-16 offset into `text`, where a `$` mention is typed: the caret is
+    /// not always at the end, as when the draft kept from before is back.
+    @Binding var caret: Int?
     /// Attaches pasted images; returns their markers, to go in at the caret.
     let addImages: ([Herder.Image]) -> String
     /// Takes long pasted text; returns its marker, to go in at the caret.
@@ -481,17 +484,52 @@ struct PromptEditor: UIViewRepresentable {
 
     @MainActor final class Coordinator: NSObject, UITextViewDelegate {
         var parent: PromptEditor
+        /// While `show` replaces the text: it says where the caret went itself.
+        private var showing = false
 
         init(_ parent: PromptEditor) { self.parent = parent }
 
         /// Shows `text`, keeping the caret where it was, or at the end if it was there (as when
-        /// dictation adds to the text).
+        /// dictation adds to the text). When the text after the caret is still there, as when
+        /// a `$` mention before it is completed, the caret stays before it.
         func show(_ text: String, in view: UITextView) {
             let caret = view.selectedRange
-            let wasAtEnd = caret.location >= ((view.text ?? "") as NSString).length
-            view.text = text
+            let old = (view.text ?? "") as NSString
+            let wasAtEnd = caret.location >= old.length
+            let following = old.substring(from: min(caret.location + caret.length, old.length))
             let end = (text as NSString).length
-            view.selectedRange = NSRange(location: wasAtEnd ? end : min(caret.location, end), length: 0)
+            let location = wasAtEnd ? end
+                : text.hasSuffix(following) ? end - (following as NSString).length
+                : min(caret.location, end)
+            showing = true
+            replace(old as String, with: text, in: view)
+            view.selectedRange = NSRange(location: location, length: 0)
+            showing = false
+            // Not now: this runs as SwiftUI updates the view.
+            DispatchQueue.main.async { [weak self] in self?.parent.caret = location }
+        }
+
+        /// Replaces only what differs between `old` and `new`, through the text input system
+        /// as typing does: setting the whole text under the keyboard while it is mid-edit (a
+        /// word it may correct) has it apply its edit to the new text at stale ranges, as a `$`
+        /// mention completed before a draft showed.
+        private func replace(_ old: String, with new: String, in view: UITextView) {
+            let before = Array(old.utf16), after = Array(new.utf16)
+            var head = 0
+            while head < before.count, head < after.count, before[head] == after[head] { head += 1 }
+            var tail = 0
+            while tail < before.count - head, tail < after.count - head,
+                  before[before.count - 1 - tail] == after[after.count - 1 - tail] { tail += 1 }
+            guard let start = view.position(from: view.beginningOfDocument, offset: head),
+                  let end = view.position(from: view.beginningOfDocument, offset: before.count - tail),
+                  let range = view.textRange(from: start, to: end) else {
+                view.text = new
+                return
+            }
+            let inserted = String(utf16CodeUnits: Array(after[head..<(after.count - tail)]), count: after.count - tail - head)
+            view.replace(range, withText: inserted)
+            // A cut between the halves of a surrogate pair or a composed character: all of it.
+            if view.text != new { view.text = new }
         }
 
         /// Inserts text with markers at the caret, as typing would, so Undo takes it back.
@@ -501,7 +539,16 @@ struct PromptEditor: UIViewRepresentable {
             parent.text = view.text ?? ""
         }
 
-        func textViewDidChange(_ textView: UITextView) { parent.text = textView.text ?? "" }
+        func textViewDidChange(_ textView: UITextView) {
+            // `show` puts in what the binding holds already.
+            guard !showing else { return }
+            parent.text = textView.text ?? ""
+        }
+        func textViewDidChangeSelection(_ textView: UITextView) {
+            guard !showing else { return }
+            let selected = textView.selectedRange
+            if parent.caret != selected.location + selected.length { parent.caret = selected.location + selected.length }
+        }
         func textViewDidBeginEditing(_ textView: UITextView) { parent.focused = true }
         func textViewDidEndEditing(_ textView: UITextView) { parent.focused = false }
 
@@ -509,6 +556,7 @@ struct PromptEditor: UIViewRepresentable {
         /// on-screen keyboard it makes a new line, the send button being right there. A new line
         /// at the end continues a list.
         func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+            if showing { return true }
             if text == "\t", textView.markedTextRange == nil, parent.complete() {
                 if textView.text != parent.text { show(parent.text, in: textView) }
                 return false
