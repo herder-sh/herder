@@ -37,6 +37,33 @@ final class SkillMentionUITests: XCTestCase {
         XCTAssertFalse(chip.exists)
     }
 
+    /// A `$` typed before what the prompt says already, where a tap put the caret (or where it
+    /// is when a kept draft comes back): only one typed at the end opened the picker.
+    @MainActor
+    func testDollarBeforeTheTextOpensThePickerAtTheCaret() throws {
+        let app = XCUIApplication()
+        try app.launchOnFakeFleet()
+
+        app.openWaitingTask()
+        let composer = app.descendants(matching: .any)["composer"].firstMatch
+        XCTAssertTrue(composer.waitForExistence(timeout: 10))
+        composer.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        composer.typeText("to staging.")
+        // The caret to the start, as a tap there puts it.
+        composer.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).tap()
+
+        composer.typeText("$dep")
+        let option = app.buttons["skill-option-deploy"]
+        XCTAssertTrue(option.waitForExistence(timeout: 10), "typing $dep before the text opened no skill picker")
+        option.tap()
+        XCTAssertTrue(option.waitForNonExistence(timeout: 5), "the picker stayed open")
+        XCTAssertEqual(composer.value as? String, "$deploy to staging.")
+
+        app.buttons["Send"].tap()
+        XCTAssertTrue(app.staticTexts["$deploy to staging."].waitForExistence(timeout: 10))
+    }
+
     /// Tab, on a hardware keyboard, accepts the picker's first skill as Return does.
     @MainActor
     func testTabChoosesTheFirstSkill() throws {

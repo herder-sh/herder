@@ -71,6 +71,9 @@ struct ComposerBox<Footer: View>: View {
     #endif
     @Environment(\.passageComments) private var passageComments
     @Environment(\.focusesPrompt) private var focusesPrompt
+    /// Where the caret is in `text`, as a UTF-16 offset, for the `$` mention typed there: the
+    /// iPhone's editor says; `nil` is the end, as on the Mac.
+    @State private var caret: Int?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -78,7 +81,7 @@ struct ComposerBox<Footer: View>: View {
                 if !skillMatches.isEmpty {
                     SkillPicker(skills: Array(skillMatches.prefix(6)), choose: mention)
                     Rectangle().fill(Theme.stroke).frame(height: 1)
-                } else if SkillMention.query(in: text) == "" && skills.isEmpty {
+                } else if SkillMention.query(in: text, caret: caret) == "" && skills.isEmpty {
                     // A bare `$` with nothing to pick says why, rather than nothing at all.
                     Label("No skills yet. Add them under Skills.", systemImage: "book.closed")
                         .font(Theme.meta).foregroundStyle(Theme.tertiary)
@@ -107,7 +110,7 @@ struct ComposerBox<Footer: View>: View {
                     SkillStrip(skills: mentioned) { text = SkillMention.remove($0.name, from: text) }
                 }
                 PromptEditor(
-                    text: $text, focused: $editing, addImages: add, addPaste: addPaste, submit: submit,
+                    text: $text, focused: $editing, caret: $caret, addImages: add, addPaste: addPaste, submit: submit,
                     complete: completeMention)
                     .overlay(alignment: .topLeading) {
                         if text.isEmpty { Text(placeholder).foregroundStyle(Theme.tertiary).allowsHitTesting(false) }
@@ -436,11 +439,13 @@ struct ComposerBox<Footer: View>: View {
 
     /// The skills the `$` mention being typed picks.
     private var skillMatches: [SessionSkill] {
-        SkillMention.query(in: text).map { SkillMention.matches($0, in: skills) } ?? []
+        SkillMention.query(in: text, caret: caret).map { SkillMention.matches($0, in: skills) } ?? []
     }
 
     private func mention(_ skill: SessionSkill) {
-        text = SkillMention.complete(text, with: skill.name)
+        let completed = SkillMention.complete(text, with: skill.name, caret: caret)
+        if caret != nil { caret = completed.caret }
+        text = completed.text
         focus()
     }
 
