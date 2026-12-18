@@ -980,8 +980,9 @@ answer. An approval stays a line across the transcript.
   session opens on its transcript, and the keyboard appears when the user taps the prompt.
   Dragging the transcript dismisses the keyboard.
 - Read-only sessions (moved, or on an offline host) show a lock line in its place.
-- **Skill mentions:** `$` starting the prompt's last word opens a picker (`SkillPicker`) at the
-  top of the box with the session's skills (`session_skills`; a draft offers the machine's enabled
+- **Skill mentions:** `$` starting the word that ends at the caret opens a picker (`SkillPicker`)
+  at the top of the box (on the iPhone wherever the caret is, as before a kept draft; on the Mac,
+  whose chips are not the text's characters, at the end of the prompt) with the session's skills (`session_skills`; a draft offers the machine's enabled
   library skills and its account's own), names starting with what follows the `$` first, each
   with its description and Library, Project or Account. A bare `$` with no skills to pick says
   so, pointing to Skills. A click or Return picks one; it goes in as `$name `, the text the agent

@@ -38,9 +38,31 @@ struct SkillMentionTests {
     }
 
     @Test func choosingCompletesTheMention() {
-        #expect(SkillMention.complete("$", with: "deploy") == "$deploy ")
-        #expect(SkillMention.complete("Please $dep", with: "deploy") == "Please $deploy ")
-        #expect(SkillMention.complete("no mention", with: "deploy") == "no mention")
+        #expect(SkillMention.complete("$", with: "deploy").text == "$deploy ")
+        #expect(SkillMention.complete("Please $dep", with: "deploy").text == "Please $deploy ")
+        #expect(SkillMention.complete("no mention", with: "deploy").text == "no mention")
+    }
+
+    /// The iPhone's case: back in a session whose draft was kept, the caret is at the start of
+    /// the draft, and a `$` typed there went unseen, as only the end of the text was read.
+    @Test func aDollarAtTheCaretBeforeTheDraftOpensTheQuery() {
+        #expect(SkillMention.query(in: "$Review this", caret: 1) == "")
+        #expect(SkillMention.query(in: "$Review this") == nil)
+        #expect(SkillMention.query(in: "Fix $re the bug", caret: 7) == "re")
+        #expect(SkillMention.query(in: "Fix $re the bug", caret: 6) == "r")
+        #expect(SkillMention.query(in: "Fix $re the bug", caret: 3) == nil)
+        #expect(SkillMention.query(in: "$🙂 $de", caret: 7) == "de")
+    }
+
+    @Test func choosingAtTheCaretCompletesTheMentionThereAndPutsTheCaretAfterIt() {
+        let first = SkillMention.complete("$Review this", with: "review-pr", caret: 1)
+        #expect(first.text == "$review-pr Review this")
+        #expect(first.caret == 11)
+        let mid = SkillMention.complete("Fix $re\nthe bug", with: "release-notes", caret: 7)
+        #expect(mid.text == "Fix $release-notes\nthe bug")
+        #expect(mid.caret == 19)
+        let end = SkillMention.complete("Please $dep", with: "deploy", caret: 11)
+        #expect(end == ("Please $deploy ", 15))
     }
 
     @Test func theSessionsSkillsAreMarkersAndOthersAreText() {
