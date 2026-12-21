@@ -244,6 +244,8 @@ pub enum HostMessage {
     SessionMessage(crate::SessionMessage),
     /// This host's answer to a [`HubMessage::SessionMessage`].
     SessionMessageResult(crate::SessionMessageResult),
+    /// Whether this host created the session a [`HubMessage::StartPlacedSession`] asked for.
+    PlacedSessionStarted(crate::PlacedSessionResult),
     /// A message type newer than this build; skip it.
     #[serde(other, skip_serializing)]
     #[schemars(skip)]
@@ -595,6 +597,12 @@ pub enum HubMessage {
     SessionMessage(crate::SessionMessage),
     /// How a [`HostMessage::SessionMessage`] went.
     SessionMessageResult(crate::SessionMessageResult),
+    /// Create a session on this host for a person who asked for one on the best machine, and
+    /// send its first prompt; answered with [`HostMessage::PlacedSessionStarted`]. Sent only to
+    /// a host the hub would send a scheduled run, whose latest facts name the person among
+    /// its owners or members. A host that does not answer in a few seconds is passed over
+    /// for a minute.
+    StartPlacedSession(crate::PlacedSessionStart),
     /// Run a person's artifact edit request in a fresh editing session on this host. Sent
     /// only to a host whose [`HostMessage::ArtifactEditors`] names the person, and again on
     /// each reconnect until the host reports it finished or failed. The host answers with

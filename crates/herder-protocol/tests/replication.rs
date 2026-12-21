@@ -157,6 +157,7 @@ impl Host {
             | HubMessage::ChildCommandResult(_)
             | HubMessage::ChildUpdate(_)
             | HubMessage::ChildUpdateAck(_)
+            | HubMessage::StartPlacedSession(_)
             // Scheduled work never touches the journals either.
             | HubMessage::OfferRun(_)
             | HubMessage::RunLease { .. }
@@ -308,6 +309,7 @@ impl Hub {
             | HostMessage::ListHubSessions(_)
             | HostMessage::SessionMessage(_)
             | HostMessage::SessionMessageResult(_)
+            | HostMessage::PlacedSessionStarted(_)
             | HostMessage::Unknown => Vec::new(),
         }
     }

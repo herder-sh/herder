@@ -62,6 +62,8 @@ pub(crate) struct Fleet {
     web: Arc<std::sync::OnceLock<Arc<super::web_admin::WebAdmin>>>,
     /// The hub's scheduled jobs.
     schedules: Arc<super::schedules::Schedules>,
+    /// The sessions people asked for on the best machine.
+    placements: Arc<super::placements::Placements>,
 }
 
 /// How often at most clients get the hub's status.
@@ -75,6 +77,7 @@ impl Fleet {
         secrets_key: Option<Arc<SecretsKey>>,
         relays: Arc<Relays>,
         schedules: Arc<super::schedules::Schedules>,
+        placements: Arc<super::placements::Placements>,
     ) -> Self {
         Self {
             store,
@@ -90,6 +93,7 @@ impl Fleet {
             remote_access: Arc::default(),
             web: Arc::default(),
             schedules,
+            placements,
         }
     }
 
@@ -129,7 +133,12 @@ impl Fleet {
         user_id: &UserId,
         command: CommandBody,
     ) -> Result<CommandResult, ErrorInfo> {
-        self.schedules.command(user_id, command).await
+        match command {
+            CommandBody::PlaceSession { .. }
+            | CommandBody::ListPlacements
+            | CommandBody::CancelPlacement { .. } => self.placements.command(user_id, command),
+            command => self.schedules.command(user_id, command).await,
+        }
     }
 
     /// Answers web artifact commands with `web`; once.
@@ -613,7 +622,10 @@ impl Backend for Fleet {
             | CommandBody::RunSchedule { .. }
             | CommandBody::DeleteSchedule { .. }
             | CommandBody::GetScheduledJobs
-            | CommandBody::SetScheduledJobs { .. } => {
+            | CommandBody::SetScheduledJobs { .. }
+            | CommandBody::PlaceSession { .. }
+            | CommandBody::ListPlacements
+            | CommandBody::CancelPlacement { .. } => {
                 return self.schedule_command(by, command).await;
             }
             CommandBody::ListProviderLogins
@@ -739,6 +751,9 @@ fn target(command: &CommandBody) -> Option<&SessionId> {
         | CommandBody::DeleteSchedule { .. }
         | CommandBody::GetScheduledJobs
         | CommandBody::SetScheduledJobs { .. }
+        | CommandBody::PlaceSession { .. }
+        | CommandBody::ListPlacements
+        | CommandBody::CancelPlacement { .. }
         | CommandBody::ListProviderLogins
         | CommandBody::StartProviderLogin { .. }
         | CommandBody::CompleteProviderLogin { .. }

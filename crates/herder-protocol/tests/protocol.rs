@@ -11,6 +11,8 @@ use serde_json::{Value, json};
 
 #[path = "protocol/hub_sessions.rs"]
 mod hub_sessions;
+#[path = "protocol/placement.rs"]
+mod placement;
 #[path = "protocol/schedules.rs"]
 mod schedules;
 
@@ -1027,6 +1029,7 @@ fn client_fixtures() -> Vec<ClientMessage> {
         }));
     }
     messages.extend(schedules::commands().into_iter().map(command));
+    messages.extend(placement::commands().into_iter().map(command));
     messages
 }
 
@@ -2491,10 +2494,12 @@ fn server_fixtures() -> Vec<ServerMessage> {
         deflate: false,
     }));
     messages.extend(schedules::server());
+    messages.extend(placement::server());
     messages.extend(
         schedules::results()
             .into_iter()
             .chain(schedules::integration_results())
+            .chain(placement::results())
             .map(|result| ServerMessage::CommandAccepted {
                 command_id: CommandId::new("01J9COMMAND"),
                 result,
@@ -4527,6 +4532,7 @@ fn host_fixtures() -> Vec<HostMessage> {
     messages.extend(child_traffic().into_iter().map(ChildTraffic::into_host));
     messages.extend(schedules::host());
     messages.extend(hub_sessions::host());
+    messages.extend(placement::host());
     messages
 }
 
@@ -4729,6 +4735,7 @@ fn hub_fixtures() -> Vec<HubMessage> {
             }],
         },
     }));
+    messages.extend(placement::hub());
     messages
 }
 
