@@ -63,6 +63,25 @@ impl Passkeys {
     }
 }
 
+/// The client signs with the person's passkey a command that needs a fresh assertion, such as
+/// keeping a secret on a hub: the browser asks them, as the apps ask for Face ID.
+impl herder_client_core::Authenticator for Passkeys {
+    fn assert(
+        &self,
+        _host_id: herder_protocol::HostId,
+        challenge: PasskeyChallenge,
+    ) -> herder_client_core::Assertion {
+        let passkeys = self.clone();
+        // A browser runs the page on one thread, so the future never moves to another.
+        Box::pin(send_wrapper::SendWrapper::new(async move {
+            passkeys
+                .sign(challenge)
+                .await
+                .map_err(|message| herder_client_core::Error::Local { message })
+        }))
+    }
+}
+
 /// `navigator.credentials.get` over `challenge`.
 async fn assert(challenge: PasskeyChallenge) -> Result<PasskeyAssertion, String> {
     let public_key = Object::new();
