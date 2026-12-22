@@ -2313,6 +2313,18 @@ fn server_fixtures() -> Vec<ServerMessage> {
                     binary: Some("claude".into()),
                     can_install: true,
                     can_update: true,
+                    models: vec![
+                        ProviderModel {
+                            id: "opus".into(),
+                            name: "Claude Opus (latest)".into(),
+                            detail: Some("Most capable".into()),
+                        },
+                        ProviderModel {
+                            id: "claude-sonnet-5-5".into(),
+                            name: "Claude Sonnet 5.5".into(),
+                            detail: None,
+                        },
+                    ],
                 },
                 ProviderStatus {
                     provider: Provider::Gemini,
@@ -2322,6 +2334,7 @@ fn server_fixtures() -> Vec<ServerMessage> {
                     binary: None,
                     can_install: false,
                     can_update: false,
+                    models: Vec::new(),
                 },
             ],
             needs: vec![HostNeed::DeveloperTools, HostNeed::Git, HostNeed::Github],
