@@ -76,7 +76,8 @@ pub fn AddMachine(ctx: Ctx, done: Callback<()>) -> impl IntoView {
                     Ok(()) => {
                         step.set(Step::Ready);
                         text.set(String::new());
-                        done.run(());
+                        // Signed in, the app may already have left this page.
+                        done.try_run(());
                     }
                     Err(err) => step.set(Step::Failed(err)),
                 }
@@ -260,7 +261,8 @@ fn Claim(
             match sign_in::claim(&ctx, target, code, name, me).await {
                 Ok(()) => {
                     step.set(Step::Ready);
-                    done.run(());
+                    // Signed in, the app may already have left this page.
+                    done.try_run(());
                 }
                 Err(err) => step.set(Step::Failed(err)),
             }
@@ -383,7 +385,8 @@ fn JoinInvite(ctx: Ctx, invite: InviteLink, done: Callback<()>) -> impl IntoView
             match sign_in::join(&ctx, invite, name, me).await {
                 Ok(()) => {
                     step.set(Step::Ready);
-                    done.run(());
+                    // Signed in, the app may already have left this page.
+                    done.try_run(());
                 }
                 Err(err) => step.set(Step::Failed(err)),
             }
