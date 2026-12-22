@@ -46,7 +46,7 @@ enum ModelCatalog {
     /// the current ones; nil for any other id.
     private static func claudeName(_ id: String) -> String? {
         var parts = id.split(separator: "-").map(String.init)
-        guard parts.count >= 3, parts[0] == "claude", ["opus", "sonnet", "haiku", "fable"].contains(parts[1]) else {
+        guard parts.count >= 3, parts[0] == "claude", ["opus", "sonnet", "haiku", "fable", "mythos"].contains(parts[1]) else {
             return nil
         }
         if let last = parts.last, last.count == 8, last.allSatisfy(\.isNumber) { parts.removeLast() }
