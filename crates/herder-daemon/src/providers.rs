@@ -800,11 +800,12 @@ impl Default for Providers {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
 
-    fn script(dir: &std::path::Path, name: &str, body: &str) -> PathBuf {
+    /// Writes an executable `name` holding `body` into `dir`, safe to run at once.
+    pub(crate) fn script(dir: &std::path::Path, name: &str, body: &str) -> PathBuf {
         std::fs::create_dir_all(dir).unwrap();
         let staging = tempfile::tempdir().unwrap();
         let source = staging.path().join(name);
