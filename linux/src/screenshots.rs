@@ -1304,12 +1304,15 @@ fn question_back_screenshots() {
     window.present();
     window.set_size(900, 640);
     settle(Duration::from_millis(800));
-    window.session_view().answer_choice(0);
-    settle(Duration::from_millis(800));
-    capture(&window.root(), &dir.join("second-question.png"));
-    window.session_view().go_back();
-    settle(Duration::from_millis(800));
-    capture(&window.root(), &dir.join("back-to-first.png"));
+    for variant in 0..3 {
+        crate::session_view::QUESTION_VARIANT.with(|v| v.set(variant));
+        window.session_view().answer_choice(0);
+        settle(Duration::from_millis(800));
+        capture(&window.root(), &dir.join(format!("v{variant}-second.png")));
+        window.session_view().go_back();
+        settle(Duration::from_millis(800));
+        capture(&window.root(), &dir.join(format!("v{variant}-first.png")));
+    }
 }
 
 /// A machine's page over the demo fleet, its sections answered as a machine linked to the
