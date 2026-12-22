@@ -240,7 +240,7 @@ pub use agent_chat::{AgentTurn, AgentView, agent_turn_after, note_line};
 use auth::DeviceKey;
 pub use catalog::{
     CatalogEntry, CatalogModel, ProviderHint, ProviderHintKind, catalog_entry, next_account_id,
-    provider_catalog, provider_hints,
+    offered_models, provider_catalog, provider_hints,
 };
 pub use demo::{Demo, DemoAnswer, DemoMachine};
 pub use diagnostics::{Diagnostics, set_diagnostics};
