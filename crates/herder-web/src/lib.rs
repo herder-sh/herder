@@ -4,15 +4,20 @@
 //!
 //! [`start`] mounts the app on the page `trunk` builds from `index.html`. The UI exists only
 //! on wasm32; natively the crate is what a person pastes ([`paste`]), the fleet's rows and the
-//! Board ([`fleet`]), a machine's page ([`machine`]), providers and accounts ([`accounts`]), a session's transcript as folded from its events ([`session`]) and the
-//! agent's Markdown ([`markdown`]), which unit tests cover.
+//! Board ([`fleet`]), a machine's page ([`machine`]), providers and accounts ([`accounts`]),
+//! a session's transcript as folded from its events ([`session`]), the agent's Markdown
+//! ([`markdown`]), integrations and bots ([`integrations`]), skills ([`skills`]) and keyboard
+//! shortcuts ([`shortcuts`]), which unit tests cover.
 
 pub mod accounts;
 pub mod fleet;
+pub mod integrations;
 pub mod machine;
 pub mod markdown;
 pub mod paste;
 pub mod session;
+pub mod shortcuts;
+pub mod skills;
 
 #[cfg(target_arch = "wasm32")]
 mod app;
@@ -20,6 +25,8 @@ mod app;
 mod board;
 #[cfg(target_arch = "wasm32")]
 mod composer;
+#[cfg(target_arch = "wasm32")]
+mod integrations_view;
 #[cfg(target_arch = "wasm32")]
 mod machine_view;
 #[cfg(target_arch = "wasm32")]
@@ -31,9 +38,15 @@ mod providers_view;
 #[cfg(target_arch = "wasm32")]
 mod session_view;
 #[cfg(target_arch = "wasm32")]
+mod sheet;
+#[cfg(target_arch = "wasm32")]
 mod shell;
 #[cfg(target_arch = "wasm32")]
+mod shortcuts_view;
+#[cfg(target_arch = "wasm32")]
 mod sign_in;
+#[cfg(target_arch = "wasm32")]
+mod skills_view;
 #[cfg(target_arch = "wasm32")]
 mod welcome;
 
