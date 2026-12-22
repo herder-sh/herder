@@ -8,6 +8,7 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+base64.workspace = true
 herder-client-core.workspace = true
 herder-protocol.workspace = true
 pulldown-cmark.workspace = true
@@ -18,19 +19,19 @@ vt100.workspace = true
 # The UI exists only in a browser; natively the crate is its pasted links, its fleet's rows,
 # a session's fold and its Markdown, which its unit tests cover.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-base64.workspace = true
 futures-channel.workspace = true
 futures-util.workspace = true
+gloo-timers.workspace = true
 js-sys.workspace = true
 leptos.workspace = true
+qrcode.workspace = true
 send_wrapper.workspace = true
 serde.workspace = true
 wasm-bindgen.workspace = true
 wasm-bindgen-futures.workspace = true
-web-sys = { workspace = true, features = ["Blob", "CredentialCreationOptions", "CredentialRequestOptions", "ClipboardEvent", "CompositionEvent", "CredentialsContainer", "CssStyleDeclaration", "DataTransfer", "DomRect", "Element", "File", "FileList", "HtmlElement", "HtmlInputElement", "HtmlTextAreaElement", "InputEvent", "KeyboardEvent", "Navigator", "ResizeObserver", "WheelEvent"] }
+web-sys = { workspace = true, features = ["Blob", "Clipboard", "CredentialCreationOptions", "CredentialRequestOptions", "ClipboardEvent", "CompositionEvent", "CredentialsContainer", "CssStyleDeclaration", "DataTransfer", "DomRect", "Element", "File", "FileList", "HtmlElement", "HtmlInputElement", "HtmlTextAreaElement", "InputEvent", "KeyboardEvent", "Navigator", "ResizeObserver", "WheelEvent"] }
 
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
-gloo-timers.workspace = true
 ring = { workspace = true, features = ["wasm32_unknown_unknown_js"] }
 wasm-bindgen-test.workspace = true
 web-sys = { workspace = true, features = ["Document", "Element", "Event", "EventInit", "HtmlButtonElement", "HtmlElement", "HtmlInputElement", "HtmlSelectElement", "CssStyleDeclaration", "HtmlTextAreaElement", "KeyboardEvent", "KeyboardEventInit", "NodeList"] }

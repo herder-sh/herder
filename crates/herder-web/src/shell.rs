@@ -5,13 +5,16 @@ use herder_protocol::{AccountId, HostId};
 use leptos::prelude::*;
 
 use crate::app::Ctx;
+use crate::approve::{ActionRequests, ApprovePage};
 use crate::board::{Board, TaskRow};
 use crate::fleet::{self, Kind, Place, Reach, Target};
 use crate::machine_view::MachinePage;
 use crate::new_session::{DraftSession, NewSession};
+use crate::people_view::PeoplePage;
 use crate::providers_view::{AccountPage, Providers};
 use crate::session_view::{Opened, SessionView};
 use crate::welcome::AddMachine;
+use crate::you::{RecoveryPage, YouPage};
 
 /// What the content pane shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -34,6 +37,14 @@ enum Page {
     Providers,
     /// An account of a machine.
     Account(HostId, AccountId),
+    /// The people on every machine, or on one.
+    People(Option<HostId>),
+    /// You: your passkeys and devices.
+    You,
+    /// If you lose your devices.
+    Recovery,
+    /// Approving another device's sign-in.
+    Approve,
 }
 
 /// The window: sidebar and content.
@@ -45,6 +56,7 @@ pub fn Shell(ctx: Ctx) -> impl IntoView {
     let content = RwSignal::new(true);
     let machines = ctx.machines;
     let ctx_full = ctx.clone();
+    let ctx_requests = ctx.clone();
     let places = Memo::new(move |_| machines.with(|machines| fleet::places(machines)));
     let open = Callback::new(move |to: Page| {
         page.set(to);
@@ -59,6 +71,10 @@ pub fn Shell(ctx: Ctx) -> impl IntoView {
         Page::Add => "Add a machine".to_owned(),
         Page::Providers => "Providers".to_owned(),
         Page::Account(..) => "Account".to_owned(),
+        Page::People(_) => "People".to_owned(),
+        Page::You => "You".to_owned(),
+        Page::Recovery => "If you lose your devices".to_owned(),
+        Page::Approve => "Approve a sign-in".to_owned(),
         Page::Machine(host) => places.with(|places| {
             places
                 .iter()
@@ -75,9 +91,9 @@ pub fn Shell(ctx: Ctx) -> impl IntoView {
         }
         .into_any(),
         Page::Board => view! { <Board places=places open=open_session /> }.into_any(),
-        Page::Fleet => view! { <FleetPage places=places only=None open=open_session /> }.into_any(),
+        Page::Fleet => view! { <FleetPage places=places only=None open=open_session people=open /> }.into_any(),
         Page::Machine(host) => view! {
-            <FleetPage places=places only=Some(host.clone()) open=open_session />
+            <FleetPage places=places only=Some(host.clone()) open=open_session people=open />
             <MachinePage ctx=ctx.clone() host_id=host />
         }
         .into_any(),
@@ -97,6 +113,20 @@ pub fn Shell(ctx: Ctx) -> impl IntoView {
             />
         }
         .into_any(),
+        Page::People(only) => view! {
+            <PeoplePage ctx=ctx.clone() only=only open_you=Callback::new(move |()| open.run(Page::You)) />
+        }
+        .into_any(),
+        Page::You => view! {
+            <YouPage
+                ctx=ctx.clone()
+                recovery=Callback::new(move |()| open.run(Page::Recovery))
+                approve=Callback::new(move |()| open.run(Page::Approve))
+            />
+        }
+        .into_any(),
+        Page::Recovery => view! { <RecoveryPage ctx=ctx.clone() /> }.into_any(),
+        Page::Approve => view! { <ApprovePage ctx=ctx.clone() /> }.into_any(),
         Page::New => view! {
             <NewSession ctx=ctx.clone() pick=Callback::new(move |target| page.set(Page::Draft(target))) />
         }
@@ -120,6 +150,7 @@ pub fn Shell(ctx: Ctx) -> impl IntoView {
             _ => None,
         }
     };
+    let requests = ctx_requests;
     let filled = move || matches!(page.get(), Page::Draft(_) | Page::Session(_));
     let headed = move || !matches!(page.get(), Page::Session(_));
     view! {
@@ -139,6 +170,7 @@ pub fn Shell(ctx: Ctx) -> impl IntoView {
                     {full.clone()}
                 </Show>
             </main>
+            <ActionRequests ctx=requests />
         </div>
     }
 }
@@ -229,10 +261,30 @@ fn Sidebar(places: Memo<Vec<Place>>, page: RwSignal<Page>, open: Callback<Page>)
                         <span class="row-name">"Providers"</span>
                     </button>
                 </li>
+                <li>
+                    <button
+                        class="row"
+                        class:selected=move || page.get() == Page::People(None)
+                        data-action="people"
+                        on:click=move |_| open.run(Page::People(None))
+                    >
+                        <span class="row-icon" aria-hidden="true">"☺"</span>
+                        <span class="row-name">"People"</span>
+                    </button>
+                </li>
             </ul>
             <h2 class="section-heading">"Machines"</h2>
             <ul class="rows machines">{rows}</ul>
             <div class="sidebar-foot">
+                <button
+                    class="row"
+                    class:selected=move || matches!(page.get(), Page::You | Page::Recovery | Page::Approve)
+                    data-action="you"
+                    on:click=move |_| open.run(Page::You)
+                >
+                    <span class="row-icon" aria-hidden="true">"◉"</span>
+                    <span class="row-name">"You"</span>
+                </button>
                 <button
                     class="row add"
                     class:selected=move || page.get() == Page::Add
@@ -253,6 +305,7 @@ fn FleetPage(
     places: Memo<Vec<Place>>,
     only: Option<HostId>,
     open: Callback<Opened>,
+    people: Callback<Page>,
 ) -> impl IntoView {
     move || {
         let shown: Vec<Place> = places
@@ -265,7 +318,7 @@ fn FleetPage(
         }
         shown
             .into_iter()
-            .map(|place| view! { <MachineCard place=place open=open /> })
+            .map(|place| view! { <MachineCard place=place open=open people=people /> })
             .collect_view()
             .into_any()
     }
@@ -273,7 +326,7 @@ fn FleetPage(
 
 /// One machine: its name, what it is, whether it is reached, and its sessions.
 #[component]
-fn MachineCard(place: Place, open: Callback<Opened>) -> impl IntoView {
+fn MachineCard(place: Place, open: Callback<Opened>, people: Callback<Page>) -> impl IntoView {
     let kind = match &place.kind {
         Kind::Machine => "Machine".to_owned(),
         Kind::Hub => "Hub".to_owned(),
@@ -303,6 +356,19 @@ fn MachineCard(place: Place, open: Callback<Opened>) -> impl IntoView {
                     <h2>{place.name.clone()}</h2>
                     <p class="secondary-text">{format!("{kind} · {reach} · {count}")}</p>
                 </div>
+                {(!matches!(place.kind, Kind::BehindHub(_)))
+                    .then(|| {
+                        let host = place.host_id.clone();
+                        view! {
+                            <button
+                                class="secondary small card-action"
+                                data-action="machine-people"
+                                on:click=move |_| people.run(Page::People(Some(host.clone())))
+                            >
+                                "People"
+                            </button>
+                        }
+                    })}
             </header>
             <ul class="sessions">{sessions}</ul>
         </section>
