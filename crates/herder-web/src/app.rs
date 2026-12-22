@@ -27,7 +27,13 @@ pub struct Ctx {
 pub fn start() {
     let client = Client::open(
         PROFILE.to_owned(),
-        format!("herder-web/{}", env!("CARGO_PKG_VERSION")),
+        // Named, so the person's devices tell this browser from their others.
+        format!(
+            "{}/{} ({})",
+            crate::people::THIS_CLIENT,
+            env!("CARGO_PKG_VERSION"),
+            crate::fleet_people::this_browser()
+        ),
     );
     match client {
         Ok(client) => leptos::mount::mount_to_body(move || {
