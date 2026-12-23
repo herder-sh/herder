@@ -76,7 +76,7 @@ enum TaskFixtures {
         var pricing = entry("t-6", "Update the pricing table", .done, minutes: 60)
         pricing.spec.sessions = [session("s-r8")]
         pricing.spec.refs = [LedgerRef(target: .task(item(.basecamp, "7003")), role: .completes, title: nil)]
-        pricing.spec.evidence = ["https://github.com/herder-sh/demo/pull/1400"]
+        pricing.spec.evidence = [.pr(url: "https://github.com/herder-sh/demo/pull/1400")]
         pricing.writeBacks = [LedgerWriteBack(task: item(.basecamp, "7003"),
                                               state: .failed(reason: "your Basecamp account can’t reach that project"))]
         let bucket = entry("t-7", "Rename the staging bucket", .dropped, minutes: 5)
@@ -179,7 +179,7 @@ struct TasksTests {
             == "Couldn’t update Basecamp 7003. Your Basecamp account can’t reach that project.")
     }
 
-    @Test func aReferenceSaysItsRoleAndTakesAListedItemsTitleAndState() {
+    @Test func aReferenceSaysItsRoleAndTakesAListedItemsTitleAndState() throws {
         let (tasks, entries) = listed()
         let search = TaskWords.reference(entries[1].entry.spec.refs[0], tasks: tasks)
         #expect(search.title == "Index the search page")
@@ -196,8 +196,13 @@ struct TasksTests {
         #expect(TaskWords.from(0) == nil)
         #expect(TaskWords.from(1) == "From your message in the agent’s chat")
         #expect(TaskWords.from(2) == "From 2 of your messages in the agent’s chat")
-        #expect(TaskWords.isLink("https://github.com/herder-sh/demo/pull/1400"))
-        #expect(!TaskWords.isLink("answered in the chat"))
+        let pr = try #require(TaskWords.evidence(.pr(url: "https://github.com/herder-sh/demo/pull/1400")))
+        #expect(pr.kind == "Pull request")
+        #expect(pr.url == "https://github.com/herder-sh/demo/pull/1400")
+        let answer = try #require(TaskWords.evidence(.answer(text: "answered in the chat")))
+        #expect(answer.kind == "Answer")
+        #expect(answer.url == nil)
+        #expect(TaskWords.evidence(.unknown) == nil)
     }
 
     /// Hubs that answer the task commands and record what they were sent: `h-hub` lists the
