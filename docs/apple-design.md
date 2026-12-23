@@ -493,6 +493,14 @@ Needs you takes over. A `herder://own` link opened from outside the app, and a h
 a machine's Backup, still approve in `ApproveSheet`. `AddMachineScreenshotTests` draws Install,
 Kubernetes, Approve, Done and a hub to sign in to (`mac-add-machine-*.png`, `mac-add-hub.png`).
 
+A sign-in approval says which device asks (P40.23). `ApproveSheet` looks a terminal's login up on
+its machine as it opens, with no step more, and then the facts under the code are **Calls
+itself** (the device's own name for itself, verbatim), **Address** (or "Not known: it comes
+through your hub") and **Started**; a browser's are **Browser** and **Started**. Under them:
+"Check that the terminal shows the same code. Approve only a login you started just now." A login
+that cannot be looked up is not offered, only why (`LoginLookup`). A herder too old to tell is
+named in a warning in place of the facts.
+
 ### 4.4.1 Remote access (`FleetReach`, `RemoteAccessPage`, P26.18, P27.8, P28.9)
 
 How this fleet is reached from outside home, and how to set that up, in one calm page: the one
