@@ -1226,6 +1226,26 @@ async fn a_person_explores_the_demo_and_leaves_it() {
     root.remove();
 }
 
+#[wasm_bindgen_test]
+async fn an_app_taken_off_the_page_leaves_the_keys_to_the_one_on_it() {
+    // Two demo windows, no daemon needed. The first is taken off the page without being
+    // unmounted, as a test that failed leaves its app.
+    let profile = format!("herder-web-left-{}", js_sys::Date::now());
+    let (left, left_handle) = mount(&profile, passkeys("unused"));
+    click(&left, "button[data-action=explore-demo]").await;
+    find(&left, ".demo-banner").await;
+    left.remove();
+
+    let profile = format!("herder-web-kept-{}", js_sys::Date::now());
+    let (root, handle) = mount(&profile, passkeys("unused"));
+    click(&root, "button[data-action=explore-demo]").await;
+    find(&root, ".demo-banner").await;
+    press("?");
+    find(&root, "[data-sheet=cheat-sheet]").await;
+    drop((left_handle, handle));
+    root.remove();
+}
+
 /// A CBOR head of `major` type with argument `len`.
 fn cbor(major: u8, len: usize) -> Vec<u8> {
     match u8::try_from(len) {
