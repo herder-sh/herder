@@ -3339,6 +3339,7 @@ fn open_agent_chat(seq: u64, asked: bool) -> (MainWindow, SessionKey) {
     ];
     if !asked {
         fleet[0].sessions[0].queue.truncate(1);
+        fleet[0].sessions[0].status = SessionStatus::Running;
     }
     update.events.retain(|event| event.seq <= seq);
     window.show_machines(&fleet);
@@ -3414,11 +3415,15 @@ fn a_turn_for_the_agent_alone_shows_nothing_while_it_runs() {
     };
     let shown = |window: &MainWindow| {
         let view = window.session_view();
-        (view.transcript_texts(), view.stop_for_test())
+        (
+            view.transcript_texts(),
+            view.header_for_test(),
+            view.stop_for_test(),
+        )
     };
     let (window, _) = open_agent_chat(first, false);
     let before = shown(&window);
-    assert!(!before.1);
+    assert!(!before.2);
     for seq in first + 1..=second {
         let (window, _) = open_agent_chat(seq, false);
         assert_eq!(shown(&window), before, "at {seq}");
@@ -3445,7 +3450,7 @@ fn a_turn_for_the_agent_alone_shows_nothing_while_it_runs() {
 
     // A message of the person's that waits for the turn shows that it runs.
     let (window, _) = open_agent_chat(second - 1, true);
-    assert!(shown(&window).1);
+    assert!(shown(&window).2);
 }
 
 #[gtk::test]
