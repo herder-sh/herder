@@ -1812,9 +1812,15 @@ async fn adding_a_device_says_what_to_do_on_each_kind_and_copies_its_link() {
         return;
     };
     let profile = format!("herder-web-add-device-{}", js_sys::Date::now());
-    let (root, handle) = mount(&profile, passkeys(daemon.passkey));
+    let (root, handle, client) = mount_client(&profile, passkeys(daemon.passkey));
     sign_in(&root, &daemon).await;
     find(&root, "nav.sidebar .machines .reach.online").await;
+    // A link leaves out loopback addresses, which no other device reaches: give the machine a
+    // public one too, as a tunnel would.
+    let machine = client.machines().remove(0);
+    let mut addresses = machine.addresses.clone();
+    addresses.push("wss://devbox.example.com".to_owned());
+    client.set_addresses(machine.host_id, addresses).unwrap();
     click(&root, "button[data-action=you]").await;
     click(&root, "button[data-action=add-device]").await;
     let sheet = find(&root, "[data-sheet=add-device]").await;
