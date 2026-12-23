@@ -29,13 +29,15 @@ import Testing
 
     @Test func drawsApprovingATerminal() async throws {
         let request = ApprovalRequest(kind: .login, name: "trash-can-01", code: "K7Q4PD",
-                                      fingerprint: ApprovalTests.fingerprint, hosts: ["10.0.4.21:7447"])
+                                      fingerprint: ApprovalTests.fingerprint, hosts: ["10.0.4.21:7447"],
+                                      login: .known(client: "herder-tui/0.33.0", address: "203.0.113.7", route: .direct,
+                                                    startedAt: "2026-10-29T12:00:00Z"))
         let approval = Approval(request, authenticator: FakeAuthenticator()) { _, _ in nil }
-        try await shoot(phone(ApprovalSheet(approval: approval, biometry: "Face ID")), width: Self.phone.width, layer: .canvas,
+        try await shoot(phone(ApprovalSheet(approval: approval, biometry: "Face ID", now: now)), width: Self.phone.width, layer: .canvas,
                         named: "identity-login-iphone.png")
-        try await shoot(ApprovalSheet(approval: approval, biometry: "Touch ID"), width: Self.mac, named: "identity-login-mac.png")
+        try await shoot(ApprovalSheet(approval: approval, biometry: "Touch ID", now: now), width: Self.mac, named: "identity-login-mac.png")
         await approval.approve()
-        try await shoot(phone(ApprovalSheet(approval: approval, biometry: "Face ID")), width: Self.phone.width, layer: .canvas,
+        try await shoot(phone(ApprovalSheet(approval: approval, biometry: "Face ID", now: now)), width: Self.phone.width, layer: .canvas,
                         named: "identity-login-done-iphone.png")
     }
 

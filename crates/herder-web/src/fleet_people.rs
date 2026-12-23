@@ -16,6 +16,7 @@ use leptos::task::spawn_local;
 use crate::app::Ctx;
 use crate::people::{self, Column, Device, Directory, Minted, People, Person};
 use crate::sign_in::describe;
+use crate::waiting::Waiting;
 
 /// What the machines said of their people, for a page to draw.
 #[derive(Clone, Copy)]
@@ -450,6 +451,14 @@ pub async fn remove_passkey(ctx: &Ctx, passkey: &people::Passkey) -> Result<(), 
     }
 }
 
+/// The login waiting with `code` on `host`, to show before it is approved.
+pub async fn waiting_login(ctx: &Ctx, host: &HostId, code: &str) -> Result<Waiting, String> {
+    let inspect = CommandBody::InspectLogin {
+        code: code.to_owned(),
+    };
+    Waiting::read(ctx.client.send(host.clone(), inspect).await).map_err(describe)
+}
+
 /// Signs in the terminal waiting with `code` on `host` as you.
 pub async fn approve_login(ctx: &Ctx, host: &HostId, code: &str) -> Result<(), String> {
     signed(ctx, host, |assertion| CommandBody::ApproveLogin {
@@ -468,6 +477,8 @@ pub struct BrowserRequest {
     /// "Safari on macOS".
     pub client: String,
     pub code: String,
+    /// When it asked; none from a hub too old to tell.
+    pub started_at: Option<Timestamp>,
     pub expires_at: Timestamp,
 }
 
@@ -493,18 +504,25 @@ pub async fn browser_request(
         if let Ok(CommandResult::BrowserLoginRequest {
             hostname: name,
             client,
+            started_at,
             expires_at,
-            ..
-        }) = answer
+        }) = &answer
             && hostname.is_none_or(|h| h == name)
         {
             return Ok(BrowserRequest {
                 host: machine.host_id,
-                hostname: name,
-                client,
+                hostname: name.clone(),
+                client: client.clone(),
                 code: code.to_owned(),
-                expires_at,
+                started_at: *started_at,
+                expires_at: *expires_at,
             });
+        }
+        // Too many wrong codes: the hub says to wait, and another code would not help.
+        if let Err(Error::Rejected { info }) = answer
+            && info.code == ErrorCode::Conflict
+        {
+            return Err(info.message);
         }
     }
     Err(format!(
