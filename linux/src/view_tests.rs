@@ -4522,7 +4522,14 @@ fn hub_says_what_needs_you_the_updates_and_your_devices() {
     let providers = crate::hub::provider_accounts(&hub_fleet());
     assert!(!providers.is_empty(), "the fleet has accounts");
     let (label, _) = &providers[0].accounts[0];
-    in_order(&["Provider accounts", label]);
+    // Checked without printing the account: it is a login's label.
+    let texts = window.hub_texts();
+    let heading = texts.iter().position(|t| t == "Provider accounts");
+    let row = texts.iter().position(|t| t == label);
+    assert!(
+        matches!((heading, row), (Some(heading), Some(row)) if heading < row),
+        "Providers lists the first account under its heading"
+    );
     toggle("Overview").set_active(true);
     settle(Duration::from_millis(20));
 
