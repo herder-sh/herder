@@ -1218,6 +1218,8 @@ impl Link {
             | HubMessage::Skills { .. }
             | HubMessage::SkillWriteResult(_)
             | HubMessage::Unknown => {}
+            // No hub sends it yet: P43.2 delivers a reply to a task to the agent.
+            HubMessage::TaskReply(_) => {}
             // Children on other machines are taken before.
             HubMessage::SpawnChild(_)
             | HubMessage::ChildSpawnResult(_)

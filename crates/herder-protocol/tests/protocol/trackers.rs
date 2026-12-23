@@ -98,6 +98,7 @@ fn task(state: TaskState) -> TrackerTask {
         pr_url: (state == TaskState::PrOpen)
             .then(|| "https://github.com/herder-sh/herder/pull/1".into()),
         message: (state == TaskState::Failed).then(|| "the run ended without a PR".into()),
+        entry_id: (state == TaskState::Running).then(|| LedgerEntryId::new("01J9ENTRY")),
     }
 }
 

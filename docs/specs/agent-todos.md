@@ -257,6 +257,145 @@ The owner decided:
 - The hub makes the choice in one place, in `start_task` (built in P43.2), so it is easy to
   change. The apps show the row that comes back.
 
+## Decided in P43.1
+
+Names, as in `herder-protocol`. Nothing bumps `PROTOCOL_VERSION` or `REPLICATION_VERSION`;
+every new field is optional on the wire.
+
+**What the agent puts: `LedgerEntrySpec`**
+- `sessions: Vec<LedgerSession>`, first the main one; `from: Vec<PromptId>`;
+  `refs: Vec<LedgerRef>`; `evidence: Vec<LedgerEvidence>`;
+  `blocked_on: Option<Box<LedgerWait>>`; `kind: LedgerKind`;
+  `answer: Option<Box<LedgerAnswer>>`; `tasks: bool`. Beside them stay the goal, status,
+  decisions, PRs and open questions. `blocked_on` and `answer` are boxed only to keep the
+  type small; the wire does not see it.
+- `LedgerStatus` gains `open`. `LedgerKind` is `work` (the default) or `question`; a kind
+  newer than the build reads as `work`.
+- `LedgerRef { target, role, title }`. `target` is a `LedgerRefTarget`: `task`, a tracker
+  item as P42's `TaskRef` names it (`tracker`, `task_id`, `url`), or `url`, any web page; on
+  the wire it is the ref's `task` or `url` field. `role` is a `LedgerRefRole`, `related`
+  (the default) or `completes`; only a `task` ref that completes is ever written back. A role
+  newer than the build reads as `related`, so it is never written back, and a ref the build
+  cannot read at all (another target, or a tracker it does not know) is left out of the list
+  rather than failing the entry.
+- `LedgerEvidence` is tagged by `kind`: `pr` (`url`), `deploy` (`url`), `answer` (`text`) or
+  `other` (`text`).
+- `LedgerWait` is tagged by `kind`: `session` (`session_id`, `host_id`), `question`
+  (`question_id`, a question the agent asked its person), `pr` (`url`) or `text` (`text`).
+- A `LedgerEvidence` or `LedgerWait` kind newer than the build reads as `unknown`, so a later
+  kind breaks no peer from P43.1 on.
+- `LedgerAnswer { text, links, turn }`. **The jump to the full message** is
+  `turn: Option<LedgerTurn { session_id, turn_id }>`: the agent's turn whose reply holds the
+  answer. The journal resolves a turn to its items, and the agent's host knows the turn the
+  `ledger` call runs in, while the reply's own item id does not exist yet when the agent
+  records the answer. The host fills it in (P43.2).
+- `MAX_LEDGER_ENTRY_BYTES` counts every text and id a task holds, and one byte more for each
+  item of its lists, so that no list grows without bound, even with empty items
+  (`LedgerEntrySpec::text_len`).
+- Text the person sees and may copy is refused with `bad_request` when it looks like a
+  secret: the answer and its links, evidence, and the `pr` or `text` a task waits for.
+- `MAX_LEDGER_ENTRIES` is 2000. At 16 KiB each, a full ledger would not fit in the one
+  WebSocket message (16 MiB at most) that lists it, and the host reading it would lose its
+  hub connection. So `MAX_LEDGER_BYTES`, 4 MiB, caps the text of the whole ledger, counted
+  as `text_len` counts each entry, leaving room for the answer's JSON and escaped text. A put
+  that grows the ledger past it is refused with `bad_request`, as one past 2000 entries is.
+  A put that does not grow it is kept, so that a ledger from before the cap, which may hold
+  more, can still finish its tasks while the agent trims it.
+
+**What the hub writes: `LedgerEntry`**
+- `stalled: bool`.
+- `write_backs: Vec<LedgerWriteBack { task: TaskRef, state }>`, one per completes item the hub
+  set out to finish. `state` is a `LedgerWriteBackState`: `pending`, `made` (`at`) or
+  `failed` (`reason`, for the person). An item not tried yet has none. A write-back the build
+  cannot read (a newer state or tracker) is left out rather than failing the entry.
+- `answered_at` and `seen_at`, both `Option<Timestamp>`. `LedgerEntry::unread()` is true while
+  `answered_at` is later than `seen_at`, or, with no `seen_at`, while it has `answered_at` or
+  an answer.
+- A `put_ledger_entry` leaves all of these as they are.
+
+**Older peers on the wire.** Hosts and apps from before P43.1 fail on a status they do not
+know, and an old host's replication drops its hub connection on any message it cannot read.
+So `LedgerEntrySpec` has a wire form of its own:
+- `session` is still sent, as the first of `sessions`. A reader takes `sessions`, and
+  `[session]` only from a peer that sends no `sessions` and no `tasks` mark, an older one; an
+  agent that empties `sessions` but leaves the copied `session` has no sessions.
+- An **open** task goes as `"status": "active"` with `"open": true`. An older peer reads it
+  as active; a newer one as open. `open` counts only with `active`: an agent that copies an
+  open task and sets it done leaves `open` behind, and it is read as done.
+  `"status": "open"` is read too.
+- Every spec this build sends carries `"tasks": true`, whatever its `tasks` field says.
+  `tasks` is false only on a spec read without it: an older peer's put. For such a put of an
+  existing task the hub keeps the stored `sessions` after the first, `from`, `refs`,
+  `evidence`, `blocked_on`, `kind` and `answer`, and takes the goal, status, decisions, PRs,
+  open questions and first session from the put. An older peer that sets an open task's
+  status leaves it active, which is meant: it is being worked on. The agent's own `ledger`
+  tool input may leave `tasks` out, because its host sends the spec on to the hub as from a
+  peer that knows tasks.
+- The agent reads its ledger (`ledger` `list`) as it writes it: an open task as
+  `"status": "open"`, without `open`, `session` or `tasks`. Then an agent that copies an
+  entry, changes it and puts it back says what it meant. An older peer's put that the hub
+  merges is checked against `MAX_LEDGER_ENTRY_BYTES` again.
+
+**Start**
+- `TrackerTask` gains `entry_id: Option<LedgerEntryId>`, with `#[serde(default)]`: the
+  person's native task that completes the item, as `start_task` and `list_tasks` report it
+  ("Start, with and without a personal agent" above), and absent when there is none. Nothing
+  else in `start_task`'s wire shape changes. Filling it in is P43.2's.
+
+**Commands**
+- `mark_task_seen { entry_id }` and `reply_to_task { entry_id, text }` are client commands
+  for owners and members, on the sender's own ledger. A host carries both as
+  `personal_agent_command`, as it carries the other ledger commands; a daemon that is not a
+  hub answers `unsupported`. Both answer `ledger_entry`.
+- `mark_task_seen` is done here: it sets `seen_at` to now.
+- `reply_to_task` is defined here and refuses empty or secret-looking text with
+  `bad_request`, and a task not in the sender's ledger with `not_found`. It then answers
+  `unsupported` until P43.2 carries the reply to the agent (answering its open question, or
+  as a prompt) and adds its prompt id to `from`.
+- The hub carries a reply to the agent's host as `HubMessage::TaskReply(TaskReply)`:
+  `request_id`, `person`, `session_id` (the agent's), `entry_id`, `text`,
+  `question_id: Option<QuestionId>` and `prompt_id`, which the hub picks. The host gives it to
+  the agent as from the person: as the answer to `question_id` while that question is open,
+  and otherwise as a prompt queued under `prompt_id`, as an `AgentPrompt` from a bot goes.
+- The host answers `HostMessage::TaskReplyResult(TaskReplyResult { request_id, outcome })`.
+  `TaskReplyOutcome` is `taken { answered }`, where `answered` says it answered the question
+  rather than going as a prompt, or `refused { reason }`, a reason for the person. An outcome
+  newer than the build reads as `unknown`, rather than failing the message.
+- Both are new message types. A host or hub from before P43.1 skips them through its
+  `Unknown` variant, so it does not lose the connection. What the hub does when no answer
+  comes is P43.2's. `AgentPrompt` is not reused, because its
+  `thread` is required, and an older host fails to read one without it.
+- P43.1 defines the messages only: the hub sends no `TaskReply` and ignores a
+  `TaskReplyResult` until P43.2.
+
+**Hub store**
+- The migration remakes `ledger_entries`, because the check on `status` changes. `sessions`,
+  `from_prompts`, `refs` and `evidence` are JSON lists; `blocked_on` and `answer` are JSON or
+  `NULL`; `kind` is `work` or `question`; `stalled`, `answered_at` and `seen_at` are the
+  hub's. An existing entry keeps its status and rowid, its session becomes `sessions[0]`, and
+  the rest starts empty, `work` and not stalled.
+- Deleting an entry and its write-back rows is one transaction.
+- `ledger_watchers` finds a session among any of an active or blocked entry's sessions.
+  Watching open tasks too ("The loop" above) is P43.2's.
+- **At most once.** `ledger_write_backs` holds one row per entry and tracker item, keyed by
+  the entry, tracker and task id.
+  - `HubStore::begin_write_back` writes the row, as `pending`, before the tracker is called.
+    It answers true only the first time, across retries and restarts.
+  - `end_write_back` records `made` or `failed`, once.
+  - A pending row is never begun again. Retrying a failure that may pass, and reading the
+    item after a restart, are P43.4's, working from the pending rows.
+  - Deleting an entry deletes its write-back rows.
+- `set_ledger_stalled`, `set_ledger_answered` and `set_ledger_seen` write the hub's fields.
+
+**Left to P43.2 and P43.4**
+- The hub does not yet trim `blocked_on`, check a ref or require evidence for `done`.
+- It does not yet fill in an answer's `turn` or set `answered_at`.
+- Write-backs are recorded per task and item. Which of several tasks that complete one item
+  writes back ("Shared items" above) is P43.4's to decide before it begins one.
+- A `LedgerStatus` newer than P43.1 would fail older peers again; a later status needs a
+  wire note like `open`'s.
+- The write-back itself and the pushes are P43.4's.
+
 ## Work items
 
 | Item | Scope |

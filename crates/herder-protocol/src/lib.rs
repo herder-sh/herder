@@ -77,11 +77,14 @@ pub use people::{
     bind_passkey_challenge, login_code, login_commitment,
 };
 pub use personal_agent::{
-    DEFAULT_AGENT_NAME, LedgerEntry, LedgerEntrySpec, LedgerSession, LedgerStatus,
-    MAX_AGENT_NAME_CHARS, MAX_AGENT_PROMPT_BYTES, MAX_LEDGER_ENTRIES, MAX_LEDGER_ENTRY_BYTES,
-    MAX_PERSONAL_FACT_CHARS, MAX_PERSONAL_FACTS, NoteAbout, NoteRequest, NoteWithdrawal,
-    PersonalAgent, PersonalAgentCommand, PersonalAgentCommandBody, PersonalAgentCommandResult,
+    DEFAULT_AGENT_NAME, LedgerAnswer, LedgerEntry, LedgerEntrySpec, LedgerEvidence, LedgerKind,
+    LedgerRef, LedgerRefRole, LedgerRefTarget, LedgerSession, LedgerStatus, LedgerTurn, LedgerWait,
+    LedgerWriteBack, LedgerWriteBackState, MAX_AGENT_NAME_CHARS, MAX_AGENT_PROMPT_BYTES,
+    MAX_LEDGER_BYTES, MAX_LEDGER_ENTRIES, MAX_LEDGER_ENTRY_BYTES, MAX_PERSONAL_FACT_CHARS,
+    MAX_PERSONAL_FACTS, NoteAbout, NoteRequest, NoteWithdrawal, PersonalAgent,
+    PersonalAgentCommand, PersonalAgentCommandBody, PersonalAgentCommandResult,
     PersonalAgentOutcome, PersonalAgentStart, PersonalFact, QUIET_REPLY, ResolvedRequests,
+    TaskReply, TaskReplyOutcome, TaskReplyResult,
 };
 pub use placement::{
     PlacedSessionOutcome, PlacedSessionResult, PlacedSessionStart, Placement, PlacementSpec,

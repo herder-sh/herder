@@ -1356,6 +1356,8 @@ impl SessionManager {
             | CommandBody::ListLedger
             | CommandBody::PutLedgerEntry { .. }
             | CommandBody::DeleteLedgerEntry { .. }
+            | CommandBody::MarkTaskSeen { .. }
+            | CommandBody::ReplyToTask { .. }
             | CommandBody::GetPersonalMemory
             | CommandBody::SetPersonalFact { .. }
             | CommandBody::DeletePersonalFact { .. } => {

@@ -182,6 +182,7 @@ impl Host {
             | HubMessage::AgentPromptResult(_)
             | HubMessage::AgentPost(_)
             | HubMessage::AgentStop(_)
+            | HubMessage::TaskReply(_)
             | HubMessage::Unknown => Vec::new(),
         }
     }
@@ -332,6 +333,7 @@ impl Hub {
             | HostMessage::AgentPrompt(_)
             | HostMessage::AgentPromptResult(_)
             | HostMessage::AgentStop(_)
+            | HostMessage::TaskReplyResult(_)
             | HostMessage::Unknown => Vec::new(),
         }
     }

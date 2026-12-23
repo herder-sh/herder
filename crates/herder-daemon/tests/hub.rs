@@ -3833,11 +3833,18 @@ async fn a_host_carries_personal_agent_commands_for_its_person_only() {
         entry_id: None,
         entry: LedgerEntrySpec {
             goal: "Fix the padding on the session list".into(),
-            session: None,
+            sessions: Vec::new(),
             status: LedgerStatus::Active,
             decisions: Vec::new(),
             prs: Vec::new(),
             open_questions: Vec::new(),
+            from: Vec::new(),
+            refs: Vec::new(),
+            evidence: Vec::new(),
+            blocked_on: None,
+            kind: herder_protocol::LedgerKind::Work,
+            answer: None,
+            tasks: true,
         },
     };
     let Outcome::LedgerEntry { entry } = carry_for_agent(&mut ws, &owner, put).await else {
