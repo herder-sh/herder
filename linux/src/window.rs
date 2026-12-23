@@ -541,8 +541,7 @@ impl MainWindow {
         let opener = this.clone();
         this.integrations
             .set_open_machine(Rc::new(move |host_id: &HostId| {
-                opener.pick(Section::Hub);
-                opener.hub.open(host_id);
+                opener.open_hub_machine(host_id);
             }));
         let compact = this.clone();
         narrow.connect_apply(move |_| compact.session_view.set_compact(true));
@@ -1554,14 +1553,22 @@ impl MainWindow {
                 _ => None,
             }
         };
-        self.pick(Section::Hub);
         match host {
-            Some(host) => self.hub.open(&host),
+            Some(host) => self.open_hub_machine(&host),
             None => {
+                self.pick(Section::Hub);
                 self.hub.pop_to_root();
                 self.hub.show_section(crate::hub::Section::Machines);
             }
         }
+    }
+
+    /// Opens a machine's page from outside Hub, over Machines, which lists it: Back lands
+    /// there.
+    fn open_hub_machine(&self, host_id: &HostId) {
+        self.pick(Section::Hub);
+        self.hub.show_section(crate::hub::Section::Machines);
+        self.hub.open(host_id);
     }
 
     /// A bot's name as its machine has it, once Integrations listed its bots; else its id.
@@ -3110,6 +3117,11 @@ mod tests {
         window.open_stalled_work();
         assert_eq!(window.main_shown().as_deref(), Some("hub"));
         assert!(window.hub_texts().iter().any(|t| t == "box"));
+        // Its page sits over Machines: Back lands where it's listed.
+        window.hub_pop_to_root_for_test();
+        window.flush();
+        let texts = window.hub_texts();
+        assert!(texts.iter().any(|t| t == "Hub and machines"), "{texts:?}");
         // Work stalled on two machines opens Hub's Machines, which lists them both.
         let mut other = machines[0].clone();
         other.host_id = HostId::new("spare");
