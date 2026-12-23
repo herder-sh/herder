@@ -237,7 +237,7 @@ struct DraftModelTests {
             Account(accountId: "gpt", provider: "codex", label: "gpt", configDir: nil, email: nil, usage: []),
         ]
         let fleet = try #require(makeFleet([host]))
-        #expect(fleet.draftChoice(on: "h", projectId: "p") == .init(provider: "claude", model: "claude-opus-5-6"))
+        #expect(fleet.draftChoice(on: "h", projectId: "p") == .init(provider: "claude", model: "opus"))
         #expect(Set(fleet.providers(on: "h")) == ["claude", "codex"])
         let groups = fleet.modelGroups(on: "h", providers: fleet.providers(on: "h"),
                                        current: fleet.draftChoice(on: "h", projectId: "p"), offersDefault: true)
@@ -275,7 +275,7 @@ struct DraftModelTests {
         let fleet = try #require(makeFleet([both, claudeOnly]))
         let codex = ModelCatalog.Choice(provider: "codex", model: "gpt-6-luna")
         #expect(fleet.draftChoice(codex, movedTo: "a", projectId: nil) == codex)
-        #expect(fleet.draftChoice(codex, movedTo: "b", projectId: nil) == .init(provider: "claude", model: "claude-opus-5-6"))
+        #expect(fleet.draftChoice(codex, movedTo: "b", projectId: nil) == .init(provider: "claude", model: "opus"))
         let sonnet = ModelCatalog.Choice(provider: "claude", model: "claude-sonnet-5-5")
         #expect(fleet.draftChoice(sonnet, movedTo: "b", projectId: nil) == sonnet)
     }
@@ -291,7 +291,7 @@ struct DraftModelTests {
         fleet.setMachinesForTesting([air])
         // What the draft does as the machine's providers change.
         let choice = fleet.draftChoice(empty, movedTo: "air", projectId: nil)
-        #expect(choice == .init(provider: "claude", model: "claude-opus-5-6"))
+        #expect(choice == .init(provider: "claude", model: "opus"))
         #expect(fleet.defaultAccount(on: "air", projectId: nil, provider: choice.provider)?.accountId == "vault-work")
         #expect(Fleet.noAccount(on: "MacBookAir", provider: "codex") == "MacBookAir has no Codex account.")
     }
