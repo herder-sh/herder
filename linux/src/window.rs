@@ -856,6 +856,7 @@ impl MainWindow {
         self.state.borrow_mut().section = section.clone();
         // Hub opens on its Overview, as on the web, not on the section last left.
         if entering_hub {
+            self.hub.pop_to_root();
             self.hub.show_section(crate::hub::Section::Overview);
         }
         self.main.set_visible_child_name(match section {
@@ -3094,6 +3095,16 @@ mod tests {
         window.flush();
         let texts = window.hub_texts();
         assert!(!texts.iter().any(|t| t == "Provider accounts"), "{texts:?}");
+        assert!(texts.iter().any(|t| t == "Remote access"), "{texts:?}");
+        // A machine's page left open is closed too.
+        let (machines, _) = fleet();
+        window.open_machine(&machines[0].host_id);
+        window.flush();
+        assert!(!window.hub_texts().iter().any(|t| t == "Remote access"));
+        window.pick_for_test(Section::Board);
+        window.pick_for_test(Section::Hub);
+        window.flush();
+        let texts = window.hub_texts();
         assert!(texts.iter().any(|t| t == "Remote access"), "{texts:?}");
     }
 

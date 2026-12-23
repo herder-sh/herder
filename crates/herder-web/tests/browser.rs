@@ -1730,12 +1730,19 @@ async fn the_hub_area_holds_devices_machines_and_providers_and_old_places_open_i
     gone(&root, ".hub-tabs").await;
     press("2");
     find(&root, &selected("machines")).await;
+    find(&root, "nav.sidebar button[data-action=hub].selected").await;
     click(&root, "nav.sidebar .machines button[data-host]").await;
     find(&root, ".machine-page").await;
     find(&root, &selected("machines")).await;
+    assert!(
+        root.query_selector("nav.sidebar button[data-action=hub].selected")
+            .unwrap()
+            .is_none(),
+        "only the machine's own row is marked"
+    );
     click(&root, "nav.sidebar button[data-action=add-machine]").await;
-    find(&root, &selected("machines")).await;
     find(&root, "textarea#paste").await;
+    find(&root, &selected("machines")).await;
     // And You keeps its own devices too.
     click(&root, "nav.sidebar button[data-action=you]").await;
     find(&root, "button[data-action=add-passkey]").await;

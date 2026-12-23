@@ -4409,7 +4409,17 @@ fn hub_says_what_needs_you_the_updates_and_your_devices() {
     adw::init().expect("libadwaita initializes");
     // Pages come and go at once: without a frame clock a popped page stays mid-animation,
     // and opening the next machine page would clash with its tag.
-    if let Some(settings) = gtk::Settings::default() {
+    // Tests may share the process: animations come back on when this one ends.
+    struct Still(Option<gtk::Settings>);
+    impl Drop for Still {
+        fn drop(&mut self) {
+            if let Some(settings) = &self.0 {
+                settings.set_gtk_enable_animations(true);
+            }
+        }
+    }
+    let still = Still(gtk::Settings::default());
+    if let Some(settings) = &still.0 {
         settings.set_gtk_enable_animations(false);
     }
     let window = MainWindow::new(None);

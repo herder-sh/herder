@@ -629,7 +629,12 @@ fn Sidebar(
                 <li>
                     <button
                         class="row"
-                        class:selected=move || hub_section(&page.get()).is_some()
+                        // A machine's page and Add machine mark their own rows instead.
+                        class:selected=move || {
+                            let page = page.get();
+                            hub_section(&page).is_some()
+                                && !matches!(page, Page::Machine(_) | Page::Add)
+                        }
                         data-action="hub"
                         on:click=move |_| open.run(Page::Hub)
                     >
