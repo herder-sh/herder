@@ -43,19 +43,53 @@
   background: none;
 }
 
+.personal-agent.card {
+  border-color: color-mix(in srgb, var(--agent) 40%, var(--border));
+}
+
+/* Its mark: filled, where a session's own state is an outline. */
 .agent-mark {
-  width: 16px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
   flex: none;
-  text-align: center;
-  color: var(--primary);
+  border-radius: 50%;
+  background: var(--agent);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
 }
 
-.agent-mark.needs-you {
-  color: var(--needs-you);
+.agent-corner {
+  position: relative;
+  flex: none;
 }
 
-.agent-mark.running {
-  color: var(--running);
+.agent-corner .glyph {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  outline: 2px solid var(--card);
+}
+
+/* In the sidebar, above the pages. */
+.agent-row {
+  min-height: 38px;
+  margin-bottom: 8px;
+  font-weight: 600;
+}
+
+.agent-row .agent-mark {
+  width: 24px;
+  height: 24px;
+  font-size: 12px;
+}
+
+/* Its chat's header, apart from a session's. */
+.agent-header {
+  border-bottom-color: color-mix(in srgb, var(--agent) 50%, var(--border));
+  background: color-mix(in srgb, var(--agent) 8%, transparent);
 }
 
 .agent-top {

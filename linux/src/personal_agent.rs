@@ -17,13 +17,16 @@ use adw::prelude::*;
 use gtk::glib;
 use herder_client_core::{ConnectionState, Machine};
 use herder_protocol::{
-    CommandBody, CommandResult, HostId, PersonalAgent, Role, SessionHead, SessionId,
+    CommandBody, CommandResult, HostId, PersonalAgent, Role, SessionHead, SessionId, SessionStatus,
 };
 
 use crate::children::Progress;
 use crate::lists::Task;
 use crate::session_view::Sender;
 use crate::transcript::{hbox, vbox};
+
+/// Where the agent works, as its chat's header says it.
+pub const SCOPE: &str = "All machines";
 
 /// The connected hub the person's agent lives on: a machine with hosts that knows this device
 /// as a person.
@@ -49,6 +52,41 @@ pub fn line(task: Option<&Task>, waiting: Option<&str>) -> String {
     }
 }
 
+/// The agent's mark, wherever it is named: a filled round letter in the accent, where an
+/// ordinary session has an outlined state, with the state `(glyph, class)` at its corner.
+pub fn mark(name: &str, size: i32, state: Option<(&str, &str)>) -> gtk::Overlay {
+    let letter = name.trim().chars().next().map_or_else(
+        || "A".to_owned(),
+        |first| first.to_uppercase().collect::<String>(),
+    );
+    let face = gtk::Label::builder()
+        .label(letter)
+        .width_request(size)
+        .height_request(size)
+        .css_classes(["agent-face"])
+        .build();
+    if size > 24 {
+        face.add_css_class("large");
+    }
+    let mark = gtk::Overlay::builder()
+        .child(&face)
+        .halign(gtk::Align::Center)
+        .valign(gtk::Align::Center)
+        .css_classes(["personal-agent-mark"])
+        .build();
+    if let Some((glyph, class)) = state {
+        mark.add_overlay(
+            &gtk::Label::builder()
+                .label(glyph)
+                .halign(gtk::Align::End)
+                .valign(gtk::Align::End)
+                .css_classes(["agent-state", class])
+                .build(),
+        );
+    }
+    mark
+}
+
 /// The agent pinned at the top of the list, as a card of one row: its name, and
 /// [`line`]. The caller opens its session when the row is activated.
 // screen: personal-agent-row
@@ -59,11 +97,15 @@ pub fn row(name: &str, task: Option<&Task>, waiting: Option<&str>, open: bool) -
         .build();
     let row = hbox(10);
     row.add_css_class("task-row");
-    let glyph_box = gtk::Box::builder().width_request(18).build();
-    let icon = gtk::Image::from_icon_name("avatar-default-symbolic");
-    icon.add_css_class("accent");
-    glyph_box.append(&icon);
-    row.append(&glyph_box);
+    // Only what its person should see to: that it works on its own is not news.
+    let state = task.and_then(|task| match task.status {
+        _ if task.waiting => Some(("◉", "state-attention")),
+        SessionStatus::NeedsYou => Some(("◉", "state-attention")),
+        SessionStatus::NeedsLogin => Some(("⚿", "state-error")),
+        SessionStatus::Error => Some(("✗", "state-error")),
+        _ => None,
+    });
+    row.append(&mark(name, 32, state));
     let text = vbox(2);
     text.set_hexpand(true);
     let top = hbox(8);
