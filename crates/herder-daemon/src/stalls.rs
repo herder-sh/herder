@@ -444,6 +444,7 @@ mod tests {
                 message_id: "m".into(),
                 hop_count: 1,
                 permission_ceiling: herder_protocol::PermissionMode::Ask,
+                note: None,
             });
         }
         let stalled = Some(FollowUpReason::Stalled);

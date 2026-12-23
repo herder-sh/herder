@@ -25,12 +25,13 @@ use std::sync::Arc;
 
 use herder_client_core as client_core;
 use herder_client_core::{
-    FleetLink, GatewayState, LoginUri, Machine, NewAccount, OwnUri, RouteChoice, RouteKind,
-    SessionUpdate, TerminalEvent, WireGuardTunnel,
+    AgentTurn, AgentView, FleetLink, GatewayState, LoginUri, Machine, NewAccount, OwnUri,
+    RouteChoice, RouteKind, SessionUpdate, TerminalEvent, WireGuardTunnel,
 };
 use herder_protocol::{
-    AccountId, CommandBody, CommandResult, ErrorInfo, HostId, PasskeyAssertion, PasskeyChallenge,
-    PasskeyCreation, PushRegistration, SessionId, SignIn, SignInRefusal, TerminalId,
+    AccountId, CommandBody, CommandResult, ErrorInfo, Event, HostId, Item, PasskeyAssertion,
+    PasskeyChallenge, PasskeyCreation, PushRegistration, SessionId, SignIn, SignInRefusal,
+    TerminalId,
 };
 use tokio::runtime::{Handle, Runtime};
 use tokio_util::task::AbortOnDropHandle;
@@ -298,6 +299,30 @@ pub fn max_bot_fact_chars() -> u64 {
 #[uniffi::export]
 pub fn parse_fleet_link(link: String) -> Result<FleetLink, HerderError> {
     Ok(link.parse::<FleetLink>()?)
+}
+
+/// The latest turn of a personal agent's chat once `event` is folded into it.
+#[uniffi::export]
+pub fn agent_turn_after(turn: Option<AgentTurn>, event: Event) -> Option<AgentTurn> {
+    client_core::agent_turn_after(turn, &event)
+}
+
+/// How a personal agent's chat shows `turn`.
+#[uniffi::export]
+pub fn agent_turn_view(turn: AgentTurn) -> AgentView {
+    turn.view()
+}
+
+/// How a personal agent's chat shows `item`, one of `turn`'s.
+#[uniffi::export]
+pub fn agent_item_view(turn: AgentTurn, item: Item) -> AgentView {
+    turn.item_view(&item)
+}
+
+/// What the folded line of `item`, a note to a personal agent, says.
+#[uniffi::export]
+pub fn note_line(item: Item) -> String {
+    client_core::note_line(&item)
 }
 
 /// What carries a connection to `address`, one of a machine's addresses, for naming the

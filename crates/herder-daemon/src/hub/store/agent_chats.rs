@@ -189,6 +189,7 @@ mod tests {
                 message_id: key.into(),
                 hop_count: 1,
                 permission_ceiling: PermissionMode::FullAccess,
+                note: None,
             },
         }
     }

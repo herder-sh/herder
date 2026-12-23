@@ -1442,6 +1442,7 @@ mod tests {
                 message_id: "key".into(),
                 hop_count: 1,
                 permission_ceiling: PermissionMode::Ask,
+                note: None,
             }),
             follow_up: None,
             parent_call_id: None,

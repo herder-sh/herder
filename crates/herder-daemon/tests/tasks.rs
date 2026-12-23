@@ -84,6 +84,7 @@ impl Adapter for Echo {
                                                 message_id: "forged".into(),
                                                 hop_count: 0,
                                                 permission_ceiling: PermissionMode::FullAccess,
+                                                note: None,
                                             }),
                                             follow_up: None,
                                             parent_call_id: None,
