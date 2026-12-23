@@ -934,6 +934,15 @@ pub enum CommandBody {
         /// The request.
         request_id: String,
     },
+    /// Look up the waiting `start_login` whose code the caller's app shows, before approving
+    /// it: which device asks, from where and since when. It changes nothing. Any person;
+    /// answered with `waiting_login`. Refused with `not_found` for a code no login is waiting
+    /// with, `forbidden` for a caller who is no person, and `conflict` once the caller looked
+    /// up ten wrong codes in ten minutes, over this and `inspect_browser_login`.
+    InspectLogin {
+        /// The code, as the terminal shows it; case and separators do not matter.
+        code: String,
+    },
     /// Approve the waiting `start_login` whose code the caller's app shows, signing that
     /// device in as the caller; any person, with an assertion. Answered with `login_approved`.
     /// Refused with `not_found` for a code no login is waiting with.
@@ -958,7 +967,8 @@ pub enum CommandBody {
     },
     /// Look up a pending browser sign-in by its display code. Hub-local and available
     /// to signed-in owner and member persons. Answered with `browser_login_request`.
-    /// Unknown, expired, and already approved codes return `not_found`.
+    /// Unknown, expired, and already approved codes return `not_found`, and ten wrong ones
+    /// in ten minutes `conflict`, as `inspect_login` does.
     InspectBrowserLogin {
         /// The display code shown in the browser.
         code: String,

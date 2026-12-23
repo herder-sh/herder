@@ -23,26 +23,27 @@ use herder_protocol::{
     HubWorkSettings, Image, Item, ItemBody, ItemId, LedgerAnswer, LedgerEntry, LedgerEntryId,
     LedgerEntrySpec, LedgerEvidence, LedgerKind, LedgerRef, LedgerRefRole, LedgerRefTarget,
     LedgerSession, LedgerStatus, LedgerTurn, LedgerWait, LedgerWriteBack, LedgerWriteBackState,
-    LeftoverDecision, LibrarySkill, LinkedHub, LogFormat, LogSettings, McpServerSettings,
-    McpTransport, Mergeable, Need, NewPerson, NoteAbout, NoteRequest, PasskeyAssertion,
-    PasskeyChallenge, PasskeyCreation, PasskeyKey, PasskeyRegistration, PermissionMode, PersonCard,
-    PersonId, PersonInfo, PersonPasskey, PersonalAgent, PersonalFact, Placement, PlacementId,
-    PlacementSpec, PlacementState, PrState, Pressure, Project, ProjectDiscovery, ProjectId,
-    ProjectTaskSettings, PromptFile, PromptId, Provider, ProviderBinary, ProviderLogin,
-    ProviderLoginState, ProviderModel, ProviderReload, ProviderStatus, PublishedArtifact,
-    PullRequest, PushEnvironment, PushRegistration, QuestionId, QueuedPrompt, RefusedPasskey,
-    RegistrationResponse, Relay, RelayGrant, RemoteAccess, RemoteAccessSettings, ResourceSettings,
-    ReviewStatus, Role, Route, RouteState, RouteStatus, RunFor, RunId, RunRef, RunState, Schedule,
-    ScheduleId, ScheduleRun, ScheduleSpec, ScheduleSummary, ScheduleTime, ScheduledJobs,
-    SecretAccess, SecretInfo, SecretRef, SecretRequest, SecretSet, SecretStoreRequest, SecretValue,
-    SessionHead, SessionId, SessionOrigin, SessionSkill, SessionStatus, SessionUsage, SignIn,
-    SignInPass, SignInRefusal, SkillFile, SkillReload, SkillSource, SkillsStatus, TaskRef,
-    TaskSection, TaskSource, TaskState, TelemetrySettings, Terminal, TerminalId, TerminalPurpose,
-    ThreadLink, Timestamp, TitleSettings, TitleSource, Tracker, TrackerAuth, TrackerConnection,
-    TrackerIntegration, TrackerList, TrackerProject, TrackerTask, TurnError, TurnId, TurnUsage,
-    UpdateStage, UpdateWhen, UsagePeriod, UsageTotal, UsageWindow, UserDevice, UserId, UserInfo,
-    WaitReason, WebArtifactSettings, WebArtifactStorage, WebArtifacts, WebArtifactsCheck,
-    WebArtifactsProbe, WireGuardEnrollment, WireGuardOffer, WireGuardPass, WireGuardSettings,
+    LeftoverDecision, LibrarySkill, LinkedHub, LogFormat, LogSettings, LoginRoute,
+    McpServerSettings, McpTransport, Mergeable, Need, NewPerson, NoteAbout, NoteRequest,
+    PasskeyAssertion, PasskeyChallenge, PasskeyCreation, PasskeyKey, PasskeyRegistration,
+    PermissionMode, PersonCard, PersonId, PersonInfo, PersonPasskey, PersonalAgent, PersonalFact,
+    Placement, PlacementId, PlacementSpec, PlacementState, PrState, Pressure, Project,
+    ProjectDiscovery, ProjectId, ProjectTaskSettings, PromptFile, PromptId, Provider,
+    ProviderBinary, ProviderLogin, ProviderLoginState, ProviderModel, ProviderReload,
+    ProviderStatus, PublishedArtifact, PullRequest, PushEnvironment, PushRegistration, QuestionId,
+    QueuedPrompt, RefusedPasskey, RegistrationResponse, Relay, RelayGrant, RemoteAccess,
+    RemoteAccessSettings, ResourceSettings, ReviewStatus, Role, Route, RouteState, RouteStatus,
+    RunFor, RunId, RunRef, RunState, Schedule, ScheduleId, ScheduleRun, ScheduleSpec,
+    ScheduleSummary, ScheduleTime, ScheduledJobs, SecretAccess, SecretInfo, SecretRef,
+    SecretRequest, SecretSet, SecretStoreRequest, SecretValue, SessionHead, SessionId,
+    SessionOrigin, SessionSkill, SessionStatus, SessionUsage, SignIn, SignInPass, SignInRefusal,
+    SkillFile, SkillReload, SkillSource, SkillsStatus, TaskRef, TaskSection, TaskSource, TaskState,
+    TelemetrySettings, Terminal, TerminalId, TerminalPurpose, ThreadLink, Timestamp, TitleSettings,
+    TitleSource, Tracker, TrackerAuth, TrackerConnection, TrackerIntegration, TrackerList,
+    TrackerProject, TrackerTask, TurnError, TurnId, TurnUsage, UpdateStage, UpdateWhen,
+    UsagePeriod, UsageTotal, UsageWindow, UserDevice, UserId, UserInfo, WaitReason,
+    WebArtifactSettings, WebArtifactStorage, WebArtifacts, WebArtifactsCheck, WebArtifactsProbe,
+    WireGuardEnrollment, WireGuardOffer, WireGuardPass, WireGuardSettings,
 };
 use serde_json::Value as Json;
 
@@ -935,6 +936,9 @@ pub enum CommandBody {
     RefuseAction {
         request_id: String,
     },
+    InspectLogin {
+        code: String,
+    },
     ApproveLogin {
         code: String,
         assertion: Box<PasskeyAssertion>,
@@ -1392,6 +1396,12 @@ pub enum CommandResult {
         hosts: Vec<String>,
         leftovers: Vec<UserInfo>,
     },
+    WaitingLogin {
+        client: String,
+        address: Option<String>,
+        route: LoginRoute,
+        started_at: Timestamp,
+    },
     LoginApproved {
         device_id: DeviceId,
         client: String,
@@ -1399,6 +1409,7 @@ pub enum CommandResult {
     BrowserLoginRequest {
         hostname: String,
         client: String,
+        started_at: Option<Timestamp>,
         expires_at: Timestamp,
     },
     BrowserSessions {
@@ -2681,6 +2692,14 @@ pub struct ScheduleSummary {
 #[uniffi::remote(Record)]
 pub struct ScheduledJobs {
     pub enabled: bool,
+}
+
+#[uniffi::remote(Enum)]
+pub enum LoginRoute {
+    Direct,
+    Tunnel,
+    Hub,
+    Unknown,
 }
 
 #[uniffi::remote(Enum)]

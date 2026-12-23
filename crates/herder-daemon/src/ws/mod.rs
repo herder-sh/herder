@@ -50,15 +50,22 @@ type HostChallenge = dyn Fn(&str) -> Option<herder_protocol::PasskeyChallenge> +
 /// The fingerprint of the daemon's certificate, and where it tells devices to reach it.
 type HostCard = dyn Fn() -> (String, Vec<String>) + Send + Sync;
 
-/// Takes a relay stream, the address of the hub forwarding it, and the hub's name for
-/// the client's device.
-type ServeRelayed = dyn Fn(Box<dyn tunnel::Io>, SocketAddr, DeviceId) + Send + Sync;
+/// Takes a relay stream, the address of what forwards it, the hub's name for the client's
+/// device, and where the client connects from.
+type ServeRelayed = dyn Fn(Box<dyn tunnel::Io>, SocketAddr, DeviceId, LoginOrigin) + Send + Sync;
 
 impl Relayed {
     /// Serves a client on the relay stream `stream`, which the hub at `peer` forwards;
-    /// `device` is the hub's name for the client's device.
-    pub(crate) fn serve(&self, stream: Box<dyn tunnel::Io>, peer: SocketAddr, device: DeviceId) {
-        (self.serve)(stream, peer, device);
+    /// `device` is the hub's name for the client's device, and `origin` where it connects
+    /// from.
+    pub(crate) fn serve(
+        &self,
+        stream: Box<dyn tunnel::Io>,
+        peer: SocketAddr,
+        device: DeviceId,
+        origin: LoginOrigin,
+    ) {
+        (self.serve)(stream, peer, device, origin);
     }
 
     /// The fingerprint of this daemon's certificate, and where it tells devices to reach it
@@ -83,7 +90,7 @@ pub(crate) type Ws =
 
 use crate::auth::browser::BrowserLogins;
 use crate::auth::control::advertised;
-use crate::auth::{self, Auth, Binding};
+use crate::auth::{self, Auth, Binding, LoginOrigin};
 use crate::bots::Bots;
 use crate::config::AccountSettings;
 use crate::fanout::Fanout;
@@ -437,6 +444,18 @@ impl<B: Backend> Shared<B> {
                     self.binding(identity),
                 )?;
             }
+            CommandBody::InspectLogin { code } => {
+                let person_id = self.caller(identity)?;
+                let login = self
+                    .auth
+                    .look_up(&person_id, || self.auth.waiting_login(&code))?;
+                return Ok(CommandResult::WaitingLogin {
+                    client: login.client,
+                    address: login.origin.address.map(|address| address.to_string()),
+                    route: login.origin.route,
+                    started_at: login.started_at,
+                });
+            }
             CommandBody::ApproveLogin { code, assertion } => {
                 self.assert(identity, &assertion)?;
                 let (device_id, client) = self.auth.approve_login(identity, &code)?;
@@ -502,11 +521,14 @@ impl<B: Backend> Shared<B> {
             }
             CommandBody::InspectBrowserLogin { code } => {
                 let browsers = self.browsers()?;
-                self.caller(identity)?;
-                let request = browsers.inspect(&code, Timestamp::now())?;
+                let person_id = self.caller(identity)?;
+                let request = self
+                    .auth
+                    .look_up(&person_id, || browsers.inspect(&code, Timestamp::now()))?;
                 return Ok(CommandResult::BrowserLoginRequest {
                     hostname: request.hostname,
                     client: request.client,
+                    started_at: Some(request.started_at),
                     expires_at: request.expires_at,
                 });
             }
@@ -1081,6 +1103,7 @@ impl<B: Backend> Control for AgentControl<B> {
                     | CommandBody::ApproveBrowserLogin { .. }
                     | CommandBody::ListBrowserSessions
                     | CommandBody::RevokeBrowserSession { .. }
+                    | CommandBody::InspectLogin { .. }
                     | CommandBody::ApproveLogin { .. }
                     | CommandBody::AddPasskey { .. }
                     | CommandBody::RemovePasskey { .. }
@@ -1296,10 +1319,10 @@ impl<B: Backend> Server<B> {
         let card = Arc::clone(&self.shared);
         let minting = Arc::clone(&self.shared);
         Relayed {
-            serve: Arc::new(move |stream, peer, device| {
+            serve: Arc::new(move |stream, peer, device, origin| {
                 let (shared, cancel) = (Arc::clone(&shared), shutdown.child_token());
                 tokio::spawn(async move {
-                    conn::run_relayed(stream, peer, &device, shared, cancel).await;
+                    conn::run_relayed(stream, peer, (&device, origin), shared, cancel).await;
                 });
             }),
             card: Arc::new(move || {

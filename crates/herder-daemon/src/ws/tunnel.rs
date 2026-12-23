@@ -45,6 +45,8 @@ use tokio_tungstenite::tungstenite::http::StatusCode;
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use tracing::warn;
 
+use crate::auth::LoginOrigin;
+
 /// The header Cloudflare names the client's address in; trusted only because the tunnel
 /// listener is on loopback, where only `cloudflared` reaches it.
 const CONNECTING_IP: &str = "cf-connecting-ip";
@@ -102,12 +104,13 @@ impl Gates {
 
     /// A pass for a direct connection from `peer`, unless that would pass a cap.
     pub(crate) fn direct(&self, peer: std::net::SocketAddr) -> anyhow::Result<Pass> {
-        let peer = peer.ip().to_string();
-        let pass = self.direct.enter(Some(&peer));
-        if pass.is_none() {
-            warn!(%peer, "refused a connection: too many from it are not signed in yet");
-        }
-        pass.context("too many connections are not signed in yet")
+        let address = peer.ip();
+        let Some(mut pass) = self.direct.enter(Some(&address.to_string())) else {
+            warn!(peer = %address, "refused a connection: too many from it are not signed in yet");
+            anyhow::bail!("too many connections are not signed in yet");
+        };
+        pass.origin = LoginOrigin::direct(address);
+        Ok(pass)
     }
 }
 
@@ -136,6 +139,7 @@ impl Gate {
     /// A pass for one more connection from `client`, unless that would pass a cap. A
     /// connection Cloudflare names no address for counts as its own client, `unknown`.
     pub(crate) fn enter(self: &Arc<Self>, client: Option<&str>) -> Option<Pass> {
+        let name = client;
         let client = client.unwrap_or("unknown").to_owned();
         let mut open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
         let from_client = open.by_client.get(&client).copied().unwrap_or(0);
@@ -146,6 +150,7 @@ impl Gate {
         open.by_client.insert(client.clone(), from_client + 1);
         Some(Pass {
             gate: Arc::clone(self),
+            origin: LoginOrigin::tunnel(name),
             client,
             budget: Budget(Arc::new(AtomicUsize::new(UNAUTHENTICATED_BYTES))),
         })
@@ -157,6 +162,9 @@ impl Gate {
 pub(crate) struct Pass {
     gate: Arc<Gate>,
     client: String,
+    /// Where the device connects from, for the person who approves its login: as a tunnel's,
+    /// unless what took the connection knows better.
+    pub(crate) origin: LoginOrigin,
     budget: Budget,
 }
 

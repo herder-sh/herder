@@ -28,7 +28,7 @@ use tracing::{debug, info, warn};
 use super::store::{self, Kept, Outcome, SecretUse};
 use super::upgrade::{self, Upgrade as Upgrading};
 use super::{BUILD, Shared, blocking, cliproxyapi, cloudflare_relay, relay, secrets};
-use crate::auth::DeviceRole;
+use crate::auth::{DeviceRole, LoginOrigin};
 use crate::ws::{self, Transport, Ws, tunnel};
 
 /// A connection whose upgrade request is read and not answered yet.
@@ -161,10 +161,12 @@ async fn open(
             (Transport::Tunnel(Box::new(frames)), pass)
         }
         Incoming::Direct(stream) => (Transport::Tcp(stream), shared.gates.direct(peer)?),
-        Incoming::WireGuard(stream) => (
-            Transport::Relay(Box::new(stream)),
-            shared.gates.direct(peer)?,
-        ),
+        Incoming::WireGuard(stream) => {
+            let mut pass = shared.gates.direct(peer)?;
+            // The peer is an address inside the tunnel, which says nothing of where it is.
+            pass.origin = LoginOrigin::hub();
+            (Transport::Relay(Box::new(stream)), pass)
+        }
     };
     secure(shared, transport, pass).await
 }

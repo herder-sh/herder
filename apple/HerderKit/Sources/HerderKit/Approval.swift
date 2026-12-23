@@ -211,7 +211,7 @@ extension Fleet {
     func browserRequest(code: String, hostname: String? = nil) async throws -> ApprovalRequest {
         for machine in machines where machine.connection == .connected {
             let answer = try? await client.send(hostId: machine.hostId, command: .inspectBrowserLogin(code: code))
-            guard case .browserLoginRequest(let host, let browser, let expiresAt)? = answer,
+            guard case .browserLoginRequest(let host, let browser, _, let expiresAt)? = answer,
                   hostname == nil || hostname == host
             else { continue }
             return ApprovalRequest(kind: .browser, name: host, code: code, fingerprint: "", hosts: [],

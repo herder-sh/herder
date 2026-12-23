@@ -494,6 +494,7 @@ pub async fn browser_request(
             hostname: name,
             client,
             expires_at,
+            ..
         }) = answer
             && hostname.is_none_or(|h| h == name)
         {
