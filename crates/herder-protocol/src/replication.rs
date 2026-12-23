@@ -657,6 +657,9 @@ pub enum HubMessage {
     SessionAnswerResult(crate::SessionAnswerResult),
     /// The answer to a [`HostMessage::PersonalAgentCommand`].
     PersonalAgentCommandResult(crate::PersonalAgentCommandResult),
+    /// A note this host's personal agent was sent is about a request that is resolved: take it
+    /// off the agent's queue. A note already with the agent stays.
+    WithdrawNote(crate::NoteWithdrawal),
     // Bots talk to the sender's personal agent (#1226); see `crate::bot_agents`.
     /// A person's message to a bot on another machine, for their personal agent, whose session
     /// is on this host; answered with [`HostMessage::AgentPromptResult`].
