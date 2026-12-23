@@ -394,16 +394,26 @@ impl Tool {
                  `not_allowed` as `remember` does."
             }
             Tool::Ledger => {
-                "Your ledger, kept on the hub: one entry per piece of your person's work, with its \
-                 goal, session, status, decisions, PRs and open questions. It is your working \
-                 state, and you watch every session an active or blocked entry names: you get a \
-                 note when its turn ends, when it asks something, and when your person writes \
-                 to it. `list` it before you act on work, `put` an entry the moment something \
-                 changes (a session started, a decision, a PR, a question answered, done), and \
-                 `delete` old ones to make room: it holds 2000. `put` with `entry_id` replaces \
-                 every field, so pass the entry whole. A `blocked_on` question names the \
-                 session that asked it; leave out its `session_id` for one you asked, and the \
-                 herder fills in yours. Returns the whole ledger."
+                "Your ledger, kept on the hub: your person's tasks, one per piece of work, with \
+                 its goal, sessions, status, decisions, PRs, open questions, the messages it came \
+                 from (`from`), links (`refs`), `evidence` and what it waits for (`blocked_on`). \
+                 It is your working state, and you watch every session an open, active or \
+                 blocked task names: you get a note when its turn ends, when it asks something, and when \
+                 your person writes to it. Make a task for every request in a message; one you \
+                 add while answering a message gets that message's id in `from` unless you give \
+                 `from` yourself, as a note from herder about messages with no task asks. A \
+                 `blocked` task needs `blocked_on`; a question there names the session that asked \
+                 it, which you leave out for one you asked. herder tells you once when what it \
+                 waits for moves, and asks you each day to look at it again. `done` \
+                 needs `evidence`: a `pr` (which must be merged), a `deploy`, an `answer` or \
+                 `other`. A question your person asks is a task of kind `question`: record \
+                 your `answer` on it (short text and links, never a secret), then set it \
+                 done. An open or active \
+                 task nobody works on brings a reminder, and after three it shows as stalled. \
+                 `list` it before you act on work, `put` a task the moment something changes \
+                 (a session started, a decision, a PR, a question answered, done), and `delete` \
+                 old ones to make room: it holds 2000. `put` with `entry_id` replaces every \
+                 field, so pass the task whole. Returns the whole ledger."
             }
             Tool::Memory => {
                 "What you know about your person, kept on the hub: their preferences and how \

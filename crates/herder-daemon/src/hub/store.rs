@@ -41,6 +41,7 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use sha2::{Digest, Sha256};
 
 pub(crate) mod agent_chats;
+pub(crate) mod agent_todos;
 mod personal_agent;
 mod schedules;
 mod secrets;
@@ -480,6 +481,35 @@ CREATE TABLE ledger_write_backs (
     PRIMARY KEY (entry_id, tracker, task_id),
     CHECK (made_at IS NULL OR failure IS NULL)
 ) STRICT;
+",
+    // What keeps the agent on its tasks (P43.2): the messages the hub forwarded to an agent
+    // that it has not checked for a task yet, with how far their turn got (`sent`, `started`,
+    // `ended`); and, per task, the notes it was sent since it last changed (`changed_at`
+    // is the entry's `updated_at` they count from), whether a blocked one was woken, the
+    // state of the PR it waits on as first seen (JSON, NULL while unknown), and the question
+    // to its person it was last found blocked on, which outlives a change.
+    "
+CREATE TABLE agent_prompts (
+    prompt_id  TEXT NOT NULL PRIMARY KEY,
+    person_id  TEXT NOT NULL,
+    session_id TEXT NOT NULL,
+    text       TEXT NOT NULL,
+    sent_at    TEXT NOT NULL,
+    state      TEXT NOT NULL CHECK (state IN ('sent', 'started', 'ended'))
+) STRICT;
+CREATE INDEX agent_prompts_person ON agent_prompts (person_id);
+
+CREATE TABLE todo_watch (
+    entry_id   TEXT NOT NULL PRIMARY KEY,
+    person_id  TEXT NOT NULL,
+    changed_at TEXT NOT NULL,
+    notes      INTEGER NOT NULL,
+    noted_at   TEXT,
+    woke       INTEGER NOT NULL,
+    pr         TEXT,
+    asked      TEXT
+) STRICT;
+CREATE INDEX todo_watch_person ON todo_watch (person_id);
 ",
 ];
 

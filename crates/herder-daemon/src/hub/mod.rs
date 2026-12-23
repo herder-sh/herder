@@ -62,6 +62,7 @@ pub mod cloudflare;
 mod cloudflare_relay;
 /// How long a token `get_relay_token` gives a device lasts.
 pub(crate) use cloudflare_relay::CLIENT_TTL as RELAY_CLIENT_TTL;
+pub(crate) mod agent_todos;
 pub(crate) mod children;
 mod conn;
 pub(crate) mod edits;
@@ -109,6 +110,7 @@ use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, info, warn};
 
+pub use agent_todos::AgentClock;
 pub use cliproxyapi::ClientKeys;
 pub use host_secrets::{CACHE_TTL as SECRETS_CACHE_TTL, Held, HeldSecrets, HostSecrets};
 pub use hub_commands::HubCommands;
@@ -308,6 +310,11 @@ impl Server {
     /// [`personal_agents::GRACE`] unless set.
     pub fn personal_agent_grace(&self, grace: Duration) {
         self.shared.agents.set_grace(grace);
+    }
+
+    /// The clock that keeps personal agents on their tasks, for tests to move ahead.
+    pub fn agent_clock(&self) -> AgentClock {
+        self.shared.agents.clock()
     }
 
     /// Serves published artifacts from `artifacts`, and keeps their edit requests in `root`,
