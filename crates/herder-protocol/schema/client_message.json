@@ -2581,6 +2581,24 @@
           ]
         },
         {
+          "description": "Look up the waiting `start_login` whose code the caller's app shows, before approving\nit: which device asks, from where and since when. It changes nothing. Any person;\nanswered with `waiting_login`. Refused with `not_found` for a code no login is waiting\nwith, `forbidden` for a caller who is no person, and `conflict` once the caller looked\nup ten wrong codes in ten minutes, over this and `inspect_browser_login`.",
+          "type": "object",
+          "properties": {
+            "code": {
+              "description": "The code, as the terminal shows it; case and separators do not matter.",
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "inspect_login"
+            }
+          },
+          "required": [
+            "type",
+            "code"
+          ]
+        },
+        {
           "description": "Approve the waiting `start_login` whose code the caller's app shows, signing that\ndevice in as the caller; any person, with an assertion. Answered with `login_approved`.\nRefused with `not_found` for a code no login is waiting with.",
           "type": "object",
           "properties": {
@@ -2627,7 +2645,7 @@
           ]
         },
         {
-          "description": "Look up a pending browser sign-in by its display code. Hub-local and available\nto signed-in owner and member persons. Answered with `browser_login_request`.\nUnknown, expired, and already approved codes return `not_found`.",
+          "description": "Look up a pending browser sign-in by its display code. Hub-local and available\nto signed-in owner and member persons. Answered with `browser_login_request`.\nUnknown, expired, and already approved codes return `not_found`, and ten wrong ones\nin ten minutes `conflict`, as `inspect_login` does.",
           "type": "object",
           "properties": {
             "code": {

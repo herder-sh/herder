@@ -22,7 +22,7 @@ use herder_protocol::{
     HostResources, HostUsage, HubFailoverTotal, HubStatus, HubUsageTotal, HubVolume,
     HubWorkSettings, Image, Item, ItemBody, ItemId, LedgerEntry, LedgerEntryId, LedgerEntrySpec,
     LedgerSession, LedgerStatus, LeftoverDecision, LibrarySkill, LinkedHub, LogFormat, LogSettings,
-    McpServerSettings, McpTransport, Mergeable, Need, NewPerson, PasskeyAssertion,
+    LoginRoute, McpServerSettings, McpTransport, Mergeable, Need, NewPerson, PasskeyAssertion,
     PasskeyChallenge, PasskeyCreation, PasskeyKey, PasskeyRegistration, PermissionMode, PersonCard,
     PersonId, PersonInfo, PersonPasskey, PersonalAgent, PersonalFact, Placement, PlacementId,
     PlacementSpec, PlacementState, PrState, Pressure, Project, ProjectDiscovery, ProjectId,
@@ -899,6 +899,9 @@ pub enum CommandBody {
     RefuseAction {
         request_id: String,
     },
+    InspectLogin {
+        code: String,
+    },
     ApproveLogin {
         code: String,
         assertion: Box<PasskeyAssertion>,
@@ -1349,6 +1352,12 @@ pub enum CommandResult {
         hosts: Vec<String>,
         leftovers: Vec<UserInfo>,
     },
+    WaitingLogin {
+        client: String,
+        address: Option<String>,
+        route: LoginRoute,
+        started_at: Timestamp,
+    },
     LoginApproved {
         device_id: DeviceId,
         client: String,
@@ -1356,6 +1365,7 @@ pub enum CommandResult {
     BrowserLoginRequest {
         hostname: String,
         client: String,
+        started_at: Option<Timestamp>,
         expires_at: Timestamp,
     },
     BrowserSessions {
@@ -2515,6 +2525,14 @@ pub struct ScheduleSummary {
 #[uniffi::remote(Record)]
 pub struct ScheduledJobs {
     pub enabled: bool,
+}
+
+#[uniffi::remote(Enum)]
+pub enum LoginRoute {
+    Direct,
+    Tunnel,
+    Hub,
+    Unknown,
 }
 
 #[uniffi::remote(Enum)]
