@@ -92,14 +92,25 @@ struct FollowUpEvent: View {
             .accessibilityLabel("\(followUp.headline). \(followUp.request)")
             .accessibilityValue(open ? "Expanded" : "Collapsed")
             if open {
-                TranscriptText(string: MarkdownText.decorated(AttributedString(text), prs: prLinks, find: find),
-                               style: .footnote, color: Theme.secondary)
-                    .tint(Theme.link)
-                    .padding(.leading, Space.p12)
-                    .overlay(alignment: .leading) { Rectangle().fill(Theme.stroke).frame(width: 2) }
+                QuotedPrompt(text: text)
                     .padding(.leading, Space.p24)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// A prompt herder sent the agent, as sent, under the line that opens it.
+struct QuotedPrompt: View {
+    let text: String
+    @Environment(\.prLinks) private var prLinks
+    @Environment(\.findHighlight) private var find
+
+    var body: some View {
+        TranscriptText(string: MarkdownText.decorated(AttributedString(text), prs: prLinks, find: find),
+                       style: .footnote, color: Theme.secondary)
+            .tint(Theme.link)
+            .padding(.leading, Space.p12)
+            .overlay(alignment: .leading) { Rectangle().fill(Theme.stroke).frame(width: 2) }
     }
 }
