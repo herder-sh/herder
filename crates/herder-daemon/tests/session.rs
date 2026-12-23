@@ -497,33 +497,6 @@ async fn two_clients_prompting_one_session_share_one_ordered_history() {
 }
 
 #[tokio::test]
-async fn a_cli_resolving_a_model_alias_is_no_switch() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut daemon = Daemon::open(dir.path(), "alias_resolved.jsonl", Default::default()).await;
-    let session = daemon.create().await;
-    let set_model = CommandBody::SetModel {
-        session_id: session.clone(),
-        model: "opus".into(),
-    };
-    let applied = daemon.manager.handle(alice(), set_model).await.unwrap();
-    assert_eq!(applied, CommandResult::Applied);
-    daemon.prompt(alice(), &session, "First.").await;
-    daemon.until_status(SessionStatus::Idle).await;
-    let switches: Vec<String> = describe(&daemon.journal(&session).await)
-        .into_iter()
-        .filter(|line| line.contains("model_switched"))
-        .collect();
-    // `claude-opus-5-6` is what `opus` stands for; the fallback to Sonnet is a switch.
-    assert_eq!(
-        switches,
-        [
-            "alice: model_switched opus",
-            "-: model_switched claude-sonnet-5-6"
-        ]
-    );
-}
-
-#[tokio::test]
 async fn streaming_items_publish_a_snapshot_then_deltas() {
     let dir = tempfile::tempdir().unwrap();
     let mut daemon = Daemon::open(dir.path(), "two_prompts.jsonl", Default::default()).await;
@@ -2910,6 +2883,61 @@ fn seed_texts(start: &StartRequest) -> Vec<String> {
             other => format!("{other:?}"),
         })
         .collect()
+}
+
+#[tokio::test]
+async fn only_the_claude_cli_resolving_its_alias_is_no_switch() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut daemon = Switching::open(
+        dir.path(),
+        &[
+            (
+                Provider::Claude,
+                Scripted::new(&["alias_resolved.jsonl", "alias_context.jsonl"]),
+            ),
+            (
+                Provider::Codex,
+                Scripted::new(&["alias_other_provider.jsonl"]),
+            ),
+            (Provider::Cursor, Scripted::new(&["alias_cursor.jsonl"])),
+        ],
+        &[
+            ("claude-a", Provider::Claude),
+            ("codex-work", Provider::Codex),
+            ("cursor-work", Provider::Cursor),
+        ],
+        Vec::new(),
+    )
+    .await;
+    let switches = |journal: Vec<Event>| -> Vec<String> {
+        journal
+            .into_iter()
+            .filter_map(|event| match event.body {
+                EventBody::ModelSwitched { model } => Some(model),
+                _ => None,
+            })
+            .collect()
+    };
+    let claude = daemon.create_on("claude-a", Some("opus"), None).await;
+    daemon.turn(&claude, "First.").await;
+    let journal = daemon.manager.read_since(&claude, 0, 1000).await.unwrap();
+    // `claude-opus-5-6` is what `opus` stands for; the fallback to Sonnet is a switch.
+    assert_eq!(switches(journal), ["claude-sonnet-5-6"]);
+    // Another provider's one-word model is no alias herder knows.
+    let codex = daemon.create_on("codex-work", Some("gpt"), None).await;
+    daemon.turn(&codex, "Second.").await;
+    let journal = daemon.manager.read_since(&codex, 0, 1000).await.unwrap();
+    assert_eq!(switches(journal), ["gpt-6-luna"]);
+    // Only the Claude CLI's aliases are known, even when another CLI reports a Claude model.
+    let cursor = daemon.create_on("cursor-work", Some("opus"), None).await;
+    daemon.turn(&cursor, "Third.").await;
+    let journal = daemon.manager.read_since(&cursor, 0, 1000).await.unwrap();
+    assert_eq!(switches(journal), ["claude-opus-5-6"]);
+    // The 1M-context variant is a different model from what `opus` stands for.
+    let long = daemon.create_on("claude-a", Some("opus"), None).await;
+    daemon.turn(&long, "Fourth.").await;
+    let journal = daemon.manager.read_since(&long, 0, 1000).await.unwrap();
+    assert_eq!(switches(journal), ["claude-opus-5-6[1m]"]);
 }
 
 #[tokio::test]
