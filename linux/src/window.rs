@@ -2347,6 +2347,12 @@ impl MainWindow {
         self.state.borrow().section.clone()
     }
 
+    /// Shows Hub's `section`, as its switcher does.
+    #[cfg(test)]
+    pub fn hub_section_for_test(&self, section: crate::hub::Section) {
+        self.hub.show_section(section);
+    }
+
     /// Every label's text on Hub, or the machine's page it shows, in order.
     pub fn hub_texts(&self) -> Vec<String> {
         let mut texts = Vec::new();

@@ -1069,16 +1069,32 @@ fn hub_hangs_each_hubs_machines_under_it_with_its_remote_access() {
         settle(Duration::from_millis(10));
         has(&window.hub_texts(), card)
     });
-    let texts = window.hub_texts();
-    let at = |wanted: &str| {
-        texts
-            .iter()
-            .position(|text| text == wanted)
-            .unwrap_or_else(|| panic!("{wanted} in {texts:?}"))
+    let in_order = |order: &[&str]| {
+        let texts = window.hub_texts();
+        let at = |wanted: &str| {
+            texts
+                .iter()
+                .position(|text| text == wanted)
+                .unwrap_or_else(|| panic!("{wanted} in {texts:?}"))
+        };
+        let places: Vec<usize> = order.iter().map(|wanted| at(wanted)).collect();
+        assert!(places.is_sorted(), "{order:?} in order in {texts:?}");
     };
-    // Each hub, then the machines that sync to it, then the others, then a Remote access
-    // card per hub.
-    let order = [
+    // Overview: each hub, what Hub holds, then a Remote access card per hub.
+    in_order(&[
+        "Hubs",
+        "home-hub",
+        "office-hub",
+        "In this hub",
+        "Machines",
+        "Remote access",
+        card,
+        "office-hub · Works only at home",
+    ]);
+    // Machines: each hub, then the machines that sync to it, then the others.
+    window.hub_section_for_test(crate::hub::Section::Machines);
+    settle(Duration::from_millis(20));
+    in_order(&[
         "Hub and machines",
         "home-hub",
         "devbox",
@@ -1087,12 +1103,9 @@ fn hub_hangs_each_hubs_machines_under_it_with_its_remote_access() {
         "studio",
         "Other machines",
         "spare",
-        "Remote access",
-        card,
-        "office-hub · Works only at home",
-    ];
-    let places: Vec<usize> = order.iter().map(|wanted| at(wanted)).collect();
-    assert!(places.is_sorted(), "{order:?} in order in {texts:?}");
+    ]);
+    assert!(!has(&window.hub_texts(), "Remote access"));
+    let texts = window.hub_texts();
     for wanted in [
         "Connected\nReachable on its network only\nKeeps session copies, secrets and provider logins",
         "On another network",
@@ -1111,8 +1124,10 @@ fn hub_hangs_each_hubs_machines_under_it_with_its_remote_access() {
         .collect();
     assert!(hubs.contains(&HostId::new("home-hub")) && hubs.contains(&HostId::new("office-hub")));
 
-    // The card opens the hub's page, titled with its name among several hubs; the owned hub
-    // offers to turn its WireGuard off, the other says why it cannot say.
+    // The card, on Overview, opens the hub's page, titled with its name among several hubs;
+    // the owned hub offers to turn its WireGuard off, the other says why it cannot say.
+    window.hub_section_for_test(crate::hub::Section::Overview);
+    settle(Duration::from_millis(20));
     let open = |name: &str| {
         window.hub_pop_to_root_for_test();
         window
@@ -1145,8 +1160,10 @@ fn hub_hangs_each_hubs_machines_under_it_with_its_remote_access() {
         assert!(has(&texts, wanted), "{wanted} in {texts:?}");
     }
 
-    // A machine's row opens its page.
+    // A machine's row, under Machines, opens its page.
     window.hub_pop_to_root_for_test();
+    window.hub_section_for_test(crate::hub::Section::Machines);
+    settle(Duration::from_millis(20));
     let devbox = window
         .hub_rows()
         .into_iter()
@@ -4368,31 +4385,39 @@ fn hub_says_what_needs_you_the_updates_and_your_devices() {
     window.show_machines(&hub_fleet());
     window.pick_for_test(crate::lists::Section::Hub);
     window.root().present();
-    until("your devices", || {
+    until("the updates", || {
         settle(Duration::from_millis(10));
-        has(&window.hub_texts(), "Your devices")
+        has(&window.hub_texts(), "Updates")
     });
-    let texts = window.hub_texts();
-    let at = |wanted: &str| {
-        texts
-            .iter()
-            .position(|text| text == wanted)
-            .unwrap_or_else(|| panic!("{wanted} in {texts:?}"))
+    let in_order = |order: &[&str]| {
+        let texts = window.hub_texts();
+        let at = |wanted: &str| {
+            texts
+                .iter()
+                .position(|text| text == wanted)
+                .unwrap_or_else(|| panic!("{wanted} in {texts:?}"))
+        };
+        let places: Vec<usize> = order.iter().map(|wanted| at(wanted)).collect();
+        assert!(places.is_sorted(), "{order:?} in order in {texts:?}");
     };
-    // What needs you first, then the machines, remote access, the updates and your devices.
+    // Overview: what needs you first, then the hub, what Hub holds, remote access and the
+    // updates.
     assert!(
-        has(&texts, "1 needs you"),
-        "the header's count in {texts:?}"
+        has(&window.hub_texts(), "1 needs you"),
+        "the header's count in {:?}",
+        window.hub_texts()
     );
-    let order = [
+    in_order(&[
         "Needs you",
         "Claude · ops is signed out on trash-can-01",
         "Sessions there can’t use it until it signs in again.",
         "Sign in…",
-        "Hub and machines",
+        "This hub",
         "herder-hub-0",
-        "Other machines",
-        "draugelis",
+        "In this hub",
+        "Devices",
+        "Machines",
+        "Providers",
         "Remote access",
         "Updates",
         "herder 0.21.0 is out",
@@ -4400,14 +4425,45 @@ fn hub_says_what_needs_you_the_updates_and_your_devices() {
         "Claude and Codex have updates",
         "On trash-can-01.",
         "Update all",
+    ]);
+    // Machines, Devices and Providers each have a section; Overview's rows open them.
+    let open_section = |title: &str| {
+        window
+            .hub_rows()
+            .into_iter()
+            .find(|row| row.title() == title)
+            .unwrap_or_else(|| panic!("Overview's {title} row"))
+            .emit_activate();
+        settle(Duration::from_millis(20));
+    };
+    open_section("Machines");
+    in_order(&[
+        "Hub and machines",
+        "herder-hub-0",
+        "Other machines",
+        "draugelis",
+    ]);
+    assert!(!has(&window.hub_texts(), "Updates"));
+    window.hub_section_for_test(crate::hub::Section::Overview);
+    settle(Duration::from_millis(20));
+    open_section("Devices");
+    in_order(&[
         "Your devices",
         "Linux",
         "On 3 machines",
         "This device",
         "iPhone",
-    ];
-    let places: Vec<usize> = order.iter().map(|wanted| at(wanted)).collect();
-    assert!(places.is_sorted(), "{order:?} in order in {texts:?}");
+        "Add a device…",
+    ]);
+    window.hub_section_for_test(crate::hub::Section::Overview);
+    settle(Duration::from_millis(20));
+    open_section("Providers");
+    let providers = crate::hub::provider_accounts(&hub_fleet());
+    assert!(!providers.is_empty(), "the fleet has accounts");
+    let (label, _) = &providers[0].accounts[0];
+    in_order(&["Provider accounts", label]);
+    window.hub_section_for_test(crate::hub::Section::Overview);
+    settle(Duration::from_millis(20));
 
     // Update updates herder when the machine is idle; Update all each CLI that can be.
     buttons(&window, "Update")[0].emit_clicked();
