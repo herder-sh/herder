@@ -245,11 +245,12 @@ public final class Fleet {
         min(max(.milliseconds(100), cost * 4), .seconds(2))
     }
 
-    /// Rebuilds the lists at most ten times a second, and with four times what the last rebuild
-    /// took between rebuilds: a fifth of the main thread at most. Opening the app replays every
-    /// session's events, thousands at once; rebuilding on each kept the main thread busy until
-    /// the system killed the app. A large fleet's rebuild, every tenth of a second as sessions
-    /// streamed, held it for most of every second, and the open transcript went blank.
+    /// Rebuilds the lists at most ten times a second, and with `listsWait` between rebuilds: a
+    /// fifth of the main thread at most, for rebuilds under half a second. Opening the app
+    /// replays every session's events, thousands at once; rebuilding on each kept the main
+    /// thread busy until the system killed the app. A large fleet's rebuild, every tenth of a
+    /// second as sessions streamed, held it for most of every second, and the open transcript
+    /// went blank.
     private func listsChanged() {
         guard listsRefresh == nil else { return }
         listsRefresh = Task {
