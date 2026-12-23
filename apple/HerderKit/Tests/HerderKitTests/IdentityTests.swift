@@ -52,6 +52,63 @@ struct ApprovalTests {
         }
     }
 
+    /// A terminal's login as its machine tells of it.
+    static func login(_ login: ApprovalRequest.Login?) -> ApprovalRequest {
+        ApprovalRequest(kind: .login, name: "trash-can-01", code: "K7Q4PD", fingerprint: fingerprint,
+                        hosts: ["10.0.4.21:7447"], login: login)
+    }
+
+    @Test func aLoginSaysWhichDeviceFromWhereAndWhen() throws {
+        let now = try #require(Timestamp.date("2026-10-29T12:03:10Z"))
+        let facts = { (client: String, address: String?, route: LoginRoute) in
+            Self.login(.known(client: client, address: address, route: route, startedAt: "2026-10-29T12:00:00Z"))
+                .facts(now: now).map(\.value)
+        }
+        let direct = facts("herder-tui/0.33.0", "203.0.113.7", .direct)
+        #expect(direct.prefix(2) == ["herder-tui/0.33.0", "203.0.113.7"])
+        #expect(direct.last?.hasSuffix("(3m ago)") == true)
+        #expect(facts("", nil, .hub).prefix(2) == ["No name given", "Not known: it comes through your hub"])
+        #expect(facts("x", "203.0.113.7", .tunnel)[1] == "203.0.113.7, as the tunnel reports it")
+        #expect(facts("x", nil, .tunnel)[1] == "Not known: it comes through a tunnel")
+        // A herder too old to tell invents nothing, and the approval says so.
+        #expect(Self.login(.untold).facts(now: now).isEmpty)
+        #expect(Self.login(.untold).untold?.contains("too old") == true)
+    }
+
+    @Test func aBrowserSaysWhenItAsked() throws {
+        let now = try #require(Timestamp.date("2026-10-29T12:00:20Z"))
+        var request = ApprovalRequest(kind: .browser, name: "hub.example.test", code: "MNPA-QRRW", fingerprint: "", hosts: [],
+                                      browser: .init(hostId: "hub", client: "Firefox on Linux",
+                                                     expiresAt: "2026-10-29T12:10:00Z", startedAt: "2026-10-29T12:00:00Z"))
+        #expect(request.facts(now: now).last?.value.hasSuffix("(just now)") == true)
+        #expect(request.untold == nil)
+        request.browser?.startedAt = nil
+        #expect(request.facts(now: now).map(\.value) == ["Firefox on Linux"])
+        #expect(request.untold?.contains("too old") == true)
+    }
+
+    @Test func onlyAMachineTooOldToTellIsApprovedWithoutDetails() async throws {
+        let refusing = { (code: ErrorCode, message: String) in
+            try await ApprovalRequest.Login.read { throw HerderError.Rejected(info: ErrorInfo(code: code, message: message)) }
+        }
+        let old = try await refusing(.badRequest, "invalid message: unknown variant `inspect_login`, expected one of `send_prompt`")
+        #expect(old == .untold)
+        await #expect(throws: HerderError.self) { try await refusing(.notFound, "no device is waiting") }
+        await #expect(throws: HerderError.self) { try await refusing(.conflict, "too many codes") }
+        await #expect(throws: HerderError.self) { try await ApprovalRequest.Login.read { .applied } }
+    }
+
+    @Test func aLoginNotLookedUpIsNotApproved() async throws {
+        guard case .opened(let fleet) = Profile.open(at: temporaryProfile(), client: "test") else {
+            Issue.record("no profile")
+            return
+        }
+        let authenticator = FakeAuthenticator()
+        await #expect(throws: HerderError.self) { try await fleet.lookedUp(Self.login(nil)) }
+        await #expect(throws: HerderError.self) { try await fleet.approve(Self.login(nil), with: authenticator) }
+        #expect(authenticator.signed.isEmpty)
+    }
+
     @Test func aMachinesLinkNamesIt() throws {
         let url = try #require(URL(string: "herder://own?host=10.0.4.17%3A7447&host=new-server.local%3A7447&fp=\(Self.fingerprint)&code=K7Q4PD&name=new-server"))
         #expect(AppLink(url: url) == .approve(ApprovalRequest(
