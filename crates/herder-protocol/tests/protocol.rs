@@ -573,6 +573,9 @@ fn client_fixtures() -> Vec<ClientMessage> {
         command(CommandBody::RefuseAction {
             request_id: "01J9REQUEST".into(),
         }),
+        command(CommandBody::InspectLogin {
+            code: "K7Q-4PD".into(),
+        }),
         command(CommandBody::ApproveLogin {
             code: "K7Q-4PD".into(),
             assertion: Box::new(assertion()),
@@ -1571,6 +1574,33 @@ fn server_fixtures() -> Vec<ServerMessage> {
         },
         ServerMessage::CommandAccepted {
             command_id: CommandId::new("01J9COMMAND"),
+            result: CommandResult::WaitingLogin {
+                client: "herder-tui/0.7.0".into(),
+                address: Some("203.0.113.7".into()),
+                route: LoginRoute::Direct,
+                started_at: "2026-10-03T12:00:00Z".parse().unwrap(),
+            },
+        },
+        ServerMessage::CommandAccepted {
+            command_id: CommandId::new("01J9COMMAND"),
+            result: CommandResult::WaitingLogin {
+                client: "herder-tui/0.7.0".into(),
+                address: Some("203.0.113.7".into()),
+                route: LoginRoute::Tunnel,
+                started_at: "2026-10-03T12:00:00Z".parse().unwrap(),
+            },
+        },
+        ServerMessage::CommandAccepted {
+            command_id: CommandId::new("01J9COMMAND"),
+            result: CommandResult::WaitingLogin {
+                client: "herder-tui/0.7.0".into(),
+                address: None,
+                route: LoginRoute::Hub,
+                started_at: "2026-10-03T12:00:00Z".parse().unwrap(),
+            },
+        },
+        ServerMessage::CommandAccepted {
+            command_id: CommandId::new("01J9COMMAND"),
             result: CommandResult::LoginApproved {
                 device_id: DeviceId::new("01J9DEVICE"),
                 client: "herder-tui/0.7.0".into(),
@@ -1581,6 +1611,7 @@ fn server_fixtures() -> Vec<ServerMessage> {
             result: CommandResult::BrowserLoginRequest {
                 hostname: "hub.example.test".into(),
                 client: "Safari on macOS".into(),
+                started_at: Some("2026-10-03T12:00:00Z".parse().unwrap()),
                 expires_at: "2026-10-03T12:10:00Z".parse().unwrap(),
             },
         },

@@ -122,8 +122,8 @@ pub use secrets::{
 pub use server::{
     Account, ApprovalRequest, BrowserSession, CommandResult, DirectoryEntry, ErrorCode, ErrorInfo,
     FailoverSettings, FleetHost, HostNeed, HostReplication, HostUsage, HubStatus, HubVolume,
-    LinkedHub, ProviderStatus, QueuedPrompt, Role, ServerHello, ServerMessage, SessionHead,
-    Terminal, TerminalPurpose, UsageWindow, UserDevice, UserInfo,
+    LinkedHub, LoginRoute, ProviderStatus, QueuedPrompt, Role, ServerHello, ServerMessage,
+    SessionHead, Terminal, TerminalPurpose, UsageWindow, UserDevice, UserInfo,
 };
 pub use settings::{
     BackupSettings, DaemonSettings, FollowUpSettings, HERDER_MCP_SERVER, HubWorkSettings,
