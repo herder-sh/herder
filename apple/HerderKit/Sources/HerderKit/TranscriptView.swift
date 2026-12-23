@@ -128,6 +128,8 @@ struct TranscriptBlockView: View {
             NoticeLine(notice: notice)
         case .failure(let failure):
             FailureBlock(failure: failure, fleet: fleet, key: key)
+        case .note(let id, let line, let text):
+            NoteLine(id: id, line: line, text: text)
         case .held(_, let text):
             HeldMessage(text: text)
         case .question(let question):
@@ -215,7 +217,7 @@ final class FoldSpot {
 }
 
 /// A line in secondary text with a chevron that opens what it folds, kept by id.
-private struct Disclosure: View {
+struct Disclosure: View {
     let title: String
     let id: String
     @Environment(\.transcriptExpanded) private var expanded

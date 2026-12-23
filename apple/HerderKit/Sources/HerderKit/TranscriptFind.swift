@@ -78,7 +78,7 @@ struct TranscriptFind: Equatable {
     /// The folds a match in `block` opens to show: a turn's work.
     func opens(_ block: TranscriptBlock) -> [String] {
         switch block {
-        case .work: [block.id]
+        case .work, .note: [block.id]
         default: []
         }
     }
@@ -103,6 +103,7 @@ extension TranscriptBlock {
         case .notice(let notice): [notice.text, notice.detail ?? ""].joined(separator: "\n")
         case .failure(let failure): [failure.line, failure.error.message].joined(separator: "\n")
         case .held(_, let text): text
+        case .note(_, let line, let text): [line, text].joined(separator: "\n")
         case .question(let question): ([question.text] + question.choices).joined(separator: "\n")
         case .work(let work): work.blocks.map(\.searchText).joined(separator: "\n")
         case .working, .handoff: ""
