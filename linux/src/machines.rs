@@ -453,8 +453,8 @@ impl Machines {
         let dialog = adw::AlertDialog::builder()
             .heading("Add machine")
             .body(
-                "On your iPhone or Mac, open herder and tap Add › A device of yours, then Copy \
-                 Link, and paste it here. That device then approves this one with your passkey.",
+                "Paste a link from a device you already use herder on. To get it there: Hub › + \
+                 › A device of yours › Copy link. Then sign in with your passkey.",
             )
             .extra_child(&fields)
             .default_response("sign-in")

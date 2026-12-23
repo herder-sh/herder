@@ -109,6 +109,19 @@ textarea {
   font-size: 12px;
 }
 
+/* Where the link comes from: numbered steps on a card. */
+.welcome-card .where {
+  margin: 0;
+  padding: 12px 14px 12px 32px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 14px;
+}
+
 /* Forms */
 
 form,

@@ -1750,3 +1750,96 @@ async fn the_hub_area_holds_devices_machines_and_providers_and_old_places_open_i
     drop(handle);
     root.remove();
 }
+
+#[wasm_bindgen_test]
+async fn a_broken_link_says_what_is_wrong_and_where_to_get_a_good_one() {
+    // No machine needed: the page reads the link before it reaches anything.
+    let profile = format!("herder-web-bad-link-{}", js_sys::Date::now());
+    let (root, handle) = mount(&profile, passkeys(""));
+    find_text(&root, "[data-help=where-to-get]", "A device of yours").await;
+    let paste = find(&root, "textarea#paste").await;
+    type_into(&paste, "herder://fleet?person=Robin");
+    let said = find_text(&root, "p.error", "This link is incomplete").await;
+    assert!(
+        said.text_content()
+            .unwrap()
+            .contains("Hub › + › A device of yours › Copy link"),
+        "{}",
+        said.text_content().unwrap()
+    );
+    assert!(
+        root.query_selector("button[data-action=passkey]")
+            .unwrap()
+            .is_none()
+    );
+    type_into(&paste, "my laptop");
+    find_text(&root, "p.error", "That isn't a herder link").await;
+    drop(handle);
+    root.remove();
+}
+
+#[wasm_bindgen_test]
+async fn a_hub_that_refuses_browsers_or_is_off_says_both_and_what_to_do() {
+    let (Some(daemon), Some(refusing)) = (daemon(), option_env!("HERDER_BROWSER_REFUSING")) else {
+        wasm_bindgen_test::console_log!("no daemon given: run examples/browser_daemon first");
+        return;
+    };
+    let profile = format!("herder-web-refused-{}", js_sys::Date::now());
+    let (root, handle) = mount(&profile, passkeys(daemon.passkey));
+    // A listener that answers the upgrade with 403, as a hub before v0.32.0 does: the browser
+    // hears only that the WebSocket failed, so it names both causes.
+    paste(&root, refusing, daemon.fingerprint).await;
+    let said = find_text(&root, "p.error[role=alert]", "v0.32.0").await;
+    let said = said.text_content().unwrap();
+    assert!(said.contains("Can't reach your hub or machine"), "{said}");
+    assert!(!said.contains("WebSocket"), "{said}");
+    // Nothing listening at all says the same.
+    paste(&root, "ws://127.0.0.1:9", daemon.fingerprint).await;
+    find_text(
+        &root,
+        "p.error[role=alert]",
+        "Check that it's on and online",
+    )
+    .await;
+    drop(handle);
+    root.remove();
+}
+
+#[wasm_bindgen_test]
+async fn adding_a_device_says_what_to_do_on_each_kind_and_copies_its_link() {
+    let Some(daemon) = daemon() else {
+        wasm_bindgen_test::console_log!("no daemon given: run examples/browser_daemon first");
+        return;
+    };
+    let profile = format!("herder-web-add-device-{}", js_sys::Date::now());
+    let (root, handle) = mount(&profile, passkeys(daemon.passkey));
+    sign_in(&root, &daemon).await;
+    find(&root, "nav.sidebar .machines .reach.online").await;
+    click(&root, "button[data-action=you]").await;
+    click(&root, "button[data-action=add-device]").await;
+    let sheet = find(&root, "[data-sheet=add-device]").await;
+
+    // A browser is what it offers first, with what to do there.
+    find(&sheet, "button[data-device=browser][aria-pressed=true]").await;
+    find_text(
+        &sheet,
+        "[data-help=instruction]",
+        "Open herder.sh/app on it and paste this link.",
+    )
+    .await;
+    click(&sheet, "button[data-device=phone]").await;
+    find_text(&sheet, "[data-help=instruction]", "scan this code").await;
+    click(&sheet, "button[data-device=computer]").await;
+    find_text(&sheet, "[data-help=instruction]", "paste this link").await;
+
+    // Copy link is the sheet's main action, beside the code.
+    find(&sheet, ".share .qr").await;
+    find(&sheet, ".share button.primary[data-action=copy-fleet]").await;
+    let link = value_of(&sheet, "textarea[data-link=fleet]").await;
+    assert!(link.starts_with("herder://fleet?"), "{link}");
+    // It says when the link stops working only when the link carries a time.
+    let expires = sheet.query_selector("[data-help=expires]").unwrap();
+    assert_eq!(expires.is_some(), link.contains("until="), "{link}");
+    drop(handle);
+    root.remove();
+}
