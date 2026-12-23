@@ -1719,8 +1719,11 @@ impl SessionView {
         self.page.set_title(&title);
         self.title.set_title(&title);
         // What a personal agent does on its own does not show, unless a message of its
-        // person's waits for it.
-        let unseen = !state.activity && session.hidden_turn() && self.queue.texts().is_empty();
+        // person's waits for it. Until its prompt is known, a turn may be such a one.
+        let unseen = session.personal_agent
+            && !state.activity
+            && (session.hidden_turn() || !session.running())
+            && self.queue.texts().is_empty();
         let status = match state.status {
             SessionStatus::Running if unseen => SessionStatus::Idle,
             status => status,
