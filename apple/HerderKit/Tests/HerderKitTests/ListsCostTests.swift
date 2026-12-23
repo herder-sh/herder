@@ -54,6 +54,15 @@ struct ListsCostTests {
         #expect(took < .milliseconds(120), "took \(took)")
     }
 
+    /// The lists wait four times what their last rebuild took before the next, so rebuilding
+    /// takes a fifth of the main thread at most; never less than a tenth of a second, nor more
+    /// than two.
+    @Test func theListsWaitFourTimesTheirLastRebuild() {
+        #expect(Fleet.listsWait(after: .milliseconds(5)) == .milliseconds(100))
+        #expect(Fleet.listsWait(after: .milliseconds(150)) == .milliseconds(600))
+        #expect(Fleet.listsWait(after: .seconds(3)) == .seconds(2))
+    }
+
     /// `turns` turns of prose, tool calls and an agent each; the last one still running.
     static func coordinator(turns: Int) -> [EventBody] {
         func item(_ id: String, _ turn: String, _ body: ItemBody) -> EventBody {
