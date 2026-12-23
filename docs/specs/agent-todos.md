@@ -1,41 +1,44 @@
-# P43 · The personal agent's to-dos
+# P43 · Native tasks
 
 A person sends their personal agent many requests at once and loses none. Each request
-becomes one or more **to-dos**. The agent keeps working until each to-do is done with a
-checked result, and the person sees the list in the apps.
+becomes one or more **tasks**. The agent keeps working until each task is done with a checked
+result, and the person sees one list of tasks in the apps. A Basecamp to-do or a Jira issue
+is a reference on a task, not a second kind of task.
 
-To-dos are the personal agent's **ledger** ([personal-agent.md](personal-agent.md), Decided
-in P39.5), grown in place. No second store is added. They are not the tracker tasks of P42
-(`list_tasks`), but a to-do can link to one.
+Native tasks are the personal agent's **ledger** ([personal-agent.md](personal-agent.md),
+Decided in P39.5), grown in place. No second store is added. In code and on the wire they
+stay `LedgerEntry`; people see them as **Tasks**.
 
 ## Decisions
 
-### A to-do
+### A task
 
-- A to-do is a ledger entry. In code and on the wire it stays `LedgerEntry`, and the apps
-  call it a **to-do**.
-- One request can become one to-do or ten. A to-do and a session are not one to one: a
-  to-do lists any number of **sessions**, and one session can appear on several to-dos.
+- A task is a ledger entry. One request can become one task or ten. A task and a session are
+  not one to one: a task lists any number of **sessions**, and one session can appear on
+  several tasks.
 - The new fields are:
   - `from`: the prompt ids of the person's messages it came from
-  - `refs`: links to what it is about, such as a Basecamp to-do, a Jira issue, or any URL,
-    each with an optional kind and title
+  - `refs`: what it is about. A ref is a Basecamp to-do or Jira issue (tracker and task id, as
+    P42's `TaskRef`) or any URL, with an optional title, and is either **completes** (this
+    task finishes that item) or **related**
   - `evidence`: what shows it is done
   - `blocked_on`: what it waits for, one of: a session, a question to the person, a **PR**
     (waiting on CI or a review), or a free-text outside wait
 - A new status, **open**, means created but not yet worked on. The statuses are open,
   active, blocked, done and dropped.
-- **References are links only.** herder creates, comments on and completes nothing in
-  Basecamp or Jira for a to-do. A ref's kind and id leave room to do that later.
+- **The agent owns its tasks.** It creates, changes and completes them. The person does not
+  tick, drop or add tasks in the app: they tell the agent.
+- **Native tasks are never created in or mirrored to a tracker.** The only thing herder writes
+  to a tracker for a native task is the write-back below.
 
 ### Nothing is lost
 
 - The hub knows the prompt id of every message it forwards to the agent. When the turn a
-  message started ends and no to-do names that prompt id in `from`, the hub sends the agent
-  **one** note listing those messages: add a to-do, or answer `(quiet)` when one needs none.
+  message started ends and no task names that prompt id in `from`, the hub sends the agent
+  **one** note listing those messages: add a task, or answer `(quiet)` when one needs none.
   A burst of messages gives one note. Each message is noted at most once.
-- That check only finds a message with no to-do at all. So the agent's rules require it to
-  go through the whole of each message and answer with the to-dos it made from it, one line
+- That check only finds a message with no task at all. So the agent's rules require it to
+  go through the whole of each message and answer with the tasks it made from it, one line
   each. A request it missed then shows in its reply, where the person can catch it.
 - The hub's capture and pick-up notes are **agent notes**, like the notes about sessions. The
   personal agent's chat hides them, as it hides other agent notes and quiet replies.
@@ -44,51 +47,87 @@ in P39.5), grown in place. No second store is added. They are not the tracker ta
 
 ### The loop
 
-- A to-do is **idle** only while none of its sessions is running. The end of one of its
-  sessions is not a sign that the to-do is done: the agent gets a note about that session as
-  today, and the to-do stays as it is until the agent changes it.
-- An open or active to-do that is idle, and that has not changed for 15 minutes, brings the agent back to it with a note. The gap then grows to 60 and then 240
-  minutes. After the third note the hub sends no more and marks the to-do **stalled**,
+- A task is **idle** only while none of its sessions is running. The end of one of its
+  sessions is not a sign that the task is done: the agent gets a note about that session as
+  today, and the task stays as it is until the agent changes it.
+- An open or active task that is idle, and that has not changed for 15 minutes, brings the agent back to it with a note. The gap then grows to 60 and then 240
+  minutes. After the third note the hub sends no more and marks the task **stalled**,
   which the person sees.
-- A blocked to-do gets no notes and is never marked stalled. The agent gets one note when
+- A blocked task gets no notes and is never marked stalled. The agent gets one note when
   what it waits for moves: the session it is blocked on ends, its question is answered, or
   its PR's state changes (checks finish, a review comes in, it merges or closes), as the hub
   already tracks PRs. A free-text wait gets one note after 24 hours, so it is looked at
   again.
-- Any change to a to-do resets its notes.
+- Any change to a task resets its notes.
 
 ### Done is checked
 
-- `done` is refused unless the to-do has `evidence`: a merged PR, a deploy, or an answer
+- `done` is refused unless the task has `evidence`: a merged PR, a deploy, or an answer
   given.
 - A PR URL given as evidence must be merged. The hub checks this against the PR state it
   already tracks.
+
+### Write-back to the tracker
+
+When a task is **done** (its evidence checked), herder updates each ref marked **completes**:
+
+- **Basecamp:** it completes the to-do. **Jira:** it moves the issue to its done status. It
+  then adds one short comment: the result in a sentence and its evidence link.
+- Only on a verified done: never on dropped, stalled or blocked. At most once per task and
+  ref, also across retries and restarts: the hub records each write-back before it is made
+  and never repeats one it recorded as made.
+- Not for a ref that is only related, and not for an item another unfinished task also
+  references as completes.
+- Through the person's own tracker connection (P42's "your connection"), with its
+  permissions. herder never uses the project connection for this.
+- When it fails, when the person has no connection to that tracker, or when Jira's done
+  transition is missing or ambiguous (none, or more than one into the done category), herder
+  leaves the item alone and shows why on the task.
+- The comment is plain and short: no session ids, internal notes or transcript text, and
+  nothing about customers or end users. It is built from the task's goal and evidence link
+  only, not from free text the agent writes.
+- Tests use fake trackers only, never a real client's items.
+- This replaces, for native tasks only, P42's rule that herder never completes a tracker
+  item. P42's own runs keep their comments and hand-back.
 
 ### Migration
 
 - A store migration adds the new columns. Existing entries keep their status, get empty
   `from`, `refs` and `evidence`, and their session becomes the first of their `sessions`.
 
-### In the apps
+### One list of tasks
 
-- The person sees their to-dos on Mac, iPhone and Linux. The web is `todo` until P40 picks
-  it up. Each to-do shows its status, sessions, refs, evidence and the message it came from.
-- Where the list lives, whether the person can tick or drop a to-do themselves, and whether
-  a stalled to-do sends a push notification are open questions for the owner (below), and
-  are settled before P43.3.
+- The Tasks screen (P42.8) becomes **one list**: the person's native tasks, plus tracker items
+  that no native task references yet. A tracker item shows its source (Basecamp or Jira).
+  When a native task references it, it shows only as that task's reference, never as a second
+  row.
+- **Start** on a tracker item creates a native task that references it as completes, from its
+  title and URL, and gives it to the person's agent.
+- Each task shows its status, sessions, references, evidence, the message it came from, and,
+  where set, stalled or a write-back that did not happen and why. There is no tick, drop or
+  add in the app.
+- Mac, iPhone and Linux. The web is `todo` until P40 picks it up.
 
-### Open questions for the owner
+### Push
 
-1. Should to-dos be a third section of the Tasks screen, or a screen of their own next to
-   the agent's chat? Proposed: the Tasks screen, so there is one to-do list.
-2. Can the person tick, drop or add a to-do in the app, or only through the agent?
-   Proposed: tick and drop in the app, with the agent getting a note.
-3. Should a stalled to-do send a push notification? Proposed: no, only the mark.
+- The person gets a push notification when a task **stalls**, or becomes **blocked on them**:
+  a question or decision of theirs, or an approval only they can give. One push per
+  occurrence; it opens that task. No push for any other change.
+
+### Open question
+
+- **Start without a personal agent.** Start hands the new task to the person's agent, but
+  the Personal agent integration can be off, and P42's agent tasks (assigned to the herder
+  account) run as hub runs with no personal agent. Proposed: while the person has no agent,
+  Start keeps P42's behaviour (a hand run), and the item stays a tracker row with that run's
+  state; P42's agent tasks stay hub runs and show in the list marked "For the agent". Needs
+  the owner's yes before P43.3 builds Start.
 
 ## Work items
 
 | Item | Scope |
 | --- | --- |
-| [P43.1 · [CONTRACT] To-dos in the ledger](https://github.com/herder-sh/herder/issues/1380) | `LedgerEntrySpec` gains `sessions`, `from`, `refs`, `evidence`, `blocked_on` (session, question, PR or text) and status `open`, all compatible with older peers. Hub store migration. |
-| [P43.2 · The hub keeps the agent on its to-dos](https://github.com/herder-sh/herder/issues/1381) | The uncovered-message note, the stalled-to-do notes with backoff (idle only when no session runs), the blocked wake-up including PR state changes, the rule to list a message's to-dos back to the person, both notes hidden as agent notes, the done check, and the agent's rules and `ledger` tool text. |
-| [P43.3 · To-dos in the apps](https://github.com/herder-sh/herder/issues/1382) | The person's to-dos on Mac, iPhone and Linux, as settled by the open questions. |
+| [P43.1 · [CONTRACT] Tasks in the ledger](https://github.com/herder-sh/herder/issues/1380) | `LedgerEntrySpec` gains `sessions`, `from`, `refs` (tracker item or URL, completes or related), `blocked_on` (session, question, PR or text) and status `open`, all compatible with older peers. Hub store migration. |
+| [P43.2 · The hub keeps the agent on its tasks](https://github.com/herder-sh/herder/issues/1381) | The uncovered-message note, the stalled-task notes with backoff (idle only when no session runs), the blocked wake-up including PR state changes, the rule to list a message's tasks back to the person, both notes hidden as agent notes, the done check, and the agent's rules and `ledger` tool text. |
+| [P43.3 · Tasks in the apps](https://github.com/herder-sh/herder/issues/1382) | One Tasks list on Mac, iPhone and Linux: native tasks and unreferenced tracker items, Start creating a native task, read-only for the person. |
+| P43.4 · Write-back and pushes | Completing and commenting on **completes** refs on verified done, once, through the person's connection; the stall and blocked-on-you pushes. |
