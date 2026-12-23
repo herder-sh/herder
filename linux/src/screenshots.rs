@@ -3425,10 +3425,11 @@ fn trackers_screenshots() {
     capture(&window.root(), &dir.join("task-source.png"));
 }
 
-/// Tasks (P42.8), against a hub listing a task in every state: both sections in dark and
-/// light, Start's project menu on an unlinked task, a refused Start, and a project's count
-/// with Tasks filtered to it: `cargo test -p herder-gtk tasks_screenshots -- --ignored` writes
-/// them to `docs/screenshots/linux-tasks/`.
+/// Tasks (P42.8, one list in P43.3), against a hub listing the person's native tasks and a
+/// tracker task in every state: the list in dark and light, native tasks opened, Start's
+/// project menu on an unlinked task, a refused Start, and a project's count with Tasks
+/// filtered to it: `cargo test -p herder-gtk tasks_screenshots -- --ignored` writes them to
+/// `docs/screenshots/linux-tasks/`.
 #[gtk::test]
 #[ignore = "writes the PR's screenshots; needs a display"]
 fn tasks_screenshots() {
@@ -3451,6 +3452,31 @@ fn tasks_screenshots() {
         capture(&window.root(), &dir.join(format!("tasks-{name}.png")));
     }
     style.set_color_scheme(adw::ColorScheme::ForceDark);
+    // Native tasks opened: one under way with its session, reference and the messages it came
+    // from; one done, with its evidence and the write-back that failed.
+    let mut expanders: Vec<adw::ExpanderRow> = Vec::new();
+    crate::window::find_all_for_test(&window.tasks_page_for_test(), &mut expanders);
+    for goal in ["Fix the flaky checkout test", "Update the pricing table"] {
+        expanders
+            .iter()
+            .find(|row| row.title() == goal)
+            .expect("the native task")
+            .set_expanded(true);
+    }
+    settle(Duration::from_millis(800));
+    capture(&window.root(), &dir.join("native-tasks-open.png"));
+    // The end of the list: For the agent, and the done task opened.
+    let mut scrolls: Vec<gtk::ScrolledWindow> = Vec::new();
+    crate::window::find_all_for_test(&window.tasks_page_for_test(), &mut scrolls);
+    let end = scrolls.first().expect("the list").vadjustment();
+    end.set_value(end.upper());
+    settle(Duration::from_millis(800));
+    capture(&window.root(), &dir.join("native-task-done.png"));
+    end.set_value(0.0);
+    for row in &expanders {
+        row.set_expanded(false);
+    }
+    settle(Duration::from_millis(500));
     let mut menus: Vec<gtk::MenuButton> = Vec::new();
     crate::window::find_all_for_test(&window.tasks_page_for_test(), &mut menus);
     let menu = menus
