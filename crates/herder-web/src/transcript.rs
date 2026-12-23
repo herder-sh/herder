@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 
+use herder_client_core::AgentView;
 use herder_protocol::{
     Account, CiStatus, ErrorClass, Item, ItemBody, ItemId, Mergeable, PrState, PromptId,
     PullRequest, QueuedPrompt, ReviewStatus, SessionHead, SessionId, SessionStatus,
@@ -54,6 +55,22 @@ pub fn checkpoints(entries: &[Entry]) -> Vec<Checkpoint> {
         }
     }
     out
+}
+
+/// The first entry to show so that about `count` of those before `end` show, by how each does
+/// in a personal agent's chat; none in `views` is shown whole.
+pub fn window_start(views: &[AgentView], end: usize, count: usize) -> usize {
+    let mut left = count;
+    for at in (0..end).rev() {
+        if views.get(at) == Some(&AgentView::Hidden) {
+            continue;
+        }
+        if left == 0 {
+            return at + 1;
+        }
+        left -= 1;
+    }
+    0
 }
 
 /// `text` on one line: its lines trimmed, blank ones dropped, joined by a space.
@@ -948,6 +965,18 @@ mod tests {
         let mut session = Session::default();
         session.apply(&events(bodies));
         session
+    }
+
+    #[test]
+    fn a_window_counts_only_what_the_chat_shows() {
+        use AgentView::{Folded, Hidden, Shown};
+        let views = [Hidden, Shown, Hidden, Hidden, Folded, Shown, Hidden];
+        // The two that show, and what is hidden before them.
+        assert_eq!(window_start(&views, 7, 2), 2);
+        // Nothing that shows is before the last: no more to offer.
+        assert_eq!(window_start(&views, 7, 3), 0);
+        assert_eq!(window_start(&[], 200, 150), 50);
+        assert_eq!(window_start(&[], 100, 150), 0);
     }
 
     fn user(id: &str, text: &str) -> EventBody {
