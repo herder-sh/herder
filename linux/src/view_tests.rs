@@ -6534,7 +6534,6 @@ fn a_native_task_shows_its_detail_read_only_and_holds_the_items_it_references() 
         "Completes · Basecamp · PR open",
         "Related · Link",
         "From 2 of your messages in the agent’s chat",
-        "Evidence",
     ] {
         assert!(has(&texts, wanted), "{wanted} in {texts:?}");
     }
@@ -6751,7 +6750,7 @@ fn tasks_audit_screenshots() {
         );
         entry.stalled = i % 9 == 1;
         if entry.spec.status == LedgerStatus::Blocked {
-            entry.spec.blocked_on = Some(if i % 2 == 0 {
+            entry.spec.blocked_on = Some(Box::new(if i % 2 == 0 {
                 LedgerWait::Text {
                     text: "the vendor's reply".to_owned(),
                 }
@@ -6759,7 +6758,7 @@ fn tasks_audit_screenshots() {
                 LedgerWait::Pr {
                     url: "https://github.com/herder-sh/demo/pull/77".to_owned(),
                 }
-            });
+            }));
         }
         entries.push(entry);
     }

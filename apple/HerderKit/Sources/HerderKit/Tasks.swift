@@ -277,9 +277,16 @@ enum TaskWords {
         }
     }
 
-    /// Whether a piece of evidence is a link to open.
-    static func isLink(_ evidence: String) -> Bool {
-        evidence.hasPrefix("https://") || evidence.hasPrefix("http://")
+    /// A piece of evidence's row: what it says, what kind it is, and the page it opens, if
+    /// any. Nil for a kind newer than this build.
+    static func evidence(_ evidence: LedgerEvidence) -> (text: String, kind: String, url: String?)? {
+        switch evidence {
+        case .pr(let url): return (text: url, kind: "Pull request", url: url)
+        case .deploy(let url): return (text: url, kind: "Deploy", url: url)
+        case .answer(let text): return (text: text, kind: "Answer", url: nil)
+        case .other(let text): return (text: text, kind: "Evidence", url: nil)
+        case .unknown: return nil
+        }
     }
 }
 
@@ -638,8 +645,8 @@ struct NativeTaskRow: View {
             } accessories: { EmptyView() }
             .help(shown.url)
         }
-        ForEach(Array(spec.evidence.enumerated()), id: \.offset) { _, evidence in
-            DataRow(title: evidence, subtitle: "Evidence", open: opener(evidence)) {
+        ForEach(Array(spec.evidence.compactMap(TaskWords.evidence).enumerated()), id: \.offset) { _, evidence in
+            DataRow(title: evidence.text, subtitle: evidence.kind, open: opener(evidence.url)) {
                 Image(systemName: "checkmark.seal").foregroundStyle(Theme.tertiary).frame(width: 20)
             } accessories: { EmptyView() }
         }
@@ -650,9 +657,9 @@ struct NativeTaskRow: View {
         }
     }
 
-    /// Opens a piece of evidence that is a link; nil for one that is not.
-    private func opener(_ evidence: String) -> (() -> Void)? {
-        guard TaskWords.isLink(evidence), let url = URL(string: evidence) else { return nil }
+    /// Opens a piece of evidence's page; nil for one with none.
+    private func opener(_ page: String?) -> (() -> Void)? {
+        guard let page, let url = URL(string: page) else { return nil }
         return { openURL(url) }
     }
 }

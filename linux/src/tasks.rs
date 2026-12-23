@@ -24,9 +24,10 @@ use adw::prelude::*;
 use gtk::glib;
 use herder_client_core::{ConnectionState, Machine};
 use herder_protocol::{
-    CommandBody, CommandResult, HostId, LedgerEntry, LedgerEntryId, LedgerRef, LedgerRefRole,
-    LedgerRefTarget, LedgerStatus, LedgerWait, LedgerWriteBack, LedgerWriteBackState, ProjectId,
-    SessionId, TaskRef, TaskSection, TaskState, Tracker, TrackerTask,
+    CommandBody, CommandResult, HostId, LedgerEntry, LedgerEntryId, LedgerEvidence, LedgerRef,
+    LedgerRefRole, LedgerRefTarget, LedgerStatus, LedgerWait, LedgerWriteBack,
+    LedgerWriteBackState, ProjectId, SessionId, TaskRef, TaskSection, TaskState, Tracker,
+    TrackerTask,
 };
 
 use crate::design::{self, Kind, Tone};
@@ -293,7 +294,7 @@ pub fn write_back_failure(write_back: &LedgerWriteBack) -> Option<String> {
             write_back.task.task_id,
             sentence(reason)
         )),
-        LedgerWriteBackState::Done { .. } => None,
+        LedgerWriteBackState::Pending | LedgerWriteBackState::Made { .. } => None,
     }
 }
 
@@ -407,9 +408,16 @@ pub fn from_words(count: usize) -> Option<String> {
     }
 }
 
-/// Whether a piece of evidence is a link to open.
-pub fn is_link(evidence: &str) -> bool {
-    evidence.starts_with("https://") || evidence.starts_with("http://")
+/// A piece of evidence's row: what it says, what kind it is, and the page it opens, if any.
+/// None for a kind newer than this build.
+pub fn evidence_words(evidence: &LedgerEvidence) -> Option<(String, &'static str, Option<String>)> {
+    match evidence {
+        LedgerEvidence::Pr { url } => Some((url.clone(), "Pull request", Some(url.clone()))),
+        LedgerEvidence::Deploy { url } => Some((url.clone(), "Deploy", Some(url.clone()))),
+        LedgerEvidence::Answer { text } => Some((text.clone(), "Answer", None)),
+        LedgerEvidence::Other { text } => Some((text.clone(), "Evidence", None)),
+        LedgerEvidence::Unknown => None,
+    }
 }
 
 /// A session's name, as the machines list it: its title, its task, or "Session".
@@ -1008,18 +1016,17 @@ impl TasksPage {
             link.connect_activated(move |_| page.open_url(&url));
             row.add_row(&link);
         }
-        for evidence in &spec.evidence {
-            let link = is_link(evidence);
+        for (text, kind, url) in spec.evidence.iter().filter_map(evidence_words) {
             let shown = design::status_row(
-                evidence,
-                "Evidence",
+                &text,
+                kind,
                 None,
                 Some(&gtk::Image::from_icon_name("checkbox-checked-symbolic").upcast()),
                 &[],
-                link,
+                url.is_some(),
             );
-            if link {
-                let (page, url) = (self.clone(), evidence.clone());
+            if let Some(url) = url {
+                let page = self.clone();
                 shown.connect_activated(move |_| page.open_url(&url));
             }
             row.add_row(&shown);
@@ -1286,8 +1293,8 @@ pub mod fixtures {
 #[cfg(test)]
 pub mod ledger_fixtures {
     use herder_protocol::{
-        HostId, LedgerEntry, LedgerEntryId, LedgerEntrySpec, LedgerRef, LedgerRefRole,
-        LedgerRefTarget, LedgerSession, LedgerStatus, LedgerWait, LedgerWriteBack,
+        HostId, LedgerEntry, LedgerEntryId, LedgerEntrySpec, LedgerEvidence, LedgerKind, LedgerRef,
+        LedgerRefRole, LedgerRefTarget, LedgerSession, LedgerStatus, LedgerWait, LedgerWriteBack,
         LedgerWriteBackState, PromptId, QuestionId, SessionId, TaskRef, Timestamp, Tracker,
     };
 
@@ -1307,11 +1314,16 @@ pub mod ledger_fixtures {
                 refs: Vec::new(),
                 evidence: Vec::new(),
                 blocked_on: None,
+                kind: LedgerKind::Work,
+                answer: None,
+                tasks: true,
             },
             created_at: at,
             updated_at: at,
             stalled: false,
             write_backs: Vec::new(),
+            answered_at: None,
+            seen_at: None,
         }
     }
 
@@ -1360,18 +1372,18 @@ pub mod ledger_fixtures {
             role: LedgerRefRole::Completes,
             title: None,
         }];
-        search.spec.blocked_on = Some(LedgerWait::Pr {
+        search.spec.blocked_on = Some(Box::new(LedgerWait::Pr {
             url: "https://github.com/herder-sh/demo/pull/1412".to_owned(),
-        });
+        }));
         let mut colour = entry(
             "t-3",
             "Choose the new logo colour",
             LedgerStatus::Blocked,
             30,
         );
-        colour.spec.blocked_on = Some(LedgerWait::Question {
+        colour.spec.blocked_on = Some(Box::new(LedgerWait::Question {
             question_id: QuestionId::new("q-colour"),
-        });
+        }));
         let mut notes = entry("t-4", "Draft the release notes", LedgerStatus::Active, 20);
         notes.stalled = true;
         let sidebar = entry("t-5", "Tidy the docs sidebar", LedgerStatus::Open, 10);
@@ -1382,7 +1394,9 @@ pub mod ledger_fixtures {
             role: LedgerRefRole::Completes,
             title: None,
         }];
-        pricing.spec.evidence = vec!["https://github.com/herder-sh/demo/pull/1400".to_owned()];
+        pricing.spec.evidence = vec![LedgerEvidence::Pr {
+            url: "https://github.com/herder-sh/demo/pull/1400".to_owned(),
+        }];
         pricing.write_backs = vec![LedgerWriteBack {
             task: item(Tracker::Basecamp, "7003"),
             state: LedgerWriteBackState::Failed {
@@ -1741,8 +1755,18 @@ mod tests {
             from_words(2).as_deref(),
             Some("From 2 of your messages in the agent’s chat")
         );
-        assert!(is_link("https://github.com/herder-sh/demo/pull/1400"));
-        assert!(!is_link("answered in the chat"));
+        let pr = "https://github.com/herder-sh/demo/pull/1400".to_owned();
+        assert_eq!(
+            evidence_words(&LedgerEvidence::Pr { url: pr.clone() }),
+            Some((pr.clone(), "Pull request", Some(pr)))
+        );
+        assert_eq!(
+            evidence_words(&LedgerEvidence::Answer {
+                text: "answered in the chat".to_owned()
+            }),
+            Some(("answered in the chat".to_owned(), "Answer", None))
+        );
+        assert_eq!(evidence_words(&LedgerEvidence::Unknown), None);
     }
 
     #[test]
