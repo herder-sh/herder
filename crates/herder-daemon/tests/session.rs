@@ -497,6 +497,33 @@ async fn two_clients_prompting_one_session_share_one_ordered_history() {
 }
 
 #[tokio::test]
+async fn a_cli_resolving_a_model_alias_is_no_switch() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut daemon = Daemon::open(dir.path(), "alias_resolved.jsonl", Default::default()).await;
+    let session = daemon.create().await;
+    let set_model = CommandBody::SetModel {
+        session_id: session.clone(),
+        model: "opus".into(),
+    };
+    let applied = daemon.manager.handle(alice(), set_model).await.unwrap();
+    assert_eq!(applied, CommandResult::Applied);
+    daemon.prompt(alice(), &session, "First.").await;
+    daemon.until_status(SessionStatus::Idle).await;
+    let switches: Vec<String> = describe(&daemon.journal(&session).await)
+        .into_iter()
+        .filter(|line| line.contains("model_switched"))
+        .collect();
+    // `claude-opus-5-6` is what `opus` stands for; the fallback to Sonnet is a switch.
+    assert_eq!(
+        switches,
+        [
+            "alice: model_switched opus",
+            "-: model_switched claude-sonnet-5-6"
+        ]
+    );
+}
+
+#[tokio::test]
 async fn streaming_items_publish_a_snapshot_then_deltas() {
     let dir = tempfile::tempdir().unwrap();
     let mut daemon = Daemon::open(dir.path(), "two_prompts.jsonl", Default::default()).await;
