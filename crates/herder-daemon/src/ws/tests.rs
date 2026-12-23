@@ -4490,7 +4490,7 @@ async fn inspect(client: &mut Client, code: &str) -> Result<CommandResult, Error
 /// approve it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_person_looks_up_a_waiting_login_by_its_code() {
-    let daemon = Daemon::start().await;
+    let daemon = Daemon::start_fresh().await;
     let (mut mac, _, _) = owned_by_tomas(&daemon).await;
     let before = jiff::Timestamp::now();
 
