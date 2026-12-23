@@ -633,7 +633,12 @@ impl Schedules {
 
     /// Whether `host` is connected now.
     pub(crate) fn connected(&self, host: &HostId) -> bool {
-        self.lock().hosts.contains_key(host)
+        self.connection(host).is_some()
+    }
+
+    /// The id of the host's connection, which each new one of the host's changes.
+    pub(crate) fn connection(&self, host: &HostId) -> Option<u64> {
+        self.lock().hosts.get(host).map(|connected| connected.id)
     }
 
     /// Puts a run `host` gives back up for another host, to take over. A host out of accounts

@@ -16,8 +16,8 @@ use futures_util::future::{AbortHandle, Abortable};
 use herder_client_core::{AgentView, note_line};
 use herder_protocol::{
     Account, AccountId, Answer, ApprovalDecision, AttachmentId, CommandBody, HostId, Item,
-    ItemBody, ItemId, PermissionMode, Provider, PullRequest, Role, Route, SessionHead, SessionId,
-    SessionStatus, Timestamp, UserId,
+    ItemBody, ItemId, PermissionMode, PersonId, Provider, PullRequest, Role, Route, SessionHead,
+    SessionId, SessionStatus, Timestamp, UserId,
 };
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -245,6 +245,8 @@ pub(crate) struct Here {
     pub heads: Memo<Vec<SessionHead>>,
     /// That machine's name and accounts.
     pub machine: Memo<Option<(String, Vec<Account>)>>,
+    /// The person this device is on that machine.
+    pub person: Memo<Option<PersonId>>,
     pub via: StoredValue<HostId>,
     pub session_id: StoredValue<SessionId>,
     pub ctx: StoredValue<Ctx>,
@@ -515,6 +517,15 @@ pub fn SessionView(
             })
         }
     });
+    let person = Memo::new({
+        let via = via.clone();
+        move |_| {
+            ctx.machines.with(|machines| {
+                let machine = machines.iter().find(|m| m.host_id == via);
+                machine.and_then(|m| m.person_id.clone())
+            })
+        }
+    });
     let heads = Memo::new({
         let via = via.clone();
         move |_| {
@@ -548,6 +559,7 @@ pub fn SessionView(
         open,
         heads,
         machine,
+        person,
         via: StoredValue::new(via.clone()),
         session_id: StoredValue::new(session_id.clone()),
         ctx: StoredValue::new(ctx.clone()),
@@ -629,7 +641,12 @@ fn SessionHeader(
     let (head, machine, ui) = (here.live.head, here.machine, here.ui);
     // The person's agent goes by the name its hub has for it, also from a machine that does
     // not title its session so yet.
-    let is_agent = here.live.agent;
+    // Another person's, which an owner can open, is headed as any session.
+    let (own, person) = (here.own(), here.person);
+    let is_agent = Memo::new(move |_| {
+        let of = own.with(|own| own.as_ref().and_then(|own| own.personal_agent.clone()));
+        of.is_some() && of == person.get()
+    });
     let agent_name = move || {
         is_agent
             .get()
@@ -650,7 +667,7 @@ fn SessionHeader(
     let working = here.working();
     // What the agent does on its own does not show.
     let status = move || match head.with(|head| head.status) {
-        SessionStatus::Running if is_agent.get() && !working.get() => SessionStatus::Idle,
+        SessionStatus::Running if here.live.agent.get() && !working.get() => SessionStatus::Idle,
         status => status,
     };
     let machine_name = move || machine.with(|m| m.as_ref().map(|m| m.0.clone()));

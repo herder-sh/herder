@@ -8,7 +8,7 @@
 //! The agent's session is the newest live one a machine lists as the person's agent
 //! ([`crate::lists::Lists::agent`]). Its name and why none runs come from the hub, with
 //! `get_personal_agent`: asked when the hub connects, whenever the listed agent session
-//! changes, and when its settings open.
+//! or its title changes, and when its settings open.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -53,14 +53,16 @@ pub fn line(task: Option<&Task>, waiting: Option<&str>) -> String {
 }
 
 /// The agent's mark, wherever it is named: a filled round letter in the accent, where an
-/// ordinary session has an outlined state, with the state `(glyph, class)` at its corner.
-pub fn mark(name: &str, size: i32, state: Option<(&str, &str)>) -> gtk::Overlay {
+/// ordinary session has an outlined state, with the state `(glyph, words, class)` at its corner.
+pub fn mark(name: &str, size: i32, state: Option<(&str, &str, &str)>) -> gtk::Overlay {
     let letter = name.trim().chars().next().map_or_else(
         || "A".to_owned(),
         |first| first.to_uppercase().collect::<String>(),
     );
     let face = gtk::Label::builder()
         .label(letter)
+        // The name is beside it.
+        .accessible_role(gtk::AccessibleRole::Presentation)
         .width_request(size)
         .height_request(size)
         .css_classes(["agent-face"])
@@ -74,15 +76,15 @@ pub fn mark(name: &str, size: i32, state: Option<(&str, &str)>) -> gtk::Overlay 
         .valign(gtk::Align::Center)
         .css_classes(["personal-agent-mark"])
         .build();
-    if let Some((glyph, class)) = state {
-        mark.add_overlay(
-            &gtk::Label::builder()
-                .label(glyph)
-                .halign(gtk::Align::End)
-                .valign(gtk::Align::End)
-                .css_classes(["agent-state", class])
-                .build(),
-        );
+    if let Some((glyph, words, class)) = state {
+        let state = gtk::Label::builder()
+            .label(glyph)
+            .halign(gtk::Align::End)
+            .valign(gtk::Align::End)
+            .css_classes(["agent-state", class])
+            .build();
+        state.update_property(&[gtk::accessible::Property::Label(words)]);
+        mark.add_overlay(&state);
     }
     mark
 }
@@ -99,10 +101,10 @@ pub fn row(name: &str, task: Option<&Task>, waiting: Option<&str>, open: bool) -
     row.add_css_class("task-row");
     // Only what its person should see to: that it works on its own is not news.
     let state = task.and_then(|task| match task.status {
-        _ if task.waiting => Some(("◉", "state-attention")),
-        SessionStatus::NeedsYou => Some(("◉", "state-attention")),
-        SessionStatus::NeedsLogin => Some(("⚿", "state-error")),
-        SessionStatus::Error => Some(("✗", "state-error")),
+        _ if task.waiting => Some(("◉", "Needs you", "state-attention")),
+        SessionStatus::NeedsYou => Some(("◉", "Needs you", "state-attention")),
+        SessionStatus::NeedsLogin => Some(("⚿", "Needs sign-in", "state-error")),
+        SessionStatus::Error => Some(("✗", "Error", "state-error")),
         _ => None,
     });
     row.append(&mark(name, 32, state));

@@ -243,7 +243,7 @@ struct Agent {
     /// the hub starts, when its machine comes back, and when it starts on another.
     resend: bool,
     /// What its machine was last told it is called, while connected.
-    named: Option<PersonalAgentNamed>,
+    named: Option<(u64, PersonalAgentNamed)>,
 }
 
 impl Default for Agent {
@@ -447,9 +447,6 @@ impl PersonalAgents {
                         None
                     } else if connected {
                         let back = agent.gone_since.take().is_some();
-                        if back {
-                            agent.named = None;
-                        }
                         agent.waiting = None;
                         Some(std::mem::take(&mut agent.resend) || back)
                     } else {
@@ -809,33 +806,37 @@ impl PersonalAgents {
     }
 
     /// Tells the machine `agent` runs on what `person`'s agent is called, when its session's
-    /// `title` is something else: once for each name while the machine is connected, as an
-    /// older one does nothing with it.
+    /// `title` is something else: once for each name on each connection of the machine, as
+    /// an older one does nothing with it.
     async fn name(
         &self,
         person: &PersonId,
         agent: &LedgerSession,
         title: Option<String>,
     ) -> anyhow::Result<()> {
+        let Some(connection) = self.schedules.connection(&agent.host_id) else {
+            return Ok(());
+        };
         let user = UserId::new(person.as_str());
         let name = blocking(&self.store, move |store| {
             super::personal_agent::name_of(store, &user)
         })
         .await?;
-        let told = PersonalAgentNamed {
+        let named = PersonalAgentNamed {
             session_id: agent.session_id.clone(),
             name,
         };
+        if title.as_ref() == Some(&named.name) {
+            return Ok(());
+        }
+        let message = HubMessage::NamePersonalAgent(named.clone());
+        let told = (connection, named);
         let known = {
             let state = self.lock();
             let agent = state.agents.get(person);
             agent.is_some_and(|agent| agent.named.as_ref() == Some(&told))
         };
-        if known || title.as_ref() == Some(&told.name) {
-            return Ok(());
-        }
-        let message = HubMessage::NamePersonalAgent(told.clone());
-        if self.schedules.send_to(&agent.host_id, message) {
+        if !known && self.schedules.send_to(&agent.host_id, message) {
             let mut state = self.lock();
             state.agents.entry(person.clone()).or_default().named = Some(told);
         }
@@ -1742,6 +1743,40 @@ mod tests {
     use herder_protocol::{FactId, LedgerEntryId, LedgerEntrySpec, Timestamp};
 
     use super::*;
+
+    #[tokio::test]
+    async fn a_name_goes_once_to_each_connection_of_the_agents_machine() {
+        let dir = tempfile::tempdir().unwrap();
+        let auth = Arc::new(Auth::open(dir.path()).unwrap());
+        let store = HubStore::open(dir.path().join("hub.db")).unwrap();
+        let store = Arc::new(Mutex::new(store));
+        let schedules = Arc::new(Schedules::new(
+            Arc::clone(&store),
+            Arc::clone(&auth),
+            Arc::default(),
+        ));
+        let agents = PersonalAgents::new(Arc::clone(&schedules), auth, store);
+        let person = PersonId::new("ann");
+        let agent = LedgerSession {
+            session_id: SessionId::new("s1"),
+            host_id: HostId::new("mac"),
+        };
+        let told = HubMessage::NamePersonalAgent(PersonalAgentNamed {
+            session_id: agent.session_id.clone(),
+            name: herder_protocol::DEFAULT_AGENT_NAME.into(),
+        });
+        let (_, mut first) = schedules.connect(&agent.host_id);
+        for _ in 0..2 {
+            agents.name(&person, &agent, None).await.unwrap();
+        }
+        assert_eq!(first.try_recv().unwrap(), told);
+        assert!(first.try_recv().is_err());
+
+        // It connects again before the hub saw it gone: what it was told may be lost.
+        let (_, mut second) = schedules.connect(&agent.host_id);
+        agents.name(&person, &agent, None).await.unwrap();
+        assert_eq!(second.try_recv().unwrap(), told);
+    }
 
     #[test]
     fn a_turns_end_settles_the_requests_before_it_and_no_later_one() {

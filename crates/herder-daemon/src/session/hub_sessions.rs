@@ -332,8 +332,8 @@ impl SessionManager {
                 });
             }
             HubMessage::NamePersonalAgent(PersonalAgentNamed { session_id, name }) => {
-                let manager = self.clone();
-                tokio::spawn(async move { manager.name_agent(session_id, &name).await });
+                // In turn, so that the latest of two names stays.
+                self.name_agent(session_id, &name).await;
             }
             HubMessage::SessionMessage(message) => {
                 let manager = self.clone();

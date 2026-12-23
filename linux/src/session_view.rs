@@ -164,6 +164,8 @@ struct State {
     machine_name: String,
     /// What the person's hub calls their agent.
     agent_name: Option<String>,
+    /// Whether the session is the agent of the person this device is on its machine.
+    own_agent: bool,
     /// The machines this device is paired with, to find the hub a secret goes to.
     paired: Vec<crate::secrets::Paired>,
     accounts: Vec<Account>,
@@ -345,6 +347,7 @@ impl SessionView {
                 session: Session::default(),
                 machine_name: String::new(),
                 agent_name: None,
+                own_agent: false,
                 paired: Vec::new(),
                 accounts: Vec::new(),
                 read_only: None,
@@ -664,6 +667,9 @@ impl SessionView {
                 .iter()
                 .find(|head| head.session_id == key.session_id);
             state.status = head.map_or(session.status, |head| head.status);
+            state.own_agent = head.is_some_and(|head| {
+                head.personal_agent.is_some() && head.personal_agent == machine.person_id
+            });
             state.heads.clone_from(&machine.sessions);
             state.situation.status = state.status;
             state.situation.retry_at = session.retry_at;
@@ -1714,7 +1720,10 @@ impl SessionView {
         };
         let title = Some(session)
             .filter(|session| session.personal_agent)
-            .and_then(|_| state.agent_name.clone().or_else(listed))
+            .and_then(|_| {
+                let named = state.agent_name.clone().filter(|_| state.own_agent);
+                named.or_else(listed)
+            })
             .unwrap_or_else(|| session.title());
         self.page.set_title(&title);
         self.title.set_title(&title);
@@ -1732,8 +1741,9 @@ impl SessionView {
         while let Some(child) = self.mark.first_child() {
             self.mark.remove(&child);
         }
-        self.mark.set_visible(session.personal_agent);
-        if session.personal_agent {
+        // Another person's, which an owner can open, is headed as any session.
+        self.mark.set_visible(state.own_agent);
+        if state.own_agent {
             self.header.add_css_class("personal-agent-header");
             self.mark
                 .append(&crate::personal_agent::mark(&title, 30, None));
@@ -1744,7 +1754,7 @@ impl SessionView {
         self.status.set_css_classes(&[class, "caption-heading"]);
         // Narrow, the header has no room for the state beside the title: the subtitle says
         // it, with the model, which the composer then shows only as an icon.
-        let subtitle = if session.personal_agent {
+        let subtitle = if state.own_agent {
             // It works on every machine; the one it runs on is in the inspector.
             if state.compact {
                 format!("{glyph} {word} · {}", crate::personal_agent::SCOPE)

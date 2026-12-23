@@ -289,8 +289,11 @@ pub fn PersonalAgentRow(
 }
 
 /// Asks the hub the person's agent lives on for its name and why none runs, whenever that hub
-/// or the agent's session changes; `None` with no such hub.
-pub fn follow_agent(ctx: &Ctx, agent_session: Memo<Option<String>>) -> RwSignal<Option<AgentInfo>> {
+/// or the agent's session changes, or its title, as on a rename; `None` with no such hub.
+pub fn follow_agent(
+    ctx: &Ctx,
+    agent_session: Memo<Option<(String, String)>>,
+) -> RwSignal<Option<AgentInfo>> {
     let info = RwSignal::new(None::<AgentInfo>);
     let machines = ctx.machines;
     let hub = Memo::new(move |_| {
