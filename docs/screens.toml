@@ -430,9 +430,16 @@ web = { todo = "P40.15" }
 
 [[screen]]
 id = "tasks"
-name = "Tasks: Assigned to me and For the agent, by herder project, each task with its tracker, state, links and Start"
+name = "Tasks, one list: the native tasks under way, the tracker items no native task references (Assigned to me and For the agent, by herder project, each with its tracker, state, links and Start), and the done native tasks"
 apple = "TasksView"
 linux = "linux/src/tasks.rs:TasksPage"
+web = { todo = "P40.9" }
+
+[[screen]]
+id = "native-task"
+name = "A native task in Tasks, read-only: its goal, status, stalled and what it waits on; opened, its sessions, references with their role, evidence, the messages it came from and a failed write-back"
+apple = "NativeTaskRow"
+linux = "linux/src/tasks.rs:native_task_row"
 web = { todo = "P40.9" }
 
 [[screen]]
