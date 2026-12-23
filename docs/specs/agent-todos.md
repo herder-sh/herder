@@ -396,6 +396,39 @@ So `LedgerEntrySpec` has a wire form of its own:
   wire note like `open`'s.
 - The write-back itself and the pushes are P43.4's.
 
+## Decided in P43.3
+
+- **Which hubs, and when.** Tasks asks every connected hub this device is on with both
+  `list_ledger` (the person's native tasks) and `list_tasks`, at the times P42.8 set. A hub too
+  old for either lists none of it; one that fails says so over the list, which keeps what it
+  listed before.
+- **Sections.** **Under way** (native tasks open, active or blocked, in the order their hub
+  lists them), then P42.8's **Assigned to me** and **For the agent** (by herder project,
+  unlinked tracker projects last), then **Done** (done and dropped native tasks, last changed
+  first; only when there are some). The For the agent section is how P42's agent tasks stay
+  marked "For the agent". Each tracker row now starts its status with its tracker
+  ("Jira · New · WEB"), beside its logo, to mark its source.
+- **Referenced items.** A tracker item that any listed native task references, in either role,
+  shows only as that task's reference, never as a row. They are matched by tracker and task
+  id, across hubs.
+- **A native task's row** shows its goal, its status as a dot and word (red when stalled), and
+  under the goal "Stalled", what it waits on ("Waits on a pull request", "Waits on your
+  answer", "Waits on a session", "Waits on <text>"), "Tracker not updated" when a write-back
+  failed, and the hub when there are several. Opened (an expander on Linux, a disclosure on
+  Mac and iPhone), it lists each failed write-back with its reason, its sessions (Open opens
+  one in herder), its references with their role (Completes or Related), with a tracker item's
+  title and state from its listing, its evidence (a link opens), and where it came from.
+- **From.** There is no way yet to open the personal agent's chat at one message, so a task
+  says "From your message in the agent’s chat" (or "From 3 of your messages …"), with "Tell the
+  agent there to change this task". It links to no message.
+- **Read-only.** Nothing on a native task sends a command: the apps never send
+  `put_ledger_entry` or `delete_ledger_entry`.
+- **Start** is unchanged from P42.8 (`start_task`, a hand run) until the open question is
+  answered. What it sends is one function in each app (`start_command`, `startCommand`).
+- **A project's filter** shows its tracker items and the native tasks that reference one of
+  them. **A project's count** keeps its meaning: its agent tasks that are new, queued or
+  running, referenced or not.
+
 ## Work items
 
 | Item | Scope |
