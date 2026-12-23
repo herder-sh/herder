@@ -28,8 +28,9 @@ use std::time::Duration;
 use herder_protocol::{
     AgentMessage, CommandBody, CommandResult, ErrorCode as Command, HostMessage, HubMachine,
     HubMessage, HubSessionsOutcome, HubSessionsRequest, NoteRequest, NoteWithdrawal, PersonId,
-    SessionAnswer, SessionAnswerBody, SessionAnswerOutcome, SessionAnswerResult, SessionId,
-    SessionMessage, SessionMessageOutcome, SessionMessageRefusal, SessionMessageResult, UserId,
+    ResolvedRequests, SessionAnswer, SessionAnswerBody, SessionAnswerOutcome, SessionAnswerResult,
+    SessionId, SessionMessage, SessionMessageOutcome, SessionMessageRefusal, SessionMessageResult,
+    UserId,
 };
 use herder_tasktools::{ErrorCode, SendSessionOutput, ToolError};
 use tokio::sync::oneshot;
@@ -243,7 +244,7 @@ impl SessionManager {
         }
         Some(match tokio::time::timeout(SEND_TIMEOUT, answered).await {
             Ok(Ok(SessionAnswerOutcome::Answered)) => {
-                let resolved = match answer {
+                let request = match answer {
                     SessionAnswerBody::Question { question_id, .. } => {
                         NoteRequest::Question { question_id }
                     }
@@ -251,7 +252,8 @@ impl SessionManager {
                         NoteRequest::Approval { approval_id }
                     }
                 };
-                self.withdraw_notes(caller, session_id.clone(), Some(resolved))
+                let resolved = ResolvedRequests::Request { request };
+                self.withdraw_notes(caller, session_id.clone(), resolved)
                     .await;
                 Ok(CommandResult::Applied)
             }
@@ -320,12 +322,12 @@ impl SessionManager {
             HubMessage::WithdrawNote(NoteWithdrawal {
                 session_id,
                 sender_session_id,
-                request,
+                resolved,
             }) => {
                 let manager = self.clone();
                 tokio::spawn(async move {
                     manager
-                        .withdraw_notes(&session_id, sender_session_id, request)
+                        .withdraw_notes(&session_id, sender_session_id, resolved)
                         .await;
                 });
             }
@@ -346,13 +348,13 @@ impl SessionManager {
         }
     }
 
-    /// Takes the notes about `sender`'s request `resolved`, or about every one it had with
-    /// `None`, off the queue of the personal agent `agent`.
+    /// Takes the notes about the requests of `sender` that `resolved` settles off the queue of
+    /// the personal agent `agent`.
     pub(super) async fn withdraw_notes(
         &self,
         agent: &SessionId,
         sender: SessionId,
-        resolved: Option<NoteRequest>,
+        resolved: ResolvedRequests,
     ) {
         let request = Request::WithdrawNotes { sender, resolved };
         if let Err(error) = self.send(agent.clone(), None, request).await {
