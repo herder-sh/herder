@@ -111,7 +111,7 @@ When a task is **done** (its evidence checked), herder updates each ref marked *
 - When it fails, when the person has no connection to that tracker, or when Jira's done
   transition is missing or ambiguous (none, or more than one into the done category), herder
   leaves the item alone and shows why on the task.
-- The comment is the fixed template `Done with herder: <link>`, with the checked PR's or the
+- The comment is the fixed template `Done: <link>`, with the checked PR's or the
   deploy's `https` URL. Nothing the agent wrote goes into it: no goal, result, session id,
   note or transcript text. A link on the hub's own public address (an artifact) is refused as
   a deploy URL.
@@ -179,11 +179,14 @@ otherwise.
   other kind, is taken on trust.
 - Write-back needs a checked merged `pr` or a `deploy` URL. A task whose only evidence is an
   answer or other text writes nothing to the tracker, and neither does a `question` task.
+  When a done task with a **completes** ref writes nothing for this reason, the task says so
+  ("not completed in Basecamp: no merged PR or deploy"), so the person sees the item is still
+  open there.
 
 **The write-back comment**
-- The comment is a fixed template: `Done with herder: <link>`, where the link is the checked
+- The comment is a fixed template: `Done: <link>`, where the link is the checked
   PR's or the deploy's `https` URL. No goal or other text the agent wrote, no `herder://`,
-  session or artifact link, and no answer text go into it. The PR itself says what was done.
+  session or artifact link, and no answer text go into it. The PR itself says what was done. The comment names no product, since clients may read it.
 - Each write-back has a state: pending, made, or failed with a reason. herder completes the
   item first and comments only when completing worked.
 - A failure that may pass (unreachable, 5xx, rate limit) is retried up to 3 times within an
