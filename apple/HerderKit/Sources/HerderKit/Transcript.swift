@@ -54,6 +54,8 @@ enum TranscriptBlock: Hashable, Identifiable {
     case notice(Notice)
     /// A failed turn: its card while it stands, else a line.
     case failure(Failure)
+    /// A note herder sent a personal agent, as one line that opens to the note.
+    case note(id: String, line: String, text: String)
     /// A message held while the session's account needs signing in again.
     case held(id: String, text: String)
     case question(AskedQuestion)
@@ -65,7 +67,7 @@ enum TranscriptBlock: Hashable, Identifiable {
         switch self {
         case .user(let id, _, _, _, _, _), .assistant(let id, _, _), .reasoning(let id, _, _), .tools(let id, _),
              .children(let id, _): id
-        case .agents(let id, _), .reports(let id, _): id
+        case .agents(let id, _), .reports(let id, _), .note(let id, _, _): id
         case .artifact(let artifact): "artifact-\(artifact.id)"
         case .working: "working"
         case .notice(let notice): "notice-\(notice.id)"
@@ -116,11 +118,11 @@ enum Transcript {
     /// Consecutive tool calls and their results group into one block.
     /// `queue` is the session's queue on its machine, which shows here while the account holds it.
     static func blocks(_ model: SessionModel, queue: [QueuedPrompt] = []) -> [TranscriptBlock] {
-        build(model, parent: nil, queue: queue).blocks
+        build(model, parent: nil, queue: queue, chat: nil).blocks
     }
 
     static func blocks(_ model: SessionModel, parent: NativeAgent.ID?) -> [TranscriptBlock] {
-        build(model, parent: parent, queue: []).blocks
+        build(model, parent: parent, queue: [], chat: nil).blocks
     }
 
     /// The messages the session holds while its account needs signing in again, oldest first:
@@ -133,9 +135,11 @@ enum Transcript {
 
     /// The session's transcript with each turn's work folded behind a `.work` block: what stays
     /// in view is the user's messages, each finished turn's last reply, the running turn's prose,
-    /// and what needs the user.
-    static func collapsed(_ model: SessionModel, queue: [QueuedPrompt] = []) -> [TranscriptBlock] {
-        let (blocks, turns) = build(model, parent: nil, queue: queue)
+    /// and what needs the user. A personal agent's shows what `AgentChat` says, unless the
+    /// person asked to see its `activity`.
+    static func collapsed(_ model: SessionModel, queue: [QueuedPrompt] = [], activity: Bool = false) -> [TranscriptBlock] {
+        let (blocks, turns) = build(model, parent: nil, queue: model.listed(queue, activity: activity),
+                                    chat: activity ? nil : model.agent)
         var hidden: [TurnId: [Int]] = [:]
         var replies: [TurnId: Int] = [:]
         for (index, block) in blocks.enumerated() {
@@ -194,9 +198,10 @@ enum Transcript {
         return result
     }
 
-    /// The blocks, each with the turn of the items it shows, if any.
+    /// The blocks, each with the turn of the items it shows, if any; with `chat`, only those it
+    /// shows, and the notes it folds as lines.
     private static func build(
-        _ model: SessionModel, parent: NativeAgent.ID?, queue: [QueuedPrompt]
+        _ model: SessionModel, parent: NativeAgent.ID?, queue: [QueuedPrompt], chat: AgentChat?
     ) -> (blocks: [TranscriptBlock], turns: [TurnId?]) {
         var blocks: [TranscriptBlock] = []
         var turns: [TurnId?] = []
@@ -246,6 +251,14 @@ enum Transcript {
             guard belongs(item) else { return }
             // Adapters number items per turn, so an item id alone repeats across turns.
             let id = "\(item.turnId)/\(item.id)"
+            switch chat?.view(of: item) {
+            case .hidden: return
+            case .folded:
+                flushCalls(); flushChildren(); flushAgents()
+                append(.note(id: id, line: chat?.line(of: item) ?? "", text: item.body.text ?? ""))
+                return
+            case .shown, nil: break
+            }
             switch item.body {
             case .toolCall(let name, let input):
                 flushChildren()
@@ -287,7 +300,7 @@ enum Transcript {
             }
         }
 
-        for entry in model.log {
+        for entry in model.log where chat?.shows(entry) != false {
             switch entry {
             case .item(let item): add(item, streaming: false)
             case .notice(let notice):
@@ -331,9 +344,9 @@ enum Transcript {
         // Streaming reasoning folds into the turn's work, so only a streaming reply shows it going.
         let streamingVisible = model.streaming.contains {
             guard $0.parentCallId == nil, case .assistantMessage(let text) = $0.body else { return false }
-            return !text.isEmpty
+            return !text.isEmpty && (chat == nil || chat?.view(of: $0) == .shown)
         }
-        if model.turn != nil && !streamingVisible {
+        if let turn = model.turn, !streamingVisible, chat?.view(of: turn) != .hidden {
             append(.working(since: model.turnStartedAt, waiting: false))
         }
         // What the machine queued shows above the composer, from its queue, not here; while the
