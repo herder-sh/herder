@@ -44,6 +44,8 @@ private struct SessionPane: View {
     @AppStorage("listHidden") private var listHidden = false
     @Environment(\.pages) private var pages
     @AppStorage("inspectorShown") private var inspectorShown = false
+    /// Whether a personal agent's chat shows everything the agent does.
+    @AppStorage(AgentChat.activityKey) private var activity = false
     /// The inspector as a sheet, on compact width; not kept, unlike the pane.
     @State private var inspectorSheet = false
     @AppStorage("inspectorTab") private var inspectorTab = InspectorTab.activity
@@ -80,7 +82,7 @@ private struct SessionPane: View {
             guard !showsTerminal, readOnly(model, summary) == nil else { return nil }
             return drafts.passageComments(for: PromptDrafts.key(opened))
         }
-        let blocks = fleet.transcript(key)
+        let blocks = fleet.transcript(key, activity: activity)
         let matches = find.shown ? find.matches(blocks) : []
         GeometryReader { pane in
         let controlsBudget = max(1, pane.size.height / 2)
@@ -498,8 +500,13 @@ private struct SessionPane: View {
                 }
                 Divider()
             }
+            if model.agent != nil {
+                Toggle("Show agent activity", systemImage: "eye", isOn: $activity)
+                    .help("Show the notes your agent gets and everything it does with them")
+                Divider()
+            }
             if model.state != .archived {
-                if model.turn != nil {
+                if model.working(fleet.queue(of: key), activity: activity) {
                     Button("Interrupt", systemImage: "stop.circle") { Task { await fleet.interrupt(key) } }
                 }
                 if model.state.renamable {
@@ -957,6 +964,7 @@ private struct Composer: View {
     /// Hands the session off to a machine, on an account or the machine's default.
     let handOff: (HostId, AccountId?) -> Void
     @Environment(\.passageComments) private var passageComments
+    @AppStorage(AgentChat.activityKey) private var activity = false
     @State private var text = ""
     @State private var images: [Herder.Image] = []
     @State private var files: [PromptFile] = []
@@ -974,7 +982,7 @@ private struct Composer: View {
                     .padding(.horizontal, Space.p16)
             }
             // Held messages show in the transcript, above the failure that holds them.
-            let queue = model.status == .needsLogin ? [] : model.waiting(in: fleet.queue(of: key))
+            let queue = model.status == .needsLogin ? [] : model.waiting(in: model.listed(fleet.queue(of: key), activity: activity))
             if !queue.isEmpty {
                 QueueTray(fleet: fleet, key: key, queue: queue, running: model.turn != nil)
             }
@@ -988,7 +996,7 @@ private struct Composer: View {
                                           current: current, offersDefault: false),
                 current: current,
                 mode: model.mode,
-                running: model.turn != nil,
+                running: model.working(fleet.queue(of: key), activity: activity),
                 choose: { choice in
                     guard let account else { return }
                     Task { await fleet.switchSession(key, to: account, model: choice.model) }
