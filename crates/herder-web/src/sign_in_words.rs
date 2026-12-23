@@ -111,9 +111,13 @@ impl NewDevice {
     pub fn instruction(self) -> &'static str {
         match self {
             Self::Phone => "Open herder on it and scan this code with its camera.",
-            Self::Browser => "Open herder.sh/app on it and paste this link.",
+            Self::Browser => concat!("Open ", web_app!(), " on it and paste this link."),
             Self::Computer => {
-                "Open herder on it and paste this link. No app there? Open herder.sh/app instead."
+                concat!(
+                    "Open herder on it and paste this link. No app there? Open ",
+                    web_app!(),
+                    " instead."
+                )
             }
         }
     }
@@ -192,7 +196,7 @@ mod tests {
     fn each_new_device_says_what_to_do_on_it() {
         assert_eq!(
             NewDevice::Browser.instruction(),
-            "Open herder.sh/app on it and paste this link."
+            concat!("Open ", web_app!(), " on it and paste this link.")
         );
         assert!(NewDevice::Phone.instruction().contains("scan"));
         assert!(NewDevice::Computer.instruction().contains("paste"));

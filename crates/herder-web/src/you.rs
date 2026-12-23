@@ -688,8 +688,12 @@ pub fn RecoveryPage(ctx: Ctx) -> impl IntoView {
                 {case(
                     "⚿",
                     "Lost every device",
-                    "Your passkey is synced. On a new device, open herder.sh/app, paste a \
-                     machine's address or a herder link, and sign in with your passkey.",
+                    concat!(
+                        "Your passkey is synced. On a new device, open ",
+                        web_app!(),
+                        ", paste a machine's address or a herder link, and sign in with \
+                         your passkey."
+                    ),
                 )}
                 {case(
                     "›_",

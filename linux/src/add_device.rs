@@ -40,9 +40,13 @@ impl NewDevice {
     pub fn instruction(self) -> &'static str {
         match self {
             Self::Phone => "Open herder on it and scan this code with its camera.",
-            Self::Browser => "Open herder.sh/app on it and paste this link.",
+            Self::Browser => concat!("Open ", web_app!(), " on it and paste this link."),
             Self::Computer => {
-                "Open herder on it and paste this link. No app there? Open herder.sh/app instead."
+                concat!(
+                    "Open herder on it and paste this link. No app there? Open ",
+                    web_app!(),
+                    " instead."
+                )
             }
         }
     }
