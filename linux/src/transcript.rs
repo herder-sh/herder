@@ -14,6 +14,7 @@ use std::rc::Rc;
 
 use adw::prelude::*;
 use gtk::pango;
+use herder_client_core::{AgentView, note_line};
 use herder_protocol::{
     CiStatus, ErrorClass, Item, ItemBody, ItemId, PrState, PullRequest, ReviewStatus, SessionHead,
     SessionId, SessionStatus,
@@ -52,8 +53,30 @@ pub struct Context<'a> {
     /// Whether the session is the person's agent, whose children are its helpers, a card
     /// each.
     pub agent: bool,
+    /// Whether the agent's activity shows in its chat, which leaves it out otherwise.
+    pub activity: bool,
     /// Makes a helper of the agent a session of its own.
     pub promote: Rc<dyn Fn(SessionId)>,
+}
+
+impl Context<'_> {
+    /// How the entry `at` shows.
+    pub fn view(&self, at: usize) -> AgentView {
+        if self.activity {
+            AgentView::Shown
+        } else {
+            self.session.entry_view(at)
+        }
+    }
+
+    /// The same of `item`, which streams now.
+    pub fn streaming_view(&self, item: &Item) -> AgentView {
+        if self.activity {
+            AgentView::Shown
+        } else {
+            self.session.streaming_view(item)
+        }
+    }
 }
 
 /// What an entry's drawing depends on beyond the entry itself, which never changes: a
@@ -82,13 +105,19 @@ pub fn signature(session: &Session, entry: &Entry) -> String {
     }
 }
 
-/// The widget of `entry`; `None` for a tool result drawn with its call.
+/// The widget of `entry`; `None` for a tool result drawn with its call, and for what a
+/// personal agent's chat leaves out.
 pub fn entry(cx: &Context, entry: &Entry) -> Option<gtk::Widget> {
     let at = cx
         .session
         .entries
         .iter()
         .position(|known| std::ptr::eq(known, entry));
+    match (at.map(|at| cx.view(at)), entry) {
+        (Some(AgentView::Hidden), _) => return None,
+        (Some(AgentView::Folded), Entry::Item(item)) => return Some(note(cx, item)),
+        _ => {}
+    }
     let widget: gtk::Widget = match entry {
         // A sub-agent's items show on its page.
         Entry::Item(item) if item.parent_call_id.is_some() => return None,
@@ -224,7 +253,14 @@ pub fn item(cx: &Context, item: &Item, streaming: bool) -> Option<gtk::Widget> {
     let widget: gtk::Widget = match &item.body {
         ItemBody::UserMessage { text, attachments } => {
             let images = (!attachments.is_empty()).then(|| cx.gallery.row(attachments));
-            user_message(text, None, images.as_ref()).upcast()
+            // Not the person's words, in a personal agent's chat with its activity.
+            let card = user_message(text, None, images.as_ref());
+            if cx.session.personal_agent && item.agent_message.is_some() {
+                let line = line_label(&note_line(item));
+                line.add_css_class("notice");
+                card.prepend(&line);
+            }
+            card.upcast()
         }
         ItemBody::AssistantMessage { text } => {
             let widget = assistant(text, streaming).upcast();
@@ -334,6 +370,25 @@ pub fn assistant(text: &str, streaming: bool) -> gtk::Box {
         column.append(&widget);
     }
     column
+}
+
+/// What started a personal agent's turn, when it was not its person: one line in plain words
+/// that opens on the note as the agent got it.
+fn note(cx: &Context, item: &Item) -> gtk::Widget {
+    let header = gtk::Label::builder()
+        .label(format!("+ {}", note_line(item)))
+        .xalign(0.0)
+        .ellipsize(pango::EllipsizeMode::End)
+        .css_classes(["notice"])
+        .build();
+    let text = match &item.body {
+        ItemBody::UserMessage { text, .. } => text,
+        _ => "",
+    };
+    let body = wrapped(text, true);
+    body.add_css_class("notice");
+    body.set_margin_start(14);
+    foldable(cx, &item.id, header.upcast(), body.upcast(), "foldable")
 }
 
 /// Reasoning: one line that expands to all of it.

@@ -4,7 +4,7 @@
 
 use std::collections::HashSet;
 
-use herder_client_core::ConnectionState;
+use herder_client_core::{AgentView, ConnectionState, note_line};
 use herder_protocol::{
     ApprovalDecision, Attachment, CommandBody, CommandResult, ErrorClass, IMAGE_MEDIA_TYPES,
     PromptId, SessionId, SessionStatus,
@@ -89,9 +89,17 @@ pub fn FindBar(here: Here) -> impl IntoView {
     let found = Memo::new(move |_| {
         let query = ui.find.get()?;
         live.len.track();
-        let texts: Vec<String> = live
-            .session
-            .with_value(|session| session.entries.iter().map(transcript::text).collect());
+        // As the chat shows them: nothing for what it leaves out.
+        let texts: Vec<String> = live.session.with_value(|session| {
+            let entries = session.entries.iter().enumerate();
+            entries
+                .map(|(at, entry)| match (live.view(at), entry) {
+                    (AgentView::Hidden, _) => String::new(),
+                    (AgentView::Folded, Entry::Item(item)) => note_line(item),
+                    _ => transcript::text(entry),
+                })
+                .collect()
+        });
         Some(transcript::matches(&texts, &query))
     });
     // A new query keeps the match it is on when that still matches, else goes to the newest.
@@ -216,8 +224,12 @@ pub fn CheckpointRail(here: Here) -> impl IntoView {
     let live = here.live;
     let ticks = Memo::new(move |_| {
         live.len.track();
-        live.session
-            .with_value(|session| transcript::checkpoints(&session.entries))
+        let mut ticks = live
+            .session
+            .with_value(|session| transcript::checkpoints(&session.entries));
+        // Notes to a personal agent are not its person's messages.
+        ticks.retain(|tick| live.view(tick.entry) == AgentView::Shown);
+        ticks
     });
     // The checkpoint the top of the view falls under; above them all, the first. A revealed
     // entry sits 48px below the top.
@@ -458,7 +470,12 @@ pub fn LinkPrDialog(here: Here) -> impl IntoView {
 pub fn QueueTray(here: Here) -> impl IntoView {
     let own = here.own();
     let queue = Memo::new(move |_| {
-        own.with(|own| own.as_ref().map(|o| o.queue.clone()).unwrap_or_default())
+        let mut queue = own.with(|own| own.as_ref().map(|o| o.queue.clone()).unwrap_or_default());
+        // A personal agent's chat leaves out what waits for the agent alone.
+        if here.live.agent.get() && !here.live.activity.get() {
+            queue.retain(|prompt| prompt.agent_message.is_none());
+        }
+        queue
     });
     let running = here.live.running();
     let session_id = here.session_id;

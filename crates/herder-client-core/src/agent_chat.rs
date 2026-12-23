@@ -82,7 +82,8 @@ impl AgentTurn {
     /// How the chat shows the turn: its items by [`AgentTurn::item_view`], and everything
     /// else of it unless the turn is [`AgentView::Hidden`].
     pub fn view(&self) -> AgentView {
-        if self.person || !self.noted {
+        // A quiet turn whose prompt is not among the events folded is one a note started.
+        if self.person || !(self.noted || self.quiet) {
             AgentView::Shown
         } else if self.reached || (self.ended && self.reply.is_some() && !self.quiet) {
             AgentView::Folded
@@ -364,6 +365,16 @@ mod tests {
                 completed("t2"),
             ],
         );
+        assert_eq!(turn.view(), AgentView::Shown);
+    }
+
+    #[test]
+    fn a_quiet_turn_is_hidden_when_the_events_start_after_its_note() {
+        let quiet = says("t1", "a", "(quiet)");
+        let turn = after(None, vec![added(&quiet), completed("t1")]);
+        assert_eq!(turn.view(), AgentView::Hidden);
+        let told = says("t1", "a", "It is merged.");
+        let turn = after(None, vec![added(&told), completed("t1")]);
         assert_eq!(turn.view(), AgentView::Shown);
     }
 }
