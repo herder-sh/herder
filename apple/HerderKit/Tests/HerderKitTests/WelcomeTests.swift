@@ -58,13 +58,13 @@ import Testing
         flow.useCode()
         #expect(flow.step == .code)
         flow.take("")
-        #expect(flow.problem == "Copy the link your other device shows, then paste it.")
+        #expect(flow.problem == "Copy the link from your other device first, then paste it here.")
         flow.take("hello")
-        #expect(flow.problem?.hasPrefix("That is not a herder link.") == true)
+        #expect(flow.problem?.hasPrefix("That isn’t a herder link.") == true)
         // A machine's code is not your other device's: it would make you a second person.
         flow.take(Self.own)
         #expect(flow.step == .code && flow.request == nil)
-        #expect(flow.problem?.hasPrefix("That code is a machine’s.") == true)
+        #expect(flow.problem?.hasPrefix("That code is for a machine.") == true)
 
         flow.take("Open this link:\n\(Self.shared)\n")
         #expect(flow.step == .signIn && flow.problem == nil && flow.progress == nil)

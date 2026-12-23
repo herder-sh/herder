@@ -797,30 +797,33 @@ extension FleetJoin {
     }
 }
 
-/// Add › A device of yours: waits for the new device. It says what to do there, shows a
-/// request from a new Mac or iPhone nearby right here, in place of the card that pops up on its
-/// own (`NearbyApproval`, which it hears every device again for), and under it, as the
-/// fallback, the `herder://fleet` link of every machine this device has as a QR code to scan
-/// or a link to copy. The link is read from your connected machines as the sheet opens.
+/// Add › A device of yours: what you are adding (a phone, a browser or another computer) and
+/// the one step to take on it, with the `herder://fleet` link of every machine this device has
+/// as a QR code for a phone and Copy link (and Share on iPhone) beside it; when the link's hub
+/// pass runs out, and what the link holds. A request from a new Mac or iPhone nearby shows
+/// right here, in place of the card that pops up on its own (`NearbyApproval`, which it hears
+/// every device again for): over the link once it has something to say, under it while it only
+/// looks. The link is read from your connected machines as the sheet opens.
 // screen: add-device
 struct AddDeviceSheet: View {
     let fleet: Fleet
     @State private var link: Result<FleetLink, Error>?
     @Environment(\.nearbyApproval) private var nearby
 
-    static let title = "Waiting for your new device…"
-    static let subtitle = "On the new device, open herder and choose Set up from my other device."
+    static let title = "Add a device of yours"
+    static let subtitle = "Choose what you’re adding, then do the step below on it."
 
     var body: some View {
         SheetScaffold(title: Self.title, subtitle: Self.subtitle, height: 760, hint: "") {
-            if let nearby { NearbyRequestCard(approval: nearby) }
+            if let nearby, nearby.state.says { NearbyRequestCard(approval: nearby) }
             switch link {
             case .success(let link)?: AddDeviceContent(link: link)
-            case .failure(let error)?: Callout(.danger, title: "Couldn’t make the code", message: describe(error))
+            case .failure(let error)?: Callout(.danger, title: "Couldn’t make the link", message: describe(error))
             case nil: ProgressView().frame(maxWidth: .infinity, minHeight: 120)
             }
+            if let nearby, !nearby.state.says { NearbyRequestCard(approval: nearby) }
         } footer: {
-            AddDeviceButtons(link: shared)
+            AddDeviceButtons()
         }
         .task {
             do { link = .success(try await fleet.client.share()) } catch { link = .failure(error) }
@@ -828,28 +831,77 @@ struct AddDeviceSheet: View {
         .onAppear { nearby?.forgive() }
         .onDisappear { nearby?.resume() }
     }
-
-    private var shared: FleetLink? {
-        if case .success(let link)? = link { link } else { nil }
-    }
 }
 
-/// The fallback under the nearby request: the link as a QR code, and what it holds.
+/// What Add › A device of yours adds, each with the one step to take on it.
+enum NewDevice: CaseIterable {
+    case phone, browser, computer
+
+    var title: String {
+        switch self {
+        case .phone: "Phone"
+        case .browser: "Browser"
+        case .computer: "Computer"
+        }
+    }
+
+    /// The step on the new device.
+    var step: String {
+        switch self {
+        case .phone: "Scan this code with the herder app on your phone."
+        case .browser: "Open herder.sh/app in the browser and paste this link."
+        case .computer: "Open herder there and choose Set up from my other device, or paste this link."
+        }
+    }
+
+    /// A phone scans the code; a browser or a computer has no camera to point at it.
+    var scans: Bool { self == .phone }
+}
+
+/// What is being added, its step, and the link: as a QR code with Copy link beside it for a
+/// phone, as a line of text with Copy link for a browser or a computer. Then when the link's
+/// hub pass runs out, and what it holds.
 struct AddDeviceContent: View {
     let link: FleetLink
+    @State var adding = NewDevice.phone
+    /// The clock the expiry counts down on; the live one when absent.
+    var now: Date?
+    @Environment(\.touchLayout) private var touch
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.p8) {
-            SectionHeader("Or scan this code")
-            if let code = QRCode.image(fleetLinkToString(link: link)) {
-                Image(decorative: code, scale: 1)
-                    .interpolation(.none)
-                    .resizable()
-                    .frame(width: 180, height: 180)
-                    .padding(Space.p12)
-                    .background(.white, in: .rect(cornerRadius: Radius.lg))
-                    .frame(maxWidth: .infinity)
-                    .accessibilityLabel("QR code of the link")
+        VStack(alignment: .leading, spacing: Space.p12) {
+            Picker("Adding", selection: $adding) {
+                ForEach(NewDevice.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .accessibilityIdentifier("add-device-choice")
+            Text(adding.step)
+                .font(Theme.body).foregroundStyle(Theme.text)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("add-device-step")
+            if adding.scans, let code = QRCode.image(text) {
+                // Beside the code on the Mac, so Copy link stays in sight in a short window;
+                // under it on the iPhone's narrow sheet.
+                if touch {
+                    qr(code).frame(maxWidth: .infinity)
+                    actions
+                } else {
+                    HStack(alignment: .top, spacing: Space.p16) {
+                        qr(code)
+                        VStack(alignment: .leading, spacing: Space.p8) { actions }
+                    }
+                }
+            } else {
+                Text(text)
+                    .font(Theme.meta.monospaced()).foregroundStyle(Theme.secondary)
+                    .lineLimit(1).truncationMode(.middle)
+                    .textSelection(.enabled)
+                    .padding(Space.p8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .surface()
+                    .accessibilityLabel("The link")
+                actions
             }
             Text(Self.note(machines: link.machines.count))
                 .font(Theme.meta).foregroundStyle(Theme.tertiary)
@@ -857,11 +909,84 @@ struct AddDeviceContent: View {
         }
     }
 
-    /// What to do with the code, and what it holds.
-    static func note(machines: Int) -> String {
-        let yours = machines == 1 ? "your machine’s name and address" : "the names and addresses of your \(machines) machines"
-        return "Scan it with the new device’s camera, or copy the link and paste it in herder there. "
-            + "It holds \(yours), not keys: each machine still asks the new device for your passkey."
+    private var text: String { fleetLinkToString(link: link) }
+
+    private func qr(_ code: CGImage) -> some View {
+        Image(decorative: code, scale: 1)
+            .interpolation(.none)
+            .resizable()
+            .frame(width: 160, height: 160)
+            .padding(Space.p12)
+            .background(.white, in: .rect(cornerRadius: Radius.lg))
+            .accessibilityLabel("QR code of the link")
+    }
+
+    /// Copy link and, on iPhone, Share, then the expiry under them.
+    @ViewBuilder private var actions: some View {
+        HStack(spacing: Space.p8) {
+            DeviceLinkButtons(link: text, primary: !adding.scans)
+        }
+        if let expiresAt = Self.expiresAt(link) {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                Text(Self.expiry(expiresAt, now: now ?? context.date))
+                    .font(Theme.meta.monospacedDigit()).foregroundStyle(Theme.secondary)
+                    .accessibilityIdentifier("add-device-expiry")
+            }
+        }
+    }
+
+    /// When the link stops reaching your hub: the first of its machines' hub passes to run
+    /// out; nil for a link with none.
+    nonisolated static func expiresAt(_ link: FleetLink) -> Date? {
+        link.machines.compactMap { $0.pass?.relay.flatMap { Timestamp.date($0.expiresAt) } }.min()
+    }
+
+    /// "Works for 14:32", or that it ran out.
+    nonisolated static func expiry(_ expiresAt: Date, now: Date) -> String {
+        let seconds = Int(expiresAt.timeIntervalSince(now).rounded(.up))
+        guard seconds > 0 else { return "Expired. Close this and open it again for a new link." }
+        return String(format: "Works for %d:%02d", seconds / 60, seconds % 60)
+    }
+
+    /// What the link holds, and that it signs nobody in on its own.
+    nonisolated static func note(machines: Int) -> String {
+        let yours = machines == 1 ? "your machine" : "your \(machines) machines"
+        return "The link names \(yours) and how to reach them. Each one still asks for your passkey."
+    }
+}
+
+/// Copy link, and on iPhone Share… through the system's share sheet.
+struct DeviceLinkButtons: View {
+    let link: String
+    /// Copy link is the step itself, as for a browser: the prominent button.
+    var primary = false
+    @State private var copied = false
+
+    var body: some View {
+        ActionButton(title: copied ? "Copied" : "Copy link", style: primary ? .primary : .secondary) {
+            Clipboard.string = link
+            copied = true
+        }
+        #if os(macOS)
+        .fixedSize()
+        #endif
+        .accessibilityIdentifier("add-device-copy")
+        .task(id: copied) {
+            guard copied else { return }
+            try? await Task.sleep(for: .seconds(1.5))
+            copied = false
+        }
+        #if os(iOS)
+        if let url = URL(string: link) {
+            ShareLink(item: url) {
+                Label("Share…", systemImage: "square.and.arrow.up")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.secondary)
+            .controlSize(.large)
+            .accessibilityIdentifier("add-device-share")
+        }
+        #endif
     }
 }
 
@@ -982,26 +1107,12 @@ extension EnvironmentValues {
     @Entry var nearbyApproval: NearbyApproval?
 }
 
-/// Copy Link, then Done.
+/// Done: Copy link sits by the link itself.
 struct AddDeviceButtons: View {
-    let link: FleetLink?
-    @State private var copied = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         Spacer()
-        if let link {
-            ActionButton(title: copied ? "Copied" : "Copy link", style: .secondary) {
-                Clipboard.string = fleetLinkToString(link: link)
-                copied = true
-            }
-            .frame(maxWidth: 140)
-            .task(id: copied) {
-                guard copied else { return }
-                try? await Task.sleep(for: .seconds(1.5))
-                copied = false
-            }
-        }
         ActionButton(title: "Done", style: .primary) { dismiss() }
             .frame(maxWidth: 120)
             .keyboardShortcut(.defaultAction)
