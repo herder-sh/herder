@@ -468,8 +468,8 @@ impl Section {
     }
 }
 
-/// One machine's provider accounts, as Providers lists them: the hub's own logins are listed on
-/// the hub's page, so a machine's proxy to them is left out.
+/// One machine's provider accounts, as Providers lists them. A machine's proxy to its hub's
+/// logins is left out: those logins are listed once, under the hub that holds them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProviderAccounts {
     pub host_id: HostId,

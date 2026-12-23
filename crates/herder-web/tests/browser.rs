@@ -1688,8 +1688,15 @@ async fn the_hub_area_holds_devices_machines_and_providers_and_old_places_open_i
             .unwrap()
             .is_none()
     );
+    let sidebar = root
+        .query_selector("nav.sidebar")
+        .unwrap()
+        .expect("the sidebar")
+        .text_content()
+        .unwrap_or_default();
+    assert!(!sidebar.contains("All machines"), "{sidebar}");
     let selected = |section: &'static str| {
-        format!(".hub-tabs button[data-section={section}][aria-selected=true]")
+        format!(".hub-tabs button[data-section={section}][aria-current=page]")
     };
     click(&root, "nav.sidebar button[data-action=hub]").await;
     find(&root, &selected("overview")).await;

@@ -42,7 +42,8 @@ impl HubSection {
     }
 }
 
-/// The Hub area's tabs, over the section shown; `open` opens a section's first page.
+/// The Hub area's tabs, over the section shown; `open` opens a section's first page. Each
+/// opens a page, so they're a navigation with the current one marked, not an ARIA tab list.
 #[component]
 pub fn HubTabs(
     #[prop(into)] current: Signal<Option<HubSection>>,
@@ -52,9 +53,8 @@ pub fn HubTabs(
         view! {
             <button
                 class="segment"
-                role="tab"
                 data-section=section.key()
-                aria-selected=move || (current.get() == Some(section)).to_string()
+                aria-current=move || (current.get() == Some(section)).then_some("page")
                 on:click=move |_| open.run(section)
             >
                 {section.title()}
@@ -62,7 +62,7 @@ pub fn HubTabs(
         }
     });
     view! {
-        <nav class="segmented hub-tabs" role="tablist" aria-label="Hub">
+        <nav class="segmented hub-tabs" aria-label="Hub">
             {tabs}
         </nav>
     }
