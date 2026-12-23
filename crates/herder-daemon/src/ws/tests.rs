@@ -12,10 +12,11 @@ use herder_client_core::auth::{DeviceKey, client_config};
 use herder_protocol::{
     Account, AccountId, ClientHello, ClientMessage, Command, CommandBody, CommandId, CommandResult,
     Cursor, DaemonSettings, DeviceId, ErrorCode, ErrorInfo, Event, EventBody, HostId, Item,
-    ItemBody, ItemId, LATEST_EVENTS, LATEST_EVENTS_BYTES, LeftoverDecision, MAX_MESSAGE_BYTES,
-    NewPerson, PROTOCOL_VERSION, PasskeyAssertion, PasskeyChallenge, PasskeyCreation, PasskeyKey,
-    PermissionMode, PersonId, PersonPasskey, Provider, Role, Seq, ServerHello, ServerMessage,
-    SessionHead, SessionId, SignIn, Terminal, TerminalPurpose, TurnId, UserId,
+    ItemBody, ItemId, LATEST_EVENTS, LATEST_EVENTS_BYTES, LeftoverDecision, LoginRoute,
+    MAX_MESSAGE_BYTES, NewPerson, PROTOCOL_VERSION, PasskeyAssertion, PasskeyChallenge,
+    PasskeyCreation, PasskeyKey, PermissionMode, PersonId, PersonPasskey, Provider, Role, Seq,
+    ServerHello, ServerMessage, SessionHead, SessionId, SignIn, Terminal, TerminalPurpose, TurnId,
+    UserId,
 };
 use herder_store::{NewEvent, Store};
 use rustls::pki_types::ServerName;
@@ -4446,6 +4447,143 @@ async fn a_compressed_command_is_read_only_after_both_said_deflate() {
     assert_eq!(daemon.commands.load(Ordering::SeqCst), 1);
 }
 
+/// Has the device with `key` start a login over `client`, as the client `name`, and returns
+/// the code it shows.
+async fn waiting(client: &mut Client, key: &DeviceKey, daemon: &Daemon, name: &str) -> String {
+    client
+        .send(&ClientMessage::Hello(ClientHello {
+            protocol_version: PROTOCOL_VERSION,
+            client: name.into(),
+            resume: Vec::new(),
+            pairing_code: None,
+            sign_in: true,
+            passkey: false,
+            deflate: false,
+        }))
+        .await;
+    assert!(matches!(
+        client.recv().await,
+        ServerMessage::SignInChallenge { .. }
+    ));
+    client
+        .start_login(
+            "waiting-nonce-0123456789",
+            &daemon.fingerprint,
+            &key.fingerprint(),
+        )
+        .await
+}
+
+async fn inspect(client: &mut Client, code: &str) -> Result<CommandResult, ErrorCode> {
+    let body = CommandBody::InspectLogin { code: code.into() };
+    match client
+        .answer(&ulid::Ulid::generate().to_string(), body)
+        .await
+    {
+        ServerMessage::CommandAccepted { result, .. } => Ok(result),
+        ServerMessage::CommandRejected { error, .. } => Err(error.code),
+        other => panic!("the lookup was answered {other:?}"),
+    }
+}
+
+/// A person sees which device waits with a code, from where and since when, before they
+/// approve it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_person_looks_up_a_waiting_login_by_its_code() {
+    let daemon = Daemon::start_fresh().await;
+    let (mut mac, _, _) = owned_by_tomas(&daemon).await;
+    let before = jiff::Timestamp::now();
+
+    // On the daemon's own port, and through a tunnel, which names the client's address.
+    let key = DeviceKey::generate().unwrap();
+    let mut direct = daemon.client_on(&key, None).await;
+    let code = waiting(&mut direct, &key, &daemon, "herder-tui/0.33.0").await;
+    let shown = inspect(&mut mac, &code.to_lowercase().replace('-', " "))
+        .await
+        .unwrap();
+    let CommandResult::WaitingLogin {
+        client,
+        address,
+        route,
+        started_at,
+    } = shown
+    else {
+        panic!("expected the waiting login");
+    };
+    assert_eq!(
+        (client.as_str(), address.as_deref(), route),
+        ("herder-tui/0.33.0", Some("127.0.0.1"), LoginRoute::Direct)
+    );
+    assert!(before <= started_at && started_at <= jiff::Timestamp::now());
+
+    let key = DeviceKey::generate().unwrap();
+    let mut tunneled = Client::connect_tunneled(daemon.tunnel, &daemon.fingerprint, &key, None)
+        .await
+        .unwrap();
+    let through = waiting(&mut tunneled, &key, &daemon, "\u{202e}cli\n1").await;
+    let CommandResult::WaitingLogin {
+        client,
+        address,
+        route,
+        ..
+    } = inspect(&mut mac, &through).await.unwrap()
+    else {
+        panic!("expected the waiting login");
+    };
+    assert_eq!(
+        (client.as_str(), address.as_deref(), route),
+        ("cli 1", Some(CLIENT_IP), LoginRoute::Tunnel)
+    );
+
+    // Looking changes nothing: both still wait. One that stopped waiting is not found.
+    assert!(inspect(&mut mac, &code).await.is_ok());
+    drop(direct);
+    tokio::time::timeout(TIMEOUT, async {
+        while inspect(&mut mac, &code).await != Err(ErrorCode::NotFound) {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// Only a person looks a login up, and only so many wrong codes, over logins and browsers.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn wrong_codes_end_a_persons_lookups_for_a_while() {
+    let daemon = Daemon::start().await;
+    let laptop = daemon.member("sam");
+    let mut sam = daemon.client_on(&laptop, None).await;
+    sam.hello(Vec::new()).await;
+    let key = DeviceKey::generate().unwrap();
+    let mut terminal = daemon.client_on(&key, None).await;
+    let code = waiting(&mut terminal, &key, &daemon, "herder-cli/0.33.0").await;
+
+    for n in 0..5 {
+        assert_eq!(
+            inspect(&mut sam, "ZZZ-ZZZ").await.unwrap_err(),
+            ErrorCode::NotFound
+        );
+        let body = CommandBody::InspectBrowserLogin {
+            code: "ZZZZ-ZZZZ".into(),
+        };
+        let ServerMessage::CommandRejected { error, .. } =
+            sam.answer(&format!("browser-{n}"), body).await
+        else {
+            panic!("a wrong browser code was found");
+        };
+        assert_eq!(error.code, ErrorCode::NotFound);
+    }
+    assert_eq!(
+        inspect(&mut sam, &code).await.unwrap_err(),
+        ErrorCode::Conflict,
+        "the right code after ten wrong ones"
+    );
+    // Another person is not held up.
+    let mut owner = daemon.client().await;
+    owner.hello(Vec::new()).await;
+    assert!(inspect(&mut owner, &code).await.is_ok());
+}
+
 /// A browser that `client`'s person approves, signed in.
 async fn browser_approved_by(
     daemon: &Daemon,
@@ -4462,6 +4600,7 @@ async fn browser_approved_by(
             CommandResult::BrowserLoginRequest {
                 hostname,
                 client: browser,
+                started_at,
                 expires_at,
             },
         ..
@@ -4480,6 +4619,7 @@ async fn browser_approved_by(
         (hostname.as_str(), browser.as_str(), expires_at),
         ("hub.example.test", "Safari on macOS", started.expires_at)
     );
+    assert_eq!(started_at, Some(now));
     let approve = CommandBody::ApproveBrowserLogin {
         code: started.code,
         hostname,

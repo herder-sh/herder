@@ -25,6 +25,24 @@ pub struct ApprovalRequest {
     pub expires_at: Timestamp,
 }
 
+/// How a device waiting to sign in reaches the daemon, which says what its address is worth;
+/// see `waiting_login`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum LoginRoute {
+    /// On the daemon's own port: the address is the connection's, a router's or a proxy's
+    /// when one is in between.
+    Direct,
+    /// Through a tunnel or a reverse proxy: the address is the one the tunnel names, if any.
+    Tunnel,
+    /// Through the hub, or inside herder's WireGuard: the daemon knows no address.
+    Hub,
+    /// A route newer than this build.
+    #[serde(other, skip_serializing)]
+    #[schemars(skip)]
+    Unknown,
+}
+
 /// Metadata for an active browser session. Its cookie and claim secret stay in the
 /// browser flow. A session is scoped to the exact web hostname of its issuing hub.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -865,6 +883,22 @@ pub enum CommandResult {
         /// Users that need a decision, with `decide_leftover`.
         leftovers: Vec<UserInfo>,
     },
+    /// The device waiting to sign in, answering `inspect_login`.
+    WaitingLogin {
+        /// What the device calls itself, e.g. `herder-tui/0.7.0`: its own word, not checked,
+        /// for display only. At most 80 characters, with no control characters or ones that
+        /// change the direction of text; empty when nothing is left.
+        client: String,
+        /// The IP address the device connects from, as `route` knows it; absent when it is
+        /// not known.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        address: Option<String>,
+        /// How the device reaches the daemon.
+        route: LoginRoute,
+        /// When it started to wait, by the daemon's clock.
+        #[schemars(with = "crate::TimestampSchema")]
+        started_at: Timestamp,
+    },
     /// The device signed in as the caller, answering `approve_login`.
     LoginApproved {
         /// The device, now listed under the caller.
@@ -879,6 +913,11 @@ pub enum CommandResult {
         /// The browser asking, as the hub reads its user agent, e.g. `Safari on macOS`.
         /// Untrusted and for display only.
         client: String,
+        /// When the browser asked, by the hub's clock; absent from a hub that does not tell.
+        /// The hub's web listener is behind a proxy, so no address comes with it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schemars(with = "Option<crate::TimestampSchema>")]
+        started_at: Option<Timestamp>,
         /// When the request can no longer be approved or claimed.
         #[schemars(with = "crate::TimestampSchema")]
         expires_at: Timestamp,

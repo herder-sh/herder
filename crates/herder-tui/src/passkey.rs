@@ -594,6 +594,7 @@ pub async fn person_op(
                 hostname,
                 client: browser,
                 expires_at,
+                ..
             } = send(inspect).await?
             else {
                 bail!("the hub answered the browser sign-in unexpectedly");
