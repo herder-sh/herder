@@ -69,7 +69,7 @@ pub fn expiry(link: &FleetLink) -> Option<String> {
     let clock = at
         .to_zoned_datetime(jiff::tz::TimeZone::system())
         .strftime("%H:%M");
-    Some(format!("Works until {clock}. Make a new one after that."))
+    Some(format!("Use it by {clock}, or make a new one."))
 }
 
 /// Opens the dialog over `parent` and asks `ops` for the link to show.
