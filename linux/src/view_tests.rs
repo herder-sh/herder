@@ -5165,7 +5165,10 @@ fn hubs_add_shows_a_device_of_yours_the_fleet_code_and_link() {
     crate::window::collect_labels_for_test(dialog.upcast_ref(), &mut texts);
     // A browser first, with what to do there; each choice says its own.
     assert!(
-        has(&texts, "Open herder.sh/app on it and paste this link."),
+        has(
+            &texts,
+            concat!("Open ", web_app!(), " on it and paste this link.")
+        ),
         "{texts:?}"
     );
     assert!(has(&texts, crate::add_device::NOTE), "{texts:?}");
