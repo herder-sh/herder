@@ -385,10 +385,11 @@ public final class Fleet {
 
     /// `key`'s transcript with each turn's work folded, as its view shows it; observed as
     /// `session(_:)` is, and built again only when the session or its queue changes. Its
-    /// children's plain reports are a line each run; see `reportStands`.
-    func transcript(_ key: SessionKey) -> [TranscriptBlock] {
-        let blocks = if let latest = latest[key] { latest.transcript(queue: []) }
-            else { boxes[key]?.transcript(queue: queue(of: key)) ?? [] }
+    /// children's plain reports are a line each run; see `reportStands`. A personal agent's
+    /// leaves out its `activity` unless asked for; see `AgentChat`.
+    func transcript(_ key: SessionKey, activity: Bool = false) -> [TranscriptBlock] {
+        let blocks = if let latest = latest[key] { latest.transcript(queue: [], activity: activity) }
+            else { boxes[key]?.transcript(queue: queue(of: key), activity: activity) ?? [] }
         return Transcript.quietingReports(blocks) { reportStands($0, latest: $1, parent: key) }
     }
 
@@ -433,8 +434,7 @@ public final class Fleet {
     /// its way.
     func showLatest(_ events: [Event], of key: SessionKey) {
         guard let last = events.last?.seq, let box = boxes[key], box.model.lastSeq < last else { return }
-        var model = SessionModel(key: key)
-        model.apply(SessionUpdate(events: events, streaming: []))
+        var model = SessionModel(key: key, latest: events, ofAgent: head(key)?.personalAgent != nil)
         model.outbox = box.model.outbox
         latest[key] = SessionBox(model)
     }
@@ -670,7 +670,7 @@ public final class Fleet {
         }
         // Only what `observe` needs: holding the whole session would copy its transcript on
         // every update.
-        let before = (status: box.model.status, loaded: box.model.loaded)
+        let before = (status: box.model.status, loaded: box.model.loaded, answers: box.model.agent?.answers ?? 0)
         if update.events.count >= Self.longUpdate {
             let revision = box.revision
             let folded = await Self.fold(update, into: box.model)
@@ -686,7 +686,7 @@ public final class Fleet {
         } else {
             change(key) { $0.apply(update) }
         }
-        observe(key, before: before.status, wasLoaded: before.loaded)
+        observe(key, before: before.status, wasLoaded: before.loaded, answers: before.answers)
         // A fold that caught up with its machine hands what it queued over to the tray.
         let queue = queue(of: key)
         if !queue.isEmpty { settle(key, queue, head: head(of: key)) }
@@ -730,8 +730,9 @@ public final class Fleet {
         return model
     }
 
-    /// Notes what an update did to `key`'s status, from its status and load before it.
-    func observe(_ key: SessionKey, before: SessionStatus, wasLoaded: Bool) {
+    /// Notes what an update did to `key`'s status, from its status and load before it, and for a
+    /// personal agent's how many answers it had given.
+    func observe(_ key: SessionKey, before: SessionStatus, wasLoaded: Bool, answers: Int = 0) {
         guard let box = boxes[key] else { return }
         // The replay reached the latest events shown meanwhile: the transcript is whole again.
         if let shown = latest[key], box.model.lastSeq >= shown.model.lastSeq { latest[key] = nil }
@@ -745,7 +746,12 @@ public final class Fleet {
             news = false
         }
         let after = box.model.status
-        done.observe(key, before: before, after: after, wasLoaded: news, open: isWatched(key))
+        if let agent = box.model.agent {
+            done.observe(key, after: after, running: agent.running, answered: news && agent.answers > answers,
+                         open: isWatched(key))
+        } else {
+            done.observe(key, before: before, after: after, wasLoaded: news, open: isWatched(key))
+        }
         // Brought back, from here or elsewhere: its archive is no longer there to undo.
         if before == .archived, after != .archived { archives[key] = nil }
     }
