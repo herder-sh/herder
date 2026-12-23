@@ -5816,6 +5816,74 @@ fn the_agents_chat_is_headed_by_its_name_and_all_machines() {
 }
 
 #[gtk::test]
+fn someone_elses_agent_is_not_headed_as_ones_own() {
+    let (window, _) = agent_window(true);
+    let (mut fleet, key, update) = crate::screenshots::agent_chat(true);
+    let head = &mut fleet[0].sessions[0];
+    assert_eq!(head.session_id, key.session_id);
+    head.personal_agent = Some(herder_protocol::PersonId::new("someone-else"));
+    head.title = Some("Heron".into());
+    window.show_machines(&fleet);
+    window.apply(&key, &update);
+    window.open(&key);
+    settle(Duration::from_millis(200));
+    let (texts, agent) = window.session_view().header_for_test();
+    assert!(!agent, "{texts:?}");
+    assert!(has(&texts, "Heron"), "{texts:?}");
+    assert!(!has(&texts, "Your agent"), "{texts:?}");
+}
+
+#[gtk::test]
+fn a_rename_on_another_device_asks_the_hub_again() {
+    let (window, sent) = agent_window(true);
+    let asks = || {
+        let sent = sent.borrow();
+        let asked = sent
+            .iter()
+            .filter(|(_, c)| matches!(c, CommandBody::GetPersonalAgent));
+        asked.count()
+    };
+    let (mut fleet, key, _) = crate::screenshots::agent_chat(true);
+    let before = asks();
+    window.show_machines(&fleet);
+    assert_eq!(asks(), before, "nothing changed");
+    let head = fleet[0]
+        .sessions
+        .iter_mut()
+        .find(|head| head.session_id == key.session_id);
+    head.expect("the agent").title = Some("Heron".into());
+    window.show_machines(&fleet);
+    assert_eq!(asks(), before + 1);
+}
+
+#[gtk::test]
+fn a_search_finds_the_agent_by_its_name_whatever_its_session_is_titled() {
+    let (window, _) = agent_window(true);
+    let (mut fleet, key, _) = crate::screenshots::agent_chat(true);
+    let head = fleet[0]
+        .sessions
+        .iter_mut()
+        .find(|head| head.session_id == key.session_id);
+    head.expect("the agent").title = Some("Merge two PRs".into());
+    window.show_machines(&fleet);
+    settle(Duration::from_millis(200));
+    window.search_for("junip");
+    window.flush();
+    assert!(
+        has(&window.list_texts(), "Juniper"),
+        "{:?}",
+        window.list_texts()
+    );
+    window.search_for("no such words");
+    window.flush();
+    assert!(
+        !has(&window.list_texts(), "Juniper"),
+        "{:?}",
+        window.list_texts()
+    );
+}
+
+#[gtk::test]
 fn a_helper_is_a_card_in_its_agents_transcript_that_promotes_it() {
     let (window, sent) = agent_window(true);
     window.open(&SessionKey {
