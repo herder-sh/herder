@@ -40,8 +40,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
 use herder_protocol::{
-    AccountId, ChildCommandBody, CommandResult, ErrorInfo, Event, EventBody, PermissionMode,
-    Provider, SecretError, SecretErrorCode, SecretRef, SessionId, SessionStatus, UserId,
+    AccountId, ChildCommandBody, CommandResult, ErrorInfo, Event, EventBody, NoteRequest,
+    PermissionMode, Provider, SecretError, SecretErrorCode, SecretRef, SessionId, SessionStatus,
+    UserId,
 };
 use herder_store::Session;
 use herder_tasktools::{
@@ -999,6 +1000,19 @@ impl SessionManager {
         act: PrimaryAct,
     ) -> Result<(), ToolError> {
         if let Child::Remote = self.child_anywhere(&caller, &child).await? {
+            let resolved = match &act {
+                PrimaryAct::Answer(AnswerInput::Question { question_id, .. }) => {
+                    Some(NoteRequest::Question {
+                        question_id: question_id.clone(),
+                    })
+                }
+                PrimaryAct::Answer(AnswerInput::Approval { approval_id, .. }) => {
+                    Some(NoteRequest::Approval {
+                        approval_id: approval_id.clone(),
+                    })
+                }
+                PrimaryAct::Escalate { .. } => None,
+            };
             let body = match act {
                 PrimaryAct::Answer(AnswerInput::Question {
                     question_id,
@@ -1021,7 +1035,11 @@ impl SessionManager {
                     note,
                 },
             };
-            return self.command_remote(&caller, &child, body).await.map(drop);
+            self.command_remote(&caller, &child, body).await?;
+            if resolved.is_some() {
+                self.withdraw_notes(&caller, child, resolved).await;
+            }
+            return Ok(());
         }
         let (done, result) = oneshot::channel();
         let request = actor::Request::FromPrimary {
