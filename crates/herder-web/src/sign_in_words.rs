@@ -45,10 +45,9 @@ pub fn refused(err: Error, why: &str) -> String {
 }
 
 /// Whether a daemon's refusal is about a claim code or an invite (`herder-daemon` auth: "the
-/// code is wrong or expired…", "claim window closed…", "the invite is invalid, expired or
-/// already used").
+/// code is wrong or expired…", "the invite is invalid, expired or already used").
 fn about_the_code(message: &str) -> bool {
-    ["the code is", "claim window", "the invite is"]
+    ["the code is", "the invite is"]
         .iter()
         .any(|words| message.contains(words))
 }
@@ -235,15 +234,6 @@ mod tests {
                 INVITE_REFUSED
             ),
             INVITE_REFUSED
-        );
-        assert_eq!(
-            refused(
-                forbidden(
-                    "claim window closed after 5 wrong codes; run `herder claim` for a new one"
-                ),
-                CLAIM_REFUSED
-            ),
-            CLAIM_REFUSED
         );
         assert_eq!(refused(unreachable(), CLAIM_REFUSED), UNREACHABLE);
         assert_eq!(
