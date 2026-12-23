@@ -508,10 +508,35 @@ personal agent is a separate feature.
 - **Copy.** The apps no longer say that Scheduled jobs must be on for Best machine or the
   personal agent.
 
+### Decided in P39.15
+
+The chat reads as a conversation between the person and their agent only.
+
+- **What a turn shows.** `herder-client-core` decides it for every app (`agent_turn_after`,
+  `AgentTurn`), from the session's events, so old histories read the same way. A turn only notes
+  (or other agents' messages) started is *hidden* while it runs, and once it ends with
+  `(quiet)`, the reply that keeps a note out of Slack and Telegram, or with no message.
+  Otherwise it is *folded*: the agent's last message, with the note as one line that opens.
+  Its tool calls, reasoning and passing messages stay hidden, as in a chat thread.
+- **Never hidden.** A turn with a message the person wrote, whatever else is in it; a turn that
+  failed or was stopped; and, at once, a question, approval request or artifact for the person.
+- **The line.** The hub words it as it writes the note (`AgentMessage.note.line`): "PR 1342
+  helper finished". A note from before this, or another agent's message, says "Note from
+  another session".
+- **Show agent activity.** A switch in the chat's menu, off by default, shows everything as any
+  session does. Queued notes are listed above the composer only while it is on.
+- **No unread mark.** A hidden turn does not mark the session done. The hub's pushes already
+  leave out every turn a person's message did not start.
+- **Stale notes.** A note about a question or approval request names it
+  (`AgentMessage.note.request`). Once it is resolved, by anyone, or its turn ends, the note is
+  taken off the hub's kept notes and, with `withdraw_note`, off the agent's queue. A session on
+  the agent's own machine is also checked as the note's turn is about to start.
+
 ## Contract changes
 
 | Contract | Change |
 | --- | --- |
+| `herder-protocol` (P39.15) | `AgentMessage.note` (`NoteAbout`), the `withdraw_note` hub message, and `QUIET_REPLY`. |
 | `herder-protocol` | Creating a session placed by the hub (Best machine). A session summary on session heads. Agents read the hub's session index and send to a session on another machine. Personal agent commands and events: name, agent prompt, ledger and memory. |
 | `herder-store` | A session's summary. |
 | Hub store | Ledger entries, personal memory, agent names and the hub's agent prompt. |
@@ -555,6 +580,8 @@ Each layer lands on a product that already works end to end.
 11. **[P39.14](https://github.com/herder-sh/herder/issues/1312) 24/7 machines and the Personal agent integration in the apps.**
     The 24/7 switch on a machine's page, the Personal agent row and page in Integrations, the
     24/7 machines on Scheduled jobs, and Best machine as the default.
+12. **[P39.15](https://github.com/herder-sh/herder/issues/1384) The personal agent's chat is a conversation.** Quiet exchanges hidden, other notes
+    folded into a line, stale notes withdrawn, on Mac, iPhone, Linux and the web.
 
 ## Done when
 

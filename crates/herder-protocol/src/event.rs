@@ -459,6 +459,10 @@ pub struct AgentMessage {
     pub hop_count: u32,
     /// Maximum permissions this message may exercise, retained while queued.
     pub permission_ceiling: PermissionMode,
+    /// What a note from herder to a personal agent is about; absent for a message another
+    /// agent wrote.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<crate::NoteAbout>,
 }
 
 /// Why the daemon prompted an idle agent on its own: a follow-up.

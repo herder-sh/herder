@@ -184,6 +184,19 @@ pub fn hub() -> Vec<HubMessage> {
             message: "your ledger has no entry 01J9ENTRY".into(),
         },
     });
+    let withdrawals = [
+        Some(NoteRequest::Question {
+            question_id: QuestionId::new("q-1"),
+        }),
+        None,
+    ]
+    .map(|request| {
+        HubMessage::WithdrawNote(NoteWithdrawal {
+            session_id: SessionId::new("01J9AGENT"),
+            sender_session_id: SessionId::new("01J9PADDING"),
+            request,
+        })
+    });
     outcomes
         .into_iter()
         .map(|outcome| {
@@ -192,6 +205,7 @@ pub fn hub() -> Vec<HubMessage> {
                 outcome,
             })
         })
+        .chain(withdrawals)
         .collect()
 }
 
