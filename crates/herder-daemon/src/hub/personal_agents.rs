@@ -117,6 +117,19 @@ pub(crate) const OFF: &str = "the personal agent is off on this hub: an owner tu
 /// How long the hub waits for an agent's machine to take a prompt from a chat.
 const PROMPT_TTL: Duration = Duration::from_secs(120);
 
+/// What a batch of an agent's journal says about its turns, for its tasks.
+type Followed = (SessionId, Vec<Seen>);
+
+/// What a journal record says about an agent's turns, for its tasks.
+enum Seen {
+    /// A person's message started a turn: the message as kept, its author, and its seq.
+    Started(KeptPrompt, Option<String>, u64),
+    /// A turn ended.
+    Ended,
+    /// A question was answered.
+    Answered(QuestionId),
+}
+
 /// The hub's personal agents: where each person's runs, and the notes it is sent.
 pub(crate) struct PersonalAgents {
     schedules: Arc<Schedules>,
@@ -126,6 +139,10 @@ pub(crate) struct PersonalAgents {
     wake: Notify,
     /// The task loop's clock, which tests move ahead.
     clock: AgentClock,
+    /// What the journal says about the agents' turns, for tasks, taken in order by one task
+    /// [`Self::run`] starts: a turn's start is kept before its end is taken.
+    following: mpsc::UnboundedSender<Followed>,
+    followed: Mutex<Option<mpsc::UnboundedReceiver<Followed>>>,
     state: Mutex<State>,
 }
 
@@ -291,6 +308,7 @@ impl PersonalAgents {
                 warn!("cannot read the Personal agent integration, so it is off: {err:#}");
                 false
             });
+        let (following, followed) = mpsc::unbounded_channel();
         Self {
             schedules,
             auth,
@@ -298,6 +316,8 @@ impl PersonalAgents {
             grace: Mutex::new(GRACE),
             wake: Notify::new(),
             clock: AgentClock::default(),
+            following,
+            followed: Mutex::new(Some(followed)),
             state: Mutex::new(State {
                 enabled,
                 ..State::default()
@@ -337,6 +357,14 @@ impl PersonalAgents {
     pub(crate) async fn run(self: Arc<Self>, shutdown: CancellationToken) {
         let (ended, mut runs) = mpsc::unbounded_channel();
         self.schedules.on_run_end(ended);
+        let followed = self
+            .followed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        if let Some(followed) = followed {
+            tokio::spawn(Arc::clone(&self).follow(followed));
+        }
         let mut swept: Option<Instant> = None;
         loop {
             if let Err(err) = self.turn().await {
@@ -1213,20 +1241,25 @@ impl PersonalAgents {
     /// end; and a question answered that a blocked task waits on. Read from the hub's own
     /// records, not from which agents it knows of, so it holds while it starts.
     fn follow_todos(self: &Arc<Self>, session: &SessionId, events: &[JournalRecord]) {
-        enum Seen {
-            Started(String),
-            Ended,
-            Answered(QuestionId),
-        }
         let seen: Vec<Seen> = events
             .iter()
             .filter_map(|record| match record.body.decode() {
                 EventBody::ItemAdded { item }
                     if item.parent_call_id.is_none()
                         && item.agent_message.is_none()
-                        && matches!(item.body, ItemBody::UserMessage { .. }) =>
+                        && item.follow_up.is_none() =>
                 {
-                    Some(Seen::Started(item.id.as_str().to_owned()))
+                    let ItemBody::UserMessage { text, .. } = &item.body else {
+                        return None;
+                    };
+                    let typed = agent_todos::kept_prompt(
+                        PromptId::new(item.id.as_str()),
+                        session.clone(),
+                        text,
+                        record.at,
+                    );
+                    let by = record.by.as_ref().map(|by| by.as_str().to_owned());
+                    Some(Seen::Started(typed, by, record.seq))
                 }
                 EventBody::TurnCompleted { .. }
                 | EventBody::TurnFailed { .. }
@@ -1240,25 +1273,30 @@ impl PersonalAgents {
         if seen.is_empty() {
             return;
         }
-        let (agents, session) = (Arc::clone(self), session.clone());
-        tokio::spawn(async move {
+        // A hub shutting down takes no more.
+        let _ = self.following.send((session.clone(), seen));
+    }
+
+    /// Takes what [`Self::follow_todos`] sends, in order.
+    async fn follow(self: Arc<Self>, mut followed: mpsc::UnboundedReceiver<Followed>) {
+        while let Some((session, seen)) = followed.recv().await {
             for seen in seen {
                 let done = match seen {
-                    Seen::Started(prompt_id) => {
+                    Seen::Started(typed, by, seq) => {
                         let session = session.clone();
-                        blocking(&agents.store, move |store| {
-                            store.agent_prompt_started(&session, &prompt_id)
+                        blocking(&self.store, move |store| {
+                            store.agent_prompt_started(&session, &typed, by.as_deref(), seq)
                         })
                         .await
                     }
-                    Seen::Ended => agents.ended(&session).await,
-                    Seen::Answered(question) => agents.question_answered(question).await,
+                    Seen::Ended => self.ended(&session).await,
+                    Seen::Answered(question) => self.question_answered(question).await,
                 };
                 if let Err(err) = done {
                     warn!(%session, "cannot follow a personal agent's tasks: {err:#}");
                 }
             }
-        });
+        }
     }
 
     /// Notes that a turn of `session` ended, and checks the messages forwarded to it, if it is

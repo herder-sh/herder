@@ -143,16 +143,63 @@ impl HubStore {
         Ok(())
     }
 
-    /// Notes that the turn of the forwarded message `prompt_id`, if it is one, started in the
-    /// agent session `session`.
-    pub fn agent_prompt_started(&mut self, session: &SessionId, prompt_id: &str) -> Result<()> {
-        self.conn
-            .prepare_cached(
+    /// Notes that a person's message started a turn of `session`: the forwarded message
+    /// `prompt_id`, or one its person typed in the app, which the hub keeps here as it keeps
+    /// a forwarded one. A message is the person's when `by` is the person whose agent
+    /// `session` is; the session's first, the hub's own prompt that starts the agent, and the
+    /// daemon's follow-ups are none.
+    pub fn agent_prompt_started(
+        &mut self,
+        session: &SessionId,
+        typed: &AgentPrompt,
+        by: Option<&str>,
+        seq: u64,
+    ) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        let known: bool = tx
+            .prepare_cached("SELECT EXISTS (SELECT 1 FROM agent_prompts WHERE prompt_id = ?1)")?
+            .query_row([typed.prompt_id.as_str()], |row| row.get(0))?;
+        if known {
+            tx.prepare_cached(
                 "UPDATE agent_prompts SET state = 'started'
                  WHERE prompt_id = ?1 AND session_id = ?2 AND state = 'sent'",
             )?
-            .execute([prompt_id, session.as_str()])?;
-        Ok(())
+            .execute([typed.prompt_id.as_str(), session.as_str()])?;
+            return Ok(tx.commit()?);
+        }
+        let person: Option<String> = tx
+            .prepare_cached(&format!(
+                "SELECT summary ->> 'personal_agent' FROM sessions s
+                 WHERE session_id = ?1 AND {CURRENT} LIMIT 1"
+            ))?
+            .query_row([session.as_str()], |row| row.get(0))
+            .optional()?
+            .flatten();
+        let Some(person) = person.filter(|person| Some(person.as_str()) == by) else {
+            return Ok(());
+        };
+        let first: bool = tx
+            .prepare_cached(
+                "SELECT NOT EXISTS (SELECT 1 FROM events
+                     WHERE session_id = ?1 AND seq < ?2 AND event_type = 'item_added'
+                         AND body ->> '$.item.body.type' = 'user_message'
+                         AND body ->> '$.item.parent_call_id' IS NULL)",
+            )?
+            .query_row(params![session.as_str(), seq], |row| row.get(0))?;
+        if !first {
+            tx.prepare_cached(
+                "INSERT INTO agent_prompts (prompt_id, person_id, session_id, text, sent_at, state)
+                 VALUES (?1, ?2, ?3, ?4, ?5, 'started') ON CONFLICT (prompt_id) DO NOTHING",
+            )?
+            .execute(params![
+                typed.prompt_id.as_str(),
+                person,
+                session.as_str(),
+                typed.text,
+                SqlTime(typed.sent_at),
+            ])?;
+        }
+        Ok(tx.commit()?)
     }
 
     /// Notes that the agent session `session`'s turn ended: so did those of the messages that

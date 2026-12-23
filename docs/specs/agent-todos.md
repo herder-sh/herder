@@ -398,15 +398,18 @@ So `LedgerEntrySpec` has a wire form of its own:
 
 ## Decided in P43.2
 
-- **Which messages.** Those the hub forwards from Slack and Telegram, the ones it knows the
-  prompt id of. A message typed in the app goes straight to the agent's machine, and the hub
-  does not check it.
+- **Which messages.** Those the hub forwards from Slack and Telegram, and those the person
+  types in the app: a `user_message` of the agent's main conversation whose `by` is the
+  person the agent is for, as its journal replicates, keyed by the item's id (the prompt's
+  id). Not the session's first message, the hub's own prompt that starts the agent, nor the
+  daemon's follow-ups and agent notes. The hub follows each batch's turn starts and ends in
+  order, in one task, so a turn's start is kept before its end is taken.
 - **How the agent knows a message's id.** It never sees one in the text. A task the agent
   adds (`ledger put` with no `entry_id`, and `start_session` or `promote`) while it answers a
   person's message gets that message's id in `from`, unless the agent gives `from` itself: the
   host reads its own journal for the last person's message whose turn has not ended. A
   capture note lists the messages' ids, for the agent to name in `from`.
-- **What the hub keeps.** `agent_prompts` in the hub's database: each forwarded message, the
+- **What the hub keeps.** `agent_prompts` in the hub's database: each message, the
   agent session it went to, its first 300 characters, and how far its turn got (`sent`,
   `started`, `ended`). The hub moves it along as the agent's journal replicates, by the item's
   id, from its own records rather than from the agents it knows of, so a restart loses

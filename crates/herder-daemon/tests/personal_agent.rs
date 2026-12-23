@@ -1805,8 +1805,11 @@ async fn notes_and_bot_threads_survive_restarts_and_prompts_match_by_id() {
     tokio::time::sleep(Duration::from_secs(1)).await;
     linux.mark(&alice, true).await;
     let moved = linux.agent(&alice).await;
+    // The hub may also have read the first turn's end after the entry was put, and noted it.
     let finished = linux
-        .until(&moved, |event| note(event, &work, "finished a turn"))
+        .until(&moved, |event| {
+            note(event, &work, "finished a turn").filter(|note| note.contains("Done: Later."))
+        })
         .await;
     assert!(finished.contains("Done: Later."), "{finished}");
 }
@@ -2537,13 +2540,31 @@ async fn every_message_ends_up_on_a_to_do_or_in_one_note() {
     choose(&mac, &alice, &agent, question, 0).await;
     noted(&mac, &agent, &[capture, &across]).await;
 
-    // Each message was noted once, and the agent's quiet answers reached no thread.
+    // A message the person types in the app is checked the same way.
+    write(&mac, &alice, &agent, "Rename the app.").await;
+    let typed = message_id(&mac, &agent, "Rename the app.").await;
+    noted(&mac, &agent, &[capture, &typed, "\"Rename the app.\""]).await;
+
+    // Each message was noted once, the hub's own prompt that started the agent never, and
+    // the agent's quiet answers reached no thread.
+    let seed = mac
+        .journal(&agent)
+        .await
+        .iter()
+        .find_map(|event| match &event.body {
+            EventBody::ItemAdded { item } if matches!(item.body, ItemBody::UserMessage { .. }) => {
+                Some(item.id.as_str().to_owned())
+            }
+            _ => None,
+        })
+        .unwrap();
     let all = notes(&mac, &agent, capture).await;
-    for id in [&login, &across] {
+    for id in [&login, &across, &typed] {
         let times = all.iter().filter(|note| note.contains(id.as_str())).count();
         assert_eq!(times, 1, "{id} in {all:#?}");
     }
-    assert_eq!(all.len(), 3, "{all:#?}");
+    assert!(!all.iter().any(|note| note.contains(&seed)), "{all:#?}");
+    assert_eq!(all.len(), 4, "{all:#?}");
     let quiet = slack.bridge.sent().iter().any(|sent| {
         matches!(sent, Sent::Post { post: Post::Text(text), .. } if text.contains("(quiet)"))
     });
