@@ -3224,6 +3224,7 @@ impl Actor {
                 "cannot fail over to {account_id}: {}", err.message
             );
             self.permit = None;
+            self.drop_stale_note().await;
             if self.queue.is_empty() {
                 self.set_status(SessionStatus::NeedsYou).await;
             }
@@ -3276,6 +3277,9 @@ impl Actor {
             .await;
             self.record_branches().await;
             self.checkpoint(turn_id).await;
+        }
+        if error.is_some() || open.is_some() {
+            self.drop_stale_note().await;
         }
         if self.queue.is_empty() {
             if error.is_some() {

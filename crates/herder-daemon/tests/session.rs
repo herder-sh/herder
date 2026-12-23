@@ -3837,6 +3837,7 @@ async fn a_session_left_with_nothing_queued_no_longer_waits_for_room() {
         prompt_id: head.queue[0].prompt_id.clone(),
     };
     daemon.manager.handle(bob(), remove).await.unwrap();
+    daemon.until_status(SessionStatus::Idle).await;
     assert_eq!(
         describe(&daemon.journal(&second).await),
         [
