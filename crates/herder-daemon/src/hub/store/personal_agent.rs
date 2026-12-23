@@ -336,7 +336,7 @@ impl HubStore {
             .conn
             .prepare_cached(
                 "SELECT DISTINCT person_id FROM ledger_entries
-                 WHERE status IN ('active', 'blocked')
+                 WHERE status IN ('open', 'active', 'blocked')
                      AND EXISTS (SELECT 1 FROM json_each(sessions)
                          WHERE value ->> 'session_id' = ?1)
                  ORDER BY person_id",

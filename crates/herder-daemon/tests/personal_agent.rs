@@ -24,7 +24,9 @@ use herder_daemon::bots::bridge::{Activity, Inbound, Message, Place, Post, Stopp
 use herder_daemon::bots::fake::{FakeBridge, Sent};
 use herder_daemon::bots::runner::{self, Runner};
 use herder_daemon::config::{Config, HubConfig, HubWorkConfig, Retention};
-use herder_daemon::hub::{HubStore, LIVENESS_TIMEOUT, Link, LinkSetup, Server, WakeOnEvent};
+use herder_daemon::hub::{
+    AgentClock, HubStore, LIVENESS_TIMEOUT, Link, LinkSetup, Server, WakeOnEvent,
+};
 use herder_daemon::login::Logins;
 use herder_daemon::mcp;
 use herder_daemon::session::hub_work::{HubWork, Platform};
@@ -121,6 +123,12 @@ impl Adapter for Scripted {
                                 blocked = Some(turn_id);
                             } else if text == "Hang." {
                                 blocked = Some(turn_id);
+                            } else if ["No task came", "Pick this task", "the task", "The task"]
+                                .iter()
+                                .any(|marker| text.contains(marker))
+                            {
+                                // Notes about tasks and messages need nothing said.
+                                out.extend(reply(turn_id, "(quiet)".into()));
                             } else {
                                 let text: String = text.chars().take(200).collect();
                                 out.extend(reply(turn_id, format!("Done: {text}")));
@@ -234,6 +242,8 @@ struct Hub {
     fingerprint: String,
     auth: Arc<Auth>,
     client: HubClient,
+    /// The clock of the hub's task loop.
+    clock: AgentClock,
 }
 
 impl Hub {
@@ -247,7 +257,7 @@ impl Hub {
     async fn start_on(dir: &Path, port: u16, members: &[&str]) -> Self {
         let runtime = Runtime::new();
         let data = dir.to_owned();
-        let (addr, fingerprint, auth) = runtime
+        let (addr, fingerprint, auth, clock) = runtime
             .run(async move {
                 std::fs::create_dir_all(data.join("tls")).unwrap();
                 let tls = Tls::load_or_create(&data.join("tls"), "hub").unwrap();
@@ -272,8 +282,9 @@ impl Hub {
                     None,
                 );
                 server.personal_agent_grace(Duration::from_secs(2));
+                let clock = server.agent_clock();
                 tokio::spawn(server.run(vec![listener], CancellationToken::new()));
-                (addr, fingerprint, auth)
+                (addr, fingerprint, auth, clock)
             })
             .await;
         if auth.owner().is_none() {
@@ -305,6 +316,7 @@ impl Hub {
             fingerprint,
             auth,
             client,
+            clock,
         }
     }
 
@@ -383,6 +395,37 @@ impl Hub {
             panic!("expected the personal agent, got {result:?}");
         };
         agent
+    }
+
+    /// The ids of alice's tasks the hub marked stalled.
+    async fn stalled(&self) -> Vec<String> {
+        self.ledger()
+            .await
+            .into_iter()
+            .filter(|entry| entry.stalled)
+            .map(|entry| entry.entry_id.as_str().to_owned())
+            .collect()
+    }
+
+    /// Waits until the machine `host` is connected to this hub.
+    async fn online(&self, host: &str) {
+        let deadline = tokio::time::Instant::now() + TIMEOUT;
+        loop {
+            let online = self.client.machines().iter().any(|machine| {
+                machine
+                    .hosts
+                    .iter()
+                    .any(|fleet| fleet.host_id.as_str() == host && fleet.online)
+            });
+            if online {
+                return;
+            }
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "{host} never connected"
+            );
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
     }
 
     /// The ledger of alice's agent.
@@ -2294,4 +2337,460 @@ async fn a_note_about_a_resolved_request_never_reaches_the_agent() {
             .any(|note| note.line == "Checks (helper) finished"),
         "{delivered:?}"
     );
+}
+
+/// The notes from herder in `session`'s journal that contain `text`.
+async fn notes(daemon: &Daemon, session: &SessionId, text: &str) -> Vec<String> {
+    daemon
+        .journal(session)
+        .await
+        .iter()
+        .filter_map(|event| {
+            let EventBody::ItemAdded { item } = &event.body else {
+                return None;
+            };
+            item.agent_message.as_ref()?;
+            match &item.body {
+                ItemBody::UserMessage { text: note, .. } if note.contains(text) => {
+                    Some(note.clone())
+                }
+                _ => None,
+            }
+        })
+        .collect()
+}
+
+/// The first note from herder in `session`'s journal containing every one of `texts`, once
+/// there is one.
+async fn noted(daemon: &Daemon, session: &SessionId, texts: &[&str]) -> String {
+    daemon
+        .until(session, |event| {
+            let EventBody::ItemAdded { item } = &event.body else {
+                return None;
+            };
+            item.agent_message.as_ref()?;
+            match &item.body {
+                ItemBody::UserMessage { text, .. }
+                    if texts.iter().all(|wanted| text.contains(wanted)) =>
+                {
+                    Some(text.clone())
+                }
+                _ => None,
+            }
+        })
+        .await
+}
+
+/// The id of the last message `text` the agent `session` got from its person.
+async fn message_id(daemon: &Daemon, session: &SessionId, text: &str) -> String {
+    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    loop {
+        let found = daemon
+            .journal(session)
+            .await
+            .iter()
+            .rev()
+            .find_map(|event| match &event.body {
+                EventBody::ItemAdded { item }
+                    if item.agent_message.is_none()
+                        && matches!(&item.body,
+                            ItemBody::UserMessage { text: said, .. } if said == text) =>
+                {
+                    Some(item.id.as_str().to_owned())
+                }
+                _ => None,
+            });
+        if let Some(found) = found {
+            return found;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the agent never got {text:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// Puts `entry` in the ledger through the agent's `tools`: its id.
+async fn put(tools: &mut Client, entry: Value) -> String {
+    let put = tools
+        .ok("ledger", json!({ "action": "put", "entry": entry }))
+        .await;
+    put["entry_id"].as_str().unwrap().to_owned()
+}
+
+/// Waits until `session` on `daemon` has finished `turns` turns.
+async fn finished(daemon: &Daemon, session: &SessionId, turns: usize) {
+    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    loop {
+        let done = daemon
+            .journal(session)
+            .await
+            .iter()
+            .filter(|event| {
+                matches!(
+                    event.body,
+                    EventBody::TurnCompleted { .. } | EventBody::TurnInterrupted { .. }
+                )
+            })
+            .count();
+        if done >= turns {
+            return;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the turn never ended"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn every_message_ends_up_on_a_to_do_or_in_one_note() {
+    let tmp = tempfile::tempdir().unwrap();
+    let hub = Hub::start(&tmp.path().join("hub"), &[]).await;
+    let alice = hub.person("alice");
+    let mac = Daemon::start(&tmp.path().join("mac"), "mac", &[], hub.host_config("mac")).await;
+    let linux = Daemon::start_with(
+        &tmp.path().join("linux"),
+        "linux",
+        &[],
+        hub.host_config("linux"),
+        false,
+        true,
+    )
+    .await;
+    hub.agents(true).await;
+    let agent = mac.agent(&alice).await;
+    let slack = ChatBot::start(
+        &linux,
+        "linux",
+        tmp.path(),
+        bot(
+            "slack",
+            BotKind::Slack,
+            vec![sender("U1", "Ada", Some(&alice))],
+        ),
+    );
+    let capture = "No task came from";
+    hub.online("linux").await;
+
+    // A message the agent answers without a task comes back in a note.
+    slack.say("C1", "1.1", "U1", false, "Fix the login.").await;
+    slack.posted("C1", "1.1", "Done: Fix the login.").await;
+    let login = message_id(&mac, &agent, "Fix the login.").await;
+    let note = noted(&mac, &agent, &[capture, &login]).await;
+    assert!(note.contains("\"Fix the login.\""), "{note}");
+
+    // A task the agent adds while it answers a message comes from that message.
+    let before = mac.journal(&agent).await.len();
+    slack.say("C1", "2.1", "U1", false, "Ask.").await;
+    let question = question_after(&mac, &agent, before).await;
+    let asked = message_id(&mac, &agent, "Ask.").await;
+    let mut tools = mac.connect(&agent);
+    let put = tools
+        .ok(
+            "ledger",
+            json!({ "action": "put", "entry": { "goal": "Pick A or B", "status": "open" } }),
+        )
+        .await;
+    let entry = put["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["entry_id"] == put["entry_id"])
+        .unwrap()
+        .clone();
+    assert_eq!(entry["from"], json!([asked]), "{entry}");
+    choose(&mac, &alice, &agent, question, 0).await;
+
+    // A burst: three messages queue behind a turn that waits; once all have run, one note
+    // lists those with no task.
+    let before = mac.journal(&agent).await.len();
+    slack.say("C1", "3.1", "U1", false, "Ask.").await;
+    let question = question_after(&mac, &agent, before).await;
+    for (thread, text) in [("4.1", "One."), ("5.1", "Two."), ("6.1", "Three.")] {
+        slack.say("C1", thread, "U1", false, text).await;
+    }
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    choose(&mac, &alice, &agent, question, 0).await;
+    slack.posted("C1", "6.1", "Done: Three.").await;
+    let burst = noted(
+        &mac,
+        &agent,
+        &[capture, "\"One.\"", "\"Two.\"", "\"Three.\""],
+    )
+    .await;
+    assert!(burst.contains("\"Ask.\""), "{burst}");
+    assert!(
+        !burst.contains(&asked),
+        "a message with a task is not noted: {burst}"
+    );
+
+    // A message whose turn ends while the hub is down is noted once it is back.
+    let before = mac.journal(&agent).await.len();
+    slack.say("C1", "7.1", "U1", false, "Ask.").await;
+    let question = question_after(&mac, &agent, before).await;
+    let across = message_id(&mac, &agent, "Ask.").await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let hub = hub.restart().await;
+    choose(&mac, &alice, &agent, question, 0).await;
+    noted(&mac, &agent, &[capture, &across]).await;
+
+    // Each message was noted once, and the agent's quiet answers reached no thread.
+    let all = notes(&mac, &agent, capture).await;
+    for id in [&login, &across] {
+        let times = all.iter().filter(|note| note.contains(id.as_str())).count();
+        assert_eq!(times, 1, "{id} in {all:#?}");
+    }
+    assert_eq!(all.len(), 3, "{all:#?}");
+    let quiet = slack.bridge.sent().iter().any(|sent| {
+        matches!(sent, Sent::Post { post: Post::Text(text), .. } if text.contains("(quiet)"))
+    });
+    assert!(!quiet);
+    drop(hub);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_idle_to_do_brings_the_agent_back_then_stalls() {
+    let tmp = tempfile::tempdir().unwrap();
+    let hub = Hub::start(&tmp.path().join("hub"), &[]).await;
+    let alice = hub.person("alice");
+    let mac = Daemon::start(&tmp.path().join("mac"), "mac", &[], hub.host_config("mac")).await;
+    hub.agents(true).await;
+    let agent = mac.agent(&alice).await;
+    let mut tools = mac.connect(&agent);
+
+    // Two sessions on one task: one done, one still working.
+    let done = mac.create(&alice).await;
+    write(&mac, &alice, &done, "Start.").await;
+    finished(&mac, &done, 1).await;
+    let working = mac.create(&alice).await;
+    write(&mac, &alice, &working, "Hang.").await;
+    mac.until(&working, |event| {
+        matches!(event.body, EventBody::TurnStarted { .. }).then_some(())
+    })
+    .await;
+    let session = |id: &SessionId| json!({ "session_id": id, "host_id": "mac" });
+    let both = tools
+        .ok(
+            "ledger",
+            json!({ "action": "put", "entry": {
+                "goal": "Ship dark mode", "status": "active",
+                "sessions": [session(&done), session(&working)],
+            } }),
+        )
+        .await["entry_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let alone = tools
+        .ok(
+            "ledger",
+            json!({ "action": "put", "entry": { "goal": "Write the notes", "status": "open" } }),
+        )
+        .await["entry_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    // Let the hub see the working session run.
+    tokio::time::sleep(Duration::from_secs(2)).await;
+
+    // 15 minutes on, the task nobody works on brings the agent back; the one with a session
+    // running does not.
+    hub.clock.advance(Duration::from_secs(16 * 60));
+    let first = noted(&mac, &agent, &["Pick this task back up", &alone]).await;
+    assert!(!first.contains("stalled"), "{first}");
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(notes(&mac, &agent, &both).await.is_empty());
+
+    // Its last session stops: now it is idle too.
+    let stop = CommandBody::Interrupt {
+        session_id: working.clone(),
+    };
+    mac.sessions
+        .handle(UserId::new(alice.as_str()), stop)
+        .await
+        .unwrap();
+    finished(&mac, &working, 1).await;
+    hub.clock.advance(Duration::from_secs(16 * 60));
+    noted(&mac, &agent, &["Pick this task back up", &both]).await;
+
+    // The gap grows to 60, then 240 minutes; the third note marks it stalled, and no more
+    // come.
+    hub.clock.advance(Duration::from_secs(45 * 60));
+    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    while notes(&mac, &agent, &alone).await.len() < 2 {
+        assert!(tokio::time::Instant::now() < deadline, "no second note");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    hub.clock.advance(Duration::from_secs(200 * 60));
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(
+        notes(&mac, &agent, &alone).await.len(),
+        2,
+        "not before 240 minutes"
+    );
+    hub.clock.advance(Duration::from_secs(41 * 60));
+    let last = noted(&mac, &agent, &["stalled", &alone]).await;
+    assert!(last.contains("last reminder"), "{last}");
+    assert_eq!(
+        hub.stalled().await,
+        vec![alone.clone()],
+        "the stalled task shows as stalled"
+    );
+    hub.clock.advance(Duration::from_secs(24 * 60 * 60));
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(notes(&mac, &agent, &alone).await.len(), 3);
+
+    // Any change starts it afresh.
+    tools
+        .ok(
+            "ledger",
+            json!({ "action": "put", "entry_id": alone, "entry": {
+                "goal": "Write the release notes", "status": "open",
+            } }),
+        )
+        .await;
+    assert!(!hub.stalled().await.contains(&alone));
+    hub.clock.advance(Duration::from_secs(16 * 60));
+    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    while notes(&mac, &agent, &alone).await.len() < 4 {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "no note after the change"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_blocked_to_do_wakes_once_when_what_it_waits_for_moves() {
+    let tmp = tempfile::tempdir().unwrap();
+    let hub = Hub::start(&tmp.path().join("hub"), &[]).await;
+    let alice = hub.person("alice");
+    let mac = Daemon::start(&tmp.path().join("mac"), "mac", &[], hub.host_config("mac")).await;
+    hub.agents(true).await;
+    let agent = mac.agent(&alice).await;
+    let mut tools = mac.connect(&agent);
+
+    // Blocked on a session, a question to alice, and two outside waits.
+    let review = mac.create(&alice).await;
+    write(&mac, &alice, &review, "Hang.").await;
+    mac.until(&review, |event| {
+        matches!(event.body, EventBody::TurnStarted { .. }).then_some(())
+    })
+    .await;
+    let on_session = put(
+        &mut tools,
+        json!({
+            "goal": "Merge after the review", "status": "blocked",
+            "blocked_on": { "kind": "session", "session_id": review, "host_id": "mac" },
+        }),
+    )
+    .await;
+    let before = mac.journal(&agent).await.len();
+    write(&mac, &alice, &agent, "Ask.").await;
+    let question = question_after(&mac, &agent, before).await;
+    let on_question = put(
+        &mut tools,
+        json!({
+            "goal": "Pick the colour", "status": "blocked",
+            "blocked_on": { "kind": "question", "question_id": question },
+        }),
+    )
+    .await;
+    let on_text = put(
+        &mut tools,
+        json!({
+            "goal": "Renew the domain", "status": "blocked",
+            "blocked_on": { "kind": "text", "text": "the registrar's answer" },
+        }),
+    )
+    .await;
+    let on_pr = put(
+        &mut tools,
+        json!({
+            "goal": "Land the fix upstream", "status": "blocked",
+            "blocked_on": { "kind": "pr", "url": "https://github.com/other/lib/pull/3" },
+        }),
+    )
+    .await;
+    // A blocked task needs to say what it waits for.
+    let refused = tools
+        .fails(
+            "ledger",
+            json!({ "action": "put", "entry": { "goal": "Wait", "status": "blocked" } }),
+        )
+        .await;
+    assert!(refused.to_string().contains("blocked_on"), "{refused}");
+
+    // Blocked tasks are never nudged.
+    hub.clock.advance(Duration::from_secs(5 * 60 * 60));
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(
+        notes(&mac, &agent, "Pick this task back up")
+            .await
+            .is_empty()
+    );
+
+    // The question is answered: its task wakes.
+    choose(&mac, &alice, &agent, question, 1).await;
+    noted(&mac, &agent, &["answered the question", &on_question]).await;
+
+    // The session stops: its task wakes.
+    let stop = CommandBody::Interrupt {
+        session_id: review.clone(),
+    };
+    mac.sessions
+        .handle(UserId::new(alice.as_str()), stop)
+        .await
+        .unwrap();
+    noted(&mac, &agent, &["no longer running", &on_session]).await;
+
+    // A day on, the outside waits are looked at again: the text, and the PR no session
+    // tracks.
+    assert!(notes(&mac, &agent, &on_text).await.is_empty());
+    hub.clock.advance(Duration::from_secs(20 * 60 * 60));
+    noted(&mac, &agent, &["the registrar's answer", &on_text]).await;
+    noted(&mac, &agent, &["no session of this hub tracks", &on_pr]).await;
+
+    // Each woke once; the text wait comes back every day, and stalls after the third.
+    for day in 2..=4 {
+        hub.clock.advance(Duration::from_secs(24 * 60 * 60));
+        let deadline = tokio::time::Instant::now() + TIMEOUT;
+        while notes(&mac, &agent, &on_text).await.len() < day.min(3) {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "no note on day {day}"
+            );
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    for entry in [&on_session, &on_question, &on_pr] {
+        assert_eq!(notes(&mac, &agent, entry).await.len(), 1, "{entry}");
+    }
+    assert_eq!(notes(&mac, &agent, &on_text).await.len(), 3);
+    assert_eq!(hub.stalled().await, vec![on_text.clone()]);
+
+    // Done needs evidence.
+    let refused = tools
+        .fails(
+            "ledger",
+            json!({ "action": "put", "entry_id": on_text, "entry": {
+                "goal": "Renew the domain", "status": "done",
+            } }),
+        )
+        .await;
+    assert!(refused.to_string().contains("evidence"), "{refused}");
+    tools
+        .ok(
+            "ledger",
+            json!({ "action": "put", "entry_id": on_text, "entry": {
+                "goal": "Renew the domain", "status": "done",
+                "evidence": [{ "kind": "other", "text": "The registrar renewed it until 2028" }],
+            } }),
+        )
+        .await;
 }

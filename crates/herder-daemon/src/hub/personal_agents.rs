@@ -77,8 +77,10 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
 
+use super::agent_todos::{self, AgentClock, SWEEP};
 use super::schedules::{Machines, OFFER_TIMEOUT, Schedules, Work};
 use super::store::agent_chats::AgentNote;
+use super::store::agent_todos::AgentPrompt as KeptPrompt;
 use super::{HubStore, blocking};
 use crate::auth::Auth;
 
@@ -122,6 +124,8 @@ pub(crate) struct PersonalAgents {
     store: Arc<Mutex<HubStore>>,
     grace: Mutex<Duration>,
     wake: Notify,
+    /// The task loop's clock, which tests move ahead.
+    clock: AgentClock,
     state: Mutex<State>,
 }
 
@@ -293,6 +297,7 @@ impl PersonalAgents {
             store,
             grace: Mutex::new(GRACE),
             wake: Notify::new(),
+            clock: AgentClock::default(),
             state: Mutex::new(State {
                 enabled,
                 ..State::default()
@@ -332,13 +337,21 @@ impl PersonalAgents {
     pub(crate) async fn run(self: Arc<Self>, shutdown: CancellationToken) {
         let (ended, mut runs) = mpsc::unbounded_channel();
         self.schedules.on_run_end(ended);
+        let mut swept: Option<Instant> = None;
         loop {
             if let Err(err) = self.turn().await {
                 warn!("cannot look after the personal agents: {err:#}");
             }
+            if swept.is_none_or(|at| at.elapsed() >= SWEEP) {
+                swept = Some(Instant::now());
+                if let Err(err) = self.todos().await {
+                    warn!("cannot keep the personal agents on their tasks: {err:#}");
+                }
+            }
             tokio::select! {
                 () = shutdown.cancelled() => return,
                 () = self.wake.notified() => {}
+                () = self.clock.moved() => swept = None,
                 () = tokio::time::sleep(TICK) => {}
                 Some((job, run)) = runs.recv() => {
                     if let Err(err) = self.run_ended(&job, &run).await {
@@ -584,6 +597,7 @@ impl PersonalAgents {
         if events.is_empty() {
             return;
         }
+        self.follow_todos(session, events);
         if let Some((person, _)) = self.person_of_agent(session) {
             self.agent_said(&person, session, events);
             return;
@@ -980,6 +994,13 @@ impl PersonalAgents {
             .map(|(question_id, _)| question_id.clone());
         let prompt_id = PromptId::new(ulid::Ulid::generate().to_string());
         let id = self.forward(&agent, host, request_id, Some((prompt_id.clone(), thread)));
+        let person = prompt.person.clone();
+        let kept = agent_todos::kept_prompt(
+            prompt_id.clone(),
+            agent.session_id.clone(),
+            &prompt.text,
+            self.clock.now(),
+        );
         let forwarded = AgentPrompt {
             request_id: id,
             session_id: Some(agent.session_id.clone()),
@@ -991,6 +1012,7 @@ impl PersonalAgents {
             .schedules
             .send_to(&agent.host_id, HubMessage::AgentPrompt(forwarded))
         {
+            self.keep_prompt(&person, kept);
             return None;
         }
         self.unsent(id);
@@ -1059,6 +1081,17 @@ impl PersonalAgents {
             }
         };
         let Some(forwarded) = forwarded else { return };
+        // A message that started no turn of its own was refused, or answered a question.
+        let own_turn = matches!(
+            result.outcome,
+            AgentPromptOutcome::Delivered {
+                answered: false,
+                ..
+            }
+        );
+        if let (false, Some((prompt_id, _))) = (own_turn, &forwarded.prompt) {
+            self.forget_prompt(prompt_id.clone());
+        }
         result.request_id = forwarded.request_id;
         // A bot's machine that went away gave up on it.
         self.schedules
@@ -1140,6 +1173,182 @@ impl PersonalAgents {
                 info!(%person, host_id = %thread.host, "a bot's machine is away; a personal agent's post was dropped");
             }
         }
+    }
+}
+
+impl PersonalAgents {
+    /// The task loop's clock, for tests to move ahead.
+    pub(crate) fn clock(&self) -> AgentClock {
+        self.clock.clone()
+    }
+
+    /// Keeps `prompt`, just forwarded to `person`'s agent, until it is checked for a task.
+    fn keep_prompt(&self, person: &PersonId, prompt: KeptPrompt) {
+        let (store, person) = (Arc::clone(&self.store), person.clone());
+        tokio::spawn(async move {
+            if let Err(err) = blocking(&store, move |store| {
+                store.put_agent_prompt(&person, &prompt)
+            })
+            .await
+            {
+                warn!("cannot keep a message forwarded to a personal agent: {err:#}");
+            }
+        });
+    }
+
+    /// Forgets the forwarded message `prompt_id`, which starts no turn of its own.
+    fn forget_prompt(&self, prompt_id: PromptId) {
+        let store = Arc::clone(&self.store);
+        tokio::spawn(async move {
+            if let Err(err) =
+                blocking(&store, move |store| store.forget_agent_prompt(&prompt_id)).await
+            {
+                warn!("cannot forget a message forwarded to a personal agent: {err:#}");
+            }
+        });
+    }
+
+    /// Follows what `events` of `session` mean for the tasks, in order: the turns of the
+    /// messages forwarded to it, if it is an agent, which are checked for a task once they
+    /// end; and a question answered that a blocked task waits on. Read from the hub's own
+    /// records, not from which agents it knows of, so it holds while it starts.
+    fn follow_todos(self: &Arc<Self>, session: &SessionId, events: &[JournalRecord]) {
+        enum Seen {
+            Started(String),
+            Ended,
+            Answered(QuestionId),
+        }
+        let seen: Vec<Seen> = events
+            .iter()
+            .filter_map(|record| match record.body.decode() {
+                EventBody::ItemAdded { item }
+                    if item.parent_call_id.is_none()
+                        && item.agent_message.is_none()
+                        && matches!(item.body, ItemBody::UserMessage { .. }) =>
+                {
+                    Some(Seen::Started(item.id.as_str().to_owned()))
+                }
+                EventBody::TurnCompleted { .. }
+                | EventBody::TurnFailed { .. }
+                | EventBody::TurnInterrupted { .. } => Some(Seen::Ended),
+                EventBody::QuestionAnswered { question_id, .. } => {
+                    Some(Seen::Answered(question_id))
+                }
+                _ => None,
+            })
+            .collect();
+        if seen.is_empty() {
+            return;
+        }
+        let (agents, session) = (Arc::clone(self), session.clone());
+        tokio::spawn(async move {
+            for seen in seen {
+                let done = match seen {
+                    Seen::Started(prompt_id) => {
+                        let session = session.clone();
+                        blocking(&agents.store, move |store| {
+                            store.agent_prompt_started(&session, &prompt_id)
+                        })
+                        .await
+                    }
+                    Seen::Ended => agents.ended(&session).await,
+                    Seen::Answered(question) => agents.question_answered(question).await,
+                };
+                if let Err(err) = done {
+                    warn!(%session, "cannot follow a personal agent's tasks: {err:#}");
+                }
+            }
+        });
+    }
+
+    /// Notes that a turn of `session` ended, and checks the messages forwarded to it, if it is
+    /// an agent, for a task.
+    async fn ended(&self, session: &SessionId) -> anyhow::Result<()> {
+        let (agent, now) = (session.clone(), self.clock.now());
+        let notes = blocking(&self.store, move |store| {
+            let mut notes = Vec::new();
+            for person in store.agent_prompts_ended(&agent)? {
+                if let Some(note) = agent_todos::capture(store, &person, &agent, now)? {
+                    notes.push((person, note));
+                }
+            }
+            Ok(notes)
+        })
+        .await?;
+        for (person, note) in notes {
+            info!(%person, "a personal agent left messages without a task");
+            self.send(&person, note).await?;
+        }
+        Ok(())
+    }
+
+    /// Wakes the blocked tasks that wait on `question`, just answered.
+    async fn question_answered(&self, question: QuestionId) -> anyhow::Result<()> {
+        let agents: HashMap<PersonId, SessionId> = self
+            .lock()
+            .agents
+            .iter()
+            .filter_map(|(person, agent)| {
+                let current = agent.current.as_ref()?;
+                Some((person.clone(), current.session_id.clone()))
+            })
+            .collect();
+        let notes = blocking(&self.store, move |store| {
+            agent_todos::answered(store, &question, |person| agents.get(person).cloned())
+        })
+        .await?;
+        for (person, note) in notes {
+            self.send(&person, note).await?;
+        }
+        Ok(())
+    }
+
+    /// `person`'s task `entry` just stalled: the third reminder went unheeded. P43.4 pushes
+    /// the person from here.
+    fn task_stalled(&self, person: &PersonId, entry: &LedgerEntry) {
+        info!(%person, entry_id = %entry.entry_id, "a personal agent's task stalled");
+    }
+
+    /// `person`'s task `entry` just became blocked on them: it waits for their answer to
+    /// `question`. Called once per question. P43.4 pushes the person from here.
+    fn task_needs_person(&self, person: &PersonId, entry: &LedgerEntry, question: &QuestionId) {
+        info!(%person, entry_id = %entry.entry_id, %question, "a personal agent's task waits on its person");
+    }
+
+    /// One look at every running agent's tasks and the messages forwarded to it: the notes
+    /// they are owed.
+    async fn todos(&self) -> anyhow::Result<()> {
+        if !self.enabled() {
+            return Ok(());
+        }
+        let agents: Vec<(PersonId, SessionId)> = self
+            .lock()
+            .agents
+            .iter()
+            .filter_map(|(person, agent)| {
+                let current = agent.current.as_ref()?;
+                Some((person.clone(), current.session_id.clone()))
+            })
+            .collect();
+        let now = self.clock.now();
+        for (person, agent) in agents {
+            let owner = person.clone();
+            let (swept, captured) = blocking(&self.store, move |store| {
+                let swept = agent_todos::sweep(store, &owner, &agent, now)?;
+                Ok((swept, agent_todos::capture(store, &owner, &agent, now)?))
+            })
+            .await?;
+            for note in swept.notes.into_iter().chain(captured) {
+                self.send(&person, note).await?;
+            }
+            for entry in &swept.stalled {
+                self.task_stalled(&person, entry);
+            }
+            for (entry, question) in &swept.need_person {
+                self.task_needs_person(&person, entry, question);
+            }
+        }
+        Ok(())
     }
 }
 

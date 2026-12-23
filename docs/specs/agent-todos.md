@@ -396,6 +396,84 @@ So `LedgerEntrySpec` has a wire form of its own:
   wire note like `open`'s.
 - The write-back itself and the pushes are P43.4's.
 
+## Decided in P43.2
+
+- **Which messages.** Those the hub forwards from Slack and Telegram, the ones it knows the
+  prompt id of. A message typed in the app goes straight to the agent's machine, and the hub
+  does not check it.
+- **How the agent knows a message's id.** It never sees one in the text. A task the agent
+  adds (`ledger put` with no `entry_id`, and `start_session` or `promote`) while it answers a
+  person's message gets that message's id in `from`, unless the agent gives `from` itself: the
+  host reads its own journal for the last person's message whose turn has not ended. A
+  capture note lists the messages' ids, for the agent to name in `from`.
+- **What the hub keeps.** `agent_prompts` in the hub's database: each forwarded message, the
+  agent session it went to, its first 300 characters, and how far its turn got (`sent`,
+  `started`, `ended`). The hub moves it along as the agent's journal replicates, by the item's
+  id, from its own records rather than from the agents it knows of, so a restart loses
+  nothing. A message that started no turn of its own (refused, or the answer to a question)
+  is forgotten.
+- **When it checks.** Once none of the messages forwarded to the agent waits for its turn to
+  start or end, so a burst gives one note: when a turn ends, and every 5 seconds. A message
+  sent to an agent that is no longer the person's (it moved), or whose turn did not start
+  within an hour (`STALE`), counts as ended. Each message checked is forgotten, so it is
+  noted at most once; the note is kept (`agent_notes`) before the messages are forgotten, and
+  keyed `herder-capture:<first message id>`.
+- **Idle.** A task's session runs while it is `running` or `waiting_for_capacity`, as the
+  hub's index has it (where the session is now, whichever machine). An idle task's wait is
+  counted from the latest of its own `updated_at`, its sessions' `updated_at` and the last
+  note, so a session that just stopped restarts the wait. An open or active task with no
+  sessions is idle.
+- **Stalled.** The third note marks the task stalled (`LedgerEntry.stalled`, through
+  `set_ledger_stalled`), and says so. A `put_ledger_entry` of the task clears it. What the
+  hub told the agent about each task (the notes sent, the last note's time, whether a blocked
+  one was woken, the PR's state as first seen) is `todo_watch` in its database, counted from
+  the entry's `updated_at`: any change starts it afresh.
+- **Blocked wake-ups**, once per change of the task:
+  - a session: once the session no longer runs and has changed since the task did;
+  - a question: when its `question_answered` replicates, in any session;
+  - a PR: the hub records its state, checks and review when it first sees the PR in a
+    session's PRs, and wakes the task when its state or review changes, or its checks change
+    to anything but running (a new push restarting them is not a move);
+  - a PR no session of the hub tracks: 24 hours after the task last changed.
+- **Text waits** are reminders, not a wake-up: a note every 24 hours, counted from the task's
+  last change and the last note, and the third marks the task stalled, as for an idle one.
+- **Sessions of open tasks** are watched too: `ledger_watchers` takes open, active and
+  blocked tasks.
+- **Hooks for P43.4.** Each look at the tasks reports those that just stalled, and those that
+  just became blocked on a question to their person (once per question, which outlives other
+  changes to the task: `todo_watch.asked`). `PersonalAgents::task_stalled` and
+  `task_needs_person` take them; they only log until P43.4 pushes from them.
+- **Notes** are agent messages like the notes about sessions, so the agent's chat hides them
+  as it hides those. Each is from the task's first session, else from the agent's own
+  session, so the agent's answer goes to the thread the work was started from, and keyed
+  `herder-task:<entry>:<updated_at in ms>:<n>`, or `…:wake`.
+- **The hub's checks on `put_ledger_entry`:**
+  - a blocked task needs `blocked_on`; a task of any other status has it cleared. A session
+    wait names its session and machine, a question wait its question, a PR wait a PR's URL
+    (`https://…/pull/<n>`), and a text wait some text; `unknown` is refused;
+  - a ref's `url`, or its tracker item's `task_id` and `url`, is never empty; titles,
+    evidence and text waits are put on one line;
+  - `done` needs `evidence`, and each `pr` in it that a session of the hub tracks must be
+    merged, by the state the hub's index holds (merged if any session saw it merged). A PR
+    the hub tracks in no session cannot be checked, and passes: the hub cannot know its state,
+    and refusing would block work done outside herder. A `pr` must be a pull request's URL;
+    `answer` and `other` text is put on one line, and empty text dropped;
+  - an answer, its links, and `answer` or `other` evidence that look like a secret are
+    refused, as memory facts are.
+- **Older peers' puts** (no `tasks` mark) keep the stored `from`, `refs`, `evidence`,
+  `blocked_on`, `kind` and `answer`, and the stored sessions after the one they send (all of
+  them when they send none). Their blocked task need not say what it waits for: it is never
+  nudged nor woken. Their `done` with no stored evidence takes the first PR in `prs` that the
+  hub tracks as merged as its `pr` evidence, and is refused without one. The entry kept is
+  marked `tasks` again.
+- **`answered_at`** becomes the put's time whenever a put brings an answer other than the
+  stored one; an older peer's put keeps the stored answer, so it never does.
+- **`reply_to_task`** still answers `unsupported`. The hub reaches the agent as its person
+  only through `agent_prompt`, whose `thread` is required, and a reply from the app has none.
+  Making it optional is a contract change, raised with P43.1.
+- **`start_task`'s choice** waits for `TrackerTask.entry_id` in P43.1.
+- **Tests** move the hub's clock ahead (`Server::agent_clock`) instead of waiting.
+
 ## Work items
 
 | Item | Scope |
