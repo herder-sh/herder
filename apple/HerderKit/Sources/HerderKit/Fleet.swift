@@ -144,7 +144,9 @@ public final class Fleet {
     var remoteOffers: [HostId: Herder.RemoteAccess] = [:]
     /// What the person's hub last said of their personal agent: its name, the hub's defaults and
     /// why none runs; see `askPersonalAgent`.
-    var personalAgent: PersonalAgent?
+    var personalAgent: PersonalAgent? {
+        didSet { if personalAgent?.name != oldValue?.name { listsChanged() } }
+    }
     /// The hub and the agent session listed when the agent was last asked for, so a change asks
     /// again.
     @ObservationIgnored var personalAgentAsked: String?
@@ -318,7 +320,7 @@ public final class Fleet {
             if let standIn = copies.standIns[key] { done.insert(standIn) }
         }
         lists.show(Lists(machines: current, sessions: sessions, done: done, archiving: archiving, copies: copies,
-                         held: held.mapValues { $0.map(\.questionId) }))
+                         held: held.mapValues { $0.map(\.questionId) }, agentName: personalAgent?.name))
         askPersonalAgent()
     }
 
