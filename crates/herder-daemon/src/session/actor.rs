@@ -14,9 +14,10 @@ use herder_adapters::{
 use herder_protocol::{
     AccountId, Answer, Answerer, ApprovalDecision, ApprovalId, ApprovalOutcome, Attachment,
     ChildUpdateBody, CommandResult, ErrorClass, ErrorCode, ErrorInfo, EscalationReason, EventBody,
-    FollowUp, Image, Item, ItemBody, ItemId, MAX_PROMPT_ATTACHMENT_BYTES, PermissionMode, PrState,
-    PromptFile, PromptId, QuestionId, Route, SecretRef, SecretRequest, SecretStoreRequest,
-    SecretValue, SessionId, SessionStatus, Timestamp, TurnError, TurnId, UserId,
+    FollowUp, Image, Item, ItemBody, ItemId, MAX_PROMPT_ATTACHMENT_BYTES, NoteRequest,
+    PermissionMode, PrState, PromptFile, PromptId, QuestionId, Route, SecretRef, SecretRequest,
+    SecretStoreRequest, SecretValue, SessionId, SessionStatus, Timestamp, TurnError, TurnId,
+    UserId,
 };
 use herder_store::{NativeSession, QueuedPrompt, Session};
 use herder_tasktools::{self as tasktools, AnswerInput, RequestRef, ToolError, WaitForOutput};
@@ -36,6 +37,7 @@ use super::tasks::Tasks;
 use super::titles;
 use super::{AccountConfig, Inner, error};
 use crate::handoff;
+use crate::hub::personal_agents::{about, asked_in, asks, resolves};
 use crate::mcp::SecretsFuture;
 use crate::mcp::servers::{Launch, LeftOut};
 use crate::resources::{OomKill, Permit, Ticket, processes};
@@ -75,6 +77,12 @@ pub(super) enum Request {
         text: String,
         message: herder_protocol::AgentMessage,
         done: oneshot::Sender<herder_tasktools::SendSessionOutput>,
+    },
+    /// Drops the queued notes about `sender`'s request `resolved`, or about every one it had
+    /// with `None`.
+    WithdrawNotes {
+        sender: SessionId,
+        resolved: Option<NoteRequest>,
     },
     /// Starts a turn with a follow-up prompt from herder; refused unless the session is idle.
     FollowUp {
@@ -721,6 +729,16 @@ impl Actor {
                 let _ = done.send(herder_tasktools::SendSessionOutput {
                     queued,
                     duplicate: false,
+                });
+            }
+            Request::WithdrawNotes { sender, resolved } => {
+                self.queue.retain(|prompt| {
+                    // One queued again to retry its turn started before.
+                    prompt.retry
+                        || !prompt.agent_message.as_ref().is_some_and(|message| {
+                            message.sender_session_id == sender
+                                && about(&asked_in(message), &resolved)
+                        })
                 });
             }
             Request::FollowUp { text, follow_up } => {
@@ -2048,6 +2066,7 @@ impl Actor {
     /// when it is not running; `waiting_for_capacity` while the host has no room, and
     /// `needs_login`, holding them, while the session's account needs logging in again.
     async fn start_next(&mut self) {
+        self.drop_stale_note().await;
         while self.turn.is_none() && self.setup.is_none() && !self.queue.is_empty() {
             if self.retry_deadline.is_some() {
                 return;
@@ -2224,6 +2243,60 @@ impl Actor {
             });
             self.last_reply = None;
         }
+    }
+
+    /// Drops the notes next in the queue whose request is resolved, as the journal of a session
+    /// on this host says: the hub takes them back too, but may not have before their turn.
+    async fn drop_stale_note(&mut self) {
+        if self.turn.is_some() || self.setup.is_some() {
+            return;
+        }
+        let queued = self.queue.len();
+        while let Some(message) = self
+            .queue
+            .front()
+            .filter(|prompt| !prompt.retry)
+            .and_then(|prompt| prompt.agent_message.clone())
+        {
+            let asked = asked_in(&message);
+            if asked.is_none() || !self.resolved(message.sender_session_id, asked).await {
+                break;
+            }
+            self.queue.pop_front();
+        }
+        if self.queue.len() == queued {
+            return;
+        }
+        self.save_queue().await;
+        // The turn that ended left the status to the next one.
+        if self.queue.is_empty() && self.session.status == SessionStatus::Running {
+            let status = match self.background {
+                0 => SessionStatus::Idle,
+                _ => SessionStatus::Running,
+            };
+            self.set_status(status).await;
+        }
+    }
+
+    /// Whether `asked`, a request of `session`, is resolved, by its journal on this host; false
+    /// for a session of another machine.
+    async fn resolved(&self, session: SessionId, asked: Option<NoteRequest>) -> bool {
+        let events = match self.inner.journal.all(session).await {
+            Ok(events) => events,
+            Err(err) => {
+                warn!("cannot read whether a note is stale: {err:#}");
+                return false;
+            }
+        };
+        for event in events.iter().rev() {
+            if resolves(&event.body).is_some_and(|resolved| about(&asked, &resolved)) {
+                return true;
+            }
+            if asks(&event.body) == asked {
+                return false;
+            }
+        }
+        false
     }
 
     /// The images `attachments` name, read back for the agent; one that cannot be read is
