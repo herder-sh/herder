@@ -883,6 +883,7 @@ impl Tasks {
                             session_id: standing.session_id,
                             pr_url: standing.pr_url,
                             message: standing.message,
+                            entry_id: None,
                         });
                     }
                     Ok(found)
@@ -1081,6 +1082,7 @@ impl Tasks {
                 session_id: standing.session_id,
                 pr_url: standing.pr_url,
                 message: standing.message,
+                entry_id: None,
             },
         })
     }
@@ -1171,6 +1173,7 @@ fn agent_tasks(
             session_id: standing.session_id,
             pr_url: standing.pr_url,
             message: standing.message,
+            entry_id: None,
         });
     }
     Ok(tasks)

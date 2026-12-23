@@ -12,12 +12,14 @@
 //! for that person, and the hub answers with [`crate::HubMessage::PersonalAgentCommandResult`],
 //! as [`crate::ScheduleCommand`] does for jobs.
 
-use schemars::JsonSchema;
+use std::borrow::Cow;
+
+use schemars::{JsonSchema, Schema, SchemaGenerator};
 use serde::{Deserialize, Serialize};
 
 use crate::{
     ApprovalId, CommandBody, CommandResult, ErrorInfo, FactId, HostId, LedgerEntryId, PersonId,
-    QuestionId, SessionId, Timestamp,
+    PromptId, QuestionId, SessionId, Timestamp, TurnId,
 };
 
 /// The name every personal agent on a hub has until its owners change the default, or its
@@ -37,11 +39,17 @@ pub const MAX_PERSONAL_FACTS: usize = 100;
 pub const MAX_PERSONAL_FACT_CHARS: usize = 300;
 
 /// Most entries a person's ledger holds; the agent deletes old ones to make room.
-pub const MAX_LEDGER_ENTRIES: usize = 500;
+pub const MAX_LEDGER_ENTRIES: usize = 2000;
 
-/// Most bytes of one ledger entry's text: its goal, decisions, PRs and open questions
-/// together.
+/// Most bytes of one ledger entry: every text and id it holds, and one for each item of its
+/// lists, as [`LedgerEntrySpec::text_len`] counts them.
 pub const MAX_LEDGER_ENTRY_BYTES: usize = 16 * 1024;
+
+/// Most bytes of a person's whole ledger, as [`LedgerEntrySpec::text_len`] counts each entry:
+/// a quarter of the 16 MiB a WebSocket message may hold, leaving room in the `ledger` answer
+/// that lists every entry for its JSON, the hub's fields, and escaped text. A put that does
+/// not grow the ledger is kept past it.
+pub const MAX_LEDGER_BYTES: usize = 4 * 1024 * 1024;
 
 /// A person's personal agent, answering `get_personal_agent`, `set_personal_agent_name`,
 /// `set_personal_agent_defaults` and `set_personal_agent_enabled`.
@@ -88,10 +96,16 @@ pub struct PersonalAgentStart {
     pub prompt: String,
 }
 
-/// Where a piece of work in the ledger stands.
+/// Where a piece of work in the ledger, a to-do, stands.
+///
+/// Older peers know every status but [`LedgerStatus::Open`], and fail on a status they do not
+/// know, so an open entry goes on the wire as `active` with `open` set: an older host or app
+/// reads it as active, and one it writes back is active.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum LedgerStatus {
+    /// Created, not worked on yet.
+    Open,
     /// Being worked on.
     Active,
     /// Waiting: on its person's decision, a machine, or other work.
@@ -102,7 +116,7 @@ pub enum LedgerStatus {
     Dropped,
 }
 
-/// The session a ledger entry's work runs in.
+/// A session a ledger entry's work runs in.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct LedgerSession {
     /// The session.
@@ -111,25 +125,413 @@ pub struct LedgerSession {
     pub host_id: HostId,
 }
 
-/// What the agent writes in a ledger entry: every field of it but its id and times.
+/// What a blocked ledger entry waits for.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum LedgerWait {
+    /// A session to end.
+    Session {
+        /// The session.
+        session_id: SessionId,
+        /// The machine it runs on.
+        host_id: HostId,
+    },
+    /// The person to answer a question the agent asked them.
+    Question {
+        /// The question.
+        question_id: QuestionId,
+    },
+    /// A pull request to move: its checks, a review, a merge.
+    Pr {
+        /// The pull request.
+        url: String,
+    },
+    /// Anything else, outside herder.
+    Text {
+        /// What it is, on one line.
+        text: String,
+    },
+    /// A wait newer than this build, which keeps only that there is one. Sent back as
+    /// `unknown`.
+    #[serde(other)]
+    #[schemars(skip)]
+    Unknown,
+}
+
+/// What a task is about, elsewhere: a tracker's item or any web page. herder writes to a
+/// tracker only to finish an item a done task [`completes`](LedgerRefRole::Completes), and
+/// nothing else.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct LedgerRef {
+    /// What it points to.
+    #[serde(flatten)]
+    pub target: LedgerRefTarget,
+    /// Whether the task finishes it; `related` when absent.
+    #[serde(default)]
+    pub role: LedgerRefRole,
+    /// Its title, for showing it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+}
+
+/// What a [`LedgerRef`] points to. On the wire it is the ref's `task` or its `url`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum LedgerRefTarget {
+    /// A Basecamp to-do or a Jira issue, as P42's runs name it.
+    Task(crate::TaskRef),
+    /// Any web page.
+    Url(String),
+}
+
+/// What a task does to what a [`LedgerRef`] points to.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum LedgerRefRole {
+    /// It finishes it: once the task is done, herder completes the tracker item.
+    Completes,
+    /// It is only about it; also a role newer than this build, so that one is never
+    /// written back.
+    #[default]
+    #[serde(other)]
+    Related,
+}
+
+/// What came of finishing a tracker item a done task completes, which the hub writes. A
+/// completes ref with none has not been written back.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct LedgerWriteBack {
+    /// The item, as the ref names it.
+    pub task: crate::TaskRef,
+    /// How it went.
+    #[serde(flatten)]
+    pub state: LedgerWriteBackState,
+}
+
+/// How finishing a tracker item went.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum LedgerWriteBackState {
+    /// Begun, and not known yet to be made or failed: under way, being retried, or cut off
+    /// by a restart. It is never begun again.
+    Pending,
+    /// Completed, with its comment.
+    Made {
+        /// When.
+        #[schemars(with = "crate::TimestampSchema")]
+        at: Timestamp,
+    },
+    /// Left alone, for the person to see why: no connection to that tracker, the tracker
+    /// refused, or Jira has no single done transition.
+    Failed {
+        /// Why, for the person.
+        reason: String,
+    },
+}
+
+/// What a task is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum LedgerKind {
+    /// A question the person asked the agent, done once it is answered.
+    Question,
+    /// Work to do; also a kind newer than this build.
+    #[default]
+    #[serde(other)]
+    Work,
+}
+
+/// What shows a task is done.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum LedgerEvidence {
+    /// A pull request; one the hub tracks must be merged.
+    Pr {
+        /// The pull request.
+        url: String,
+    },
+    /// A deploy.
+    Deploy {
+        /// Where it runs.
+        url: String,
+    },
+    /// An answer given.
+    Answer {
+        /// The answer, in short.
+        text: String,
+    },
+    /// Anything else.
+    Other {
+        /// What it is.
+        text: String,
+    },
+    /// Evidence newer than this build, which keeps only that there is some. Sent back as
+    /// `unknown`.
+    #[serde(other)]
+    #[schemars(skip)]
+    Unknown,
+}
+
+/// The agent's answer to a question task, readable on the task without the chat.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct LedgerAnswer {
+    /// The answer, in short. Never a secret.
+    pub text: String,
+    /// The links it gives.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<String>,
+    /// The agent's turn whose reply holds the full answer, to jump to in its chat; absent
+    /// when it is not known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn: Option<LedgerTurn>,
+}
+
+/// A turn of a session, which its journal resolves to the turn's messages.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct LedgerTurn {
+    /// The session.
+    pub session_id: SessionId,
+    /// The turn.
+    pub turn_id: TurnId,
+}
+
+/// What the agent writes in a ledger entry, a to-do: every field of it but its id and times.
+///
+/// On the wire it also carries what older peers read: `session`, the first of its
+/// [`sessions`](Self::sessions), and an open status as `active` with `open` set (see
+/// [`LedgerStatus`]). A newer peer reads `sessions` when it is there, and `[session]` when
+/// only `session` is, as an older peer sends it. It always carries `tasks: true`, which an
+/// older peer's put lacks (see [`tasks`](Self::tasks)).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "LedgerEntryWire", into = "LedgerEntryWire")]
 pub struct LedgerEntrySpec {
     /// What the work is for, on one line.
     pub goal: String,
-    /// The session doing it; absent before one starts.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub session: Option<LedgerSession>,
+    /// The sessions doing it, first the main one; none before one starts. One session can
+    /// be on several entries.
+    pub sessions: Vec<LedgerSession>,
     /// Where it stands.
     pub status: LedgerStatus,
     /// Decisions made along the way, oldest first.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub decisions: Vec<String>,
     /// The pull requests it opened, by URL.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub prs: Vec<String>,
     /// Questions still open, for the agent or its person.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub open_questions: Vec<String>,
+    /// The person's messages it came from.
+    pub from: Vec<PromptId>,
+    /// What it is about elsewhere: a Basecamp to-do or Jira issue it completes or is related
+    /// to, or any URL.
+    pub refs: Vec<LedgerRef>,
+    /// What shows it is done: a merged PR, a deploy, an answer given.
+    pub evidence: Vec<LedgerEvidence>,
+    /// What it waits for; absent when nothing blocks it. Boxed, as most tasks have none.
+    pub blocked_on: Option<Box<LedgerWait>>,
+    /// What it is: work, or a question to the agent.
+    pub kind: LedgerKind,
+    /// The agent's answer, on a question task once it answered. Boxed, as most tasks have
+    /// none.
+    pub answer: Option<Box<LedgerAnswer>>,
+    /// Whether the peer that wrote it knows tasks, as every peer from P43.1 on does. False
+    /// only when read from an older peer, whose put carries none of the fields above from
+    /// `sessions` beyond the first on; the hub keeps its own of those. Always sent as true.
+    pub tasks: bool,
+}
+
+impl LedgerEntrySpec {
+    /// The bytes [`MAX_LEDGER_ENTRY_BYTES`] caps: every text and id it holds, and one more
+    /// for each item of its lists, so that no list grows without bound.
+    pub fn text_len(&self) -> usize {
+        let item = |len: usize| len + 1;
+        let texts = |list: &[String]| list.iter().map(|text| item(text.len())).sum::<usize>();
+        let session =
+            |s: &LedgerSession| item(s.session_id.as_str().len() + s.host_id.as_str().len());
+        let refs = self.refs.iter().map(|r| {
+            let target = match &r.target {
+                LedgerRefTarget::Task(task) => task.task_id.len() + task.url.len(),
+                LedgerRefTarget::Url(url) => url.len(),
+            };
+            item(target + r.title.as_ref().map_or(0, String::len))
+        });
+        let evidence = self.evidence.iter().map(|evidence| match evidence {
+            LedgerEvidence::Pr { url: text }
+            | LedgerEvidence::Deploy { url: text }
+            | LedgerEvidence::Answer { text }
+            | LedgerEvidence::Other { text } => item(text.len()),
+            LedgerEvidence::Unknown => item(0),
+        });
+        let blocked_on = match self.blocked_on.as_deref() {
+            Some(LedgerWait::Session {
+                session_id,
+                host_id,
+            }) => session_id.as_str().len() + host_id.as_str().len(),
+            Some(LedgerWait::Question { question_id }) => question_id.as_str().len(),
+            Some(LedgerWait::Pr { url: text } | LedgerWait::Text { text }) => text.len(),
+            Some(LedgerWait::Unknown) | None => 0,
+        };
+        let answer = self.answer.as_deref().map_or(0, |answer| {
+            let turn = answer.turn.as_ref().map_or(0, |turn| {
+                turn.session_id.as_str().len() + turn.turn_id.as_str().len()
+            });
+            answer.text.len() + texts(&answer.links) + turn
+        });
+        self.goal.len()
+            + texts(&self.decisions)
+            + texts(&self.prs)
+            + texts(&self.open_questions)
+            + self.sessions.iter().map(session).sum::<usize>()
+            + self
+                .from
+                .iter()
+                .map(|id| item(id.as_str().len()))
+                .sum::<usize>()
+            + refs.sum::<usize>()
+            + evidence.sum::<usize>()
+            + blocked_on
+            + answer
+    }
+}
+
+impl JsonSchema for LedgerEntrySpec {
+    fn schema_name() -> Cow<'static, str> {
+        "LedgerEntrySpec".into()
+    }
+
+    fn json_schema(generator: &mut SchemaGenerator) -> Schema {
+        LedgerEntryWire::json_schema(generator)
+    }
+}
+
+/// What the agent writes in a ledger entry, a to-do: every field of it but its id and times.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+struct LedgerEntryWire {
+    /// What the work is for, on one line.
+    goal: String,
+    /// The first of `sessions`, for older peers, which know only one. Read only when
+    /// `sessions` is absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    session: Option<LedgerSession>,
+    /// The sessions doing it, first the main one; absent before one starts. One session can
+    /// be on several entries.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    sessions: Vec<LedgerSession>,
+    /// Where it stands. An open entry goes as `active` with `open` set, for older peers.
+    status: LedgerStatus,
+    /// Set on an open entry, whose `status` says `active` for older peers.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    open: bool,
+    /// Decisions made along the way, oldest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    decisions: Vec<String>,
+    /// The pull requests it opened, by URL.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    prs: Vec<String>,
+    /// Questions still open, for the agent or its person.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    open_questions: Vec<String>,
+    /// The prompt ids of the person's messages it came from.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    from: Vec<PromptId>,
+    /// What it is about elsewhere: a Basecamp to-do or Jira issue it completes or is related
+    /// to, or any URL.
+    /// A ref this build cannot read, such as one to a tracker newer than it, is left out.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "readable"
+    )]
+    refs: Vec<LedgerRef>,
+    /// What shows it is done: a merged PR, a deploy, an answer given.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    evidence: Vec<LedgerEvidence>,
+    /// What it waits for: a session to end, the person to answer a question, a PR to move,
+    /// or anything else. Absent when nothing blocks it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    blocked_on: Option<Box<LedgerWait>>,
+    /// What it is; `work` when absent.
+    #[serde(default)]
+    kind: LedgerKind,
+    /// The agent's answer, on a question task once it answered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    answer: Option<Box<LedgerAnswer>>,
+    /// Always true from a peer that knows tasks. A put without it comes from an older peer,
+    /// and leaves the hub's `sessions` beyond the first, `from`, `refs`, `evidence`,
+    /// `blocked_on`, `kind` and `answer` as they are.
+    #[serde(default)]
+    tasks: bool,
+}
+
+/// The items of a list this build can read, leaving out the others.
+fn readable<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::de::DeserializeOwned,
+{
+    let items = Vec::<serde_json::Value>::deserialize(deserializer)?;
+    Ok(items
+        .into_iter()
+        .filter_map(|item| serde_json::from_value(item).ok())
+        .collect())
+}
+
+impl From<LedgerEntryWire> for LedgerEntrySpec {
+    fn from(wire: LedgerEntryWire) -> Self {
+        // A peer that knows tasks sends every session in `sessions`; its `session` is only
+        // a copy of the first, which an agent may leave behind when it empties `sessions`.
+        let sessions = if wire.tasks || !wire.sessions.is_empty() {
+            wire.sessions
+        } else {
+            wire.session.into_iter().collect()
+        };
+        Self {
+            goal: wire.goal,
+            sessions,
+            // `open` is a note on `active` only: an agent that copies an open task and sets
+            // another status leaves it behind.
+            status: if wire.open && wire.status == LedgerStatus::Active {
+                LedgerStatus::Open
+            } else {
+                wire.status
+            },
+            decisions: wire.decisions,
+            prs: wire.prs,
+            open_questions: wire.open_questions,
+            from: wire.from,
+            refs: wire.refs,
+            evidence: wire.evidence,
+            blocked_on: wire.blocked_on,
+            kind: wire.kind,
+            answer: wire.answer,
+            tasks: wire.tasks,
+        }
+    }
+}
+
+impl From<LedgerEntrySpec> for LedgerEntryWire {
+    fn from(spec: LedgerEntrySpec) -> Self {
+        let open = spec.status == LedgerStatus::Open;
+        Self {
+            goal: spec.goal,
+            session: spec.sessions.first().cloned(),
+            sessions: spec.sessions,
+            status: if open {
+                LedgerStatus::Active
+            } else {
+                spec.status
+            },
+            open,
+            decisions: spec.decisions,
+            prs: spec.prs,
+            open_questions: spec.open_questions,
+            from: spec.from,
+            refs: spec.refs,
+            evidence: spec.evidence,
+            blocked_on: spec.blocked_on,
+            kind: spec.kind,
+            answer: spec.answer,
+            tasks: true,
+        }
+    }
 }
 
 /// One piece of work in a person's ledger.
@@ -146,6 +548,41 @@ pub struct LedgerEntry {
     /// When it was last changed.
     #[schemars(with = "crate::TimestampSchema")]
     pub updated_at: Timestamp,
+    /// Whether the hub gave up bringing the agent back to it, which the person sees. The hub
+    /// sets it; the agent never writes it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stalled: bool,
+    /// What came of finishing the tracker items it completes, which the hub writes: one per
+    /// item it set out to, none for an item not tried yet.
+    /// A write-back this build cannot read, such as one of a newer state or tracker, is left
+    /// out.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "readable"
+    )]
+    pub write_backs: Vec<LedgerWriteBack>,
+    /// When the agent last answered it, which the hub writes. Its answer is unread while
+    /// this is later than `seen_at`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<crate::TimestampSchema>")]
+    pub answered_at: Option<Timestamp>,
+    /// When its person last saw it, with `mark_task_seen`, which the hub writes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<crate::TimestampSchema>")]
+    pub seen_at: Option<Timestamp>,
+}
+
+impl LedgerEntry {
+    /// Whether its person has not seen its latest answer: answered after they last saw it,
+    /// or holding an answer they have never seen.
+    pub fn unread(&self) -> bool {
+        match (self.answered_at, self.seen_at) {
+            (Some(answered), Some(seen)) => answered > seen,
+            (Some(_), None) => true,
+            (None, seen) => seen.is_none() && self.spec.answer.is_some(),
+        }
+    }
 }
 
 /// One fact a person's agent remembers about them.
@@ -205,6 +642,18 @@ pub enum PersonalAgentCommandBody {
         /// The entry.
         entry_id: LedgerEntryId,
     },
+    /// `mark_task_seen`.
+    MarkTaskSeen {
+        /// The task.
+        entry_id: LedgerEntryId,
+    },
+    /// `reply_to_task`.
+    ReplyToTask {
+        /// The task.
+        entry_id: LedgerEntryId,
+        /// The reply.
+        text: String,
+    },
     /// `get_personal_memory`.
     GetPersonalMemory,
     /// `set_personal_fact`.
@@ -235,6 +684,12 @@ impl From<PersonalAgentCommandBody> for CommandBody {
             }
             PersonalAgentCommandBody::DeleteLedgerEntry { entry_id } => {
                 CommandBody::DeleteLedgerEntry { entry_id }
+            }
+            PersonalAgentCommandBody::MarkTaskSeen { entry_id } => {
+                CommandBody::MarkTaskSeen { entry_id }
+            }
+            PersonalAgentCommandBody::ReplyToTask { entry_id, text } => {
+                CommandBody::ReplyToTask { entry_id, text }
             }
             PersonalAgentCommandBody::GetPersonalMemory => CommandBody::GetPersonalMemory,
             PersonalAgentCommandBody::SetPersonalFact { fact_id, text } => {
@@ -376,4 +831,61 @@ impl PersonalAgentOutcome {
             Self::Rejected { error } => Err(error),
         }
     }
+}
+
+/// A person's `reply_to_task`, carried by the hub to the host their personal agent runs on
+/// now, with [`crate::HubMessage::TaskReply`]. The host gives it to the agent as from the
+/// person: as their answer to `question_id` while that question is open, and otherwise as a
+/// prompt queued under `prompt_id`. It answers with [`crate::HostMessage::TaskReplyResult`].
+/// A host from before P43.1 skips it, as a message newer than its build.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct TaskReply {
+    /// Chosen by the hub to match the result.
+    pub request_id: u64,
+    /// Who replied: the agent it goes to is theirs.
+    pub person: PersonId,
+    /// The agent's session.
+    pub session_id: SessionId,
+    /// The task replied to.
+    pub entry_id: LedgerEntryId,
+    /// The reply.
+    pub text: String,
+    /// The agent's open question the reply answers, when the task waits on one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub question_id: Option<QuestionId>,
+    /// Chosen by the hub, which adds it to the task's `from`: the id the host queues the reply
+    /// under when it goes as a prompt, which the `user_message` starting that turn carries.
+    pub prompt_id: PromptId,
+}
+
+/// How a [`TaskReply`] went, from the agent's host.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct TaskReplyResult {
+    /// The reply's `request_id`.
+    pub request_id: u64,
+    /// What happened.
+    pub outcome: TaskReplyOutcome,
+}
+
+/// What became of a [`TaskReply`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "outcome", rename_all = "snake_case")]
+pub enum TaskReplyOutcome {
+    /// The agent took it.
+    Taken {
+        /// Whether it answered the reply's `question_id`, rather than going as the prompt
+        /// `prompt_id`: the question had closed, or there was none.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        answered: bool,
+    },
+    /// The agent did not take it.
+    Refused {
+        /// Why, for the person, with what fixes it: such as the agent's session not being on
+        /// this host any more.
+        reason: String,
+    },
+    /// An outcome newer than this build, so that it does not fail the whole message.
+    #[serde(other)]
+    #[schemars(skip)]
+    Unknown,
 }

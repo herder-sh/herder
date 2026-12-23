@@ -424,6 +424,63 @@ CREATE TABLE skills (
     updated_at TEXT NOT NULL
 ) STRICT;
 ",
+    // The ledger's to-dos (P43.1): any number of sessions, a JSON list of
+    // `{session_id, host_id}` that an entry's one session becomes the first of; the status
+    // `open`; and the prompts it came from, its refs, evidence and what it waits for (JSON,
+    // or NULL for nothing), all starting empty. The check on `status` changes, so the table
+    // is made again; rows keep their rowid, which orders entries changed at the same time.
+    // `kind` and `answer` (JSON or NULL) are the agent's too. `stalled`, `answered_at` and
+    // `seen_at` are the hub's, as is `ledger_write_backs`: one row per entry and tracker item
+    // it set out to finish, written before the tracker is called, so it is never begun twice
+    // for one; `made_at` or `failure` once it is known how it went.
+    "
+CREATE TABLE ledger_entries_new (
+    entry_id       TEXT NOT NULL PRIMARY KEY,
+    person_id      TEXT NOT NULL,
+    goal           TEXT NOT NULL,
+    sessions       TEXT NOT NULL,
+    status         TEXT NOT NULL
+        CHECK (status IN ('open', 'active', 'blocked', 'done', 'dropped')),
+    decisions      TEXT NOT NULL,
+    prs            TEXT NOT NULL,
+    open_questions TEXT NOT NULL,
+    from_prompts   TEXT NOT NULL,
+    refs           TEXT NOT NULL,
+    evidence       TEXT NOT NULL,
+    blocked_on     TEXT,
+    kind           TEXT NOT NULL CHECK (kind IN ('work', 'question')),
+    answer         TEXT,
+    created_at     TEXT NOT NULL,
+    updated_at     TEXT NOT NULL,
+    stalled        INTEGER NOT NULL,
+    answered_at    TEXT,
+    seen_at        TEXT
+) STRICT;
+INSERT INTO ledger_entries_new (rowid, entry_id, person_id, goal, sessions, status, decisions,
+    prs, open_questions, from_prompts, refs, evidence, blocked_on, kind, created_at, updated_at,
+    stalled)
+SELECT rowid, entry_id, person_id, goal,
+    CASE WHEN session_id IS NULL THEN '[]'
+        ELSE json_array(json_object('session_id', session_id, 'host_id', host_id)) END,
+    status, decisions, prs, open_questions, '[]', '[]', '[]', NULL, 'work', created_at,
+    updated_at, 0
+FROM ledger_entries;
+DROP TABLE ledger_entries;
+ALTER TABLE ledger_entries_new RENAME TO ledger_entries;
+CREATE INDEX ledger_entries_person ON ledger_entries (person_id);
+
+CREATE TABLE ledger_write_backs (
+    entry_id   TEXT NOT NULL,
+    tracker    TEXT NOT NULL,
+    task_id    TEXT NOT NULL,
+    url        TEXT NOT NULL,
+    started_at TEXT NOT NULL,
+    made_at    TEXT,
+    failure    TEXT,
+    PRIMARY KEY (entry_id, tracker, task_id),
+    CHECK (made_at IS NULL OR failure IS NULL)
+) STRICT;
+",
 ];
 
 /// Leaves out copies of sessions another host recovered; `s` is the `sessions` row.

@@ -795,9 +795,11 @@ pub struct LedgerInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "String")]
     pub entry_id: Option<LedgerEntryId>,
-    /// The whole entry `put` keeps: its one-line goal, its session (`session_id` and
-    /// `host_id`, as `overview` lists them), status (`active`, `blocked`, `done`, `dropped`),
-    /// and its decisions, PR URLs and open questions as lists of short lines.
+    /// The whole entry `put` keeps: its one-line goal, its `sessions` (`session_id` and
+    /// `host_id`, as `overview` lists them), status (`open`, `active`, `blocked`, `done`,
+    /// `dropped`), its decisions, PR URLs and open questions as lists of short lines, and the
+    /// task fields: `from`, `refs`, `evidence`, `blocked_on`, `kind` and `answer`. Leave out
+    /// `session` and `open`, which only older peers read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "LedgerEntrySpec")]
     pub entry: Option<LedgerEntrySpec>,
@@ -810,8 +812,31 @@ pub struct LedgerOutput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "String")]
     pub entry_id: Option<LedgerEntryId>,
-    /// Every entry, most recently changed first.
+    /// Every entry, most recently changed first, as the agent writes them: an open one with
+    /// status `open`, and without the copies older peers read (`session`, `open`, `tasks`),
+    /// so that one put back unchanged means what it says.
+    #[serde(serialize_with = "as_the_agent_writes")]
     pub entries: Vec<LedgerEntry>,
+}
+
+/// `entries` in the form the agent writes them, not the wire form older peers read.
+fn as_the_agent_writes<S: serde::Serializer>(
+    entries: &[LedgerEntry],
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    let mut values = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let mut value = serde_json::to_value(entry).map_err(serde::ser::Error::custom)?;
+        if let Some(fields) = value.as_object_mut() {
+            if fields.remove("open") == Some(serde_json::Value::Bool(true)) {
+                fields.insert("status".into(), "open".into());
+            }
+            fields.remove("session");
+            fields.remove("tasks");
+        }
+        values.push(value);
+    }
+    serde::Serialize::serialize(&values, serializer)
 }
 
 /// What `memory` does.

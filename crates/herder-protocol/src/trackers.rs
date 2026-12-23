@@ -313,6 +313,10 @@ pub struct TrackerTask {
     /// Why it failed, while `failed`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+    /// The person's native task that completes it, as `start_task` makes one and
+    /// `list_tasks` reports it while it runs; absent when there is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entry_id: Option<crate::LedgerEntryId>,
 }
 
 /// A task on a tracker: what a run for it carries.

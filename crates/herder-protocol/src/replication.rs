@@ -276,6 +276,8 @@ pub enum HostMessage {
     /// A person pressed Stop in a thread of one of this host's bots, for their personal agent;
     /// the hub answers with [`HubMessage::AgentPromptResult`].
     AgentStop(crate::AgentStop),
+    /// How a [`HubMessage::TaskReply`] went.
+    TaskReplyResult(crate::TaskReplyResult),
     // Skills on the hub (#1313); see `crate::SkillsStatus`.
     /// A skill command for the hub's library, from one of the host's clients, or one of the
     /// host's own skills when it first links; the hub answers with
@@ -672,6 +674,9 @@ pub enum HubMessage {
     /// What a person's agent says in a thread of one of this host's bots. Sent only to the
     /// host whose bot took a prompt in that thread.
     AgentPost(crate::AgentPost),
+    /// A person's reply to a task of their personal agent, whose session is on this host;
+    /// answered with [`HostMessage::TaskReplyResult`]. See [`crate::TaskReply`].
+    TaskReply(crate::TaskReply),
     /// Create a session on this host for a person who asked for one on the best machine, and
     /// send its first prompt; answered with [`HostMessage::PlacedSessionStarted`]. Sent only to
     /// a host the hub would send a scheduled run, whose latest facts name the person among

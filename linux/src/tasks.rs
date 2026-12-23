@@ -808,6 +808,7 @@ pub mod fixtures {
                 .then(|| "https://github.com/herder-sh/herder/pull/1400".to_owned()),
             message: (state == TaskState::Failed)
                 .then(|| "the run ended without a pull request".to_owned()),
+            entry_id: None,
         }
     }
 
