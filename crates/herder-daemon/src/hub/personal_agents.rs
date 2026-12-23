@@ -67,10 +67,10 @@ use herder_protocol::{
     AgentMessage, AgentPost, AgentPrompt, AgentPromptOutcome, AgentPromptResult, AgentStop,
     EventBody, HostId, HubMessage, ItemBody, JournalRecord, LedgerEntry, LedgerSession,
     LedgerStatus, NoteAbout, NoteRequest, NoteWithdrawal, PermissionMode, PersonId,
-    PersonalAgentStart, PersonalFact, PlacedSessionOutcome, PlacedSessionResult, PlacementId,
-    PromptId, QuestionId, ResolvedRequests, Route, RunState, Schedule, ScheduleRun, SessionId,
-    SessionMessage, SessionMessageOutcome, SessionMessageRefusal, SessionMessageResult,
-    SessionStatus, SessionSummary, ThreadLink, UserId,
+    PersonalAgentNamed, PersonalAgentStart, PersonalFact, PlacedSessionOutcome,
+    PlacedSessionResult, PlacementId, PromptId, QuestionId, ResolvedRequests, Route, RunState,
+    Schedule, ScheduleRun, SessionId, SessionMessage, SessionMessageOutcome, SessionMessageRefusal,
+    SessionMessageResult, SessionStatus, SessionSummary, ThreadLink, UserId,
 };
 use tokio::sync::{Notify, mpsc};
 use tokio::time::Instant;
@@ -242,6 +242,8 @@ struct Agent {
     /// Whether the notes kept for it are to be sent once it runs on a connected machine: when
     /// the hub starts, when its machine comes back, and when it starts on another.
     resend: bool,
+    /// What its machine was last told it is called, while connected.
+    named: Option<PersonalAgentNamed>,
 }
 
 impl Default for Agent {
@@ -254,6 +256,7 @@ impl Default for Agent {
             passed: HashMap::new(),
             waiting: None,
             resend: true,
+            named: None,
         }
     }
 }
@@ -304,6 +307,11 @@ impl PersonalAgents {
     pub(crate) fn set_enabled(&self, enabled: bool) {
         self.lock().enabled = enabled;
         info!(enabled, "an owner changed the Personal agent integration");
+        self.wake.notify_one();
+    }
+
+    /// Tells the agents' machines the names someone just changed.
+    pub(crate) fn renamed(&self) {
         self.wake.notify_one();
     }
 
@@ -439,6 +447,9 @@ impl PersonalAgents {
                         None
                     } else if connected {
                         let back = agent.gone_since.take().is_some();
+                        if back {
+                            agent.named = None;
+                        }
                         agent.waiting = None;
                         Some(std::mem::take(&mut agent.resend) || back)
                     } else {
@@ -452,6 +463,10 @@ impl PersonalAgents {
                         None
                     }
                 };
+                if runs.is_some() {
+                    let title = summary.and_then(|summary| summary.title);
+                    self.name(&person, &current, title).await?;
+                }
                 match runs {
                     Some(true) => {
                         self.resend(&person, &current).await?;
@@ -789,6 +804,40 @@ impl PersonalAgents {
                     resolved,
                 }),
             );
+        }
+        Ok(())
+    }
+
+    /// Tells the machine `agent` runs on what `person`'s agent is called, when its session's
+    /// `title` is something else: once for each name while the machine is connected, as an
+    /// older one does nothing with it.
+    async fn name(
+        &self,
+        person: &PersonId,
+        agent: &LedgerSession,
+        title: Option<String>,
+    ) -> anyhow::Result<()> {
+        let user = UserId::new(person.as_str());
+        let name = blocking(&self.store, move |store| {
+            super::personal_agent::name_of(store, &user)
+        })
+        .await?;
+        let told = PersonalAgentNamed {
+            session_id: agent.session_id.clone(),
+            name,
+        };
+        let known = {
+            let state = self.lock();
+            let agent = state.agents.get(person);
+            agent.is_some_and(|agent| agent.named.as_ref() == Some(&told))
+        };
+        if known || title.as_ref() == Some(&told.name) {
+            return Ok(());
+        }
+        let message = HubMessage::NamePersonalAgent(told.clone());
+        if self.schedules.send_to(&agent.host_id, message) {
+            let mut state = self.lock();
+            state.agents.entry(person.clone()).or_default().named = Some(told);
         }
         Ok(())
     }

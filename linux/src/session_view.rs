@@ -75,6 +75,9 @@ pub struct SessionView {
     /// Says the session's agents act for someone its machine no longer has.
     acts_for: adw::Banner,
     title: adw::WindowTitle,
+    header: adw::HeaderBar,
+    /// The personal agent's mark, beside its name; empty for any other session.
+    mark: gtk::Box,
     status: gtk::Label,
     /// The session's menu, with the agent's activity last in a personal agent's chat.
     menu: gio::Menu,
@@ -159,6 +162,8 @@ struct State {
     key: Option<SessionKey>,
     session: Session,
     machine_name: String,
+    /// What the person's hub calls their agent.
+    agent_name: Option<String>,
     /// The machines this device is paired with, to find the hub a secret goes to.
     paired: Vec<crate::secrets::Paired>,
     accounts: Vec<Account>,
@@ -238,7 +243,12 @@ impl SessionView {
     pub fn new() -> Self {
         let title = adw::WindowTitle::new("", "");
         let status = gtk::Label::new(None);
-        let header = adw::HeaderBar::builder().title_widget(&title).build();
+        let mark = hbox(0);
+        mark.set_visible(false);
+        let heading = hbox(10);
+        heading.append(&mark);
+        heading.append(&title);
+        let header = adw::HeaderBar::builder().title_widget(&heading).build();
         let menu = gio::Menu::new();
         menu.append(Some("Find in transcript"), Some("session.find"));
         menu.append(Some("Link pull request…"), Some("session.link-pr"));
@@ -334,6 +344,7 @@ impl SessionView {
                 key: None,
                 session: Session::default(),
                 machine_name: String::new(),
+                agent_name: None,
                 paired: Vec::new(),
                 accounts: Vec::new(),
                 read_only: None,
@@ -494,6 +505,8 @@ impl SessionView {
             page,
             acts_for,
             title,
+            header,
+            mark,
             status,
             menu,
             actions,
@@ -894,6 +907,15 @@ impl SessionView {
             }
         }
         self.redraw_transcript();
+    }
+
+    /// Takes what the person's hub calls their agent.
+    pub fn set_agent_name(&self, name: Option<String>) {
+        if self.state.borrow().agent_name == name {
+            return;
+        }
+        self.state.borrow_mut().agent_name = name;
+        self.redraw_chrome();
     }
 
     /// Redraws the inspector, while it shows.
@@ -1683,14 +1705,50 @@ impl SessionView {
                 }
             })
             .unwrap_or_default();
-        self.page.set_title(&session.title());
-        self.title.set_title(&session.title());
-        let (glyph, word, class) = state_mark(state.status, session);
+        // The agent goes by the name its hub has for it, as in the lists; until the hub says
+        // it, by the one its machine lists it with.
+        let listed = || {
+            let key = state.key.as_ref()?;
+            let head = |head: &&herder_protocol::SessionHead| head.session_id == key.session_id;
+            state.heads.iter().find(head)?.title.clone()
+        };
+        let title = Some(session)
+            .filter(|session| session.personal_agent)
+            .and_then(|_| state.agent_name.clone().or_else(listed))
+            .unwrap_or_else(|| session.title());
+        self.page.set_title(&title);
+        self.title.set_title(&title);
+        // What a personal agent does on its own does not show, unless a message of its
+        // person's waits for it.
+        let unseen = !state.activity && session.hidden_turn() && self.queue.texts().is_empty();
+        let status = match state.status {
+            SessionStatus::Running if unseen => SessionStatus::Idle,
+            status => status,
+        };
+        let (glyph, word, class) = state_mark(status, session);
+        while let Some(child) = self.mark.first_child() {
+            self.mark.remove(&child);
+        }
+        self.mark.set_visible(session.personal_agent);
+        if session.personal_agent {
+            self.header.add_css_class("personal-agent-header");
+            self.mark
+                .append(&crate::personal_agent::mark(&title, 30, None));
+        } else {
+            self.header.remove_css_class("personal-agent-header");
+        }
         self.status.set_label(&format!("{glyph} {word}"));
         self.status.set_css_classes(&[class, "caption-heading"]);
         // Narrow, the header has no room for the state beside the title: the subtitle says
         // it, with the model, which the composer then shows only as an icon.
-        let subtitle = if state.compact {
+        let subtitle = if session.personal_agent {
+            // It works on every machine; the one it runs on is in the inspector.
+            if state.compact {
+                format!("{glyph} {word} · {}", crate::personal_agent::SCOPE)
+            } else {
+                format!("Your agent · {}", crate::personal_agent::SCOPE)
+            }
+        } else if state.compact {
             [format!("{glyph} {word}"), session.model.clone()]
                 .into_iter()
                 .filter(|part| !part.is_empty())
@@ -1729,9 +1787,6 @@ impl SessionView {
         if let Some(image) = c.account.child().and_then(|b| b.first_child()) {
             image.set_visible(state.compact);
         }
-        // What a personal agent does on its own does not show, unless a message of its
-        // person's waits for it.
-        let unseen = !state.activity && session.hidden_turn() && self.queue.texts().is_empty();
         let running = session.running() && !unseen;
         c.stop.set_visible(running);
         c.placeholder.set_label(if running {
@@ -2800,6 +2855,18 @@ impl SessionView {
     #[cfg(test)]
     pub fn loading_earlier(&self) -> bool {
         self.earlier.is_visible()
+    }
+
+    /// The header's texts: its mark, title, subtitle and state, and whether it is an agent's.
+    #[cfg(test)]
+    pub fn header_for_test(&self) -> (Vec<String>, bool) {
+        let mut texts = transcript::texts(self.mark.upcast_ref());
+        texts.extend([
+            self.title.title().to_string(),
+            self.title.subtitle().to_string(),
+            self.status.label().to_string(),
+        ]);
+        (texts, self.header.has_css_class("personal-agent-header"))
     }
 
     /// Whether the composer offers to stop the turn.

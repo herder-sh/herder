@@ -28,6 +28,7 @@ use crate::composer::{Attached, Composer, ModelPicker};
 use crate::fetch::Attachments;
 use crate::fleet;
 use crate::inspector::{AgentPage, Inspector, SubAgentCard, Tab};
+use crate::lists_view::{AgentInfo, AgentMark};
 use crate::markdown;
 use crate::passage_view::PassageComment;
 use crate::secrets::{SecretRequestCard, SecretStoreAsk};
@@ -456,6 +457,8 @@ fn set_if_changed<T: PartialEq + Send + Sync + 'static>(signal: RwSignal<T>, val
 pub fn SessionView(
     ctx: Ctx,
     opened: Opened,
+    /// What the person's hub says of their agent.
+    agent: Signal<Option<AgentInfo>>,
     back: Callback<()>,
     open: Callback<Opened>,
 ) -> impl IntoView {
@@ -574,7 +577,7 @@ pub fn SessionView(
     view! {
         <div class="session-view" class:with-inspector=side class:terminal-open=shows_terminal data-session=session_id.to_string()>
             <div class="session-main">
-                <SessionHeader here=here listed=listed back=back owner=owner terminal=terminal />
+                <SessionHeader here=here listed=listed agent=agent back=back owner=owner terminal=terminal />
                 <ActsFor here=here />
                 <FindBar here=here />
                 {move || failed.get().map(|why| view! { <p class="error session-error">{why}</p> })}
@@ -618,13 +621,23 @@ pub fn SessionView(
 fn SessionHeader(
     here: Here,
     listed: Memo<Option<String>>,
+    agent: Signal<Option<AgentInfo>>,
     back: Callback<()>,
     owner: Memo<bool>,
     terminal: RwSignal<bool>,
 ) -> impl IntoView {
     let (head, machine, ui) = (here.live.head, here.machine, here.ui);
-    let title = move || {
-        listed.get().unwrap_or_else(|| {
+    // The person's agent goes by the name its hub has for it, also from a machine that does
+    // not title its session so yet.
+    let is_agent = here.live.agent;
+    let agent_name = move || {
+        is_agent
+            .get()
+            .then(|| agent.with(|agent| agent.as_ref().map(|agent| agent.name.clone())))
+            .flatten()
+    };
+    let title = Signal::derive(move || {
+        agent_name().or_else(|| listed.get()).unwrap_or_else(|| {
             head.with(|head| {
                 if head.loaded {
                     head.title.clone()
@@ -633,8 +646,13 @@ fn SessionHeader(
                 }
             })
         })
+    });
+    let working = here.working();
+    // What the agent does on its own does not show.
+    let status = move || match head.with(|head| head.status) {
+        SessionStatus::Running if is_agent.get() && !working.get() => SessionStatus::Idle,
+        status => status,
     };
-    let status = move || head.with(|head| head.status);
     let machine_name = move || machine.with(|m| m.as_ref().map(|m| m.0.clone()));
     let more = RwSignal::new(false);
     let toggle_inspector = move |_| {
@@ -646,17 +664,24 @@ fn SessionHeader(
         });
     };
     view! {
-        <header class="pane-header session-header">
+        <header class="pane-header session-header" class:agent-header=move || is_agent.get()>
             <button class="back" on:click=move |_| back.run(())>
                 <span aria-hidden="true">"‹ "</span>
                 "Back"
             </button>
+            <Show when=move || is_agent.get()>
+                <AgentMark name=title />
+            </Show>
             <div class="session-heading">
                 <h1>{title}</h1>
                 <p class="status-line secondary-text">
                     <span class=move || format!("glyph {}", fleet::status_class(status())) aria-hidden="true"></span>
                     <span class="session-state">{move || fleet::status_text(status())}</span>
-                    {move || machine_name().map(|name| format!(" · {name}"))}
+                    // The agent works on every machine; its own is in the inspector.
+                    {move || {
+                        let place = if is_agent.get() { Some("All machines".to_owned()) } else { machine_name() };
+                        place.map(|name| format!(" · {name}"))
+                    }}
                     {move || {
                         let branch = head.with(|head| head.branch.clone());
                         (!branch.is_empty()).then(|| view! { <span class="branch mono">{format!(" · {branch}")}</span> })

@@ -1324,6 +1324,12 @@ async fn the_agents_chat_leaves_out_its_activity_until_asked() {
             .and_then(|el| el.text_content())
             .unwrap_or_else(|| panic!("no {selector}"))
     };
+    // The sidebar keeps it on top, open here.
+    assert_eq!(text(".sidebar .agent-row.selected .row-name"), "Juniper");
+    // Its header is the agent's: its name and mark, and no one machine.
+    assert_eq!(text(".agent-header h1"), "Juniper");
+    assert_eq!(text(".agent-header .agent-mark"), "J");
+    assert!(text(".agent-header .status-line").contains("All machines"));
     let left_out = [
         "(quiet)",
         "asked for approval",

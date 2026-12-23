@@ -1120,6 +1120,8 @@ impl MainWindow {
             let mut state = self.state.borrow_mut();
             state.agent = None;
             state.agent_asked = None;
+            drop(state);
+            self.session_view.set_agent_name(None);
             return;
         };
         let asked = Some((hub.clone(), listed));
@@ -1133,7 +1135,7 @@ impl MainWindow {
         let reply = sender(hub, CommandBody::GetPersonalAgent);
         let window = self.clone();
         glib::spawn_future_local(async move {
-            // Not shown when it fails: the row then goes by "Agent".
+            // When it fails, the row goes by the name the session is listed with.
             if let Ok(CommandResult::PersonalAgent { agent }) = reply.await {
                 window.took_agent(Some(agent));
             }
@@ -1142,6 +1144,8 @@ impl MainWindow {
 
     /// Takes what the hub said of the person's agent.
     pub fn took_agent(&self, agent: Option<herder_protocol::PersonalAgent>) {
+        self.session_view
+            .set_agent_name(agent.as_ref().map(|agent| agent.name.clone()));
         self.state.borrow_mut().agent = agent;
         self.queue_lists();
     }
@@ -1322,12 +1326,14 @@ impl MainWindow {
         let archived_open = state.archived_open;
         let no_machines = state.machines.is_empty();
         // The person's agent, pinned on the Board and the chats: running, or why it waits.
-        let pinned = matches!(section, Section::Board | Section::Chats)
-            && crate::personal_agent::hub(&state.machines).is_some();
+        let pinned = matches!(section, Section::Board | Section::Chats);
+        // While its hub does not say, it goes by the name its machine lists it with.
         let agent_name = state
             .agent
             .as_ref()
-            .map_or_else(|| "Agent".to_owned(), |agent| agent.name.clone());
+            .map(|agent| agent.name.clone())
+            .or_else(|| view.agent.as_ref().map(|task| task.title.clone()))
+            .unwrap_or_default();
         let waiting = state.agent.as_ref().and_then(|agent| agent.waiting.clone());
         let agent = view.agent.clone();
         let pinned = pinned && (agent.is_some() || waiting.is_some());

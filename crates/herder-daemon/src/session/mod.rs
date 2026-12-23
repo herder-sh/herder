@@ -2145,6 +2145,30 @@ impl SessionManager {
         session_id: SessionId,
         title: &str,
     ) -> Result<CommandResult, ErrorInfo> {
+        not_an_agents(&self.writable(&session_id).await?)?;
+        self.set_title(Some(by), session_id, title).await
+    }
+
+    /// Calls the personal agent's session `session_id` by the agent's `name`, as its hub says.
+    pub(crate) async fn name_agent(&self, session_id: SessionId, name: &str) {
+        let named = match self.writable(&session_id).await {
+            Ok(session) if session.personal_agent.is_some() => {
+                self.set_title(None, session_id.clone(), name).await
+            }
+            Ok(_) => return,
+            Err(error) => Err(error),
+        };
+        if let Err(error) = named {
+            warn!(%session_id, "cannot name a personal agent's session: {}", error.message);
+        }
+    }
+
+    async fn set_title(
+        &self,
+        by: Option<UserId>,
+        session_id: SessionId,
+        title: &str,
+    ) -> Result<CommandResult, ErrorInfo> {
         let title = clean_title(title).ok_or_else(|| {
             error(
                 ErrorCode::BadRequest,
@@ -2162,7 +2186,7 @@ impl SessionManager {
             };
             self.inner
                 .journal
-                .record(session_id, Some(by), body)
+                .record(session_id, by, body)
                 .await
                 .map_err(internal)?;
         }
@@ -2198,6 +2222,7 @@ impl SessionManager {
         session_id: SessionId,
     ) -> Result<CommandResult, ErrorInfo> {
         let session = self.writable(&session_id).await?;
+        not_an_agents(&session)?;
         titles::request(&self.inner, by, &session)
             .map_err(|why| error(ErrorCode::Unsupported, why))?;
         Ok(CommandResult::Applied)
@@ -3132,6 +3157,18 @@ fn error(code: ErrorCode, message: impl Into<String>) -> ErrorInfo {
 fn internal(err: anyhow::Error) -> ErrorInfo {
     warn!("session command failed: {err:#}");
     error(ErrorCode::Internal, format!("{err:#}"))
+}
+
+/// Refuses to title a personal agent's session: it is called by the agent's name.
+fn not_an_agents(session: &Session) -> Result<(), ErrorInfo> {
+    if session.personal_agent.is_none() {
+        return Ok(());
+    }
+    Err(error(
+        ErrorCode::Unsupported,
+        "a personal agent's session has the agent's name: change it on the hub's page, under \
+         Personal agent",
+    ))
 }
 
 fn not_found(session_id: &SessionId) -> ErrorInfo {
