@@ -118,9 +118,10 @@ struct Lists: Equatable {
     /// `copies` says which copy of each session is listed, when the caller keeps that; see
     /// `copies(_:keeping:)`. `held` names the questions of each session this device answered
     /// and holds until the last of their batch is answered; see `Fleet.answer(_:with:)`.
+    /// `agentName` is the hub's name for the person's agent.
     init(machines: [Machine], sessions: [SessionKey: SessionModel], done: Set<SessionKey> = [],
          archiving: Set<SessionKey> = [], copies: SessionCopies? = nil, held: [SessionKey: [String]] = [:],
-         now: Date = .now) {
+         agentName: String? = nil, now: Date = .now) {
         var entries: [Entry] = []
         let shadowed = (copies ?? Self.copies(machines)).shadowed
         for machine in machines {
@@ -152,7 +153,11 @@ struct Lists: Equatable {
         }
         let origins = Self.origins(entries)
         // The person's agent and its helpers are kept out of the lists: the agent is pinned.
-        let agentEntry = Self.agent(entries)
+        var agentEntry = Self.agent(entries)
+        if let agent = agentEntry, let index = entries.firstIndex(where: { $0.key == agent.key }) {
+            entries[index].name = PersonalAgentText.title(name: agentName, head: agent.head)
+            agentEntry = entries[index]
+        }
         var helpers: Set<SessionKey> = []
         if let agentEntry {
             var next = [agentEntry.key]
@@ -476,6 +481,8 @@ struct Lists: Equatable {
         let model: SessionModel
         /// Whether it finished a turn since this device last opened it.
         let done: Bool
+        /// What the person's agent is called, in place of its session's title.
+        var name: String?
         /// The provider's own agents listed under it, found once: its summary is made for more
         /// than one list.
         let agents: [NativeAgent]
@@ -526,7 +533,7 @@ struct Lists: Equatable {
             return SessionSummary(
                 // The list's title stands in until the session's own events have loaded; the
                 // prompt this device sent, before the machine has journaled anything.
-                key: key, title: model.titled ?? head.title ?? model.title ?? head.task
+                key: key, title: name ?? model.titled ?? head.title ?? model.title ?? head.task
                     ?? model.outbox.first.map { firstLine($0.text) } ?? "Session …\(key.sessionId.suffix(6))",
                 project: projectId.map { String($0.split(whereSeparator: { $0 == "/" || $0 == ":" }).last ?? "") } ?? "",
                 projectId: projectId, branch: model.branch ?? "", worktree: model.worktree ?? "", machine: machineName,

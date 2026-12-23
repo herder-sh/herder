@@ -49,7 +49,8 @@ struct AgentMessageSource: View {
 extension Fleet {
     /// The title of the session another agent's message came from, or the end of its id.
     func senderTitle(_ message: AgentMessage, on hostId: HostId) -> String {
-        session(SessionKey(hostId: hostId, sessionId: message.senderSessionId))?.title
+        let key = SessionKey(hostId: hostId, sessionId: message.senderSessionId)
+        return (isPersonalAgent(key) ? agentName : session(key)?.title)
             ?? "Session …\(message.senderSessionId.suffix(6))"
     }
 }
