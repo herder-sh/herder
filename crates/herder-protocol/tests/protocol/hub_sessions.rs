@@ -27,12 +27,12 @@ fn message() -> SessionMessage {
 /// A note from herder to a personal agent, about a request of a session it watches.
 fn note() -> SessionMessage {
     let mut message = message();
-    message.message.note = Some(NoteAbout {
+    message.message.note = Some(Box::new(NoteAbout {
         line: "PR 1342 helper asked for approval".into(),
         request: Some(NoteRequest::Approval {
             approval_id: ApprovalId::new("a-1"),
         }),
-    });
+    }));
     message
 }
 

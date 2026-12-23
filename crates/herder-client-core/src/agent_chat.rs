@@ -174,10 +174,10 @@ mod tests {
                 message_id: format!("herder-note:helper:{id}"),
                 hop_count: 1,
                 permission_ceiling: PermissionMode::FullAccess,
-                note: Some(NoteAbout {
+                note: Some(Box::new(NoteAbout {
                     line: "PR 1342 helper finished".into(),
                     request: None,
-                }),
+                })),
             }),
             follow_up: None,
             parent_call_id: None,
