@@ -2858,7 +2858,9 @@ impl Actor {
             AdapterEvent::ModelChanged { model } => {
                 // The CLI naming what an alias such as `opus` stands for is no switch: the
                 // session stays on the alias, so it follows the CLI's newest model.
-                if model != self.session.model && !resolves(&self.session.model, &model) {
+                if model != self.session.model
+                    && !resolves(&self.session.provider, &self.session.model, &model)
+                {
                     self.log(EventBody::ModelSwitched {
                         model: model.clone(),
                     })
@@ -3657,13 +3659,25 @@ fn started(prompt_id: &PromptId) -> ErrorInfo {
     )
 }
 
-/// Whether `model`, as a CLI reports it, is what the alias `alias` stands for: an alias is a
-/// word with no version, such as `opus` or `opus[1m]`, and the model names it, as
-/// `claude-opus-5-6` does.
-fn resolves(alias: &str, model: &str) -> bool {
-    let bare = |id: &str| id.split('[').next().unwrap_or(id).to_owned();
-    let alias = bare(alias);
+/// Whether `model`, as `provider`'s CLI reports it, is what the alias `alias` stands for. Only
+/// the Claude CLI's aliases are known: a word such as `opus` stands for `claude-opus-<n>…`,
+/// with the same context suffix, so `opus[1m]` for `claude-opus-5-6[1m]` but not `opus` for
+/// it, as a change of context window is a switch.
+fn resolves(provider: &herder_protocol::Provider, alias: &str, model: &str) -> bool {
+    if *provider != herder_protocol::Provider::Claude {
+        return false;
+    }
+    let split = |id: &str| match id.find('[') {
+        Some(at) => (id[..at].to_owned(), id[at..].to_owned()),
+        None => (id.to_owned(), String::new()),
+    };
+    let ((alias, context), (model, model_context)) = (split(alias), split(model));
     !alias.is_empty()
-        && alias.bytes().all(|b| b.is_ascii_alphabetic())
-        && bare(model).split(['-', '/']).any(|part| part == alias)
+        && alias.bytes().all(|b| b.is_ascii_lowercase())
+        && context == model_context
+        && model
+            .strip_prefix("claude-")
+            .and_then(|rest| rest.strip_prefix(alias.as_str()))
+            .and_then(|rest| rest.strip_prefix('-'))
+            .is_some_and(|version| version.starts_with(|c: char| c.is_ascii_digit()))
 }
