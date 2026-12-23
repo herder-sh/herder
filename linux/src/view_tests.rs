@@ -5174,7 +5174,7 @@ fn hubs_add_shows_a_device_of_yours_the_fleet_code_and_link() {
     assert!(has(&texts, crate::add_device::NOTE), "{texts:?}");
     // The link carries no pass, so no expiry is made up for it.
     assert!(
-        !texts.iter().any(|text| text.starts_with("Works until")),
+        !texts.iter().any(|text| text.starts_with("Use it by")),
         "{texts:?}"
     );
     let mut toggles: Vec<gtk::ToggleButton> = Vec::new();
@@ -5240,7 +5240,7 @@ fn a_shared_link_says_when_it_expires_only_when_its_pass_does() {
         .to_string();
     assert_eq!(
         crate::add_device::expiry(&link),
-        Some(format!("Works until {clock}. Make a new one after that."))
+        Some(format!("Use it by {clock}, or make a new one."))
     );
 }
 
