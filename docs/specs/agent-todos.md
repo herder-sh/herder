@@ -106,6 +106,20 @@ When a task is **done** (its evidence checked), herder updates each ref marked *
 - Each task shows its status, sessions, references, evidence, the message it came from, and,
   where set, stalled or a write-back that did not happen and why. There is no tick, drop or
   add in the app.
+- **A redesign, not a section.** The owner found the current task views hard to work with.
+  The screen is designed around what the person needs at a glance: needs my attention
+  first, then being worked on, then waiting and on what. Finished is folded away.
+- **Filters:** status, project, source (native, Basecamp, Jira) and assigned to me, plus text
+  search. They combine, show counts, are easy to clear and are remembered between visits.
+  Grouping and sorting are designed with them.
+- **Rows:** title, state, project, source, session and PR state, and age.
+- **Detail:** the origin message, references, evidence and what blocks the task, with one
+  step to the session, PR or tracker item.
+- It covers empty, loading, error and offline states, keyboard use on desktop, and a phone
+  layout of its own. Where a task points to the personal agent, it uses the agent's mark
+  from the sidebar and chat.
+- A mockup with made-up data, desktop and phone, is approved by the owner before the UI is
+  built.
 - Mac, iPhone and Linux. The web is `todo` until P40 picks it up.
 
 ### Push
@@ -129,5 +143,5 @@ When a task is **done** (its evidence checked), herder updates each ref marked *
 | --- | --- |
 | [P43.1 · [CONTRACT] Tasks in the ledger](https://github.com/herder-sh/herder/issues/1380) | `LedgerEntrySpec` gains `sessions`, `from`, `refs` (tracker item or URL, completes or related), `blocked_on` (session, question, PR or text) and status `open`, all compatible with older peers. Hub store migration. |
 | [P43.2 · The hub keeps the agent on its tasks](https://github.com/herder-sh/herder/issues/1381) | The uncovered-message note, the stalled-task notes with backoff (idle only when no session runs), the blocked wake-up including PR state changes, the rule to list a message's tasks back to the person, both notes hidden as agent notes, the done check, and the agent's rules and `ledger` tool text. |
-| [P43.3 · One Tasks list in the apps](https://github.com/herder-sh/herder/issues/1382) | One Tasks list on Mac, iPhone and Linux: native tasks and unreferenced tracker items, Start creating a native task, read-only for the person. |
+| [P43.3 · Redesigned Tasks screen: one list with filters](https://github.com/herder-sh/herder/issues/1382) | An audit and an approved mockup first, then a redesigned Tasks screen with filters, on Mac, iPhone and Linux: native tasks and unreferenced tracker items, Start creating a native task, read-only for the person. |
 | [P43.4 · Write-back to trackers and task pushes](https://github.com/herder-sh/herder/issues/1395) | Completing and commenting on **completes** refs on verified done, once, through the person's connection; the stall and blocked-on-you pushes. |
