@@ -21,7 +21,8 @@ in P39.5), grown in place. No second store is added. They are not the tracker ta
   - `refs`: links to what it is about, such as a Basecamp to-do, a Jira issue, or any URL,
     each with an optional kind and title
   - `evidence`: what shows it is done
-  - `blocked_on`: what it waits for
+  - `blocked_on`: what it waits for, one of: a session, a question to the person, a **PR**
+    (waiting on CI or a review), or a free-text outside wait
 - A new status, **open**, means created but not yet worked on. The statuses are open,
   active, blocked, done and dropped.
 - **References are links only.** herder creates, comments on and completes nothing in
@@ -33,17 +34,27 @@ in P39.5), grown in place. No second store is added. They are not the tracker ta
   message started ends and no to-do names that prompt id in `from`, the hub sends the agent
   **one** note listing those messages: add a to-do, or answer `(quiet)` when one needs none.
   A burst of messages gives one note. Each message is noted at most once.
+- That check only finds a message with no to-do at all. So the agent's rules require it to
+  go through the whole of each message and answer with the to-dos it made from it, one line
+  each. A request it missed then shows in its reply, where the person can catch it.
+- The hub's capture and pick-up notes are **agent notes**, like the notes about sessions. The
+  personal agent's chat hides them, as it hides other agent notes and quiet replies.
 - The check reads the hub's own records. A compaction or a restart of the agent loses
   nothing.
 
 ### The loop
 
-- An open or active to-do that no running session names, and that has not changed for 15
-  minutes, brings the agent back to it with a note. The gap then grows to 60 and then 240
+- A to-do is **idle** only while none of its sessions is running. The end of one of its
+  sessions is not a sign that the to-do is done: the agent gets a note about that session as
+  today, and the to-do stays as it is until the agent changes it.
+- An open or active to-do that is idle, and that has not changed for 15 minutes, brings the agent back to it with a note. The gap then grows to 60 and then 240
   minutes. After the third note the hub sends no more and marks the to-do **stalled**,
   which the person sees.
-- A blocked to-do gets no notes. When the session it is blocked on ends, or its question is
-  answered, the agent gets one note.
+- A blocked to-do gets no notes and is never marked stalled. The agent gets one note when
+  what it waits for moves: the session it is blocked on ends, its question is answered, or
+  its PR's state changes (checks finish, a review comes in, it merges or closes), as the hub
+  already tracks PRs. A free-text wait gets one note after 24 hours, so it is looked at
+  again.
 - Any change to a to-do resets its notes.
 
 ### Done is checked
@@ -78,6 +89,6 @@ in P39.5), grown in place. No second store is added. They are not the tracker ta
 
 | Item | Scope |
 | --- | --- |
-| [P43.1 · [CONTRACT] To-dos in the ledger](https://github.com/herder-sh/herder/issues/1380) | `LedgerEntrySpec` gains `sessions`, `from`, `refs`, `evidence`, `blocked_on` and status `open`, all compatible with older peers. Hub store migration. |
-| [P43.2 · The hub keeps the agent on its to-dos](https://github.com/herder-sh/herder/issues/1381) | The uncovered-message note, the stalled-to-do notes with backoff, the blocked wake-up, the done check, and the agent's rules and `ledger` tool text. |
+| [P43.1 · [CONTRACT] To-dos in the ledger](https://github.com/herder-sh/herder/issues/1380) | `LedgerEntrySpec` gains `sessions`, `from`, `refs`, `evidence`, `blocked_on` (session, question, PR or text) and status `open`, all compatible with older peers. Hub store migration. |
+| [P43.2 · The hub keeps the agent on its to-dos](https://github.com/herder-sh/herder/issues/1381) | The uncovered-message note, the stalled-to-do notes with backoff (idle only when no session runs), the blocked wake-up including PR state changes, the rule to list a message's to-dos back to the person, both notes hidden as agent notes, the done check, and the agent's rules and `ledger` tool text. |
 | [P43.3 · To-dos in the apps](https://github.com/herder-sh/herder/issues/1382) | The person's to-dos on Mac, iPhone and Linux, as settled by the open questions. |
