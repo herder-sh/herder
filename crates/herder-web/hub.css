@@ -155,10 +155,12 @@ button.danger.small {
 }
 
 /* The Hub area's tabs, over each of its sections. */
-.hub-tabs {
+.pane-body > .hub-tabs {
+  /* Other segmented controls fill their row; in the page's column this one keeps its
+     height. */
+  flex: none;
   display: flex;
-  max-width: 520px;
-  margin-bottom: 16px;
+  max-width: var(--content-max);
 }
 
 .hub-tabs .segment {

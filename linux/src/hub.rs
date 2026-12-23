@@ -1257,11 +1257,18 @@ impl HubPage {
             .map(|hub| hub.machines.len() + 1)
             .sum::<usize>()
             + structure.others.len();
-        let devices = directory.map_or(0, |d| d.devices.len());
+        // Until the machines list their people, the devices are not known: no count is made up.
+        let devices = directory.map(|d| d.devices.len());
         let accounts: usize = providers.iter().map(|p| p.accounts.len()).sum();
         let held = design::group("In this hub", None);
         for (section, count) in [
-            (Section::Devices, plural(devices, "device", "devices")),
+            (
+                Section::Devices,
+                devices.map_or_else(
+                    || "Yours, and adding one".to_owned(),
+                    |devices| plural(devices, "device", "devices"),
+                ),
+            ),
             (Section::Machines, plural(machines, "machine", "machines")),
             (Section::Providers, plural(accounts, "account", "accounts")),
         ] {
