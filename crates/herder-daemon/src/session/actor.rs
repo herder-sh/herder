@@ -2856,7 +2856,9 @@ impl Actor {
                 self.inner.report_usage(&self.session.account_id, windows);
             }
             AdapterEvent::ModelChanged { model } => {
-                if model != self.session.model {
+                // The CLI naming what an alias such as `opus` stands for is no switch: the
+                // session stays on the alias, so it follows the CLI's newest model.
+                if model != self.session.model && !resolves(&self.session.model, &model) {
                     self.log(EventBody::ModelSwitched {
                         model: model.clone(),
                     })
@@ -3653,4 +3655,15 @@ fn started(prompt_id: &PromptId) -> ErrorInfo {
         ErrorCode::Conflict,
         format!("prompt {prompt_id} has started and is no longer queued"),
     )
+}
+
+/// Whether `model`, as a CLI reports it, is what the alias `alias` stands for: an alias is a
+/// word with no version, such as `opus` or `opus[1m]`, and the model names it, as
+/// `claude-opus-5-6` does.
+fn resolves(alias: &str, model: &str) -> bool {
+    let bare = |id: &str| id.split('[').next().unwrap_or(id).to_owned();
+    let alias = bare(alias);
+    !alias.is_empty()
+        && alias.bytes().all(|b| b.is_ascii_alphabetic())
+        && bare(model).split(['-', '/']).any(|part| part == alias)
 }
