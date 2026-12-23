@@ -95,7 +95,7 @@ again. So questions are tasks too, both ways.
 When a task is **done** (its evidence checked), herder updates each ref marked **completes**:
 
 - **Basecamp:** it completes the to-do. **Jira:** it moves the issue to its done status. It
-  then adds one short comment: the result in a sentence and its evidence link.
+  then adds one short comment from a fixed template (below).
 - Only on a verified done: never on dropped, stalled or blocked. At most once per task and
   ref, also across retries and restarts: the hub records each write-back before it is made
   and never repeats one it recorded as made.
@@ -151,6 +151,74 @@ When a task is **done** (its evidence checked), herder updates each ref marked *
   a question or decision of theirs, or an approval only they can give. One push per
   occurrence; it opens that task. No push for any other change.
 
+### Settled in review
+
+An independent review of this spec settled these. They override anything above that reads
+otherwise.
+
+**Older peers**
+- `open` goes on the wire as status `active` plus `open: true`, so an older peer reads it as
+  active. The old `session` field stays on the wire as the first of `sessions`.
+- New peers always send `tasks: true` on an entry. When a put has no `tasks` mark (an older
+  agent host or app), the hub keeps the stored new fields (`sessions` beyond the first,
+  `from`, `refs`, `evidence`, `blocked_on`, `kind`, `answer`) and takes only the old ones from
+  it. So an older peer never wipes them.
+- `done` from an older peer passes the evidence check when its `prs` list holds a merged PR,
+  which then becomes its evidence.
+
+**Evidence is typed**
+- Evidence is a list of `pr` (a URL), `deploy` (a URL), `answer` or `other` (text).
+- The hub checks a `pr` that it tracks: it must be merged. A PR it does not track, and every
+  other kind, is taken on trust.
+- Write-back needs a checked merged `pr` or a `deploy` URL. A task whose only evidence is an
+  answer or other text writes nothing to the tracker, and neither does a `question` task.
+
+**The write-back comment**
+- The comment is a fixed template: `Done with herder: <link>`, where the link is the checked
+  PR's or the deploy's `https` URL. No goal or other text the agent wrote, no `herder://`,
+  session or artifact link, and no answer text go into it. The PR itself says what was done.
+- Each write-back has a state: pending, made, or failed with a reason. herder completes the
+  item first and comments only when completing worked.
+- A failure that may pass (unreachable, 5xx, rate limit) is retried up to 3 times within an
+  hour, then shown as failed. A refusal (4xx, no connection, a missing or ambiguous Jira
+  transition) is shown at once.
+- A write-back still pending after a hub restart reads the item first: if it is already
+  complete, it is recorded as made and no comment is posted. Posting at most once wins over
+  posting at least once.
+- **Shared items:** when several tasks complete one item, the last of them to finish as done
+  writes back. Dropped tasks do not count as unfinished. If every other one is dropped, the
+  done one writes back. If all are dropped, nothing is written.
+- An item that a P42 run already wrote back to (posted its PR and handed back) gets no native
+  write-back.
+
+**The loop**
+- The 15-minute timer starts at the later of the agent's last change to the task and the end
+  of its last session.
+- Only the agent's own changes reset the notes and clear `stalled`. The hub writing `stalled`
+  or a write-back state changes nothing.
+- A free-text wait gets a note every 24 hours, and stalls after 3 of them, like the others.
+- The hub watches every session of a task that is open, active or blocked. This replaces
+  P39.6a's "active or blocked entry" rule.
+- The hub sees an answer only when it is given through Needs you or the question tool. An
+  answer the person writes in the chat counts once the agent unblocks the task.
+- The "blocked on you" push fires for `blocked_on` a question. A session's approval waiting on
+  the person already reaches them through Needs you, as today.
+
+**The list**
+- A tracker row is hidden while a task that is not dropped references the item as
+  **completes**. A related ref does not hide it.
+- **Start** is the one way the person makes a task in the app.
+- Until the owner answers the open question, `start_task` keeps P42.6's hand run, for every
+  client.
+- The one list replaces P42.8's two sections and their grouping.
+
+**Caps and store**
+- The ledger cap rises from 500 to 2000 entries (`MAX_LEDGER_ENTRIES`). Nothing is pruned on
+  its own.
+- P43.2 keeps its note and backoff state in a hub-store table of its own, so that a restart
+  sends no note twice.
+- The web is `todo` under P40.15 (#1361).
+
 ### Open question
 
 - **Start without a personal agent.** Start hands the new task to the person's agent, but
@@ -164,7 +232,7 @@ When a task is **done** (its evidence checked), herder updates each ref marked *
 
 | Item | Scope |
 | --- | --- |
-| [P43.1 · [CONTRACT] Tasks in the ledger](https://github.com/herder-sh/herder/issues/1380) | `LedgerEntrySpec` gains `sessions`, `from`, `refs` (tracker item or URL, completes or related), `blocked_on` (session, question, PR or text) and status `open`, all compatible with older peers. Hub store migration. |
-| [P43.2 · The hub keeps the agent on its tasks](https://github.com/herder-sh/herder/issues/1381) | The uncovered-message note, the stalled-task notes with backoff (idle only when no session runs), the blocked wake-up including PR state changes, the rule to list a message's tasks back to the person, both notes hidden as agent notes, the done check, and the agent's rules and `ledger` tool text. |
-| [P43.3 · Redesigned Tasks screen: one list with filters](https://github.com/herder-sh/herder/issues/1382) | An audit and an approved mockup first, then a redesigned Tasks screen with filters, on Mac, iPhone and Linux: native tasks and unreferenced tracker items, Start creating a native task, read-only for the person. |
+| [P43.1 · [CONTRACT] Tasks in the ledger](https://github.com/herder-sh/herder/issues/1380) | `LedgerEntrySpec` gains `sessions`, `from`, `refs` (tracker item or URL, completes or related), typed `evidence`, `blocked_on` (session, question, PR or text), `kind` (work, question), `answer`, the `tasks` mark and status `open`. `LedgerEntry` gains `stalled`, per-ref write-back state (pending, made, failed), `answered_at` and `seen_at`. Commands `mark_task_seen` and `reply_to_task`. Cap 2000. All compatible with older peers. Hub store migration and the write-back record. |
+| [P43.2 · The hub keeps the agent on its tasks](https://github.com/herder-sh/herder/issues/1381) | The uncovered-message note, the stalled-task notes with backoff (idle only when no session runs), the blocked wake-up including PR state changes, the rule to list a message's tasks back to the person, both notes hidden as agent notes, the done check, keeping new fields from older puts, question tasks and their answers, `reply_to_task` forwarding, refusing secret-looking answers, its own note-state table, and the agent's rules and `ledger` tool text. |
+| [P43.3 · Redesigned Tasks screen: one list with filters](https://github.com/herder-sh/herder/issues/1382) | An audit and an approved mockup first, then a redesigned Tasks screen with filters, on Mac, iPhone and Linux: native tasks and unreferenced tracker items, Start creating a native task, read-only for the person; question tasks with unread answers and the Answers filter, replying from Needs you, and the Questions button and strip in the agent's chat, with their `docs/screens.toml` entries. |
 | [P43.4 · Write-back to trackers and task pushes](https://github.com/herder-sh/herder/issues/1395) | Completing and commenting on **completes** refs on verified done, once, through the person's connection; the stall and blocked-on-you pushes. |
