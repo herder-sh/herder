@@ -154,10 +154,10 @@ pub fn AddMachine(ctx: Ctx, done: Callback<()>) -> impl IntoView {
             Some(at) if at <= Timestamp::now() => {
                 format!(
                     " It expired at {}: if signing in fails, make a new one.",
-                    sign_in::clock(at)
+                    crate::sign_in_words::clock(at)
                 )
             }
-            Some(at) => format!(" It works until {}.", sign_in::clock(at)),
+            Some(at) => format!(" It works until {}.", crate::sign_in_words::clock(at)),
             None => String::new(),
         };
         Some(view! {

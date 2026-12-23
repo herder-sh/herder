@@ -12,6 +12,7 @@ use crate::fleet_people::{self, FleetPeople};
 use crate::people::{self, Column, Device, Kind, You};
 use crate::people_view::{ConfirmBox, Confirming, run};
 use crate::sheet::{Avatar, Callout, CopyButton, QrCode, SectionHead, Sheet, Working};
+use crate::sign_in_words::NewDevice;
 
 /// What the You page shows over itself.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -283,7 +284,7 @@ fn MachineSwitch(
                 if device.current {
                     task.client
                         .unforget(host)
-                        .map_err(crate::sign_in::describe)?;
+                        .map_err(crate::sign_in_words::describe)?;
                 }
                 Ok(())
             });
@@ -315,7 +316,10 @@ fn MachineSwitch(
                     if device.current {
                         // The machine closes this browser's connection as it signs it out,
                         // which can cut its answer off: forgetting it here is what counts.
-                        return task.client.forget(host).map_err(crate::sign_in::describe);
+                        return task
+                            .client
+                            .forget(host)
+                            .map_err(crate::sign_in_words::describe);
                     }
                     signed_out
                 });
@@ -677,56 +681,6 @@ pub fn RecoveryPage(ctx: Ctx) -> impl IntoView {
     }
 }
 
-/// What a person adds on Add a device, each with what to do on it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NewDevice {
-    Phone,
-    Browser,
-    Computer,
-}
-
-impl NewDevice {
-    pub const ALL: [Self; 3] = [Self::Phone, Self::Browser, Self::Computer];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Phone => "A phone",
-            Self::Browser => "A browser",
-            Self::Computer => "Another computer",
-        }
-    }
-
-    /// Its `data-device`, for tests and the stylesheet.
-    pub fn key(self) -> &'static str {
-        match self {
-            Self::Phone => "phone",
-            Self::Browser => "browser",
-            Self::Computer => "computer",
-        }
-    }
-
-    /// What to do on the new device with the link or its code.
-    pub fn instruction(self) -> &'static str {
-        match self {
-            Self::Phone => "Open herder on it and scan this code with its camera.",
-            Self::Browser => "Open herder.sh/app on it and paste this link.",
-            Self::Computer => {
-                "Open herder on it and paste this link. No app there? Open herder.sh/app instead."
-            }
-        }
-    }
-}
-
-/// When a shared link stops working, as Add a device says it: only when it carries an expiry.
-pub fn expiry_words(expires: Option<herder_protocol::Timestamp>) -> Option<String> {
-    expires.map(|at| {
-        format!(
-            "Works until {}. Make a new one after that.",
-            crate::sign_in::clock(at)
-        )
-    })
-}
-
 /// Add › A device of yours: what is being added and what to do on it, then the
 /// `herder://fleet` link of every machine this browser has, as a QR code to scan and a link to
 /// copy, which the new device signs in with using your passkey. Nearby discovery is Apple's; a
@@ -742,10 +696,10 @@ fn AddDeviceSheet(ctx: Ctx, close: Callback<()>) -> impl IntoView {
             .share()
             .await
             .map(|link| {
-                let until = expiry_words(crate::paste::expires(&link));
+                let until = crate::sign_in_words::expiry_words(crate::paste::expires(&link));
                 (link.to_string(), until)
             })
-            .map_err(crate::sign_in::describe);
+            .map_err(crate::sign_in_words::describe);
         link.try_set(Some(shared));
     });
     let choices = NewDevice::ALL.map(|device| {
@@ -793,27 +747,5 @@ fn AddDeviceSheet(ctx: Ctx, close: Callback<()>) -> impl IntoView {
             <p class="instruction" data-help="instruction">{move || adding.get().instruction()}</p>
             {body}
         </Sheet>
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn each_new_device_says_what_to_do_on_it() {
-        assert_eq!(
-            NewDevice::Browser.instruction(),
-            "Open herder.sh/app on it and paste this link."
-        );
-        assert!(NewDevice::Phone.instruction().contains("scan"));
-        assert!(NewDevice::Computer.instruction().contains("paste"));
-    }
-
-    #[test]
-    fn a_link_with_no_expiry_says_none() {
-        assert_eq!(expiry_words(None), None);
-        let at = herder_protocol::Timestamp::from_second(1_800_000_000).expect("a time");
-        assert!(expiry_words(Some(at)).is_some_and(|words| words.starts_with("Works until ")));
     }
 }

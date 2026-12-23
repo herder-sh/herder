@@ -29,6 +29,7 @@ pub mod people;
 pub mod project_settings;
 pub mod session;
 pub mod shortcuts;
+pub mod sign_in_words;
 pub mod skills;
 pub mod starting;
 pub mod term;
