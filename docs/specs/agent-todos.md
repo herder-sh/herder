@@ -231,20 +231,29 @@ otherwise.
 The owner decided:
 
 - **With a personal agent:** Start on a tracker item creates a native task that completes
-  the item and hands it to the agent.
+  the item and hands it to the agent. "With" means the hub's Personal agent integration is on
+  and the person has an agent. An agent that is briefly away or being placed again still
+  counts: the note about the new task waits on the hub, as notes do (P39.10).
 - **Without one:** Start stays a P42.6 hand run, and P42's agent tasks stay hub runs. Each
-  shows as one row in the same list, with its run state.
-- Start never depends on the Personal agent integration and never switches it on.
+  item shows as one row in the same list, with its run state, and only once, even when it is
+  both assigned to the person and an agent task (P42.6's rule).
+- Start works with the Personal agent integration off, and never switches it on.
 - When the agent is turned on later, runs already started finish as they are and are not
   duplicated as native tasks.
+- **The reply:** `start_task` always answers `task`, a `TrackerTask`, so older apps keep
+  reading it. On the agent path its state is `queued` and its new `entry_id` (with
+  `#[serde(default)]`, in P43.1) names the native task.
+- **No duplicates:** `start_task` is refused with `conflict` while a task that is not dropped
+  completes the item, as P42.6 refuses one with a run going. Older apps, which still list the
+  item, get the same refusal.
 - The hub makes the choice in one place, in `start_task` (built in P43.2), so it is easy to
-  change. The apps show whichever row comes back.
+  change. The apps show the row that comes back.
 
 ## Work items
 
 | Item | Scope |
 | --- | --- |
-| [P43.1 · [CONTRACT] Tasks in the ledger](https://github.com/herder-sh/herder/issues/1380) | `LedgerEntrySpec` gains `sessions`, `from`, `refs` (tracker item or URL, completes or related), typed `evidence`, `blocked_on` (session, question, PR or text), `kind` (work, question), `answer`, the `tasks` mark and status `open` (on the wire `active` plus `open: true`). `LedgerEntry` gains `stalled`, per-ref write-back state (pending, made, failed), `answered_at` and `seen_at`. Commands `mark_task_seen` and `reply_to_task`. Cap 2000. All compatible with older peers. Hub store migration and the write-back record. |
-| [P43.2 · The hub keeps the agent on its tasks](https://github.com/herder-sh/herder/issues/1381) | The uncovered-message note, the stalled-task notes with backoff (idle only when no session runs), the blocked wake-up including PR state changes, the rule to list a message's tasks back to the person, both notes hidden as agent notes, the done check, keeping new fields from older puts, question tasks and their answers, `reply_to_task` forwarding, refusing secret-looking answers, its own note-state table, and the agent's rules and `ledger` tool text. |
+| [P43.1 · [CONTRACT] Tasks in the ledger](https://github.com/herder-sh/herder/issues/1380) | `LedgerEntrySpec` gains `sessions`, `from`, `refs` (tracker item or URL, completes or related), typed `evidence`, `blocked_on` (session, question, PR or text), `kind` (work, question), `answer`, the `tasks` mark and status `open` (on the wire `active` plus `open: true`). `TrackerTask` gains `entry_id`. `LedgerEntry` gains `stalled`, per-ref write-back state (pending, made, failed), `answered_at` and `seen_at`. Commands `mark_task_seen` and `reply_to_task`. Cap 2000. All compatible with older peers. Hub store migration and the write-back record. |
+| [P43.2 · The hub keeps the agent on its tasks](https://github.com/herder-sh/herder/issues/1381) | The uncovered-message note, the stalled-task notes with backoff (idle only when no session runs), the blocked wake-up including PR state changes, the rule to list a message's tasks back to the person, both notes hidden as agent notes, the done check, keeping new fields from older puts, question tasks and their answers, `reply_to_task` forwarding, refusing secret-looking answers, its own note-state table, `start_task`'s choice between a native task and a hand run, and the agent's rules and `ledger` tool text. |
 | [P43.3 · Redesigned Tasks screen: one list with filters](https://github.com/herder-sh/herder/issues/1382) | An audit and an approved mockup first, then a redesigned Tasks screen with filters, on Mac, iPhone and Linux: native tasks and tracker items no task completes, Start (a native task with a personal agent, else P42.6's hand run), read-only for the person; question tasks with unread answers and the Answers filter, replying from Needs you, and the Questions button and strip in the agent's chat, with their `docs/screens.toml` entries. |
 | [P43.4 · Write-back to trackers and task pushes](https://github.com/herder-sh/herder/issues/1395) | Completing and commenting on **completes** refs on verified done, once, through the person's connection; the stall and blocked-on-you pushes. |
