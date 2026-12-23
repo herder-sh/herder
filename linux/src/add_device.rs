@@ -6,6 +6,8 @@ use std::rc::Rc;
 
 use adw::prelude::*;
 use gtk::{gdk, glib};
+
+use crate::WEB_APP;
 use herder_client_core::FleetLink;
 use herder_protocol::Timestamp;
 use qrcode::{Color, QrCode};
@@ -37,17 +39,13 @@ impl NewDevice {
     }
 
     /// What to do on the new device with the link or its code.
-    pub fn instruction(self) -> &'static str {
+    pub fn instruction(self) -> String {
         match self {
-            Self::Phone => "Open herder on it and scan this code with its camera.",
-            Self::Browser => concat!("Open ", web_app!(), " on it and paste this link."),
-            Self::Computer => {
-                concat!(
-                    "Open herder on it and paste this link. No app there? Open ",
-                    web_app!(),
-                    " instead."
-                )
-            }
+            Self::Phone => "Open herder on it and scan this code with its camera.".to_owned(),
+            Self::Browser => format!("Open {WEB_APP} on it and paste this link."),
+            Self::Computer => format!(
+                "Open herder on it and paste this link. No app there? Open {WEB_APP} instead."
+            ),
         }
     }
 }
@@ -99,7 +97,7 @@ pub fn add_device(parent: &impl IsA<gtk::Widget>, ops: &Rc<dyn MachineOps>) {
         let instruction = instruction.clone();
         button.connect_toggled(move |button| {
             if button.is_active() {
-                instruction.set_label(device.instruction());
+                instruction.set_label(&device.instruction());
             }
         });
         choices.append(&button);

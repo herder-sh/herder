@@ -5,6 +5,7 @@
 use herder_client_core::Error;
 use herder_protocol::{ErrorCode, SignInRefusal, Timestamp};
 
+use crate::WEB_APP;
 use crate::paste::WHERE_TO_GET;
 
 /// Why a browser reaches no machine, in all it can know: a browser hears nothing of why a
@@ -154,17 +155,13 @@ impl NewDevice {
     }
 
     /// What to do on the new device with the link or its code.
-    pub fn instruction(self) -> &'static str {
+    pub fn instruction(self) -> String {
         match self {
-            Self::Phone => "Open herder on it and scan this code with its camera.",
-            Self::Browser => concat!("Open ", web_app!(), " on it and paste this link."),
-            Self::Computer => {
-                concat!(
-                    "Open herder on it and paste this link. No app there? Open ",
-                    web_app!(),
-                    " instead."
-                )
-            }
+            Self::Phone => "Open herder on it and scan this code with its camera.".to_owned(),
+            Self::Browser => format!("Open {WEB_APP} on it and paste this link."),
+            Self::Computer => format!(
+                "Open herder on it and paste this link. No app there? Open {WEB_APP} instead."
+            ),
         }
     }
 }
@@ -293,11 +290,18 @@ mod tests {
         assert!(link_about("Ada", Some(at), later).contains("Its time ran out at "));
     }
 
+    /// Texts name the web app as its address without the scheme and the last slash.
+    #[test]
+    fn the_web_apps_name_is_its_address_shown() {
+        assert_eq!(format!("https://{WEB_APP}/"), crate::WEB_APP_URL);
+        assert!(!WEB_APP.contains("://") && !WEB_APP.ends_with('/'));
+    }
+
     #[test]
     fn each_new_device_says_what_to_do_on_it() {
         assert_eq!(
             NewDevice::Browser.instruction(),
-            concat!("Open ", web_app!(), " on it and paste this link.")
+            format!("Open {WEB_APP} on it and paste this link.")
         );
         assert!(NewDevice::Phone.instruction().contains("scan"));
         assert!(NewDevice::Computer.instruction().contains("paste"));

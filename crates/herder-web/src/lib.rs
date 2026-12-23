@@ -13,17 +13,22 @@
 //! shortcuts ([`shortcuts`]) and the fleet's people, devices and passkeys ([`people`]),
 //! which unit tests cover.
 
-/// The web app's address as texts name it. Every text that names the web app, and
-/// [`WEB_APP_URL`], is built from this one literal, so moving the app changes only this.
-#[macro_export]
-macro_rules! web_app {
-    () => {
-        "herder.sh/app"
-    };
-}
+/// The web app's address. Moving the app changes only this line; [`WEB_APP`] follows it.
+pub const WEB_APP_URL: &str = "https://herder.sh/app/";
 
-/// The web app's address, as a link.
-pub const WEB_APP_URL: &str = concat!("https://", web_app!(), "/");
+/// The web app's address as texts name it: [`WEB_APP_URL`] without its scheme and its last
+/// slash.
+pub const WEB_APP: &str = shown(WEB_APP_URL);
+
+/// `url` as texts name it: without `https://` and a last `/`.
+const fn shown(url: &'static str) -> &'static str {
+    let scheme = "https://".len();
+    let (_, rest) = url.split_at(scheme);
+    match rest.as_bytes() {
+        [.., b'/'] => rest.split_at(rest.len() - 1).0,
+        _ => rest,
+    }
+}
 
 pub mod accounts;
 pub mod activity;
