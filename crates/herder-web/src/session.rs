@@ -881,6 +881,45 @@ pub mod tests {
     }
 
     #[test]
+    fn a_turn_for_the_agent_alone_is_hidden_while_it_runs() {
+        let chat: Vec<Event> = serde_json::from_str(include_str!(
+            "../../herder-client-core/fixtures/agent_chat.json"
+        ))
+        .unwrap();
+        let mut session = Session::default();
+        let mut fold = |events: &[Event], streaming: Vec<Item>| {
+            session.apply(&SessionUpdate {
+                events: events.to_vec(),
+                streaming,
+            });
+            session.clone()
+        };
+        let shown = |session: &Session| {
+            (0..session.entries.len())
+                .filter(|at| session.entry_view(*at) != AgentView::Hidden)
+                .count()
+        };
+        // The person's turn, then the one a note starts, up to its quiet reply.
+        let before = shown(&fold(&chat[..6], Vec::new()));
+        for event in &chat[6..12] {
+            let session = fold(std::slice::from_ref(event), Vec::new());
+            assert!(session.hidden_turn(), "at {}", event.seq);
+            assert_eq!(shown(&session), before, "at {}", event.seq);
+            for text in ["(qui", "(quiet)"] {
+                let item = Item {
+                    agent_message: None,
+                    follow_up: None,
+                    parent_call_id: None,
+                    id: ItemId::new("i6"),
+                    turn_id: TurnId::new("t2"),
+                    body: ItemBody::AssistantMessage { text: text.into() },
+                };
+                assert_eq!(session.streaming_view(&item), AgentView::Hidden);
+            }
+        }
+    }
+
+    #[test]
     fn a_turn_with_an_approval_folds_into_the_transcript() {
         let mut session = Session::default();
         session.apply(&events(vec![

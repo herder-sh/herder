@@ -3747,9 +3747,9 @@ fn the_queue_shows_over_the_composer_and_sends_merges_and_moves_its_messages() {
     )));
 }
 
-/// A window showing the agent's chat up to its event `seq`, with a note and a message of the
-/// person's in its queue.
-fn open_agent_chat(seq: u64) -> (MainWindow, SessionKey) {
+/// A window showing the agent's chat up to its event `seq`, with a note in its queue and, if
+/// `asked`, a message of the person's.
+fn open_agent_chat(seq: u64, asked: bool) -> (MainWindow, SessionKey) {
     adw::init().expect("libadwaita initializes");
     let window = MainWindow::new(None);
     window.set_sender(Rc::new(|_, _| {
@@ -3760,6 +3760,9 @@ fn open_agent_chat(seq: u64) -> (MainWindow, SessionKey) {
         queued("q1", "[herder] Your helper s-docs asks", "dev", true),
         queued("q2", "And the changelog?", "dev", false),
     ];
+    if !asked {
+        fleet[0].sessions[0].queue.truncate(1);
+    }
     update.events.retain(|event| event.seq <= seq);
     window.show_machines(&fleet);
     window.apply(&key, &update);
@@ -3769,7 +3772,7 @@ fn open_agent_chat(seq: u64) -> (MainWindow, SessionKey) {
 
 #[gtk::test]
 fn the_agents_chat_leaves_out_its_activity_until_asked() {
-    let (window, _) = open_agent_chat(u64::MAX);
+    let (window, _) = open_agent_chat(u64::MAX, true);
     let view = window.session_view();
     let shown = [
         "Get it fixed and merged.",
@@ -3818,6 +3821,8 @@ fn the_agents_chat_leaves_out_its_activity_until_asked() {
 
 #[gtk::test]
 fn a_turn_for_the_agent_alone_shows_nothing_while_it_runs() {
+    use herder_client_core::SessionUpdate;
+    use herder_protocol::{Item, ItemBody, ItemId, TurnId};
     // The second turn, up to its quiet reply.
     let (_, _, update) = agent_chat(true);
     let ended = update
@@ -3830,12 +3835,59 @@ fn a_turn_for_the_agent_alone_shows_nothing_while_it_runs() {
     let [first, second] = ended[..] else {
         panic!("two turns: {ended:?}");
     };
-    let (window, _) = open_agent_chat(first);
-    let before = window.session_view().transcript_texts();
+    let shown = |window: &MainWindow| {
+        let view = window.session_view();
+        (view.transcript_texts(), view.stop_for_test())
+    };
+    let (window, _) = open_agent_chat(first, false);
+    let before = shown(&window);
+    assert!(!before.1);
     for seq in first + 1..=second {
-        let (window, _) = open_agent_chat(seq);
-        assert_eq!(window.session_view().transcript_texts(), before, "at {seq}");
+        let (window, _) = open_agent_chat(seq, false);
+        assert_eq!(shown(&window), before, "at {seq}");
     }
+
+    // Nor does what streams, even half of the reply that says so.
+    let (window, key) = open_agent_chat(second - 2, false);
+    let streams = |text: &str| SessionUpdate {
+        events: Vec::new(),
+        streaming: vec![Item {
+            agent_message: None,
+            follow_up: None,
+            parent_call_id: None,
+            id: ItemId::new("i6"),
+            turn_id: TurnId::new("t2"),
+            body: ItemBody::AssistantMessage { text: text.into() },
+        }],
+    };
+    for text in ["(qui", "(quiet)"] {
+        window.apply(&key, &streams(text));
+        window.flush();
+        assert_eq!(shown(&window), before, "streaming {text}");
+    }
+
+    // A message of the person's that waits for the turn shows that it runs.
+    let (window, _) = open_agent_chat(second - 1, true);
+    assert!(shown(&window).1);
+}
+
+#[gtk::test]
+fn the_agents_latest_events_show_no_quiet_turn_they_cut() {
+    let (_, _, update) = agent_chat(true);
+    let (window, key) = open_agent_chat(0, false);
+    // The second turn, still running, from after its note.
+    let cut = update.events[8..10].to_vec();
+    assert!(matches!(cut[0].body, EventBody::ItemAdded { .. }));
+    window.show_latest(&key, cut);
+    window.flush();
+    let texts = window.session_view().transcript_texts();
+    assert!(!has(&texts, "answer"), "{texts:?}");
+    // A later answer is there at once.
+    window.show_latest(&key, update.events[20..25].to_vec());
+    window.flush();
+    let texts = window.session_view().transcript_texts();
+    assert!(has(&texts, "The padding fix is merged"), "{texts:?}");
+    assert!(!has(&texts, "Checking the merge"), "{texts:?}");
 }
 
 #[gtk::test]

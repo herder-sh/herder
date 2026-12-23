@@ -16,7 +16,9 @@ use herder_protocol::{Event, EventBody, Item, ItemBody, ItemId, QUIET_REPLY, Tur
 pub struct AgentTurn {
     /// The turn.
     pub turn_id: TurnId,
-    /// Whether another session's message or herder's note started it.
+    /// Whether another session's message or herder's note started it. So counts a turn whose
+    /// start is not among the events folded, as when an app shows a chat's latest first: a
+    /// quiet one does not show until the rest has loaded.
     pub noted: bool,
     /// Whether it has a message of the person's.
     pub person: bool,
@@ -50,7 +52,7 @@ impl AgentTurn {
     fn new(turn_id: TurnId, before: Option<&Self>) -> Self {
         Self {
             turn_id,
-            noted: before.is_some_and(|turn| turn.noted),
+            noted: before.is_none_or(|turn| turn.noted),
             person: before.is_some_and(|turn| turn.person),
             prompted: false,
             reached: false,
@@ -82,8 +84,7 @@ impl AgentTurn {
     /// How the chat shows the turn: its items by [`AgentTurn::item_view`], and everything
     /// else of it unless the turn is [`AgentView::Hidden`].
     pub fn view(&self) -> AgentView {
-        // A quiet turn whose prompt is not among the events folded is one a note started.
-        if self.person || !(self.noted || self.quiet) {
+        if self.person || !self.noted {
             AgentView::Shown
         } else if self.reached || (self.ended && self.reply.is_some() && !self.quiet) {
             AgentView::Folded
@@ -369,12 +370,22 @@ mod tests {
     }
 
     #[test]
-    fn a_quiet_turn_is_hidden_when_the_events_start_after_its_note() {
-        let quiet = says("t1", "a", "(quiet)");
-        let turn = after(None, vec![added(&quiet), completed("t1")]);
+    fn a_turn_cut_from_its_note_shows_nothing_until_it_says_something() {
+        let (looks, quiet) = (says("t1", "p", "Let me look."), says("t1", "a", "(quiet)"));
+        let running = after(None, vec![added(&looks)]);
+        assert_eq!(running.view(), AgentView::Hidden);
+        let turn = after(Some(running.clone()), vec![added(&quiet), completed("t1")]);
         assert_eq!(turn.view(), AgentView::Hidden);
         let told = says("t1", "a", "It is merged.");
-        let turn = after(None, vec![added(&told), completed("t1")]);
+        let turn = after(Some(running), vec![added(&told), completed("t1")]);
+        assert_eq!(turn.item_view(&looks), AgentView::Hidden);
+        assert_eq!(turn.item_view(&told), AgentView::Shown);
+    }
+
+    #[test]
+    fn the_first_turn_of_a_chat_is_the_persons_once_its_message_is_known() {
+        let mine = user("t1", "m", false);
+        let turn = after(None, vec![started("t1"), added(&mine)]);
         assert_eq!(turn.view(), AgentView::Shown);
     }
 }
