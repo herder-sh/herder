@@ -35,9 +35,10 @@ use herder_daemon::terminal::Terminals;
 use herder_daemon::worktree::Worktrees;
 use herder_daemon::ws::{Host, Tls};
 use herder_protocol::{
-    AccountId, Bot, BotDefaults, BotId, BotKind, BotUser, CommandBody, CommandResult, Event,
-    EventBody, HostId, HubWorkSettings, Item, ItemBody, ItemId, PermissionMode, PersonId, Project,
-    ProjectId, Provider, QuestionId, Role, SessionHead, SessionId, SessionStatus, TurnId, UserId,
+    AccountId, ApprovalDecision, ApprovalId, Bot, BotDefaults, BotId, BotKind, BotUser,
+    CommandBody, CommandResult, Event, EventBody, HostId, HubWorkSettings, Item, ItemBody, ItemId,
+    NoteRequest, PermissionMode, PersonId, Project, ProjectId, Provider, QuestionId, Role,
+    SessionHead, SessionId, SessionStatus, TurnId, UserId,
 };
 use herder_store::Store;
 use herder_tasktools::CallToolResult;
@@ -53,7 +54,7 @@ const TIMEOUT: Duration = Duration::from_secs(30);
 const PR: &str = "https://github.com/org/app/pull/7";
 
 /// A provider whose agent asks "A or B?" on a prompt of `Ask.`, then answers with the pull
-/// request it opened; works on a prompt of `Hang.` until stopped; and answers any other prompt
+/// request it opened; asks for approval on `Approve.`; works on a prompt of `Hang.` until stopped; and answers any other prompt
 /// `Done: <prompt>`.
 struct Scripted;
 
@@ -98,6 +99,26 @@ impl Adapter for Scripted {
                                     multi_select: false,
                                 });
                                 blocked = Some(turn_id);
+                            } else if text == "Approve." {
+                                let item = Item {
+                                    agent_message: None,
+                                    follow_up: None,
+                                    parent_call_id: None,
+                                    id: ItemId::new(format!("call-{turn_id}")),
+                                    turn_id: turn_id.clone(),
+                                    body: ItemBody::ToolCall {
+                                        name: "Bash".into(),
+                                        input: json!({ "command": "gh pr checks 7" }),
+                                    },
+                                };
+                                out.push(AdapterEvent::ApprovalRequested {
+                                    approval_id: ApprovalId::new(format!("a-{turn_id}")),
+                                    turn_id: turn_id.clone(),
+                                    tool_call_id: item.id.clone(),
+                                    summary: "gh pr checks 7".into(),
+                                });
+                                out.insert(1, AdapterEvent::ItemCompleted { item });
+                                blocked = Some(turn_id);
                             } else if text == "Hang." {
                                 blocked = Some(turn_id);
                             } else {
@@ -110,6 +131,11 @@ impl Adapter for Scripted {
                                 let answer = serde_json::to_string(&answer).unwrap();
                                 let text = format!("Answered {answer}. Opened {PR}");
                                 out.extend(reply(turn_id, text));
+                            }
+                        }
+                        AdapterCommand::AnswerApproval { .. } => {
+                            if let Some(turn_id) = blocked.take() {
+                                out.extend(reply(turn_id, "Approved.".into()));
                             }
                         }
                         AdapterCommand::Interrupt => {
@@ -2079,4 +2105,159 @@ async fn the_agent_runs_on_a_24_7_machine_and_its_sessions_prefer_one() {
     assert_eq!(started["host_id"], "linux", "{started}");
     let big = SessionId::new(started["session_id"].as_str().unwrap());
     assert_eq!(linux.head(&big).await.personal_agent, None);
+}
+
+/// The requests the notes in `agent`'s queue on `daemon` are about, and what each note says
+/// in a line.
+async fn asked(daemon: &Daemon, agent: &SessionId) -> Vec<(NoteRequest, String)> {
+    let queue = daemon.head(agent).await.queue;
+    queue
+        .into_iter()
+        .filter_map(|prompt| {
+            let note = prompt.agent_message?.note?;
+            Some((note.request?, note.line))
+        })
+        .collect()
+}
+
+/// Waits until `count` notes about requests are in `agent`'s queue on `daemon`.
+async fn asked_until(
+    daemon: &Daemon,
+    agent: &SessionId,
+    count: usize,
+) -> Vec<(NoteRequest, String)> {
+    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    loop {
+        let notes = asked(daemon, agent).await;
+        if notes.len() == count {
+            return notes;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "expected {count} notes about requests in the queue: {notes:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// While the agent's turn runs, a helper asks for approval and a session on another machine
+/// asks a question. Once each is answered, by the agent or by its person, its note leaves the
+/// agent's queue; and one answered with the hub away is dropped as its turn comes. What the
+/// person wrote meanwhile stays.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_note_about_a_resolved_request_never_reaches_the_agent() {
+    let tmp = tempfile::tempdir().unwrap();
+    let hub = Hub::start(&tmp.path().join("hub"), &[]).await;
+    let alice = hub.person("alice");
+    let mac = Daemon::start(&tmp.path().join("mac"), "mac", &[], hub.host_config("mac")).await;
+    let linux = Daemon::start_with(
+        &tmp.path().join("linux"),
+        "linux",
+        &[],
+        hub.host_config("linux"),
+        false,
+        true,
+    )
+    .await;
+    hub.agents(true).await;
+    let agent = mac.agent(&alice).await;
+    let mut tools = mac.connect(&agent);
+    let watched = linux.create(&alice).await;
+    let entry = json!({
+        "goal": "Dark mode",
+        "session": { "session_id": watched, "host_id": "linux" },
+        "status": "active",
+    });
+    tools
+        .ok("ledger", json!({ "action": "put", "entry": entry }))
+        .await;
+
+    // The agent is busy, and its person writes to it.
+    let before = mac.journal(&agent).await.len();
+    write(&mac, &alice, &agent, "Ask.").await;
+    let busy = question_after(&mac, &agent, before).await;
+    write(&mac, &alice, &agent, "Mine.").await;
+
+    // Its helper's question: the agent answers it from its running turn.
+    let spawn = json!({ "project_id": project(), "task": "Checks", "prompt": "Ask." });
+    let helper = tools.ok("spawn", spawn.clone()).await;
+    let helper = helper["child"].as_str().unwrap().to_owned();
+    let notes = asked_until(&mac, &agent, 1).await;
+    let NoteRequest::Question { question_id } = &notes[0].0 else {
+        panic!("not about a question: {notes:?}");
+    };
+    assert_eq!(notes[0].1, "Checks (helper) asked a question");
+    let answer = json!({ "child": helper, "question_id": question_id, "choice": 0 });
+    tools.ok("answer", answer).await;
+    asked_until(&mac, &agent, 0).await;
+
+    // The other machine's approval: alice decides it there herself.
+    linux.prompt(&alice, &watched, "Approve.").await;
+    let notes = asked_until(&mac, &agent, 1).await;
+    let NoteRequest::Approval { approval_id } = &notes[0].0 else {
+        panic!("not about an approval: {notes:?}");
+    };
+    let decide = CommandBody::AnswerApproval {
+        session_id: watched.clone(),
+        approval_id: approval_id.clone(),
+        decision: ApprovalDecision::Allow,
+    };
+    linux
+        .sessions
+        .handle(UserId::new(alice.as_str()), decide)
+        .await
+        .unwrap();
+    asked_until(&mac, &agent, 0).await;
+
+    // One answered while the hub is away stays queued, and goes as its turn comes.
+    let second = tools.ok("spawn", spawn).await;
+    let second = second["child"].as_str().unwrap().to_owned();
+    let notes = asked_until(&mac, &agent, 1).await;
+    let NoteRequest::Question { question_id } = &notes[0].0 else {
+        panic!("not about a question: {notes:?}");
+    };
+    drop(hub);
+    let answer = json!({ "child": second, "question_id": question_id, "choice": 0 });
+    tools.ok("answer", answer).await;
+    choose(&mac, &alice, &agent, busy, 0).await;
+    mac.until(&agent, |event| match &event.body {
+        EventBody::ItemAdded { item } => match &item.body {
+            ItemBody::AssistantMessage { text } => (text == "Done: Mine.").then_some(()),
+            _ => None,
+        },
+        _ => None,
+    })
+    .await;
+    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    loop {
+        let head = mac.head(&agent).await;
+        if head.queue.is_empty() && head.status == SessionStatus::Idle {
+            break;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the agent never went idle: {head:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let delivered: Vec<_> = mac
+        .journal(&agent)
+        .await
+        .into_iter()
+        .filter_map(|event| match event.body {
+            EventBody::ItemAdded { item } => item.agent_message?.note,
+            _ => None,
+        })
+        .collect();
+    assert!(
+        delivered.iter().all(|note| note.request.is_none()),
+        "{delivered:?}"
+    );
+    // The notes that are not about a request still reach it.
+    assert!(
+        delivered
+            .iter()
+            .any(|note| note.line == "Checks (helper) finished"),
+        "{delivered:?}"
+    );
 }
