@@ -114,6 +114,8 @@ struct SessionModel {
     /// What the user sent from this device, until the session takes it as a user message or
     /// the machine's queue lists it behind a running turn.
     var outbox: [Outgoing] = []
+    /// The users' prompts journaled, oldest first, with the event each came in; see `untaken`.
+    private var prompts: [(seq: UInt64, text: String)] = []
     /// When the running turn started.
     var turnStartedAt: Date?
     /// When each turn started and ended, for how long it worked.
@@ -161,6 +163,21 @@ struct SessionModel {
         return queue.filter { prompt in
             guard prompt.agentMessage == nil, let index = shown.firstIndex(of: prompt.text) else { return true }
             shown.remove(at: index)
+            return false
+        }
+    }
+
+    /// The prompts of `queue` the session has yet to take, where the machine listed it when its
+    /// journal ended at `head`: a fold further along shows those journaled since, which are off
+    /// the queue. The two come on their own, and the host's queue is all this device has of it
+    /// while the session shows from its hub.
+    func untaken(_ queue: [QueuedPrompt], since head: UInt64) -> [QueuedPrompt] {
+        guard !queue.isEmpty, lastSeq > head else { return queue }
+        var taken = prompts.reversed().prefix { $0.seq > head }.map { $0.text }
+        guard !taken.isEmpty else { return queue }
+        return queue.filter { prompt in
+            guard prompt.agentMessage == nil, let index = taken.firstIndex(of: prompt.text) else { return true }
+            taken.remove(at: index)
             return false
         }
     }
@@ -361,9 +378,11 @@ struct SessionModel {
             // Only a message journaled after it was sent is it: a copy folding its journal from
             // the start passes the same words sent before.
             if item.parentCallId == nil, item.agentMessage == nil, item.followUp == nil,
-               case .userMessage(let text, _) = item.body,
-               let index = outbox.firstIndex(where: { $0.text == text && event.seq > $0.after }) {
-                outbox.remove(at: index)
+               case .userMessage(let text, _) = item.body {
+                prompts.append((event.seq, text))
+                if let index = outbox.firstIndex(where: { $0.text == text && event.seq > $0.after }) {
+                    outbox.remove(at: index)
+                }
             }
         case .branchCheckedOut(let branch): notice("Checked out \(branch)")
         case .turnInterrupted: notice("Turn interrupted")

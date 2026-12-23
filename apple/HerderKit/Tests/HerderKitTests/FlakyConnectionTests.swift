@@ -180,6 +180,62 @@ struct FlakyConnectionTests {
         #expect(fleet.session(replica)?.outbox.isEmpty == true)
     }
 
+    /// Messages queued behind a running turn stay in the tray, whichever copy the open session
+    /// shows: a hub lists no queue, so as the connections dropped and came back they went to the
+    /// transcript, as "Waiting for the agent to take it…", and back.
+    @Test func theQueueStaysAsTheConnectionsDropAndComeBack() async throws {
+        let fleet = try openFleet()
+        func devbox(_ connection: ConnectionState = .connected) -> Machine {
+            var devbox = self.devbox(connection)
+            devbox.sessions[0].headSeq = 4
+            devbox.sessions[0].queue = ["A.", "B."].map {
+                QueuedPrompt(promptId: $0, text: $0, images: 0, by: "sample", agentMessage: nil)
+            }
+            return devbox
+        }
+        let queue = { (key: SessionKey) in fleet.queue(of: key).map(\.text) }
+        let sent = { (key: SessionKey) in
+            fleet.transcript(key).contains { block in
+                if case .user(_, _, _, .some, _, _) = block { true } else { false }
+            }
+        }
+        list([devbox(), hub()], on: fleet)
+        fleet.applyForTesting(SessionUpdate(events: journal(), streaming: []), to: direct)
+        fleet.watch(direct)
+        #expect(queue(direct) == ["A.", "B."])
+
+        // The host drops, and the open session moves on to the hub's copy.
+        let down = ConnectionState.disconnected(error: "unreachable")
+        list([devbox(down), hub()], on: fleet)
+        fleet.applyForTesting(SessionUpdate(events: journal(more: 2), streaming: []), to: replica)
+        #expect(fleet.source(for: direct) == replica)
+        #expect(queue(replica) == ["A.", "B."])
+
+        // One this device sent that the host had queued already goes to the tray there too.
+        var outgoing = Outgoing(text: "B.", state: .delivered)
+        outgoing.after = 4
+        fleet.setOutboxForTesting([outgoing], of: replica)
+        #expect(sent(replica))
+        list([devbox(down), hub()], on: fleet)
+        #expect(!sent(replica))
+        #expect(queue(replica) == ["A.", "B."])
+
+        // An edit goes to the host: the hub would refuse it. This device's client knows neither.
+        await fleet.mergeQueued(["A.", "B."], in: replica)
+        let toHost = try #require(fleet.refusals[replica])
+        await fleet.mergeQueued(["A.", "B."], in: direct)
+        #expect(fleet.refusals[direct] == toHost)
+        #expect(toHost.contains("devbox"))
+
+        // The hub's copy shows the first one's turn: it is off the queue, though the host, out
+        // of reach, cannot say so.
+        let taken = Event(sessionId: "01A", seq: 7, at: "2026-01-01T00:00:07Z", by: nil, body: .itemAdded(item: Item(
+            agentMessage: nil, parentCallId: nil, id: "u2", turnId: "t2",
+            body: .userMessage(text: "A.", attachments: []))))
+        fleet.applyForTesting(SessionUpdate(events: [taken], streaming: []), to: replica)
+        #expect(queue(replica) == ["B."])
+    }
+
     /// A session its machine stops listing while it is open keeps what it shows.
     @Test func anOpenSessionKeepsItsStateWhenItsMachineStopsListingIt() throws {
         let fleet = try openFleet()
