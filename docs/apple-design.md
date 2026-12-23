@@ -347,7 +347,7 @@ per-machine rows and their marks. A device with machines offers **Add › A devi
 Hub's header and on the You page's Devices (§8.9), once a machine knows it as a person
 (`Fleet.canShare`). Its sheet (`AddDeviceSheet`, P40.18) is one screen: "Add a device of yours", and a
 choice of what you add (`NewDevice`): **Phone** ("Scan this code with the herder app on your
-phone"), **Browser** ("Open herder.sh/app in the browser and paste this link") or **Computer**
+phone"), **Browser** ("Open herder.sh/app in the browser and paste this link", from `WebApp.address`) or **Computer**
 ("Open herder there and choose Set up from my other device, or paste this link"). A phone gets
 the `herder://fleet` link of `Client::share()` as a QR code with **Copy link** beside it (under it
 on iPhone, with **Share…**); a browser or computer gets the link as a line of text with Copy link.

@@ -22,7 +22,8 @@ struct AddDeviceTests {
     @Test func eachKindOfDeviceHasItsOneStep() {
         #expect(NewDevice.allCases.map(\.title) == ["Phone", "Browser", "Computer"])
         #expect(NewDevice.phone.step == "Scan this code with the herder app on your phone.")
-        #expect(NewDevice.browser.step == "Open herder.sh/app in the browser and paste this link.")
+        #expect(NewDevice.browser.step == "Open \(WebApp.address) in the browser and paste this link.")
+        #expect(WebApp.address == "herder.sh/app")
         #expect(NewDevice.computer.step == "Open herder there and choose Set up from my other device, or paste this link.")
         #expect(NewDevice.allCases.filter(\.scans) == [.phone])
     }

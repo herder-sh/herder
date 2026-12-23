@@ -849,7 +849,7 @@ enum NewDevice: CaseIterable {
     var step: String {
         switch self {
         case .phone: "Scan this code with the herder app on your phone."
-        case .browser: "Open herder.sh/app in the browser and paste this link."
+        case .browser: "Open \(WebApp.address) in the browser and paste this link."
         case .computer: "Open herder there and choose Set up from my other device, or paste this link."
         }
     }
