@@ -13,6 +13,7 @@ use std::collections::{HashMap, HashSet};
 
 use futures_util::FutureExt as _;
 use futures_util::future::{AbortHandle, Abortable};
+use herder_client_core::{AgentView, note_line};
 use herder_protocol::{
     Account, AccountId, Answer, ApprovalDecision, AttachmentId, CommandBody, HostId, Item,
     ItemBody, ItemId, PermissionMode, Provider, PullRequest, Role, Route, SessionHead, SessionId,
@@ -107,9 +108,37 @@ pub(crate) struct Live {
     pub artifacts: RwSignal<Vec<Artifact>>,
     /// Who its agents act for.
     pub acts_for: RwSignal<Option<UserId>>,
+    /// Whether it is a personal agent's chat, which leaves out the agent's activity.
+    pub agent: RwSignal<bool>,
+    /// Whether that chat shows it.
+    pub activity: RwSignal<bool>,
+    /// How each entry of that chat shows without it; empty for any other session.
+    views: RwSignal<Vec<AgentView>>,
+    /// Whether that chat leaves out the turn running now.
+    hidden_turn: RwSignal<bool>,
 }
 
 impl Live {
+    /// How the entry `at` shows.
+    pub fn view(&self, at: usize) -> AgentView {
+        if self.activity.get() {
+            return AgentView::Shown;
+        }
+        self.views
+            .with(|views| views.get(at).copied().unwrap_or(AgentView::Shown))
+    }
+
+    /// Sets the first entry shown so that about `count` of those before `end` show.
+    fn show_before(&self, end: usize, count: usize) {
+        let start = if self.activity.get_untracked() {
+            end.saturating_sub(count)
+        } else {
+            self.views
+                .with_untracked(|views| transcript::window_start(views, end, count))
+        };
+        self.start.set(start);
+    }
+
     /// Whether a turn runs now.
     pub fn running(&self) -> Signal<bool> {
         let head = self.head;
@@ -223,6 +252,21 @@ pub(crate) struct Here {
 }
 
 impl Here {
+    /// Whether a turn runs that the chat shows. One a personal agent's chat leaves out does
+    /// not, unless a message of the person's waits for it.
+    pub fn working(&self) -> Signal<bool> {
+        let (live, own) = (self.live, self.own());
+        Signal::derive(move || {
+            live.head.with(|head| head.running)
+                && (live.activity.get()
+                    || !live.hidden_turn.get()
+                    || own.with(|own| {
+                        let mut queue = own.iter().flat_map(|own| &own.queue);
+                        queue.any(|prompt| prompt.agent_message.is_none())
+                    }))
+        })
+    }
+
     /// The session's own head, as its machine lists it.
     pub fn own(&self) -> Signal<Option<SessionHead>> {
         let (heads, id) = (self.heads, self.session_id);
@@ -269,6 +313,10 @@ impl Live {
             prs: RwSignal::new(Vec::new()),
             artifacts: RwSignal::new(Vec::new()),
             acts_for: RwSignal::new(None),
+            agent: RwSignal::new(false),
+            activity: RwSignal::new(false),
+            views: RwSignal::new(Vec::new()),
+            hidden_turn: RwSignal::new(false),
         }
     }
 
@@ -281,6 +329,25 @@ impl Live {
         self.tools
             .update_value(|tools| drop(tools.insert(id.clone(), tool.clone())));
         tool
+    }
+
+    /// Shows a personal agent's activity in its chat, or leaves it out again.
+    fn toggle_activity(&self) {
+        self.activity.update(|shows| *shows = !*shows);
+        self.show_before(self.len.get_untracked(), WINDOW);
+    }
+
+    /// How many entries from the first shown on are in the page.
+    fn drawn(&self) -> usize {
+        let start = self.start.get_untracked();
+        let len = self.session.with_value(|session| session.entries.len());
+        if self.activity.get_untracked() {
+            return len - start;
+        }
+        self.views.with_untracked(|views| {
+            let hidden = views.iter().skip(start);
+            len - start - hidden.filter(|view| **view == AgentView::Hidden).count()
+        })
     }
 
     /// Folds in `update` and sets what changed.
@@ -342,11 +409,22 @@ impl Live {
                 tool.update(|tool| tool.approval = Some(state));
             }
         }
+        let (agent, views, hidden_turn) = self.session.with_value(|session| {
+            let views = if session.personal_agent {
+                (0..len).map(|at| session.entry_view(at)).collect()
+            } else {
+                Vec::new()
+            };
+            (session.personal_agent, views, session.hidden_turn())
+        });
+        set_if_changed(self.views, views);
+        set_if_changed(self.agent, agent);
+        set_if_changed(self.hidden_turn, hidden_turn);
         if before == 0 {
-            self.start.set(len.saturating_sub(WINDOW));
-        } else if self.following.get_untracked() && len - self.start.get_untracked() > 2 * WINDOW {
+            self.show_before(len, WINDOW);
+        } else if self.following.get_untracked() && self.drawn() > 2 * WINDOW {
             // Following the end, the page keeps only the latest window.
-            self.start.set(len - WINDOW);
+            self.show_before(len, WINDOW);
         }
         if len != before {
             self.len.set(len);
@@ -514,6 +592,7 @@ pub fn SessionView(
                     <SessionComposer
                         ctx=ctx.clone()
                         live=live
+                        working=here.working()
                         opened=opened.clone()
                         machine=machine
                         error=error
@@ -642,6 +721,19 @@ fn SessionHeader(
                             >
                                 "Link a pull request…"
                             </button>
+                            <Show when=move || here.live.agent.get()>
+                                <button
+                                    role="menuitemcheckbox"
+                                    aria-checked=move || here.live.activity.get().to_string()
+                                    data-action="agent-activity"
+                                    on:click=move |_| {
+                                        more.set(false);
+                                        here.live.toggle_activity();
+                                    }
+                                >
+                                    "Show agent activity"
+                                </button>
+                            </Show>
                         </div>
                     </Show>
                 </div>
@@ -663,6 +755,8 @@ fn Transcript(here: Here, comment: Callback<String>) -> impl IntoView {
         live.len.track();
         live.streaming.track();
         live.questions.track();
+        live.activity.track();
+        live.views.track();
         if following.get_untracked() {
             request_animation_frame(move || {
                 // The view may be gone by the next frame.
@@ -689,7 +783,7 @@ fn Transcript(here: Here, comment: Callback<String>) -> impl IntoView {
                 <Show when=earlier>
                     <button
                         class="link show-earlier"
-                        on:click=move |_| live.start.update(|start| *start = start.saturating_sub(WINDOW))
+                        on:click=move |_| live.show_before(live.start.get_untracked(), WINDOW)
                     >
                         "Show earlier messages"
                     </button>
@@ -698,12 +792,51 @@ fn Transcript(here: Here, comment: Callback<String>) -> impl IntoView {
                     <p class="status"><span class="spinner" aria-hidden="true"></span>"Loading the transcript…"</p>
                 </Show>
                 <For each=move || live.start.get()..live.len.get() key=|at| *at let:at>
-                    <EntryRow here=here at=at />
+                    <ChatEntry here=here at=at />
                 </For>
-                <Streaming live=live />
+                <Streaming here=here />
             </div>
         </div>
     }
+}
+
+/// The entry at `at`, as a personal agent's chat shows it when the session is one.
+#[component]
+fn ChatEntry(here: Here, at: usize) -> impl IntoView {
+    let live = here.live;
+    if !live.agent.get_untracked() {
+        return view! { <EntryRow here=here at=at /> }.into_any();
+    }
+    let view = Memo::new(move |_| live.view(at));
+    (move || match view.get() {
+        AgentView::Hidden => ().into_any(),
+        AgentView::Folded => view! { <NoteRow here=here at=at /> }.into_any(),
+        AgentView::Shown => view! { <EntryRow here=here at=at /> }.into_any(),
+    })
+    .into_any()
+}
+
+/// What started a personal agent's turn, when it was not its person: one line in plain words
+/// that opens on the note as the agent got it.
+#[component]
+fn NoteRow(here: Here, at: usize) -> impl IntoView {
+    let note = here.live.session.with_value(|session| {
+        let Some(Entry::Item(item)) = session.entries.get(at) else {
+            return None;
+        };
+        let ItemBody::UserMessage { text, .. } = &item.body else {
+            return None;
+        };
+        Some((note_line(item), text.clone()))
+    });
+    note.map(|(line, text)| {
+        view! {
+            <details class="entry note" data-entry=at>
+                <summary>{line}</summary>
+                <p>{text}</p>
+            </details>
+        }
+    })
 }
 
 /// The entry at `at`.
@@ -723,12 +856,16 @@ fn EntryRow(here: Here, at: usize) -> impl IntoView {
     match entry {
         // A sub-agent's own items show on its page.
         Entry::Item(item) if transcript::nested(&item) => ().into_any(),
-        Entry::Item(item) => match item.body {
+        Entry::Item(item) => match item.body.clone() {
             ItemBody::UserMessage { text, attachments } => {
                 let images = (!attachments.is_empty())
                     .then(|| view! { <MessageImages here=here attachments=attachments /> });
+                // Not the person's words, in a personal agent's chat with its activity.
+                let note = (item.agent_message.is_some() && live.agent.get_untracked())
+                    .then(|| view! { <span class="note-line secondary-text">{note_line(&item)}</span> });
                 view! {
                     <div class="entry user" data-entry=at>
+                        {note}
                         {images}
                         <div class="bubble"><span class="bubble-text">{text}</span></div>
                     </div>
@@ -842,10 +979,16 @@ fn ToolRow(at: usize, name: String, summary: String, tool: ArcRwSignal<Tool>) ->
 /// What streams now, after the entries; while a turn runs with nothing streaming, that it
 /// works.
 #[component]
-fn Streaming(live: Live) -> impl IntoView {
+fn Streaming(here: Here) -> impl IntoView {
+    let (live, running) = (here.live, here.working());
     move || {
-        let items = live.streaming.get();
-        let working = items.is_empty() && live.head.with(|head| head.running);
+        let mut items = live.streaming.get();
+        if !live.activity.get() {
+            live.session.with_value(|session| {
+                items.retain(|item| session.streaming_view(item) == AgentView::Shown);
+            });
+        }
+        let working = items.is_empty() && running.get();
         let rows = items
             .into_iter()
             .map(|item| match item.body {
@@ -1069,6 +1212,7 @@ fn QuestionCard(
 fn SessionComposer(
     ctx: Ctx,
     live: Live,
+    working: Signal<bool>,
     opened: Opened,
     machine: Memo<Option<(String, Vec<Account>)>>,
     error: RwSignal<Option<String>>,
@@ -1209,7 +1353,7 @@ fn SessionComposer(
             text=text
             images=images
             error=error
-            running=Signal::derive(move || live.head.with(|head| head.running))
+            running=working
             disabled=Signal::derive(move || sending.get() || read_only())
             placeholder=placeholder
             send=submit

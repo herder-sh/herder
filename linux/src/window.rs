@@ -1079,7 +1079,15 @@ impl MainWindow {
             if !events.last().is_some_and(|last| last.seq > held) {
                 return;
             }
+            // The event that says so is not among the latest.
+            let personal_agent = state.machines.iter().any(|machine| {
+                machine.host_id == key.host_id
+                    && machine.sessions.iter().any(|head| {
+                        head.session_id == key.session_id && head.personal_agent.is_some()
+                    })
+            });
             let mut latest = Session::default();
+            latest.personal_agent = personal_agent;
             latest.apply(&SessionUpdate {
                 events,
                 streaming: Vec::new(),

@@ -1246,6 +1246,129 @@ async fn an_app_taken_off_the_page_leaves_the_keys_to_the_one_on_it() {
     root.remove();
 }
 
+/// The demo's machines, the first of them holding the person's agent and its recorded chat,
+/// with a note and a message of the person's in its queue.
+fn with_agent_chat() -> (Client, String) {
+    let demo = include_str!("../../../apple/HerderKit/Sources/HerderKit/Resources/demo.json");
+    let mut demo: serde_json::Value = serde_json::from_str(demo).unwrap();
+    let chat = include_str!("../../herder-client-core/fixtures/agent_chat.json");
+    let chat: serde_json::Value = serde_json::from_str(chat).unwrap();
+    let id = chat[0]["session_id"].as_str().unwrap().to_owned();
+    let machine = &mut demo["machines"][0];
+    let person = machine["machine"]["person_id"].clone();
+    let queued = |id: &str, text: &str, message: serde_json::Value| {
+        serde_json::json!({
+            "prompt_id": id, "text": text, "images": 0, "files": 0, "by": person,
+            "agent_message": message,
+        })
+    };
+    let note = serde_json::json!({
+        "sender_session_id": "helper", "message_id": "n1", "hop_count": 1,
+        "permission_ceiling": "ask",
+    });
+    let head = serde_json::json!({
+        "session_id": id,
+        "head_seq": chat.as_array().unwrap().len(),
+        "status": "idle",
+        "title": "Juniper",
+        "chat": true,
+        "personal_agent": person,
+        "account_id": "claude-work",
+        "children_need_you": 0,
+        "queue": [
+            queued("q1", "[herder] Your helper asks", note),
+            queued("q2", "And the changelog?", serde_json::Value::Null),
+        ],
+    });
+    let sessions = machine["machine"]["sessions"].as_array_mut().unwrap();
+    sessions.insert(0, head);
+    machine["logs"].as_array_mut().unwrap().insert(0, chat);
+    // The hub the agent lives on, which names it.
+    let machines = demo["machines"].as_array_mut().unwrap();
+    let hub = machines.iter_mut().find(|machine| {
+        let hosts = machine["machine"]["hosts"].as_array();
+        hosts.is_some_and(|hosts| !hosts.is_empty())
+    });
+    hub.unwrap()["answers"]
+        .as_array_mut()
+        .unwrap()
+        .push(serde_json::json!({
+            "command": { "type": "get_personal_agent" },
+            "result": {
+                "type": "personal_agent",
+                "agent": {
+                    "enabled": true, "name": "Juniper", "named": true,
+                    "default_name": "Juniper", "prompt": "",
+                },
+            },
+        }));
+    let client = Client::open_demo(serde_json::from_value(demo).unwrap());
+    (client, id)
+}
+
+#[wasm_bindgen_test]
+async fn the_agents_chat_leaves_out_its_activity_until_asked() {
+    let (client, id) = with_agent_chat();
+    let document = web_sys::window().unwrap().document().unwrap();
+    let root = document.create_element("div").unwrap();
+    document.body().unwrap().append_child(&root).unwrap();
+    let handle = leptos::mount::mount_to(root.clone().unchecked_into::<HtmlElement>(), move || {
+        view! { <App client=client passkeys=passkeys("unused") /> }
+    });
+    click(&root, "button[data-action=chats]").await;
+    click(&root, &format!("[data-session=\"{id}\"] button")).await;
+    find_text(&root, ".transcript", "it can go out as planned").await;
+    let text = |selector: &str| {
+        let found = root.query_selector(selector).unwrap();
+        found
+            .and_then(|el| el.text_content())
+            .unwrap_or_else(|| panic!("no {selector}"))
+    };
+    let left_out = [
+        "(quiet)",
+        "asked for approval",
+        "Fix the settings padding (helper) finished",
+        "Checking the merge",
+        "mcp__herder__ledger",
+    ];
+    let chat = text(".transcript");
+    for wanted in ["The padding fix is merged", "Does the release still go out"] {
+        assert!(chat.contains(wanted), "{wanted} in {chat}");
+    }
+    for hidden in left_out {
+        assert!(!chat.contains(hidden), "{hidden} in {chat}");
+    }
+    // Each note that led to something is a line that opens on it.
+    let notes = root.query_selector_all(".entry.note").unwrap();
+    assert_eq!(notes.length(), 2);
+    assert_eq!(text(".entry.note summary"), "PR 1342 helper finished");
+    assert!(text(".entry.note p").starts_with("[herder] Your helper"));
+    let tray = text(".queue-tray");
+    assert!(
+        tray.contains("And the changelog?") && !tray.contains("[herder]"),
+        "{tray}"
+    );
+    // The person's two messages, not the notes.
+    let ticks = root.query_selector_all(".checkpoint").unwrap();
+    assert_eq!(ticks.length(), 2);
+
+    click(&root, "button[data-action=more]").await;
+    click(&root, "button[data-action=agent-activity]").await;
+    find_text(&root, ".transcript", "(quiet)").await;
+    let chat = text(".transcript");
+    for wanted in left_out {
+        assert!(chat.contains(wanted), "{wanted} in {chat}");
+    }
+    assert!(text(".queue-tray").contains("[herder] Your helper asks"));
+
+    click(&root, "button[data-action=more]").await;
+    click(&root, "button[data-action=agent-activity]").await;
+    find(&root, ".entry.note").await;
+    assert!(!text(".transcript").contains("(quiet)"));
+    drop(handle);
+    root.remove();
+}
+
 /// A CBOR head of `major` type with argument `len`.
 fn cbor(major: u8, len: usize) -> Vec<u8> {
     match u8::try_from(len) {
