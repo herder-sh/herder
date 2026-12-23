@@ -3646,6 +3646,64 @@ fn agent_chat_screenshots() {
     }
 }
 
+/// The agent's identity (P39.17): its row above the sessions and its chat's header, dark and
+/// light: `cargo test -p herder-gtk agent_identity_screenshots -- --ignored` writes them to
+/// `docs/screenshots/p39-17/`.
+#[gtk::test]
+#[ignore = "writes the PR's screenshots; needs a display"]
+fn agent_identity_screenshots() {
+    use herder_protocol::{CommandBody, CommandResult, PersonalAgent};
+    let dir = out_dir("p39-17");
+    adw::init().expect("libadwaita initializes");
+    crate::theme::load();
+    if let Some(settings) = gtk::Settings::default() {
+        settings.set_gtk_enable_animations(false);
+    }
+    let window = MainWindow::new(None);
+    window.set_sender(std::rc::Rc::new(|_, command| {
+        Box::pin(async move {
+            Ok(match command {
+                CommandBody::GetPersonalAgent => CommandResult::PersonalAgent {
+                    agent: PersonalAgent {
+                        enabled: true,
+                        name: "Juniper".into(),
+                        named: true,
+                        default_name: "Collie".into(),
+                        prompt: String::new(),
+                        session: None,
+                        waiting: None,
+                    },
+                },
+                _ => CommandResult::Applied,
+            })
+        })
+    }));
+    let (fleet, updates) = agent_fleet();
+    let (_, key, chat) = agent_chat(true);
+    window.show_machines(&fleet);
+    for (key, update) in &updates[1..] {
+        window.apply(key, update);
+    }
+    window.apply(&key, &chat);
+    window.present();
+    window.set_size(1300, 760);
+    let style = adw::StyleManager::default();
+    for (scheme, name) in [
+        (adw::ColorScheme::ForceDark, "dark"),
+        (adw::ColorScheme::ForceLight, "light"),
+    ] {
+        style.set_color_scheme(scheme);
+        window.open(&key);
+        settle(Duration::from_millis(1000));
+        capture(&window.root(), &dir.join(format!("linux-{name}.png")));
+    }
+    // An ordinary session's header, beside it.
+    window.open(&updates[2].0);
+    settle(Duration::from_millis(1000));
+    capture(&window.root(), &dir.join("linux-ordinary.png"));
+    style.set_color_scheme(adw::ColorScheme::ForceDark);
+}
+
 /// The personal agent (P39.7): pinned at the top of the Board with the sessions' summaries,
 /// its transcript with a helper card, and its settings on the hub's page:
 /// `cargo test -p herder-gtk personal_agent_screenshots -- --ignored` writes them to

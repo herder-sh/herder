@@ -5,6 +5,8 @@
 :root {
   --needs-you: var(--chart-4);
   --running: var(--chart-1);
+  /* The personal agent's own colour, under white. */
+  --agent: #2563eb;
   --online: var(--chart-3);
   --sidebar-width: 248px;
   --content-max: 760px;

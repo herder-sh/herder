@@ -5766,24 +5766,48 @@ fn the_personal_agent_is_pinned_by_name_and_its_helper_is_left_out() {
     window.pick_for_test(crate::lists::Section::Chats);
     window.flush();
     let texts = window.list_texts();
-    assert_eq!(
-        texts.first().map(String::as_str),
-        Some("Juniper"),
-        "{texts:?}"
-    );
+    assert_eq!(texts.first().map(String::as_str), Some("J"), "{texts:?}");
+    assert_eq!(texts[1], "Juniper");
     assert!(has(&texts, "Runs your work"), "{texts:?}");
     window.pick_for_test(crate::lists::Section::Board);
     window.flush();
     let texts = window.list_texts();
-    assert_eq!(
-        texts.first().map(String::as_str),
-        Some("Juniper"),
-        "{texts:?}"
-    );
+    assert_eq!(texts.first().map(String::as_str), Some("J"), "{texts:?}");
+    assert_eq!(texts[1], "Juniper");
     assert!(has(&texts, "Dark theme for settings"), "{texts:?}");
     // The session's summary, under its title.
     assert!(has(&texts, "Adds a dark theme"), "{texts:?}");
     assert!(!has(&texts, "Fix the settings padding"), "{texts:?}");
+    // It keeps its place while the hub is away.
+    let (mut fleet, _) = crate::screenshots::agent_fleet();
+    fleet.retain(|machine| machine.hosts.is_empty());
+    window.show_machines(&fleet);
+    window.flush();
+    let texts = window.list_texts();
+    assert_eq!(texts[..2], ["J".to_owned(), "Juniper".to_owned()]);
+}
+
+#[gtk::test]
+fn the_agents_chat_is_headed_by_its_name_and_all_machines() {
+    let (window, _) = agent_window(true);
+    let (_, key, update) = crate::screenshots::agent_chat(true);
+    window.apply(&key, &update);
+    window.open(&key);
+    settle(Duration::from_millis(200));
+    let (texts, agent) = window.session_view().header_for_test();
+    assert_eq!(
+        texts[..3],
+        ["J", "Juniper", "Your agent · All machines"].map(str::to_owned)
+    );
+    assert!(agent);
+    // An ordinary session has neither.
+    window.open(&SessionKey {
+        host_id: HostId::new("h1"),
+        session_id: SessionId::new("s-theme"),
+    });
+    settle(Duration::from_millis(200));
+    let (texts, agent) = window.session_view().header_for_test();
+    assert!(!agent && texts[1].starts_with("box"), "{texts:?}");
 }
 
 #[gtk::test]

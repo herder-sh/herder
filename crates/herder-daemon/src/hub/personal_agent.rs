@@ -207,6 +207,11 @@ fn agent(store: &HubStore, person: &UserId) -> Result<PersonalAgent> {
     })
 }
 
+/// What `person`'s agent is called.
+pub(super) fn name_of(store: &HubStore, person: &UserId) -> Result<String> {
+    Ok(agent(store, person)?.name)
+}
+
 fn put_entry(
     store: &mut HubStore,
     person: &UserId,

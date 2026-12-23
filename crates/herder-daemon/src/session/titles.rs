@@ -439,10 +439,12 @@ async fn live(inner: &Inner, session_id: &SessionId) -> Option<Session> {
 
 /// Whether a user chose the session's title.
 fn chosen(session: &Session) -> bool {
-    matches!(
-        session.title_source,
-        Some(TitleSource::User | TitleSource::AiRequested)
-    )
+    // A personal agent's session is called by the agent's name.
+    session.personal_agent.is_some()
+        || matches!(
+            session.title_source,
+            Some(TitleSource::User | TitleSource::AiRequested)
+        )
 }
 
 /// Runs `run`'s CLI behind `launcher` in `cwd` with `env`, `prompt` on stdin, until it exits

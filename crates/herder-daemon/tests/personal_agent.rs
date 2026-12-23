@@ -2293,3 +2293,52 @@ async fn a_note_about_a_resolved_request_never_reaches_the_agent() {
         "{delivered:?}"
     );
 }
+
+/// Waits until `session` is titled `title` on `daemon`.
+async fn titled(daemon: &Daemon, session: &SessionId, title: &str) {
+    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    loop {
+        let now = daemon.head(session).await.title;
+        if now.as_deref() == Some(title) {
+            return;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "titled {now:?}, not {title}"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_agents_session_is_titled_by_its_name_only() {
+    let tmp = tempfile::tempdir().unwrap();
+    let hub = Hub::start(&tmp.path().join("hub"), &[]).await;
+    let alice = hub.person("alice");
+    let mac = Daemon::start(&tmp.path().join("mac"), "mac", &[], hub.host_config("mac")).await;
+    hub.agents(true).await;
+    let agent = mac.agent(&alice).await;
+    titled(&mac, &agent, herder_protocol::DEFAULT_AGENT_NAME).await;
+
+    // Its person renames it, and the session follows.
+    let name = CommandBody::SetPersonalAgentName {
+        name: Some("Juniper".into()),
+    };
+    hub.client.send(HostId::new("hub"), name).await.unwrap();
+    titled(&mac, &agent, "Juniper").await;
+
+    // Nobody titles the session itself.
+    let by = UserId::new(alice.as_str());
+    let rename = CommandBody::RenameSession {
+        session_id: agent.clone(),
+        title: "Merge two PRs".into(),
+    };
+    let refused = mac.sessions.handle(by.clone(), rename).await.unwrap_err();
+    assert!(refused.message.contains("Personal agent"), "{refused:?}");
+    let retitle = CommandBody::RetitleSession {
+        session_id: agent.clone(),
+    };
+    let refused = mac.sessions.handle(by, retitle).await.unwrap_err();
+    assert!(refused.message.contains("Personal agent"), "{refused:?}");
+    titled(&mac, &agent, "Juniper").await;
+}
