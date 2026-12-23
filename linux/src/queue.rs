@@ -51,13 +51,24 @@ pub fn mergeable(queue: &[QueuedPrompt]) -> Vec<PromptId> {
 #[derive(Default)]
 struct State {
     key: Option<SessionKey>,
+    /// The whole queue, and what of it shows.
+    waiting: Vec<QueuedPrompt>,
     queue: Vec<QueuedPrompt>,
+    /// Whether what other agents sent is left out, as a personal agent's chat does.
+    leaves_notes: bool,
     /// Who sent another agent's message, by its session's title.
     senders: Vec<(herder_protocol::SessionId, String)>,
     running: bool,
     sender: Option<Sender>,
     /// What the last command was refused with.
     refused: Option<Rc<dyn Fn(String)>>,
+}
+
+impl State {
+    fn fill(&mut self) {
+        let shows = |prompt: &&QueuedPrompt| !self.leaves_notes || prompt.agent_message.is_none();
+        self.queue = self.waiting.iter().filter(shows).cloned().collect();
+    }
 }
 
 /// The tray. Cheap to clone.
@@ -172,13 +183,28 @@ impl QueueTray {
             .collect();
         {
             let mut state = self.state.borrow_mut();
-            if state.key.as_ref() == Some(key) && state.queue == queue && state.running == running {
+            if state.key.as_ref() == Some(key) && state.waiting == queue && state.running == running
+            {
                 return;
             }
             state.key = Some(key.clone());
-            state.queue = queue;
+            state.waiting = queue;
+            state.fill();
             state.senders = senders;
             state.running = running;
+        }
+        self.redraw();
+    }
+
+    /// Leaves out what other agents sent, or not, as a personal agent's chat does.
+    pub fn leave_notes(&self, leave: bool) {
+        {
+            let mut state = self.state.borrow_mut();
+            if state.leaves_notes == leave {
+                return;
+            }
+            state.leaves_notes = leave;
+            state.fill();
         }
         self.redraw();
     }

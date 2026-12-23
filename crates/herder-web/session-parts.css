@@ -85,6 +85,11 @@
   background: var(--accent);
 }
 
+.menu > button[aria-checked="true"]::after {
+  content: "✓";
+  float: right;
+}
+
 .destructive {
   color: var(--destructive);
 }

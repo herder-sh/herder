@@ -3591,6 +3591,61 @@ pub fn agent_fleet() -> (Vec<Machine>, Vec<(SessionKey, SessionUpdate)>) {
     (vec![paired, hub], updates)
 }
 
+/// The fleet with a longer chat between ann and the agent, among notes to the agent (P39.15).
+/// Without `personal`, its chat shows everything, as any session's does.
+pub fn agent_chat(personal: bool) -> (Vec<Machine>, SessionKey, SessionUpdate) {
+    let mut events: Vec<herder_protocol::Event> = serde_json::from_str(include_str!(
+        "../../crates/herder-client-core/fixtures/agent_chat.json"
+    ))
+    .expect("the recorded chat");
+    if let EventBody::SessionCreated { personal_agent, .. } = &mut events[0].body
+        && !personal
+    {
+        *personal_agent = None;
+    }
+    let (fleet, updates) = agent_fleet();
+    let update = SessionUpdate {
+        events,
+        streaming: Vec::new(),
+    };
+    (fleet, updates[0].0.clone(), update)
+}
+
+/// The agent's chat (P39.15) as before, and without and with the agent's activity:
+/// `cargo test -p herder-gtk agent_chat_screenshots -- --ignored` writes them to
+/// `docs/screenshots/p39-15/`.
+#[gtk::test]
+#[ignore = "writes the PR's screenshots; needs a display"]
+fn agent_chat_screenshots() {
+    let dir = out_dir("p39-15");
+    for (name, personal, activity) in [
+        ("before", false, false),
+        ("off", true, false),
+        ("on", true, true),
+    ] {
+        adw::init().expect("libadwaita initializes");
+        crate::theme::load();
+        if let Some(settings) = gtk::Settings::default() {
+            settings.set_gtk_enable_animations(false);
+        }
+        let window = MainWindow::new(None);
+        window.set_sender(std::rc::Rc::new(|_, _| {
+            Box::pin(async { Ok(herder_protocol::CommandResult::Applied) })
+        }));
+        let (fleet, key, update) = agent_chat(personal);
+        window.show_machines(&fleet);
+        window.apply(&key, &update);
+        window.present();
+        window.set_size(1200, 1100);
+        window.open(&key);
+        if activity {
+            window.session_view().activate("agent-activity");
+        }
+        settle(Duration::from_millis(1000));
+        capture(&window.root(), &dir.join(format!("linux-{name}.png")));
+    }
+}
+
 /// The personal agent (P39.7): pinned at the top of the Board with the sessions' summaries,
 /// its transcript with a helper card, and its settings on the hub's page:
 /// `cargo test -p herder-gtk personal_agent_screenshots -- --ignored` writes them to

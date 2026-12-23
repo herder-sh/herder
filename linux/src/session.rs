@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use herder_client_core::SessionUpdate;
+use herder_client_core::{AgentTurn, AgentView, SessionUpdate, agent_turn_after};
 use herder_protocol::{
     AccountId, Answer, Answerer, ApprovalId, ApprovalOutcome, ErrorClass, EscalationReason, Event,
     EventBody, Item, ItemBody, ItemId, PermissionMode, Provider, PullRequest, QuestionId, Route,
@@ -38,6 +38,14 @@ pub struct Session {
     pub retry_at: Option<Timestamp>,
     /// Completed transcript entries, oldest first. Only ever extended.
     pub entries: Vec<Entry>,
+    /// The turn each of `entries` belongs to, if any.
+    entry_turns: Vec<Option<TurnId>>,
+    /// Whether it is its person's personal agent, whose chat leaves out the agent's activity
+    /// ([`Session::entry_view`]).
+    pub personal_agent: bool,
+    /// The turns of a personal agent's session, by id, and the latest.
+    agent_turns: HashMap<TurnId, AgentTurn>,
+    agent_turn: Option<TurnId>,
     /// Items streaming now, with their text so far.
     pub streaming: Vec<Item>,
     /// When the running turn started; `None` between turns.
@@ -173,6 +181,10 @@ impl Default for Session {
             status: SessionStatus::Idle,
             retry_at: None,
             entries: Vec::new(),
+            entry_turns: Vec::new(),
+            personal_agent: false,
+            agent_turns: HashMap::new(),
+            agent_turn: None,
             streaming: Vec::new(),
             turn_started: None,
             turn: None,
@@ -195,7 +207,20 @@ impl Session {
         for event in &update.events {
             self.last_at = Some(self.last_at.map_or(event.at, |last| last.max(event.at)));
             self.seq = event.seq;
+            // The turn it ends is no longer running once it is folded.
+            let turn = turn_of(&event.body).or(self.turn.as_ref()).cloned();
             self.event(event);
+            self.entry_turns.resize(self.entries.len(), turn);
+            if self.personal_agent {
+                let latest = self
+                    .agent_turn
+                    .as_ref()
+                    .and_then(|id| self.agent_turns.get(id));
+                if let Some(turn) = agent_turn_after(latest.cloned(), event) {
+                    self.agent_turn = Some(turn.turn_id.clone());
+                    self.agent_turns.insert(turn.turn_id.clone(), turn);
+                }
+            }
         }
         self.streaming.clone_from(&update.streaming);
     }
@@ -210,6 +235,38 @@ impl Session {
             Some(repo) => format!("{repo} · {}", self.branch),
             None => self.branch.clone(),
         }
+    }
+
+    /// How a personal agent's chat shows the entry `at` while the agent's activity is left
+    /// out; as any session does, for any other.
+    pub fn entry_view(&self, at: usize) -> AgentView {
+        if !self.personal_agent {
+            return AgentView::Shown;
+        }
+        let turn = self.entry_turns.get(at).and_then(Option::as_ref);
+        let turn = turn.and_then(|id| self.agent_turns.get(id));
+        match (&self.entries[at], turn) {
+            (Entry::Item(item), Some(turn)) => turn.item_view(item),
+            // What a helper reports is for the agent.
+            (Entry::Report { .. }, _) => AgentView::Hidden,
+            (_, Some(turn)) if turn.view() == AgentView::Hidden => AgentView::Hidden,
+            _ => AgentView::Shown,
+        }
+    }
+
+    /// The same of `item`, which streams now.
+    pub fn streaming_view(&self, item: &Item) -> AgentView {
+        self.agent_turns
+            .get(&item.turn_id)
+            .map_or(AgentView::Shown, |turn| turn.item_view(item))
+    }
+
+    /// Whether the latest turn is one a personal agent's chat leaves out.
+    pub fn hidden_turn(&self) -> bool {
+        let latest = self.agent_turn.as_ref();
+        latest
+            .and_then(|id| self.agent_turns.get(id))
+            .is_some_and(|turn| turn.view() == AgentView::Hidden)
     }
 
     /// Whether a turn runs now.
@@ -299,6 +356,7 @@ impl Session {
                 model,
                 permission_mode,
                 task,
+                personal_agent,
                 ..
             } => {
                 self.repo.clone_from(repo);
@@ -309,6 +367,7 @@ impl Session {
                 self.model.clone_from(model);
                 self.permission_mode = *permission_mode;
                 self.task.clone_from(task);
+                self.personal_agent = personal_agent.is_some();
                 None
             }
             EventBody::SessionStatusChanged { status, retry_at } => {
@@ -606,6 +665,17 @@ impl Session {
             Some(known) => known.clone_from(pr),
             None => self.prs.push(pr.clone()),
         }
+    }
+}
+
+/// The turn `body` names, for the entry it makes.
+fn turn_of(body: &EventBody) -> Option<&TurnId> {
+    match body {
+        EventBody::ItemAdded { item } => Some(&item.turn_id),
+        EventBody::TurnCompleted { turn_id, .. }
+        | EventBody::TurnFailed { turn_id, .. }
+        | EventBody::TurnInterrupted { turn_id } => Some(turn_id),
+        _ => None,
     }
 }
 
