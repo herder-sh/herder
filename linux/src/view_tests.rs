@@ -5131,6 +5131,13 @@ fn action_row(window: &MainWindow, title: &str) -> adw::ActionRow {
         .unwrap_or_else(|| panic!("a row {title}"))
 }
 
+/// Texts name the web app as its address without the scheme and the last slash.
+#[test]
+fn the_web_apps_name_is_its_address_shown() {
+    assert_eq!(format!("https://{}/", crate::WEB_APP), crate::WEB_APP_URL);
+    assert!(!crate::WEB_APP.contains("://") && !crate::WEB_APP.ends_with('/'));
+}
+
 #[gtk::test]
 fn hubs_add_shows_a_device_of_yours_the_fleet_code_and_link() {
     adw::init().expect("libadwaita initializes");
@@ -5167,7 +5174,7 @@ fn hubs_add_shows_a_device_of_yours_the_fleet_code_and_link() {
     assert!(
         has(
             &texts,
-            concat!("Open ", web_app!(), " on it and paste this link.")
+            &format!("Open {} on it and paste this link.", crate::WEB_APP)
         ),
         "{texts:?}"
     );
@@ -5187,7 +5194,7 @@ fn hubs_add_shows_a_device_of_yours_the_fleet_code_and_link() {
     let mut texts = Vec::new();
     crate::window::collect_labels_for_test(dialog.upcast_ref(), &mut texts);
     assert!(
-        has(&texts, crate::add_device::NewDevice::Phone.instruction()),
+        has(&texts, &crate::add_device::NewDevice::Phone.instruction()),
         "{texts:?}"
     );
     // The code is the link's, drawn sharp on white.

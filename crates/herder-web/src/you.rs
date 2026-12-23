@@ -665,7 +665,7 @@ pub fn RecoveryPage(ctx: Ctx) -> impl IntoView {
             />
         })
     };
-    let case = |glyph: &'static str, title: &'static str, detail: &'static str| {
+    let case = |glyph: &'static str, title: &'static str, detail: String| {
         view! {
             <li class="group-row case">
                 <span class="row-mark" aria-hidden="true">{glyph}</span>
@@ -683,23 +683,24 @@ pub fn RecoveryPage(ctx: Ctx) -> impl IntoView {
                 {case(
                     "▯",
                     "Lost one device",
-                    "Sign it out from any other: You › Devices. It can't use your machines after that.",
+                    "Sign it out from any other: You › Devices. It can't use your machines after that."
+                        .to_owned(),
                 )}
                 {case(
                     "⚿",
                     "Lost every device",
-                    concat!(
-                        "Your passkey is synced. On a new device, open ",
-                        web_app!(),
-                        ", paste a machine's address or a herder link, and sign in with \
-                         your passkey."
+                    format!(
+                        "Your passkey is synced. On a new device, open {}, paste a machine's \
+                         address or a herder link, and sign in with your passkey.",
+                        crate::WEB_APP
                     ),
                 )}
                 {case(
                     "›_",
                     "Lost your passkeys too",
                     "Anyone with a shell on a machine can run herder claim to become its owner. \
-                     Do it on each, then remove the old you.",
+                     Do it on each, then remove the old you."
+                        .to_owned(),
                 )}
             </ul>
         </div>

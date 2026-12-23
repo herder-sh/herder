@@ -1838,11 +1838,7 @@ async fn adding_a_device_says_what_to_do_on_each_kind_and_copies_its_link() {
     find_text(
         &sheet,
         "[data-help=instruction]",
-        concat!(
-            "Open ",
-            herder_web::web_app!(),
-            " on it and paste this link."
-        ),
+        &format!("Open {} on it and paste this link.", herder_web::WEB_APP),
     )
     .await;
     click(&sheet, "button[data-device=phone]").await;
