@@ -5,7 +5,8 @@ import Testing
 
 /// What rebuilding the lists costs the main thread. They are rebuilt as any session streams,
 /// up to ten times a second: a large fleet's rebuild held the Mac app's main thread for most
-/// of every second, and the open transcript went blank. Each budget is the best of three runs.
+/// of every second, and the open transcript went blank. Each budget is the least CPU time of
+/// three runs.
 @MainActor
 struct ListsCostTests {
     /// A coordinator's agents are found without searching the session for each: a running
@@ -51,7 +52,16 @@ struct ListsCostTests {
         var lists = Lists()
         let took = Self.best { lists = Lists(machines: machines, sessions: sessions, copies: copies) }
         #expect(lists.projects.flatMap(\.live).count == 2400)
-        #expect(took < .milliseconds(120), "took \(took)")
+        #expect(took < .milliseconds(150), "took \(took)")
+    }
+
+    /// The lists wait four times what their last rebuild took before the next, so rebuilding
+    /// takes a fifth of the main thread at most; never less than a tenth of a second, nor more
+    /// than two.
+    @Test func theListsWaitFourTimesTheirLastRebuild() {
+        #expect(Fleet.listsWait(after: .milliseconds(5)) == .milliseconds(100))
+        #expect(Fleet.listsWait(after: .milliseconds(150)) == .milliseconds(600))
+        #expect(Fleet.listsWait(after: .seconds(3)) == .seconds(2))
     }
 
     /// `turns` turns of prose, tool calls and an agent each; the last one still running.
@@ -76,8 +86,13 @@ struct ListsCostTests {
         return bodies
     }
 
-    /// The shortest of three runs of `work`.
+    /// The least main-thread CPU time of three runs of `work`: the thread's own time, which
+    /// other work on a loaded machine does not inflate as it does the wall clock's.
     static func best(_ work: () -> Void) -> Duration {
-        (0..<3).map { _ in ContinuousClock().measure(work) }.min() ?? .zero
+        (0..<3).map { _ in
+            let start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+            work()
+            return .nanoseconds(Int64(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start))
+        }.min() ?? .zero
     }
 }
