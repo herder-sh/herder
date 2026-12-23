@@ -53,19 +53,19 @@ stay `LedgerEntry`; people see them as **Tasks**.
 - An open or active task that is idle, and that has not changed for 15 minutes, brings the agent back to it with a note. The gap then grows to 60 and then 240
   minutes. After the third note the hub sends no more and marks the task **stalled**,
   which the person sees.
-- A blocked task gets no notes and is never marked stalled. The agent gets one note when
-  what it waits for moves: the session it is blocked on ends, its question is answered, or
-  its PR's state changes (checks finish, a review comes in, it merges or closes), as the hub
-  already tracks PRs. A free-text wait gets one note after 24 hours, so it is looked at
-  again.
-- Any change to a task resets its notes.
+- A task blocked on a session, a question or a PR gets no notes and is never marked stalled.
+  The agent gets one note when what it waits for moves: the session ends, the question is
+  answered, or the PR's state changes (checks finish, a review comes in, it merges or
+  closes), as the hub already tracks PRs. A free-text wait gets a note every 24 hours and is
+  marked stalled after 3 of them.
+- The agent's own changes to a task reset its notes. The hub's own writes do not.
 
 ### Done is checked
 
-- `done` is refused unless the task has `evidence`: a merged PR, a deploy, or an answer
-  given.
-- A PR URL given as evidence must be merged. The hub checks this against the PR state it
-  already tracks.
+- `done` is refused unless the task has `evidence`, typed as `pr`, `deploy`, `answer` or
+  `other`.
+- A `pr` the hub tracks must be merged. Other evidence is taken on trust (see Settled in
+  review).
 
 ### Questions and answers
 
@@ -85,7 +85,10 @@ again. So questions are tasks too, both ways.
   one, or otherwise goes to the agent as a prompt from the person. Either way its prompt id
   joins the task's `from`.
 - **From the agent's chat**, the open questions and the latest answers are one step away.
-  Where that goes is agreed with the work on the chat's layout.
+  The chat header has a **Questions** button with a count, just before the inspector, in the
+  agent's own chat only. While the agent waits on the person for a question that has no card
+  of its own, a one-line strip above the composer offers Reply. Agreed with the chat-layout
+  work (P39.15/P39.16).
 - **No secrets in answers.** An answer or reply that looks like a secret, a login code or a
   token is refused, as personal memory facts are, and the agent's rules say to point to
   the hub secret instead.
@@ -96,19 +99,20 @@ When a task is **done** (its evidence checked), herder updates each ref marked *
 
 - **Basecamp:** it completes the to-do. **Jira:** it moves the issue to its done status. It
   then adds one short comment from a fixed template (below).
-- Only on a verified done: never on dropped, stalled or blocked. At most once per task and
-  ref, also across retries and restarts: the hub records each write-back before it is made
-  and never repeats one it recorded as made.
-- Not for a ref that is only related, and not for an item another unfinished task also
-  references as completes.
+- Only on a verified done: never on dropped, stalled or blocked. It needs a checked merged
+  `pr` or a `deploy` URL as evidence. At most once per task and ref, also across retries and
+  restarts (states and retries under Settled in review).
+- Not for a ref that is only related. When several tasks complete one item, only the last of
+  them to be done writes back.
 - Through the person's own tracker connection (P42's "your connection"), with its
   permissions. herder never uses the project connection for this.
 - When it fails, when the person has no connection to that tracker, or when Jira's done
   transition is missing or ambiguous (none, or more than one into the done category), herder
   leaves the item alone and shows why on the task.
-- The comment is plain and short: no session ids, internal notes or transcript text, and
-  nothing about customers or end users. It is built from the task's goal and evidence link
-  only, not from free text the agent writes.
+- The comment is the fixed template `Done with herder: <link>`, with the checked PR's or the
+  deploy's `https` URL. Nothing the agent wrote goes into it: no goal, result, session id,
+  note or transcript text. A link on the hub's own public address (an artifact) is refused as
+  a deploy URL.
 - Tests use fake trackers only, never a real client's items.
 - This replaces, for native tasks only, P42's rule that herder never completes a tracker
   item. P42's own runs keep their comments and hand-back.
@@ -121,11 +125,12 @@ When a task is **done** (its evidence checked), herder updates each ref marked *
 ### One list of tasks
 
 - The Tasks screen (P42.8) becomes **one list**: the person's native tasks, plus tracker items
-  that no native task references yet. A tracker item shows its source (Basecamp or Jira).
-  When a native task references it, it shows only as that task's reference, never as a second
-  row.
-- **Start** on a tracker item creates a native task that references it as completes, from its
-  title and URL, and gives it to the person's agent.
+  that no task that is not dropped references as **completes**. A tracker item shows its
+  source (Basecamp or Jira). One that a task completes shows only as that task's reference,
+  never as a second row.
+- **Start** on a tracker item is meant to create a native task that references it as
+  completes and give it to the person's agent. Until the owner answers the open question
+  below, Start keeps P42.6's hand run.
 - Each task shows its status, sessions, references, evidence, the message it came from, and,
   where set, stalled or a write-back that did not happen and why. There is no tick, drop or
   add in the app.
@@ -159,6 +164,8 @@ otherwise.
 **Older peers**
 - `open` goes on the wire as status `active` plus `open: true`, so an older peer reads it as
   active. The old `session` field stays on the wire as the first of `sessions`.
+- An older peer's edit of an open task turns it active, which is intended: it is being
+  worked on.
 - New peers always send `tasks: true` on an entry. When a put has no `tasks` mark (an older
   agent host or app), the hub keeps the stored new fields (`sessions` beyond the first,
   `from`, `refs`, `evidence`, `blocked_on`, `kind`, `answer`) and takes only the old ones from
@@ -199,7 +206,8 @@ otherwise.
 - A free-text wait gets a note every 24 hours, and stalls after 3 of them, like the others.
 - The hub watches every session of a task that is open, active or blocked. This replaces
   P39.6a's "active or blocked entry" rule.
-- The hub sees an answer only when it is given through Needs you or the question tool. An
+- The hub sees an answer only when it is given through Needs you or to a question the agent
+  asked with its CLI's question prompt (the journal's `question_asked`, answered by id). An
   answer the person writes in the chat counts once the agent unblocks the task.
 - The "blocked on you" push fires for `blocked_on` a question. A session's approval waiting on
   the person already reaches them through Needs you, as today.
