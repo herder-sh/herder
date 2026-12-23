@@ -145,8 +145,8 @@ fn mount_client(
     Client,
 ) {
     let document = web_sys::window().unwrap().document().unwrap();
-    // A test that failed left its app on the page, maybe with the focus in one of its
-    // fields, where it would swallow the next test's shortcuts.
+    // A test that failed never unmounted its app. Taken off the page, the app leaves the
+    // keys to this one: its shortcut listener answers only while its shell is on the page.
     let left = document.query_selector_all("[data-test-root]").unwrap();
     for at in 0..left.length() {
         if let Some(old) = left.item(at) {

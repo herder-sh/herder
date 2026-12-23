@@ -64,7 +64,14 @@ impl Bots {
 
     /// [`Self::ask`], done once it returns.
     async fn load(&self, host_id: HostId) {
-        let bots = match send(&self.ctx, &host_id, CommandBody::ListBots).await {
+        if self.list(&host_id).await {
+            self.details(host_id).await;
+        }
+    }
+
+    /// Asks `host_id` for its bots; whether it listed them.
+    async fn list(&self, host_id: &HostId) -> bool {
+        let bots = match send(&self.ctx, host_id, CommandBody::ListBots).await {
             Ok(CommandResult::Bots { bots }) => Ok(bots),
             Ok(other) => Err(format!("The machine answered {other:?}")),
             Err(err) => Err(err),
@@ -73,9 +80,11 @@ impl Bots {
         self.by_host.update(|all| {
             all.entry(host_id.clone()).or_default().bots = Some(bots);
         });
-        if !listed {
-            return;
-        }
+        listed
+    }
+
+    /// Asks `host_id`, which listed its bots, how they stand and which hub it is linked to.
+    async fn details(&self, host_id: HostId) {
         if let Ok(CommandResult::BotStatus { bots }) =
             send(&self.ctx, &host_id, CommandBody::GetBotStatus).await
         {
@@ -856,7 +865,11 @@ fn AddBot(bots: Bots, kind: BotKind, close: Callback<()>) -> impl IntoView {
                 Ok(()) => {
                     // Closed only once the bot is listed: until then Telegram's or Slack's
                     // row would still offer to set it up, and open this sheet again.
-                    bots.load(host_id).await;
+                    message.set(Some(("Saved. Listing the bot…".to_owned(), false)));
+                    if bots.list(&host_id).await {
+                        let bots = bots.clone();
+                        spawn_local(async move { bots.details(host_id).await });
+                    }
                     close.run(());
                 }
                 Err(err) => {
