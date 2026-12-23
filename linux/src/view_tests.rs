@@ -4373,6 +4373,11 @@ fn buttons(window: &MainWindow, label: &str) -> Vec<gtk::Button> {
 #[gtk::test]
 fn hub_says_what_needs_you_the_updates_and_your_devices() {
     adw::init().expect("libadwaita initializes");
+    // Pages come and go at once: without a frame clock a popped page stays mid-animation,
+    // and opening the next machine page would clash with its tag.
+    if let Some(settings) = gtk::Settings::default() {
+        settings.set_gtk_enable_animations(false);
+    }
     let window = MainWindow::new(None);
     let sent: Rc<RefCell<Vec<(HostId, CommandBody)>>> = Rc::default();
     let log = Rc::clone(&sent);
@@ -4455,14 +4460,26 @@ fn hub_says_what_needs_you_the_updates_and_your_devices() {
         "iPhone",
         "Add a device…",
     ]);
-    window.hub_section_for_test(crate::hub::Section::Overview);
+    // The switcher's own buttons switch too, and follow Overview's rows.
+    let mut toggles: Vec<gtk::ToggleButton> = Vec::new();
+    crate::window::find_all_for_test(window.root().upcast_ref(), &mut toggles);
+    let toggle = |label: &str| {
+        toggles
+            .iter()
+            .find(|toggle| toggle.label().as_deref() == Some(label) && toggle.is_mapped())
+            .unwrap_or_else(|| panic!("the switcher's {label}"))
+            .clone()
+    };
+    assert!(toggle("Devices").is_active());
+    toggle("Overview").set_active(true);
     settle(Duration::from_millis(20));
     open_section("Providers");
+    assert!(toggle("Providers").is_active() && !toggle("Overview").is_active());
     let providers = crate::hub::provider_accounts(&hub_fleet());
     assert!(!providers.is_empty(), "the fleet has accounts");
     let (label, _) = &providers[0].accounts[0];
     in_order(&["Provider accounts", label]);
-    window.hub_section_for_test(crate::hub::Section::Overview);
+    toggle("Overview").set_active(true);
     settle(Duration::from_millis(20));
 
     // Update updates herder when the machine is idle; Update all each CLI that can be.
@@ -4485,6 +4502,20 @@ fn hub_says_what_needs_you_the_updates_and_your_devices() {
     settle(Duration::from_millis(50));
     assert!(has(&window.hub_texts(), "trash-can-01"));
     assert!(!has(&window.hub_texts(), "Needs you"));
+    // An account's row opens its machine's page.
+    window.hub_pop_to_root_for_test();
+    settle(Duration::from_millis(20));
+    toggle("Providers").set_active(true);
+    settle(Duration::from_millis(20));
+    window
+        .hub_rows()
+        .into_iter()
+        .find(|row| row.title() == label.as_str())
+        .expect("the account's row")
+        .emit_activate();
+    settle(Duration::from_millis(50));
+    assert!(has(&window.hub_texts(), &providers[0].machine));
+    assert!(!has(&window.hub_texts(), "Provider accounts"));
 }
 
 #[gtk::test]

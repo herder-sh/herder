@@ -55,7 +55,6 @@ pub fn HubTabs(
                 role="tab"
                 data-section=section.key()
                 aria-selected=move || (current.get() == Some(section)).to_string()
-                aria-pressed=move || (current.get() == Some(section)).to_string()
                 on:click=move |_| open.run(section)
             >
                 {section.title()}

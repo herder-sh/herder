@@ -1714,7 +1714,15 @@ async fn the_hub_area_holds_devices_machines_and_providers_and_old_places_open_i
     )
     .await;
 
-    // The old places open inside it, under their tab: a machine's page, and Add machine.
+    // The old places open inside it, under their tab: an account's page, the Machines
+    // shortcut, a machine's page, and Add machine.
+    click(&root, ".provider[data-provider=fake] button.task-row").await;
+    find(&root, ".account-page").await;
+    find(&root, &selected("providers")).await;
+    click(&root, "button[data-action=board]").await;
+    gone(&root, ".hub-tabs").await;
+    press("2");
+    find(&root, &selected("machines")).await;
     click(&root, "nav.sidebar .machines button[data-host]").await;
     find(&root, &selected("machines")).await;
     click(&root, "nav.sidebar button[data-action=add-machine]").await;

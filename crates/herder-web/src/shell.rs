@@ -373,18 +373,21 @@ pub fn Shell(ctx: Ctx, #[prop(optional)] leave_demo: Option<Callback<()>>) -> im
             _ => None,
         }
     };
+    // Built once on entering the Hub area, so moving between its pages keeps the tabs.
+    let current = Memo::new(move |_| hub_section(&page.get()));
+    let in_hub = Memo::new(move |_| current.get().is_some());
+    let to = Callback::new(move |section| {
+        open.run(match section {
+            HubSection::Overview => Page::Hub,
+            HubSection::Devices => Page::HubDevices,
+            HubSection::Machines => Page::Fleet,
+            HubSection::Providers => Page::Providers,
+        })
+    });
     let hub_tabs = move || {
-        hub_section(&page.get())?;
-        let current = Signal::derive(move || hub_section(&page.get()));
-        let to = Callback::new(move |section| {
-            open.run(match section {
-                HubSection::Overview => Page::Hub,
-                HubSection::Devices => Page::HubDevices,
-                HubSection::Machines => Page::Fleet,
-                HubSection::Providers => Page::Providers,
-            })
-        });
-        Some(view! { <HubTabs current=current open=to /> })
+        in_hub
+            .get()
+            .then(|| view! { <HubTabs current=current open=to /> })
     };
     let requests = ctx_requests;
     let filled = move || matches!(page.get(), Page::Draft(_) | Page::Session(_));

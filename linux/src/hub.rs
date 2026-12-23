@@ -1208,7 +1208,14 @@ impl HubPage {
             self.page.remove(&group);
         }
         let groups = match section {
-            Section::Overview => self.overview(structure, reaches, problems, directory, providers),
+            Section::Overview => self.overview(
+                structure,
+                left.len(),
+                reaches,
+                problems,
+                directory,
+                providers,
+            ),
             Section::Devices => vec![self.devices(directory)],
             Section::Machines => self.machine_groups(structure, left),
             Section::Providers => vec![self.providers(providers)],
@@ -1224,6 +1231,7 @@ impl HubPage {
     fn overview(
         &self,
         structure: &Structure,
+        left: usize,
         reaches: &[Reach],
         problems: &[Problem],
         directory: Option<&Directory>,
@@ -1251,11 +1259,13 @@ impl HubPage {
             }
             groups.push(group);
         }
+        // Every row Machines lists: the hubs, theirs, those not signed in, and the others.
         let machines: usize = structure
             .hubs
             .iter()
-            .map(|hub| hub.machines.len() + 1)
+            .map(|hub| 1 + hub.machines.len() + hub.unsigned.len())
             .sum::<usize>()
+            + left
             + structure.others.len();
         // Until the machines list their people, the devices are not known: no count is made up.
         let devices = directory.map(|d| d.devices.len());
@@ -1295,7 +1305,11 @@ impl HubPage {
             .title("Add a device…")
             .subtitle("A phone, a browser or another computer")
             .activatable(true)
-            .sensitive(self.add_device.is_sensitive())
+            .build();
+        // Greyed while Add's A device of yours is, as it changes.
+        self.add_device
+            .bind_property("sensitive", &add, "sensitive")
+            .sync_create()
             .build();
         add.add_prefix(&gtk::Image::from_icon_name("list-add-symbolic"));
         let page = self.clone();
@@ -1634,6 +1648,30 @@ mod tests {
     fn host(id: &str, online: bool) -> FleetHost {
         serde_json::from_value(json!({ "host_id": id, "host_name": id, "online": online, "last_seen": "2026-11-01T00:00:00Z" }))
             .expect("a host")
+    }
+
+    #[test]
+    fn providers_lists_each_machines_own_accounts_and_not_its_proxy_to_the_hub() {
+        let account = |id: &str, label: &str, proxy: bool| -> herder_protocol::Account {
+            serde_json::from_value(json!({
+                "account_id": id, "provider": "claude", "label": label, "usage": [],
+                "email": "robin@example.com", "hub_proxy": proxy,
+            }))
+            .expect("an account")
+        };
+        let mut devbox = machine("devbox", "devbox", Vec::new());
+        devbox.accounts = vec![account("a1", "work", false), account("a2", "hub", true)];
+        let mut idle = machine("idle", "idle", Vec::new());
+        idle.accounts = vec![account("a3", "hub", true)];
+        let listed = provider_accounts(&[devbox, idle]);
+        assert_eq!(
+            listed,
+            [ProviderAccounts {
+                host_id: HostId::new("devbox"),
+                machine: "devbox".to_owned(),
+                accounts: vec![("work".to_owned(), "claude · robin@example.com".to_owned())],
+            }]
+        );
     }
 
     #[test]

@@ -167,3 +167,9 @@ button.danger.small {
   white-space: nowrap;
   padding: 0 12px;
 }
+
+.hub-tabs .segment[aria-selected="true"] {
+  background: var(--background);
+  color: var(--foreground);
+  box-shadow: 0 1px 2px color-mix(in srgb, #000 15%, transparent);
+}
