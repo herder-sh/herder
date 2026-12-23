@@ -129,7 +129,8 @@ struct HubStats: Hashable, Identifiable {
             // A copy whose host is connected here is followed on that host instead.
             let model = (sessions[key] ?? head.hostId.flatMap { sessions[SessionKey(hostId: $0, sessionId: head.sessionId)] }
                 ?? SessionModel(key: key)).listed(as: head)
-            return Lists.Entry(machine: machine, head: head, model: model)
+            // A hub's page counts sessions by state; it lists no agents.
+            return Lists.Entry(machine: machine, head: head, model: model, agents: [])
         }
 
         hostId = machine.hostId

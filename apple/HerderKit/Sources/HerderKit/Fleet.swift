@@ -238,6 +238,13 @@ public final class Fleet {
     /// Holds an artifact's rendered page as though fetched, for tests.
     func setPreviewForTesting(_ id: AttachmentId, _ page: Data) { previews[id] = page }
 
+    /// The wait before the next rebuild of the lists, after one that took `cost`: four times
+    /// that, from a tenth of a second up to two seconds, so that one slow rebuild, as when the
+    /// app opens and replays every session, holds the lists back no longer.
+    nonisolated static func listsWait(after cost: Duration) -> Duration {
+        min(max(.milliseconds(100), cost * 4), .seconds(2))
+    }
+
     /// Rebuilds the lists at most ten times a second, and with four times what the last rebuild
     /// took between rebuilds: a fifth of the main thread at most. Opening the app replays every
     /// session's events, thousands at once; rebuilding on each kept the main thread busy until
@@ -246,7 +253,7 @@ public final class Fleet {
     private func listsChanged() {
         guard listsRefresh == nil else { return }
         listsRefresh = Task {
-            try? await Task.sleep(for: max(.milliseconds(100), listsCost * 4))
+            try? await Task.sleep(for: Self.listsWait(after: listsCost))
             await scrollEnded()
             guard !Task.isCancelled else { return }
             refreshLists()
@@ -308,8 +315,9 @@ public final class Fleet {
     private func refreshLists() {
         listsRefresh?.cancel()
         listsRefresh = nil
-        let started = ContinuousClock.now
-        defer { listsCost = ContinuousClock.now - started }
+        // A clock that stops while the app is suspended: iOS freezing it mid-rebuild is no cost.
+        let started = SuspendingClock.now
+        defer { listsCost = SuspendingClock.now - started }
         // A copy listed since a moment ago shows what was kept of the one it stands for, until
         // its own journal has come as far: a row keeps its title, state and place meanwhile.
         var sessions = self.sessions

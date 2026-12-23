@@ -480,7 +480,7 @@ struct Lists: Equatable {
         /// than one list.
         let agents: [NativeAgent]
 
-        init(machine: Machine, head: SessionHead, model: SessionModel, done: Bool = false, agents: [NativeAgent] = []) {
+        init(machine: Machine, head: SessionHead, model: SessionModel, done: Bool = false, agents: [NativeAgent]) {
             self.machine = machine
             self.head = head
             self.model = model
