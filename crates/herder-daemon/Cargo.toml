@@ -69,6 +69,7 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 ulid.workspace = true
 ureq.workspace = true
+unicode-general-category.workspace = true
 url.workspace = true
 webpki-roots.workspace = true
 uuid.workspace = true

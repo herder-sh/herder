@@ -224,11 +224,22 @@ fn valid_id(id: &str) -> bool {
         && bytes.all(|b| b.is_ascii_alphanumeric() || b"._:/[]-".contains(&b))
 }
 
-/// Whether `name` can be shown as a model's name: not empty, short, and printable.
+/// Whether `name` can be shown as a model's name: not empty, short, and printable: no control
+/// or format character (such as a bidi override or a zero-width space), and no line or
+/// paragraph separator.
 fn valid_name(name: &str) -> bool {
+    use unicode_general_category::{GeneralCategory, get_general_category};
     !name.trim().is_empty()
         && name.chars().count() <= MAX_NAME_CHARS
-        && !name.chars().any(char::is_control)
+        && !name.chars().any(|c| {
+            matches!(
+                get_general_category(c),
+                GeneralCategory::Control
+                    | GeneralCategory::Format
+                    | GeneralCategory::LineSeparator
+                    | GeneralCategory::ParagraphSeparator
+            )
+        })
 }
 
 /// models.dev's providers herder reads, each as its models; the others are skipped unread.
@@ -403,11 +414,24 @@ fn version(id: &str) -> Vec<u64> {
 }
 
 /// The cached catalog at `path`; `None` when there is none or it cannot be read.
+/// It is checked as a fetched one is: an older or looser herder may have written it.
 pub fn load(path: &Path) -> Option<Catalog> {
     let text = std::fs::read_to_string(path).ok()?;
-    serde_json::from_str(&text)
+    let Catalog(sources) = serde_json::from_str(&text)
         .map_err(|err| debug!("ignoring the model catalog {}: {err}", path.display()))
-        .ok()
+        .ok()?;
+    let checked = sources
+        .into_iter()
+        .map(|(id, source)| {
+            let models = source
+                .models
+                .into_iter()
+                .filter_map(|(key, model)| Some((key, model.checked()?)))
+                .collect();
+            (id, Source { models })
+        })
+        .collect();
+    Some(Catalog(checked))
 }
 
 /// Whether the catalog cached at `path` is missing, older than [`MAX_AGE`], or cannot be
@@ -632,6 +656,33 @@ mod tests {
         assert_eq!(kept, ["claude-opus-11", "claude-opus-12[1m]"]);
         let prices = catalog.prices();
         assert_eq!(prices.keys().collect::<Vec<_>>(), ["claude-opus-12[1m]"]);
+    }
+
+    #[test]
+    fn a_name_with_an_invisible_or_reordering_character_is_dropped() {
+        for hidden in [
+            '\u{202E}', '\u{2066}', '\u{200B}', '\u{2028}', '\u{2029}', '\u{7}',
+        ] {
+            assert!(!valid_name(&format!("Claude{hidden} Opus")), "{:?}", hidden);
+        }
+        assert!(valid_name("Claude Opus 9 – préversion"));
+    }
+
+    #[test]
+    fn a_cached_model_is_checked_as_a_fetched_one_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("models.json");
+        // As an older herder, which checked nothing, could have cached it.
+        let cached = r#"{"anthropic": {"models": {
+            "claude-opus-9": {"id": "claude-opus-9", "name": "Claude Opus 9",
+                "family": "claude-opus", "release_date": "2027-01-01"},
+            "--evil": {"id": "--evil", "name": "Evil", "family": "claude-opus",
+                "release_date": "2099-01-01", "cost": {"input": -5, "output": 1}}
+        }}}"#;
+        std::fs::write(&path, cached).unwrap();
+        let catalog = load(&path).unwrap();
+        assert_eq!(catalog.offered()[&Provider::Claude][1].id, "claude-opus-9");
+        assert!(catalog.prices().is_empty());
     }
 
     #[test]
