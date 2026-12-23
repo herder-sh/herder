@@ -128,9 +128,7 @@ When a task is **done** (its evidence checked), herder updates each ref marked *
   that no task that is not dropped references as **completes**. A tracker item shows its
   source (Basecamp or Jira). One that a task completes shows only as that task's reference,
   never as a second row.
-- **Start** on a tracker item is meant to create a native task that references it as
-  completes and give it to the person's agent. Until the owner answers the open question
-  below, Start keeps P42.6's hand run.
+- **Start** on a tracker item: see "Start, with and without a personal agent" below.
 - Each task shows its status, sessions, references, evidence, the message it came from, and,
   where set, stalled or a write-back that did not happen and why. There is no tick, drop or
   add in the app.
@@ -216,8 +214,8 @@ otherwise.
 - A tracker row is hidden while a task that is not dropped references the item as
   **completes**. A related ref does not hide it.
 - **Start** is the one way the person makes a task in the app.
-- Until the owner answers the open question, `start_task` keeps P42.6's hand run, for every
-  client.
+- `start_task` keeps P42.6's hand run. With a personal agent, the app creates the native task
+  instead (see "Start, with and without a personal agent").
 - The one list replaces P42.8's two sections and their grouping.
 
 **Caps and store**
@@ -227,14 +225,18 @@ otherwise.
   sends no note twice.
 - The web is `todo` under P40.15 (#1361).
 
-### Open question
+### Start, with and without a personal agent
 
-- **Start without a personal agent.** Start hands the new task to the person's agent, but
-  the Personal agent integration can be off, and P42's agent tasks (assigned to the herder
-  account) run as hub runs with no personal agent. Proposed: while the person has no agent,
-  Start keeps P42's behaviour (a hand run), and the item stays a tracker row with that run's
-  state; P42's agent tasks stay hub runs and show in the list marked "For the agent". Needs
-  the owner's yes before P43.3 builds Start.
+The owner decided:
+
+- **With a personal agent:** Start on a tracker item creates a native task that completes
+  the item and hands it to the agent.
+- **Without one:** Start stays a P42.6 hand run, and P42's agent tasks stay hub runs. Each
+  shows as one row in the same list, with its run state.
+- Start never depends on the Personal agent integration and never switches it on.
+- When the agent is turned on later, runs already started finish as they are and are not
+  duplicated as native tasks.
+- The choice between the two paths sits in one place in each app, so it is easy to change.
 
 ## Work items
 
@@ -242,5 +244,5 @@ otherwise.
 | --- | --- |
 | [P43.1 · [CONTRACT] Tasks in the ledger](https://github.com/herder-sh/herder/issues/1380) | `LedgerEntrySpec` gains `sessions`, `from`, `refs` (tracker item or URL, completes or related), typed `evidence`, `blocked_on` (session, question, PR or text), `kind` (work, question), `answer`, the `tasks` mark and status `open` (on the wire `active` plus `open: true`). `LedgerEntry` gains `stalled`, per-ref write-back state (pending, made, failed), `answered_at` and `seen_at`. Commands `mark_task_seen` and `reply_to_task`. Cap 2000. All compatible with older peers. Hub store migration and the write-back record. |
 | [P43.2 · The hub keeps the agent on its tasks](https://github.com/herder-sh/herder/issues/1381) | The uncovered-message note, the stalled-task notes with backoff (idle only when no session runs), the blocked wake-up including PR state changes, the rule to list a message's tasks back to the person, both notes hidden as agent notes, the done check, keeping new fields from older puts, question tasks and their answers, `reply_to_task` forwarding, refusing secret-looking answers, its own note-state table, and the agent's rules and `ledger` tool text. |
-| [P43.3 · Redesigned Tasks screen: one list with filters](https://github.com/herder-sh/herder/issues/1382) | An audit and an approved mockup first, then a redesigned Tasks screen with filters, on Mac, iPhone and Linux: native tasks and tracker items no task completes, Start (P42.6's hand run until the open question is answered), read-only for the person; question tasks with unread answers and the Answers filter, replying from Needs you, and the Questions button and strip in the agent's chat, with their `docs/screens.toml` entries. |
+| [P43.3 · Redesigned Tasks screen: one list with filters](https://github.com/herder-sh/herder/issues/1382) | An audit and an approved mockup first, then a redesigned Tasks screen with filters, on Mac, iPhone and Linux: native tasks and tracker items no task completes, Start (a native task with a personal agent, else P42.6's hand run), read-only for the person; question tasks with unread answers and the Answers filter, replying from Needs you, and the Questions button and strip in the agent's chat, with their `docs/screens.toml` entries. |
 | [P43.4 · Write-back to trackers and task pushes](https://github.com/herder-sh/herder/issues/1395) | Completing and commenting on **completes** refs on verified done, once, through the person's connection; the stall and blocked-on-you pushes. |
