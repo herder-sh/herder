@@ -86,9 +86,11 @@ again. So questions are tasks too, both ways.
   joins the task's `from`.
 - **From the agent's chat**, the open questions and the latest answers are one step away.
   The chat header has a **Questions** button with a count, just before the inspector, in the
-  agent's own chat only. While the agent waits on the person for a question that has no card
-  of its own, a one-line strip above the composer offers Reply. Agreed with the chat-layout
-  work (P39.15/P39.16).
+  agent's own chat only. It shows the count only while there are open questions, and opens a
+  panel (a sheet on a phone) with the open questions first and the latest answers under them.
+  There is no strip above the composer: that space holds the question and approval cards and
+  the queued messages. Agreed with the chat-layout work (P39.15 to P39.17), and built on its
+  header in #1409.
 - **No secrets in answers.** An answer or reply that looks like a secret, a login code or a
   token is refused, as personal memory facts are, and the agent's rules say to point to
   the hub secret instead.
@@ -258,5 +260,5 @@ The owner decided:
 | --- | --- |
 | [P43.1 · [CONTRACT] Tasks in the ledger](https://github.com/herder-sh/herder/issues/1380) | `LedgerEntrySpec` gains `sessions`, `from`, `refs` (tracker item or URL, completes or related), typed `evidence`, `blocked_on` (session, question, PR or text), `kind` (work, question), `answer`, the `tasks` mark and status `open` (on the wire `active` plus `open: true`). `TrackerTask` gains `entry_id`. `LedgerEntry` gains `stalled`, per-ref write-back state (pending, made, failed), `answered_at` and `seen_at`. Commands `mark_task_seen` and `reply_to_task`. Cap 2000. All compatible with older peers. Hub store migration and the write-back record. |
 | [P43.2 · The hub keeps the agent on its tasks](https://github.com/herder-sh/herder/issues/1381) | The uncovered-message note, the stalled-task notes with backoff (idle only when no session runs), the blocked wake-up including PR state changes, the rule to list a message's tasks back to the person, both notes hidden as agent notes, the done check, keeping new fields from older puts, question tasks and their answers, `reply_to_task` forwarding, refusing secret-looking answers, its own note-state table, `start_task`'s choice between a native task and a hand run, and the agent's rules and `ledger` tool text. |
-| [P43.3 · Redesigned Tasks screen: one list with filters](https://github.com/herder-sh/herder/issues/1382) | An audit and an approved mockup first, then a redesigned Tasks screen with filters, on Mac, iPhone and Linux: native tasks and tracker items no task completes, Start (a native task with a personal agent, else P42.6's hand run), read-only for the person; question tasks with unread answers and the Answers filter, replying from Needs you, and the Questions button and strip in the agent's chat, with their `docs/screens.toml` entries. |
+| [P43.3 · Redesigned Tasks screen: one list with filters](https://github.com/herder-sh/herder/issues/1382) | An audit and an approved mockup first, then a redesigned Tasks screen with filters, on Mac, iPhone and Linux: native tasks and tracker items no task completes, Start (a native task with a personal agent, else P42.6's hand run), read-only for the person; question tasks with unread answers and the Answers filter, replying from Needs you, and the Questions button in the agent's chat header, with their `docs/screens.toml` entries. |
 | [P43.4 · Write-back to trackers and task pushes](https://github.com/herder-sh/herder/issues/1395) | Completing and commenting on **completes** refs on verified done, once, through the person's connection; the stall and blocked-on-you pushes. |
