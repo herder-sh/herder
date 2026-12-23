@@ -35,11 +35,12 @@ enum ModelCatalog {
         bundled.first { $0.provider == provider }?.defaultModel ?? ""
     }
 
-    /// A model's name for the menu: the catalog's, else a Claude model's name read from its id
-    /// ("claude-opus-4-5" is "Claude Opus 4.5"), else its id.
-    static func name(_ id: String, provider: Provider?) -> String {
+    /// A model's name for the menu: the one of `served`, the models its machine offers, else
+    /// the bundled catalog's, else a Claude model's name read from its id ("claude-opus-4-5" is
+    /// "Claude Opus 4.5"), else its id.
+    static func name(_ id: String, provider: Provider?, served: [Model] = []) -> String {
         if id.isEmpty { return "\(providerName(provider ?? "")) default" }
-        return models(provider ?? "").first { $0.id == id }?.name ?? claudeName(id) ?? id
+        return (served + models(provider ?? "")).first { $0.id == id }?.name ?? claudeName(id) ?? id
     }
 
     /// "claude-<family>-<major>[-<minor>][-<date>]" as people write it, as the catalog names
@@ -59,8 +60,8 @@ enum ModelCatalog {
 
     /// A model's name beside its provider's logo, as the composer shows it: without the
     /// provider's name it would repeat ("Opus 5.5", "Default").
-    static func shortName(_ id: String, provider: Provider?) -> String {
-        let full = name(id, provider: provider)
+    static func shortName(_ id: String, provider: Provider?, served: [Model] = []) -> String {
+        let full = name(id, provider: provider, served: served)
         let prefix = providerName(provider ?? "") + " "
         guard full.hasPrefix(prefix), full.count > prefix.count else { return full }
         let rest = full.dropFirst(prefix.count)

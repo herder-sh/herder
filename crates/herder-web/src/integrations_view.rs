@@ -673,7 +673,7 @@ fn NewThreads(bots: Bots, machine: Machine, bot: Bot) -> impl IntoView {
     let bot_id = bot.bot_id.clone();
     let projects = machine.projects.clone();
     let providers = integrations::bot_providers(&machine, &defaults);
-    let models = integrations::bot_models(&defaults);
+    let models = integrations::bot_models(&machine, &defaults);
 
     let change = {
         let (bots, host_id, bot_id) = (bots.clone(), host_id.clone(), bot_id.clone());
