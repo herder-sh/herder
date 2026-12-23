@@ -150,19 +150,14 @@ pub fn AddMachine(ctx: Ctx, done: Callback<()>) -> impl IntoView {
         let Some(Pasted::Fleet(link)) = kind() else {
             return None;
         };
-        let until = match paste::expires(&link) {
-            Some(at) if at <= Timestamp::now() => {
-                format!(
-                    " It expired at {}: if signing in fails, make a new one.",
-                    crate::sign_in_words::clock(at)
-                )
-            }
-            Some(at) => format!(" It works until {}.", crate::sign_in_words::clock(at)),
-            None => String::new(),
-        };
+        let about = crate::sign_in_words::link_about(
+            &link.person.name,
+            paste::expires(&link),
+            Timestamp::now(),
+        );
         Some(view! {
             <p class="secondary-text" data-help="link">
-                {format!("Signs in as {}, with their passkey.{until}", link.person.name)}
+                {about}
             </p>
         })
     };

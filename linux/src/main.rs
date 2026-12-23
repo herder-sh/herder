@@ -28,15 +28,16 @@
 //! GTK and libadwaita are Linux's, so on any other OS the binary only says where it runs and
 //! the workspace still builds there.
 
-#[cfg(target_os = "linux")]
 /// The web app's address as texts name it. Every text that names the web app is built from
 /// this one literal, so moving the app changes only this.
+#[cfg(target_os = "linux")]
 macro_rules! web_app {
     () => {
         "herder.sh/app"
     };
 }
 
+#[cfg(target_os = "linux")]
 mod add_device;
 #[cfg(target_os = "linux")]
 mod agents;
