@@ -153,3 +153,15 @@ button.danger.small {
   gap: 8px;
   margin-left: auto;
 }
+
+/* The Hub area's tabs, over each of its sections. */
+.hub-tabs {
+  display: flex;
+  max-width: 520px;
+  margin-bottom: 16px;
+}
+
+.hub-tabs .segment {
+  white-space: nowrap;
+  padding: 0 12px;
+}

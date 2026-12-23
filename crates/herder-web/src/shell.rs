@@ -12,6 +12,7 @@ use crate::bots_view::BotSessions;
 use crate::fleet::{self, Kind, Place, Reach, Target};
 use crate::folder_browser::AddProject;
 use crate::hub;
+use crate::hub_area::{HubSection, HubTabs};
 use crate::hub_page_view::HubPage;
 use crate::hub_view::{Hub, HubLinks};
 use crate::integrations::shows_integrations;
@@ -66,8 +67,10 @@ enum Page {
     Skills,
     /// The keyboard shortcuts.
     Shortcuts,
-    /// The hubs, their machines, and what needs you.
+    /// The hubs, their machines, and what needs you: the Hub area's Overview.
     Hub,
+    /// Your devices: the Hub area's Devices.
+    HubDevices,
     /// A hub's page.
     HubOf(HostId),
     /// Scheduled jobs: every hub's, or one hub's.
@@ -86,6 +89,18 @@ enum Page {
     BotSessions,
     /// A project's settings.
     ProjectSettings(ProjectId),
+}
+
+/// The Hub area's section `page` is in, for one of its pages: the pages that had sidebar
+/// entries of their own (All machines, Providers) open in it, under their tab.
+fn hub_section(page: &Page) -> Option<HubSection> {
+    match page {
+        Page::Hub | Page::HubOf(_) => Some(HubSection::Overview),
+        Page::HubDevices => Some(HubSection::Devices),
+        Page::Fleet | Page::Machine(_) | Page::Add => Some(HubSection::Machines),
+        Page::Providers | Page::Account(..) => Some(HubSection::Providers),
+        _ => None,
+    }
 }
 
 /// The window: sidebar and content, under the demo's band in the demo, which `leave_demo`
@@ -184,12 +199,11 @@ pub fn Shell(ctx: Ctx, #[prop(optional)] leave_demo: Option<Callback<()>>) -> im
                 .find(|project| project.project_id == id)
                 .map_or_else(|| id.to_string(), |project| project.name.clone())
         }),
-        Page::Fleet => "Machines".to_owned(),
+        Page::Fleet | Page::Providers | Page::Hub | Page::HubDevices => "Hub".to_owned(),
         Page::New | Page::Draft(_) => "New session".to_owned(),
         Page::AddProject => "Add a project".to_owned(),
         Page::Session(_) => String::new(),
         Page::Add => "Add a machine".to_owned(),
-        Page::Providers => "Providers".to_owned(),
         Page::Account(..) => "Account".to_owned(),
         Page::Integrations => "Integrations".to_owned(),
         Page::Skills => "Skills".to_owned(),
@@ -198,7 +212,6 @@ pub fn Shell(ctx: Ctx, #[prop(optional)] leave_demo: Option<Callback<()>>) -> im
         Page::You => "You".to_owned(),
         Page::Recovery => "If you lose your devices".to_owned(),
         Page::Approve => "Approve a sign-in".to_owned(),
-        Page::Hub => "Hub".to_owned(),
         Page::Jobs(_) => "Scheduled jobs".to_owned(),
         Page::Job(..) => "Job".to_owned(),
         Page::BotSessions => "Bots".to_owned(),
@@ -314,6 +327,15 @@ pub fn Shell(ctx: Ctx, #[prop(optional)] leave_demo: Option<Callback<()>>) -> im
             />
         }
         .into_any(),
+        Page::HubDevices => view! {
+            <YouPage
+                ctx=ctx.clone()
+                recovery=Callback::new(move |()| open.run(Page::Recovery))
+                approve=Callback::new(move |()| open.run(Page::Approve))
+                devices_only=true
+            />
+        }
+        .into_any(),
         Page::Recovery => view! { <RecoveryPage ctx=ctx.clone() /> }.into_any(),
         Page::Approve => view! { <ApprovePage ctx=ctx.clone() /> }.into_any(),
         Page::New => view! {
@@ -350,6 +372,19 @@ pub fn Shell(ctx: Ctx, #[prop(optional)] leave_demo: Option<Callback<()>>) -> im
             ),
             _ => None,
         }
+    };
+    let hub_tabs = move || {
+        hub_section(&page.get())?;
+        let current = Signal::derive(move || hub_section(&page.get()));
+        let to = Callback::new(move |section| {
+            open.run(match section {
+                HubSection::Overview => Page::Hub,
+                HubSection::Devices => Page::HubDevices,
+                HubSection::Machines => Page::Fleet,
+                HubSection::Providers => Page::Providers,
+            })
+        });
+        Some(view! { <HubTabs current=current open=to /> })
     };
     let requests = ctx_requests;
     let filled = move || matches!(page.get(), Page::Draft(_) | Page::Session(_));
@@ -414,7 +449,7 @@ pub fn Shell(ctx: Ctx, #[prop(optional)] leave_demo: Option<Callback<()>>) -> im
                         <h1>{title}</h1>
                     </header>
                 </Show>
-                <Show when=filled fallback=move || view! { <div class="pane-body">{body.clone()}</div> }>
+                <Show when=filled fallback=move || view! { <div class="pane-body">{hub_tabs}{body.clone()}</div> }>
                     {full.clone()}
                 </Show>
             </main>
@@ -551,27 +586,6 @@ fn Sidebar(
                         <span class="row-name">"Chats"</span>
                     </button>
                 </li>
-                <li>
-                    <button
-                        class="row"
-                        class:selected=move || page.get() == Page::Fleet
-                        on:click=move |_| open.run(Page::Fleet)
-                    >
-                        <span class="row-icon" aria-hidden="true">"▦"</span>
-                        <span class="row-name">"All machines"</span>
-                    </button>
-                </li>
-                <li>
-                    <button
-                        class="row"
-                        class:selected=move || matches!(page.get(), Page::Providers | Page::Account(..))
-                        data-action="providers"
-                        on:click=move |_| open.run(Page::Providers)
-                    >
-                        <span class="row-icon" aria-hidden="true">"⚿"</span>
-                        <span class="row-name">"Providers"</span>
-                    </button>
-                </li>
                 <Show when=move || owner.get()>
                     <li>
                         <button
@@ -612,7 +626,7 @@ fn Sidebar(
                 <li>
                     <button
                         class="row"
-                        class:selected=move || matches!(page.get(), Page::Hub | Page::HubOf(_))
+                        class:selected=move || hub_section(&page.get()).is_some()
                         data-action="hub"
                         on:click=move |_| open.run(Page::Hub)
                     >
