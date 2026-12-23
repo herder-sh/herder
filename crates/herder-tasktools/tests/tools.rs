@@ -367,18 +367,31 @@ fn calls_parse_validate_and_round_trip() {
         (
             json!({
                 "action": "put",
-                "entry": { "goal": "Dark mode", "status": "active", "decisions": ["Follow the system"] }
+                "entry": {
+                    "goal": "Dark mode",
+                    "status": "active",
+                    "decisions": ["Follow the system"],
+                    "kind": "work",
+                    "tasks": true
+                }
             }),
             ToolCall::Ledger(LedgerInput {
                 action: LedgerAction::Put,
                 entry_id: None,
                 entry: Some(LedgerEntrySpec {
                     goal: "Dark mode".into(),
-                    session: None,
+                    sessions: Vec::new(),
                     status: LedgerStatus::Active,
                     decisions: vec!["Follow the system".into()],
                     prs: Vec::new(),
                     open_questions: Vec::new(),
+                    from: Vec::new(),
+                    refs: Vec::new(),
+                    evidence: Vec::new(),
+                    blocked_on: None,
+                    kind: herder_protocol::LedgerKind::Work,
+                    answer: None,
+                    tasks: true,
                 }),
             }),
         ),
@@ -1120,4 +1133,59 @@ fn schedule_outputs_match_their_schema() {
             &serde_json::to_value(output).unwrap(),
         );
     }
+}
+
+#[test]
+fn the_agent_reads_its_ledger_as_it_writes_it() {
+    use herder_protocol::{HostId, LedgerSession, SessionId};
+    let spec = LedgerEntrySpec {
+        goal: "Dark mode".into(),
+        sessions: vec![LedgerSession {
+            session_id: SessionId::new("s1"),
+            host_id: HostId::new("mac"),
+        }],
+        status: LedgerStatus::Open,
+        decisions: Vec::new(),
+        prs: Vec::new(),
+        open_questions: Vec::new(),
+        from: Vec::new(),
+        refs: Vec::new(),
+        evidence: Vec::new(),
+        blocked_on: None,
+        kind: herder_protocol::LedgerKind::Work,
+        answer: None,
+        tasks: true,
+    };
+    let output = LedgerOutput {
+        entry_id: None,
+        entries: vec![herder_protocol::LedgerEntry {
+            entry_id: herder_protocol::LedgerEntryId::new("e1"),
+            spec: spec.clone(),
+            created_at: "2027-01-15T08:00:00Z".parse().unwrap(),
+            updated_at: "2027-01-15T08:00:00Z".parse().unwrap(),
+            stalled: false,
+            write_backs: Vec::new(),
+            answered_at: None,
+            seen_at: None,
+        }],
+    };
+    let value = serde_json::to_value(&output).unwrap();
+    let entry = &value["entries"][0];
+    assert_eq!(entry["status"], "open");
+    for wire_only in ["open", "session", "tasks"] {
+        assert_eq!(entry.get(wire_only), None, "{wire_only}");
+    }
+    // Put back as it reads, it is the same task; set active, it is active.
+    let mut put = entry.clone();
+    let back: LedgerEntrySpec = serde_json::from_value(put.clone()).unwrap();
+    assert_eq!(
+        LedgerEntrySpec {
+            tasks: true,
+            ..back
+        },
+        spec
+    );
+    put["status"] = "active".into();
+    let active: LedgerEntrySpec = serde_json::from_value(put).unwrap();
+    assert_eq!(active.status, LedgerStatus::Active);
 }

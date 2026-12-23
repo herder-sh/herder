@@ -827,7 +827,7 @@ async fn the_agent_runs_big_and_small_work_and_moves_to_another_machine() {
     assert_eq!(head.personal_agent, None);
     let ledger = hub.ledger().await;
     assert_eq!(ledger[0].spec.goal, "Dark mode");
-    assert_eq!(ledger[0].spec.session.as_ref().unwrap().session_id, big);
+    assert_eq!(ledger[0].spec.sessions[0].session_id, big);
 
     // Its question reaches the agent, which answers it.
     let question = daemon
@@ -907,7 +907,7 @@ async fn the_agent_runs_big_and_small_work_and_moves_to_another_machine() {
     let ledger = hub.ledger().await;
     assert!(
         ledger.iter().any(|entry| entry.spec.goal == "Fix the typo"
-            && entry.spec.session.as_ref().unwrap().session_id == helper),
+            && entry.spec.sessions[0].session_id == helper),
         "{ledger:?}"
     );
 
@@ -1679,14 +1679,21 @@ async fn notes_and_bot_threads_survive_restarts_and_prompts_match_by_id() {
         entry_id: None,
         entry: herder_protocol::LedgerEntrySpec {
             goal: "Linux work".into(),
-            session: Some(herder_protocol::LedgerSession {
+            sessions: vec![herder_protocol::LedgerSession {
                 session_id: work.clone(),
                 host_id: HostId::new("linux"),
-            }),
+            }],
             status: herder_protocol::LedgerStatus::Active,
             decisions: Vec::new(),
             prs: Vec::new(),
             open_questions: Vec::new(),
+            from: Vec::new(),
+            refs: Vec::new(),
+            evidence: Vec::new(),
+            blocked_on: None,
+            kind: herder_protocol::LedgerKind::Work,
+            answer: None,
+            tasks: true,
         },
     };
     hub.client.send(HostId::new("hub"), entry).await.unwrap();

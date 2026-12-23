@@ -218,7 +218,9 @@ The owner has not reviewed these yet. Change them here before they are built:
 - A ledger entry (`LedgerEntry`) is an id, a one-line goal, an optional session (`session_id`
   and `host_id`), a status (`active`, `blocked`, `done`, `dropped`), decisions, PR URLs and
   open questions as lists of text, and when it was created and last changed. The ledger lists
-  most recently changed first.
+  most recently changed first. P43.1 grows it into the agent's tasks, with more sessions, a status
+  `open`, more fields and a cap of 2000 entries ([agent-todos.md](agent-todos.md), Decided
+  in P43.1).
 - A fact (`PersonalFact`) is an id, one line of text and when it was learned. Personal memory
   is a type and table of its own, not the bot memory's `BotFact`: it has no chat thread, place
   or teller. Facts that look like secrets are refused, as bot facts are.

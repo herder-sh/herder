@@ -530,14 +530,21 @@ impl SessionManager {
     ) -> Result<herder_protocol::LedgerEntryId, ToolError> {
         let entry = LedgerEntrySpec {
             goal,
-            session: Some(LedgerSession {
+            sessions: vec![LedgerSession {
                 session_id: session_id.clone(),
                 host_id: host_id.clone(),
-            }),
+            }],
             status: LedgerStatus::Active,
             decisions: Vec::new(),
             prs: Vec::new(),
             open_questions: Vec::new(),
+            from: Vec::new(),
+            refs: Vec::new(),
+            evidence: Vec::new(),
+            blocked_on: None,
+            kind: herder_protocol::LedgerKind::Work,
+            answer: None,
+            tasks: true,
         };
         let kept = self
             .agent_command(
