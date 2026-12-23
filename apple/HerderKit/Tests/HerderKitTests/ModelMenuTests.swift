@@ -28,6 +28,10 @@ struct ModelCatalogTests {
             providers: ["claude", "codex"], current: nil, used: [:], offersDefault: false,
             served: ["claude": served, "codex": []])
         #expect(groups[0].models == [ModelCatalog.Model(id: "claude-opus-9", name: "Claude Opus 9", detail: "Most capable")])
+        // A served model reads by its served name, where it is passed.
+        let sol9 = ModelCatalog.Model(id: "gpt-9-sol", name: "GPT-9 Sol")
+        #expect(ModelCatalog.name("gpt-9-sol", provider: "codex") == "gpt-9-sol")
+        #expect(ModelCatalog.name("gpt-9-sol", provider: "codex", served: [sol9]) == "GPT-9 Sol")
         // A provider served nothing keeps the bundled catalog.
         #expect(groups[1].models.map(\.id) == ["gpt-6.1-sol", "gpt-6-luna"])
     }

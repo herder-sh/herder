@@ -12,11 +12,16 @@ struct ModelPicker: View {
     @State private var open = false
     @State private var hovering = false
 
+    /// The models the menu offers for the current provider, which name its model.
+    private var offered: [ModelCatalog.Model] {
+        groups.first { $0.provider == current.provider }?.models ?? []
+    }
+
     var body: some View {
         Button { open.toggle() } label: {
             HStack(spacing: Space.p6) {
                 ProviderMark(provider: current.provider, size: 14)
-                Text(ModelCatalog.shortName(current.model, provider: current.provider)).lineLimit(1)
+                Text(ModelCatalog.shortName(current.model, provider: current.provider, served: offered)).lineLimit(1)
                 Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(Theme.tertiary)
             }
             .composerMenuLabel(active: open || hovering)
@@ -27,7 +32,7 @@ struct ModelPicker: View {
         .fixedSize(horizontal: false, vertical: true)
         .onHover { hovering = $0 }
         .help(ListFormatter.localizedString(byJoining: ["Model"] + sections.map { $0.kind.rawValue.lowercased() }))
-        .accessibilityLabel(ModelCatalog.name(current.model, provider: current.provider))
+        .accessibilityLabel(ModelCatalog.name(current.model, provider: current.provider, served: offered))
         .accessibilityIdentifier("model-picker")
         // Opens upward: the composer sits at the bottom, and iOS keeps a popover on the edge
         // it is given, so one opening downward is squeezed into the strip under the composer.

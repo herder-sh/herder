@@ -273,6 +273,9 @@ struct BotPage: View {
         let providers = Array(Set(accounts.map(\.provider))).sorted()
         let provider = bot.defaults.provider
         let ofProvider = accounts.filter { $0.provider == provider }
+        let models = provider.map { provider in
+            ModelCatalog.models(provider, served: machine?.providers.first { $0.provider == provider }?.models ?? [])
+        } ?? []
         return DetailSheet(title: "New threads") {
             SettingsGroup {
                 SettingRow(label: "Project", hint: "When the channel has none of its own", saved: saves["Project"]) {
@@ -326,9 +329,10 @@ struct BotPage: View {
                 SettingRow(label: "Model", saved: saves["Model"]) {
                     ValueMenu(title: "Model", selection: Binding(get: { bot.defaults.model }, set: { model in
                         change("Model") { $0.defaults.model = model }
-                    }), label: bot.defaults.model.map { ModelCatalog.name($0, provider: provider) } ?? "Provider’s default") {
+                    }), label: bot.defaults.model.map { ModelCatalog.name($0, provider: provider, served: models) }
+                        ?? "Provider’s default") {
                         Text("Provider’s default").tag(String?.none)
-                        ForEach(provider.map(ModelCatalog.models) ?? [], id: \.id) { Text($0.name).tag(Optional($0.id)) }
+                        ForEach(models, id: \.id) { Text($0.name).tag(Optional($0.id)) }
                     }
                     .disabled(provider == nil)
                 }

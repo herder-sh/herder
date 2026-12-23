@@ -3054,6 +3054,38 @@ mod tests {
         }
     }
 
+    /// The Model menu offers the models the bot's machine serves, else the bundled ones.
+    #[test]
+    fn a_bots_model_menu_offers_its_machines_served_models() {
+        let claude = Provider::Claude;
+        let mut machine = crate::lists::tests::machine("h1", "box", Vec::new());
+        let ids = |machine: &Machine| -> Vec<String> {
+            model_choices(machine, Some(&claude), None)
+                .into_iter()
+                .map(|(id, _)| id)
+                .collect()
+        };
+        assert_eq!(ids(&machine)[0], "opus");
+        machine.providers = vec![herder_protocol::ProviderStatus {
+            provider: claude.clone(),
+            installed: true,
+            version: None,
+            latest_version: None,
+            binary: None,
+            can_install: false,
+            can_update: false,
+            models: vec![herder_protocol::ProviderModel {
+                id: "claude-opus-9".into(),
+                name: "Claude Opus 9".into(),
+                detail: None,
+            }],
+        }];
+        assert_eq!(
+            model_choices(&machine, Some(&claude), None),
+            [("claude-opus-9".to_owned(), "Claude Opus 9".to_owned())]
+        );
+    }
+
     /// The Model menu names a bot's model, even one the catalog no longer lists.
     #[test]
     fn a_bots_model_reads_as_its_name_even_once_dropped() {

@@ -767,21 +767,17 @@ pub fn bot_providers(machine: &Machine, defaults: &BotDefaults) -> Vec<Provider>
     providers
 }
 
-/// The models of the provider a bot's new threads run on, by id and name, with the one the bot
-/// has when the catalog has not.
-pub fn bot_models(defaults: &BotDefaults) -> Vec<(String, String)> {
+/// The models `machine` offers for the provider a bot's new threads run on, by id and name,
+/// with the one the bot has when they leave it out.
+pub fn bot_models(machine: &Machine, defaults: &BotDefaults) -> Vec<(String, String)> {
     let mut models: Vec<(String, String)> = defaults
         .provider
         .as_ref()
-        .and_then(herder_client_core::catalog_entry)
-        .map(|entry| {
-            entry
-                .models
-                .iter()
-                .map(|m| (m.id.to_owned(), m.name.to_owned()))
-                .collect()
-        })
-        .unwrap_or_default();
+        .map(|provider| herder_client_core::offered_models(machine, provider))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|m| (m.id, m.name))
+        .collect();
     if let Some(model) = &defaults.model
         && !models.iter().any(|(id, _)| id == model)
     {
@@ -956,6 +952,39 @@ mod tests {
             secrets_hub(&machines[1..], &studio, &linked(true))
                 .unwrap_err()
                 .contains("Add the machine’s hub")
+        );
+    }
+
+    #[test]
+    fn a_bot_offers_the_models_its_machine_serves() {
+        let mut studio = machine("studio", "studio", "cd34");
+        let defaults = BotDefaults {
+            provider: Some(Provider::Claude),
+            model: Some("claude-old".into()),
+            ..BotDefaults::default()
+        };
+        // Without served models, the bundled catalog's.
+        assert_eq!(bot_models(&studio, &defaults)[0].0, "opus");
+        studio.providers = vec![herder_protocol::ProviderStatus {
+            provider: Provider::Claude,
+            installed: true,
+            version: None,
+            latest_version: None,
+            binary: None,
+            can_install: false,
+            can_update: false,
+            models: vec![herder_protocol::ProviderModel {
+                id: "claude-opus-9".into(),
+                name: "Claude Opus 9".into(),
+                detail: None,
+            }],
+        }];
+        assert_eq!(
+            bot_models(&studio, &defaults),
+            [
+                ("claude-opus-9".to_owned(), "Claude Opus 9".to_owned()),
+                ("claude-old".to_owned(), "claude-old".to_owned()),
+            ]
         );
     }
 
