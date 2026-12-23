@@ -7440,3 +7440,149 @@ fn a_project_counts_its_open_agent_tasks_and_opens_them() {
     window.pick_for_test(crate::lists::Section::Board);
     assert!(window.project_tasks_for_test().is_none());
 }
+
+/// P43.3's audit of Tasks: a hub listing 110 made-up items (native tasks and Basecamp and Jira
+/// items, three projects, long titles, every state), drawn at the top, the middle and the end:
+/// `cargo test -p herder-gtk tasks_audit_screenshots -- --ignored` writes them to
+/// `docs/screenshots/p43-3-audit/`.
+#[gtk::test]
+#[ignore = "writes the audit's screenshots; needs a display"]
+fn tasks_audit_screenshots() {
+    use herder_protocol::{LedgerStatus, LedgerWait, TaskSection, TaskState, Tracker};
+    crate::theme::load();
+    if let Some(settings) = gtk::Settings::default() {
+        settings.set_gtk_enable_animations(false);
+    }
+    let words = [
+        "Fix the checkout redirect when a coupon expires during payment",
+        "Move the nightly export off the old cron box",
+        "Translate the onboarding emails",
+        "Investigate why the search index rebuild takes four hours on Sundays",
+        "Add a dark mode toggle",
+        "Retire the legacy API keys for the partner sandbox",
+        "Update the pricing table",
+        "Write the incident review for the 12 December outage",
+        "Speed up the dashboard's first paint",
+        "Tidy the docs sidebar",
+        "Rotate the staging database password",
+    ];
+    let projects = ["p-site", "p-app", "p-ops"];
+    let states = [
+        TaskState::New,
+        TaskState::Queued,
+        TaskState::Running,
+        TaskState::PrOpen,
+        TaskState::Failed,
+        TaskState::ClosedInTracker,
+    ];
+    let mut tasks = Vec::new();
+    for i in 0..66 {
+        let tracker = if i % 2 == 0 {
+            Tracker::Basecamp
+        } else {
+            Tracker::Jira
+        };
+        let id = match tracker {
+            Tracker::Basecamp => format!("{}", 8000 + i),
+            Tracker::Jira => format!("WEB-{}", 100 + i),
+        };
+        let section = if i % 3 == 0 {
+            TaskSection::AssignedToMe
+        } else {
+            TaskSection::ForTheAgent
+        };
+        let project = (i % 7 != 0).then(|| projects[i % 3]);
+        tasks.push(crate::tasks::fixtures::task(
+            tracker,
+            &id,
+            &format!("{} ({})", words[i % words.len()], i),
+            section,
+            project,
+            states[i % states.len()],
+        ));
+    }
+    let statuses = [
+        LedgerStatus::Open,
+        LedgerStatus::Active,
+        LedgerStatus::Blocked,
+        LedgerStatus::Done,
+        LedgerStatus::Dropped,
+    ];
+    let mut entries = Vec::new();
+    for i in 0..44 {
+        let mut entry = crate::tasks::ledger_fixtures::entry(
+            &format!("n-{i}"),
+            &format!("{} — native {}", words[(i + 3) % words.len()], i),
+            statuses[i % statuses.len()],
+            i as i64,
+        );
+        entry.stalled = i % 9 == 1;
+        if entry.spec.status == LedgerStatus::Blocked {
+            entry.spec.blocked_on = Some(if i % 2 == 0 {
+                LedgerWait::Text {
+                    text: "the vendor's reply".to_owned(),
+                }
+            } else {
+                LedgerWait::Pr {
+                    url: "https://github.com/herder-sh/demo/pull/77".to_owned(),
+                }
+            });
+        }
+        entries.push(entry);
+    }
+    adw::init().expect("libadwaita initializes");
+    let window = MainWindow::new(None);
+    window.set_sender(Rc::new(move |_host: HostId, command| {
+        let answer: Result<CommandResult, String> = match &command {
+            CommandBody::ListTasks => Ok(CommandResult::Tasks {
+                tasks: tasks.clone(),
+            }),
+            CommandBody::ListLedger => Ok(CommandResult::Ledger {
+                entries: entries.clone(),
+            }),
+            _ => crate::jobs::fixtures::answer(&command).ok_or_else(|| "unsupported".to_owned()),
+        };
+        Box::pin(async move { answer })
+    }));
+    window.set_ops(Rc::new(FakeOps(Rc::default(), Rc::default())));
+    let mut machines = jobs_fleet();
+    for machine in &mut machines {
+        if machine.name == "devbox" {
+            machine.projects = [
+                ("p-site", "website"),
+                ("p-app", "mobile-app"),
+                ("p-ops", "ops"),
+            ]
+            .into_iter()
+            .map(|(id, name)| {
+                serde_json::from_value(serde_json::json!({
+                    "project_id": id, "name": name, "paths": [format!("/home/me/{name}")],
+                }))
+                .expect("a project")
+            })
+            .collect();
+        }
+    }
+    window.show_machines(&machines);
+    window.pick_for_test(crate::lists::Section::Tasks);
+    window.root().present();
+    window.set_size(1280, 1000);
+    adw::StyleManager::default().set_color_scheme(adw::ColorScheme::ForceDark);
+    settle(Duration::from_millis(1500));
+    let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../docs/screenshots/p43-3-audit");
+    std::fs::create_dir_all(&dir).expect("the dir");
+    let mut scrolls: Vec<gtk::ScrolledWindow> = Vec::new();
+    crate::window::find_all_for_test(&window.tasks_page_for_test(), &mut scrolls);
+    let scroll = scrolls.first().expect("the list").vadjustment();
+    for (name, at) in [("top", 0.0), ("middle", 0.45), ("end", 1.0)] {
+        scroll.set_value((scroll.upper() - scroll.page_size()) * at);
+        settle(Duration::from_millis(600));
+        crate::screenshots::capture(&window.root(), &dir.join(format!("{name}.png")));
+    }
+    eprintln!(
+        "list height {} px for a {} px page",
+        scroll.upper(),
+        scroll.page_size()
+    );
+}
