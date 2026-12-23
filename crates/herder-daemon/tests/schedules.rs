@@ -32,12 +32,12 @@ use herder_daemon::session::{AccountConfig, Accounts, Adapters, EventSink, Sessi
 use herder_daemon::worktree::Worktrees;
 use herder_daemon::ws::{Host, Tls};
 use herder_protocol::{
-    AccountHeadroom, AccountId, CommandBody, CommandResult, ErrorCode, HostFacts, HostHello,
-    HostId, HostMessage, HubMessage, HubWorkSettings, PermissionMode, PersonId,
-    PlacedSessionOutcome, PlacedSessionResult, Placement, PlacementId, PlacementSpec,
-    PlacementState, Project, ProjectId, Provider, REPLICATION_VERSION, Role, RunState, RunUpdate,
-    ScheduleId, ScheduleRun, ScheduleSpec, ScheduleTime, ScheduledJobs, SessionId, SessionStatus,
-    Timestamp, TurnId, UserId, WaitReason,
+    AccountHeadroom, AccountId, Attachment, Bytes, CommandBody, CommandResult, ErrorCode,
+    EventBody, HostFacts, HostHello, HostId, HostMessage, HubMessage, HubWorkSettings, Image,
+    ItemBody, PermissionMode, PersonId, PlacedSessionOutcome, PlacedSessionResult, Placement,
+    PlacementId, PlacementSpec, PlacementState, Project, ProjectId, PromptFile, Provider,
+    REPLICATION_VERSION, Role, RunState, RunUpdate, ScheduleId, ScheduleRun, ScheduleSpec,
+    ScheduleTime, ScheduledJobs, SessionId, SessionStatus, Timestamp, TurnId, UserId, WaitReason,
 };
 use herder_store::Store;
 use rustls::pki_types::ServerName;
@@ -610,6 +610,33 @@ impl HostDaemon {
             assert!(
                 tokio::time::Instant::now() < deadline,
                 "{session_id} stayed {now:?}, not {status:?}"
+            );
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
+
+    /// The text and attachments of `session_id`'s first prompt, once journaled.
+    async fn first_prompt(&self, session_id: &SessionId) -> (String, Vec<Attachment>) {
+        let deadline = tokio::time::Instant::now() + TIMEOUT;
+        loop {
+            let (sessions, id) = (self.sessions.clone(), session_id.clone());
+            let events = self
+                .runtime
+                .run(async move { sessions.read_since(&id, 0, 100).await.unwrap() })
+                .await;
+            let prompt = events.into_iter().find_map(|event| match event.body {
+                EventBody::ItemAdded { item } => match item.body {
+                    ItemBody::UserMessage { text, attachments } => Some((text, attachments)),
+                    _ => None,
+                },
+                _ => None,
+            });
+            if let Some(prompt) = prompt {
+                return prompt;
+            }
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "{session_id} was sent no prompt"
             );
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
@@ -1860,6 +1887,8 @@ fn best_machine(project_id: ProjectId) -> PlacementSpec {
         permission_mode: None,
         needs: Vec::new(),
         prompt: Some(PROMPT.into()),
+        images: Vec::new(),
+        files: Vec::new(),
     }
 }
 
@@ -2046,4 +2075,76 @@ async fn a_session_asked_for_on_the_best_machine_lands_where_the_rules_pick() {
     };
     assert_eq!(start.placement_id, marked.placement_id);
     drop((spare, steady));
+}
+
+/// A session's first prompt carries the images and files it was asked for with, text or none;
+/// what a prompt could not carry is refused at once, not sent to one machine after another.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_placed_session_starts_with_its_images_and_files() {
+    let tmp = tempfile::tempdir().unwrap();
+    let clock = TestClock::at("2027-01-15T02:59:00Z");
+    let hub = Hub::start(&tmp.path().join("hub"), 0, &clock).await;
+    let devbox = HostDaemon::start(
+        &tmp.path().join("devbox"),
+        "devbox",
+        "alice",
+        unmarked(),
+        hub.host_config("devbox"),
+    )
+    .await;
+    hub.online(&["devbox"]).await;
+
+    let png = b"\x89PNG\r\n\x1a\nscreenshot".to_vec();
+    let image = |data: Vec<u8>| Image {
+        media_type: "image/png".into(),
+        data: Bytes(data),
+    };
+    for prompt in [Some(PROMPT.to_owned()), None] {
+        let asked = place(
+            &hub.client,
+            PlacementSpec {
+                prompt: prompt.clone(),
+                images: vec![image(png.clone())],
+                files: vec![PromptFile {
+                    name: "notes.txt".into(),
+                    data: Bytes(b"8pt, not 12".to_vec()),
+                }],
+                ..best_machine(project())
+            },
+        )
+        .await;
+        let placed = placement_when(&hub, &asked.placement_id, |state| {
+            matches!(state, PlacementState::Placed { .. })
+        })
+        .await;
+        let PlacementState::Placed { session_id, .. } = placed.state else {
+            unreachable!();
+        };
+        let (text, attachments) = devbox.first_prompt(&session_id).await;
+        assert_eq!(text, prompt.unwrap_or_default());
+        let kept: Vec<_> = attachments
+            .iter()
+            .map(|kept| (kept.name.as_deref(), kept.size))
+            .collect();
+        assert_eq!(kept, [(None, png.len() as u64), (Some("notes.txt"), 11)]);
+    }
+
+    let refused = hub
+        .client
+        .send(
+            HostId::new("hub"),
+            CommandBody::PlaceSession {
+                spec: PlacementSpec {
+                    images: vec![image(b"not a png".to_vec())],
+                    ..best_machine(project())
+                },
+            },
+        )
+        .await;
+    assert!(
+        matches!(&refused, Err(herder_client_core::Error::Rejected { info })
+            if info.code == ErrorCode::BadRequest),
+        "{refused:?}"
+    );
+    assert_eq!(devbox.sessions().await.len(), 2);
 }

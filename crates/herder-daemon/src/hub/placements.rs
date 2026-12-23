@@ -8,7 +8,7 @@
 //!
 //! Each turn of [`Placements::run`], every [`TICK`] and on every change, each waiting request
 //! goes to the host the placement picks, which creates the session as the person and answers.
-//! A host that refuses, or does not answer within [`OFFER_TIMEOUT`], is passed over for that
+//! A host that refuses, or does not answer in time ([`answer_within`]), is passed over for that
 //! request for [`PASSED_FOR`], and the request waits again. While no host fits, the request
 //! waits with the first placement rule no host passes, for the person to see.
 //!
@@ -33,12 +33,18 @@ use tracing::info;
 use super::schedules::{Machines, OFFER_TIMEOUT, Schedules, Work};
 use crate::auth::Auth;
 use crate::fanout::Fanout;
+use crate::session::attachments;
 
 /// How often waiting requests are looked at besides when something changed.
 const TICK: Duration = Duration::from_secs(1);
 
 /// How long a host that refused a request, or did not answer, is passed over for it.
 const PASSED_FOR: Duration = Duration::from_secs(60);
+
+/// How fast a host is taken to receive a prompt's images and files at least, in bytes a
+/// second: it has that much longer than [`OFFER_TIMEOUT`] to answer, so a request is not sent
+/// to a second host while the first still reads it.
+const UPLOAD_RATE: u64 = 256 * 1024;
 
 /// How long a placed request stays listed.
 const KEPT_FOR: Duration = Duration::from_secs(10 * 60);
@@ -133,7 +139,7 @@ impl Placements {
                     {
                         info!(placement_id = %request.placement.placement_id, host_id = %host, "session placed on a host");
                         request.placement.state = PlacementState::Starting { host_id: host };
-                        request.answer_by = Some(now + OFFER_TIMEOUT);
+                        request.answer_by = Some(now + answer_within(&request.spec));
                     }
                 }
                 Err((reason, message)) => {
@@ -166,6 +172,9 @@ impl Placements {
                 };
                 request.answer_by = None;
                 request.placed_at = Some(now);
+                // The host has them now; the request stays listed without them.
+                request.spec.images = Vec::new();
+                request.spec.files = Vec::new();
             }
             PlacedSessionOutcome::Refused { message } => {
                 info!(placement_id = %result.placement_id, host_id = %host, %message, "a host refused a placed session");
@@ -212,6 +221,7 @@ impl Placements {
                 "a session's first prompt has some text, or is left out".into(),
             ));
         }
+        attachments::validate(&spec.images, &spec.files)?;
         let person_id = self.person(by)?;
         let placement = Placement {
             placement_id: PlacementId::new(ulid::Ulid::generate().to_string()),
@@ -291,6 +301,13 @@ impl Request {
             message: "the machine picked did not start it; trying another".into(),
         };
     }
+}
+
+/// How long a host has to answer a request for `spec`: longer the more it carries.
+fn answer_within(spec: &PlacementSpec) -> Duration {
+    let images = spec.images.iter().map(|image| image.data.0.len() as u64);
+    let files = spec.files.iter().map(|file| file.data.0.len() as u64);
+    OFFER_TIMEOUT + Duration::from_secs(images.chain(files).sum::<u64>() / UPLOAD_RATE)
 }
 
 fn error(code: ErrorCode, message: String) -> ErrorInfo {

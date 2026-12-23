@@ -21,7 +21,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    HostId, Need, PermissionMode, PersonId, PlacementId, ProjectId, Provider, SessionId, Timestamp,
+    HostId, Image, Need, PermissionMode, PersonId, PlacementId, ProjectId, PromptFile, Provider,
+    SessionId, Timestamp,
 };
 
 /// What a person asks for when they create a session on the best machine.
@@ -42,9 +43,17 @@ pub struct PlacementSpec {
     /// What the machine must be or have besides; empty when any will do.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub needs: Vec<Need>,
-    /// The session's first prompt, sent once it is created; absent for none.
+    /// The session's first prompt, sent once it is created; absent for none, or for one of
+    /// `images` and `files` alone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt: Option<String>,
+    /// Images sent with the first prompt, as [`crate::CommandBody::SendPrompt`] has them; the
+    /// hub refuses at once what `send_prompt` would refuse for its type or size.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<Image>,
+    /// Files sent with the first prompt, as `images` are.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<PromptFile>,
 }
 
 /// A request to create a session on the best machine, and where it stands.

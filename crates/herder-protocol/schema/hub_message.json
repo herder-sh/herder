@@ -2682,6 +2682,20 @@
       "description": "What a person asks for when they create a session on the best machine.",
       "type": "object",
       "properties": {
+        "files": {
+          "description": "Files sent with the first prompt, as `images` are.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PromptFile"
+          }
+        },
+        "images": {
+          "description": "Images sent with the first prompt, as [`crate::CommandBody::SendPrompt`] has them; the\nhub refuses at once what `send_prompt` would refuse for its type or size.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Image"
+          }
+        },
         "model": {
           "description": "Model, in the provider's own naming; absent for the provider's default.",
           "type": [
@@ -2712,7 +2726,7 @@
           "$ref": "#/$defs/ProjectId"
         },
         "prompt": {
-          "description": "The session's first prompt, sent once it is created; absent for none.",
+          "description": "The session's first prompt, sent once it is created; absent for none, or for one of\n`images` and `files` alone.",
           "type": [
             "string",
             "null"
