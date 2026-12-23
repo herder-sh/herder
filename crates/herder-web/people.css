@@ -472,6 +472,15 @@ button:disabled {
   font-size: 15px;
 }
 
+[data-sheet="add-device"] .segmented {
+  align-self: stretch;
+}
+
+[data-sheet="add-device"] .segment {
+  white-space: nowrap;
+  padding: 0 12px;
+}
+
 .instruction {
   font-weight: 550;
 }
