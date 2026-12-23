@@ -246,6 +246,9 @@ The owner decided:
 - **No duplicates:** `start_task` is refused with `conflict` while a task that is not dropped
   completes the item, as P42.6 refuses one with a run going. Older apps, which still list the
   item, get the same refusal.
+- While a native task that completes an item is open, active or blocked, `list_tasks` reports
+  the item as `running` with that task's `entry_id`, so older apps show it as under way, not
+  startable.
 - The hub makes the choice in one place, in `start_task` (built in P43.2), so it is easy to
   change. The apps show the row that comes back.
 
