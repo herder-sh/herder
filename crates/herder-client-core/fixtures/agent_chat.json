@@ -31,15 +31,6 @@
     "session_id": "01MAGENT0000000000000000AA",
     "seq": 3,
     "at": "2026-12-22T09:10:06Z",
-    "body": {
-      "type": "turn_started",
-      "turn_id": "t1"
-    }
-  },
-  {
-    "session_id": "01MAGENT0000000000000000AA",
-    "seq": 4,
-    "at": "2026-12-22T09:10:08Z",
     "by": "c9affe7f-7587-23c3-eb9f-e8b143520c7d",
     "body": {
       "type": "item_added",
@@ -51,6 +42,15 @@
           "text": "The settings page's padding is off on narrow windows. Get it fixed and merged."
         }
       }
+    }
+  },
+  {
+    "session_id": "01MAGENT0000000000000000AA",
+    "seq": 4,
+    "at": "2026-12-22T09:10:08Z",
+    "body": {
+      "type": "turn_started",
+      "turn_id": "t1"
     }
   },
   {
@@ -82,15 +82,6 @@
     "session_id": "01MAGENT0000000000000000AA",
     "seq": 7,
     "at": "2026-12-22T09:10:18Z",
-    "body": {
-      "type": "turn_started",
-      "turn_id": "t2"
-    }
-  },
-  {
-    "session_id": "01MAGENT0000000000000000AA",
-    "seq": 8,
-    "at": "2026-12-22T09:10:20Z",
     "by": "c9affe7f-7587-23c3-eb9f-e8b143520c7d",
     "body": {
       "type": "item_added",
@@ -115,6 +106,15 @@
           }
         }
       }
+    }
+  },
+  {
+    "session_id": "01MAGENT0000000000000000AA",
+    "seq": 8,
+    "at": "2026-12-22T09:10:20Z",
+    "body": {
+      "type": "turn_started",
+      "turn_id": "t2"
     }
   },
   {
@@ -184,15 +184,6 @@
     "session_id": "01MAGENT0000000000000000AA",
     "seq": 13,
     "at": "2026-12-22T09:10:34Z",
-    "body": {
-      "type": "turn_started",
-      "turn_id": "t3"
-    }
-  },
-  {
-    "session_id": "01MAGENT0000000000000000AA",
-    "seq": 14,
-    "at": "2026-12-22T09:10:36Z",
     "by": "c9affe7f-7587-23c3-eb9f-e8b143520c7d",
     "body": {
       "type": "item_added",
@@ -213,6 +204,15 @@
           }
         }
       }
+    }
+  },
+  {
+    "session_id": "01MAGENT0000000000000000AA",
+    "seq": 14,
+    "at": "2026-12-22T09:10:36Z",
+    "body": {
+      "type": "turn_started",
+      "turn_id": "t3"
     }
   },
   {
@@ -282,15 +282,6 @@
     "session_id": "01MAGENT0000000000000000AA",
     "seq": 19,
     "at": "2026-12-22T09:10:50Z",
-    "body": {
-      "type": "turn_started",
-      "turn_id": "t4"
-    }
-  },
-  {
-    "session_id": "01MAGENT0000000000000000AA",
-    "seq": 20,
-    "at": "2026-12-22T09:10:52Z",
     "by": "c9affe7f-7587-23c3-eb9f-e8b143520c7d",
     "body": {
       "type": "item_added",
@@ -311,6 +302,15 @@
           }
         }
       }
+    }
+  },
+  {
+    "session_id": "01MAGENT0000000000000000AA",
+    "seq": 20,
+    "at": "2026-12-22T09:10:52Z",
+    "body": {
+      "type": "turn_started",
+      "turn_id": "t4"
     }
   },
   {
@@ -396,15 +396,6 @@
     "session_id": "01MAGENT0000000000000000AA",
     "seq": 26,
     "at": "2026-12-22T09:11:08Z",
-    "body": {
-      "type": "turn_started",
-      "turn_id": "t5"
-    }
-  },
-  {
-    "session_id": "01MAGENT0000000000000000AA",
-    "seq": 27,
-    "at": "2026-12-22T09:11:10Z",
     "by": "c9affe7f-7587-23c3-eb9f-e8b143520c7d",
     "body": {
       "type": "item_added",
@@ -429,8 +420,8 @@
   },
   {
     "session_id": "01MAGENT0000000000000000AA",
-    "seq": 28,
-    "at": "2026-12-22T09:11:12Z",
+    "seq": 27,
+    "at": "2026-12-22T09:11:10Z",
     "by": "c9affe7f-7587-23c3-eb9f-e8b143520c7d",
     "body": {
       "type": "item_added",
@@ -442,6 +433,15 @@
           "text": "Thanks. Does the release still go out today?"
         }
       }
+    }
+  },
+  {
+    "session_id": "01MAGENT0000000000000000AA",
+    "seq": 28,
+    "at": "2026-12-22T09:11:12Z",
+    "body": {
+      "type": "turn_started",
+      "turn_id": "t5"
     }
   },
   {
