@@ -636,7 +636,7 @@ impl HostDaemon {
             }
             assert!(
                 tokio::time::Instant::now() < deadline,
-                "{session_id} was sent no prompt"
+                "the session was sent no prompt"
             );
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
