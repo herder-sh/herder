@@ -973,6 +973,11 @@ These follow OpenCode's permission panel, inline, replacing the prompt; the mock
 - **Waiting requests show elsewhere too.** While any request waits, the bottom bar shows
   `△ N waiting · I inbox`. A request for a session that isn't open also raises a toast.
 
+`/approve <code>` and `/browser <code>` sign a device in with the terminal's own passkey. The
+device is looked up first, and what its machine recorded prints above the passphrase line: what
+it calls itself, its address or why none is known, when it started, and "Approve only a login you
+started just now." When nothing waits with the code, no passphrase is asked.
+
 ### 5.4 Toasts
 
 Toasts are OpenCode's, one at a time:

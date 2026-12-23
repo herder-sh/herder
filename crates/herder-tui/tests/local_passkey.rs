@@ -267,7 +267,28 @@ async fn a_terminal_claims_a_machine_and_approves_with_its_own_passkey() {
         }
     });
     let code = code_rx.await.unwrap();
-    op(PersonOp::ApproveLogin(code)).await.unwrap();
+    // A code nothing waits with asks for no passphrase; the right one says which device waits.
+    let asked = keyboard.asked.load(Ordering::SeqCst);
+    let wrong = op(PersonOp::ApproveLogin("ZZZ-ZZZ".into()))
+        .await
+        .unwrap_err();
+    assert!(
+        format!("{wrong:#}").contains("no device is waiting"),
+        "{wrong:#}"
+    );
+    assert_eq!(keyboard.asked.load(Ordering::SeqCst), asked);
+    op(PersonOp::ApproveLogin(code.clone())).await.unwrap();
+    assert_eq!(keyboard.asked.load(Ordering::SeqCst), asked + 1);
+    let said = keyboard.said.lock().unwrap().last().unwrap().clone();
+    for part in [
+        code.as_str(),
+        "calls itself  herder-cli/test\n",
+        "address       127.0.0.1\n",
+        "(just now)\n",
+        "Approve only a login you started just now.",
+    ] {
+        assert!(said.contains(part), "{part}: {said}");
+    }
     logging_in.await.unwrap().unwrap();
     let sam = &people(&client, &host_id).await[0];
     assert_eq!(sam.devices.len(), 2);
@@ -466,6 +487,7 @@ async fn a_terminal_signs_a_browser_in_to_its_hub() {
         .to_owned();
 
     // The terminal approves it with the passkey, saying which browser and where.
+    let code_shown = code.clone();
     let (said, _) = passkey::person_op(
         &client,
         &prompted,
@@ -475,9 +497,16 @@ async fn a_terminal_signs_a_browser_in_to_its_hub() {
     .await
     .unwrap();
     assert_eq!(said, "signed that browser in to hub.example.test as you");
-    assert_eq!(
-        keyboard.said.lock().unwrap().last().unwrap(),
-        "sign in Firefox on Linux on hub.example.test"
+    let prompt = keyboard.said.lock().unwrap().last().unwrap().clone();
+    assert!(
+        prompt.ends_with("\nsign in Firefox on Linux on hub.example.test"),
+        "{prompt}"
+    );
+    assert!(prompt.contains(&code_shown), "{prompt}");
+    assert!(prompt.contains("(just now)\n"), "{prompt}");
+    assert!(
+        prompt.contains("Approve only a login you started just now."),
+        "{prompt}"
     );
     let again = passkey::person_op(&client, &prompted, &host_id, PersonOp::ApproveBrowser(code))
         .await
