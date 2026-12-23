@@ -1062,3 +1062,15 @@ and its `wg://hub/<hub address>` route; while it is off, the device forgets its 
 that route. A `SetRemoteAccess` sent through the client asks again at once, so the owner's own
 device follows the change without reconnecting. No wire change; removing the method moves
 `CLIENT_API_VERSION` to 32.
+
+### What a personal agent's chat shows
+
+A personal agent's session (`SessionHead::personal_agent`) gets notes from herder about the
+sessions it watches, as messages with an `AgentMessage`. `agent_turn_after(turn, event)` folds
+the session's events, in order, into its latest `AgentTurn`; an app keeps each turn's by
+`turn_id`. `AgentTurn::view` and `AgentTurn::item_view` say how the chat shows the turn and
+each of its items, unless the person asked to see the agent's activity: `Shown` as in any
+session; `Folded`, the note as one line, `note_line(item)`, that opens; or `Hidden`. A turn
+only a note started is hidden while it runs and when the agent answered it with `(quiet)` or
+nothing; a turn with a message of the person's never is, nor one that failed. A hidden turn
+does not mark the session done. The wire change, `AgentMessage.note`, is additive, as is this.

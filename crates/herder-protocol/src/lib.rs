@@ -79,9 +79,9 @@ pub use people::{
 pub use personal_agent::{
     DEFAULT_AGENT_NAME, LedgerEntry, LedgerEntrySpec, LedgerSession, LedgerStatus,
     MAX_AGENT_NAME_CHARS, MAX_AGENT_PROMPT_BYTES, MAX_LEDGER_ENTRIES, MAX_LEDGER_ENTRY_BYTES,
-    MAX_PERSONAL_FACT_CHARS, MAX_PERSONAL_FACTS, PersonalAgent, PersonalAgentCommand,
-    PersonalAgentCommandBody, PersonalAgentCommandResult, PersonalAgentOutcome, PersonalAgentStart,
-    PersonalFact,
+    MAX_PERSONAL_FACT_CHARS, MAX_PERSONAL_FACTS, NoteAbout, NoteRequest, NoteWithdrawal,
+    PersonalAgent, PersonalAgentCommand, PersonalAgentCommandBody, PersonalAgentCommandResult,
+    PersonalAgentOutcome, PersonalAgentStart, PersonalFact, QUIET_REPLY,
 };
 pub use placement::{
     PlacedSessionOutcome, PlacedSessionResult, PlacedSessionStart, Placement, PlacementSpec,

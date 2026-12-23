@@ -16,8 +16,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    CommandBody, CommandResult, ErrorInfo, FactId, HostId, LedgerEntryId, PersonId, SessionId,
-    Timestamp,
+    ApprovalId, CommandBody, CommandResult, ErrorInfo, FactId, HostId, LedgerEntryId, PersonId,
+    QuestionId, SessionId, Timestamp,
 };
 
 /// The name every personal agent on a hub has until its owners change the default, or its
@@ -290,6 +290,50 @@ pub enum PersonalAgentOutcome {
         /// Why.
         error: ErrorInfo,
     },
+}
+
+/// What a personal agent answers a note from herder with when its person need hear nothing of
+/// it: its chats get nothing, and the apps show neither the note nor this.
+pub const QUIET_REPLY: &str = "(quiet)";
+
+/// What a note from herder to a personal agent is about, for the apps and the agent's queue.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct NoteAbout {
+    /// What happened in a few plain words, for the person: "PR 1342 helper finished".
+    pub line: String,
+    /// The question or approval request it asks the agent to answer; absent for a note about
+    /// anything else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request: Option<NoteRequest>,
+}
+
+/// A question or approval request of the session a note is from.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum NoteRequest {
+    /// A question.
+    Question {
+        /// The question.
+        question_id: QuestionId,
+    },
+    /// An approval request.
+    Approval {
+        /// The request.
+        approval_id: ApprovalId,
+    },
+}
+
+/// Which queued notes a personal agent no longer needs.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct NoteWithdrawal {
+    /// The personal agent's session.
+    pub session_id: SessionId,
+    /// The session the notes are from.
+    pub sender_session_id: SessionId,
+    /// The request that was resolved; absent when the session's turn ended, which resolves
+    /// every request it had.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request: Option<NoteRequest>,
 }
 
 impl PersonalAgentOutcome {

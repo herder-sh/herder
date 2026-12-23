@@ -494,6 +494,37 @@ impl Tunnels {
     pub fn is_up(&self, id: &str) -> bool {}
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AgentTurn {
+    pub turn_id: TurnId,
+    pub noted: bool,
+    pub person: bool,
+    pub prompted: bool,
+    pub reached: bool,
+    pub ended: bool,
+    pub reply: Option<ItemId>,
+    pub quiet: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum AgentView {
+    Shown,
+    Folded,
+    Hidden,
+}
+
+impl AgentTurn {
+    pub fn view(&self) -> AgentView {}
+}
+
+impl AgentTurn {
+    pub fn item_view(&self, item: &Item) -> AgentView {}
+}
+
+pub fn agent_turn_after(turn: Option<AgentTurn>, event: &Event) -> Option<AgentTurn> {}
+
+pub fn note_line(item: &Item) -> String {}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CatalogModel {
     pub id: &'static str,

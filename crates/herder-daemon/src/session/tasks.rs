@@ -771,6 +771,7 @@ impl SessionManager {
             message_id,
             hop_count: hops + 1,
             permission_ceiling,
+            note: None,
         })
     }
 
