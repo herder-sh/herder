@@ -1731,6 +1731,7 @@ async fn the_hub_area_holds_devices_machines_and_providers_and_old_places_open_i
     press("2");
     find(&root, &selected("machines")).await;
     click(&root, "nav.sidebar .machines button[data-host]").await;
+    find(&root, ".machine-page").await;
     find(&root, &selected("machines")).await;
     click(&root, "nav.sidebar button[data-action=add-machine]").await;
     find(&root, &selected("machines")).await;

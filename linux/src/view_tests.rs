@@ -1038,6 +1038,39 @@ fn a_fleet_link_signs_in_to_its_hub_through_the_pass_it_carries() {
     );
 }
 
+/// A machine the hub lists that this device isn't signed in to shows on Overview too, with
+/// its Sign in, not only under Machines.
+#[gtk::test]
+fn hub_overview_shows_a_machine_this_device_is_not_signed_in_to() {
+    adw::init().expect("libadwaita initializes");
+    let window = MainWindow::new(None);
+    window.set_ops(Rc::new(FakeOps(Rc::default(), Rc::default())));
+    let mut machines = two_hubs();
+    let kiosk: herder_protocol::FleetHost = serde_json::from_value(serde_json::json!({
+        "host_id": "kiosk", "host_name": "kiosk", "online": true,
+        "last_seen": "2026-11-01T00:00:00Z", "fingerprint": "ef".repeat(32),
+        "addresses": ["10.0.9.9:7447"],
+    }))
+    .expect("a host");
+    machines[0].hosts.push(kiosk);
+    window.show_machines(&machines);
+    window.pick_for_test(crate::lists::Section::Hub);
+    window.root().present();
+    settle(Duration::from_millis(50));
+    let texts = window.hub_texts();
+    let at = |wanted: &str| {
+        texts
+            .iter()
+            .position(|text| text == wanted)
+            .unwrap_or_else(|| panic!("{wanted} in {texts:?}"))
+    };
+    assert!(
+        at("Not signed in") < at("kiosk") && at("kiosk") < at("Hubs"),
+        "{texts:?}"
+    );
+    assert!(has(&texts, "Sign in"), "{texts:?}");
+}
+
 #[gtk::test]
 fn hub_hangs_each_hubs_machines_under_it_with_its_remote_access() {
     adw::init().expect("libadwaita initializes");
@@ -1085,7 +1118,7 @@ fn hub_hangs_each_hubs_machines_under_it_with_its_remote_access() {
         "Hubs",
         "home-hub",
         "office-hub",
-        "In this hub",
+        "In your hubs",
         "Machines",
         "Remote access",
         card,
@@ -1105,6 +1138,7 @@ fn hub_hangs_each_hubs_machines_under_it_with_its_remote_access() {
         "spare",
     ]);
     assert!(!has(&window.hub_texts(), "Remote access"));
+    assert!(!has(&window.hub_texts(), "Not signed in"));
     let texts = window.hub_texts();
     for wanted in [
         "Connected\nReachable on its network only\nKeeps session copies, secrets and provider logins",

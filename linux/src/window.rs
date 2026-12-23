@@ -1538,7 +1538,8 @@ impl MainWindow {
         self.footer.set_visible(line.is_some());
     }
 
-    /// Opens the offline machine the stalled-work line names, or Hub when it names several.
+    /// Opens the offline machine the stalled-work line names, or Hub's Machines when it names
+    /// several.
     fn open_stalled(&self) {
         let host = {
             let state = self.state.borrow();
@@ -1548,8 +1549,12 @@ impl MainWindow {
             }
         };
         self.pick(Section::Hub);
-        if let Some(host) = host {
-            self.hub.open(&host);
+        match host {
+            Some(host) => self.hub.open(&host),
+            None => {
+                self.hub.pop_to_root();
+                self.hub.show_section(crate::hub::Section::Machines);
+            }
         }
     }
 
@@ -3082,6 +3087,30 @@ mod tests {
         window.open_stalled_work();
         assert_eq!(window.main_shown().as_deref(), Some("hub"));
         assert!(window.hub_texts().iter().any(|t| t == "box"));
+        // Work stalled on two machines opens Hub's Machines, which lists them both.
+        let mut other = machines[0].clone();
+        other.host_id = HostId::new("spare");
+        other.name = "spare".to_owned();
+        for head in &mut other.sessions {
+            head.host_id = None;
+        }
+        machines.push(other);
+        window.show_machines(&machines);
+        window.flush();
+        window.hub_pop_to_root_for_test();
+        window.hub_section_for_test(crate::hub::Section::Providers);
+        window.open_stalled_work();
+        let texts = window.hub_texts();
+        assert!(
+            texts
+                .iter()
+                .any(|t| t == "Hub and machines" || t == "Machines"),
+            "{texts:?}"
+        );
+        assert!(
+            texts.iter().any(|t| t == "box") && texts.iter().any(|t| t == "spare"),
+            "{texts:?}"
+        );
     }
 
     /// The demo's band says it is one, and Leave demo closes its window; the splash goes once

@@ -1208,14 +1208,9 @@ impl HubPage {
             self.page.remove(&group);
         }
         let groups = match section {
-            Section::Overview => self.overview(
-                structure,
-                left.len(),
-                reaches,
-                problems,
-                directory,
-                providers,
-            ),
+            Section::Overview => {
+                self.overview(structure, left, reaches, problems, directory, providers)
+            }
             Section::Devices => vec![self.devices(directory)],
             Section::Machines => self.machine_groups(structure, left),
             Section::Providers => vec![self.providers(providers)],
@@ -1226,12 +1221,12 @@ impl HubPage {
         self.state.borrow_mut().groups = groups;
     }
 
-    /// Overview: what needs you, each hub, what the other sections hold, remote access and the
-    /// updates.
+    /// Overview: what needs you, the machines this device isn't signed in to, each hub, what
+    /// the other sections hold, remote access and the updates.
     fn overview(
         &self,
         structure: &Structure,
-        left: usize,
+        left: &[FleetMachine],
         reaches: &[Reach],
         problems: &[Problem],
         directory: Option<&Directory>,
@@ -1244,6 +1239,24 @@ impl HubPage {
             problems.iter().cloned().partition(|p| !p.suggestion);
         if !needing.is_empty() {
             groups.push(needs_you::section(&needing, &fix));
+        }
+        // A sign-in that didn't finish stays in sight, with its Try again, not only under
+        // Machines.
+        let unsigned: Vec<&FleetMachine> = structure
+            .hubs
+            .iter()
+            .flat_map(|hub| &hub.unsigned)
+            .chain(left)
+            .collect();
+        if !unsigned.is_empty() {
+            let group = adw::PreferencesGroup::builder()
+                .title("Not signed in")
+                .description("Signing in to these didn’t finish on this computer.")
+                .build();
+            for machine in unsigned {
+                group.add(&self.unsigned_row(machine));
+            }
+            groups.push(group);
         }
         if !structure.hubs.is_empty() {
             let group = design::group(
@@ -1265,12 +1278,19 @@ impl HubPage {
             .iter()
             .map(|hub| 1 + hub.machines.len() + hub.unsigned.len())
             .sum::<usize>()
-            + left
+            + left.len()
             + structure.others.len();
         // Until the machines list their people, the devices are not known: no count is made up.
         let devices = directory.map(|d| d.devices.len());
         let accounts: usize = providers.iter().map(|p| p.accounts.len()).sum();
-        let held = design::group("In this hub", None);
+        let held = design::group(
+            if structure.hubs.len() > 1 {
+                "In your hubs"
+            } else {
+                "In this hub"
+            },
+            None,
+        );
         for (section, count) in [
             (
                 Section::Devices,
