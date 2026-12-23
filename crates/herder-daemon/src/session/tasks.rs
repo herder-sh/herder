@@ -41,8 +41,8 @@ use std::time::Duration;
 
 use herder_protocol::{
     AccountId, ChildCommandBody, CommandResult, ErrorInfo, Event, EventBody, NoteRequest,
-    PermissionMode, Provider, SecretError, SecretErrorCode, SecretRef, SessionId, SessionStatus,
-    UserId,
+    PermissionMode, Provider, ResolvedRequests, SecretError, SecretErrorCode, SecretRef, SessionId,
+    SessionStatus, UserId,
 };
 use herder_store::Session;
 use herder_tasktools::{
@@ -1036,7 +1036,8 @@ impl SessionManager {
                 },
             };
             self.command_remote(&caller, &child, body).await?;
-            if resolved.is_some() {
+            if let Some(request) = resolved {
+                let resolved = ResolvedRequests::Request { request };
                 self.withdraw_notes(&caller, child, resolved).await;
             }
             return Ok(());
