@@ -33,7 +33,9 @@
 //! scheduled jobs its person created report to it the same way when they end. The hub keeps
 //! each note in its database until the agent's machine says it took it: a note raised while
 //! the machine is away, or while the agent is being placed again, goes to the agent once its
-//! machine is back or it runs on another one.
+//! machine is back or it runs on another one. A note about a question or approval request is
+//! taken back once that is resolved, by whoever did, or its turn ends
+//! ([`PersonalAgents::withdraw`]): from the notes kept, and from the agent's queue.
 //!
 //! # Chats
 //!
@@ -64,10 +66,11 @@ use std::time::Duration;
 use herder_protocol::{
     AgentMessage, AgentPost, AgentPrompt, AgentPromptOutcome, AgentPromptResult, AgentStop,
     EventBody, HostId, HubMessage, ItemBody, JournalRecord, LedgerEntry, LedgerSession,
-    LedgerStatus, PermissionMode, PersonId, PersonalAgentStart, PersonalFact, PlacedSessionOutcome,
-    PlacedSessionResult, PlacementId, PromptId, QuestionId, Route, RunState, Schedule, ScheduleRun,
-    SessionId, SessionMessage, SessionMessageOutcome, SessionMessageRefusal, SessionMessageResult,
-    SessionStatus, SessionSummary, ThreadLink, UserId,
+    LedgerStatus, NoteAbout, NoteRequest, NoteWithdrawal, PermissionMode, PersonId,
+    PersonalAgentStart, PersonalFact, PlacedSessionOutcome, PlacedSessionResult, PlacementId,
+    PromptId, QuestionId, Route, RunState, Schedule, ScheduleRun, SessionId, SessionMessage,
+    SessionMessageOutcome, SessionMessageRefusal, SessionMessageResult, SessionStatus,
+    SessionSummary, ThreadLink, UserId,
 };
 use tokio::sync::{Notify, mpsc};
 use tokio::time::Instant;
@@ -629,10 +632,30 @@ impl PersonalAgents {
         if watching.is_empty() {
             return Ok(());
         }
-        for record in events {
-            let body = record.body.decode();
+        let events: Vec<_> = events
+            .into_iter()
+            .map(|record| {
+                let body = record.body.decode();
+                (record, body)
+            })
+            .collect();
+        for (at, (record, body)) in events.iter().enumerate() {
+            if let Some(resolved) = resolves(body) {
+                for (person, _) in &watching {
+                    self.withdraw(person, session, resolved.clone()).await?;
+                }
+            }
+            let request = asks(body);
+            // Resolved in the same batch, as after a reconnect: there is nothing to answer.
+            if request.is_some()
+                && events[at + 1..].iter().any(|(_, later)| {
+                    resolves(later).is_some_and(|resolved| about(&request, &resolved))
+                })
+            {
+                continue;
+            }
             // A session's first prompt opens its work, so it is not its person talking to it.
-            let opening = match direct(&record, &body) {
+            let opening = match direct(record, body) {
                 true => {
                     let (owner, id, seq) = (host.clone(), session.clone(), record.seq);
                     !blocking(&self.store, move |store| {
@@ -645,7 +668,7 @@ impl PersonalAgents {
             let text = {
                 let mut state = self.lock();
                 let turn = state.turns.entry(session.clone()).or_default();
-                follow(turn, &body);
+                follow(turn, body);
                 watching
                     .iter()
                     .map(|(person, helper)| {
@@ -654,11 +677,11 @@ impl PersonalAgents {
                                 .by
                                 .as_ref()
                                 .is_some_and(|by| by.as_str() == person.as_str());
-                        note_text(&summary, host, &body, turn, wrote, *helper)
+                        note_text(&summary, host, body, turn, wrote, *helper)
                     })
                     .collect::<Vec<_>>()
             };
-            for ((person, _), text) in watching.iter().zip(text) {
+            for ((person, helper), text) in watching.iter().zip(text) {
                 let Some(text) = text else { continue };
                 let hops = self.lock().turns.get(session).map_or(0, |turn| turn.hops);
                 let message = AgentMessage {
@@ -666,7 +689,10 @@ impl PersonalAgents {
                     message_id: format!("herder-note:{session}:{}", record.seq),
                     hop_count: hops + 1,
                     permission_ceiling: PermissionMode::FullAccess,
-                    note: None,
+                    note: Some(Box::new(NoteAbout {
+                        line: note_line(&summary, body, *helper),
+                        request: request.clone(),
+                    })),
                 };
                 self.send(person, AgentNote { text, message }).await?;
             }
@@ -710,7 +736,10 @@ impl PersonalAgents {
             message_id: format!("herder-run:{}", run.run_id),
             hop_count: 1,
             permission_ceiling: PermissionMode::FullAccess,
-            note: None,
+            note: Some(Box::new(NoteAbout {
+                line: format!("Scheduled job \"{}\" {state}", job.spec.name),
+                request: None,
+            })),
         };
         self.send(&person, AgentNote { text, message }).await
     }
@@ -728,6 +757,38 @@ impl PersonalAgents {
                 self.deliver(person, &agent, note);
             }
             _ => info!(%person, "a personal agent is away; a note waits for it"),
+        }
+        Ok(())
+    }
+
+    /// Takes back the notes about `session`'s request `resolved`, or about every one it had
+    /// with `None`: those kept for `person`'s agent, and those in its queue.
+    async fn withdraw(
+        &self,
+        person: &PersonId,
+        session: &SessionId,
+        resolved: Option<NoteRequest>,
+    ) -> anyhow::Result<()> {
+        let (owner, sender, request) = (person.clone(), session.clone(), resolved.clone());
+        blocking(&self.store, move |store| {
+            for note in store.agent_notes(&owner)? {
+                let message = &note.message;
+                if message.sender_session_id == sender && about(&asked_in(message), &request) {
+                    store.delete_agent_note(&owner, &message.message_id)?;
+                }
+            }
+            Ok(())
+        })
+        .await?;
+        if let Some(agent) = self.agent_of(person).0 {
+            self.schedules.send_to(
+                &agent.host_id,
+                HubMessage::WithdrawNote(NoteWithdrawal {
+                    session_id: agent.session_id,
+                    sender_session_id: session.clone(),
+                    request: resolved,
+                }),
+            );
         }
         Ok(())
     }
@@ -1286,6 +1347,68 @@ fn follow(turn: &mut Turn, body: &EventBody) {
             _ => {}
         },
         _ => {}
+    }
+}
+
+/// The request `body` asks someone to answer, if it does.
+pub(crate) fn asks(body: &EventBody) -> Option<NoteRequest> {
+    match body {
+        EventBody::QuestionAsked { question_id, .. } => Some(NoteRequest::Question {
+            question_id: question_id.clone(),
+        }),
+        EventBody::ApprovalRequested { approval_id, .. } => Some(NoteRequest::Approval {
+            approval_id: approval_id.clone(),
+        }),
+        _ => None,
+    }
+}
+
+/// The request the note `message` is about, if it is about one.
+pub(crate) fn asked_in(message: &AgentMessage) -> Option<NoteRequest> {
+    message.note.as_ref()?.request.clone()
+}
+
+/// The request `body` resolves: `Some(None)` for every one its session has, which end with
+/// their turn; `None` when it resolves none.
+pub(crate) fn resolves(body: &EventBody) -> Option<Option<NoteRequest>> {
+    match body {
+        EventBody::QuestionAnswered { question_id, .. } => Some(Some(NoteRequest::Question {
+            question_id: question_id.clone(),
+        })),
+        EventBody::ApprovalResolved { approval_id, .. } => Some(Some(NoteRequest::Approval {
+            approval_id: approval_id.clone(),
+        })),
+        EventBody::TurnCompleted { .. }
+        | EventBody::TurnFailed { .. }
+        | EventBody::TurnInterrupted { .. } => Some(None),
+        _ => None,
+    }
+}
+
+/// Whether `resolved`, as [`resolves`] has it, resolves the request `asked` that a note is
+/// about, if it is about one.
+pub(crate) fn about(asked: &Option<NoteRequest>, resolved: &Option<NoteRequest>) -> bool {
+    asked.is_some() && (resolved.is_none() || asked == resolved)
+}
+
+/// What a note about `body`, of `summary`'s session, says in a line for the person: "PR 1342
+/// helper finished".
+fn note_line(summary: &SessionSummary, body: &EventBody, helper: bool) -> String {
+    let kind = if helper { "helper" } else { "session" };
+    let name = match (
+        summary.prs.last(),
+        summary.title.as_ref().or(summary.task.as_ref()),
+    ) {
+        (Some(pr), _) => format!("PR {} {kind}", pr.number),
+        (None, Some(title)) => format!("{title} ({kind})"),
+        (None, None) => format!("A {kind}"),
+    };
+    match body {
+        EventBody::TurnFailed { .. } => format!("{name} stopped on an error"),
+        EventBody::QuestionAsked { .. } => format!("{name} asked a question"),
+        EventBody::ApprovalRequested { .. } => format!("{name} asked for approval"),
+        EventBody::ItemAdded { .. } => format!("You wrote to {name}").replace("to A ", "to a "),
+        _ => format!("{name} finished"),
     }
 }
 

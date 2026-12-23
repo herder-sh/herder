@@ -27,14 +27,16 @@ use std::time::Duration;
 
 use herder_protocol::{
     AgentMessage, CommandBody, CommandResult, ErrorCode as Command, HostMessage, HubMachine,
-    HubMessage, HubSessionsOutcome, HubSessionsRequest, PersonId, SessionAnswer, SessionAnswerBody,
-    SessionAnswerOutcome, SessionAnswerResult, SessionId, SessionMessage, SessionMessageOutcome,
-    SessionMessageRefusal, SessionMessageResult, UserId,
+    HubMessage, HubSessionsOutcome, HubSessionsRequest, NoteRequest, NoteWithdrawal, PersonId,
+    SessionAnswer, SessionAnswerBody, SessionAnswerOutcome, SessionAnswerResult, SessionId,
+    SessionMessage, SessionMessageOutcome, SessionMessageRefusal, SessionMessageResult, UserId,
 };
 use herder_tasktools::{ErrorCode, SendSessionOutput, ToolError};
 use tokio::sync::oneshot;
+use tracing::info;
 
 use super::SessionManager;
+use super::actor::Request;
 use super::remote_children::Asked;
 
 /// How long `overview` waits for the hub's session index.
@@ -240,7 +242,19 @@ impl SessionManager {
             return Some(Err(unreachable()));
         }
         Some(match tokio::time::timeout(SEND_TIMEOUT, answered).await {
-            Ok(Ok(SessionAnswerOutcome::Answered)) => Ok(CommandResult::Applied),
+            Ok(Ok(SessionAnswerOutcome::Answered)) => {
+                let resolved = match answer {
+                    SessionAnswerBody::Question { question_id, .. } => {
+                        NoteRequest::Question { question_id }
+                    }
+                    SessionAnswerBody::Approval { approval_id, .. } => {
+                        NoteRequest::Approval { approval_id }
+                    }
+                };
+                self.withdraw_notes(caller, session_id.clone(), Some(resolved))
+                    .await;
+                Ok(CommandResult::Applied)
+            }
             Ok(Ok(SessionAnswerOutcome::Refused { reason, message })) => {
                 Err(refused(reason, message))
             }
@@ -303,6 +317,18 @@ impl SessionManager {
                         }));
                 });
             }
+            HubMessage::WithdrawNote(NoteWithdrawal {
+                session_id,
+                sender_session_id,
+                request,
+            }) => {
+                let manager = self.clone();
+                tokio::spawn(async move {
+                    manager
+                        .withdraw_notes(&session_id, sender_session_id, request)
+                        .await;
+                });
+            }
             HubMessage::SessionMessage(message) => {
                 let manager = self.clone();
                 tokio::spawn(async move {
@@ -317,6 +343,20 @@ impl SessionManager {
                 });
             }
             _ => {}
+        }
+    }
+
+    /// Takes the notes about `sender`'s request `resolved`, or about every one it had with
+    /// `None`, off the queue of the personal agent `agent`.
+    pub(super) async fn withdraw_notes(
+        &self,
+        agent: &SessionId,
+        sender: SessionId,
+        resolved: Option<NoteRequest>,
+    ) {
+        let request = Request::WithdrawNotes { sender, resolved };
+        if let Err(error) = self.send(agent.clone(), None, request).await {
+            info!(session_id = %agent, "cannot take back a note: {}", error.message);
         }
     }
 
