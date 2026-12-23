@@ -1251,7 +1251,7 @@ impl HubPage {
         if !unsigned.is_empty() {
             let group = adw::PreferencesGroup::builder()
                 .title("Not signed in")
-                .description("Signing in to these didn’t finish on this computer.")
+                .description("This computer isn’t signed in to these yet.")
                 .build();
             for machine in unsigned {
                 group.add(&self.unsigned_row(machine));
@@ -1284,10 +1284,10 @@ impl HubPage {
         let devices = directory.map(|d| d.devices.len());
         let accounts: usize = providers.iter().map(|p| p.accounts.len()).sum();
         let held = design::group(
-            if structure.hubs.len() > 1 {
-                "In your hubs"
-            } else {
-                "In this hub"
+            match structure.hubs.len() {
+                0 => "Everything here",
+                1 => "In this hub",
+                _ => "In your hubs",
             },
             None,
         );

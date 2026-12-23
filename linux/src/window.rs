@@ -852,7 +852,13 @@ impl MainWindow {
 
     /// Shows `section` in the list pane, or Hub.
     fn pick(&self, section: Section) {
+        let entering_hub =
+            matches!(section, Section::Hub) && !matches!(self.state.borrow().section, Section::Hub);
         self.state.borrow_mut().section = section.clone();
+        // Hub opens on its Overview, as on the web, not on the section last left.
+        if entering_hub {
+            self.hub.show_section(crate::hub::Section::Overview);
+        }
         self.main.set_visible_child_name(match section {
             Section::Hub => "hub",
             Section::Integrations => "integrations",
@@ -3067,6 +3073,23 @@ mod tests {
         assert_eq!(window.sort_menu(), None);
     }
 
+    /// Hub opens on its Overview each time it is picked, not on the section last left.
+    #[gtk::test]
+    fn hub_opens_on_its_overview() {
+        let (window, _) = open();
+        show_fleet(&window);
+        window.pick_for_test(Section::Hub);
+        window.hub_section_for_test(crate::hub::Section::Providers);
+        window.flush();
+        assert!(window.hub_texts().iter().any(|t| t == "Provider accounts"));
+        window.pick_for_test(Section::Board);
+        window.pick_for_test(Section::Hub);
+        window.flush();
+        let texts = window.hub_texts();
+        assert!(!texts.iter().any(|t| t == "Provider accounts"), "{texts:?}");
+        assert!(texts.iter().any(|t| t == "Remote access"), "{texts:?}");
+    }
+
     /// The sidebar's foot says nothing while all is well, and names the offline machine
     /// open work waits on, opening its page.
     #[gtk::test]
@@ -3101,12 +3124,7 @@ mod tests {
         window.hub_section_for_test(crate::hub::Section::Providers);
         window.open_stalled_work();
         let texts = window.hub_texts();
-        assert!(
-            texts
-                .iter()
-                .any(|t| t == "Hub and machines" || t == "Machines"),
-            "{texts:?}"
-        );
+        assert!(texts.iter().any(|t| t == "Hub and machines"), "{texts:?}");
         assert!(
             texts.iter().any(|t| t == "box") && texts.iter().any(|t| t == "spare"),
             "{texts:?}"
