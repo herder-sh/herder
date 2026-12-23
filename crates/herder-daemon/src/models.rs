@@ -2,14 +2,19 @@
 //! day and cached in the data directory, so pickers and the price table follow providers'
 //! releases without a herder release. herder still curates the pickers: per provider, the
 //! newest model of each line it names. Clients keep a bundled list for a host without one.
+//!
+//! models.dev is a third party, so what it says is checked before it is used: a model id
+//! becomes a CLI argument, so only plain ids are kept, and names and prices must be sane.
 
 use std::collections::{BTreeMap, HashMap};
+use std::fmt;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use herder_adapters::price::{Price, Rates};
 use herder_protocol::{Provider, ProviderModel};
+use serde::de::{Deserializer, IgnoredAny, MapAccess, Visitor};
 use serde::{Deserialize, Serialize};
 use tracing::debug;
 
@@ -27,24 +32,26 @@ const FIRST_CHECK: Duration = Duration::from_secs(60);
 
 const TIMEOUT: Duration = Duration::from_secs(30);
 
-/// The most of models.dev herder reads; the whole database is a few megabytes.
-const MAX_BYTES: u64 = 64 * 1024 * 1024;
+/// The most of models.dev herder reads; the whole database is about 7 MB.
+const MAX_BYTES: u64 = 16 * 1024 * 1024;
 
-/// A line of models a picker offers: its models.dev family, and a few words on it.
+/// Whether the catalog is fetched over HTTPS only; this crate's tests serve it over plain
+/// HTTP on a local port.
+const HTTPS_ONLY: bool = !cfg!(test);
+
+/// The longest model name kept, in characters.
+const MAX_NAME_CHARS: usize = 100;
+
+/// A line of models a picker offers: its models.dev family, and a few words on it. While
+/// models.dev lists none of the family, as for Mythos, which only verified organizations
+/// get, the bundled catalog's model of the line is offered instead.
 struct Line {
     family: &'static str,
     detail: Option<&'static str>,
-    /// The model `(id, name)` offered while models.dev lists none of the family, for a line
-    /// limited to some accounts that it may leave out.
-    fallback: Option<(&'static str, &'static str)>,
 }
 
 const fn line(family: &'static str, detail: Option<&'static str>) -> Line {
-    Line {
-        family,
-        detail,
-        fallback: None,
-    }
+    Line { family, detail }
 }
 
 /// What herder offers of each provider: the models.dev provider whose models its CLI takes,
@@ -69,12 +76,7 @@ const CURATED: &[Curated] = &[
             line("claude-opus", None),
             line("claude-sonnet", Some("Fast, for everyday work")),
             line("claude-fable", None),
-            // Verified organizations only; models.dev does not list it.
-            Line {
-                family: "claude-mythos",
-                detail: Some("Verified organizations only"),
-                fallback: Some(("claude-mythos-5-2", "Claude Mythos 5.2")),
-            },
+            line("claude-mythos", Some("Verified organizations only")),
             line("claude-haiku", Some("Fastest")),
         ],
     },
@@ -173,37 +175,111 @@ struct TierKind {
 }
 
 impl CostRates {
-    /// The rates, a missing cache rate as plain input: models.dev names no discount.
+    /// The rates. A missing cache-read rate is plain input: models.dev names no discount. A
+    /// missing cache-write rate is free, as on OpenAI, whose input counts those tokens.
     fn rates(&self) -> Rates {
         Rates {
             input: self.input,
             output: self.output,
             cache_read: self.cache_read.unwrap_or(self.input),
-            cache_write: self.cache_write.unwrap_or(self.input),
+            cache_write: self.cache_write.unwrap_or(0.0),
         }
+    }
+
+    /// Whether every rate is a price: finite and not negative.
+    fn valid(&self) -> bool {
+        [
+            Some(self.input),
+            Some(self.output),
+            self.cache_read,
+            self.cache_write,
+        ]
+        .into_iter()
+        .flatten()
+        .all(|rate| rate.is_finite() && rate >= 0.0)
+    }
+}
+
+impl Cost {
+    fn valid(&self) -> bool {
+        self.rates.valid() && self.tiers.iter().all(|tier| tier.rates.valid())
+    }
+}
+
+impl Model {
+    /// `model` as read from models.dev, if herder may use it: its cost is dropped when it is
+    /// not a price, and the model when its id or name is not one.
+    fn checked(mut self) -> Option<Self> {
+        self.cost = self.cost.filter(Cost::valid);
+        (valid_id(&self.id) && valid_name(&self.name)).then_some(self)
+    }
+}
+
+/// Whether `id` is a plain model id, safe as a CLI's `--model` argument: letters, digits and
+/// `._:/[]-`, starting with a letter or digit, at most 128 characters.
+fn valid_id(id: &str) -> bool {
+    let mut bytes = id.bytes();
+    id.len() <= 128
+        && bytes.next().is_some_and(|b| b.is_ascii_alphanumeric())
+        && bytes.all(|b| b.is_ascii_alphanumeric() || b"._:/[]-".contains(&b))
+}
+
+/// Whether `name` can be shown as a model's name: not empty, short, and printable.
+fn valid_name(name: &str) -> bool {
+    !name.trim().is_empty()
+        && name.chars().count() <= MAX_NAME_CHARS
+        && !name.chars().any(char::is_control)
+}
+
+/// models.dev's providers herder reads, each as its models; the others are skipped unread.
+struct Wanted(BTreeMap<String, serde_json::Value>);
+
+impl<'de> Deserialize<'de> for Wanted {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        struct Any {
+            #[serde(default)]
+            models: serde_json::Value,
+        }
+        struct Providers;
+        impl<'de> Visitor<'de> for Providers {
+            type Value = Wanted;
+
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str("models.dev's providers")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Wanted, A::Error> {
+                let mut kept = BTreeMap::new();
+                while let Some(id) = map.next_key::<String>()? {
+                    if PRICED.contains(&id.as_str()) {
+                        kept.insert(id, map.next_value::<Any>()?.models);
+                    } else {
+                        map.next_value::<IgnoredAny>()?;
+                    }
+                }
+                Ok(Wanted(kept))
+            }
+        }
+        deserializer.deserialize_map(Providers)
     }
 }
 
 impl Catalog {
     /// models.dev's `api.json`, keeping only the providers herder offers or prices.
     pub fn parse(json: &str) -> Result<Self, String> {
-        #[derive(Deserialize)]
-        struct Any {
-            #[serde(default)]
-            models: serde_json::Value,
-        }
-        let all: BTreeMap<String, Any> =
+        let Wanted(all) =
             serde_json::from_str(json).map_err(|err| format!("not models.dev's JSON: {err}"))?;
         let mut kept = BTreeMap::new();
-        for (id, source) in all {
-            if !PRICED.contains(&id.as_str()) {
-                continue;
-            }
-            // A model herder cannot read is skipped, not the whole catalog.
-            let models = match source.models {
+        for (id, models) in all {
+            // A model herder cannot read or use is skipped, not the whole catalog.
+            let models = match models {
                 serde_json::Value::Object(models) => models
                     .into_iter()
-                    .filter_map(|(key, model)| Some((key, serde_json::from_value(model).ok()?)))
+                    .filter_map(|(key, model)| {
+                        let model = serde_json::from_value::<Model>(model).ok()?.checked()?;
+                        Some((key, model))
+                    })
                     .collect(),
                 _ => BTreeMap::new(),
             };
@@ -213,29 +289,14 @@ impl Catalog {
     }
 
     /// The models each provider's pickers offer: its aliases, then the newest model of each
-    /// line. A provider the catalog has none for is left out.
+    /// line, else the bundled catalog's. A provider the catalog has no line of is left out:
+    /// its bundled list serves as well.
     pub fn offered(&self) -> HashMap<Provider, Vec<ProviderModel>> {
         let mut offered = HashMap::new();
         for curated in CURATED {
             let Some(source) = self.0.get(curated.source) else {
                 continue;
             };
-            let lines: Vec<ProviderModel> = curated
-                .lines
-                .iter()
-                .filter_map(|line| {
-                    let (id, name) = match newest(source, line.family) {
-                        Some(model) => (model.id.as_str(), model.name.as_str()),
-                        None => line.fallback?,
-                    };
-                    Some(ProviderModel {
-                        id: format!("{}{id}", curated.prefix),
-                        name: name.to_owned(),
-                        detail: line.detail.map(str::to_owned),
-                    })
-                })
-                .collect();
-            // Fallbacks alone are no catalog: the bundled list serves better.
             if !curated
                 .lines
                 .iter()
@@ -251,7 +312,22 @@ impl Catalog {
                     name: (*name).to_owned(),
                     detail: detail.map(str::to_owned),
                 });
-            offered.insert(curated.provider.clone(), aliases.chain(lines).collect());
+            let lines = curated.lines.iter().filter_map(|line| {
+                let (id, name) = match newest(source, line.family) {
+                    Some(model) => (
+                        format!("{}{}", curated.prefix, model.id),
+                        model.name.clone(),
+                    ),
+                    None => bundled(&curated.provider, curated.prefix, line.family)?,
+                };
+                Some(ProviderModel {
+                    id,
+                    name,
+                    detail: line.detail.map(str::to_owned),
+                })
+            });
+            let models: Vec<ProviderModel> = aliases.chain(lines).collect();
+            offered.insert(curated.provider.clone(), models);
         }
         offered
     }
@@ -278,16 +354,28 @@ impl Catalog {
     }
 }
 
-/// The newest current model of `family` in `source`. A deprecated model is skipped, and so is
-/// a variant: a model whose id is another one's of the family plus a suffix, such as
+/// The bundled catalog's `(id, name)` for `provider`'s line of `family`: its first model whose
+/// id, without `prefix`, has every part of the family's name, as `gpt-6.1-sol` has `gpt-sol`'s.
+fn bundled(provider: &Provider, prefix: &str, family: &str) -> Option<(String, String)> {
+    let entry = herder_client_core::catalog_entry(provider)?;
+    let model = entry.models.iter().find(|model| {
+        let id = model.id.strip_prefix(prefix).unwrap_or(model.id);
+        let parts: Vec<&str> = id.split('-').collect();
+        family.split('-').all(|part| parts.contains(&part))
+    })?;
+    Some((model.id.to_owned(), model.name.to_owned()))
+}
+
+/// The newest current model of `family` in `source`. A deprecated or beta model is skipped,
+/// and so is a variant: a model whose id is another one's of the family plus a suffix, such as
 /// `-healthcare` or a `-YYYYMMDD` snapshot, but not a version's next number (`claude-opus-5`
-/// and `claude-opus-5-6`).
+/// and `claude-opus-5-6`). Of models released the same day, the higher version wins.
 fn newest<'a>(source: &'a Source, family: &str) -> Option<&'a Model> {
     let family: Vec<&Model> = source
         .models
         .values()
         .filter(|model| model.family.as_deref() == Some(family))
-        .filter(|model| model.status.as_deref() != Some("deprecated"))
+        .filter(|model| !matches!(model.status.as_deref(), Some("deprecated" | "beta")))
         .collect();
     family
         .iter()
@@ -302,8 +390,16 @@ fn newest<'a>(source: &'a Source, family: &str) -> Option<&'a Model> {
                     })
             })
         })
-        .max_by(|a, b| (&a.release_date, &b.id).cmp(&(&b.release_date, &a.id)))
+        .max_by_key(|model| (&model.release_date, version(&model.id), &model.id))
         .copied()
+}
+
+/// The numbers in `id`, in order, so `claude-opus-5-1` ([5, 1]) is above `claude-opus-5` ([5])
+/// and `gpt-6.2` above `gpt-6`.
+fn version(id: &str) -> Vec<u64> {
+    id.split(|c: char| !c.is_ascii_digit())
+        .filter_map(|digits| digits.parse().ok())
+        .collect()
 }
 
 /// The cached catalog at `path`; `None` when there is none or it cannot be read.
@@ -314,19 +410,23 @@ pub fn load(path: &Path) -> Option<Catalog> {
         .ok()
 }
 
-/// Whether the catalog cached at `path` is missing or older than [`MAX_AGE`].
+/// Whether the catalog cached at `path` is missing, older than [`MAX_AGE`], or cannot be
+/// read, as a truncated file or one an older herder wrote.
 fn stale(path: &Path) -> bool {
-    std::fs::metadata(path)
+    let old = std::fs::metadata(path)
         .and_then(|meta| meta.modified())
         .ok()
         .and_then(|at| SystemTime::now().duration_since(at).ok())
-        .is_none_or(|age| age > MAX_AGE)
+        .is_none_or(|age| age > MAX_AGE);
+    old || load(path).is_none()
 }
 
-/// Fetches the catalog from `url` and caches it at `path`. Blocks on the network.
+/// Fetches the catalog from `url` and caches it at `path`, whole or not at all. Blocks on the
+/// network.
 pub fn fetch(url: &str, path: &Path) -> Result<Catalog, String> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(TIMEOUT))
+        .https_only(HTTPS_ONLY)
         .build()
         .into();
     let mut body = String::new();
@@ -341,7 +441,10 @@ pub fn fetch(url: &str, path: &Path) -> Result<Catalog, String> {
         .map_err(|err| format!("cannot read {url}: {err}"))?;
     let catalog = Catalog::parse(&body)?;
     let json = serde_json::to_string(&catalog).map_err(|err| err.to_string())?;
-    std::fs::write(path, json).map_err(|err| format!("cannot cache {}: {err}", path.display()))?;
+    let cannot = |err: std::io::Error| format!("cannot cache {}: {err}", path.display());
+    let partial = path.with_extension("json.partial");
+    std::fs::write(&partial, json).map_err(cannot)?;
+    std::fs::rename(&partial, path).map_err(cannot)?;
     Ok(catalog)
 }
 
@@ -371,11 +474,11 @@ pub async fn run(
     }
 }
 
-/// Fetches the catalog from `url` into `path` and uses it, when the cached one is missing or
-/// older than [`MAX_AGE`] and this host has a provider CLI to offer models for. A failed fetch
-/// keeps the last catalog.
+/// Fetches the catalog from `url` into `path` and uses it, when the cached one is [`stale`]
+/// and this host has a provider CLI to offer models for. A failed fetch keeps the last
+/// catalog.
 async fn refresh(url: &str, path: &Path, providers: &Providers) {
-    if !stale(path) || !providers.snapshot().iter().any(|status| status.installed) {
+    if !providers.snapshot().iter().any(|status| status.installed) || !stale(path) {
         return;
     }
     let fetched = {
@@ -422,7 +525,8 @@ mod tests {
                 "claude-haiku-5-5"
             ]
         );
-        // models.dev lists no Mythos, which verified organizations still get.
+        // models.dev lists no Mythos, which verified organizations still get: the bundled
+        // catalog's stands in.
         let mythos = &offered[&Provider::Claude][4];
         assert_eq!(mythos.name, "Claude Mythos 5.2");
         assert_eq!(
@@ -466,41 +570,82 @@ mod tests {
         let (size, long) = haiku.tiers[0];
         assert_eq!(size, 100_000);
         assert_eq!((long.input, long.output, long.cache_read), (0.5, 2.5, 0.05));
-        // OpenAI names no cache-write rate for some models: writes cost plain input.
+        // OpenAI names no cache-write rate: its input already counts those tokens.
         let mini = &prices["gpt-5.4-mini"];
-        assert_eq!(mini.rates.cache_write, mini.rates.input);
+        assert_eq!(mini.rates.cache_write, 0.0);
         // A provider herder does not price is not read.
         assert!(!prices.contains_key("x"));
     }
 
     #[test]
-    fn a_mythos_models_dev_lists_replaces_the_fallback() {
-        let json = r#"{"anthropic": {"models": {
-            "claude-mythos-6": {"id": "claude-mythos-6", "name": "Claude Mythos 6",
-                "family": "claude-mythos", "release_date": "2027-01-01"}
-        }}}"#;
-        let offered = Catalog::parse(json).unwrap().offered();
-        assert_eq!(
-            ids(&offered[&Provider::Claude]),
-            ["opus", "claude-mythos-6"]
-        );
-    }
-
-    #[test]
-    fn a_model_herder_cannot_read_is_skipped() {
+    fn a_line_models_dev_lacks_offers_the_bundled_model() {
         let json = r#"{"anthropic": {"models": {
             "claude-opus-9": {"id": "claude-opus-9", "name": "Claude Opus 9",
                 "family": "claude-opus", "release_date": "2027-01-01"},
+            "claude-mythos-6": {"id": "claude-mythos-6", "name": "Claude Mythos 6",
+                "family": "claude-mythos", "release_date": "2027-01-01"},
             "broken": {"id": 7}
         }}}"#;
         let offered = Catalog::parse(json).unwrap().offered();
         assert_eq!(
             ids(&offered[&Provider::Claude]),
-            ["opus", "claude-opus-9", "claude-mythos-5-2"]
+            [
+                "opus",
+                "claude-opus-9",
+                "claude-sonnet-5-6",
+                "claude-fable-5-2",
+                "claude-mythos-6",
+                "claude-haiku-5-5"
+            ]
         );
         assert!(Catalog::parse("not json").is_err());
+        // Bundled models alone are no catalog: the clients' bundled list serves.
         let empty = Catalog::parse(r#"{"anthropic": {"models": {}}}"#).unwrap();
         assert!(empty.offered().is_empty());
+    }
+
+    #[test]
+    fn ids_names_and_prices_that_are_not_plain_are_dropped() {
+        // `id` and `name` as JSON writes them.
+        let model = |id: &str, name: &str, input: &str| {
+            format!(
+                r#""{id}": {{"id": "{id}", "name": "{name}", "family": "claude-opus",
+                    "release_date": "2027-01-01", "cost": {{"input": {input}, "output": 1}}}}"#
+            )
+        };
+        let json = format!(
+            r#"{{"anthropic": {{"models": {{{}, {}, {}, {}, {}}}}}}}"#,
+            model("--dangerously-skip-permissions", "Flag", "1"),
+            model(r"claude-opus-9\u001b[31m", "Escape", "1"),
+            model("claude-opus-10", &"Long ".repeat(30), "1"),
+            model("claude-opus-11", "Claude Opus 11", "-1"),
+            model("claude-opus-12[1m]", "Claude Opus 12", "1"),
+        );
+        let catalog = Catalog::parse(&json).unwrap();
+        // The models with a bad id or name are gone; a bad price drops only the price.
+        let mut kept: Vec<&str> = catalog.0["anthropic"]
+            .models
+            .keys()
+            .map(String::as_str)
+            .collect();
+        kept.sort_unstable();
+        assert_eq!(kept, ["claude-opus-11", "claude-opus-12[1m]"]);
+        let prices = catalog.prices();
+        assert_eq!(prices.keys().collect::<Vec<_>>(), ["claude-opus-12[1m]"]);
+    }
+
+    #[test]
+    fn beta_models_are_skipped_and_a_same_day_higher_version_wins() {
+        let json = r#"{"anthropic": {"models": {
+            "claude-opus-5": {"id": "claude-opus-5", "name": "Claude Opus 5",
+                "family": "claude-opus", "release_date": "2027-01-01"},
+            "claude-opus-5-1": {"id": "claude-opus-5-1", "name": "Claude Opus 5.1",
+                "family": "claude-opus", "release_date": "2027-01-01"},
+            "claude-opus-6": {"id": "claude-opus-6", "name": "Claude Opus 6",
+                "family": "claude-opus", "release_date": "2027-02-01", "status": "beta"}
+        }}}"#;
+        let offered = Catalog::parse(json).unwrap().offered();
+        assert_eq!(offered[&Provider::Claude][1].id, "claude-opus-5-1");
     }
 
     /// Serves `body` once over HTTP on a local port, as models.dev would.
@@ -531,6 +676,9 @@ mod tests {
         assert_eq!(fetched, catalog());
         assert_eq!(load(&path), Some(fetched));
         assert!(!stale(&path));
+        // Written whole: nothing is left beside it.
+        let files = std::fs::read_dir(dir.path()).unwrap().count();
+        assert_eq!(files, 1);
         let old = SystemTime::now() - MAX_AGE - Duration::from_secs(60);
         std::fs::File::options()
             .write(true)
@@ -566,14 +714,22 @@ mod tests {
             .models
     }
 
+    /// A catalog of one made-up model, so a test that applies it prices no real model.
+    const TINY: &str = r#"{"anthropic": {"models": {"claude-opus-99": {"id": "claude-opus-99",
+        "name": "Claude Opus 99", "family": "claude-opus", "release_date": "2099-01-01",
+        "cost": {"input": 1, "output": 2}}}}}"#;
+
     #[tokio::test]
     async fn a_host_with_a_provider_cli_fetches_the_catalog_and_offers_it() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("models.json");
         let providers = providers(dir.path(), true);
-        refresh(&serve(RECORDED), &path, &providers).await;
+        refresh(&serve(TINY), &path, &providers).await;
         assert!(path.exists());
-        assert_eq!(claude_models(&providers)[0].id, "opus");
+        assert_eq!(
+            ids(&claude_models(&providers)[..2]),
+            ["opus", "claude-opus-99"]
+        );
     }
 
     #[tokio::test]
@@ -581,8 +737,44 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("models.json");
         let providers = providers(dir.path(), false);
-        refresh(&serve(RECORDED), &path, &providers).await;
+        refresh(&serve(TINY), &path, &providers).await;
         assert!(!path.exists());
         assert!(claude_models(&providers).is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_cache_that_cannot_be_read_is_fetched_again_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("models.json");
+        std::fs::write(&path, r#"{"anthropic": {"mod"#).unwrap();
+        let providers = providers(dir.path(), true);
+        refresh(&serve(TINY), &path, &providers).await;
+        assert!(load(&path).is_some());
+        assert_eq!(claude_models(&providers)[1].id, "claude-opus-99");
+    }
+
+    #[tokio::test]
+    async fn the_daemon_offers_its_cached_catalog_as_it_starts() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("models.json");
+        std::fs::write(
+            &path,
+            serde_json::to_string(&Catalog::parse(TINY).unwrap()).unwrap(),
+        )
+        .unwrap();
+        // No CLI, so nothing is fetched: what is offered comes from the cache.
+        let providers = providers(dir.path(), false);
+        let shutdown = tokio_util::sync::CancellationToken::new();
+        let running = tokio::spawn(run(path, providers.clone(), shutdown.clone()));
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while claude_models(&providers).is_empty() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(claude_models(&providers)[1].id, "claude-opus-99");
+        shutdown.cancel();
+        running.await.unwrap();
     }
 }
