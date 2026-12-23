@@ -1,12 +1,20 @@
-//! Tasks (`docs/specs/trackers.md`, "Where people see it"), as the Mac app's `TasksView`: the
-//! Basecamp to-dos and Jira issues of every hub this device is on, in two sections, **Assigned
-//! to me** and **For the agent**, each grouped by herder project with the tracker projects no
-//! herder project takes tasks from last. Each task shows its tracker, title and state, links
-//! to its session and pull request, opens its page, and has **Start** while it is not running;
-//! one of an unlinked tracker project asks which herder project to run it in.
+//! Tasks (`docs/specs/agent-todos.md`, "One list of tasks"), as the Mac app's `TasksView`: one
+//! list of the person's native tasks, which their agent keeps in its ledger, and the Basecamp
+//! to-dos and Jira issues of every hub this device is on that no native task references. It is
+//! in sections: **Under way**, the native tasks not finished; **Assigned to me** and **For the
+//! agent**, the tracker items, each grouped by herder project with the tracker projects no
+//! herder project takes tasks from last; and **Done**, the finished native tasks.
 //!
-//! Nothing pushes tasks to the apps: the page asks each hub with `list_tasks` when it shows,
-//! on Reload, every 30 seconds while it or a project's list shows, and after a Start.
+//! A native task is read-only here: the agent owns it. Its row shows its goal, status, whether
+//! it stalled and what it waits on; opened, its sessions, references, evidence, the message it
+//! came from and a write-back that failed. A tracker item shows its tracker, title and state,
+//! links to its session and pull request, opens its page, and has **Start** while it is not
+//! running; one of an unlinked tracker project asks which herder project to run it in. An item
+//! a native task references shows only as that task's reference.
+//!
+//! Nothing pushes tasks to the apps: the page asks each hub with `list_ledger` and `list_tasks`
+//! when it shows, on Reload, every 30 seconds while it or a project's list shows, and after a
+//! Start.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -16,8 +24,9 @@ use adw::prelude::*;
 use gtk::glib;
 use herder_client_core::{ConnectionState, Machine};
 use herder_protocol::{
-    CommandBody, CommandResult, HostId, ProjectId, SessionId, TaskSection, TaskState, Tracker,
-    TrackerTask,
+    CommandBody, CommandResult, HostId, LedgerEntry, LedgerEntryId, LedgerRef, LedgerRefRole,
+    LedgerRefTarget, LedgerStatus, LedgerWait, LedgerWriteBack, LedgerWriteBackState, ProjectId,
+    SessionId, TaskRef, TaskSection, TaskState, Tracker, TrackerTask,
 };
 
 use crate::design::{self, Kind, Tone};
@@ -85,10 +94,13 @@ pub fn startable(state: TaskState) -> bool {
     !matches!(state, TaskState::Queued | TaskState::Running)
 }
 
-/// What a task's row says under its title: its state, the tracker project when the group does
-/// not say it, the hub when there are several, and why it failed.
+/// What a task's row says under its title: its tracker, its state, the tracker project when the
+/// group does not say it, the hub when there are several, and why it failed.
 pub fn task_status(task: &HubTask, hub_name: Option<&str>) -> String {
-    let mut parts = vec![state_words(task.task.state).0.to_owned()];
+    let mut parts = vec![
+        crate::trackers::name(task.task.task.tracker).to_owned(),
+        state_words(task.task.state).0.to_owned(),
+    ];
     if task.task.project_id.is_some() {
         parts.push(task.task.tracker_project_name.clone());
     }
@@ -200,8 +212,8 @@ pub fn count_button() -> gtk::Button {
     button
 }
 
-/// Why a Start failed, in plain words: the hub's reason as a sentence after what failed.
-pub fn start_error(title: &str, why: &str) -> String {
+/// `why` as a sentence: capitalised, with its full stop.
+fn sentence(why: &str) -> String {
     let why = why.trim();
     let mut chars = why.chars();
     let mut sentence: String = chars
@@ -211,7 +223,203 @@ pub fn start_error(title: &str, why: &str) -> String {
     if !sentence.ends_with(['.', '!', '?']) {
         sentence.push('.');
     }
-    format!("Couldn’t start “{title}”. {sentence}")
+    sentence
+}
+
+/// Why a Start failed, in plain words: the hub's reason as a sentence after what failed.
+pub fn start_error(title: &str, why: &str) -> String {
+    format!("Couldn’t start “{title}”. {}", sentence(why))
+}
+
+/// What **Start** on a tracker item sends its hub: P42's `start_task`, a hand run of it. This is
+/// the one place that decides what Start does (the spec's open question).
+pub fn start_command(task: &HubTask, project: Option<ProjectId>) -> CommandBody {
+    CommandBody::StartTask {
+        tracker: task.task.task.tracker,
+        task_id: task.task.task.task_id.clone(),
+        project_id: project,
+    }
+}
+
+/// A native task as a hub listed it: an entry of the person's agent's ledger.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HubEntry {
+    pub hub: HostId,
+    pub entry: LedgerEntry,
+}
+
+/// A native task's status word, and its dot's tone.
+pub fn native_words(status: LedgerStatus) -> (&'static str, Tone) {
+    match status {
+        LedgerStatus::Open => ("Open", Tone::Neutral),
+        LedgerStatus::Active => ("Active", Tone::Success),
+        LedgerStatus::Blocked => ("Blocked", Tone::Warning),
+        LedgerStatus::Done => ("Done", Tone::Info),
+        LedgerStatus::Dropped => ("Dropped", Tone::Neutral),
+    }
+}
+
+/// A native task's dot: a stalled one's is red, else its status's.
+pub fn native_tone(entry: &LedgerEntry) -> Tone {
+    if entry.stalled {
+        Tone::Danger
+    } else {
+        native_words(entry.spec.status).1
+    }
+}
+
+/// Whether a native task is finished: done or dropped.
+pub fn finished(status: LedgerStatus) -> bool {
+    matches!(status, LedgerStatus::Done | LedgerStatus::Dropped)
+}
+
+/// What a native task waits on, in plain words.
+pub fn waits_on(wait: &LedgerWait) -> String {
+    match wait {
+        LedgerWait::Session { .. } => "Waits on a session".to_owned(),
+        LedgerWait::Question { .. } => "Waits on your answer".to_owned(),
+        LedgerWait::Pr { .. } => "Waits on a pull request".to_owned(),
+        LedgerWait::Text { text } => format!("Waits on {}", text.trim()),
+        LedgerWait::Unknown => "Waits on something".to_owned(),
+    }
+}
+
+/// Why a write-back to a tracker did not happen, for the person; none for one that did.
+pub fn write_back_failure(write_back: &LedgerWriteBack) -> Option<String> {
+    match &write_back.state {
+        LedgerWriteBackState::Failed { reason } => Some(format!(
+            "Couldn’t update {} {}. {}",
+            crate::trackers::name(write_back.task.tracker),
+            write_back.task.task_id,
+            sentence(reason)
+        )),
+        LedgerWriteBackState::Done { .. } => None,
+    }
+}
+
+/// What a native task's row says under its goal, beside its status: whether it stalled, what
+/// it waits on, that a tracker was not updated, and its hub when there are several.
+pub fn native_status(entry: &HubEntry, hub_name: Option<&str>) -> String {
+    let entry_ = &entry.entry;
+    let mut parts: Vec<String> = Vec::new();
+    if entry_.stalled {
+        parts.push("Stalled".to_owned());
+    }
+    if let Some(wait) = &entry_.spec.blocked_on {
+        parts.push(waits_on(wait));
+    }
+    if entry_
+        .write_backs
+        .iter()
+        .any(|w| write_back_failure(w).is_some())
+    {
+        parts.push("Tracker not updated".to_owned());
+    }
+    if let Some(hub) = hub_name {
+        parts.push(format!("on {hub}"));
+    }
+    parts.join(" · ")
+}
+
+/// Whether `entry` references the tracker item `task`, in either role.
+pub fn references(entry: &LedgerEntry, task: &TaskRef) -> bool {
+    entry.spec.refs.iter().any(|r| match &r.target {
+        LedgerRefTarget::Task(t) => t.tracker == task.tracker && t.task_id == task.task_id,
+        LedgerRefTarget::Url(_) => false,
+    })
+}
+
+/// The tracker items no native task references, in their order: a referenced one shows only as
+/// its task's reference.
+pub fn unreferenced(tasks: &[HubTask], entries: &[HubEntry]) -> Vec<HubTask> {
+    tasks
+        .iter()
+        .filter(|t| !entries.iter().any(|e| references(&e.entry, &t.task.task)))
+        .cloned()
+        .collect()
+}
+
+/// The native tasks Tasks shows, under way and finished (of the herder project `only`, when
+/// given: those referencing one of its tracker items). Those under way keep the order their
+/// hub listed them in; the finished ones are last changed first.
+pub fn native(
+    entries: &[HubEntry],
+    tasks: &[HubTask],
+    only: Option<&ProjectId>,
+) -> (Vec<HubEntry>, Vec<HubEntry>) {
+    let shown = entries.iter().filter(|e| {
+        only.is_none_or(|only| {
+            tasks.iter().any(|t| {
+                t.task.project_id.as_ref() == Some(only) && references(&e.entry, &t.task.task)
+            })
+        })
+    });
+    let (mut done, under_way): (Vec<HubEntry>, Vec<HubEntry>) =
+        shown.cloned().partition(|e| finished(e.entry.spec.status));
+    done.sort_by_key(|e| std::cmp::Reverse(e.entry.updated_at));
+    (under_way, done)
+}
+
+/// A reference's role, as its row says it.
+pub fn role_word(role: LedgerRefRole) -> &'static str {
+    match role {
+        LedgerRefRole::Completes => "Completes",
+        LedgerRefRole::Related => "Related",
+    }
+}
+
+/// A reference's row: its title, what it says under it, and the page it opens. A tracker item
+/// takes its title and state from its listing when it has none of its own.
+pub fn ref_words(reference: &LedgerRef, tasks: &[HubTask]) -> (String, String, String) {
+    let role = role_word(reference.role);
+    match &reference.target {
+        LedgerRefTarget::Task(task) => {
+            let listed = tasks.iter().find(|t| {
+                t.task.task.tracker == task.tracker && t.task.task.task_id == task.task_id
+            });
+            let name = crate::trackers::name(task.tracker);
+            let title = reference
+                .title
+                .clone()
+                .or_else(|| listed.map(|t| t.task.title.clone()))
+                .unwrap_or_else(|| format!("{name} {}", task.task_id));
+            let mut parts = vec![role.to_owned(), name.to_owned()];
+            if let Some(listed) = listed {
+                parts.push(state_words(listed.task.state).0.to_owned());
+            }
+            (title, parts.join(" · "), task.url.clone())
+        }
+        LedgerRefTarget::Url(url) => (
+            reference.title.clone().unwrap_or_else(|| url.clone()),
+            format!("{role} · Link"),
+            url.clone(),
+        ),
+    }
+}
+
+/// Where a native task came from: the person's messages in their agent's chat, which it does
+/// not link to one by one. None when it names none.
+pub fn from_words(count: usize) -> Option<String> {
+    match count {
+        0 => None,
+        1 => Some("From your message in the agent’s chat".to_owned()),
+        n => Some(format!("From {n} of your messages in the agent’s chat")),
+    }
+}
+
+/// Whether a piece of evidence is a link to open.
+pub fn is_link(evidence: &str) -> bool {
+    evidence.starts_with("https://") || evidence.starts_with("http://")
+}
+
+/// A session's name, as the machines list it: its title, its task, or "Session".
+pub fn session_name(machines: &[Machine], session: &SessionId) -> String {
+    machines
+        .iter()
+        .flat_map(|m| &m.sessions)
+        .find(|head| &head.session_id == session)
+        .and_then(|head| head.title.clone().or_else(|| head.task.clone()))
+        .unwrap_or_else(|| "Session".to_owned())
 }
 
 /// The hubs Tasks asks: those this device is on, connected.
@@ -249,8 +457,12 @@ struct State {
     refusal: Option<String>,
     /// Told when the tasks change, for the projects' counts.
     changed: Option<Rc<dyn Fn()>>,
-    /// What each hub last answered, in the machines' order.
+    /// What each hub last answered to `list_tasks`, in the machines' order.
     read: Vec<(HostId, Result<Vec<TrackerTask>, String>)>,
+    /// What each hub last answered to `list_ledger`, in the machines' order.
+    ledger: Vec<(HostId, Result<Vec<LedgerEntry>, String>)>,
+    /// The native tasks opened, by hub and entry.
+    expanded: Vec<(HostId, LedgerEntryId)>,
     /// The herder project the page is filtered to.
     only: Option<ProjectId>,
     /// The tasks being started, by hub, tracker and id.
@@ -351,10 +563,10 @@ impl TasksPage {
         self.state.borrow_mut().machines = machines.to_vec();
         let now: Vec<HostId> = hubs(machines).iter().map(|m| m.host_id.clone()).collect();
         if before != now {
-            self.state
-                .borrow_mut()
-                .read
-                .retain(|(hub, _)| now.contains(hub));
+            let mut state = self.state.borrow_mut();
+            state.read.retain(|(hub, _)| now.contains(hub));
+            state.ledger.retain(|(hub, _)| now.contains(hub));
+            drop(state);
             self.redraw();
         }
         before != now
@@ -382,7 +594,23 @@ impl TasksPage {
             .collect()
     }
 
-    /// Asks each hub for its tasks.
+    /// Every native task the hubs last listed.
+    pub fn entries(&self) -> Vec<HubEntry> {
+        self.state
+            .borrow()
+            .ledger
+            .iter()
+            .filter_map(|(hub, read)| read.as_ref().ok().map(|entries| (hub, entries)))
+            .flat_map(|(hub, entries)| {
+                entries.iter().map(|entry| HubEntry {
+                    hub: hub.clone(),
+                    entry: entry.clone(),
+                })
+            })
+            .collect()
+    }
+
+    /// Asks each hub for its native tasks and its tracker items.
     pub fn refresh(&self) {
         let (sender, hubs): (Option<Sender>, Vec<HostId>) = {
             let state = self.state.borrow();
@@ -398,6 +626,19 @@ impl TasksPage {
             return;
         };
         for hub in hubs {
+            let ledger = sender(hub.clone(), CommandBody::ListLedger);
+            let page = self.clone();
+            let from = hub.clone();
+            glib::spawn_future_local(async move {
+                let read = match ledger.await {
+                    Ok(CommandResult::Ledger { entries }) => Ok(entries),
+                    Ok(_) => Err("the hub did not list its tasks".to_owned()),
+                    // A hub too old for native tasks has none.
+                    Err(why) if why == crate::app::NEWER_HERDER => Ok(Vec::new()),
+                    Err(why) => Err(why),
+                };
+                page.took(from, |state| &mut state.ledger, read);
+            });
             let reply = sender(hub.clone(), CommandBody::ListTasks);
             let page = self.clone();
             glib::spawn_future_local(async move {
@@ -408,13 +649,19 @@ impl TasksPage {
                     Err(why) if why == crate::app::NEWER_HERDER => Ok(Vec::new()),
                     Err(why) => Err(why),
                 };
-                page.took(hub, read);
+                page.took(hub, |state| &mut state.read, read);
             });
         }
     }
 
-    /// Takes what `hub` answered; a failure to ask again keeps what it listed before.
-    fn took(&self, hub: HostId, read: Result<Vec<TrackerTask>, String>) {
+    /// Takes what `hub` answered into the list `list` picks; a failure to ask again keeps what
+    /// it listed before.
+    fn took<T: PartialEq>(
+        &self,
+        hub: HostId,
+        list: impl Fn(&mut State) -> &mut Vec<(HostId, Result<T, String>)>,
+        read: Result<T, String>,
+    ) {
         let changed = {
             let mut state = self.state.borrow_mut();
             let order: Vec<HostId> = hubs(&state.machines)
@@ -424,7 +671,8 @@ impl TasksPage {
             if !order.contains(&hub) {
                 return;
             }
-            match state.read.iter_mut().find(|(h, _)| *h == hub) {
+            let list = list(&mut state);
+            match list.iter_mut().find(|(h, _)| *h == hub) {
                 Some((_, Ok(_))) if read.is_err() => false,
                 Some((_, old)) if *old == read => false,
                 Some((_, old)) => {
@@ -432,10 +680,8 @@ impl TasksPage {
                     true
                 }
                 None => {
-                    state.read.push((hub, read));
-                    state
-                        .read
-                        .sort_by_key(|(h, _)| order.iter().position(|o| o == h));
+                    list.push((hub, read));
+                    list.sort_by_key(|(h, _)| order.iter().position(|o| o == h));
                     true
                 }
             }
@@ -477,14 +723,7 @@ impl TasksPage {
         );
         self.state.borrow_mut().starting.push(key.clone());
         self.redraw();
-        let reply = sender(
-            task.hub.clone(),
-            CommandBody::StartTask {
-                tracker: task.task.task.tracker,
-                task_id: task.task.task.task_id.clone(),
-                project_id: project,
-            },
-        );
+        let reply = sender(task.hub.clone(), start_command(task, project));
         let (page, title) = (self.clone(), task.task.title.clone());
         glib::spawn_future_local(async move {
             let answer = reply.await;
@@ -518,14 +757,16 @@ impl TasksPage {
         while let Some(child) = self.column.first_child() {
             self.column.remove(&child);
         }
-        let (machines, read, only, starting, refusal) = {
+        let (machines, read, ledger, only, starting, refusal, expanded) = {
             let state = self.state.borrow();
             (
                 state.machines.clone(),
                 state.read.clone(),
+                state.ledger.clone(),
                 state.only.clone(),
                 state.starting.clone(),
                 state.refusal.clone(),
+                state.expanded.clone(),
             )
         };
         let hubs = hubs(&machines);
@@ -543,7 +784,9 @@ impl TasksPage {
                 .map_or_else(|| id.to_string(), |(_, name)| name.clone())
         };
         let tasks = self.tasks();
-        let shown = sections(&tasks, project_name, only.as_ref());
+        let entries = self.entries();
+        let (under_way, done) = native(&entries, &tasks, only.as_ref());
+        let shown = sections(&unreferenced(&tasks, &entries), project_name, only.as_ref());
         let count = |section: TaskSection| {
             shown
                 .iter()
@@ -556,7 +799,8 @@ impl TasksPage {
             String::new()
         } else {
             format!(
-                "{} assigned to you · {} for the agent",
+                "{} under way · {} assigned to you · {} for the agent",
+                under_way.len(),
                 count(TaskSection::AssignedToMe),
                 count(TaskSection::ForTheAgent)
             )
@@ -567,8 +811,7 @@ impl TasksPage {
                     .icon_name("checkbox-checked-symbolic")
                     .title("Tasks need a hub")
                     .description(
-                        "Basecamp to-dos and Jira issues come through a hub with the \
-                         integrations on.",
+                        "Your agent’s tasks, Basecamp to-dos and Jira issues come through a hub.",
                     )
                     .build(),
             );
@@ -595,20 +838,31 @@ impl TasksPage {
             self.column
                 .append(&design::callout(Tone::Danger, &refusal, "", &[dismiss]));
         }
-        for (hub, read) in &read {
-            if let Err(why) = read {
+        for hub in &hubs {
+            fn failed<T>(list: &[(HostId, Result<T, String>)], hub: &HostId) -> Option<String> {
+                list.iter()
+                    .find(|(h, _)| h == hub)
+                    .and_then(|(_, read)| read.as_ref().err().cloned())
+            }
+            let mut whys: Vec<String> =
+                [failed(&ledger, &hub.host_id), failed(&read, &hub.host_id)]
+                    .into_iter()
+                    .flatten()
+                    .collect();
+            whys.dedup();
+            if !whys.is_empty() {
                 let again = design::button("Try again", Kind::Secondary);
                 let page = self.clone();
                 again.connect_clicked(move |_| page.refresh());
                 self.column.append(&design::callout(
                     Tone::Danger,
-                    &format!("Couldn’t list the tasks on {}", hub_name(hub)),
-                    why,
+                    &format!("Couldn’t list the tasks on {}", hub_name(&hub.host_id)),
+                    &whys.join(" "),
                     &[again],
                 ));
             }
         }
-        if read.is_empty() {
+        if read.is_empty() && ledger.is_empty() {
             let spinner = gtk::Spinner::builder()
                 .spinning(true)
                 .margin_top(48)
@@ -616,13 +870,34 @@ impl TasksPage {
             self.column.append(&spinner);
             return;
         }
-        for section in shown {
-            let heading = gtk::Label::builder()
-                .label(section_title(section.section))
-                .xalign(0.0)
-                .build();
+        let heading = |title: &str| {
+            let heading = gtk::Label::builder().label(title).xalign(0.0).build();
             heading.add_css_class("title-4");
-            self.column.append(&heading);
+            heading
+        };
+        let native_group = |entries: &[HubEntry], empty: Option<&str>| {
+            let group = design::group("", None);
+            if entries.is_empty()
+                && let Some(empty) = empty
+            {
+                let row = adw::ActionRow::builder().title(empty).build();
+                row.add_css_class("dim-label");
+                group.add(&row);
+            }
+            for entry in entries {
+                let hub = several.then(|| hub_name(&entry.hub));
+                let open = expanded
+                    .iter()
+                    .any(|(h, id)| *h == entry.hub && *id == entry.entry.entry_id);
+                group.add(&self.native_task_row(entry, hub.as_deref(), open, &tasks, &machines));
+            }
+            group
+        };
+        self.column.append(&heading("Under way"));
+        self.column
+            .append(&native_group(&under_way, Some("No tasks under way")));
+        for section in shown {
+            self.column.append(&heading(section_title(section.section)));
             if section.groups.is_empty() {
                 let group = design::group("", None);
                 let empty = adw::ActionRow::builder()
@@ -649,6 +924,128 @@ impl TasksPage {
                 self.column.append(&box_);
             }
         }
+        if !done.is_empty() {
+            self.column.append(&heading("Done"));
+            self.column.append(&native_group(&done, None));
+        }
+    }
+
+    /// A native task: its goal, status, whether it stalled and what it waits on; opened, its
+    /// sessions, references, evidence, the message it came from, and each write-back that
+    /// failed. Nothing on it changes the task: the agent owns it.
+    // screen: native-task
+    fn native_task_row(
+        &self,
+        entry: &HubEntry,
+        hub: Option<&str>,
+        expanded: bool,
+        tasks: &[HubTask],
+        machines: &[Machine],
+    ) -> adw::ExpanderRow {
+        let spec = &entry.entry.spec;
+        let row = adw::ExpanderRow::builder()
+            .title(glib::markup_escape_text(&spec.goal))
+            .subtitle(glib::markup_escape_text(&native_status(entry, hub)))
+            .title_lines(2)
+            .subtitle_lines(2)
+            .expanded(expanded)
+            .build();
+        row.add_suffix(&design::status(
+            native_words(spec.status).0,
+            native_tone(&entry.entry),
+        ));
+        for failure in entry
+            .entry
+            .write_backs
+            .iter()
+            .filter_map(write_back_failure)
+        {
+            row.add_row(&design::status_row(
+                &failure,
+                "Its tracker was left as it was",
+                Some(Tone::Danger),
+                None,
+                &[],
+                false,
+            ));
+        }
+        for session in &spec.sessions {
+            let open = design::button("Open", Kind::Ghost);
+            open.set_tooltip_text(Some("Open the session in herder"));
+            let (page, host, id) = (
+                self.clone(),
+                session.host_id.clone(),
+                session.session_id.clone(),
+            );
+            open.connect_clicked(move |_| {
+                let open = page.state.borrow().open_session.clone();
+                if let Some(open) = open {
+                    open(&host, &id);
+                }
+            });
+            row.add_row(&design::status_row(
+                &session_name(machines, &session.session_id),
+                "A session on this task",
+                None,
+                Some(&gtk::Image::from_icon_name("utilities-terminal-symbolic").upcast()),
+                &[open.upcast()],
+                false,
+            ));
+        }
+        for reference in &spec.refs {
+            let (title, words, url) = ref_words(reference, tasks);
+            let logo: gtk::Widget = match &reference.target {
+                LedgerRefTarget::Task(task) => {
+                    crate::integrations::logo(Some(crate::trackers::logo(task.tracker)), 20)
+                }
+                LedgerRefTarget::Url(_) => {
+                    gtk::Image::from_icon_name("herder-link-symbolic").upcast()
+                }
+            };
+            let link = design::status_row(&title, &words, None, Some(&logo), &[], true);
+            link.set_tooltip_text(Some(&url));
+            let page = self.clone();
+            link.connect_activated(move |_| page.open_url(&url));
+            row.add_row(&link);
+        }
+        for evidence in &spec.evidence {
+            let link = is_link(evidence);
+            let shown = design::status_row(
+                evidence,
+                "Evidence",
+                None,
+                Some(&gtk::Image::from_icon_name("checkbox-checked-symbolic").upcast()),
+                &[],
+                link,
+            );
+            if link {
+                let (page, url) = (self.clone(), evidence.clone());
+                shown.connect_activated(move |_| page.open_url(&url));
+            }
+            row.add_row(&shown);
+        }
+        if let Some(from) = from_words(spec.from.len()) {
+            row.add_row(&design::status_row(
+                &from,
+                "Tell the agent there to change this task",
+                None,
+                Some(&gtk::Image::from_icon_name("chat-message-new-symbolic").upcast()),
+                &[],
+                false,
+            ));
+        }
+        let (page, key) = (
+            self.clone(),
+            (entry.hub.clone(), entry.entry.entry_id.clone()),
+        );
+        row.connect_expanded_notify(move |row| {
+            let mut state = page.state.borrow_mut();
+            state.expanded.retain(|k| *k != key);
+            if row.is_expanded() {
+                state.expanded.push(key.clone());
+            }
+        });
+        row
     }
 
     /// A task's row: its tracker's logo, title and state, its session's and pull request's
@@ -887,6 +1284,117 @@ pub mod fixtures {
 }
 
 #[cfg(test)]
+pub mod ledger_fixtures {
+    use herder_protocol::{
+        HostId, LedgerEntry, LedgerEntryId, LedgerEntrySpec, LedgerRef, LedgerRefRole,
+        LedgerRefTarget, LedgerSession, LedgerStatus, LedgerWait, LedgerWriteBack,
+        LedgerWriteBackState, PromptId, QuestionId, SessionId, TaskRef, Timestamp, Tracker,
+    };
+
+    /// A native task, made up, changed `minutes` after the first.
+    pub fn entry(id: &str, goal: &str, status: LedgerStatus, minutes: i64) -> LedgerEntry {
+        let at = Timestamp::from_second(1_798_000_000 + minutes * 60).expect("a time");
+        LedgerEntry {
+            entry_id: LedgerEntryId::new(id),
+            spec: LedgerEntrySpec {
+                goal: goal.to_owned(),
+                sessions: Vec::new(),
+                status,
+                decisions: Vec::new(),
+                prs: Vec::new(),
+                open_questions: Vec::new(),
+                from: vec![PromptId::new(format!("prompt-{id}"))],
+                refs: Vec::new(),
+                evidence: Vec::new(),
+                blocked_on: None,
+            },
+            created_at: at,
+            updated_at: at,
+            stalled: false,
+            write_backs: Vec::new(),
+        }
+    }
+
+    fn session(id: &str) -> LedgerSession {
+        LedgerSession {
+            session_id: SessionId::new(id),
+            host_id: HostId::new("devbox"),
+        }
+    }
+
+    /// A tracker item of the fake trackers, as `tasks::fixtures` lists it.
+    pub fn item(tracker: Tracker, id: &str) -> TaskRef {
+        TaskRef {
+            tracker,
+            task_id: id.to_owned(),
+            url: match tracker {
+                Tracker::Basecamp => {
+                    format!("https://3.basecamp.com/1/buckets/2085958499/todos/{id}")
+                }
+                Tracker::Jira => format!("https://acme.atlassian.net/browse/{id}"),
+            },
+        }
+    }
+
+    /// The person's native tasks on home-hub: one in each status, a stalled one, one blocked
+    /// on each kind of wait, two referencing tracker items `tasks::fixtures` lists (so those
+    /// show only on them), and a done one whose write-back failed.
+    pub fn entries() -> Vec<LedgerEntry> {
+        let mut checkout = entry(
+            "t-1",
+            "Fix the flaky checkout test",
+            LedgerStatus::Active,
+            50,
+        );
+        checkout.spec.sessions = vec![session("s-r5")];
+        checkout.spec.from = vec![PromptId::new("prompt-a"), PromptId::new("prompt-b")];
+        checkout.spec.refs = vec![LedgerRef {
+            target: LedgerRefTarget::Url("https://github.com/herder-sh/demo/issues/88".to_owned()),
+            role: LedgerRefRole::Related,
+            title: Some("Checkout test fails on Mondays".to_owned()),
+        }];
+        let mut search = entry("t-2", "Index the search page", LedgerStatus::Blocked, 40);
+        search.spec.sessions = vec![session("s-r7")];
+        search.spec.refs = vec![LedgerRef {
+            target: LedgerRefTarget::Task(item(Tracker::Jira, "WEB-40")),
+            role: LedgerRefRole::Completes,
+            title: None,
+        }];
+        search.spec.blocked_on = Some(LedgerWait::Pr {
+            url: "https://github.com/herder-sh/demo/pull/1412".to_owned(),
+        });
+        let mut colour = entry(
+            "t-3",
+            "Choose the new logo colour",
+            LedgerStatus::Blocked,
+            30,
+        );
+        colour.spec.blocked_on = Some(LedgerWait::Question {
+            question_id: QuestionId::new("q-colour"),
+        });
+        let mut notes = entry("t-4", "Draft the release notes", LedgerStatus::Active, 20);
+        notes.stalled = true;
+        let sidebar = entry("t-5", "Tidy the docs sidebar", LedgerStatus::Open, 10);
+        let mut pricing = entry("t-6", "Update the pricing table", LedgerStatus::Done, 60);
+        pricing.spec.sessions = vec![session("s-r8")];
+        pricing.spec.refs = vec![LedgerRef {
+            target: LedgerRefTarget::Task(item(Tracker::Basecamp, "7003")),
+            role: LedgerRefRole::Completes,
+            title: None,
+        }];
+        pricing.spec.evidence = vec!["https://github.com/herder-sh/demo/pull/1400".to_owned()];
+        pricing.write_backs = vec![LedgerWriteBack {
+            task: item(Tracker::Basecamp, "7003"),
+            state: LedgerWriteBackState::Failed {
+                reason: "your Basecamp account can’t reach that project".to_owned(),
+            },
+        }];
+        let bucket = entry("t-7", "Rename the staging bucket", LedgerStatus::Dropped, 5);
+        vec![checkout, search, colour, notes, sidebar, pricing, bucket]
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use herder_protocol::{HostId, ProjectId, TaskSection, TaskState, Tracker};
 
@@ -1075,7 +1583,7 @@ mod tests {
         );
         assert_eq!(
             task_status(&failed, Some("home-hub")),
-            "Failed · Website · on home-hub · the run ended without a pull request"
+            "Basecamp · Failed · Website · on home-hub · the run ended without a pull request"
         );
         let unlinked = on(
             "h",
@@ -1088,7 +1596,7 @@ mod tests {
                 TaskState::New,
             ),
         );
-        assert_eq!(task_status(&unlinked, None), "New");
+        assert_eq!(task_status(&unlinked, None), "Jira · New");
     }
 
     #[test]
@@ -1104,6 +1612,149 @@ mod tests {
         assert_eq!(
             start_error("Fix it", crate::app::NEWER_HERDER),
             format!("Couldn’t start “Fix it”. {}", crate::app::NEWER_HERDER)
+        );
+    }
+
+    fn listed() -> (Vec<HubTask>, Vec<HubEntry>) {
+        let tasks = fixtures::tasks("p-app")
+            .into_iter()
+            .map(|t| on("h", t))
+            .collect();
+        let entries = super::ledger_fixtures::entries()
+            .into_iter()
+            .map(|entry| HubEntry {
+                hub: HostId::new("h"),
+                entry,
+            })
+            .collect();
+        (tasks, entries)
+    }
+
+    #[test]
+    fn a_tracker_item_a_native_task_references_shows_only_on_that_task() {
+        let (tasks, entries) = listed();
+        let rows: Vec<String> = unreferenced(&tasks, &entries)
+            .iter()
+            .map(|t| t.task.task.task_id.clone())
+            .collect();
+        // WEB-40 and 7003 are on native tasks; every other item is a row of its own.
+        assert_eq!(rows, ["WEB-12", "WEB-31", "7001", "7002", "7004", "7005"]);
+        assert_eq!(unreferenced(&tasks, &[]).len(), 8);
+    }
+
+    #[test]
+    fn native_tasks_are_under_way_in_order_then_done_last_changed_first() {
+        let (tasks, entries) = listed();
+        let goals = |list: &[HubEntry]| -> Vec<String> {
+            list.iter().map(|e| e.entry.spec.goal.clone()).collect()
+        };
+        let (under_way, done) = native(&entries, &tasks, None);
+        assert_eq!(
+            goals(&under_way),
+            [
+                "Fix the flaky checkout test",
+                "Index the search page",
+                "Choose the new logo colour",
+                "Draft the release notes",
+                "Tidy the docs sidebar",
+            ]
+        );
+        assert_eq!(
+            goals(&done),
+            ["Update the pricing table", "Rename the staging bucket"]
+        );
+        // A project's: those referencing one of its tracker items.
+        let (under_way, done) = native(&entries, &tasks, Some(&ProjectId::new("p-app")));
+        assert_eq!(goals(&under_way), ["Index the search page"]);
+        assert_eq!(goals(&done), ["Update the pricing table"]);
+        assert!(
+            native(&entries, &tasks, Some(&ProjectId::new("p-site")))
+                .0
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn a_native_tasks_row_says_status_stalled_what_it_waits_on_and_a_failed_write_back() {
+        let (_, entries) = listed();
+        let status: Vec<String> = entries.iter().map(|e| native_status(e, None)).collect();
+        assert_eq!(
+            status,
+            [
+                "",
+                "Waits on a pull request",
+                "Waits on your answer",
+                "Stalled",
+                "",
+                "Tracker not updated",
+                "",
+            ]
+        );
+        assert_eq!(native_status(&entries[0], Some("home-hub")), "on home-hub");
+        assert_eq!(native_tone(&entries[3].entry), Tone::Danger);
+        assert_eq!(native_tone(&entries[1].entry), Tone::Warning);
+        assert_eq!(
+            waits_on(&LedgerWait::Text {
+                text: "the DNS change ".to_owned()
+            }),
+            "Waits on the DNS change"
+        );
+        assert_eq!(
+            write_back_failure(&entries[5].entry.write_backs[0]).as_deref(),
+            Some("Couldn’t update Basecamp 7003. Your Basecamp account can’t reach that project.")
+        );
+    }
+
+    #[test]
+    fn a_reference_says_its_role_and_takes_a_listed_items_title_and_state() {
+        let (tasks, entries) = listed();
+        assert_eq!(
+            ref_words(&entries[1].entry.spec.refs[0], &tasks),
+            (
+                "Index the search page".to_owned(),
+                "Completes · Jira · New".to_owned(),
+                "https://acme.atlassian.net/browse/WEB-40".to_owned()
+            )
+        );
+        assert_eq!(
+            ref_words(&entries[0].entry.spec.refs[0], &tasks),
+            (
+                "Checkout test fails on Mondays".to_owned(),
+                "Related · Link".to_owned(),
+                "https://github.com/herder-sh/demo/issues/88".to_owned()
+            )
+        );
+        // An item not listed is named by its tracker and id.
+        let unlisted = LedgerRef {
+            target: LedgerRefTarget::Task(super::ledger_fixtures::item(Tracker::Jira, "OPS-3")),
+            role: LedgerRefRole::Related,
+            title: None,
+        };
+        assert_eq!(ref_words(&unlisted, &tasks).0, "Jira OPS-3");
+        assert_eq!(ref_words(&unlisted, &tasks).1, "Related · Jira");
+        assert_eq!(from_words(0), None);
+        assert_eq!(
+            from_words(1).as_deref(),
+            Some("From your message in the agent’s chat")
+        );
+        assert_eq!(
+            from_words(2).as_deref(),
+            Some("From 2 of your messages in the agent’s chat")
+        );
+        assert!(is_link("https://github.com/herder-sh/demo/pull/1400"));
+        assert!(!is_link("answered in the chat"));
+    }
+
+    #[test]
+    fn start_sends_p42s_start_task() {
+        let (tasks, _) = listed();
+        assert_eq!(
+            start_command(&tasks[1], Some(ProjectId::new("p-app"))),
+            CommandBody::StartTask {
+                tracker: Tracker::Jira,
+                task_id: "WEB-31".to_owned(),
+                project_id: Some(ProjectId::new("p-app")),
+            }
         );
     }
 }
