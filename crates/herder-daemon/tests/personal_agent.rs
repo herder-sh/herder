@@ -2209,6 +2209,38 @@ async fn a_note_about_a_resolved_request_never_reaches_the_agent() {
         .unwrap();
     asked_until(&mac, &agent, 0).await;
 
+    // Stopped, its turn takes its question along, and what it asks next still gets through.
+    let stopped = linux.create(&alice).await;
+    let entry = json!({
+        "goal": "Light mode",
+        "session": { "session_id": stopped, "host_id": "linux" },
+        "status": "active",
+    });
+    tools
+        .ok("ledger", json!({ "action": "put", "entry": entry }))
+        .await;
+    linux.prompt(&alice, &stopped, "Ask.").await;
+    let first = asked_until(&mac, &agent, 1).await;
+    linux.prompt(&alice, &stopped, "Ask.").await;
+    let stop = || CommandBody::Interrupt {
+        session_id: stopped.clone(),
+    };
+    let by = UserId::new(alice.as_str());
+    linux.sessions.handle(by.clone(), stop()).await.unwrap();
+    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    let second = loop {
+        let notes = asked(&mac, &agent).await;
+        if notes.len() == 1 && notes != first {
+            break notes;
+        }
+        assert!(tokio::time::Instant::now() < deadline, "{notes:?}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(asked(&mac, &agent).await, second, "an open request's note");
+    linux.sessions.handle(by, stop()).await.unwrap();
+    asked_until(&mac, &agent, 0).await;
+
     // One answered while the hub is away stays queued, and goes as its turn comes.
     let second = tools.ok("spawn", spawn).await;
     let second = second["child"].as_str().unwrap().to_owned();
