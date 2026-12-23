@@ -1056,7 +1056,7 @@ private struct Composer: View {
         if model.parent != nil {
             return model.turn != nil ? "Queue a message for this child session…" : "Message this child session…"
         }
-        return model.turn != nil ? "Queue a follow-up…" : "Ask for changes or send a follow-up"
+        return model.working(fleet.queue(of: key), activity: activity) ? "Queue a follow-up…" : "Ask for changes or send a follow-up"
     }
 
     private func send() {
