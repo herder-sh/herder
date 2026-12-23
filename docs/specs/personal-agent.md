@@ -518,6 +518,7 @@ The chat reads as a conversation between the person and their agent only.
   `(quiet)`, the reply that keeps a note out of Slack and Telegram, or with no message.
   Otherwise it is *folded*: the agent's last message, with the note as one line that opens.
   Its tool calls, reasoning and passing messages stay hidden, as in a chat thread.
+  A turn whose start has not loaded yet counts as one a note started.
 - **Never hidden.** A turn with a message the person wrote, whatever else is in it; a turn that
   failed or was stopped; and, at once, a question, approval request or artifact for the person.
 - **The line.** The hub words it as it writes the note (`AgentMessage.note.line`): "PR 1342

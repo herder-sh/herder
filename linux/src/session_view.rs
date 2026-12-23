@@ -2989,6 +2989,12 @@ impl SessionView {
         self.earlier.is_visible()
     }
 
+    /// Whether the composer offers to stop the turn.
+    #[cfg(test)]
+    pub fn stop_for_test(&self) -> bool {
+        self.composer.stop.get_visible()
+    }
+
     #[cfg(test)]
     pub fn transcript_texts(&self) -> Vec<String> {
         let mut texts = transcript::texts(self.transcript.upcast_ref());
