@@ -34,7 +34,9 @@
 //! - `HERDER_BROWSER_HUB_TUNNEL`: the `ws://` address of the hub's tunnel listener;
 //! - `HERDER_BROWSER_HUB_FINGERPRINT`: the hub's certificate fingerprint;
 //! - `HERDER_BROWSER_TOUR`: the tour's id;
-//! - `HERDER_BROWSER_FOLDERS`: the folder that holds the repository `web`.
+//! - `HERDER_BROWSER_FOLDERS`: the folder that holds the repository `web`;
+//! - `HERDER_BROWSER_REFUSING`: the `ws://` address of a listener that refuses every upgrade
+//!   with 403, as a hub before herder v0.32.0 refuses a browser.
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -150,6 +152,8 @@ async fn main() -> anyhow::Result<()> {
     repo(&folders.join("web"), "web")?;
     std::fs::create_dir(folders.join("notes"))?;
 
+    let refusing = refusing().await?;
+
     // Written beside the file, then renamed over it: the file is never seen half written.
     let env = format!(
         "HERDER_BROWSER_TUNNEL=ws://{tunnel}\n\
@@ -160,7 +164,8 @@ async fn main() -> anyhow::Result<()> {
          HERDER_BROWSER_HUB_TUNNEL=ws://{}\n\
          HERDER_BROWSER_HUB_FINGERPRINT={}\n\
          HERDER_BROWSER_TOUR={tour}\n\
-         HERDER_BROWSER_FOLDERS={}\n",
+         HERDER_BROWSER_FOLDERS={}\n\
+         HERDER_BROWSER_REFUSING=ws://{refusing}\n",
         hub.tunnel,
         hub.fingerprint,
         folders.display()
@@ -170,6 +175,30 @@ async fn main() -> anyhow::Result<()> {
     std::fs::rename(&partial, &env_file)?;
     std::future::pending::<()>().await;
     Ok(())
+}
+
+/// A listener that answers every request with 403, as the tunnel listener of a hub before
+/// herder v0.32.0 answers a browser's upgrade, and its address.
+async fn refusing() -> anyhow::Result<SocketAddr> {
+    use tokio::io::AsyncReadExt;
+
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let addr = listener.local_addr()?;
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                // The request's head, then the refusal.
+                let mut head = [0; 4096];
+                let _ = stream.read(&mut head).await;
+                let _ = stream
+                    .write_all(
+                        b"HTTP/1.1 403 Forbidden\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
+                    )
+                    .await;
+            });
+        }
+    });
+    Ok(addr)
 }
 
 /// The hub, running.

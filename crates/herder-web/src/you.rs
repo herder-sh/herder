@@ -677,60 +677,143 @@ pub fn RecoveryPage(ctx: Ctx) -> impl IntoView {
     }
 }
 
-/// Add › A device of yours: the `herder://fleet` link of every machine this browser has, as a
-/// QR code to scan or a link to copy, which a new device signs in with using your passkey.
-/// Nearby discovery is Apple's; a browser shares the link.
+/// What a person adds on Add a device, each with what to do on it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NewDevice {
+    Phone,
+    Browser,
+    Computer,
+}
+
+impl NewDevice {
+    pub const ALL: [Self; 3] = [Self::Phone, Self::Browser, Self::Computer];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Phone => "A phone",
+            Self::Browser => "A browser",
+            Self::Computer => "Another computer",
+        }
+    }
+
+    /// Its `data-device`, for tests and the stylesheet.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Phone => "phone",
+            Self::Browser => "browser",
+            Self::Computer => "computer",
+        }
+    }
+
+    /// What to do on the new device with the link or its code.
+    pub fn instruction(self) -> &'static str {
+        match self {
+            Self::Phone => "Open herder on it and scan this code with its camera.",
+            Self::Browser => "Open herder.sh/app on it and paste this link.",
+            Self::Computer => {
+                "Open herder on it and paste this link. No app there? Open herder.sh/app instead."
+            }
+        }
+    }
+}
+
+/// When a shared link stops working, as Add a device says it: only when it carries an expiry.
+pub fn expiry_words(expires: Option<herder_protocol::Timestamp>) -> Option<String> {
+    expires.map(|at| {
+        format!(
+            "Works until {}. Make a new one after that.",
+            crate::sign_in::clock(at)
+        )
+    })
+}
+
+/// Add › A device of yours: what is being added and what to do on it, then the
+/// `herder://fleet` link of every machine this browser has, as a QR code to scan and a link to
+/// copy, which the new device signs in with using your passkey. Nearby discovery is Apple's; a
+/// browser shares the link.
 // screen: add-device
 #[component]
 fn AddDeviceSheet(ctx: Ctx, close: Callback<()>) -> impl IntoView {
-    let link = RwSignal::new(None::<Result<(String, usize), String>>);
+    let link = RwSignal::new(None::<Result<(String, Option<String>), String>>);
+    let adding = RwSignal::new(NewDevice::Browser);
     spawn_local(async move {
         let shared = ctx
             .client
             .share()
             .await
-            .map(|link| (link.to_string(), link.machines.len()))
+            .map(|link| {
+                let until = expiry_words(crate::paste::expires(&link));
+                (link.to_string(), until)
+            })
             .map_err(crate::sign_in::describe);
         link.try_set(Some(shared));
     });
-    let body = move || match link.get() {
+    let choices = NewDevice::ALL.map(|device| {
+        view! {
+            <button
+                class="segment"
+                data-device=device.key()
+                aria-pressed=move || (adding.get() == device).to_string()
+                on:click=move |_| adding.set(device)
+            >
+                {device.label()}
+            </button>
+        }
+    });
+    let body = move || {
+        match link.get() {
         None => view! { <Working doing="Making the link…" /> }.into_any(),
         Some(Err(why)) => {
             view! { <Callout tone="danger" title="Couldn't make the link" message=why /> }
                 .into_any()
         }
-        Some(Ok((text, machines))) => {
-            let yours = if machines == 1 {
-                "your machine's name and address".to_owned()
-            } else {
-                format!("the names and addresses of your {machines} machines")
-            };
-            view! {
+        Some(Ok((text, until))) => view! {
+            <div class="share">
                 <QrCode text=text.clone() label="QR code of the link" />
-                <p class="footnote">
-                    {format!(
-                        "Scan it with the new device's camera, or copy the link and paste it in \
-                         herder there. It holds {yours}, not keys: each machine still asks the new \
-                         device for your passkey."
-                    )}
-                </p>
-                <textarea class="mono link" readonly rows="3" data-link="fleet" prop:value=text.clone()></textarea>
-                <div class="sheet-foot">
-                    <CopyButton text=text action="copy-fleet" />
-                    <button class="primary" on:click=move |_| close.run(())>"Done"</button>
+                <div class="share-side">
+                    <CopyButton text=text.clone() action="copy-fleet" primary=true />
+                    {until.map(|until| view! { <p class="secondary-text" data-help="expires">{until}</p> })}
+                    <p class="footnote">
+                        "It holds your machines' names and addresses, not keys. The new device \
+                         still signs in with your passkey."
+                    </p>
                 </div>
-            }
-            .into_any()
+            </div>
+            <textarea class="mono link" readonly rows="2" data-link="fleet" aria-label="The link" prop:value=text></textarea>
+            <div class="sheet-foot">
+                <button class="secondary" on:click=move |_| close.run(())>"Done"</button>
+            </div>
         }
+        .into_any(),
+    }
     };
     view! {
-        <Sheet
-            title="Add a device"
-            subtitle="On the new device, open herder or herder.sh/app and paste this link, or scan the code."
-            close=close
-            kind="add-device"
-        >
+        <Sheet title="Add a device" subtitle="What are you adding?" close=close kind="add-device">
+            <div class="segmented" role="group" aria-label="What you are adding">{choices}</div>
+            <p class="instruction" data-help="instruction">{move || adding.get().instruction()}</p>
             {body}
         </Sheet>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_new_device_says_what_to_do_on_it() {
+        assert_eq!(
+            NewDevice::Browser.instruction(),
+            "Open herder.sh/app on it and paste this link."
+        );
+        assert!(NewDevice::Phone.instruction().contains("scan"));
+        assert!(NewDevice::Computer.instruction().contains("paste"));
+    }
+
+    #[test]
+    fn a_link_with_no_expiry_says_none() {
+        assert_eq!(expiry_words(None), None);
+        let at = herder_protocol::Timestamp::from_second(1_800_000_000).expect("a time");
+        assert!(expiry_words(Some(at)).is_some_and(|words| words.starts_with("Works until ")));
     }
 }
