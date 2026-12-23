@@ -186,8 +186,13 @@ pub fn Shell(ctx: Ctx, #[prop(optional)] leave_demo: Option<Callback<()>>) -> im
     let projects = Memo::new(move |_| {
         machines.with(|machines| places.with(|places| lists::projects(machines, places)))
     });
-    let agent_session =
-        Memo::new(move |_| board.with(|b| b.agent.as_ref().map(|(row, _)| row.id.clone())));
+    let agent_session = Memo::new(move |_| {
+        board.with(|b| {
+            b.agent
+                .as_ref()
+                .map(|(row, _)| (row.id.clone(), row.title.clone()))
+        })
+    });
     let agent_info = lists_view::follow_agent(&ctx, agent_session);
     // While its hub does not say, it goes by the name its machine lists it with.
     let agent = Signal::derive(move || {
