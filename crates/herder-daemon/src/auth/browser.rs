@@ -444,6 +444,7 @@ mod tests {
                 hostname: HOST.into(),
                 client: "Safari on macOS".into(),
                 expires_at: at(10),
+                started_at: now(),
             }
         );
         let Claim::Waiting { code, expires_at } = logins.claim(&started.claim, now()).unwrap()
