@@ -214,8 +214,9 @@ otherwise.
 - A tracker row is hidden while a task that is not dropped references the item as
   **completes**. A related ref does not hide it.
 - **Start** is the one way the person makes a task in the app.
-- `start_task` keeps P42.6's hand run. With a personal agent, the app creates the native task
-  instead (see "Start, with and without a personal agent").
+- The hub decides the path inside `start_task`, so every client, older ones included, gets
+  it. When the person has a running personal agent, it creates the native task and sends the
+  agent a note about it. Otherwise it makes P42.6's hand run.
 - The one list replaces P42.8's two sections and their grouping.
 
 **Caps and store**
@@ -236,7 +237,8 @@ The owner decided:
 - Start never depends on the Personal agent integration and never switches it on.
 - When the agent is turned on later, runs already started finish as they are and are not
   duplicated as native tasks.
-- The choice between the two paths sits in one place in each app, so it is easy to change.
+- The hub makes the choice in one place, in `start_task` (built in P43.2), so it is easy to
+  change. The apps show whichever row comes back.
 
 ## Work items
 
