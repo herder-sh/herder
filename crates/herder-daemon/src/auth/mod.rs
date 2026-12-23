@@ -90,7 +90,7 @@ const LOGIN_SEED_LEN: usize = 22;
 const CLAIM_ATTEMPTS: u32 = 5;
 
 /// Wrong codes a person may look up within [`PAIRING_TTL`]: room for typing one wrong a few
-/// times, against login codes of 30 bits.
+/// times.
 const LOOKUP_ATTEMPTS: u32 = 10;
 
 /// Most characters of a waiting device's name for itself that a person is shown.
@@ -3044,7 +3044,7 @@ mod people_tests {
 
     use super::authenticator::{self, Authenticator, on};
     use super::passkeys::Passkeys;
-    use super::{Auth, DeviceRole, Identity};
+    use super::{Auth, DeviceRole, Identity, LoginOrigin, SHOWN_CLIENT_CHARS, shown_client};
 
     fn open() -> (tempfile::TempDir, Auth) {
         let tmp = tempfile::tempdir().unwrap();
