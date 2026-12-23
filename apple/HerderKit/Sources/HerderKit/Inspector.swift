@@ -504,6 +504,8 @@ private struct InspectorStats: View {
     /// the folder it works in.
     private func details(_ stats: SessionStats) -> some View {
         KeyValueList(keyWidth: Self.keyWidth) {
+            // A personal agent's header leaves it out.
+            if model.agent != nil { KeyValueRow("Machine", fleet.machineName(key.hostId, of: key)) }
             KeyValueRow("Model", ModelCatalog.name(model.model ?? "", provider: model.provider))
             KeyValueRow("Account", model.accountId ?? "")
             KeyValueRow("Permissions", model.mode?.label ?? "")

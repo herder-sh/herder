@@ -349,7 +349,7 @@ struct BoardView: View {
             // to the tasks.
             ConnectionLine(machines: lists.machines.filter { !$0.hub }).taskListRow()
             // The person's agent, pinned above everything.
-            if query.isEmpty && PersonalAgentRow.shows(fleet) {
+            if PersonalAgentRow.shows(fleet, query: query) {
                 PersonalAgentRow(fleet: fleet, selection: selection).taskListRow()
             }
             #if os(iOS)
@@ -685,7 +685,8 @@ struct TaskListRow: View {
             }
             #endif
             .contextMenu {
-                if tree.lead.state.renamable {
+                // The daemon refuses to rename a personal agent: its name is the hub's.
+                if tree.lead.state.renamable, fleet.head(tree.lead.key)?.personalAgent == nil {
                     Button("Rename…", systemImage: "pencil") { fleet.renaming = tree.lead.key }
                 }
                 Button(archived ? "Unarchive" : "Archive", systemImage: archived ? "tray.and.arrow.up" : "archivebox",
