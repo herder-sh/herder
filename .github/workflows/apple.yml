@@ -54,13 +54,13 @@ jobs:
       hit: ${{ steps.cache.outputs.cache-hit }}
       ios-shards: ${{ steps.shards.outputs.shards }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: key
         run: >-
           echo "key=apple-ffi-${{ hashFiles('Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'crates/**',
           'apple/scripts/build-ffi.sh', '.github/workflows/apple.yml') }}" >> "$GITHUB_OUTPUT"
       - id: cache
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             crates/herder-ffi/swift/build
@@ -80,14 +80,14 @@ jobs:
     if: needs.key.outputs.hit != 'true'
     runs-on: ${{ vars.MAC_RUNNER != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.MAC_RUNNER) || 'macos-latest' }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install the toolchain and the Apple targets
         run: |
           rustup show active-toolchain || rustup toolchain install
           rustup target add aarch64-apple-ios aarch64-apple-ios-sim aarch64-apple-darwin
       # Saved from main alone: a PR's 1 GB Rust cache pushes the repo past GitHub's 10 GB limit
       # and evicts the small bindings and fake daemon entry the jobs below restore.
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Build the bindings, the xcframework and the fake daemon
@@ -98,7 +98,7 @@ jobs:
       # Saved by its own step, not by actions/cache's post step: rust-cache's post step, which
       # runs first, cleans target/ of the fake daemon.
       - name: Save the bindings, the xcframework and the fake daemon
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             crates/herder-ffi/swift/build
@@ -117,8 +117,8 @@ jobs:
     runs-on: ${{ vars.MAC_RUNNER != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.MAC_RUNNER) || 'macos-latest' }}
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/cache/restore@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             crates/herder-ffi/swift/build
@@ -144,7 +144,7 @@ jobs:
       # .xctestrun file names the products relative to its own folder, so they run from anywhere.
       - name: Pack the app and its UI tests
         run: tar -czf "$RUNNER_TEMP/ios-products.tgz" -C "$RUNNER_TEMP/DerivedData/Build" Products
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ios-products
           path: ${{ runner.temp }}/ios-products.tgz
@@ -171,15 +171,15 @@ jobs:
           echo "device=$device" >> "$GITHUB_ENV"
           # Booted first, so the tests do not wait out a cold boot.
           xcrun simctl boot "$device"
-      - uses: actions/checkout@v7
-      - uses: actions/cache/restore@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             crates/herder-ffi/swift/build
             target/debug/examples/fake_daemon
           key: ${{ needs.key.outputs.key }}
           fail-on-cache-miss: true
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ios-products
           path: ${{ runner.temp }}
@@ -286,7 +286,7 @@ jobs:
           jq -r '.[].attachments[] | select(.suggestedHumanReadableName | startswith("ios-"))
             | "\(.exportedFileName)\t\(.suggestedHumanReadableName)"' "$RUNNER_TEMP/shots/manifest.json" |
             while IFS=$'\t' read -r file name; do base=${name%.png}; cp "$RUNNER_TEMP/shots/$file" "$out/${base%%_*}.png"; done || true
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: ios-screenshots-${{ matrix.shard }}
@@ -319,13 +319,13 @@ jobs:
           jq -r '.[].attachments[] | select(.suggestedHumanReadableName | startswith("width-")) |
             "\(.exportedFileName)\t\(.suggestedHumanReadableName)"' "$all/manifest.json" |
             while IFS=$'\t' read -r file name; do cp "$all/$file" "$RUNNER_TEMP/screens/$name"; done
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: ios-screens-${{ matrix.shard }}
           path: ${{ runner.temp }}/screens
           if-no-files-found: ignore
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: ios-tests-xcresult-${{ matrix.shard }}
@@ -343,8 +343,8 @@ jobs:
     runs-on: ${{ vars.MAC_RUNNER != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.MAC_RUNNER) || 'macos-latest' }}
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/cache/restore@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             crates/herder-ffi/swift/build
@@ -414,7 +414,7 @@ jobs:
           jq -r '.[].attachments[] | select(.suggestedHumanReadableName | startswith("watch-"))
             | "\(.exportedFileName)\t\(.suggestedHumanReadableName)"' "$RUNNER_TEMP/shots/manifest.json" |
             while IFS=$'\t' read -r file name; do base=${name%.png}; cp "$RUNNER_TEMP/shots/$file" "$out/${base%%_*}.png"; done || true
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: watch-screenshots
@@ -429,8 +429,8 @@ jobs:
     runs-on: ${{ vars.MAC_RUNNER != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.MAC_RUNNER) || 'macos-latest' }}
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/cache/restore@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             crates/herder-ffi/swift/build
@@ -463,8 +463,8 @@ jobs:
     runs-on: ${{ vars.MAC_RUNNER != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.MAC_RUNNER) || 'macos-latest' }}
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/cache/restore@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             crates/herder-ffi/swift/build
@@ -498,13 +498,13 @@ jobs:
           log=target/mac-ui-tests/transcript.log
           [ -f "$log" ] || exit 0
           grep -E " (blank|outside-content|shrank|past-end|drawn after)" "$log" | tail -200 || true
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
           name: mac-ui-transcript-log-${{ github.run_attempt }}
           path: target/mac-ui-tests/transcript.log
           if-no-files-found: ignore
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: mac-ui-tests-xcresult-${{ github.run_attempt }}
@@ -521,8 +521,8 @@ jobs:
     runs-on: ${{ vars.MAC_RUNNER != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.MAC_RUNNER) || 'macos-latest' }}
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/cache/restore@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             crates/herder-ffi/swift/build
@@ -545,7 +545,7 @@ jobs:
           # These tests wait for AppKit layout in live windows, and for two Multipeer transports
           # to find each other. Parallel suites can keep the main actor busy past their deadlines.
           swift test --disable-index-store --package-path apple/HerderKit --skip-build --no-parallel --filter 'PassageSelectionTests|NearbyMultipeerTests'
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: herderkit-screenshots
@@ -574,7 +574,7 @@ jobs:
       - name: Delete the signing keychain
         if: always() && github.event_name == 'push' && env.HERDER_KEYCHAIN != ''
         run: security delete-keychain "$HERDER_KEYCHAIN"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name == 'push'
         with:
           name: herder-app-macos-arm64
@@ -603,8 +603,8 @@ jobs:
     continue-on-error: true
     timeout-minutes: 75
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/cache/restore@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             crates/herder-ffi/swift/build
@@ -639,7 +639,7 @@ jobs:
           # And where xcodebuild stopped, when it ran no test at all.
           tail -n 40 target/perf/*-test.log || true
       # The table, the tests' output and the app's log lines the table was read from.
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: perf-${{ matrix.platform }}
@@ -647,7 +647,7 @@ jobs:
             target/perf/perf.md
             target/perf/*.log
           if-no-files-found: ignore
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: perf-${{ matrix.platform }}-xcresult
