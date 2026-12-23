@@ -16,6 +16,7 @@ use crate::fleet_people::{self, BrowserRequest};
 use crate::people;
 use crate::sheet::{Callout, Sheet, Working};
 use crate::sign_in;
+use crate::waiting::{self, Waiting};
 
 /// What an approval approves.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -28,7 +29,8 @@ pub enum Request {
         machine: String,
         code: String,
         fingerprint: String,
-        about: String,
+        /// The device that waits with the code, as the machine tells of it.
+        waiting: Waiting,
     },
     /// A browser signing in to a hub's web hostname.
     Browser(BrowserRequest),
@@ -66,14 +68,44 @@ impl Request {
         }
     }
 
-    /// The fact under the code: where the machine is, or who asks.
-    fn about(&self) -> (&'static str, String) {
+    /// The facts under the code: where the machine is, or which device asks, from where and
+    /// since when.
+    fn facts(&self) -> Vec<(&'static str, String)> {
+        let (now, tz) = (Timestamp::now(), jiff::tz::TimeZone::system());
         match self {
-            Self::Machine { uri, .. } => {
-                ("Address", uri.hosts.first().cloned().unwrap_or_default())
-            }
-            Self::Login { about, .. } => ("From", about.clone()),
-            Self::Browser(b) => ("Browser", b.client.clone()),
+            Self::Machine { uri, .. } => uri
+                .hosts
+                .first()
+                .map(|host| ("Address", host.clone()))
+                .into_iter()
+                .collect(),
+            Self::Login { waiting, .. } => waiting.facts(now, &tz),
+            Self::Browser(b) => std::iter::once(("Browser", b.client.clone()))
+                .chain(
+                    b.started_at
+                        .map(|at| ("Started", waiting::started(at, now, &tz))),
+                )
+                .collect(),
+        }
+    }
+
+    /// What a machine too old to tell of the waiting login leaves out: said instead.
+    fn untold(&self) -> Option<String> {
+        match self {
+            Self::Login {
+                machine,
+                waiting: Waiting::Untold,
+                ..
+            } => Some(format!(
+                "The herder on {machine} is too old to tell which device asks. Update it there \
+                 to see that here."
+            )),
+            Self::Browser(b) if b.started_at.is_none() => Some(format!(
+                "The hub at {} is too old to tell when the browser asked. Update it to see that \
+                 here.",
+                b.hostname
+            )),
+            _ => None,
         }
     }
 
@@ -154,7 +186,22 @@ pub fn ApprovalCard(ctx: Ctx, request: Request, done: Callback<()>) -> impl Into
     } else {
         "terminal"
     };
-    let (about_label, about) = request.about();
+    let check = if matches!(request, Request::Machine { .. }) {
+        format!("Check that the {what} shows the same code.")
+    } else {
+        format!(
+            "Check that the {what} shows the same code. {}",
+            waiting::ADVICE
+        )
+    };
+    let facts = request
+        .facts()
+        .into_iter()
+        .map(|(name, value)| view! { <dt>{name}</dt><dd data-fact=name>{value}</dd> })
+        .collect_view();
+    let untold = request.untold().map(|why| {
+        view! { <Callout tone="warning" title="Details not available" message=why /> }
+    });
     let fingerprint = request.fingerprint();
     let (done_title, done_detail) = request.done();
     let asking = view! {
@@ -164,11 +211,12 @@ pub fn ApprovalCard(ctx: Ctx, request: Request, done: Callback<()>) -> impl Into
             <dl class="facts">
                 <dt>"Code"</dt>
                 <dd class="code-halves" data-code=request.code()>{people::halves(&request.code())}</dd>
-                {(!about.is_empty()).then(|| view! { <dt>{about_label}</dt><dd>{about}</dd> })}
+                {facts}
                 {(!fingerprint.is_empty())
                     .then(|| view! { <dt>"Fingerprint"</dt><dd class="mono">{people::short_fingerprint(&fingerprint)}</dd> })}
             </dl>
-            <p class="footnote">{format!("Check that the {what} shows the same code.")}</p>
+            {untold}
+            <p class="footnote">{check}</p>
             {move || match stand.get() {
                 Stand::Failed(why) => Some(view! { <Callout tone="danger" title="Couldn't approve" message=why /> }),
                 _ => None,
@@ -221,7 +269,32 @@ pub fn ApprovePage(ctx: Ctx) -> impl IntoView {
     let request = RwSignal::new(None::<Request>);
     let problem = RwSignal::new(None::<String>);
     let browser = RwSignal::new(None::<(String, Option<String>)>);
+    let looking = RwSignal::new(false);
     let machines = ctx.machines;
+    let look_ctx = ctx.clone();
+    // The machine tells which device waits before there is anything to approve.
+    let look_up = move |host: HostId, machine: String, code: String, fingerprint: String| {
+        let ctx = look_ctx.clone();
+        looking.set(true);
+        spawn_local(async move {
+            let found = fleet_people::waiting_login(&ctx, &host, &code).await;
+            looking.try_set(false);
+            match found {
+                Ok(waiting) => {
+                    request.try_set(Some(Request::Login {
+                        host,
+                        machine,
+                        code,
+                        fingerprint,
+                        waiting,
+                    }));
+                }
+                Err(err) => {
+                    problem.try_set(Some(err));
+                }
+            }
+        });
+    };
     let choices = Memo::new(move |_| {
         machines.with(|ms| {
             ms.iter()
@@ -255,24 +328,21 @@ pub fn ApprovePage(ctx: Ctx) -> impl IntoView {
                     let (host, name) = known(&uri.fingerprint).ok_or_else(|| {
                         "This browser isn't signed in to that machine: add it first.".to_owned()
                     })?;
-                    Ok(Request::Login {
-                        host,
-                        machine: name,
-                        code: uri.code,
-                        fingerprint: uri.fingerprint,
-                        about: "herder login".to_owned(),
-                    })
+                    look_up(host, name, uri.code, uri.fingerprint);
+                    Ok(None)
                 })
         } else if pasted.starts_with("herder://own") {
             OwnUri::from_str(&pasted)
                 .map_err(|e| e.to_string())
-                .map(|uri| Request::Machine {
-                    name: uri
-                        .name
-                        .clone()
-                        .or_else(|| uri.hosts.first().cloned())
-                        .unwrap_or_else(|| "the machine".to_owned()),
-                    uri,
+                .map(|uri| {
+                    Some(Request::Machine {
+                        name: uri
+                            .name
+                            .clone()
+                            .or_else(|| uri.hosts.first().cloned())
+                            .unwrap_or_else(|| "the machine".to_owned()),
+                        uri,
+                    })
                 })
         } else if pasted.starts_with("herder://") {
             Err("That link isn't one to approve. Paste it under Add machine instead.".to_owned())
@@ -292,19 +362,14 @@ pub fn ApprovePage(ctx: Ctx) -> impl IntoView {
                             .map(|m| m.fingerprint.clone())
                             .unwrap_or_default()
                     });
-                    Ok(Request::Login {
-                        host,
-                        machine: name,
-                        code: pasted,
-                        fingerprint,
-                        about: "herder login".to_owned(),
-                    })
+                    look_up(host, name, pasted, fingerprint);
+                    Ok(None)
                 }
                 _ => Err("No machine of yours is connected.".to_owned()),
             }
         };
         match read {
-            Ok(read) => request.set(Some(read)),
+            Ok(read) => request.set(read),
             Err(err) => problem.set(Some(err)),
         }
     };
@@ -373,8 +438,14 @@ pub fn ApprovePage(ctx: Ctx) -> impl IntoView {
                         </select>
                     </Show>
                     {move || problem.get().map(|why| view! { <p class="error" role="alert">{why}</p> })}
+                    {move || looking.get().then(|| view! { <Working doing="Looking it up…" /> })}
                     <div class="actions">
-                        <button class="primary" data-action="continue" on:click=read>
+                        <button
+                            class="primary"
+                            data-action="continue"
+                            disabled=move || looking.get()
+                            on:click=read.clone()
+                        >
                             "Continue"
                         </button>
                     </div>

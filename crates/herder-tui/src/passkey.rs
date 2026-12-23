@@ -26,10 +26,11 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use herder_client_core::{Assertion, Client, Error, FleetMachine, Machine};
 use herder_protocol::{
-    AssertionResponse, CommandBody, CommandResult, HostId, NewPerson, PASSKEY_RP_ID,
-    PasskeyAssertion, PasskeyChallenge, PasskeyCreation, PasskeyKey, PasskeyRegistration, PersonId,
-    PersonPasskey, RegistrationResponse, Role, SignIn,
+    AssertionResponse, CommandBody, CommandResult, ErrorCode, HostId, LoginRoute, NewPerson,
+    PASSKEY_RP_ID, PasskeyAssertion, PasskeyChallenge, PasskeyCreation, PasskeyKey,
+    PasskeyRegistration, PersonId, PersonPasskey, RegistrationResponse, Role, SignIn, Timestamp,
 };
+use jiff::tz::TimeZone;
 use ring::aead::{Aad, CHACHA20_POLY1305, LessSafeKey, Nonce, UnboundKey};
 use ring::digest::{SHA256, digest};
 use ring::rand::{SystemRandom, generate};
@@ -535,6 +536,67 @@ pub async fn sign_in(
     Ok(pending.finish(SignIn::Passkey { assertion }).await?)
 }
 
+/// What an approval of a sign-in advises, above the passphrase.
+const ADVICE: &str =
+    "Check that it shows the same code. Approve only a login you started just now.";
+
+/// What the passphrase prompt says of the login waiting with `code`, by the machine's `answer`
+/// to `inspect_login`: a line for the login, one for each fact and the advice, then what the
+/// passphrase does. An error, with nothing to approve, for any failure but a machine too old
+/// to know the command.
+fn login_prompt(
+    code: &str,
+    answer: Result<CommandResult, Error>,
+    now: Timestamp,
+    tz: &TimeZone,
+) -> Result<String> {
+    let facts = match answer {
+        Ok(CommandResult::WaitingLogin {
+            client,
+            address,
+            route,
+            started_at,
+        }) => {
+            let client = if client.is_empty() {
+                "no name given"
+            } else {
+                &client
+            };
+            let from = match (address, route) {
+                (Some(address), LoginRoute::Tunnel) => {
+                    format!("{address}, as the tunnel reports it")
+                }
+                (Some(address), _) => address,
+                (None, LoginRoute::Hub) => "not known: it comes through your hub".to_owned(),
+                (None, LoginRoute::Tunnel) => "not known: it comes through a tunnel".to_owned(),
+                (None, _) => "not known".to_owned(),
+            };
+            let started = started(started_at, now, tz);
+            format!("  calls itself  {client}\n  address       {from}\n  started       {started}")
+        }
+        Ok(other) => bail!("the machine answered the login with {other:?}"),
+        Err(Error::Rejected { info })
+            if info.code == ErrorCode::BadRequest && info.message.contains("unknown variant `") =>
+        {
+            "  The herder on that machine is too old to tell which device asks; update it to see."
+                .to_owned()
+        }
+        Err(err) => return Err(err.into()),
+    };
+    Ok(format!(
+        "A device asks to sign in as you, with the code {code}:\n{facts}\n{ADVICE}\nsign it in"
+    ))
+}
+
+/// "14:02 (3 min ago)".
+fn started(at: Timestamp, now: Timestamp, tz: &TimeZone) -> String {
+    let clock = at.to_zoned_datetime(tz.clone()).strftime("%H:%M");
+    match (now.as_second() - at.as_second()) / 60 {
+        ..1 => format!("{clock} (just now)"),
+        minutes => format!("{clock} ({minutes} min ago)"),
+    }
+}
+
 /// What the person does with their passkey beyond their own commands: what an app's People
 /// and approval screens do.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -574,13 +636,10 @@ pub async fn person_op(
     let applied = |text: String| Ok((text, None));
     match op {
         PersonOp::ApproveLogin(code) => {
-            let assertion = passkey
-                .fresh(
-                    client,
-                    host_id,
-                    format!("sign in the terminal showing {code}"),
-                )
-                .await?;
+            let inspect = CommandBody::InspectLogin { code: code.clone() };
+            let answer = send(inspect).await;
+            let what = login_prompt(&code, answer, Timestamp::now(), &TimeZone::system())?;
+            let assertion = passkey.fresh(client, host_id, what).await?;
             send(CommandBody::ApproveLogin {
                 code,
                 assertion: Box::new(assertion),
@@ -593,13 +652,20 @@ pub async fn person_op(
             let CommandResult::BrowserLoginRequest {
                 hostname,
                 client: browser,
+                started_at,
                 expires_at,
-                ..
             } = send(inspect).await?
             else {
                 bail!("the hub answered the browser sign-in unexpectedly");
             };
-            let what = format!("sign in {browser} on {hostname}");
+            let started = match started_at {
+                Some(at) => started(at, Timestamp::now(), &TimeZone::system()),
+                None => "not told: the hub's herder is too old; update it to see".to_owned(),
+            };
+            let what = format!(
+                "A browser asks to sign in as you, with the code {code}:\n  browser  {browser}\n  \
+                 started  {started}\n{ADVICE}\nsign in {browser} on {hostname}"
+            );
             let assertion = passkey.fresh(client, host_id, what).await?;
             send(CommandBody::ApproveBrowserLogin {
                 code,
@@ -905,6 +971,64 @@ mod tests {
             expires_at: herder_protocol::Timestamp::now(),
             allow_credentials: Vec::new(),
         }
+    }
+
+    fn prompt(answer: Result<CommandResult, Error>) -> Result<String> {
+        let now = "2026-10-03T12:03:10Z".parse().unwrap();
+        login_prompt("K7Q-4PD", answer, now, &TimeZone::UTC)
+    }
+
+    fn waiting(client: &str, address: Option<&str>, route: LoginRoute) -> String {
+        prompt(Ok(CommandResult::WaitingLogin {
+            client: client.into(),
+            address: address.map(Into::into),
+            route,
+            started_at: "2026-10-03T12:00:00Z".parse().unwrap(),
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_login_is_described_before_the_passphrase() {
+        assert_eq!(
+            waiting("herder-cli/0.33.0", Some("203.0.113.7"), LoginRoute::Direct),
+            "A device asks to sign in as you, with the code K7Q-4PD:\n  \
+             calls itself  herder-cli/0.33.0\n  \
+             address       203.0.113.7\n  \
+             started       12:00 (3 min ago)\n\
+             Check that it shows the same code. Approve only a login you started just now.\n\
+             sign it in"
+        );
+        let tunnel = waiting("x", Some("203.0.113.7"), LoginRoute::Tunnel);
+        assert!(tunnel.contains("203.0.113.7, as the tunnel reports it\n"));
+        let hub = waiting("", None, LoginRoute::Hub);
+        assert!(hub.contains("no name given\n"), "{hub}");
+        assert!(
+            hub.contains("not known: it comes through your hub\n"),
+            "{hub}"
+        );
+    }
+
+    #[test]
+    fn only_a_machine_too_old_to_tell_asks_without_details() {
+        let rejected = |code, message: &str| {
+            prompt(Err(Error::Rejected {
+                info: herder_protocol::ErrorInfo {
+                    code,
+                    message: message.into(),
+                },
+            }))
+        };
+        let old = rejected(
+            ErrorCode::BadRequest,
+            "invalid message: unknown variant `inspect_login`, expected one of `send_prompt`",
+        )
+        .unwrap();
+        assert!(old.contains("too old to tell which device asks"), "{old}");
+        assert!(old.contains(ADVICE), "{old}");
+        assert!(rejected(ErrorCode::NotFound, "no device is waiting").is_err());
+        assert!(rejected(ErrorCode::Conflict, "too many codes").is_err());
+        assert!(prompt(Err(Error::Closed)).is_err());
     }
 
     #[test]

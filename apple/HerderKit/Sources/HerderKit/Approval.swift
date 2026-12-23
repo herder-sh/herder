@@ -23,6 +23,30 @@ struct ApprovalRequest: Equatable, Hashable {
         let client: String
         /// When the request ends, as the hub gave it; approving confirms it.
         let expiresAt: String
+        /// When the browser asked; nil from a hub too old to tell.
+        var startedAt: String?
+    }
+
+    /// A terminal's waiting login, as its machine tells of it.
+    enum Login: Equatable, Hashable {
+        /// What the device calls itself, where it connects from, and since when it waits.
+        case known(client: String, address: String?, route: LoginRoute, startedAt: String)
+        /// The machine's herder is from before it tells.
+        case untold
+
+        /// Reads a machine's answer to `inspectLogin`. Any failure but a machine too old to
+        /// know the command is thrown: then there is nothing to approve.
+        @MainActor static func read(_ inspect: () async throws -> CommandResult) async throws -> Login {
+            do {
+                guard case .waitingLogin(let client, let address, let route, let startedAt) = try await inspect()
+                else { throw HerderError.Local(detail: "The machine answered something else.") }
+                return .known(client: client, address: address, route: route, startedAt: startedAt)
+            } catch let error as HerderError where error.needsNewerHerder {
+                return .untold
+            } catch HerderError.Rejected(let info) where info.code == .notFound {
+                throw HerderError.Local(detail: "Nothing waits to sign in with that code there. Check the code, or start the login again.")
+            }
+        }
     }
 
     let kind: Kind
@@ -37,6 +61,8 @@ struct ApprovalRequest: Equatable, Hashable {
     let hosts: [String]
     /// A browser's request, once a hub of yours answered for its code.
     var browser: Browser?
+    /// A terminal's login, once its machine answered for its code.
+    var login: Login?
 
     /// A `herder://own` link of `herder service install`, or a `herder://login` link of
     /// `herder login`; nil for another link, or one missing what it needs.
@@ -62,13 +88,70 @@ struct ApprovalRequest: Equatable, Hashable {
         }
     }
 
-    init(kind: Kind, name: String, code: String, fingerprint: String, hosts: [String], browser: Browser? = nil) {
+    init(kind: Kind, name: String, code: String, fingerprint: String, hosts: [String], browser: Browser? = nil,
+         login: Login? = nil) {
         self.kind = kind
         self.name = name
         self.code = code
         self.fingerprint = fingerprint
         self.hosts = hosts
         self.browser = browser
+        self.login = login
+    }
+
+    /// One fact an approval shows, by its name.
+    struct Fact: Equatable {
+        let name: String
+        let value: String
+    }
+
+    /// Which device asks, from where and since when; for a machine, where it is.
+    func facts(now: Date) -> [Fact] {
+        switch kind {
+        case .machine:
+            return about.isEmpty ? [] : [Fact(name: "Address", value: about)]
+        case .login:
+            guard case .known(let client, let address, let route, let startedAt)? = login else { return [] }
+            return [Fact(name: "Calls itself", value: client.isEmpty ? "No name given" : client),
+                    Fact(name: "Address", value: Self.origin(address, route)),
+                    Fact(name: "Started", value: Self.started(startedAt, now: now))]
+        case .browser:
+            guard let browser else { return [] }
+            return [Fact(name: "Browser", value: browser.client)]
+                + (browser.startedAt.map { [Fact(name: "Started", value: Self.started($0, now: now))] } ?? [])
+        }
+    }
+
+    /// Said instead of the facts a herder too old to tell them leaves out.
+    var untold: String? {
+        switch kind {
+        case .machine: nil
+        case .login:
+            login == .untold
+                ? "The herder on \(name) is too old to tell which device asks. Update it there to see that here." : nil
+        case .browser:
+            browser != nil && browser?.startedAt == nil
+                ? "The hub at \(name) is too old to tell when the browser asked. Update it to see that here." : nil
+        }
+    }
+
+    /// The address and whose word it is, or why none is known.
+    private static func origin(_ address: String?, _ route: LoginRoute) -> String {
+        guard let address else {
+            return switch route {
+            case .hub: "Not known: it comes through your hub"
+            case .tunnel: "Not known: it comes through a tunnel"
+            case .direct, .unknown: "Not known"
+            }
+        }
+        return route == .tunnel ? "\(address), as the tunnel reports it" : address
+    }
+
+    /// "14:02 (3m ago)".
+    private static func started(_ at: String, now: Date) -> String {
+        guard let date = Timestamp.date(at) else { return at }
+        let age = Timestamp.age(date, now: now)
+        return "\(date.formatted(date: .omitted, time: .shortened)) (\(age == "now" ? "just now" : "\(age) ago"))"
     }
 
     /// "10.0.4.17": where the machine is, under its name.
@@ -184,9 +267,10 @@ extension Fleet {
             settleClaim(request, .success(hostId))
             return hostId
         case .login:
-            guard let hostId = machine(fingerprint: request.fingerprint)?.hostId else {
-                throw HerderError.Local(detail: "this device is not paired with \(request.name)")
+            guard request.login != nil else {
+                throw HerderError.Local(detail: "look the login up by its code first")
             }
+            let hostId = try loginMachine(request)
             guard case .passkeyChallenge(let challenge, _) = try await client.send(hostId: hostId, command: .passkeyChallenge)
             else { throw HerderError.Local(detail: "\(request.name) did not send a challenge") }
             let assertion = try await authenticator.sign(challenge)
@@ -205,17 +289,45 @@ extension Fleet {
         }
     }
 
+    /// `request`, a terminal's login, with what its machine tells of it: which device waits,
+    /// from where and since when. Thrown when nothing waits with its code.
+    func lookedUp(_ request: ApprovalRequest) async throws -> ApprovalRequest {
+        let hostId = try loginMachine(request)
+        var request = request
+        request.login = try await ApprovalRequest.Login.read {
+            try await client.send(hostId: hostId, command: .inspectLogin(code: request.code))
+        }
+        return request
+    }
+
+    /// The machine a terminal signs in to, which this device is on.
+    private func loginMachine(_ request: ApprovalRequest) throws -> HostId {
+        guard let hostId = machine(fingerprint: request.fingerprint)?.hostId else {
+            throw HerderError.Local(detail: "this device is not paired with \(request.name)")
+        }
+        return hostId
+    }
+
     /// The browser waiting to sign in with `code` on one of your hubs, as it describes it: on
     /// `hostname` when its link names one. Machines that serve no web hostname, or know no
     /// such code, are passed over.
     func browserRequest(code: String, hostname: String? = nil) async throws -> ApprovalRequest {
         for machine in machines where machine.connection == .connected {
-            let answer = try? await client.send(hostId: machine.hostId, command: .inspectBrowserLogin(code: code))
-            guard case .browserLoginRequest(let host, let browser, _, let expiresAt)? = answer,
+            let answer: CommandResult?
+            do {
+                answer = try await client.send(hostId: machine.hostId, command: .inspectBrowserLogin(code: code))
+            } catch HerderError.Rejected(let info) where info.code == .conflict {
+                // Too many wrong codes: the hub says to wait, and another code would not help.
+                throw HerderError.Rejected(info: info)
+            } catch {
+                answer = nil
+            }
+            guard case .browserLoginRequest(let host, let browser, let startedAt, let expiresAt)? = answer,
                   hostname == nil || hostname == host
             else { continue }
             return ApprovalRequest(kind: .browser, name: host, code: code, fingerprint: "", hosts: [],
-                                   browser: .init(hostId: machine.hostId, client: browser, expiresAt: expiresAt))
+                                   browser: .init(hostId: machine.hostId, client: browser, expiresAt: expiresAt,
+                                                  startedAt: startedAt))
         }
         throw HerderError.Local(detail: "No hub of yours has a browser waiting with \(ApprovalRequest.halves(code)). Check the code, or start again in the browser.")
     }

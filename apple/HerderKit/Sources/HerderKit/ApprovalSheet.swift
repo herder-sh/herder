@@ -18,6 +18,7 @@ struct ApprovalSheet: View {
     var biometry = Biometry.name
     /// Offers a new passkey, for someone new to herder: on a device with none of your machines.
     var offersNewPasskey = false
+    var now = Date.now
     @State private var newName = Fleet.deviceUserName
     @State private var naming = false
     @Environment(\.dismiss) private var dismiss
@@ -63,11 +64,13 @@ struct ApprovalSheet: View {
                     .foregroundStyle(Theme.text)
                     .accessibilityIdentifier("approval-code")
             }
-            if !about.isEmpty {
+            ForEach(request.facts(now: now), id: \.name) { item in
                 RowDivider()
-                fact(aboutLabel) {
-                    Text(about).font(Theme.body).foregroundStyle(Theme.secondary)
-                        .lineLimit(1).truncationMode(.middle)
+                fact(item.name) {
+                    Text(verbatim: item.value).font(Theme.body).foregroundStyle(Theme.secondary)
+                        .lineLimit(3).truncationMode(.middle)
+                        .multilineTextAlignment(touch ? .leading : .trailing)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             if !request.fingerprint.isEmpty {
@@ -78,8 +81,13 @@ struct ApprovalSheet: View {
             }
         }
         .surface()
-        Text("Check that the \(request.kind == .browser ? "browser" : "terminal") shows the same code.")
+        if let untold = request.untold {
+            Callout(.warning, title: "Details not available", message: untold)
+        }
+        Text(advice)
             .font(Theme.meta).foregroundStyle(Theme.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("approval-advice")
         if case .failed(let why) = approval.state {
             Callout(.danger, title: "Couldn’t approve", message: why)
         }
@@ -221,19 +229,12 @@ struct ApprovalSheet: View {
         }
     }
 
-    private var aboutLabel: String {
-        switch request.kind {
-        case .machine: "Address"
-        case .login: "From"
-        case .browser: "Browser"
-        }
-    }
-
-    private var about: String {
-        switch request.kind {
-        case .machine: request.about
-        case .login: (["herder login"] + [request.about].filter { !$0.isEmpty }).joined(separator: " · ")
-        case .browser: request.browser?.client ?? ""
+    private var advice: String {
+        let started = " Approve only a login you started just now."
+        return switch request.kind {
+        case .machine: "Check that the terminal shows the same code."
+        case .login: "Check that the terminal shows the same code." + started
+        case .browser: "Check that the browser shows the same code." + started
         }
     }
 
@@ -269,30 +270,75 @@ struct ApprovalSheet: View {
 }
 
 /// The approval a `herder://own` or `herder://login` link opens, signed with this device's
-/// passkey and sent to the machine.
+/// passkey and sent to the machine. A login is looked up on its machine first, so the approval
+/// says which device waits; one that cannot be looked up is not offered.
 // screen: approve-link
 struct ApproveSheet: View {
     let fleet: Fleet
-    @State private var approval: Approval
+    let request: ApprovalRequest
+    @State private var approval: Approval?
+    @State private var problem = ""
+    @Environment(\.dismiss) private var dismiss
     let open: (HostId) -> Void
     let linkHub: () -> Void
 
     init(fleet: Fleet, request: ApprovalRequest, open: @escaping (HostId) -> Void, linkHub: @escaping () -> Void) {
         self.fleet = fleet
+        self.request = request
         self.open = open
         self.linkHub = linkHub
-        _approval = State(initialValue: Approval(request, authenticator: passkeyAuthenticator()) {
-            try await fleet.approve(request, with: $0, newPasskey: $1)
-        })
+        _approval = State(initialValue: request.kind == .login ? nil : Self.approval(of: request, on: fleet))
     }
 
     var body: some View {
-        ApprovalSheet(approval: approval,
-                      hubs: fleet.machines.filter { !$0.hosts.isEmpty }.map(\.name),
-                      open: { if let machine = approval.machine { open(machine) } },
-                      linkHub: linkHub,
-                      offersNewPasskey: fleet.machines.isEmpty)
-            // A hub setup waiting on it fails once it closes unapproved; approved, it went on.
-            .onDisappear { fleet.settleClaim(approval.request, .failure(CancellationError())) }
+        if let approval {
+            ApprovalSheet(approval: approval,
+                          hubs: fleet.machines.filter { !$0.hosts.isEmpty }.map(\.name),
+                          open: { if let machine = approval.machine { open(machine) } },
+                          linkHub: linkHub,
+                          offersNewPasskey: fleet.machines.isEmpty)
+                // A hub setup waiting on it fails once it closes unapproved; approved, it went on.
+                .onDisappear { fleet.settleClaim(request, .failure(CancellationError())) }
+        } else {
+            LoginLookup(name: request.name, problem: problem) { dismiss() }
+                .task {
+                    do {
+                        approval = Self.approval(of: try await fleet.lookedUp(request), on: fleet)
+                    } catch {
+                        problem = describe(error)
+                    }
+                }
+        }
+    }
+
+    private static func approval(of request: ApprovalRequest, on fleet: Fleet) -> Approval {
+        Approval(request, authenticator: passkeyAuthenticator()) {
+            try await fleet.approve(request, with: $0, newPasskey: $1)
+        }
+    }
+}
+
+/// While a login is looked up on its machine, and why it cannot be approved when it is not
+/// found.
+struct LoginLookup: View {
+    let name: String
+    var problem = ""
+    let close: () -> Void
+
+    var body: some View {
+        SheetScaffold(title: "Approve a sign-in", subtitle: "On \(name).", height: 240) {
+            if problem.isEmpty {
+                HStack(spacing: Space.p8) {
+                    ProgressView().controlSize(.small)
+                    Text("Looking up which device waits…").font(Theme.body).foregroundStyle(Theme.secondary)
+                }
+            } else {
+                Callout(.danger, title: "Nothing to approve", message: problem)
+                    .accessibilityIdentifier("login-lookup-failed")
+            }
+        } footer: {
+            Spacer()
+            Button("Close", action: close).buttonStyle(.secondary)
+        }
     }
 }

@@ -383,16 +383,15 @@ pub type Asks = mpsc::UnboundedReceiver<PassphraseAsk>;
 const PASTE_MARKS: [&[u8]; 2] = [b"\x1b[200~", b"\x1b[201~"];
 
 /// Reads the passkey's passphrase on the bottom line, unseen, to approve `what`: Enter ends
-/// it, Esc or Ctrl-C cancels. The caller repaints the screen after.
+/// it, Esc or Ctrl-C cancels. Lines of `what` before its last are what the user should know
+/// first, printed above. The caller repaints the screen after.
 pub async fn passphrase(what: &str, input: &RawInput) -> Option<String> {
     let (_, rows) = ratatui::crossterm::terminal::size().unwrap_or((80, 24));
     let _ = execute!(
         std::io::stdout(),
         cursor::MoveTo(0, rows.saturating_sub(1)),
         Clear(ClearType::CurrentLine),
-        Print(format!(
-            "herder: passphrase to {what} (Enter, or Esc to cancel): "
-        )),
+        Print(asking(what)),
         cursor::Show,
     );
     let (tx, mut typed) = mpsc::unbounded_channel();
@@ -417,6 +416,18 @@ pub async fn passphrase(what: &str, input: &RawInput) -> Option<String> {
         cursor::Hide,
     );
     entered.then(|| String::from_utf8(line.0).ok()).flatten()
+}
+
+/// What [`passphrase`] prints for `what`. In raw mode a line ends with `\r\n`; printed on the
+/// bottom row, the lines scroll up into view.
+fn asking(what: &str) -> String {
+    let (before, what) = what.rsplit_once('\n').unwrap_or(("", what));
+    let mut text = String::new();
+    for line in before.lines() {
+        text.push_str(line);
+        text.push_str("\r\n");
+    }
+    text + &format!("herder: passphrase to {what} (Enter, or Esc to cancel): ")
 }
 
 /// A passphrase as typed so far.
@@ -537,6 +548,19 @@ fn write_all(stdout: &mut std::io::Stdout, data: &[u8]) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_passphrase_prompt_puts_details_above_its_line() {
+        assert_eq!(
+            asking("invite an owner"),
+            "herder: passphrase to invite an owner (Enter, or Esc to cancel): "
+        );
+        assert_eq!(
+            asking("A device asks:\n  address  x\nsign it in"),
+            "A device asks:\r\n  address  x\r\nherder: passphrase to sign it in (Enter, or Esc \
+             to cancel): "
+        );
+    }
 
     #[test]
     fn a_passphrase_is_typed_pasted_corrected_and_cancelled() {
