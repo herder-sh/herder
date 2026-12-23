@@ -2441,16 +2441,9 @@
       "description": "Which queued notes a personal agent no longer needs.",
       "type": "object",
       "properties": {
-        "request": {
-          "description": "The request that was resolved; absent when the session's turn ended, which resolves\nevery request it had.",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/NoteRequest"
-            },
-            {
-              "type": "null"
-            }
-          ]
+        "resolved": {
+          "description": "What was resolved there.",
+          "$ref": "#/$defs/ResolvedRequests"
         },
         "sender_session_id": {
           "description": "The session the notes are from.",
@@ -2463,7 +2456,8 @@
       },
       "required": [
         "session_id",
-        "sender_session_id"
+        "sender_session_id",
+        "resolved"
       ]
     },
     "PermissionMode": {
@@ -3225,6 +3219,49 @@
           "description": "The hub failed.",
           "type": "string",
           "const": "internal"
+        }
+      ]
+    },
+    "ResolvedRequests": {
+      "description": "The requests of a session that need no answer any more.",
+      "oneOf": [
+        {
+          "description": "One was answered.",
+          "type": "object",
+          "properties": {
+            "request": {
+              "description": "The request.",
+              "$ref": "#/$defs/NoteRequest"
+            },
+            "type": {
+              "type": "string",
+              "const": "request"
+            }
+          },
+          "required": [
+            "type",
+            "request"
+          ]
+        },
+        {
+          "description": "A turn ended, and with it every request the session made before; one it makes in a\nlater turn is still open, whichever of the two messages arrives first.",
+          "type": "object",
+          "properties": {
+            "ended_seq": {
+              "description": "The event that ended the turn, in the session's journal.",
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "type": {
+              "type": "string",
+              "const": "turn"
+            }
+          },
+          "required": [
+            "type",
+            "ended_seq"
+          ]
         }
       ]
     },

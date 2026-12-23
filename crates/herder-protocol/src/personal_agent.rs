@@ -330,10 +330,25 @@ pub struct NoteWithdrawal {
     pub session_id: SessionId,
     /// The session the notes are from.
     pub sender_session_id: SessionId,
-    /// The request that was resolved; absent when the session's turn ended, which resolves
-    /// every request it had.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub request: Option<NoteRequest>,
+    /// What was resolved there.
+    pub resolved: ResolvedRequests,
+}
+
+/// The requests of a session that need no answer any more.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ResolvedRequests {
+    /// One was answered.
+    Request {
+        /// The request.
+        request: NoteRequest,
+    },
+    /// A turn ended, and with it every request the session made before; one it makes in a
+    /// later turn is still open, whichever of the two messages arrives first.
+    Turn {
+        /// The event that ended the turn, in the session's journal.
+        ended_seq: u64,
+    },
 }
 
 impl PersonalAgentOutcome {

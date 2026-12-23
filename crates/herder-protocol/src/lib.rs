@@ -81,7 +81,7 @@ pub use personal_agent::{
     MAX_AGENT_NAME_CHARS, MAX_AGENT_PROMPT_BYTES, MAX_LEDGER_ENTRIES, MAX_LEDGER_ENTRY_BYTES,
     MAX_PERSONAL_FACT_CHARS, MAX_PERSONAL_FACTS, NoteAbout, NoteRequest, NoteWithdrawal,
     PersonalAgent, PersonalAgentCommand, PersonalAgentCommandBody, PersonalAgentCommandResult,
-    PersonalAgentOutcome, PersonalAgentStart, PersonalFact, QUIET_REPLY,
+    PersonalAgentOutcome, PersonalAgentStart, PersonalFact, QUIET_REPLY, ResolvedRequests,
 };
 pub use placement::{
     PlacedSessionOutcome, PlacedSessionResult, PlacedSessionStart, Placement, PlacementSpec,

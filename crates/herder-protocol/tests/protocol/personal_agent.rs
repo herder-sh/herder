@@ -185,16 +185,18 @@ pub fn hub() -> Vec<HubMessage> {
         },
     });
     let withdrawals = [
-        Some(NoteRequest::Question {
-            question_id: QuestionId::new("q-1"),
-        }),
-        None,
+        ResolvedRequests::Request {
+            request: NoteRequest::Question {
+                question_id: QuestionId::new("q-1"),
+            },
+        },
+        ResolvedRequests::Turn { ended_seq: 41 },
     ]
-    .map(|request| {
+    .map(|resolved| {
         HubMessage::WithdrawNote(NoteWithdrawal {
             session_id: SessionId::new("01J9AGENT"),
             sender_session_id: SessionId::new("01J9PADDING"),
-            request,
+            resolved,
         })
     });
     outcomes
