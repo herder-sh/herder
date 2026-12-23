@@ -164,6 +164,7 @@ struct FailureBlock: View {
     let failure: Failure
     let fleet: Fleet
     let key: SessionKey
+    @AppStorage(AgentChat.activityKey) private var activity = false
 
     var body: some View {
         if failure.resolution == nil, let model = fleet.session(key), model.state != .archived {
@@ -179,7 +180,7 @@ struct FailureBlock: View {
         let machine = fleet.machines.first { $0.hostId == key.hostId }
         return FailureCard.Context(
             status: model.status, retryAt: model.retryAt,
-            held: Transcript.held(model, queue: fleet.queue(of: key)).count,
+            held: Transcript.held(model, queue: model.listed(fleet.queue(of: key), activity: activity)).count,
             accounts: machine?.accounts ?? [], machine: fleet.machineName(key.hostId, of: key),
             canSignIn: machine?.role == .owner && machine?.connection == .connected)
     }

@@ -20,6 +20,9 @@ struct AgentMessageSource: View {
         VStack(alignment: .trailing, spacing: Space.p2) {
             Label("Sent by another agent", systemImage: "bubble.left.and.bubble.right")
                 .font(Theme.meta).foregroundStyle(Theme.secondary)
+            if let line = message.note?.line {
+                Text(line).font(Theme.meta).foregroundStyle(Theme.tertiary).multilineTextAlignment(.trailing)
+            }
             // Replayed or forked history may name a session unavailable on this host.
             if !senderAvailable {
                 senderLabel
