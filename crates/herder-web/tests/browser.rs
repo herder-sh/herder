@@ -937,6 +937,9 @@ async fn a_person_writes_a_skill_and_edits_it() {
         "Review a pull request",
     )
     .await;
+    // The library can arrive before the save is answered, which is what closes the sheet: an
+    // edit opened behind it would take over its fields, and lose what is typed meanwhile.
+    gone(&root, "[data-sheet=skill-editor]").await;
 
     // Edited, it is replaced once the person confirms what goes.
     click(&root, &format!("{row} button[data-action=edit-skill]")).await;
