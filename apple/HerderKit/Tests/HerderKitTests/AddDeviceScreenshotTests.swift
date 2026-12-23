@@ -105,13 +105,45 @@ import Testing
                   width: mac ? 460 : width, height: mac ? 340 : 420, touch: !mac, named: "\(platform)-nearby-popup.png")
     }
 
-    private func addDevice(_ approval: NearbyApproval, platform: String) -> some View {
+    /// Each kind of new device: a phone's QR code with Copy link beside it, a browser's and a
+    /// computer's link as text; with the hub pass's expiry.
+    @Test(arguments: widths)
+    func drawsEachKindOfNewDevice(width: Double, platform: String) throws {
+        for adding in NewDevice.allCases {
+            let pair = NearbyTests.Pair()
+            pair.approval.start()
+            try shoot(addDevice(pair.approval, platform: platform, adding: adding, link: Self.passLink),
+                      width: width, height: 760, named: "\(platform)-add-device-\(adding.title.lowercased()).png")
+        }
+    }
+
+    /// A Mac sheet in a short window: Copy link stays in sight, beside the code.
+    @Test func drawsCopyLinkInAShortMacWindow() throws {
+        let pair = NearbyTests.Pair()
+        pair.approval.start()
+        try shoot(addDevice(pair.approval, platform: "mac", link: Self.passLink), width: 560, height: 420,
+                  named: "mac-add-device-short.png")
+    }
+
+    /// `link` with a hub pass that has 14:32 left at `now`.
+    static let now = Date(timeIntervalSince1970: 4_000_000_000)
+    static var passLink: FleetLink {
+        var link = Self.link
+        link.machines[0].pass = SignInPass(wireguard: nil, relay: RelayGrant(
+            url: "https://relay.example.workers.dev", token: "t",
+            expiresAt: (now + 872).formatted(.iso8601)))
+        return link
+    }
+
+    private func addDevice(_ approval: NearbyApproval, platform: String, adding: NewDevice = .phone,
+                           link: FleetLink = Self.link) -> some View {
         let (device, biometry) = Self.device(platform)
         return SheetPreview(title: AddDeviceSheet.title, subtitle: AddDeviceSheet.subtitle, hint: "") {
-            NearbyRequestCard(approval: approval, biometry: biometry, device: device)
-            AddDeviceContent(link: Self.link)
+            if approval.state.says { NearbyRequestCard(approval: approval, biometry: biometry, device: device) }
+            AddDeviceContent(link: link, adding: adding, now: Self.now)
+            if !approval.state.says { NearbyRequestCard(approval: approval, biometry: biometry, device: device) }
         } footer: {
-            AddDeviceButtons(link: Self.link)
+            AddDeviceButtons()
         }
     }
 

@@ -138,8 +138,8 @@ final class WelcomeFlow {
         let text = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         guard let link = pairLink(in: text) else {
             if step == .code {
-                problem = text.isEmpty ? "Copy the link your other device shows, then paste it."
-                    : "That is not a herder link. On your other device, tap Add › A device of yours, then Copy link."
+                problem = text.isEmpty ? "Copy the link from your other device first, then paste it here."
+                    : "That isn’t a herder link. On your other device, tap Add › A device of yours › Copy link."
             } else {
                 problem = text.isEmpty ? "Copy the herder://own link the machine prints, then paste it."
                     : "That is not the herder://own link the machine prints."
@@ -156,7 +156,7 @@ final class WelcomeFlow {
         case .fleet(let shared):
             signIn(shared)
         case .approve where step == .code:
-            problem = "That code is a machine’s. Scan the one your other device shows under Add › A device of yours."
+            problem = "That code is for a machine. Scan the one under Add › A device of yours on your other device."
         case .approve(let request) where request.kind == .machine:
             self.request = request
             go(.approve)
@@ -435,7 +435,7 @@ struct WelcomeScreen: View {
     // MARK: From your other device
 
     /// Where the other device shows its code, whichever it is.
-    static let onYourOtherDevice = "Open herder on your iPhone or Mac and tap Add › A device of yours."
+    static let onYourOtherDevice = "On your iPhone or Mac, open herder and tap Add › A device of yours."
 
     /// Waiting on a device of yours nearby: what to do there, then one status line for each
     /// step (looking, found and connecting, the code to check while you approve there), and how
@@ -503,7 +503,7 @@ struct WelcomeScreen: View {
     /// The code your other device shows, scanned with the camera or its link pasted.
     private var codeStep: some View {
         WelcomePage(title: "Use the code on your other device",
-                    subtitle: "\(Self.onYourOtherDevice) It shows a QR code, and Copy link.",
+                    subtitle: "\(Self.onYourOtherDevice) Scan its code, or copy its link and paste it here.",
                     back: { flow.back() }) {
             if let problem = flow.problem {
                 Callout(.danger, title: "That link didn’t work", message: problem)
