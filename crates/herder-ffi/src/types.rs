@@ -519,7 +519,7 @@ pub struct AgentMessage {
     pub permission_ceiling: PermissionMode,
     /// What a note from herder to a personal agent is about.
     #[uniffi(default = None)]
-    pub note: Option<NoteAbout>,
+    pub note: Option<Box<NoteAbout>>,
 }
 
 #[uniffi::remote(Record)]

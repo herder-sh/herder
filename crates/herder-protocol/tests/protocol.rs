@@ -1050,10 +1050,10 @@ fn note(request: NoteRequest) -> AgentMessage {
         message_id: "herder-note:01J9HELPER:7".into(),
         hop_count: 1,
         permission_ceiling: PermissionMode::FullAccess,
-        note: Some(NoteAbout {
+        note: Some(Box::new(NoteAbout {
             line: "PR 1342 helper asked something".into(),
             request: Some(request),
-        }),
+        })),
     }
 }
 
