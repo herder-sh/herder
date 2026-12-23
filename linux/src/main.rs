@@ -29,6 +29,14 @@
 //! the workspace still builds there.
 
 #[cfg(target_os = "linux")]
+/// The web app's address as texts name it. Every text that names the web app is built from
+/// this one literal, so moving the app changes only this.
+macro_rules! web_app {
+    () => {
+        "herder.sh/app"
+    };
+}
+
 mod add_device;
 #[cfg(target_os = "linux")]
 mod agents;

@@ -183,7 +183,10 @@ fn failure(err: JsValue) -> String {
     match &*name {
         "NotAllowedError" => "The passkey prompt was closed, or timed out. Try again.".to_owned(),
         "SecurityError" => {
-            "Passkeys for herder.sh work only on herder.sh: open https://herder.sh/app/.".to_owned()
+            format!(
+                "Passkeys for herder.sh work only on herder.sh: open {}.",
+                crate::WEB_APP_URL
+            )
         }
         "InvalidStateError" => "This passkey is already on this machine.".to_owned(),
         _ => Reflect::get(&err, &"message".into())

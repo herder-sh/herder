@@ -13,6 +13,18 @@
 //! shortcuts ([`shortcuts`]) and the fleet's people, devices and passkeys ([`people`]),
 //! which unit tests cover.
 
+/// The web app's address as texts name it. Every text that names the web app, and
+/// [`WEB_APP_URL`], is built from this one literal, so moving the app changes only this.
+#[macro_export]
+macro_rules! web_app {
+    () => {
+        "herder.sh/app"
+    };
+}
+
+/// The web app's address, as a link.
+pub const WEB_APP_URL: &str = concat!("https://", web_app!(), "/");
+
 pub mod accounts;
 pub mod activity;
 pub mod bots;
