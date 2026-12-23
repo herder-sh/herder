@@ -1237,6 +1237,7 @@ impl Link {
             // So are sessions on other machines.
             | HubMessage::HubSessions(_)
             | HubMessage::SessionMessage(_)
+            | HubMessage::WithdrawNote(_)
             | HubMessage::SessionMessageResult(_)
             | HubMessage::SessionAnswer(_)
             | HubMessage::SessionAnswerResult(_)

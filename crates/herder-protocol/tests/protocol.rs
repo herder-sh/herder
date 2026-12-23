@@ -1043,6 +1043,20 @@ fn client_fixtures() -> Vec<ClientMessage> {
     messages
 }
 
+/// What a note about `request` says of itself.
+fn note(request: NoteRequest) -> AgentMessage {
+    AgentMessage {
+        sender_session_id: SessionId::new("01J9HELPER"),
+        message_id: "herder-note:01J9HELPER:7".into(),
+        hop_count: 1,
+        permission_ceiling: PermissionMode::FullAccess,
+        note: Some(NoteAbout {
+            line: "PR 1342 helper asked something".into(),
+            request: Some(request),
+        }),
+    }
+}
+
 /// One message per variant of every daemon-sent type, and every value of its enums.
 fn server_fixtures() -> Vec<ServerMessage> {
     let session_id = || SessionId::new("01J9SESSION");
@@ -1148,6 +1162,7 @@ fn server_fixtures() -> Vec<ServerMessage> {
                                 message_id: "review-1".into(),
                                 hop_count: 1,
                                 permission_ceiling: PermissionMode::Ask,
+                                note: None,
                             }),
                         },
                     ],
@@ -2563,6 +2578,24 @@ fn server_fixtures() -> Vec<ServerMessage> {
                 command_id: CommandId::new("01J9COMMAND"),
                 result,
             }),
+    );
+    messages.extend(
+        [
+            NoteRequest::Question {
+                question_id: QuestionId::new("q-1"),
+            },
+            NoteRequest::Approval {
+                approval_id: ApprovalId::new("a-1"),
+            },
+        ]
+        .map(|request| {
+            let mut asked = item(ItemBody::UserMessage {
+                text: "[herder] Your helper 01J9HELPER asks something".into(),
+                attachments: Vec::new(),
+            });
+            asked.agent_message = Some(note(request));
+            event(9, None, EventBody::ItemAdded { item: asked })
+        }),
     );
     messages
 }
@@ -5405,6 +5438,7 @@ fn agent_provenance_is_optional_and_round_trips_with_the_item() {
         message_id: "review-1".into(),
         hop_count: 2,
         permission_ceiling: PermissionMode::Ask,
+        note: None,
     });
     let json = serde_json::to_value(&prompt).unwrap();
     assert_eq!(json["agent_message"]["sender_session_id"], "sender");

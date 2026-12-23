@@ -1813,6 +1813,7 @@ fn a_prompt_leaves_the_queue_with_its_transcript_item_and_keeps_its_provenance()
         message_id: "message-1".into(),
         hop_count: 1,
         permission_ceiling: PermissionMode::Ask,
+        note: None,
     };
     let queued = QueuedPrompt {
         prompt_id: PromptId::new("p1"),
