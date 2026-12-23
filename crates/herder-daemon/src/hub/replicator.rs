@@ -1229,6 +1229,7 @@ impl Link {
             | HubMessage::HubSessions(_)
             | HubMessage::SessionMessage(_)
             | HubMessage::WithdrawNote(_)
+            | HubMessage::NamePersonalAgent(_)
             | HubMessage::SessionMessageResult(_)
             | HubMessage::SessionAnswer(_)
             | HubMessage::SessionAnswerResult(_)
