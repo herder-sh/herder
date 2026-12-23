@@ -32,6 +32,19 @@ struct DoneSessions {
         }
     }
 
+    /// Notes what an update did to a personal agent's session `key`: done once a turn `answered`
+    /// the person, and no more once a turn they see in its chat is `running`. A quiet turn does
+    /// neither: it leaves the mark of an answer before it.
+    mutating func observe(_ key: SessionKey, after: SessionStatus, running: AgentView?, answered: Bool, open: Bool) {
+        let quiet = after == .idle
+            || (after == .running || after == .waitingForCapacity) && (running ?? .hidden) == .hidden
+        if !quiet {
+            remove(key)
+        } else if answered && !open {
+            insert(key)
+        }
+    }
+
     /// The user opened `key`, or it is no longer listed.
     mutating func remove(_ key: SessionKey) {
         guard keys.remove(key) != nil else { return }

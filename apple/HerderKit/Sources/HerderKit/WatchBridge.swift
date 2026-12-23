@@ -252,8 +252,7 @@ final class WatchBridge: NSObject {
             let command = CommandBody.getLatestEvents(sessionId: key.sessionId)
             guard case .latestEvents(let events)? = try? await fleet.client.send(hostId: key.hostId, command: command)
             else { return nil }
-            var model = SessionModel(key: key)
-            model.apply(SessionUpdate(events: events, streaming: []))
+            let model = SessionModel(key: key, latest: events, ofAgent: fleet.head(key)?.personalAgent != nil)
             return WatchView.reply(model, key: key)
         }
         guard var latest = asked.flatMap({ $0 }) else { return reply }
