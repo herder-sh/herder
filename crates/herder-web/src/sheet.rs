@@ -168,11 +168,13 @@ fn qr_svg(text: &str) -> String {
     )
 }
 
-/// Copies `text` to the clipboard; a button that says so for a moment.
+/// Copies `text` to the clipboard; a button that says so for a moment. `primary` makes it
+/// the sheet's main action.
 #[component]
 pub fn CopyButton(
     #[prop(into)] text: Signal<String>,
     #[prop(into)] action: String,
+    #[prop(optional)] primary: bool,
 ) -> impl IntoView {
     let copied = RwSignal::new(false);
     let copy = move |_| {
@@ -191,7 +193,7 @@ pub fn CopyButton(
         });
     };
     view! {
-        <button class="secondary" data-action=action on:click=copy>
+        <button class=if primary { "primary" } else { "secondary" } data-action=action on:click=copy>
             {move || if copied.get() { "Copied" } else { "Copy link" }}
         </button>
     }

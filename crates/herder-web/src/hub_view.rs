@@ -296,7 +296,7 @@ fn UnsignedLine(ctx: Ctx, target: FleetMachine) -> impl IntoView {
         signing.set(true);
         error.set(None);
         spawn_local(async move {
-            if let Err(err) = sign_in::with_passkey(&ctx, vec![target], Vec::new()).await {
+            if let Err(err) = sign_in::with_passkey(&ctx, vec![target], Vec::new(), None).await {
                 error.set(Some(err));
             }
             signing.set(false);

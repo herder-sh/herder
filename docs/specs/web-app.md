@@ -31,6 +31,29 @@ neither the hub nor anything in between sees inside or gains new authority.
   `SignIn` methods. Any client-core API added for the browser goes through its own
   `[CONTRACT]` issue.
 
+### Signing in says where the link comes from (P40.17, #1388)
+
+- The welcome page says what to paste and where to get it: the `herder://fleet` link from
+  Hub › + › A device of yours › Copy link on a device the person already uses herder on.
+  Add a device puts Copy link beside the QR code, and asks what is being added (a phone, a
+  browser, another computer), with one instruction for each. It shows when the link stops
+  working only when the link carries a time: the relay token's expiry in the hub's sign-in
+  pass. A link without a time makes no claim about it.
+- A browser hears nothing of why a WebSocket failed. A hub that is off and one that refuses
+  the upgrade with 403 (hubs before herder v0.32.0 refuse browsers) look the same to it, so
+  the error names both, with what to do about each. Past the link's own expiry, failing to
+  reach the hub is reported as the link having expired. A refused invite or claim code says
+  it is "wrong, expired or used already". The daemon can't tell which, so neither can the app.
+- A herder.sh passkey alone, with no link, can't sign a new browser in without a contract
+  change. Signing in needs the machine's address and certificate fingerprint before the
+  passkey prompt, because the challenge comes from the daemon over TLS that pins that
+  fingerprint. A discoverable-credential `get()` with no `allowCredentials` already runs
+  when a person pastes an address and fingerprint, but a passkey carries neither of them.
+  Doing without a link would need one of these: a herder.sh directory that maps a credential
+  to its hub's address and fingerprint, the hub's address and fingerprint stored on the
+  credential (`largeBlob`, which browsers support unevenly), or trust on first use of the
+  hub's certificate. Each is a protocol or client-core contract change, so the link stays.
+
 ### Where it's served: `https://herder.sh/app/`
 
 - herder's passkeys belong to the relying party `herder.sh` (`PASSKEY_RP_ID`). A browser can

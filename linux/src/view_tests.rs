@@ -5159,20 +5159,33 @@ fn hubs_add_shows_a_device_of_yours_the_fleet_code_and_link() {
     let mut dialogs: Vec<adw::AlertDialog> = Vec::new();
     crate::window::find_all_for_test(window.root().upcast_ref(), &mut dialogs);
     let dialog = dialogs.pop().expect("A device of yours");
-    assert_eq!(
-        dialog.heading().as_deref(),
-        Some("Waiting for your new device…")
-    );
-    assert_eq!(
-        dialog.body(),
-        "On the new device, open herder and choose Set up from my other device."
-    );
+    assert_eq!(dialog.heading().as_deref(), Some("Add a device"));
+    assert_eq!(dialog.body(), "What are you adding?");
     let mut texts = Vec::new();
     crate::window::collect_labels_for_test(dialog.upcast_ref(), &mut texts);
-    assert!(has(&texts, "Or scan this code"), "{texts:?}");
+    // A browser first, with what to do there; each choice says its own.
     assert!(
-        has(&texts, &crate::add_device::note(2)),
-        "what the code holds in {texts:?}"
+        has(&texts, "Open herder.sh/app on it and paste this link."),
+        "{texts:?}"
+    );
+    assert!(has(&texts, crate::add_device::NOTE), "{texts:?}");
+    // The link carries no pass, so no expiry is made up for it.
+    assert!(
+        !texts.iter().any(|text| text.starts_with("Works until")),
+        "{texts:?}"
+    );
+    let mut toggles: Vec<gtk::ToggleButton> = Vec::new();
+    crate::window::find_all_for_test(dialog.upcast_ref(), &mut toggles);
+    let phone = toggles
+        .iter()
+        .find(|toggle| toggle.label().as_deref() == Some("A phone"))
+        .expect("A phone");
+    phone.set_active(true);
+    let mut texts = Vec::new();
+    crate::window::collect_labels_for_test(dialog.upcast_ref(), &mut texts);
+    assert!(
+        has(&texts, crate::add_device::NewDevice::Phone.instruction()),
+        "{texts:?}"
     );
     // The code is the link's, drawn sharp on white.
     let mut images: Vec<gtk::Image> = Vec::new();
@@ -5184,16 +5197,48 @@ fn hubs_add_shows_a_device_of_yours_the_fleet_code_and_link() {
     let texture = crate::add_device::qr_texture(&shared_link().to_string()).expect("a code");
     let shown = code.paintable().expect("drawn");
     assert_eq!(shown.intrinsic_width(), texture.width());
-    assert!(dialog.is_response_enabled("copy"));
-    assert_eq!(dialog.response_label("copy"), "Copy link");
-    // Copy Link copies the link, and the code stays up.
-    window.respond("copy");
-    assert_eq!(dialog.response_label("copy"), "Copied");
+    // Copy link sits beside the code, and copies the link; the code stays up.
+    let mut buttons: Vec<gtk::Button> = Vec::new();
+    crate::window::find_all_for_test(dialog.upcast_ref(), &mut buttons);
+    let copy = buttons
+        .iter()
+        .find(|button| button.label().as_deref() == Some("Copy link"))
+        .expect("Copy link");
+    assert!(copy.has_css_class("suggested-action"));
+    copy.emit_clicked();
+    assert_eq!(copy.label().as_deref(), Some("Copied"));
     let copied = glib::MainContext::default()
         .block_on(dialog.clipboard().read_text_future())
         .expect("the clipboard")
         .map(|text| text.to_string());
     assert_eq!(copied, Some(shared_link().to_string()));
+}
+
+#[test]
+fn a_shared_link_says_when_it_expires_only_when_its_pass_does() {
+    let mut link = shared_link();
+    assert_eq!(crate::add_device::expiry(&link), None);
+    link.machines[0].pass = Some(herder_protocol::SignInPass::default());
+    assert_eq!(crate::add_device::expiry(&link), None);
+    let at = |second| herder_protocol::Timestamp::from_second(second).expect("a time");
+    let relay = |second| herder_protocol::SignInPass {
+        wireguard: None,
+        relay: Some(herder_protocol::RelayGrant {
+            url: "https://relay.example.com".to_owned(),
+            token: "t".to_owned(),
+            expires_at: at(second),
+        }),
+    };
+    link.machines[0].pass = Some(relay(1_800_000_900));
+    link.machines[1].pass = Some(relay(1_800_000_000));
+    let clock = at(1_800_000_000)
+        .to_zoned_datetime(jiff::tz::TimeZone::system())
+        .strftime("%H:%M")
+        .to_string();
+    assert_eq!(
+        crate::add_device::expiry(&link),
+        Some(format!("Works until {clock}. Make a new one after that."))
+    );
 }
 
 /// A hub's web artifacts as a fake hub answers for them: `settings` until set, managed by its
