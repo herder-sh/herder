@@ -462,7 +462,7 @@ pub struct AgentMessage {
     /// What a note from herder to a personal agent is about; absent for a message another
     /// agent wrote.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub note: Option<crate::NoteAbout>,
+    pub note: Option<Box<crate::NoteAbout>>,
 }
 
 /// Why the daemon prompted an idle agent on its own: a follow-up.
