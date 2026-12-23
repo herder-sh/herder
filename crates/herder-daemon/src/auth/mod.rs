@@ -2744,6 +2744,13 @@ mod tests {
             CommandBody::DeleteLedgerEntry {
                 entry_id: LedgerEntryId::new("01J9ENTRY"),
             },
+            CommandBody::MarkTaskSeen {
+                entry_id: LedgerEntryId::new("01J9ENTRY"),
+            },
+            CommandBody::ReplyToTask {
+                entry_id: LedgerEntryId::new("01J9ENTRY"),
+                text: "Ship it on Friday".into(),
+            },
             CommandBody::GetPersonalMemory,
             CommandBody::SetPersonalFact {
                 fact_id: None,
