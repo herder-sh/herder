@@ -1517,6 +1517,7 @@ fn seed_text(
     for entry in ledger {
         let spec = &entry.spec;
         let status = match spec.status {
+            LedgerStatus::Open => "open",
             LedgerStatus::Active => "active",
             LedgerStatus::Blocked => "blocked",
             LedgerStatus::Done => "done",
@@ -1526,7 +1527,7 @@ fn seed_text(
             "\n- [{status}] {} ({})",
             spec.goal, entry.entry_id
         ));
-        if let Some(session) = &spec.session {
+        for session in &spec.sessions {
             text.push_str(&format!(
                 ", session {} on {}",
                 session.session_id, session.host_id
@@ -1568,17 +1569,28 @@ mod tests {
             entry_id: LedgerEntryId::new("e1"),
             spec: LedgerEntrySpec {
                 goal: "Fix the padding".into(),
-                session: Some(LedgerSession {
+                sessions: vec![LedgerSession {
                     session_id: SessionId::new("s1"),
                     host_id: HostId::new("mac"),
-                }),
+                }],
                 status: LedgerStatus::Active,
                 decisions: vec!["Use the system inset".into()],
                 prs: Vec::new(),
                 open_questions: Vec::new(),
+                from: Vec::new(),
+                refs: Vec::new(),
+                evidence: Vec::new(),
+                blocked_on: None,
+                kind: herder_protocol::LedgerKind::Work,
+                answer: None,
+                tasks: true,
             },
             created_at: Timestamp::now(),
             updated_at: Timestamp::now(),
+            stalled: false,
+            write_backs: Vec::new(),
+            answered_at: None,
+            seen_at: None,
         };
         let fact = PersonalFact {
             id: FactId::new("f1"),
