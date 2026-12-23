@@ -1684,13 +1684,15 @@ mod tests {
         let mut idle = machine("idle", "idle", Vec::new());
         idle.accounts = vec![account("a3", "hub", true)];
         let listed = provider_accounts(&[devbox, idle]);
-        assert_eq!(
-            listed,
-            [ProviderAccounts {
-                host_id: HostId::new("devbox"),
-                machine: "devbox".to_owned(),
-                accounts: vec![("work".to_owned(), "claude · robin@example.com".to_owned())],
-            }]
+        // Compared without printing them: they are logins.
+        assert!(
+            listed
+                == [ProviderAccounts {
+                    host_id: HostId::new("devbox"),
+                    machine: "devbox".to_owned(),
+                    accounts: vec![("work".to_owned(), "claude · robin@example.com".to_owned())],
+                }],
+            "devbox's own account alone, without the proxies"
         );
     }
 

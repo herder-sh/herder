@@ -1556,7 +1556,6 @@ impl MainWindow {
             Some(host) => self.open_hub_machine(&host),
             None => {
                 self.pick(Section::Hub);
-                self.hub.pop_to_root();
                 self.hub.show_section(crate::hub::Section::Machines);
             }
         }
