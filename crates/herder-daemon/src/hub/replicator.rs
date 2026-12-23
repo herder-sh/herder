@@ -46,6 +46,7 @@ use super::pin;
 use super::route::HubRoute;
 use super::store::SecretUse;
 use super::{BUILD, cloudflare_relay};
+use crate::auth::LoginOrigin;
 use crate::config::HubConfig;
 use crate::data_dir::write_private;
 use crate::session::artifact_edit::ArtifactEdits;
@@ -462,7 +463,7 @@ impl Replicator {
         tokio::spawn(async move {
             let accepting = client::accept_relay(&hub, &connector, &route, &stream_id);
             match tokio::time::timeout(CONNECT_TIMEOUT, accepting).await {
-                Ok(Ok((stream, peer))) => relayed.serve(stream, peer, device),
+                Ok(Ok((stream, peer))) => relayed.serve(stream, peer, device, LoginOrigin::hub()),
                 Ok(Err(err)) => info!(%stream_id, "cannot open a relay stream: {err:#}"),
                 Err(_) => info!(%stream_id, "cannot open a relay stream in {CONNECT_TIMEOUT:?}"),
             }
@@ -475,7 +476,9 @@ impl Replicator {
         let relayed = Arc::clone(&self.relayed);
         Arc::new(move |opened| match relayed.get() {
             Some(relayed) => {
-                relayed.serve(opened.stream, opened.peer, DeviceId::new(opened.device));
+                let origin = LoginOrigin::tunnel(opened.client.as_deref());
+                let device = DeviceId::new(opened.device);
+                relayed.serve(opened.stream, opened.peer, device, origin);
             }
             None => debug!("not serving a relayed client: this host serves none yet"),
         })

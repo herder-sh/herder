@@ -1199,6 +1199,7 @@ impl SessionManager {
             | CommandBody::ApproveBrowserLogin { .. }
             | CommandBody::ListBrowserSessions
             | CommandBody::RevokeBrowserSession { .. }
+            | CommandBody::InspectLogin { .. }
             | CommandBody::ApproveLogin { .. }
             | CommandBody::TrustDevice { .. } => {
                 return Err(error(
@@ -3110,6 +3111,8 @@ pub fn changes_nothing(command: &CommandBody) -> bool {
             | CommandBody::GetBotStatus
             | CommandBody::GetBotMemory { .. }
             | CommandBody::ListPeople
+            | CommandBody::InspectLogin { .. }
+            | CommandBody::InspectBrowserLogin { .. }
             | CommandBody::GetSecretToStore { .. }
     )
 }
