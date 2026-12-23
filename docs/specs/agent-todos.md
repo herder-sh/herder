@@ -67,6 +67,29 @@ stay `LedgerEntry`; people see them as **Tasks**.
 - A PR URL given as evidence must be merged. The hub checks this against the PR state it
   already tracks.
 
+### Questions and answers
+
+The person asks the agent questions, and answers lost in the chat history make them ask
+again. So questions are tasks too, both ways.
+
+- **A question to the agent** is a task of kind **question**. When the agent answers, the
+  answer is the task's evidence: a short text and its links, readable and copyable on the
+  task without opening the chat, with a jump to the full message in the chat. The agent's
+  rules make it record every answer this way.
+- **A new answer is unread** until the person has seen it on the task or in the chat. The
+  hub keeps when the person last saw each task. Answers are found by text search and by a
+  filter ("Answers", with "Unread" as a quick filter).
+- **A question the agent asks the person** shows under **Needs you** until answered, and can
+  be answered right there. The answer reaches the agent as the person's own message, tied to
+  that task: it answers the agent's open question (`blocked_on` a question) when there is
+  one, or otherwise goes to the agent as a prompt from the person. Either way its prompt id
+  joins the task's `from`.
+- **From the agent's chat**, the open questions and the latest answers are one step away.
+  Where that goes is agreed with the work on the chat's layout.
+- **No secrets in answers.** An answer or reply that looks like a secret, a login code or a
+  token is refused, as personal memory facts are, and the agent's rules say to point to
+  the hub secret instead.
+
 ### Write-back to the tracker
 
 When a task is **done** (its evidence checked), herder updates each ref marked **completes**:
