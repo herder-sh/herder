@@ -11,6 +11,9 @@ repository.workspace = true
 test-authenticator = []
 # The fake chat bridge of `bots::fake`, for other crates' and integration tests; dev-only.
 test-bridge = []
+# Keeps `serve` from fetching the model catalog from models.dev, for other crates' tests;
+# dev-only.
+test-offline = []
 
 [dependencies]
 anyhow.workspace = true
@@ -75,7 +78,7 @@ webauthn-rs-proto.workspace = true
 [dev-dependencies]
 # The integration tests sign people in with the software authenticator, and drive bots over
 # the fake bridge.
-herder-daemon = { workspace = true, features = ["test-authenticator", "test-bridge"] }
+herder-daemon = { workspace = true, features = ["test-authenticator", "test-bridge", "test-offline"] }
 proptest.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 
