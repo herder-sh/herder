@@ -427,6 +427,10 @@ pub fn hub() -> Vec<HubMessage> {
             HubMessage::TaskReply(task_reply(Some(QuestionId::new("toolu_01")))),
             HubMessage::TaskReply(task_reply(None)),
         ])
+        .chain([HubMessage::NamePersonalAgent(PersonalAgentNamed {
+            session_id: SessionId::new("01J9AGENT"),
+            name: "Juniper".into(),
+        })])
         .collect()
 }
 
