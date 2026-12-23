@@ -851,11 +851,9 @@ impl MainWindow {
 
     /// Shows `section` in the list pane, or Hub.
     fn pick(&self, section: Section) {
-        let entering_hub =
-            matches!(section, Section::Hub) && !matches!(self.state.borrow().section, Section::Hub);
         self.state.borrow_mut().section = section.clone();
-        // Hub opens on its Overview, as on the web, not on the section last left.
-        if entering_hub {
+        // Hub opens on its Overview each time, as on the web, not on the section last left.
+        if matches!(section, Section::Hub) {
             self.hub.pop_to_root();
             self.hub.show_section(crate::hub::Section::Overview);
         }
@@ -3102,6 +3100,12 @@ mod tests {
         window.flush();
         assert!(!window.hub_texts().iter().any(|t| t == "Remote access"));
         window.pick_for_test(Section::Board);
+        window.pick_for_test(Section::Hub);
+        window.flush();
+        let texts = window.hub_texts();
+        assert!(texts.iter().any(|t| t == "Remote access"), "{texts:?}");
+        // Picked again from inside Hub, too.
+        window.hub_section_for_test(crate::hub::Section::Providers);
         window.pick_for_test(Section::Hub);
         window.flush();
         let texts = window.hub_texts();

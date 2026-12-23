@@ -898,6 +898,7 @@ fn screenshots() {
         capture(&window.root(), &dir.join(format!("session-{name}.png")));
     }
     window.pick_for_test(crate::lists::Section::Hub);
+    window.hub_section_for_test(crate::hub::Section::Machines);
     settle(Duration::from_millis(600));
     capture(&window.root(), &dir.join("machines.png"));
     window.pick_for_test(crate::lists::Section::Board);

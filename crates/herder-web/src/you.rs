@@ -58,7 +58,11 @@ pub fn YouPage(
             let ctx = page_ctx.clone();
             let why: Vec<String> = failures.into_values().collect();
             return view! {
-                <Callout tone="warning" title="Couldn't load your passkeys" message=why.join("\n")>
+                <Callout
+                    tone="warning"
+                    title=if devices_only { "Couldn't load your devices" } else { "Couldn't load your passkeys" }
+                    message=why.join("\n")
+                >
                     <button class="secondary" on:click=move |_| fp.reload(&ctx)>"Try again"</button>
                 </Callout>
             }
