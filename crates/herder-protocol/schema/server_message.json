@@ -2068,6 +2068,42 @@
           ]
         },
         {
+          "description": "The device waiting to sign in, answering `inspect_login`.",
+          "type": "object",
+          "properties": {
+            "address": {
+              "description": "The IP address the device connects from, as `route` knows it; absent when it is\nnot known.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "client": {
+              "description": "What the device calls itself, e.g. `herder-tui/0.7.0`: its own word, not checked,\nfor display only. At most 80 characters, with no control characters or ones that\nchange the direction of text; empty when nothing is left.",
+              "type": "string"
+            },
+            "route": {
+              "description": "How the device reaches the daemon.",
+              "$ref": "#/$defs/LoginRoute"
+            },
+            "started_at": {
+              "description": "When it started to wait, by the daemon's clock.",
+              "type": "string",
+              "format": "date-time"
+            },
+            "type": {
+              "type": "string",
+              "const": "waiting_login"
+            }
+          },
+          "required": [
+            "type",
+            "client",
+            "route",
+            "started_at"
+          ]
+        },
+        {
           "description": "The device signed in as the caller, answering `approve_login`.",
           "type": "object",
           "properties": {
@@ -2106,6 +2142,14 @@
             "hostname": {
               "description": "The hub's canonical web hostname, without scheme, port, or path.",
               "type": "string"
+            },
+            "started_at": {
+              "description": "When the browser asked, by the hub's clock; absent from a hub that does not tell.\nThe hub's web listener is behind a proxy, so no address comes with it.",
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date-time"
             },
             "type": {
               "type": "string",
@@ -4971,6 +5015,26 @@
       "required": [
         "level",
         "format"
+      ]
+    },
+    "LoginRoute": {
+      "description": "How a device waiting to sign in reaches the daemon, which says what its address is worth;\nsee `waiting_login`.",
+      "oneOf": [
+        {
+          "description": "On the daemon's own port: the address is the connection's, a router's or a proxy's\nwhen one is in between.",
+          "type": "string",
+          "const": "direct"
+        },
+        {
+          "description": "Through a tunnel or a reverse proxy: the address is the one the tunnel names, if any.",
+          "type": "string",
+          "const": "tunnel"
+        },
+        {
+          "description": "Through the hub, or inside herder's WireGuard: the daemon knows no address.",
+          "type": "string",
+          "const": "hub"
+        }
       ]
     },
     "McpServerSettings": {

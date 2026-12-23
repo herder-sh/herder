@@ -101,6 +101,18 @@ Native-only screens (the iPhone tab bar, the pairing QR scanner, nearby-device p
 `web = { na = "<why>" }` with a browser equivalent where one exists: a pasted link in
 place of a scanned QR code, for example.
 
+### Approving a sign-in
+
+Before the passkey prompt, an approval shows what the daemon recorded of the waiting login
+(`inspect_login`, P40.22): what the device calls itself, the address it connects from or that
+it is not known, and when it started. The person compares the code with the waiting device, as
+before, and is told to approve only a login they just started. The Mac, the iPhone and the TUI
+do the same (P40.23). When the lookup fails, there is nothing to approve. A daemon from before
+the lookup gives no details: the approval says so and to update herder there.
+
+A hub's `browser_login_request` tells when the browser asked. It has no address: the hub's web
+listener is always behind a proxy, and the hub cannot tell whose word an address would be.
+
 ## Done when
 
 - [ ] A person with no app opens `https://herder.sh/app/`, signs in with a passkey, and sees

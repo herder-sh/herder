@@ -60,6 +60,8 @@ pub struct Request {
     pub hostname: String,
     /// The browser, from its user agent.
     pub client: String,
+    /// When the browser asked.
+    pub started_at: Timestamp,
     /// When the request expires.
     pub expires_at: Timestamp,
 }
@@ -82,6 +84,7 @@ struct Pending {
     claim: [u8; 32],
     hostname: String,
     client: String,
+    started_at: Timestamp,
     expires_at: Timestamp,
     approved_by: Option<PersonId>,
 }
@@ -158,6 +161,7 @@ impl BrowserLogins {
                 claim: digest(&claim),
                 hostname: hostname.to_owned(),
                 client: client.to_owned(),
+                started_at: now,
                 expires_at,
                 approved_by: None,
             },
@@ -176,6 +180,7 @@ impl BrowserLogins {
         Ok(Request {
             hostname: pending.hostname.clone(),
             client: pending.client.clone(),
+            started_at: pending.started_at,
             expires_at: pending.expires_at,
         })
     }

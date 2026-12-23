@@ -40,6 +40,7 @@ pub mod passkeys;
 use std::collections::HashMap;
 use std::fs::File;
 use std::io;
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -47,9 +48,9 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, bail};
 use herder_protocol::{
     CODE_ALPHABET, CommandBody, ConnectionScope, DeviceCard, DeviceId, ErrorCode, ErrorInfo,
-    MAX_DEVICE_CARDS, NewPerson, PasskeyAssertion, PasskeyChallenge, PasskeyCreation, PersonCard,
-    PersonId, PersonInfo, PersonPasskey, RefusedPasskey, Role, SignIn, SignInRefusal, Timestamp,
-    UserDevice, UserId, UserInfo,
+    LoginRoute, MAX_DEVICE_CARDS, NewPerson, PasskeyAssertion, PasskeyChallenge, PasskeyCreation,
+    PersonCard, PersonId, PersonInfo, PersonPasskey, RefusedPasskey, Role, SignIn, SignInRefusal,
+    Timestamp, UserDevice, UserId, UserInfo,
 };
 use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
@@ -87,6 +88,13 @@ const LOGIN_SEED_LEN: usize = 22;
 /// one makes whoever sends it an owner; a daemon reachable from the internet must not let a
 /// stranger guess for ten minutes. The owner runs `herder claim` again for a new code.
 const CLAIM_ATTEMPTS: u32 = 5;
+
+/// Wrong codes a person may look up within [`PAIRING_TTL`]: room for typing one wrong a few
+/// times, against login codes of 30 bits.
+const LOOKUP_ATTEMPTS: u32 = 10;
+
+/// Most characters of a waiting device's name for itself that a person is shown.
+const SHOWN_CLIENT_CHARS: usize = 80;
 
 const FILE: &str = "auth.json";
 
@@ -405,8 +413,99 @@ impl Window {
 struct PendingLogin {
     fingerprint: String,
     client: String,
+    origin: LoginOrigin,
+    started_at: Timestamp,
     expires: Instant,
     approved: oneshot::Sender<()>,
+}
+
+impl PendingLogin {
+    /// Whether the device still waits.
+    fn waits(&self) -> bool {
+        self.expires > Instant::now() && !self.approved.is_closed()
+    }
+}
+
+/// Where a device that waits for its login connects from, as far as the daemon knows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LoginOrigin {
+    /// Its address, when the route names one.
+    pub address: Option<IpAddr>,
+    pub route: LoginRoute,
+}
+
+impl LoginOrigin {
+    /// On a listener of the daemon's own, from `address`.
+    pub fn direct(address: IpAddr) -> Self {
+        Self {
+            address: Some(address.to_canonical()),
+            route: LoginRoute::Direct,
+        }
+    }
+
+    /// Through a tunnel that names the client `client`; anything but an address is none.
+    pub fn tunnel(client: Option<&str>) -> Self {
+        Self {
+            address: client
+                .and_then(|client| client.trim().parse::<IpAddr>().ok())
+                .map(|address| address.to_canonical()),
+            route: LoginRoute::Tunnel,
+        }
+    }
+
+    /// Through the hub, which names no address.
+    pub fn hub() -> Self {
+        Self {
+            address: None,
+            route: LoginRoute::Hub,
+        }
+    }
+}
+
+/// A login that waits for its approval, for the person to recognize.
+#[derive(Debug)]
+pub struct WaitingLogin {
+    /// What the device calls itself, as [`shown_client`] shows it.
+    pub client: String,
+    pub origin: LoginOrigin,
+    pub started_at: Timestamp,
+}
+
+/// What a device calls itself, `client`, as a person may be shown it: on one line, without
+/// characters that are invisible or change the direction of the text around them, and no
+/// longer than [`SHOWN_CLIENT_CHARS`].
+fn shown_client(client: &str) -> String {
+    let plain: String = client
+        .chars()
+        .map(|c| if c.is_whitespace() { ' ' } else { c })
+        .filter(|c| {
+            !c.is_control()
+                && !matches!(
+                    c,
+                    '\u{ad}'
+                        | '\u{61c}'
+                        | '\u{180e}'
+                        | '\u{200b}'..='\u{200f}'
+                        | '\u{2028}'..='\u{202e}'
+                        | '\u{2060}'..='\u{206f}'
+                        | '\u{feff}'
+                        | '\u{fff9}'..='\u{fffb}'
+                        | '\u{e0000}'..='\u{e007f}'
+                )
+        })
+        .collect();
+    let mut shown: String = plain.split_whitespace().collect::<Vec<_>>().join(" ");
+    if let Some((end, _)) = shown.char_indices().nth(SHOWN_CLIENT_CHARS) {
+        // The ellipsis takes the last place.
+        let cut = shown[..end].char_indices().last().map_or(0, |(at, _)| at);
+        shown.truncate(cut);
+        shown.push('…');
+    }
+    shown
+}
+
+fn no_login() -> ErrorInfo {
+    not_found("no device is waiting to sign in with that code")
 }
 
 /// A login request, answering `start_login`.
@@ -441,6 +540,8 @@ struct State {
 pub struct Auth {
     dir: PathBuf,
     state: Mutex<State>,
+    /// The wrong codes each person looked up, and when their count starts over.
+    wrong_codes: Mutex<HashMap<PersonId, (u32, Instant)>>,
     passkeys: Passkeys,
 }
 
@@ -467,6 +568,7 @@ impl Auth {
                 invites: HashMap::new(),
                 logins: HashMap::new(),
             }),
+            wrong_codes: Mutex::default(),
             passkeys: Passkeys::new()?,
         })
     }
@@ -1364,6 +1466,7 @@ impl Auth {
         &self,
         fingerprint: &str,
         client: &str,
+        origin: LoginOrigin,
         code: &str,
     ) -> Result<LoginRequest, ErrorInfo> {
         let (approve, approved) = oneshot::channel();
@@ -1383,11 +1486,63 @@ impl Auth {
             PendingLogin {
                 fingerprint: fingerprint.to_owned(),
                 client: client.to_owned(),
+                origin,
+                started_at: Timestamp::now(),
                 expires: now + PAIRING_TTL,
                 approved: approve,
             },
         );
         Ok(LoginRequest { approved })
+    }
+
+    /// The device waiting with `code`, for a person to recognize before they approve it.
+    pub fn waiting_login(&self, code: &str) -> Result<WaitingLogin, ErrorInfo> {
+        let state = self.lock();
+        state
+            .logins
+            .get(&normalize(code))
+            .filter(|login| login.waits())
+            .map(|login| WaitingLogin {
+                client: shown_client(&login.client),
+                origin: login.origin,
+                started_at: login.started_at,
+            })
+            .ok_or_else(no_login)
+    }
+
+    /// Does `look_up`, a look at what waits with a code, for `person_id`: refused with
+    /// `conflict` once [`LOOKUP_ATTEMPTS`] codes of theirs were wrong within
+    /// [`PAIRING_TTL`], a right one too.
+    pub fn look_up<T>(
+        &self,
+        person_id: &PersonId,
+        look_up: impl FnOnce() -> Result<T, ErrorInfo>,
+    ) -> Result<T, ErrorInfo> {
+        // Held over the lookup, so that lookups at once cannot pass the limit together.
+        let mut wrong = self
+            .wrong_codes
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let now = Instant::now();
+        wrong.retain(|_, (_, until)| *until > now);
+        if wrong
+            .get(person_id)
+            .is_some_and(|(count, _)| *count >= LOOKUP_ATTEMPTS)
+        {
+            return Err(conflict(
+                "too many codes that nothing waits with; try again in ten minutes",
+            ));
+        }
+        let found = look_up();
+        if let Err(err) = &found
+            && err.code == ErrorCode::NotFound
+        {
+            wrong
+                .entry(person_id.clone())
+                .or_insert((0, now + PAIRING_TTL))
+                .0 += 1;
+        }
+        found
     }
 
     /// Lists the device waiting with `code` under `identity`'s person, and lets it in.
@@ -1401,12 +1556,9 @@ impl Auth {
         };
         let mut state = self.lock();
         let key = normalize(code);
-        let waiting = state
-            .logins
-            .get(&key)
-            .is_some_and(|login| login.expires > Instant::now() && !login.approved.is_closed());
+        let waiting = state.logins.get(&key).is_some_and(PendingLogin::waits);
         let Some(login) = state.logins.remove(&key).filter(|_| waiting) else {
-            return Err(not_found("no device is waiting to sign in with that code"));
+            return Err(no_login());
         };
         if state.users.device(&login.fingerprint).is_some() {
             return Err(conflict("that device is paired already"));
@@ -3125,7 +3277,7 @@ mod people_tests {
         let (tomas, passkey) = claim(&auth);
         let code = "K7Q-4PD";
         let request = auth
-            .start_login("fp-term", "herder-tui/0.7.0", code)
+            .start_login("fp-term", "herder-tui/0.7.0", LoginOrigin::hub(), code)
             .unwrap();
         assert!(!auth.is_paired("fp-term"));
 
@@ -3158,7 +3310,9 @@ mod people_tests {
 
         // A per-daemon user, who has no passkey, approves nothing.
         let bob = auth.legacy_user("bob", Role::Member, "fp-bob");
-        let _request = auth.start_login("fp-term-2", "test", "ABC-DEF").unwrap();
+        let _request = auth
+            .start_login("fp-term-2", "test", LoginOrigin::hub(), "ABC-DEF")
+            .unwrap();
         assert!(auth.approve_login(&bob, "ABC-DEF").is_err());
 
         // People and their devices survive a restart.
@@ -3190,13 +3344,47 @@ mod people_tests {
     }
 
     #[test]
+    fn a_waiting_device_is_shown_in_plain_text() {
+        assert_eq!(
+            shown_client("herder-macos/0.29.0 (Tomas’s MacBook Pro)"),
+            "herder-macos/0.29.0 (Tomas’s MacBook Pro)"
+        );
+        // Written out: line breaks, a terminal's escape, and marks that turn or hide text.
+        assert_eq!(
+            shown_client(" herder\n\tcli\u{1b}[2J \u{202e}/\u{2066}1\u{200b}.\u{feff}0\u{2028}x "),
+            "herder cli[2J /1.0 x"
+        );
+        assert_eq!(shown_client("\u{202e}\n"), "");
+        let long = shown_client(&"é".repeat(500));
+        assert_eq!(long.chars().count(), SHOWN_CLIENT_CHARS);
+        assert!(long.ends_with("é…"));
+    }
+
+    #[test]
+    fn a_login_names_an_address_only_when_its_route_does() {
+        let at = |origin: LoginOrigin| origin.address.map(|address| address.to_string());
+        let mapped = "::ffff:192.0.2.4".parse().unwrap();
+        assert_eq!(at(LoginOrigin::direct(mapped)).unwrap(), "192.0.2.4");
+        assert_eq!(
+            at(LoginOrigin::tunnel(Some("2001:db8::7"))).unwrap(),
+            "2001:db8::7"
+        );
+        for named in [None, Some("unknown"), Some("192.0.2.4, 192.0.2.5")] {
+            assert_eq!(at(LoginOrigin::tunnel(named)), None, "{named:?}");
+        }
+        assert_eq!(at(LoginOrigin::hub()), None);
+    }
+
+    #[test]
     fn a_new_login_never_takes_the_code_of_one_waiting() {
         let (_tmp, auth) = open();
         let _waiting = auth
-            .start_login("fp-mine", "herder-tui", "K7Q-4PD")
+            .start_login("fp-mine", "herder-tui", LoginOrigin::hub(), "K7Q-4PD")
             .unwrap();
         // A stranger's login that comes to the waiting one's code, written another way.
-        let Err(taken) = auth.start_login("fp-stranger", "herder-tui", "k7q4pd") else {
+        let Err(taken) =
+            auth.start_login("fp-stranger", "herder-tui", LoginOrigin::hub(), "k7q4pd")
+        else {
             panic!("the stranger took the waiting code");
         };
         assert_eq!(taken.code, ErrorCode::Conflict);

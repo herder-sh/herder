@@ -19,8 +19,8 @@ use herder_client_core::{
 use herder_daemon::auth::authenticator::{Authenticator, Join};
 use herder_daemon::auth::control::{self, Request, Response};
 use herder_protocol::{
-    AccountId, CommandBody, CommandResult, DeviceId, EventBody, HostId, PermissionMode, Provider,
-    RemoteAccessSettings, SessionId, SignIn, Timestamp, WireGuardSettings,
+    AccountId, CommandBody, CommandResult, DeviceId, EventBody, HostId, LoginRoute, PermissionMode,
+    Provider, RemoteAccessSettings, SessionId, SignIn, Timestamp, WireGuardSettings,
 };
 use herder_store::{NewEvent, Store};
 use herder_wireguard::{Key, Tunnel, TunnelConfig};
@@ -780,6 +780,17 @@ async fn log_in(
     else {
         panic!("expected a passkey challenge");
     };
+    // The login came through the hub or its WireGuard, neither of which says from where.
+    let CommandResult::WaitingLogin { address, route, .. } = send(
+        approver,
+        host_id,
+        CommandBody::InspectLogin { code: code.clone() },
+    )
+    .await
+    else {
+        panic!("expected the waiting login");
+    };
+    assert_eq!((address, route), (None, LoginRoute::Hub));
     let approve = CommandBody::ApproveLogin {
         code,
         assertion: Box::new(passkey.assert(&challenge)),
