@@ -165,6 +165,18 @@ pub(crate) fn ring_provider() -> rustls::crypto::CryptoProvider {
 
 #[cfg(test)]
 mod tests {
+    /// The web app (`herder-web` sign_in_words) tells a pinned certificate that is not the
+    /// machine's from a machine that does not answer by these words: keep them.
+    #[test]
+    fn a_mismatch_names_the_certificate_fingerprint() {
+        let said = super::FingerprintMismatch {
+            expected: "cd34".to_owned(),
+            found: "ab12".to_owned(),
+        }
+        .to_string();
+        assert!(said.contains("certificate fingerprint is"), "{said}");
+    }
+
     use super::*;
 
     #[test]
