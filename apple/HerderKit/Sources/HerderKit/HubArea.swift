@@ -28,9 +28,9 @@ enum HubSection: CaseIterable, Hashable, Sendable {
     /// What the back button over a page opened from it says: "Hub" for Overview, else its name.
     var crumb: String { self == .overview ? "Hub" : title }
 
-    /// The section a page opened from the Hub area belongs in: a machine's under Machines, an
-    /// account's under Providers, a hub's and its remote access under Overview. Nil for the
-    /// rest, which open over the section shown.
+    /// The section of the Hub area a page belongs in, wherever it opens from: a machine's under
+    /// Machines, an account's under Providers, a hub's and its remote access under Overview.
+    /// Nil for the rest, which open over the section shown.
     static func home(of page: Page) -> HubSection? {
         switch page {
         case .machine, .people: .machines
