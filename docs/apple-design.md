@@ -102,7 +102,7 @@ Rules:
   size class is compact and `DesktopShell` otherwise, so an iPad in slide-over gets the iPhone
   layout. Code that differs per layout reads `horizontalSizeClass`, not `#if os(iOS)`, unless
   the difference is a platform API (AppKit text view, hover, keyboard shortcuts).
-- **The sidebar** (`Sidebar`, `SidebarRail`) is grouped: what the user works on (Board, Chats, then Bots with a row per bot, §4.2.1), then **Workspace** (Providers, Skills, Hub; a hub's page opens inside Hub), then the
+- **The sidebar** (`Sidebar`, `SidebarRail`) is grouped: what the user works on (Board, Chats, then Bots with a row per bot, §4.2.1), then **Hub**, one area with Overview, Devices, Machines and Providers tabs (`HubSection`; a machine's, an account's and a hub's page open inside it, under their tab), then the
   projects, and at the foot, only when it is worth saying, the stalled-work line (`StalledWork`). It starts collapsed to
   the rail (`sidebarCollapsed`), which leaves the width to the session and lists the same
   things in the same order; ⇧⌘\ toggles it. The window's traffic lights sit in its top bar

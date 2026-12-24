@@ -25,7 +25,7 @@ import Testing
 
     @Test func drawsAPageHeader() async throws {
         let (fleet, _, _) = try await sampleFleet()
-        try await shoot(fleet, item: .hub, session: nil, width: 1440, named: "headers-machines.png")
+        try await shoot(fleet, item: .hub(.overview), session: nil, width: 1440, named: "headers-machines.png")
     }
 
     private func shoot(_ fleet: Fleet, item: SidebarItem, session: SessionKey?, width: CGFloat,
