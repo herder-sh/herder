@@ -2873,6 +2873,15 @@ async fn a_reply_to_a_task_answers_its_question_or_goes_as_a_prompt() {
     hub.agents(true).await;
     let agent = mac.agent(&alice).await;
     let mut tools = mac.connect(&agent);
+    // A reply goes to the agent the hub knows of, once it does.
+    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    while hub.agent().await.session.map(|s| s.session_id) != Some(agent.clone()) {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the hub never knew the agent"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
 
     // A task blocked on the agent's question: the reply answers it, as alice.
     let before = mac.journal(&agent).await.len();
