@@ -129,6 +129,24 @@ private func agentMachine(person: PersonId? = "p1") -> Machine {
         #expect(fleet.personalAgentAsked == second)
     }
 
+    /// The agent's chat leaves its machine to the inspector, reached through the hub's copy or
+    /// its own; every other session names it, another person's agent too.
+    @Test func onlyTheAgentsChatLeavesOutItsMachine() throws {
+        guard case .opened(let fleet) = Profile.open(at: temporaryProfile(), client: "test") else {
+            throw CancellationError()
+        }
+        let own = SessionKey(hostId: "box", sessionId: "01A"), copy = SessionKey(hostId: "h-hub", sessionId: "01A")
+        var hub = machine("h-hub", name: "home-hub", sessions: ["01A"], personId: "p1")
+        hub.sessions[0].hostId = "box"
+        hub.sessions[0].personalAgent = "p1"
+        fleet.setMachinesForTesting([agentMachine(), hub])
+        #expect(!fleet.namesMachine(of: own))
+        #expect(!fleet.namesMachine(of: copy))
+        #expect(fleet.namesMachine(of: SessionKey(hostId: "box", sessionId: "01C")))
+        fleet.setMachinesForTesting([agentMachine(person: "p2")])
+        #expect(fleet.namesMachine(of: own))
+    }
+
     /// The row's mark carries a state only when the person has to act.
     @Test func theRowsMarkSaysOnlyWhatNeedsThePerson() {
         let shown = [SessionState.running, .waiting, .needsYou, .idle, .done, .error, .archived, .moved]
