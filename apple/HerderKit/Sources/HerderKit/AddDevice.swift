@@ -849,7 +849,7 @@ enum NewDevice: CaseIterable {
     var step: String {
         switch self {
         case .phone: "Scan this code with the herder app on your phone."
-        case .browser: "Open herder.sh/app in the browser and paste this link."
+        case .browser: "Open \(WebApp.address) in the browser and paste this link."
         case .computer: "Open herder there and choose Set up from my other device, or paste this link."
         }
     }
@@ -941,17 +941,19 @@ struct AddDeviceContent: View {
         link.machines.compactMap { $0.pass?.relay.flatMap { Timestamp.date($0.expiresAt) } }.min()
     }
 
-    /// "Works for 14:32", or that it ran out.
+    /// "Reaches your hub for 14:32", or that it no longer does. A browser reaches your machines
+    /// only through the hub; a phone or computer on their network still reaches them directly.
     nonisolated static func expiry(_ expiresAt: Date, now: Date) -> String {
         let seconds = Int(expiresAt.timeIntervalSince(now).rounded(.up))
-        guard seconds > 0 else { return "Expired. Close this and open it again for a new link." }
-        return String(format: "Works for %d:%02d", seconds / 60, seconds % 60)
+        guard seconds > 0 else { return "It no longer reaches your hub. Close this and open it again for a new link." }
+        return String(format: "Reaches your hub for %d:%02d", seconds / 60, seconds % 60)
     }
 
     /// What the link holds, and that it signs nobody in on its own.
     nonisolated static func note(machines: Int) -> String {
-        let yours = machines == 1 ? "your machine" : "your \(machines) machines"
-        return "The link names \(yours) and how to reach them. Each one still asks for your passkey."
+        machines == 1
+            ? "The link names your machine and how to reach it. It still asks for your passkey."
+            : "The link names your \(machines) machines and how to reach them. Each one still asks for your passkey."
     }
 }
 
