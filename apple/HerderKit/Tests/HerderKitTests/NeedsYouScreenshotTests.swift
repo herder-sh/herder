@@ -121,15 +121,35 @@ import Testing
             ApprovalSheet(approval: machine, teammates: ["Sam", "Kim"], hubs: ["herder-hub-0"], biometry: "Face ID")
         }
         let login = Approval(ApprovalRequest(kind: .login, name: "trash-can-01", code: "K7Q4PD",
-                                             fingerprint: ApprovalTests.fingerprint, hosts: ["10.0.4.21:7447"]),
+                                             fingerprint: ApprovalTests.fingerprint, hosts: ["10.0.4.21:7447"],
+                                             login: .known(client: "herder-tui/0.33.0", address: "203.0.113.7",
+                                                           route: .direct, startedAt: "2026-10-29T12:00:00Z")),
                              authenticator: FakeAuthenticator()) { _, _ in nil }
-        try await shootAll("approve-login", layer: .sheet) { ApprovalSheet(approval: login, biometry: "Face ID") }
+        let asked = try #require(Timestamp.date("2026-10-29T12:00:08Z"))
+        try await shootAll("approve-login", layer: .sheet) {
+            ApprovalSheet(approval: login, biometry: "Face ID", now: asked)
+        }
+        let relayed = Approval(ApprovalTests.login(.known(client: "herder-cli/0.33.0", address: nil, route: .hub,
+                                                          startedAt: "2026-10-29T12:00:00Z")),
+                               authenticator: FakeAuthenticator()) { _, _ in nil }
+        try await shootAll("approve-login-hub", layer: .sheet) {
+            ApprovalSheet(approval: relayed, biometry: "Face ID", now: asked)
+        }
+        let old = Approval(ApprovalTests.login(.untold), authenticator: FakeAuthenticator()) { _, _ in nil }
+        try await shootAll("approve-login-untold", layer: .sheet) { ApprovalSheet(approval: old, biometry: "Face ID") }
+        try await shootAll("approve-login-failed", layer: .sheet) {
+            LoginLookup(name: "trash-can-01",
+                        problem: "Nothing waits to sign in with that code there. Check the code, or start the login again.") {}
+        }
         let browser = Approval(ApprovalRequest(kind: .browser, name: "hub.example.test", code: "MNPA-QRRW",
                                                fingerprint: "", hosts: [],
                                                browser: .init(hostId: "hub", client: "Firefox on Linux",
-                                                              expiresAt: "2026-10-29T12:10:00Z")),
+                                                              expiresAt: "2026-10-29T12:10:00Z",
+                                                              startedAt: "2026-10-29T12:00:00Z")),
                                authenticator: FakeAuthenticator()) { _, _ in nil }
-        try await shootAll("approve-browser", layer: .sheet) { ApprovalSheet(approval: browser, biometry: "Face ID") }
+        try await shootAll("approve-browser", layer: .sheet) {
+            ApprovalSheet(approval: browser, biometry: "Face ID", now: asked)
+        }
         await browser.approve()
         try await shootAll("approve-browser-done", layer: .sheet) { ApprovalSheet(approval: browser, biometry: "Face ID") }
         guard case .opened(let fleet) = Profile.open(at: temporaryProfile(), client: "test") else {

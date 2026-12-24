@@ -10,7 +10,8 @@
 //! session's transcript as folded from its events ([`session`]), the agent's Markdown
 //! ([`markdown`]), what starting a session picks ([`starting`]), the terminal emulator
 //! ([`term`]), integrations and bots ([`integrations`]), skills ([`skills`]), keyboard
-//! shortcuts ([`shortcuts`]) and the fleet's people, devices and passkeys ([`people`]),
+//! shortcuts ([`shortcuts`]) and the fleet's people, devices and passkeys ([`people`]) and
+//! the login an approval shows ([`waiting`]),
 //! which unit tests cover.
 
 pub mod accounts;
@@ -33,6 +34,7 @@ pub mod skills;
 pub mod starting;
 pub mod term;
 pub mod transcript;
+pub mod waiting;
 
 #[cfg(target_arch = "wasm32")]
 mod activity_view;

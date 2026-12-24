@@ -1478,10 +1478,46 @@ async fn a_terminal_signs_in_once_the_web_app_approves_its_code() {
     // The person types it under You › Approve a sign-in, checks it and approves.
     click(&root, "button[data-action=you]").await;
     click(&root, "button[data-action=approve]").await;
-    type_into(&find(&root, "textarea#approve-paste").await, &code);
+    // A code nothing waits with offers no approval.
+    let paste = find(&root, "textarea#approve-paste").await;
+    type_into(&paste, "ZZZ-ZZZ");
+    click(&root, "button[data-action=continue]").await;
+    find_text(
+        &root,
+        ".approve-page .error",
+        "Nothing waits to sign in with that code",
+    )
+    .await;
+    assert!(
+        root.query_selector("button[data-action=approve-request]")
+            .unwrap()
+            .is_none()
+    );
+    type_into(&paste, &code);
     click(&root, "button[data-action=continue]").await;
     find_text(&root, ".approval h2", "Sign in a terminal on browser-test").await;
     find(&root, &format!(".code-halves[data-code=\"{code}\"]")).await;
+    // The daemon tells which device waits, how it comes and since when. The test opens the
+    // tunnel listener itself, so no tunnel names an address.
+    find_text(
+        &root,
+        ".approval dd[data-fact=\"Calls itself\"]",
+        "herder-tui/0",
+    )
+    .await;
+    find_text(
+        &root,
+        ".approval dd[data-fact=Address]",
+        "Not known: it comes through a tunnel",
+    )
+    .await;
+    find_text(&root, ".approval dd[data-fact=Started]", "(just now)").await;
+    find_text(
+        &root,
+        ".approval .footnote",
+        "Approve only a login you started just now.",
+    )
+    .await;
     click(&root, "button[data-action=approve-request]").await;
     find_text(
         &root,
