@@ -139,7 +139,8 @@ struct PersonalAgentRow: View {
     /// row keeps its place while its hub is away; or the hub's word on why none runs. In a
     /// search, one whose name it finds.
     @MainActor static func shows(_ fleet: Fleet, query: String = "") -> Bool {
-        (fleet.lists.agent != nil || fleet.personalAgent?.waiting != nil)
+        let query = query.trimmingCharacters(in: .whitespaces)
+        return (fleet.lists.agent != nil || fleet.personalAgent?.waiting != nil)
             && (query.isEmpty || fleet.agentName.localizedStandardContains(query))
     }
 
