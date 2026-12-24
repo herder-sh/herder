@@ -70,17 +70,26 @@ struct DesktopShell: View {
         #endif
     }
 
-    /// Opens `page`; one opened from the Hub area's own page opens under the section it
-    /// belongs in, as the web app's does (`HubSection.home`).
+    /// Opens `page`; a page of the Hub area's (`HubSection.home`) opens under its section, as
+    /// the web app's does. Opened from outside Hub, it leaves where it was opened: its Back
+    /// lands on the section that lists it.
     private func open(_ page: Page) {
         let shown = Self.item(opening: page, over: item, pages: pages)
-        if shown != item { item = shown }
+        if shown != item {
+            if case .hub = item {} else {
+                pages.back(to: 0)
+                session = nil
+            }
+            item = shown
+        }
         pages.open(page)
     }
 
-    /// The section shown once `page` opens over `item` with `pages` open.
+    /// The section shown once `page` opens over `item` with `pages` open. Inside Hub, only a
+    /// page opened from the section itself moves; one opened over another page stays over it.
     static func item(opening page: Page, over item: SidebarItem, pages: PageStack) -> SidebarItem {
-        guard case .hub = item, pages.top == nil, let home = HubSection.home(of: page) else { return item }
+        guard let home = HubSection.home(of: page) else { return item }
+        if case .hub = item, pages.top != nil { return item }
         return .hub(home)
     }
 
