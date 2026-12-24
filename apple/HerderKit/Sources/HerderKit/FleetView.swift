@@ -239,11 +239,14 @@ struct FleetView: View {
             }
         }
         #if os(iOS)
-        // An iPad going compact keeps the section it showed.
+        // An iPad going compact keeps the section it showed, and coming back, Hub's tab's.
         .onChange(of: sizeClass) {
-            guard sizeClass == .compact else { return }
-            tab = CompactTab(item)
-            if case .hub(let section) = item { hubSection = section }
+            if sizeClass == .compact {
+                tab = CompactTab(item)
+                if case .hub(let section) = item { hubSection = section }
+            } else if case .hub = item {
+                item = .hub(hubSection)
+            }
         }
         #endif
     }
@@ -570,7 +573,10 @@ struct FleetView: View {
             pages.back(to: 0)
             select(next)
             tab = CompactTab(next)
-            if case .hub(let section) = next { hubSection = section }
+            if case .hub(let section) = next {
+                hubSection = section
+                hubPath = []
+            }
             if case .project(let id) = next { projectsStack.wrappedValue = [.project(id)] }
         case .session(let key):
             linkProblem = nil
@@ -741,6 +747,7 @@ struct FleetView: View {
                                 openMachine(hostId)
                             } else {
                                 hubSection = .machines
+                                hubPath = []
                                 self.tab = .hub
                             }
                         }

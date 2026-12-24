@@ -394,7 +394,10 @@ struct YouPage: View {
         .background(.ground)
         .navigationTitle(devicesOnly ? "Hub" : "You")
         .refreshable { await people.reload(machines) }
-        .task(id: machines.filter { $0.connection == .connected }.map(\.hostId)) { await people.reload(machines) }
+        // Hub's people, which Devices shows, are reloaded as the machines connect already.
+        .task(id: machines.filter { $0.connection == .connected }.map(\.hostId)) {
+            if !devicesOnly { await people.reload(machines) }
+        }
         .sheet(item: $shown, onDismiss: { Task { await people.reload(machines) } }) { shown in
             if let you {
                 switch shown {
