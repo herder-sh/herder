@@ -1302,6 +1302,8 @@ mod tests {
                 links: Vec::new(),
                 turn: None,
             })),
+            // Only a blocked task keeps what it waits for.
+            status: LedgerStatus::Blocked,
             ..spec("Which Postgres?")
         };
         let put = CommandBody::PutLedgerEntry {
