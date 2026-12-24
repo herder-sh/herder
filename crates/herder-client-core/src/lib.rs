@@ -890,9 +890,10 @@ impl Client {
     /// (`get_sign_in_pass`), a short-lived way in through the routes the hub runs, so the other
     /// device signs in to the hub from anywhere; the machines the hub relays to keep their
     /// route through it (`hub://`), with their host ids. A hub that gives no pass leaves the
-    /// link without one. A hub says it is one just after its hello, so the link first waits,
-    /// five seconds at most, until each connected machine has sent what it sends a new
-    /// connection; a hub that has not said so by then is shared as another machine.
+    /// link without one. A hub says it is one just after its hello, so until a connected
+    /// machine is known as a hub, the link first waits, five seconds at most, until each
+    /// connected machine has sent what it sends a new connection; a hub that has not said so
+    /// by then is shared as another machine.
     ///
     /// The person is the one this device acts for on its first connected machine that has
     /// one, as `list_people` there and on every other connected machine of the same person
@@ -911,9 +912,7 @@ impl Client {
         let hub = self
             .machines()
             .into_iter()
-            .find(|machine| {
-                machine.hub.is_some() && machine.connection == ConnectionState::Connected
-            })
+            .find(connected_hub)
             .map(|machine| machine.host_id);
         let pass = match &hub {
             Some(hub) => self.sign_in_pass(hub).await,
@@ -975,13 +974,17 @@ impl Client {
         Ok(FleetLink { person, machines })
     }
 
-    /// Waits until every connected machine has sent what it sends a new connection, such as
-    /// a hub's status, for [`Client::share`]; at most [`SETTLE_TIMEOUT`], after which the link
-    /// goes without what has not come.
+    /// Waits, for [`Client::share`], until a connected machine is known to be a hub, or else
+    /// until every connected machine has sent what it sends a new connection, such as a hub's
+    /// status; at most [`SETTLE_TIMEOUT`], after which the link goes without what has not come.
     async fn settled(&self) {
         let mut changed = self.inner.changed.subscribe();
+        let waiting = || {
+            !self.machines().iter().any(connected_hub)
+                && self.lock().iter().any(|machine| machine.settling())
+        };
         let settled = async {
-            while self.lock().iter().any(|machine| machine.settling()) {
+            while waiting() {
                 if changed.changed().await.is_err() {
                     return;
                 }
@@ -1854,6 +1857,12 @@ const HUB_SUFFIX: &str = " · Hub";
 /// Whether `machine` is a hub, as far as this device knows.
 fn is_hub(machine: &Machine) -> bool {
     machine.hub.is_some() || !machine.hosts.is_empty()
+}
+
+/// Whether `machine` is a hub this device is connected to: one that said so, or that lists
+/// hosts, which a hub does before its status.
+fn connected_hub(machine: &Machine) -> bool {
+    is_hub(machine) && machine.connection == ConnectionState::Connected
 }
 
 /// The name a hub on the machine `machine` goes by, as the hub names itself
