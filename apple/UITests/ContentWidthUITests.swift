@@ -24,21 +24,27 @@ final class ContentWidthUITests: XCTestCase {
             screens.check(tab.lowercased())
         }
 
-        // Hub's pages, and the sheet a person's row opens, each checked, then back to Hub. The
-        // demo lists no devices of yours, so You is checked only where it has a row.
+        // Hub's other sections, each checked.
+        app.tabBars.buttons["Hub"].tap()
+        for section in ["Devices", "Machines", "Providers"] {
+            hubSection(section, in: app)
+            screens.check(section.lowercased())
+        }
+
+        // Hub's pages, and the sheet a person's row opens, each checked from its section, then
+        // back to Hub.
         let rows = [
-            ("machine", "identifier BEGINSWITH 'machines.' AND NOT (identifier BEGINSWITH 'machines.paired.')", true),
-            ("hub", "identifier BEGINSWITH 'machines.paired.'", true),
-            ("you", "identifier BEGINSWITH 'setup-device-'", false),
-            ("person", "identifier BEGINSWITH 'person-'", true),
-            ("skills", "identifier == 'skills-link'", true),
-            ("providers", "identifier == 'providers-link'", true),
+            ("machine", "Machines", "identifier BEGINSWITH 'machines.' AND NOT (identifier BEGINSWITH 'machines.paired.')"),
+            ("hub", "Overview", "identifier BEGINSWITH 'machines.paired.'"),
+            ("person", "Overview", "identifier BEGINSWITH 'person-'"),
+            ("skills", "Overview", "identifier == 'skills-link'"),
         ]
-        for (name, predicate, required) in rows {
+        for (name, section, predicate) in rows {
             app.tabBars.buttons["Hub"].tap()
+            hubSection(section, in: app)
             let row = app.buttons.matching(NSPredicate(format: predicate)).firstMatch
             guard screens.reveal(row) else {
-                if required { XCTFail("Hub has no row for the \(name) page") }
+                XCTFail("Hub's \(section) has no row for the \(name) page")
                 continue
             }
             row.tap()
@@ -54,6 +60,14 @@ final class ContentWidthUITests: XCTestCase {
         task.tap()
         screens.check("session")
     }
+}
+
+/// Shows `section` of the Hub tab, from its tabs.
+@MainActor
+private func hubSection(_ section: String, in app: XCUIApplication) {
+    let tab = app.segmentedControls["hub-tabs"].buttons[section]
+    XCTAssertTrue(tab.waitForExistence(timeout: 10), "Hub has no \(section) tab")
+    tab.tap()
 }
 
 /// Checks and draws each screen of `ContentWidthUITests`.
