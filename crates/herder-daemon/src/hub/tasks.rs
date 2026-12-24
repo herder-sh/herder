@@ -35,9 +35,9 @@ use std::time::Duration;
 use herder_protocol::{
     CommandBody, CommandResult, ConnectionScope, DEFAULT_TASK_TEMPLATE, ErrorCode, ErrorInfo,
     EventBody, HostId, ItemBody, LedgerEntry, LedgerEntryId, LedgerEntrySpec, LedgerKind,
-    LedgerRef, LedgerRefRole, LedgerRefTarget, LedgerStatus, MAX_LEDGER_ENTRIES, PersonId,
-    ProjectId, ProjectTaskSettings, RunFor, RunId, RunState, ScheduleRun, SessionId, SessionStatus,
-    TaskRef, TaskSection, TaskState, Tracker, TrackerTask, UserId,
+    LedgerRef, LedgerRefRole, LedgerRefTarget, LedgerStatus, MAX_LEDGER_BYTES, MAX_LEDGER_ENTRIES,
+    PersonId, ProjectId, ProjectTaskSettings, RunFor, RunId, RunState, ScheduleRun, SessionId,
+    SessionStatus, TaskRef, TaskSection, TaskState, Tracker, TrackerTask, UserId,
 };
 use tokio::sync::{Notify, mpsc};
 use tokio_util::sync::CancellationToken;
@@ -820,30 +820,31 @@ impl Tasks {
                     .collect();
                 let worked = self
                     .store_call(move |store| {
-                        let mut worked = HashSet::new();
+                        let mut worked = HashMap::new();
                         for (tracker, task_id) in listed {
-                            let working =
-                                store
-                                    .completing(tracker, &task_id)?
-                                    .iter()
-                                    .any(|(_, entry)| {
-                                        matches!(
-                                            entry.spec.status,
-                                            LedgerStatus::Open
-                                                | LedgerStatus::Active
-                                                | LedgerStatus::Blocked
-                                        )
-                                    });
-                            if working {
-                                worked.insert((tracker, task_id));
+                            let working = store.completing(tracker, &task_id)?.into_iter().find(
+                                |(_, entry)| {
+                                    matches!(
+                                        entry.spec.status,
+                                        LedgerStatus::Open
+                                            | LedgerStatus::Active
+                                            | LedgerStatus::Blocked
+                                    )
+                                },
+                            );
+                            if let Some((_, entry)) = working {
+                                worked.insert((tracker, task_id), entry.entry_id);
                             }
                         }
                         Ok(worked)
                     })
                     .await?;
                 for task in &mut tasks {
-                    if worked.contains(&(task.task.tracker, task.task.task_id.clone())) {
+                    if let Some(entry_id) =
+                        worked.get(&(task.task.tracker, task.task.task_id.clone()))
+                    {
                         task.state = TaskState::Running;
+                        task.entry_id = Some(entry_id.clone());
                     }
                 }
                 // Assigned to me first; each section by herder project, unlinked ones last.
@@ -1064,6 +1065,7 @@ impl Tasks {
                     session_id: None,
                     pr_url: None,
                     message: None,
+                    entry_id: Some(entry.entry_id),
                 },
             });
         }
@@ -1218,7 +1220,14 @@ impl Tasks {
         let (user, kept) = (UserId::new(person.as_str()), entry.clone());
         let full = self
             .store_call(move |store| {
-                if store.ledger_len(&user)? >= MAX_LEDGER_ENTRIES {
+                let held: usize = store
+                    .ledger_text_lens(&user)?
+                    .iter()
+                    .map(|(_, len)| len)
+                    .sum();
+                if store.ledger_len(&user)? >= MAX_LEDGER_ENTRIES
+                    || held + kept.spec.text_len() > MAX_LEDGER_BYTES
+                {
                     return Ok(true);
                 }
                 store.put_ledger_entry(&user, &kept)?;
@@ -1228,10 +1237,7 @@ impl Tasks {
         if full {
             return Err(error(
                 ErrorCode::Unavailable,
-                format!(
-                    "your personal agent's tasks are full ({MAX_LEDGER_ENTRIES}): ask it to \
-                     delete finished ones first"
-                ),
+                "your personal agent's tasks are full: ask it to delete finished ones first".into(),
             ));
         }
         Ok(entry)

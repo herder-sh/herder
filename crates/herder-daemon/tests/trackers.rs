@@ -1472,9 +1472,11 @@ async fn start_hands_an_item_to_the_persons_agent_once() {
         .await
         .unwrap();
     assert_eq!(native.state, TaskState::Queued);
+    assert_eq!(by_hand.entry_id, None);
     let entries = ledger();
     assert_eq!(entries.len(), 1, "{entries:#?}");
     let entry = &entries[0];
+    assert_eq!(native.entry_id.as_ref(), Some(&entry.entry_id));
     assert_eq!(entry.spec.goal, "Write the release notes");
     assert_eq!(entry.spec.status, LedgerStatus::Open);
     assert!(entry.spec.tasks);
@@ -1493,6 +1495,7 @@ async fn start_hands_an_item_to_the_persons_agent_once() {
     let listed = tasks_of(&bob_client).await;
     let item = listed.iter().find(|t| t.task.task_id == "42").unwrap();
     assert_eq!(item.state, TaskState::Running, "{listed:#?}");
+    assert_eq!(item.entry_id.as_ref(), Some(&entry.entry_id));
 
     // An item a task that is not dropped completes is started once.
     let twice = start(&bob_client, Tracker::Basecamp, "42", None).await;
