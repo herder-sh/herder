@@ -44,7 +44,7 @@ enum TaskFixtures {
         let at = ISO8601DateFormatter().string(from: Date(timeIntervalSince1970: 1_798_000_000 + Double(minutes * 60)))
         return LedgerEntry(entryId: id,
                            spec: LedgerEntrySpec(goal: goal, sessions: [], status: status, decisions: [], prs: [],
-                                                 openQuestions: [], from: ["prompt-\(id)"]),
+                                                 openQuestions: [], from: ["prompt-\(id)"], kind: .work),
                            createdAt: at, updatedAt: at)
     }
 
