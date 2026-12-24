@@ -34,8 +34,10 @@ use std::time::Duration;
 
 use herder_protocol::{
     CommandBody, CommandResult, ConnectionScope, DEFAULT_TASK_TEMPLATE, ErrorCode, ErrorInfo,
-    EventBody, HostId, ItemBody, PersonId, ProjectId, ProjectTaskSettings, RunFor, RunId, RunState,
-    ScheduleRun, SessionId, SessionStatus, TaskRef, TaskSection, TaskState, Tracker, TrackerTask,
+    EventBody, HostId, ItemBody, LedgerEntry, LedgerEntryId, LedgerEntrySpec, LedgerKind,
+    LedgerRef, LedgerRefRole, LedgerRefTarget, LedgerStatus, MAX_LEDGER_ENTRIES, PersonId,
+    ProjectId, ProjectTaskSettings, RunFor, RunId, RunState, ScheduleRun, SessionId, SessionStatus,
+    TaskRef, TaskSection, TaskState, Tracker, TrackerTask, UserId,
 };
 use tokio::sync::{Notify, mpsc};
 use tokio_util::sync::CancellationToken;
@@ -70,6 +72,8 @@ pub(crate) struct Tasks {
     schedules: Arc<Schedules>,
     /// The hub's connections to the trackers, which give each call its credential.
     trackers: Arc<Trackers>,
+    /// The personal agents, which take the tasks their people start.
+    agents: Arc<super::personal_agents::PersonalAgents>,
     timing: Mutex<Timing>,
     /// Woken when there may be new work: settings changed, an integration came on.
     wake: Notify,
@@ -107,11 +111,13 @@ impl Tasks {
         store: Arc<Mutex<HubStore>>,
         schedules: Arc<Schedules>,
         trackers: Arc<Trackers>,
+        agents: Arc<super::personal_agents::PersonalAgents>,
     ) -> Self {
         Self {
             store,
             schedules,
             trackers,
+            agents,
             timing: Mutex::new(Timing {
                 poll_every: POLL_EVERY,
                 grace: OUTCOME_GRACE,
@@ -807,6 +813,39 @@ impl Tasks {
                         !agents.contains(&(task.task.tracker, task.task.task_id.clone()))
                     }));
                 }
+                // An item a native task works on is under way, for apps that list it.
+                let listed: Vec<(Tracker, String)> = tasks
+                    .iter()
+                    .map(|task| (task.task.tracker, task.task.task_id.clone()))
+                    .collect();
+                let worked = self
+                    .store_call(move |store| {
+                        let mut worked = HashSet::new();
+                        for (tracker, task_id) in listed {
+                            let working =
+                                store
+                                    .completing(tracker, &task_id)?
+                                    .iter()
+                                    .any(|(_, entry)| {
+                                        matches!(
+                                            entry.spec.status,
+                                            LedgerStatus::Open
+                                                | LedgerStatus::Active
+                                                | LedgerStatus::Blocked
+                                        )
+                                    });
+                            if working {
+                                worked.insert((tracker, task_id));
+                            }
+                        }
+                        Ok(worked)
+                    })
+                    .await?;
+                for task in &mut tasks {
+                    if worked.contains(&(task.task.tracker, task.task.task_id.clone())) {
+                        task.state = TaskState::Running;
+                    }
+                }
                 // Assigned to me first; each section by herder project, unlinked ones last.
                 tasks.sort_by(|a, b| {
                     let key = |task: &TrackerTask| {
@@ -976,6 +1015,58 @@ impl Tasks {
                 )
             }
         };
+        let task = TaskRef {
+            tracker,
+            task_id: found.found.task_id.clone(),
+            url: found.found.url.clone(),
+        };
+        let item = task.task_id.clone();
+        let (completed, running) = self
+            .store_call(move |store| {
+                let runs = store.task_runs(tracker, &item)?;
+                Ok((
+                    !store.completing(tracker, &item)?.is_empty(),
+                    runs.first().is_some_and(|run| !run.state.is_final()),
+                ))
+            })
+            .await?;
+        if completed {
+            return Err(error(
+                ErrorCode::Conflict,
+                format!(
+                    "{name} task {} is already a personal agent's task",
+                    task.task_id
+                ),
+            ));
+        }
+        // With a personal agent, the item becomes the agent's native task; a run already
+        // going finishes as it is.
+        if self.agents.takes_tasks(&person) {
+            if running {
+                return Err(error(
+                    ErrorCode::Conflict,
+                    format!("{name} task {} is already running", task.task_id),
+                ));
+            }
+            let entry = self.native_task(&person, &task, &found.found.title).await?;
+            self.agents.task_started(&person, &entry).await;
+            info!(tracker = tracker.as_str(), task_id = %task.task_id, entry_id = %entry.entry_id, "a task was started as a personal agent's");
+            return Ok(CommandResult::Task {
+                task: TrackerTask {
+                    task,
+                    title: found.found.title,
+                    tracker_project: found.tracker_project,
+                    tracker_project_name: found.tracker_project_name,
+                    section,
+                    project_id: linked,
+                    state: TaskState::Queued,
+                    host_id: None,
+                    session_id: None,
+                    pr_url: None,
+                    message: None,
+                },
+            });
+        }
         let Some(project_id) = project_id.or_else(|| linked.clone()) else {
             return Err(error(
                 ErrorCode::BadRequest,
@@ -984,11 +1075,6 @@ impl Tasks {
                     found.tracker_project_name
                 ),
             ));
-        };
-        let task = TaskRef {
-            tracker,
-            task_id: found.found.task_id.clone(),
-            url: found.found.url.clone(),
         };
         // Read through the connection that will write back on it.
         let (project, conn) = self
@@ -1085,6 +1171,70 @@ impl Tasks {
                 entry_id: None,
             },
         })
+    }
+
+    /// Makes `task`, titled `title`, a native task of `person`'s agent: open, with the item
+    /// as the ref it completes.
+    async fn native_task(
+        &self,
+        person: &PersonId,
+        task: &TaskRef,
+        title: &str,
+    ) -> Result<LedgerEntry, ErrorInfo> {
+        let now = self.schedules.now();
+        let goal = crate::hub::personal_agent::one_line(title);
+        let entry = LedgerEntry {
+            entry_id: LedgerEntryId::new(ulid::Ulid::generate().to_string()),
+            spec: LedgerEntrySpec {
+                goal: if goal.is_empty() {
+                    task.url.clone()
+                } else {
+                    goal
+                },
+                sessions: Vec::new(),
+                status: LedgerStatus::Open,
+                decisions: Vec::new(),
+                prs: Vec::new(),
+                open_questions: Vec::new(),
+                from: Vec::new(),
+                refs: vec![LedgerRef {
+                    target: LedgerRefTarget::Task(task.clone()),
+                    role: LedgerRefRole::Completes,
+                    title: Some(title.to_owned()).filter(|title| !title.trim().is_empty()),
+                }],
+                evidence: Vec::new(),
+                blocked_on: None,
+                kind: LedgerKind::Work,
+                answer: None,
+                tasks: true,
+            },
+            created_at: now,
+            updated_at: now,
+            stalled: false,
+            write_backs: Vec::new(),
+            answered_at: None,
+            seen_at: None,
+        };
+        let (user, kept) = (UserId::new(person.as_str()), entry.clone());
+        let full = self
+            .store_call(move |store| {
+                if store.ledger_len(&user)? >= MAX_LEDGER_ENTRIES {
+                    return Ok(true);
+                }
+                store.put_ledger_entry(&user, &kept)?;
+                Ok(false)
+            })
+            .await?;
+        if full {
+            return Err(error(
+                ErrorCode::Unavailable,
+                format!(
+                    "your personal agent's tasks are full ({MAX_LEDGER_ENTRIES}): ask it to \
+                     delete finished ones first"
+                ),
+            ));
+        }
+        Ok(entry)
     }
 
     /// Runs `call` on the store, failing as an internal error.

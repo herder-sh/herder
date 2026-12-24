@@ -103,6 +103,7 @@ impl Fleet {
             Arc::clone(&store),
             Arc::clone(&schedules),
             Arc::clone(&trackers),
+            Arc::clone(&agents),
         ));
         let skills = Arc::new(super::skill_library::SkillLibrary::new(
             Arc::clone(&store),

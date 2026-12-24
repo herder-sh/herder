@@ -9,7 +9,7 @@ use std::collections::HashMap;
 
 use herder_protocol::{
     CiStatus, LedgerEntry, LedgerEntryId, PersonId, PrState, PromptId, PullRequest, QuestionId,
-    ReviewStatus, SessionId, SessionSummary, Timestamp, UserId,
+    ReviewStatus, SessionId, SessionSummary, Timestamp, Tracker, UserId,
 };
 use herder_store::SqlTime;
 use rusqlite::types::Type;
@@ -365,6 +365,36 @@ impl HubStore {
             .query_row([session.as_str()], |row| row.get(0))
             .optional()?;
         Ok(text.map(|text| serde_json::from_str(&text)).transpose()?)
+    }
+
+    /// The native tasks that complete the tracker item `tracker`'s `task_id` and are not
+    /// dropped, with whose they are, newest first.
+    pub fn completing(
+        &self,
+        tracker: Tracker,
+        task_id: &str,
+    ) -> Result<Vec<(PersonId, LedgerEntry)>> {
+        let ids: Vec<(String, String)> = self
+            .conn
+            .prepare_cached(
+                "SELECT DISTINCT e.person_id, e.entry_id FROM ledger_entries e, json_each(e.refs) r
+                 WHERE e.status != 'dropped' AND r.value ->> 'role' = 'completes'
+                     AND r.value -> 'task' ->> 'tracker' = ?1
+                     AND r.value -> 'task' ->> 'task_id' = ?2
+                 ORDER BY e.updated_at DESC",
+            )?
+            .query_map([tracker.as_str(), task_id], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut found = Vec::new();
+        for (person, entry) in ids {
+            let user = UserId::new(person.as_str());
+            if let Some(entry) = self.ledger_entry(&user, &LedgerEntryId::new(entry))? {
+                found.push((PersonId::new(person), entry));
+            }
+        }
+        Ok(found)
     }
 
     /// The pull request at `url` as the sessions that track it last saw it: merged when any
