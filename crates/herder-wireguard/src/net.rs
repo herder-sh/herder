@@ -19,8 +19,9 @@ use smoltcp::iface::{Config, Interface, SocketHandle, SocketSet};
 use smoltcp::phy::{self, DeviceCapabilities, Medium};
 use smoltcp::socket::tcp;
 use smoltcp::time::Instant;
-use smoltcp::wire::{HardwareAddress, IpAddress, IpCidr, IpEndpoint, IpListenEndpoint};
-use smoltcp::wire::{IpVersion, Ipv4Packet, Ipv6Packet, TcpPacket};
+use smoltcp::wire::{
+    HardwareAddress, IpAddress, IpCidr, IpEndpoint, IpProtocol, Ipv4Packet, Ipv6Packet, TcpPacket,
+};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::sync::Notify;
 
@@ -37,13 +38,6 @@ const BUFFER: usize = 256 * 1024;
 /// The first local port a connection from inside the tunnel uses.
 const FIRST_PORT: u16 = 49152;
 
-/// How many sockets an endpoint keeps listening: a SYN that finds none is answered with a
-/// reset, and a listening socket takes one connection. One poll of the stack takes every SYN
-/// that came in since the last, as a device's race to several addresses through the tunnel,
-/// or several devices at once, sends them, before the endpoint puts a fresh socket in each
-/// taken one's place. The buffers are only touched once used.
-const BACKLOG: usize = 16;
-
 /// How long a connection inside a tunnel goes idle before it asks its peer whether it is
 /// still there.
 const PROBE: smoltcp::time::Duration = smoltcp::time::Duration::from_secs(5);
@@ -53,6 +47,11 @@ const PROBE: smoltcp::time::Duration = smoltcp::time::Duration::from_secs(5);
 /// that went silent (its server gave the key's one peer to another device, its route is gone)
 /// fails every connection in it within seconds, instead of leaving them open and empty.
 const SILENCE: smoltcp::time::Duration = smoltcp::time::Duration::from_secs(15);
+
+/// How long after a connection's first SYN another may still be a repeat of it: a device
+/// gives a connection [`crate::client::CONNECT_TIMEOUT`] to open. One that starts again sooner after
+/// connecting looks the same, and may have to dial again.
+const REPEATS: smoltcp::time::Duration = smoltcp::time::Duration::from_secs(5);
 
 /// The interface's packets in and out.
 #[derive(Default)]
@@ -115,8 +114,12 @@ pub(crate) struct Net {
     next_port: u16,
     /// Sockets whose stream is gone: removed once closed.
     dropped: Vec<SocketHandle>,
-    /// Sockets listening for connections, for an endpoint.
-    listening: Vec<SocketHandle>,
+    /// Where an endpoint takes connections.
+    listen: Option<SocketAddr>,
+    /// Sockets a peer's SYN opened, until [`Shared::accepted`] gives them out.
+    opened: Vec<SocketHandle>,
+    /// Sockets a SYN opened in the last [`REPEATS`], and when.
+    recent: Vec<(SocketHandle, Instant)>,
 }
 
 /// What the driver and the streams share.
@@ -160,7 +163,9 @@ impl Shared {
                 polled: now(),
                 next_port: FIRST_PORT,
                 dropped: Vec::new(),
-                listening: Vec::new(),
+                listen: None,
+                opened: Vec::new(),
+                recent: Vec::new(),
             }),
             poke: Notify::new(),
         })
@@ -210,49 +215,34 @@ impl Shared {
         Ok(stream)
     }
 
-    /// Listens for connections to `local`, keeping [`BACKLOG`] sockets listening at all times.
+    /// Takes connections to `local` from now on.
     pub(crate) fn listen(&self, local: SocketAddr) {
-        let mut net = self.lock();
-        let listen = IpListenEndpoint {
-            addr: Some(IpAddress::from(local.ip())),
-            port: local.port(),
-        };
-        for _ in 0..BACKLOG {
-            let mut socket = new_socket();
-            // A fresh socket with a port always listens.
-            let _ = socket.listen(listen);
-            let handle = net.sockets.add(socket);
-            net.listening.push(handle);
-        }
+        self.lock().listen = Some(local);
     }
 
-    /// The connections a listening socket took since the last call, as streams, each with
-    /// the address it comes from; a socket listens again in each one's place.
+    /// The connections peers established since the last call, as streams, each with the
+    /// address it comes from.
     pub(crate) fn accepted(self: &Arc<Self>) -> Vec<(TcpStream, SocketAddr)> {
-        let mut accepted = Vec::new();
         let mut net = self.lock();
-        let listening = std::mem::take(&mut net.listening);
-        for handle in listening {
-            let socket = net.sockets.get_mut::<tcp::Socket>(handle);
-            if socket.state() == tcp::State::Listen {
-                net.listening.push(handle);
-                continue;
+        let opened = std::mem::take(&mut net.opened);
+        let mut accepted = Vec::new();
+        for handle in opened {
+            let socket = net.sockets.get::<tcp::Socket>(handle);
+            match (socket.state(), socket.remote_endpoint()) {
+                (tcp::State::SynReceived, _) => net.opened.push(handle),
+                // Its peer reset it, which has the socket listen again, or went silent.
+                (tcp::State::Listen | tcp::State::Closed, _) | (_, None) => {
+                    net.sockets.remove(handle);
+                    net.heard.remove(&handle);
+                }
+                (_, Some(remote)) => accepted.push((
+                    TcpStream {
+                        shared: Arc::clone(self),
+                        handle,
+                    },
+                    SocketAddr::new(IpAddr::from(remote.addr), remote.port),
+                )),
             }
-            let (Some(remote), local) = (socket.remote_endpoint(), socket.listen_endpoint()) else {
-                net.listening.push(handle);
-                continue;
-            };
-            accepted.push((
-                TcpStream {
-                    shared: Arc::clone(self),
-                    handle,
-                },
-                SocketAddr::new(IpAddr::from(remote.addr), remote.port),
-            ));
-            let mut socket = new_socket();
-            let _ = socket.listen(local);
-            let handle = net.sockets.add(socket);
-            net.listening.push(handle);
         }
         accepted
     }
@@ -278,15 +268,70 @@ impl Net {
     /// Takes in a packet from the tunnel.
     pub(crate) fn receive(&mut self, packet: Vec<u8>) {
         self.hear(&packet);
+        let syn = self
+            .listen
+            .and_then(|listen| Some((endpoint(listen), syn_to(&packet, endpoint(listen))?)));
+        let Some((listen, from)) = syn else {
+            self.queue.rx.push_back(packet);
+            return;
+        };
+        if self.repeated(listen, from) {
+            return;
+        }
         self.queue.rx.push_back(packet);
+        // The socket listens for this one SYN. One left listening could take a SYN that its
+        // sender repeats, as when the answer was lost, from the connection the first opened:
+        // the stack gives a packet to the first socket that takes it, and the two sockets
+        // would then answer for one connection until one resets it.
+        let mut socket = new_socket();
+        // A fresh socket with a port always listens.
+        let _ = socket.listen(listen);
+        let handle = self.sockets.add(socket);
+        self.wake();
+        let now = now();
+        self.polled = now;
+        self.iface.poll(now, &mut self.queue, &mut self.sockets);
+        if self.sockets.get::<tcp::Socket>(handle).state() == tcp::State::Listen {
+            self.sockets.remove(handle);
+        } else {
+            self.opened.push(handle);
+            self.recent.retain(|(_, at)| now - *at < REPEATS);
+            self.recent.push((handle, now));
+        }
+    }
+
+    /// Whether a SYN between these two ends is one sent again for a connection it opened
+    /// already, whose answer is sent again by itself. A connection open for longer than a SYN
+    /// is repeated is one the peer lost, as when it started again and counts its ports from
+    /// the first: it ends here, as the stack would ignore the SYN until it timed out.
+    fn repeated(&mut self, local: IpEndpoint, remote: IpEndpoint) -> bool {
+        let now = now();
+        for (handle, socket) in self.sockets.iter_mut() {
+            let smoltcp::socket::Socket::Tcp(socket) = socket;
+            if socket.remote_endpoint() != Some(remote) || socket.local_endpoint() != Some(local) {
+                continue;
+            }
+            let recent =
+                |(opened, at): &(SocketHandle, Instant)| *opened == handle && now - *at < REPEATS;
+            if socket.state() == tcp::State::SynReceived || self.recent.iter().any(recent) {
+                return true;
+            }
+            // Wakes its stream; a closed socket without a peer sends no reset, which would
+            // reach the peer's new connection.
+            socket.abort();
+            *socket = new_socket();
+        }
+        false
     }
 
     /// Notes that the connection `packet` belongs to hears from its peer, which gives it the
     /// whole of [`SILENCE`] again after a [`time_to_answer`] cut it short.
     fn hear(&mut self, packet: &[u8]) {
-        let Some((from, to)) = ends(packet) else {
+        let Some((from, to, segment)) = segment(packet) else {
             return;
         };
+        let from = IpEndpoint::new(from, segment.src_port());
+        let to = IpEndpoint::new(to, segment.dst_port());
         for (handle, socket) in self.sockets.iter_mut() {
             if let smoltcp::socket::Socket::Tcp(socket) = socket
                 && socket.remote_endpoint() == Some(from)
@@ -351,7 +396,7 @@ impl Net {
 
     /// How many connections are open or closing.
     pub(crate) fn connections(&self) -> usize {
-        self.sockets.iter().count() - self.listening.len() - self.dropped.len()
+        self.sockets.iter().count() - self.dropped.len()
     }
 
     fn port(&mut self) -> u16 {
@@ -376,12 +421,32 @@ fn new_socket() -> tcp::Socket<'static> {
     socket
 }
 
-/// Whether `socket` is still in its TCP handshake, as an accepted one may be.
-fn opening(socket: &tcp::Socket<'_>) -> bool {
-    matches!(
-        socket.state(),
-        tcp::State::Listen | tcp::State::SynSent | tcp::State::SynReceived
-    )
+/// Where `packet` comes from, if it is a SYN that opens a connection to `listen`.
+fn syn_to(packet: &[u8], listen: IpEndpoint) -> Option<IpEndpoint> {
+    let (from, to, segment) = segment(packet)?;
+    let to = IpEndpoint::new(to, segment.dst_port());
+    (segment.syn() && !segment.ack() && to == listen)
+        .then(|| IpEndpoint::new(from, segment.src_port()))
+}
+
+/// The TCP segment in `packet`, with the addresses it is from and to.
+pub(crate) fn segment(packet: &[u8]) -> Option<(IpAddress, IpAddress, TcpPacket<&[u8]>)> {
+    let (from, to, payload) = match packet.first().map(|byte| byte >> 4) {
+        Some(4) => {
+            let ip = Ipv4Packet::new_checked(packet).ok()?;
+            let tcp = ip.next_header() == IpProtocol::Tcp;
+            let ends = (ip.src_addr().into(), ip.dst_addr().into());
+            (ends.0, ends.1, tcp.then(|| ip.payload())?)
+        }
+        Some(6) => {
+            let ip = Ipv6Packet::new_checked(packet).ok()?;
+            let tcp = ip.next_header() == IpProtocol::Tcp;
+            let ends = (ip.src_addr().into(), ip.dst_addr().into());
+            (ends.0, ends.1, tcp.then(|| ip.payload())?)
+        }
+        _ => return None,
+    };
+    Some((from, to, TcpPacket::new_checked(payload).ok()?))
 }
 
 /// How long the peer of a connection that last heard from it at `heard` gets to answer a
@@ -393,25 +458,6 @@ fn time_to_answer(heard: Instant) -> smoltcp::time::Duration {
     // Not `-`, which panics below zero.
     let left = SILENCE.total_micros().saturating_sub(silent.total_micros());
     smoltcp::time::Duration::from_micros(left).max(PROBE)
-}
-
-/// The ends the TCP segment in `packet` is from and to.
-fn ends(packet: &[u8]) -> Option<(IpEndpoint, IpEndpoint)> {
-    let (from, to, segment): (IpAddress, IpAddress, _) = match IpVersion::of_packet(packet).ok()? {
-        IpVersion::Ipv4 => {
-            let ip = Ipv4Packet::new_checked(packet).ok()?;
-            (ip.src_addr().into(), ip.dst_addr().into(), ip.payload())
-        }
-        IpVersion::Ipv6 => {
-            let ip = Ipv6Packet::new_checked(packet).ok()?;
-            (ip.src_addr().into(), ip.dst_addr().into(), ip.payload())
-        }
-    };
-    let tcp = TcpPacket::new_checked(segment).ok()?;
-    Some((
-        IpEndpoint::new(from, tcp.src_port()),
-        IpEndpoint::new(to, tcp.dst_port()),
-    ))
 }
 
 fn endpoint(address: SocketAddr) -> IpEndpoint {
@@ -466,7 +512,7 @@ impl AsyncRead for TcpStream {
                 buf.advance(read);
                 return Poll::Ready(Ok(()));
             }
-            if !socket.may_recv() && !opening(socket) {
+            if !socket.may_recv() {
                 return match socket.state() {
                     // A reset, or the tunnel's timeout, rather than a FIN.
                     tcp::State::Closed => Poll::Ready(Err(io::ErrorKind::ConnectionReset.into())),
@@ -486,7 +532,7 @@ impl AsyncWrite for TcpStream {
         buf: &[u8],
     ) -> Poll<io::Result<usize>> {
         self.socket_heard(|socket, heard| {
-            if !socket.may_send() && !opening(socket) {
+            if !socket.may_send() {
                 return Poll::Ready(Err(io::ErrorKind::BrokenPipe.into()));
             }
             if socket.can_send() {
@@ -525,5 +571,198 @@ impl Drop for TcpStream {
         net.dropped.push(self.handle);
         drop(net);
         self.shared.poke.notify_one();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    use super::*;
+
+    const DEVICE: std::net::Ipv4Addr = std::net::Ipv4Addr::new(10, 0, 0, 2);
+    const SERVER: std::net::Ipv4Addr = std::net::Ipv4Addr::new(10, 0, 0, 1);
+
+    fn stack(address: std::net::Ipv4Addr) -> Arc<Shared> {
+        Shared::new(&[IpCidr::new(address.into(), 24)])
+    }
+
+    /// Hands every packet of one stack to the other until neither has any, and gives what the
+    /// server took. The server's answers are lost while `lost`.
+    fn exchange(device: &Shared, server: &Arc<Shared>, lost: bool) -> Vec<TcpStream> {
+        let mut taken = Vec::new();
+        loop {
+            let (up, _) = device.lock().poll();
+            let (mut quiet, mut down) = (up.is_empty(), Vec::new());
+            for packet in up {
+                server.lock().receive(packet);
+                down.extend(server.lock().poll().0);
+                taken.extend(server.accepted().into_iter().map(|(stream, _)| stream));
+            }
+            down.extend(server.lock().poll().0);
+            quiet &= down.is_empty();
+            for packet in down.into_iter().filter(|_| !lost) {
+                device.lock().receive(packet);
+            }
+            if quiet {
+                return taken;
+            }
+        }
+    }
+
+    /// The device opens a connection whose first answer is lost: both its ends, however many
+    /// the server took it for.
+    async fn opened_past_a_loss(
+        device: &Arc<Shared>,
+        server: &Arc<Shared>,
+        remote: SocketAddr,
+    ) -> (TcpStream, Vec<TcpStream>) {
+        let connecting = tokio::spawn({
+            let device = Arc::clone(device);
+            async move { device.connect(remote).await }
+        });
+        tokio::task::yield_now().await;
+        let mut taken = exchange(device, server, true);
+        while !connecting.is_finished() {
+            tokio::time::advance(Duration::from_millis(100)).await;
+            taken.extend(exchange(device, server, false));
+            tokio::task::yield_now().await;
+        }
+        (connecting.await.unwrap().unwrap(), taken)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_syn_sent_again_after_an_earlier_connection_ended_opens_one_connection() {
+        let (device, server) = (stack(DEVICE), stack(SERVER));
+        let remote = SocketAddr::new(SERVER.into(), 7447);
+        server.listen(remote);
+
+        // An earlier connection leaves its place in the server's stack free.
+        let (near, far) = opened_past_a_loss(&device, &server, remote).await;
+        assert_eq!(far.len(), 1);
+        drop((near, far));
+        exchange(&device, &server, false);
+
+        let (mut near, mut far) = opened_past_a_loss(&device, &server, remote).await;
+        assert_eq!(far.len(), 1, "one connection was taken for several");
+        let mut far = far.remove(0);
+        near.write_all(b"hello").await.unwrap();
+        // Long enough for a second half-open connection to answer, too.
+        for _ in 0..50 {
+            tokio::time::advance(Duration::from_millis(100)).await;
+            assert!(exchange(&device, &server, false).is_empty());
+        }
+        let mut said = [0; 5];
+        far.read_exact(&mut said).await.unwrap();
+        assert_eq!(&said, b"hello");
+        far.write_all(b"there").await.unwrap();
+        exchange(&device, &server, false);
+        near.read_exact(&mut said).await.unwrap();
+        assert_eq!(&said, b"there");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_device_that_started_again_connects_from_the_port_of_a_connection_it_lost() {
+        let server = stack(SERVER);
+        let remote = SocketAddr::new(SERVER.into(), 7447);
+        server.listen(remote);
+        let (_lost, mut far) = opened_past_a_loss(&stack(DEVICE), &server, remote).await;
+        assert_eq!(far.len(), 1);
+
+        // Later than the first connection's SYN could still be repeated.
+        tokio::time::advance(Duration::from_secs(6)).await;
+        // A new stack starts at the same port, and the server still has the old connection.
+        let started = tokio::time::Instant::now();
+        let (_near, again) = opened_past_a_loss(&stack(DEVICE), &server, remote).await;
+        assert_eq!(again.len(), 1);
+        assert!(started.elapsed() < crate::client::CONNECT_TIMEOUT);
+        let ended = far[0].read(&mut [0; 1]).await.unwrap_err();
+        assert_eq!(ended.kind(), io::ErrorKind::ConnectionReset);
+    }
+
+    /// The device starts a connection: its end, and the SYN it sends.
+    fn syn(from: &Arc<Shared>, remote: SocketAddr) -> (TcpStream, Vec<u8>) {
+        let mut net = from.lock();
+        let mut socket = new_socket();
+        let port = net.port();
+        let Net { iface, .. } = &mut *net;
+        socket
+            .connect(iface.context(), endpoint(remote), port)
+            .unwrap();
+        let handle = net.sockets.add(socket);
+        let sent = net.poll().0.remove(0);
+        drop(net);
+        let shared = Arc::clone(from);
+        (TcpStream { shared, handle }, sent)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_syn_that_arrives_again_once_the_connection_is_open_leaves_it_open() {
+        let (device, server) = (stack(DEVICE), stack(SERVER));
+        let remote = SocketAddr::new(SERVER.into(), 7447);
+        server.listen(remote);
+        let (mut near, first) = syn(&device, remote);
+        server.lock().receive(first.clone());
+        for packet in server.lock().poll().0 {
+            device.lock().receive(packet);
+        }
+        let mut far = exchange(&device, &server, false);
+        assert_eq!(far.len(), 1);
+
+        server.lock().receive(first);
+        assert!(exchange(&device, &server, false).is_empty());
+        near.write_all(b"hello").await.unwrap();
+        exchange(&device, &server, false);
+        let mut said = [0; 5];
+        far[0].read_exact(&mut said).await.unwrap();
+        assert_eq!(&said, b"hello");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_connection_reset_while_it_opens_does_not_take_another_ones_syn() {
+        let (device, server) = (stack(DEVICE), stack(SERVER));
+        let remote = SocketAddr::new(SERVER.into(), 7447);
+        server.listen(remote);
+        let (gone, first) = syn(&device, remote);
+        let (_near, second) = syn(&device, remote);
+        for packet in [first, second.clone()] {
+            server.lock().receive(packet);
+        }
+        // The device forgot the first: it resets it, and repeats the second's SYN, in one
+        // burst.
+        device.lock().sockets.remove(gone.handle);
+        std::mem::forget(gone);
+        let answers = server.lock().poll().0;
+        device.lock().receive(answers[0].clone());
+        for reset in device.lock().poll().0 {
+            server.lock().receive(reset);
+        }
+        server.lock().receive(second);
+        server.lock().poll();
+        assert!(server.accepted().is_empty());
+        assert_eq!(server.lock().connections(), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_connection_opened_after_the_stack_was_suspended_does_not_end_the_others() {
+        let (device, server) = (stack(DEVICE), stack(SERVER));
+        let remote = SocketAddr::new(SERVER.into(), 7447);
+        server.listen(remote);
+        let (_near, mut far) = opened_past_a_loss(&device, &server, remote).await;
+        // A write late in a silence gets a short limit.
+        for _ in 0..12 {
+            tokio::time::advance(Duration::from_secs(1)).await;
+            server.lock().poll();
+        }
+        far[0].write_all(b"ping").await.unwrap();
+        server.lock().poll();
+        // The stack stands still past it, and first hears another device connect.
+        tokio::time::advance(Duration::from_secs(7)).await;
+        let other = stack(std::net::Ipv4Addr::new(10, 0, 0, 3));
+        let (_other, first) = syn(&other, remote);
+        server.lock().receive(first);
+        assert_eq!(server.lock().connections(), 2);
+        let state = far[0].socket(|socket| socket.state());
+        assert_eq!(state, tcp::State::Established);
     }
 }

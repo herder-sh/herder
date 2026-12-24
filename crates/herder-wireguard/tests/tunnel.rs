@@ -94,7 +94,7 @@ async fn a_peer_connects_through_the_endpoint_and_bytes_go_both_ways() {
 
 /// Connections a peer opens at once, as a race to several of a machine's routes through one
 /// tunnel, or sign-ins to several machines, all reach the endpoint: the SYNs that come in
-/// together find a listening socket each, not a reset.
+/// together each get a connection, not a reset.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn connections_opened_at_once_all_get_through() {
     let endpoint = std::sync::Arc::new(endpoint().await);

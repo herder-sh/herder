@@ -215,8 +215,8 @@ async fn drive(
             received = state.udp.recv_from(&mut datagram) => {
                 let Ok((len, from)) = received else { continue };
                 state.take(&datagram[..len], from, &mut out).await;
-                // Everything waiting is taken before the stack is polled, so a burst does
-                // not overflow the socket's buffer.
+                // Everything waiting is taken before what the stack sends goes out, so a burst
+                // does not overflow the socket's buffer.
                 while let Ok((len, from)) = state.udp.try_recv_from(&mut datagram) {
                     state.take(&datagram[..len], from, &mut out).await;
                 }
