@@ -136,7 +136,7 @@ final class ScrollPerfTests: PerfTestCase {
     /// Opens one of Hub's sections, such as Providers, from the tabs over it.
     private func hubSection(_ name: String) {
         section("Hub")
-        let tab = app.descendants(matching: .any)["hub-tabs"].firstMatch
+        let tab = app.descendants(matching: .any)["hub-area-tabs"].firstMatch
             .descendants(matching: .any).matching(NSPredicate(format: "label == %@", name)).firstMatch
         XCTAssertTrue(tab.waitForExistence(timeout: 10), "no \(name) tab in Hub")
         press(tab)
