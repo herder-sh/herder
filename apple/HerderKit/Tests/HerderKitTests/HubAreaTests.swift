@@ -69,9 +69,22 @@ import Testing
         #expect(DesktopShell.item(opening: .remoteAccess(nil), over: .hub(.devices), pages: PageStack()) == .hub(.overview))
     }
 
-    /// Pages opened from elsewhere, or over another page, stay where they were opened.
+    /// A machine opened from outside Hub (a session's connection card, Integrations) sits
+    /// over Machines, as on the web and Linux; a hub's page over Overview.
+    @Test func hubPagesOpenedFromOutsideHubMoveThere() {
+        var open = PageStack()
+        open.open(.skills)
+        #expect(DesktopShell.item(opening: .machine("devbox"), over: .board, pages: PageStack()) == .hub(.machines))
+        #expect(DesktopShell.item(opening: .machine("devbox"), over: .chats, pages: open) == .hub(.machines))
+        #expect(DesktopShell.item(opening: .machine("devbox"), over: .integrations, pages: PageStack())
+            == .hub(.machines))
+        #expect(DesktopShell.item(opening: .hub("hub", tab: .overview), over: .integrations, pages: PageStack())
+            == .hub(.overview))
+    }
+
+    /// Other pages stay where they were opened, as do Hub's pages opened over another page.
     @Test func otherPagesStayWhereTheyOpen() {
-        #expect(DesktopShell.item(opening: .machine("devbox"), over: .board, pages: PageStack()) == .board)
+        #expect(DesktopShell.item(opening: .skills, over: .board, pages: PageStack()) == .board)
         #expect(DesktopShell.item(opening: .skills, over: .hub(.devices), pages: PageStack()) == .hub(.devices))
         #expect(DesktopShell.item(opening: .you, over: .hub(.devices), pages: PageStack()) == .hub(.devices))
         var open = PageStack()
