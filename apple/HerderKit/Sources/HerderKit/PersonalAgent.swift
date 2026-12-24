@@ -97,14 +97,17 @@ extension Fleet {
     }
 
     /// Asks the hub for the person's agent when the hub connects and whenever the listed agent
-    /// session changes; forgets it while no hub is connected.
+    /// session or its title changes, as a rename on another device changes it; forgets it while
+    /// no hub is connected.
     func askPersonalAgent() {
         guard let hub = agentHub else {
             personalAgentAsked = nil
             if personalAgent != nil { personalAgent = nil }
             return
         }
-        let asked = "\(hub) \(lists.agent?.key.sessionId ?? "")"
+        // The title its machine lists: the agent's own in the lists is the hub's name for it.
+        let title = lists.agent.flatMap { head($0.key)?.title } ?? ""
+        let asked = "\(hub) \(lists.agent?.key.sessionId ?? "") \(title)"
         guard asked != personalAgentAsked else { return }
         personalAgentAsked = asked
         Task { try? await changePersonalAgent(.getPersonalAgent) }

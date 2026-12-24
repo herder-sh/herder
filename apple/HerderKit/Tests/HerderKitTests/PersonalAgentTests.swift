@@ -103,6 +103,32 @@ private func agentMachine(person: PersonId? = "p1") -> Machine {
         #expect(!PersonalAgentRow.shows(fleet))
     }
 
+    /// A rename on another device reaches this one as the title of the agent's session: the hub
+    /// is asked for the name again then, and not by anything else that changes in the lists.
+    @Test func aRenameElsewhereAsksForTheNameAgain() throws {
+        guard case .opened(let fleet) = Profile.open(at: temporaryProfile(), client: "test") else {
+            throw CancellationError()
+        }
+        var hub = agentMachine()
+        hub.hosts = [FleetHost(hostId: "box", hostName: "box", online: true, lastSeen: "")]
+        hub.sessions[0].title = "Juniper"
+        fleet.setMachinesForTesting([hub])
+        let first = try #require(fleet.personalAgentAsked)
+        // What the hub answered names the agent in the lists, whatever its machine lists.
+        fleet.personalAgent = PersonalAgent(enabled: true, name: "Juniper", named: true, defaultName: "Collie", prompt: "")
+        hub.sessions[0].summary = "Something else."
+        hub.sessions[2].title = "Another session"
+        fleet.setMachinesForTesting([hub])
+        #expect(fleet.personalAgentAsked == first)
+        hub.sessions[0].title = "Robin"
+        fleet.setMachinesForTesting([hub])
+        #expect(fleet.lists.agent?.title == "Juniper")
+        let second = try #require(fleet.personalAgentAsked)
+        #expect(second != first)
+        fleet.setMachinesForTesting([hub])
+        #expect(fleet.personalAgentAsked == second)
+    }
+
     /// The row's mark carries a state only when the person has to act.
     @Test func theRowsMarkSaysOnlyWhatNeedsThePerson() {
         let shown = [SessionState.running, .waiting, .needsYou, .idle, .done, .error, .archived, .moved]
