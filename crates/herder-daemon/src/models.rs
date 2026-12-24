@@ -225,8 +225,8 @@ fn valid_id(id: &str) -> bool {
 }
 
 /// Whether `name` can be shown as a model's name: not empty, short, and printable: no control
-/// or format character (such as a bidi override or a zero-width space), and no line or
-/// paragraph separator.
+/// or format character (such as a bidi override or a zero-width space), no line or paragraph
+/// separator, and no private-use or unassigned character.
 fn valid_name(name: &str) -> bool {
     use unicode_general_category::{GeneralCategory, get_general_category};
     !name.trim().is_empty()
@@ -238,6 +238,8 @@ fn valid_name(name: &str) -> bool {
                     | GeneralCategory::Format
                     | GeneralCategory::LineSeparator
                     | GeneralCategory::ParagraphSeparator
+                    | GeneralCategory::PrivateUse
+                    | GeneralCategory::Unassigned
             )
         })
 }
@@ -661,7 +663,14 @@ mod tests {
     #[test]
     fn a_name_with_an_invisible_or_reordering_character_is_dropped() {
         for hidden in [
-            '\u{202E}', '\u{2066}', '\u{200B}', '\u{2028}', '\u{2029}', '\u{7}',
+            '\u{202E}',
+            '\u{2066}',
+            '\u{200B}',
+            '\u{2028}',
+            '\u{2029}',
+            '\u{7}',
+            '\u{E000}',
+            '\u{10FFFF}',
         ] {
             assert!(!valid_name(&format!("Claude{hidden} Opus")), "{:?}", hidden);
         }
@@ -675,12 +684,14 @@ mod tests {
         // As an older herder, which checked nothing, could have cached it.
         let cached = r#"{"anthropic": {"models": {
             "claude-opus-9": {"id": "claude-opus-9", "name": "Claude Opus 9",
-                "family": "claude-opus", "release_date": "2027-01-01"},
+                "family": "claude-opus", "release_date": "2027-01-01",
+                "cost": {"input": -1, "output": 1}},
             "--evil": {"id": "--evil", "name": "Evil", "family": "claude-opus",
                 "release_date": "2099-01-01", "cost": {"input": -5, "output": 1}}
         }}}"#;
         std::fs::write(&path, cached).unwrap();
         let catalog = load(&path).unwrap();
+        // The bad id is not offered; the good one is, without its bad price.
         assert_eq!(catalog.offered()[&Provider::Claude][1].id, "claude-opus-9");
         assert!(catalog.prices().is_empty());
     }
