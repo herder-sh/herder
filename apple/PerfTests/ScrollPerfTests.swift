@@ -71,17 +71,13 @@ final class ScrollPerfTests: PerfTestCase {
     }
 
     func testProviders() {
-        #if os(macOS)
-        section("Providers")
-        #else
-        link("providers-link")
-        #endif
+        hubSection("Providers")
         measureScrolling()
     }
 
     /// A machine's settings: its accounts, CLIs, limits, MCP servers and backup.
     func testMachineSettings() {
-        section("Hub")
+        hubSection("Machines")
         let devbox = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'devbox'")).firstMatch
         XCTAssertTrue(devbox.waitForExistence(timeout: 10))
         reveal(devbox)
@@ -137,15 +133,13 @@ final class ScrollPerfTests: PerfTestCase {
         settle()
     }
 
-    #if os(iOS)
-    /// Opens one of the Hub tab's links, such as Providers.
-    private func link(_ id: String) {
+    /// Opens one of Hub's sections, such as Providers, from the tabs over it.
+    private func hubSection(_ name: String) {
         section("Hub")
-        let link = app.descendants(matching: .any)[id].firstMatch
-        XCTAssertTrue(link.waitForExistence(timeout: 10), "no \(id)")
-        reveal(link)
-        press(link)
+        let tab = app.descendants(matching: .any)["hub-tabs"].firstMatch
+            .descendants(matching: .any).matching(NSPredicate(format: "label == %@", name)).firstMatch
+        XCTAssertTrue(tab.waitForExistence(timeout: 10), "no \(name) tab in Hub")
+        press(tab)
         settle()
     }
-    #endif
 }
