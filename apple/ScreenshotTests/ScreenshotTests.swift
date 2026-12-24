@@ -539,9 +539,9 @@ final class ScreenshotTests: XCTestCase {
 
     /// The Skills page: the library, a switch per machine, one skill off on `studio`.
     private func skills() {
-        // Skills is Hub's: a button in its header on the Mac and iPad, a link at its foot on
-        // the iPhone.
-        guard section("Hub") else { return }
+        // Skills is Hub's Overview's: a button in its header on the Mac and iPad, a link on the
+        // iPhone, whose Hub tab keeps the section it last showed.
+        guard hubSection("Overview") else { return }
         let link = app.descendants(matching: .any)["skills-link"].firstMatch
         guard wait(link, "Skills link") else { return }
         reveal(link)
