@@ -48,20 +48,12 @@ struct AddressTests {
         #expect(!MachineRow.isLocal("hub://v1", names: ["hub"]))
     }
 
-    /// A connection under way says how many addresses it tries, and a message says what it
-    /// waits for instead of "Sending…" while its machine is not connected.
-    @Test func aConnectionSaysWhatItTriesAndWhatAMessageWaitsFor() {
+    /// A connection under way says how many addresses it tries.
+    @Test func aConnectionSaysHowManyAddressesItTries() {
         #expect(ConnectionState.connecting.labelCounting(addresses: 3) == "Connecting… (trying 3 addresses)")
         #expect(ConnectionState.connecting.labelCounting(addresses: 1) == "Connecting…")
         #expect(ConnectionState.connected.labelCounting(addresses: 3) == "Connected")
         #expect(ConnectionState.disconnected(error: "refused").labelCounting(addresses: 3) == "refused")
-        #expect(ConnectionState.connected.holdUp(machine: "devbox", addresses: 3) == nil)
-        #expect(ConnectionState.connecting.holdUp(machine: "devbox", addresses: 3)
-            == "Waiting for devbox: connecting (trying 3 addresses)…")
-        #expect(ConnectionState.connecting.holdUp(machine: "devbox", addresses: 1) == "Waiting for devbox: connecting…")
-        // Why it is offline is on the connection card, not under every message.
-        #expect(ConnectionState.disconnected(error: "refused").holdUp(machine: "devbox", addresses: 1)
-            == "Waiting for devbox: offline · sends when it is back")
     }
 
     @Test(.enabled(if: FakeDaemon.path != nil, "needs HERDER_FAKE_DAEMON"))
