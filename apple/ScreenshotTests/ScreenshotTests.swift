@@ -809,6 +809,11 @@ final class ScreenshotTests: XCTestCase {
             let save = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Add to'")).firstMatch
             if wait(save, "Add to machines") { press(save) }
             settle()
+            // A sheet it couldn't save stays over the list, whose rows the next steps press.
+            if app.descendants(matching: .any)["mcp-name"].exists {
+                missed.append("notion added")
+                dismiss()
+            }
         }
         let linear = app.descendants(matching: .any)["mcp-server-linear"].firstMatch
         if wait(linear, "linear server") {
@@ -858,15 +863,29 @@ final class ScreenshotTests: XCTestCase {
 
     /// Types `text` into the field with accessibility id `field`, once it has the keyboard: a
     /// field that just appeared may still be moving into place when first pressed.
+    /// The simulator's own banners (iOS's "Ready for Apple Intelligence") can take the keys
+    /// meant for `field` and leave it empty; it is typed into again once the banner has gone.
     private func type(_ text: String, into field: String) {
         let input = app.descendants(matching: .any)[field].firstMatch
         guard wait(input, field) else { return }
-        press(input)
-        for _ in 0..<6 where (input.value(forKey: "hasKeyboardFocus") as? Bool) != true {
-            Thread.sleep(forTimeInterval: 0.5)
+        for attempt in 0..<3 {
+            if attempt > 0 { Thread.sleep(forTimeInterval: 5) }
             press(input)
+            for _ in 0..<6 where (input.value(forKey: "hasKeyboardFocus") as? Bool) != true {
+                Thread.sleep(forTimeInterval: 0.5)
+                press(input)
+            }
+            input.typeText(text)
+            // Return can close the form the field is in: gone, it took the text.
+            if !input.exists || !isEmpty(input) { return }
         }
-        input.typeText(text)
+        missed.append("typing into \(field)")
+    }
+
+    /// Whether a text field holds nothing: no value, or only its placeholder.
+    private func isEmpty(_ input: XCUIElement) -> Bool {
+        let value = input.value as? String ?? ""
+        return value.isEmpty || value == input.placeholderValue
     }
 
     /// Opens Add Account and picks `devbox` when it asks for a machine.
