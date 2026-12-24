@@ -301,7 +301,7 @@ struct HubView: View {
                 if showsSections {
                     VStack(alignment: .leading, spacing: Space.p8) {
                         SectionHeader("Workspace")
-                        WorkspaceLinks(fleet: fleet, sheet: $sheet)
+                        WorkspaceLinks(fleet: fleet)
                     }
                 }
                 MachinesView(fleet: fleet, sheet: $sheet, hubsOnly: true)
@@ -624,12 +624,11 @@ struct UpdatesSection: View {
 /// Skills and Integrations on iPhone, where they have no tab of their own.
 private struct WorkspaceLinks: View {
     let fleet: Fleet
-    @Binding var sheet: AppSheet?
     @Environment(\.pages) private var pages
 
     var body: some View {
         SettingsGroup {
-            NavigationLink { SkillsView(fleet: fleet, sheet: $sheet) } label: {
+            Button { pages.open(.skills) } label: {
                 link("Skills", symbol: "book.closed", summary: Self.skills(SkillLibrary(fleet.machines).skills.count))
             }
             .buttonStyle(.plain)
