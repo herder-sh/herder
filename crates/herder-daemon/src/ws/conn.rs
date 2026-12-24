@@ -134,15 +134,16 @@ enum Opened {
 /// Serves a client that reached this host through its hub, on the relay stream `stream`
 /// the hub at `peer` forwards: the client's own TLS, upgrade and hello run inside it, so it
 /// is authenticated and served exactly as on a direct connection. `device` is the hub's
-/// name for the client's device, and only counts it among those not signed in here yet.
+/// name for the client's device, and only counts it among those not signed in here yet;
+/// `origin` is where it connects from.
 pub(super) async fn run_relayed<B: Backend>(
     stream: Box<dyn tunnel::Io>,
     peer: SocketAddr,
-    device: &DeviceId,
+    (device, origin): (&DeviceId, auth::LoginOrigin),
     shared: Arc<Shared<B>>,
     cancel: CancellationToken,
 ) {
-    let Some(pass) = shared
+    let Some(mut pass) = shared
         .gates
         .tunnel
         .enter(Some(&format!("hub device {device}")))
@@ -150,6 +151,7 @@ pub(super) async fn run_relayed<B: Backend>(
         warn!(%peer, %device, "refused a relayed connection: too many are not signed in yet");
         return;
     };
+    pass.origin = origin;
     let ws = tokio::select! {
         () = cancel.cancelled() => return,
         ws = tokio::time::timeout(
@@ -379,7 +381,15 @@ async fn read<B: Backend>(
         );
     }
     let identity = if hello.sign_in && !shared.auth.is_paired(device) {
-        sign_in(&mut stream, shared, outbox, device, &hello.client, cancel).await
+        sign_in(
+            &mut stream,
+            shared,
+            outbox,
+            (device, pass.origin),
+            &hello.client,
+            cancel,
+        )
+        .await
     } else {
         shared
             .auth
@@ -945,7 +955,7 @@ async fn sign_in<B: Backend>(
     stream: &mut SplitStream<Ws>,
     shared: &Arc<Shared<B>>,
     outbox: &Arc<Outbox>,
-    device: &str,
+    (device, origin): (&str, auth::LoginOrigin),
     client: &str,
     cancel: &CancellationToken,
 ) -> Result<Identity, auth::SignInRefused> {
@@ -1010,7 +1020,7 @@ async fn sign_in<B: Backend>(
         return Err(refused("the nonce is not the one start_login committed to"));
     }
     let code = login_code(&seed, &nonce, shared.tls.fingerprint(), device);
-    let request = shared.auth.start_login(device, client, &code)?;
+    let request = shared.auth.start_login(device, client, origin, &code)?;
     let expires_at = Timestamp::now()
         .checked_add(auth::PAIRING_TTL)
         .map_err(|err| refused(&err.to_string()))?;
