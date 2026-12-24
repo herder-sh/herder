@@ -12,9 +12,9 @@ use std::time::Duration;
 
 use herder_protocol::{
     CommandBody, CommandResult, ErrorInfo, EventBody, FactId, ItemBody, LedgerEntrySpec,
-    LedgerSession, LedgerStatus, PermissionMode, PersonId, PersonalAgentCommandBody,
+    LedgerSession, LedgerStatus, LedgerTurn, PermissionMode, PersonId, PersonalAgentCommandBody,
     PersonalAgentStart, PersonalFact, PlacementSpec, PlacementState, PromptId, ScheduleCommandBody,
-    SessionId, UserId,
+    SessionId, TurnId, UserId,
 };
 use herder_store::Session;
 use herder_tasktools::{
@@ -224,6 +224,16 @@ impl SessionManager {
                 // A new task comes from the message being answered, unless it says otherwise.
                 if input.entry_id.is_none() && entry.from.is_empty() {
                     entry.from.extend(self.answering(&caller).await);
+                }
+                // An answer is the running turn's, whose reply holds it in full.
+                if let Some(answer) = entry.answer.as_deref_mut()
+                    && answer.turn.is_none()
+                    && let Some(turn_id) = self.running_turn(&caller).await
+                {
+                    answer.turn = Some(LedgerTurn {
+                        session_id: caller.clone(),
+                        turn_id,
+                    });
                 }
                 let kept = run(PersonalAgentCommandBody::PutLedgerEntry {
                     entry_id: input.entry_id,
@@ -622,6 +632,27 @@ impl SessionManager {
                             .then(|| PromptId::new(item.id.as_str())),
                     )
                 }
+                _ => None,
+            })?
+    }
+
+    /// The turn of the agent `caller` that runs now; None while none does.
+    async fn running_turn(&self, caller: &SessionId) -> Option<TurnId> {
+        let journal = &self.inner.journal;
+        let session = journal.session(caller.clone()).await.ok()??;
+        let after = session.last_seq.saturating_sub(RECENT);
+        let events = journal
+            .read_since(caller.clone(), after, RECENT as usize)
+            .await
+            .ok()?;
+        events
+            .into_iter()
+            .rev()
+            .find_map(|event| match event.body {
+                EventBody::TurnCompleted { .. }
+                | EventBody::TurnFailed { .. }
+                | EventBody::TurnInterrupted { .. } => Some(None),
+                EventBody::TurnStarted { turn_id } => Some(Some(turn_id)),
                 _ => None,
             })?
     }

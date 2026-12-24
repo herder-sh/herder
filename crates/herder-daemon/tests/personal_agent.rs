@@ -2505,6 +2505,40 @@ async fn every_message_ends_up_on_a_to_do_or_in_one_note() {
         .unwrap()
         .clone();
     assert_eq!(entry["from"], json!([asked]), "{entry}");
+    // An answer the agent records is its running turn's, and is new to the person.
+    let turn = mac
+        .journal(&agent)
+        .await
+        .iter()
+        .rev()
+        .find_map(|event| match &event.body {
+            EventBody::TurnStarted { turn_id } => Some(turn_id.clone()),
+            _ => None,
+        })
+        .unwrap();
+    let put = tools
+        .ok(
+            "ledger",
+            json!({ "action": "put", "entry": {
+                "goal": "Which Postgres?", "status": "done", "kind": "question",
+                "answer": { "text": "Postgres 16" },
+                "evidence": [{ "kind": "answer", "text": "Postgres 16" }],
+            } }),
+        )
+        .await;
+    let answered = put["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["entry_id"] == put["entry_id"])
+        .unwrap()
+        .clone();
+    assert_eq!(
+        answered["answer"]["turn"],
+        json!({ "session_id": agent, "turn_id": turn }),
+        "{answered}"
+    );
+    assert!(answered["answered_at"].is_string(), "{answered}");
     choose(&mac, &alice, &agent, question, 0).await;
 
     // A burst: three messages queue behind a turn that waits; once all have run, one note
