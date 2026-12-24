@@ -344,7 +344,8 @@ private struct SessionPane: View {
             // its parts beside each other. A button: it opens the machine's connection card.
             Button { showsConnection = true } label: {
                 HStack(spacing: Space.p6) {
-                    let state = agent ? model?.agentState(fleet.queue(of: key), activity: activity) : model?.state ?? .idle
+                    let state = agent ? model?.agentState(fleet.queue(of: key), activity: activity)
+                        : model?.headerState(fleet.queue(of: key), activity: activity) ?? .idle
                     if let state { StatusGlyph(state: state, size: 7) }
                     let detail = SessionHeading.detail(project: summary?.project, machine: summary?.machine,
                                                        archiving: fleet.archiving.contains(key))
@@ -385,8 +386,9 @@ private struct SessionPane: View {
 
     /// The session's state, then `detail` after a dot.
     private func stateLine(_ model: SessionModel?, _ detail: String) -> some View {
-        (Text(model?.stateLabel ?? "")
-            .foregroundStyle(model?.state == .needsYou ? Theme.attention : Theme.secondary)
+        let state = model?.headerState(fleet.queue(of: key), activity: activity)
+        return (Text((state == model?.state ? model?.stateLabel : state?.label) ?? "")
+            .foregroundStyle(state == .needsYou ? Theme.attention : Theme.secondary)
          + Text(detail.isEmpty ? "" : " · " + detail).foregroundStyle(Theme.tertiary))
             .lineLimit(1)
     }
@@ -1001,7 +1003,7 @@ private struct Composer: View {
                 text: $text,
                 images: $images,
                 files: $files,
-                placeholder: placeholder,
+                placeholder: model.composerHint(fleet.queue(of: key), activity: activity),
                 tint: model.parent != nil ? Theme.child : nil,
                 models: fleet.modelGroups(on: key.hostId, providers: model.provider.map { [$0] } ?? [],
                                           current: current, offersDefault: false),
@@ -1076,17 +1078,6 @@ private struct Composer: View {
 
     /// A child session stays with its parent; a session forks once it has loaded.
     private var forkable: Bool { model.loaded && model.parent == nil }
-
-    private var placeholder: String {
-        if case .question(_, let choices, _) = model.questions.first?.kind {
-            return choices.isEmpty ? "Type an answer…" : "Type your own answer…"
-        }
-        if model.status == .needsLogin { return "Messages you send now wait with the others" }
-        if model.parent != nil {
-            return model.turn != nil ? "Queue a message for this child session…" : "Message this child session…"
-        }
-        return model.working(fleet.queue(of: key), activity: activity) ? "Queue a follow-up…" : "Ask for changes or send a follow-up"
-    }
 
     private func send() {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
