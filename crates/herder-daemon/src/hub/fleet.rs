@@ -214,7 +214,25 @@ impl Fleet {
             CommandBody::SetPersonalAgentEnabled { enabled } => Some(*enabled),
             _ => None,
         };
+        let reply = match &command {
+            CommandBody::ReplyToTask { text, .. } => Some(text.trim().to_owned()),
+            _ => None,
+        };
         let mut result = super::personal_agent::command(&self.store, user_id, command).await;
+        // A reply checked goes on to the agent.
+        if let (Some(text), Ok(CommandResult::LedgerEntry { entry })) = (reply, &result) {
+            let Some(person) = self.auth.person_of(user_id) else {
+                return Err(ErrorInfo {
+                    code: ErrorCode::Forbidden,
+                    message: "a reply goes to a person's agent; this device signs in as nobody"
+                        .into(),
+                });
+            };
+            return self
+                .agents
+                .reply_to_task(&person, entry.clone(), text)
+                .await;
+        }
         if let (Ok(_), Some(person)) = (&result, self.auth.person_of(user_id)) {
             for session in &put {
                 self.agents.ledger_put(&person, session).await;

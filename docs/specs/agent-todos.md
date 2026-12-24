@@ -474,9 +474,14 @@ So `LedgerEntrySpec` has a wire form of its own:
   put, which keeps the stored answer, is not new.
 - **`answer.turn`** is filled by the agent's host when the agent leaves it out: the agent's
   turn that runs while it puts the answer, whose reply holds it in full.
-- **`reply_to_task`** still answers `unsupported`. The hub reaches the agent as its person
-  only through `agent_prompt`, whose `thread` is required, and a reply from the app has none.
-  Making it optional is a contract change, raised with P43.1.
+- **`reply_to_task`** is checked by the hub (empty, secret-looking, not the sender's task),
+  then carried with P43.1's `task_reply` to the machine the person's agent runs on now. A task
+  blocked on a question sends its `question_id`, and the host answers that question as the
+  person while it is open; otherwise, or once it closed, the host queues the reply as the
+  person's prompt under the hub's `prompt_id`. Once the host took it, that id joins the
+  task's `from`, without changing `updated_at`: a reply is the person's, not the agent's, so
+  the reminders go on as they were. An agent that is away, or a host that refuses or does
+  not answer within two minutes, is answered `unavailable`, with the reason for the person.
 - **`start_task`** (in `hub/tasks.rs`, the one place the choice is made):
   - a tracker item that a native task that is not dropped completes, anyone's, is refused
     with `conflict` on either path;
@@ -486,12 +491,12 @@ So `LedgerEntrySpec` has a wire form of its own:
     never duplicates it. Otherwise P42.6's hand run, unchanged;
   - on the agent path the hub puts the native task itself: open, `work`, the item's title as
     its goal, one `completes` ref to the item with its title, `tasks: true`, no herder project
-    needed. It answers `task` with state `queued`; `entry_id` is set once P43.1 adds it;
+    needed. It answers `task` with state `queued` and the new task's `entry_id`;
   - the agent gets a note keyed `herder-task:<entry>:<ms>:start`, "Started: <goal>", which
     waits on the hub while the agent is away. An agent that never ran yet gets none: the
     open task's reminders bring it to it;
   - `list_tasks` reports an item that an open, active or blocked native task completes as
-    `running` (with `entry_id` once P43.1 adds it).
+    `running`, with that task's `entry_id`.
 - **Tests** move the hub's clock ahead (`Server::agent_clock`) instead of waiting.
 
 ## Work items

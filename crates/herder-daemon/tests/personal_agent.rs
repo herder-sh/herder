@@ -2851,3 +2851,84 @@ async fn a_blocked_to_do_wakes_once_when_what_it_waits_for_moves() {
         )
         .await;
 }
+
+/// alice's `reply_to_task` to her task `entry_id`, through the hub: the task as kept after.
+async fn reply_to(hub: &Hub, entry_id: &str, text: &str) -> herder_protocol::LedgerEntry {
+    let command = CommandBody::ReplyToTask {
+        entry_id: herder_protocol::LedgerEntryId::new(entry_id),
+        text: text.into(),
+    };
+    match hub.client.send(HostId::new("hub"), command).await.unwrap() {
+        CommandResult::LedgerEntry { entry } => entry,
+        other => panic!("not a task: {other:?}"),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reply_to_a_task_answers_its_question_or_goes_as_a_prompt() {
+    let tmp = tempfile::tempdir().unwrap();
+    let hub = Hub::start(&tmp.path().join("hub"), &[]).await;
+    let alice = hub.person("alice");
+    let mac = Daemon::start(&tmp.path().join("mac"), "mac", &[], hub.host_config("mac")).await;
+    hub.agents(true).await;
+    let agent = mac.agent(&alice).await;
+    let mut tools = mac.connect(&agent);
+
+    // A task blocked on the agent's question: the reply answers it, as alice.
+    let before = mac.journal(&agent).await.len();
+    write(&mac, &alice, &agent, "Ask.").await;
+    let question = question_after(&mac, &agent, before).await;
+    let asked = put(
+        &mut tools,
+        json!({
+            "goal": "Pick the colour", "status": "blocked",
+            "blocked_on": { "kind": "question", "question_id": question },
+        }),
+    )
+    .await;
+    let answered = reply_to(&hub, &asked, "Blue, please.").await;
+    let (answer, by) = mac.until(&agent, |event| answer_to(event, &question)).await;
+    assert_eq!(
+        answer,
+        herder_protocol::Answer::Text {
+            text: "Blue, please.".into()
+        }
+    );
+    assert_eq!(by.as_ref().map(UserId::as_str), Some(alice.as_str()));
+    assert_eq!(answered.spec.from.len(), 2, "{answered:#?}");
+    finished(&mac, &agent, 2).await;
+
+    // A task waiting on nothing of the person's: the reply is alice's prompt, whose id joins
+    // the task's `from`.
+    let open = put(
+        &mut tools,
+        json!({ "goal": "Write the release notes", "status": "active" }),
+    )
+    .await;
+    let prompted = reply_to(&hub, &open, "Mention the dark theme.").await;
+    let id = prompted.spec.from.last().unwrap().as_str().to_owned();
+    let said = mac
+        .until(&agent, |event| match &event.body {
+            EventBody::ItemAdded { item } if item.id.as_str() == id => {
+                Some((item.body.clone(), event.by.clone()))
+            }
+            _ => None,
+        })
+        .await;
+    assert!(
+        matches!(&said.0, ItemBody::UserMessage { text, .. } if text == "Mention the dark theme."),
+        "{said:?}"
+    );
+    assert_eq!(said.1.as_ref().map(UserId::as_str), Some(alice.as_str()));
+    let refused = hub
+        .client
+        .send(
+            HostId::new("hub"),
+            CommandBody::ReplyToTask {
+                entry_id: herder_protocol::LedgerEntryId::new(&open),
+                text: "the key is ghp_abcdefghijklmnopqrstuvwxyz0123".into(),
+            },
+        )
+        .await;
+    assert!(refused.is_err(), "{refused:?}");
+}

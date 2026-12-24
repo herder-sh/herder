@@ -70,9 +70,11 @@ use herder_protocol::{
     PersonalAgentStart, PersonalFact, PlacedSessionOutcome, PlacedSessionResult, PlacementId,
     PromptId, QuestionId, ResolvedRequests, Route, RunState, Schedule, ScheduleRun, SessionId,
     SessionMessage, SessionMessageOutcome, SessionMessageRefusal, SessionMessageResult,
-    SessionStatus, SessionSummary, ThreadLink, UserId,
+    SessionStatus, SessionSummary, TaskReply, TaskReplyOutcome, TaskReplyResult, ThreadLink,
+    UserId,
 };
-use tokio::sync::{Notify, mpsc};
+use herder_protocol::{CommandResult, ErrorCode, ErrorInfo, LedgerWait};
+use tokio::sync::{Notify, mpsc, oneshot};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
@@ -167,6 +169,9 @@ struct State {
     forwarded: HashMap<u64, Forwarded>,
     /// The hub's id of the last prompt forwarded.
     last_prompt: u64,
+    /// Replies to tasks sent to an agent's machine and not answered yet, by the hub's id:
+    /// the machine, and who waits for its answer.
+    replies: HashMap<u64, (HostId, oneshot::Sender<TaskReplyOutcome>)>,
 }
 
 /// A note sent to an agent's machine.
@@ -1209,6 +1214,109 @@ impl PersonalAgents {
     /// The task loop's clock, for tests to move ahead.
     pub(crate) fn clock(&self) -> AgentClock {
         self.clock.clone()
+    }
+
+    /// Carries `text`, `person`'s reply to their task `entry`, to their agent: as the answer
+    /// to the question the task waits on, else as their prompt. Either way its prompt id
+    /// joins the task's `from`. The task as it is then.
+    pub(crate) async fn reply_to_task(
+        &self,
+        person: &PersonId,
+        entry: LedgerEntry,
+        text: String,
+    ) -> Result<CommandResult, ErrorInfo> {
+        let away = |message: String| ErrorInfo {
+            code: ErrorCode::Unavailable,
+            message,
+        };
+        let question_id = match (entry.spec.status, entry.spec.blocked_on.as_deref()) {
+            (LedgerStatus::Blocked, Some(LedgerWait::Question { question_id })) => {
+                Some(question_id.clone())
+            }
+            _ => None,
+        };
+        let agent = self
+            .agent_of(person)
+            .0
+            .filter(|agent| self.schedules.connected(&agent.host_id))
+            .ok_or_else(|| {
+                away("Your personal agent is away: reply again once it is back.".into())
+            })?;
+        let prompt_id = PromptId::new(ulid::Ulid::generate().to_string());
+        let (answer, answered) = oneshot::channel();
+        let request_id = {
+            let mut state = self.lock();
+            state.last_prompt += 1;
+            let id = state.last_prompt;
+            state.replies.insert(id, (agent.host_id.clone(), answer));
+            id
+        };
+        let reply = TaskReply {
+            request_id,
+            person: person.clone(),
+            session_id: agent.session_id.clone(),
+            entry_id: entry.entry_id.clone(),
+            text,
+            question_id,
+            prompt_id: prompt_id.clone(),
+        };
+        if !self
+            .schedules
+            .send_to(&agent.host_id, HubMessage::TaskReply(reply))
+        {
+            self.lock().replies.remove(&request_id);
+            return Err(away(
+                "Your personal agent's machine just went away: try again in a few minutes.".into(),
+            ));
+        }
+        let outcome = tokio::time::timeout(PROMPT_TTL, answered).await;
+        self.lock().replies.remove(&request_id);
+        match outcome {
+            Ok(Ok(TaskReplyOutcome::Taken { .. })) => {}
+            Ok(Ok(TaskReplyOutcome::Refused { reason })) => return Err(away(reason)),
+            _ => {
+                return Err(away(
+                    "Your personal agent's machine did not answer: try again in a few minutes."
+                        .into(),
+                ));
+            }
+        }
+        // The reply is the person's, so the task's reminders go on as they were.
+        let (user, id) = (UserId::new(person.as_str()), entry.entry_id.clone());
+        let kept = blocking(&self.store, move |store| {
+            let Some(mut entry) = store.ledger_entry(&user, &id)? else {
+                return Ok(None);
+            };
+            if !entry.spec.from.contains(&prompt_id) {
+                entry.spec.from.push(prompt_id);
+                store.put_ledger_entry(&user, &entry)?;
+            }
+            Ok(Some(entry))
+        })
+        .await
+        .map_err(|err| ErrorInfo {
+            code: ErrorCode::Internal,
+            message: format!("{err:#}"),
+        })?;
+        match kept {
+            Some(entry) => Ok(CommandResult::LedgerEntry { entry }),
+            None => Err(ErrorInfo {
+                code: ErrorCode::NotFound,
+                message: "the task went away while the agent took the reply".into(),
+            }),
+        }
+    }
+
+    /// Takes the answer of `host`, an agent's machine, to a reply to a task the hub sent it.
+    pub(crate) fn replied(&self, host: &HostId, result: TaskReplyResult) {
+        let mut state = self.lock();
+        let sent_there = state
+            .replies
+            .get(&result.request_id)
+            .is_some_and(|(to, _)| to == host);
+        if let (true, Some((_, answer))) = (sent_there, state.replies.remove(&result.request_id)) {
+            let _ = answer.send(result.outcome);
+        }
     }
 
     /// Whether `person` has a personal agent to take the tasks they start: the Personal agent
