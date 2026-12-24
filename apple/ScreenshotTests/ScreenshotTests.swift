@@ -809,8 +809,11 @@ final class ScreenshotTests: XCTestCase {
             let save = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Add to'")).firstMatch
             if wait(save, "Add to machines") { press(save) }
             settle()
-            // A sheet it couldn't save stays over the list, whose rows the next steps press.
+            #if os(iOS)
+            // A sheet it couldn't save, its name lost to a banner, stays over the list, whose
+            // rows the next steps press. (The Mac's sheet stays in the tree as it closes.)
             if !gone(app.descendants(matching: .any)["mcp-name"].firstMatch, "notion added") { dismiss() }
+            #endif
         }
         let linear = app.descendants(matching: .any)["mcp-server-linear"].firstMatch
         if wait(linear, "linear server") {
@@ -928,8 +931,12 @@ final class ScreenshotTests: XCTestCase {
         press(row)
         #if os(iOS)
         // A tap while the Board still settles can be lost; the session's composer says it opened.
+        // The row is tapped again by its point: asked whether it's hittable while the session
+        // slides in, XCTest fails the run on its activation point.
         let composer = app.descendants(matching: .any)["composer"].firstMatch
-        if !composer.waitForExistence(timeout: 3), row.isHittable { press(row) }
+        if !composer.waitForExistence(timeout: 5), row.exists, app.windows.firstMatch.frame.contains(row.frame) {
+            row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
         #endif
         settle()
         return true
