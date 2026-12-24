@@ -430,6 +430,9 @@ struct State {
     /// far: `live` still holds the ones before too, until the daemon has sent all of its own
     /// and these replace them.
     fresh: Option<Live>,
+    /// Whether the daemon has sent everything it sends the current connection as it opens,
+    /// such as a hub's status ([`Supervisor::settled`]).
+    settled: bool,
     logs: HashMap<SessionId, Log>,
     /// Subscribers per session; the daemon streams the sessions with at least one.
     wanted: HashMap<SessionId, usize>,
@@ -1367,6 +1370,7 @@ impl Supervisor {
     fn set_connection(&self, connection: ConnectionState) {
         let mut state = self.lock();
         if connection == ConnectionState::Connected {
+            state.settled = false;
             // The live values of the connection before are shown until this one sent its own.
             if state.hidden.take().is_some() {
                 state.fresh = Some(Live::default());
@@ -1422,10 +1426,18 @@ impl Supervisor {
     /// shows of the connection before goes.
     fn settled(&self) {
         let mut state = self.lock();
+        state.settled = true;
         if let Some(fresh) = state.fresh.take() {
             state.live = fresh;
-            self.notify_after(state);
         }
+        self.notify_after(state);
+    }
+
+    /// Whether the machine is connected and the daemon has not yet sent everything it sends
+    /// a new connection: a hub may not have said yet that it is one.
+    pub(crate) fn settling(&self) -> bool {
+        let state = self.lock();
+        state.connection == Some(ConnectionState::Connected) && !state.settled
     }
 
     /// Records a pong that came back `rtt` after its ping, and returns the connection's

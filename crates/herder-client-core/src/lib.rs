@@ -890,7 +890,9 @@ impl Client {
     /// (`get_sign_in_pass`), a short-lived way in through the routes the hub runs, so the other
     /// device signs in to the hub from anywhere; the machines the hub relays to keep their
     /// route through it (`hub://`), with their host ids. A hub that gives no pass leaves the
-    /// link without one.
+    /// link without one. A hub says it is one just after its hello, so the link first waits,
+    /// five seconds at most, until each connected machine has sent what it sends a new
+    /// connection; a hub that has not said so by then is shared as another machine.
     ///
     /// The person is the one this device acts for on its first connected machine that has
     /// one, as `list_people` there and on every other connected machine of the same person
@@ -904,6 +906,8 @@ impl Client {
                 message: "a demo has no machines to share".to_owned(),
             });
         }
+        // A hub says it is one just after its hello: a link shared before would lack its pass.
+        self.settled().await;
         let hub = self
             .machines()
             .into_iter()
@@ -969,6 +973,26 @@ impl Client {
         }
         let person = self.person().await?;
         Ok(FleetLink { person, machines })
+    }
+
+    /// Waits until every connected machine has sent what it sends a new connection, such as
+    /// a hub's status, for [`Client::share`]; at most [`SETTLE_TIMEOUT`], after which the link
+    /// goes without what has not come.
+    async fn settled(&self) {
+        let mut changed = self.inner.changed.subscribe();
+        let settled = async {
+            while self.lock().iter().any(|machine| machine.settling()) {
+                if changed.changed().await.is_err() {
+                    return;
+                }
+            }
+        };
+        if crate::rt::time::timeout(SETTLE_TIMEOUT, settled)
+            .await
+            .is_err()
+        {
+            warn!("a machine sent no status in {SETTLE_TIMEOUT:?}; the link goes without it");
+        }
     }
 
     /// The sign-in pass of `hub`, for [`Client::share`]; `None` when it runs no route a pass
@@ -1840,6 +1864,10 @@ fn hub_name(machine: &str) -> String {
 
 /// Time a connected machine gets to list its people for [`Client::share`].
 const SHARE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Time [`Client::share`] gives each connected machine to send what it sends a new connection,
+/// such as a hub's status: usually there already, or a moment away.
+const SETTLE_TIMEOUT: Duration = Duration::from_secs(5);
 
 impl Inner {
     fn lock(&self) -> MutexGuard<'_, Vec<Arc<Supervisor>>> {
