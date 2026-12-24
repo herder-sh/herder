@@ -84,8 +84,7 @@ struct TranscriptBlockView: View {
                         .bubble(dimmed: outgoing != nil)
                     if let outgoing {
                         DeliveryLine(outgoing: outgoing, fleet: fleet, hostId: hostId) {
-                            fleet.discard(outgoing, from: key)
-                            Task { await fleet.submit(outgoing.text, to: key) }
+                            Task { await fleet.resubmit(outgoing, to: key) }
                         }
                     }
                 }
@@ -706,12 +705,11 @@ private struct ToolRow: View {
     }
 }
 
-/// Where a message from this device is: nothing for its first second, then on its way, waiting
-/// for its machine to connect, not delivered for longer than it should take, with the daemon,
-/// or refused. A tap opens its machine's connection card.
+/// Where a message from this device is (`Outgoing.line`), in words that only move forward: a
+/// connection that drops and comes back changes nothing here. A tap opens its machine's
+/// connection card, which says how the machine is reached and why not.
 private struct DeliveryLine: View {
     let outgoing: Outgoing
-    /// Where the message goes: its machine's connection is read only while it is on its way.
     let fleet: Fleet
     let hostId: HostId
     let retry: () -> Void
@@ -721,22 +719,10 @@ private struct DeliveryLine: View {
     var body: some View {
         HStack(spacing: Space.p8) {
             Button { showsConnection = true } label: {
-                HStack(spacing: Space.p6) {
-                    switch outgoing.state {
-                    case .sending:
-                        // Drawn again once the quiet second is up and once the message is
-                        // overdue, whether or not the machine changed.
-                        TimelineView(.explicit([outgoing.sentAt.addingTimeInterval(Outgoing.quiet),
-                                                outgoing.sentAt.addingTimeInterval(Outgoing.overdue)])) { _ in
-                            sending
-                        }
-                    case .delivered:
-                        Image(systemName: "checkmark")
-                        Text("Delivered")
-                    case .failed(let reason):
-                        Image(systemName: "exclamationmark.triangle").foregroundStyle(Theme.failure)
-                        Text("Not sent: \(reason)").foregroundStyle(Theme.secondary).lineLimit(2)
-                    }
+                // Drawn again once the quiet second is up and once the message is overdue.
+                TimelineView(.explicit([outgoing.sentAt.addingTimeInterval(Outgoing.quiet),
+                                        outgoing.sentAt.addingTimeInterval(Outgoing.overdue)])) { _ in
+                    HStack(spacing: Space.p6) { line }
                 }
                 .contentShape(.rect)
             }
@@ -754,29 +740,21 @@ private struct DeliveryLine: View {
         .foregroundStyle(Theme.tertiary)
     }
 
-    /// The line of a message on its way: nothing in its quiet second while its machine is
-    /// connected.
-    private var sending: some View {
-        let machine = fleet.machines.first { $0.hostId == hostId }
-        let now = Date.now
-        let age = now.timeIntervalSince(outgoing.sentAt)
-        return HStack(spacing: Space.p6) {
-            if let waiting = outgoing.waiting(at: now, for: machine) {
-                if age >= Outgoing.overdue {
-                    Image(systemName: "exclamationmark.triangle").foregroundStyle(Theme.failure)
-                } else if machine?.connection == .connecting {
-                    ReachMark(reach: .connecting)
-                } else {
-                    ReachMark(reach: .offline)
-                }
-                // Short: the session's own banner says why, and a click opens the connection.
-                Text(age >= Outgoing.overdue ? "Not delivered yet" : "Waiting to send")
-                    .foregroundStyle(age >= Outgoing.overdue ? Theme.secondary : Theme.tertiary)
-                    .help(waiting)
-            } else if age >= Outgoing.quiet {
-                ProgressView().controlSize(.mini).tint(Theme.tertiary)
-                Text("Sending…")
-            }
+    @ViewBuilder private var line: some View {
+        switch outgoing.line(at: .now) {
+        case nil: EmptyView()
+        case .sending:
+            ProgressView().controlSize(.mini).tint(Theme.tertiary)
+            Text("Sending…")
+        case .waiting:
+            Image(systemName: "clock")
+            Text("Waiting to send")
+        case .delivered:
+            Image(systemName: "checkmark")
+            Text("Delivered")
+        case .failed(let reason):
+            Image(systemName: "exclamationmark.triangle").foregroundStyle(Theme.failure)
+            Text("Not sent: \(reason)").foregroundStyle(Theme.secondary).lineLimit(2)
         }
     }
 }

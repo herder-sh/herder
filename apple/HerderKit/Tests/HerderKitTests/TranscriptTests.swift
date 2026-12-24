@@ -526,26 +526,21 @@ struct DefaultAccountTests {
         #expect(model.outbox == [typing, failed])
     }
 
-    /// A message its machine has not taken in time says it was not delivered, even while the
-    /// machine reads connected, as a phone showed one whose connection was long gone.
-    @Test func aMessageNotTakenInTimeSaysItWasNotDelivered() {
+    /// A message's line only moves forward with its state and age: nothing, sending, waiting.
+    /// It does not read the machine's connection, which flipped it back and forth.
+    @Test func aMessagesLineOnlyMovesForward() {
         let sent = Date(timeIntervalSince1970: 1_000_000)
-        let outgoing = Outgoing(text: "next", state: .sending, sentAt: sent)
-        let connected = machine("devbox", name: "devbox", sessions: [])
-        let offline = machine("devbox", name: "devbox", sessions: [], connection: .disconnected(error: "unreachable"))
-        let soon = sent.addingTimeInterval(3)
-        let late = sent.addingTimeInterval(Outgoing.overdue)
-
-        #expect(outgoing.waiting(at: soon, for: connected) == nil)
-        #expect(outgoing.waiting(at: late, for: connected)
-            == "Not delivered yet. devbox is not answering; it gets the message once it does.")
-        #expect(outgoing.waiting(at: soon, for: offline) == "Waiting for devbox: offline · sends when it is back")
-        #expect(outgoing.waiting(at: late, for: offline)
-            == "Not delivered yet. Waiting for devbox: offline · sends when it is back")
-        // Once the machine has it, or refused it, the line says so instead.
-        for state: Outgoing.State in [.delivered, .failed("refused")] {
-            #expect(Outgoing(text: "next", state: state, sentAt: sent).waiting(at: late, for: connected) == nil)
+        func line(_ state: Outgoing.State, after age: TimeInterval) -> Outgoing.Line? {
+            Outgoing(text: "next", state: state, sentAt: sent).line(at: sent.addingTimeInterval(age))
         }
+        #expect(line(.sending, after: 0.5) == nil)
+        #expect(line(.sending, after: Outgoing.quiet) == .sending)
+        #expect(line(.sending, after: Outgoing.overdue - 1) == .sending)
+        #expect(line(.sending, after: Outgoing.overdue) == .waiting)
+        // One delivered at once flashes nothing either.
+        #expect(line(.delivered, after: 0.5) == nil)
+        #expect(line(.delivered, after: Outgoing.overdue) == .delivered)
+        #expect(line(.failed("refused"), after: 0) == .failed("refused"))
     }
 }
 

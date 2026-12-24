@@ -37,6 +37,8 @@ private struct SessionPane: View {
     /// Opens another session (a child); `nil` pushes it.
     var open: ((SessionKey) -> Void)?
     @State private var pushedFork: SessionKey?
+    /// Whether the session's host has been out of reach for `Fleet.awayDelay`.
+    @State private var awayLong = false
     @State private var showsTerminal = false
     @State private var showsPRs = false
     /// The connection card of the session's machine, opened from the status line.
@@ -550,15 +552,16 @@ private struct SessionPane: View {
 
     /// The composer, or why there is none.
     private func composer(_ model: SessionModel, _ summary: SessionSummary?) -> some View {
-        VStack(spacing: Space.p8) {
+        let away = Fleet.away(machine: summary?.machine, offline: summary?.machineOffline == true,
+                              reached: fleet.reachesHost(of: key))
+        return VStack(spacing: Space.p8) {
             if let readOnly = readOnly(model, summary) {
                 ComposerNote(text: readOnly, symbol: "lock")
                     .frame(minHeight: Theme.rowHeight)
                     .padding(.horizontal, Space.p12)
                     .surface(radius: Radius.lg)
             } else {
-                if let away = Fleet.away(machine: summary?.machine, offline: summary?.machineOffline == true,
-                                         reached: fleet.reachesHost(of: key)) {
+                if let away, awayLong {
                     ComposerNote(text: away, symbol: "wifi.slash")
                 }
                 Composer(fleet: fleet, key: key, draft: opened, model: model, drafts: drafts) { host, account in
@@ -570,6 +573,12 @@ private struct SessionPane: View {
                 // Its own box per session: switching sessions keeps what each had typed.
                 .id(opened)
             }
+        }
+        .task(id: away != nil) {
+            awayLong = false
+            guard away != nil else { return }
+            try? await Task.sleep(for: Fleet.awayDelay)
+            if !Task.isCancelled { awayLong = true }
         }
     }
 
