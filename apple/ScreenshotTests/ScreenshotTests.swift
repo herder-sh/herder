@@ -1006,7 +1006,7 @@ final class ScreenshotTests: XCTestCase {
     /// Hub's `name` section, from the tabs over it.
     private func hubSection(_ name: String) -> Bool {
         guard section("Hub") else { return false }
-        let tab = app.descendants(matching: .any)["hub-tabs"].firstMatch
+        let tab = app.descendants(matching: .any)["hub-area-tabs"].firstMatch
             .descendants(matching: .any).matching(NSPredicate(format: "label == %@", name)).firstMatch
         guard wait(tab, "Hub's \(name) tab") else { return false }
         press(tab)
