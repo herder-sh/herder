@@ -810,10 +810,7 @@ final class ScreenshotTests: XCTestCase {
             if wait(save, "Add to machines") { press(save) }
             settle()
             // A sheet it couldn't save stays over the list, whose rows the next steps press.
-            if app.descendants(matching: .any)["mcp-name"].exists {
-                missed.append("notion added")
-                dismiss()
-            }
+            if !gone(app.descendants(matching: .any)["mcp-name"].firstMatch, "notion added") { dismiss() }
         }
         let linear = app.descendants(matching: .any)["mcp-server-linear"].firstMatch
         if wait(linear, "linear server") {
