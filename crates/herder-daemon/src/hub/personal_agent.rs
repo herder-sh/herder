@@ -165,17 +165,12 @@ pub(super) async fn command(
             if looks_secret(&text) {
                 return Err(no_secrets());
             }
+            // Checked here; the fleet carries it to the agent
+            // ([`super::personal_agents::PersonalAgents::reply_to_task`]).
             run(store, move |store| {
-                Ok(if store.ledger_entry(&person, &entry_id)?.is_none() {
-                    Err(no_entry(&entry_id))
-                } else {
-                    // P43.2 carries it to the agent.
-                    Err(ErrorInfo {
-                        code: ErrorCode::Unsupported,
-                        message: "this hub does not carry replies to tasks yet: reply in the \
-                                  agent's chat"
-                            .into(),
-                    })
+                Ok(match store.ledger_entry(&person, &entry_id)? {
+                    Some(entry) => Ok(CommandResult::LedgerEntry { entry }),
+                    None => Err(no_entry(&entry_id)),
                 })
             })
             .await
@@ -1170,7 +1165,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_task_is_marked_seen_and_a_reply_waits_for_p43_2() {
+    async fn a_task_is_marked_seen_and_a_reply_is_checked() {
         let dir = tempfile::tempdir().unwrap();
         let store = Arc::new(Mutex::new(
             HubStore::open(dir.path().join("hub.db")).unwrap(),
@@ -1208,10 +1203,10 @@ mod tests {
             entry_id: entry_id.clone(),
             text: text.into(),
         };
-        assert_eq!(
-            code(command(&store, &ada(), reply(&id, "Postgres 16")).await),
-            ErrorCode::Unsupported
-        );
+        assert!(matches!(
+            command(&store, &ada(), reply(&id, "Postgres 16")).await,
+            Ok(CommandResult::LedgerEntry { entry }) if entry.entry_id == id
+        ));
         assert_eq!(
             code(command(&store, &bob(), reply(&id, "Postgres 16")).await),
             ErrorCode::NotFound

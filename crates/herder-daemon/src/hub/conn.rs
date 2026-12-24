@@ -900,8 +900,10 @@ async fn receive(
                     outcome,
                 })
             }
-            // No hub sends a reply to a task yet (P43.2), so nothing waits for its result.
-            Ok(HostMessage::TaskReplyResult(_)) => continue,
+            Ok(HostMessage::TaskReplyResult(result)) => {
+                shared.agents.replied(host, result);
+                continue;
+            }
             Ok(HostMessage::Unknown) => continue,
             Err(err) => return fail(ws, bad(&err)).await,
         };

@@ -433,7 +433,8 @@ impl Replicator {
                                 message @ (HubMessage::AgentPrompt(_)
                                 | HubMessage::AgentPromptResult(_)
                                 | HubMessage::AgentPost(_)
-                                | HubMessage::AgentStop(_)) => {
+                                | HubMessage::AgentStop(_)
+                                | HubMessage::TaskReply(_)) => {
                                     self.sessions.bot_agent_message(message).await;
                                 }
                                 message => link.receive(message)?,
@@ -1117,8 +1118,6 @@ impl Link {
             | HubMessage::Skills { .. }
             | HubMessage::SkillWriteResult(_)
             | HubMessage::Unknown => {}
-            // No hub sends it yet: P43.2 delivers a reply to a task to the agent.
-            HubMessage::TaskReply(_) => {}
             // Children on other machines are taken before.
             HubMessage::SpawnChild(_)
             | HubMessage::ChildSpawnResult(_)
@@ -1137,7 +1136,8 @@ impl Link {
             | HubMessage::AgentPrompt(_)
             | HubMessage::AgentPromptResult(_)
             | HubMessage::AgentPost(_)
-            | HubMessage::AgentStop(_) => {}
+            | HubMessage::AgentStop(_)
+            | HubMessage::TaskReply(_) => {}
         }
         Ok(())
     }

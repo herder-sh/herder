@@ -18,7 +18,8 @@ use std::time::Duration;
 
 use herder_protocol::{
     AgentPost, AgentPrompt, AgentPromptOutcome, AgentPromptResult, AgentStop, Answer, CommandBody,
-    HostMessage, HubMessage, PersonId, Role, SessionId, SessionStatus, UserId,
+    HostMessage, HubMessage, PersonId, Role, SessionId, SessionStatus, TaskReply, TaskReplyOutcome,
+    TaskReplyResult, UserId,
 };
 use tokio::sync::{broadcast, oneshot};
 
@@ -119,6 +120,19 @@ impl SessionManager {
                     manager
                         .remote_children()
                         .send(HostMessage::AgentPromptResult(AgentPromptResult {
+                            request_id,
+                            outcome,
+                        }));
+                });
+            }
+            HubMessage::TaskReply(reply) => {
+                let manager = self.clone();
+                tokio::spawn(async move {
+                    let request_id = reply.request_id;
+                    let outcome = manager.take_task_reply(reply).await;
+                    manager
+                        .remote_children()
+                        .send(HostMessage::TaskReplyResult(TaskReplyResult {
                             request_id,
                             outcome,
                         }));
@@ -242,6 +256,58 @@ impl SessionManager {
                 queued,
                 answered: false,
             },
+            Err(error) => refuse(format!(
+                "Your personal agent did not take it: {}",
+                error.message
+            )),
+        }
+    }
+
+    /// Gives `reply`, its person's reply to a task, to their agent here, as the person with
+    /// their role here: as the answer to the agent's question it names while that is open,
+    /// else as a prompt queued under the hub's id.
+    async fn take_task_reply(&self, reply: TaskReply) -> TaskReplyOutcome {
+        let refuse = |reason: String| TaskReplyOutcome::Refused { reason };
+        let (user_id, role, session) = match self
+            .agent_here(&reply.person, Some(&reply.session_id))
+            .await
+        {
+            Ok(agent) => agent,
+            Err(reason) => return refuse(reason),
+        };
+        if let Some(question_id) = reply.question_id {
+            let answer = CommandBody::AnswerQuestion {
+                session_id: session.session_id.clone(),
+                question_id,
+                answer: Answer::Text {
+                    text: reply.text.clone(),
+                },
+                images: Vec::new(),
+                files: Vec::new(),
+            };
+            // A question answered meanwhile makes it a prompt.
+            if self.as_person(user_id.clone(), role, answer).await.is_ok() {
+                return TaskReplyOutcome::Taken { answered: true };
+            }
+        }
+        let command = CommandBody::SendPrompt {
+            session_id: session.session_id.clone(),
+            text: String::new(),
+            images: Vec::new(),
+            files: Vec::new(),
+        };
+        if let Err(error) = crate::auth::authorize(role, &command) {
+            return refuse(error.message);
+        }
+        let request = Request::SendPrompt {
+            text: reply.text,
+            images: Vec::new(),
+            files: Vec::new(),
+            queued: None,
+            prompt_id: Some(reply.prompt_id),
+        };
+        match self.send(session.session_id, Some(user_id), request).await {
+            Ok(_) => TaskReplyOutcome::Taken { answered: false },
             Err(error) => refuse(format!(
                 "Your personal agent did not take it: {}",
                 error.message
