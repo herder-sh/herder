@@ -178,6 +178,8 @@ struct PersonalAgentRow: View {
         .accessibilityIdentifier("personal-agent")
         if let agent {
             SessionButton(key: agent.key, open: sessionOpener(selection: selection, path: path)) { content }
+                // The list drew its chevron outside the row's border; the tasks' rows have none.
+                .navigationLinkIndicatorVisibility(.hidden)
                 .accessibilityLabel([name, "your agent", state, line].compactMap { $0 }.joined(separator: ", "))
         } else {
             content
