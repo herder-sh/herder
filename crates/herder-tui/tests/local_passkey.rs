@@ -33,8 +33,9 @@ impl Daemon {
     async fn start() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let config = format!(
-            "listen = \"127.0.0.1:0\"\ndata_dir = {:?}\n\n[projects]\ndir = {:?}\n",
+            "listen = \"127.0.0.1:0\"\ndata_dir = {:?}\nprofile_dir = {:?}\n\n[projects]\ndir = {:?}\n",
             dir.path().join("data"),
+            dir.path().join("profile"),
             dir.path().join("Projects"),
         );
         Self::start_with(dir, &config).await
@@ -44,9 +45,10 @@ impl Daemon {
     async fn start_hub(web: std::net::SocketAddr) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let config = format!(
-            "mode = \"hub\"\nlisten = \"127.0.0.1:0\"\ndata_dir = {:?}\n\n[hub.web]\n\
+            "mode = \"hub\"\nlisten = \"127.0.0.1:0\"\ndata_dir = {:?}\nprofile_dir = {:?}\n\n[hub.web]\n\
              enabled = true\nlisten = \"{web}\"\npublic_url = \"https://hub.example.test\"\n",
             dir.path().join("data"),
+            dir.path().join("profile"),
         );
         Self::start_with(dir, &config).await
     }
