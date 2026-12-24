@@ -1103,24 +1103,35 @@ struct Outgoing: Hashable, Identifiable {
     /// Whether it is on its way or delivered, not failed.
     var pending: Bool { if case .failed = state { false } else { true } }
 
-    /// How long a message may be on its way before its line says it has not been delivered. The
-    /// client finds a dead connection 5 s after a send and shows the machine as lost 5 s after
-    /// that, so a message still on its way by then has no working path to its machine, whatever
-    /// the machine's connection reads.
+    /// How long a message may be on its way before its line says it waits. The client finds a
+    /// dead connection 5 s after a send and shows the machine as lost 5 s after that, so a
+    /// message still on its way by then has no working path to its machine, whatever the
+    /// machine's connection reads.
     static let overdue: TimeInterval = 15
 
-    /// How long a message to a connected machine goes without a line: almost every one is
-    /// delivered by then, and a line that flashes for a moment says nothing.
+    /// How long a message goes without a line: almost every one is delivered by then, and a
+    /// line that flashes for a moment says nothing.
     static let quiet: TimeInterval = 1
 
-    /// What the line under the message says while it is on its way to `machine`, given how long
-    /// ago it was sent: `nil` while it is simply sending.
-    func waiting(at now: Date, for machine: Machine?) -> String? {
-        guard state == .sending else { return nil }
-        let name = machine?.name ?? "The machine"
-        let holdUp = machine.flatMap { $0.connection.holdUp(machine: name, addresses: $0.addresses.count) }
-        guard now.timeIntervalSince(sentAt) >= Self.overdue else { return holdUp }
-        return "Not delivered yet. " + (holdUp ?? "\(name) is not answering; it gets the message once it does.")
+    /// What the line under a message says.
+    enum Line: Hashable {
+        case sending
+        /// Kept on this device, and sent by itself once its machine answers: not a failure.
+        case waiting
+        case delivered
+        case failed(String)
+    }
+
+    /// The line under the message, `nil` for none. It follows the message's state and age
+    /// alone, not the machine's connection, so it never goes back as a connection flaps.
+    func line(at now: Date) -> Line? {
+        let age = now.timeIntervalSince(sentAt)
+        return switch state {
+        case .failed(let reason): .failed(reason)
+        case _ where age < Self.quiet: nil
+        case .delivered: .delivered
+        case .sending: age < Self.overdue ? .sending : .waiting
+        }
     }
 }
 

@@ -712,18 +712,6 @@ extension ConnectionState {
         self == .connecting && addresses > 1 ? "Connecting… (trying \(addresses) addresses)" : label
     }
 
-    /// What a message sent to `machine` in this state waits for, as the machine takes it only
-    /// once connected; `nil` while connected, when it is on its way. Why it is offline is on
-    /// the connection card, a tap away.
-    func holdUp(machine: String, addresses: Int) -> String? {
-        switch self {
-        case .connected: nil
-        case .connecting:
-            addresses > 1 ? "Waiting for \(machine): connecting (trying \(addresses) addresses)…" : "Waiting for \(machine): connecting…"
-        case .disconnected: "Waiting for \(machine): offline · sends when it is back"
-        }
-    }
-
     /// A disconnection as the user can act on it: a daemon on another protocol version needs
     /// updating, which the raw error buries among unreachable addresses.
     static func explain(_ error: String) -> String {
