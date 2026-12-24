@@ -28,8 +28,8 @@ use herder_protocol::{
     Event, FetchedSecret, HostFacts, HostHello, HostMessage, HostSecretFetch, HubHello, HubMessage,
     Item, ItemId, JournalRecord, MAX_BATCH_EVENTS, PersonId, PersonalAgentCommand,
     PersonalAgentOutcome, PlacedSessionOutcome, PlacedSessionResult, REPLICATION_VERSION,
-    RejectReason, RelayGrant, ScheduleCommand, ScheduleCommandOutcome, SecretError, SecretFetch,
-    SecretInfo, Seq, SessionHead, SessionId, SessionStatus, SessionSummary,
+    RejectReason, RelayGrant, RunOffer, ScheduleCommand, ScheduleCommandOutcome, SecretError,
+    SecretFetch, SecretInfo, Seq, SessionHead, SessionId, SessionStatus, SessionSummary,
 };
 use tokio::sync::{Notify, oneshot};
 use tokio::time::Instant;
@@ -388,7 +388,7 @@ impl Replicator {
                                 }
                                 HubMessage::OfferRun(offer) => {
                                     let answer = match &working {
-                                        Some(working) => working.work.offered(&self.sessions, offer),
+                                        Some(working) => working.offered(&self.sessions, offer),
                                         None => HostMessage::DeclineRun { run_id: offer.run_id },
                                     };
                                     send(&mut ws, answer).await?;
@@ -951,6 +951,12 @@ impl Working {
             self.renew(ws).await?;
         }
         Ok(())
+    }
+
+    /// Answers the hub's offer of a run ([`HubWork::offered`]).
+    fn offered(&self, sessions: &SessionManager, offer: RunOffer) -> HostMessage {
+        let heard_always_on = self.facts.as_ref().is_some_and(|facts| facts.always_on);
+        self.work.offered(sessions, offer, heard_always_on)
     }
 
     /// Tells the hub `facts` when they changed.

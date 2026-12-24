@@ -424,13 +424,20 @@ impl HubWork {
 
     /// Answers the hub's offer of a run: takes it, unless this host cannot run it. The hub offers only a run this host does not hold, so a session
     /// this host still has of it is stale, and stops.
-    pub(crate) fn offered(&self, sessions: &SessionManager, offer: RunOffer) -> HostMessage {
+    /// `heard_always_on` is whether the facts the hub last heard marked this host 24/7.
+    pub(crate) fn offered(
+        &self,
+        sessions: &SessionManager,
+        offer: RunOffer,
+        heard_always_on: bool,
+    ) -> HostMessage {
         let run_id = offer.run_id.clone();
         let refusal = if self.auth.owner().is_none() {
             Some("this host has no owner to run it as")
-        } else if !self.current().always_on {
-            // The hub offers by the last facts it heard, which may be older than the change.
-            Some("this host is not marked 24/7")
+        } else if heard_always_on && !self.current().always_on {
+            // The offer may cross the news on its way. A host the hub knows is unmarked gets an
+            // offer only from a hub older than the mark, which picks its machines itself.
+            Some("this host is no longer marked 24/7")
         } else if offer
             .person
             .as_ref()
@@ -1139,16 +1146,23 @@ mod tests {
             person: None,
             checkpoint: None,
         };
-        let answer = |always_on| {
+        let answer = |heard_always_on, always_on| {
             let config = HubWorkConfig {
                 always_on,
                 ..HubWorkConfig::default()
             };
             let work = HubWork::new(Arc::clone(&auth), dir.join("daemon.toml"), config);
-            work.offered(&sessions, offer.clone())
+            work.offered(&sessions, offer.clone(), heard_always_on)
         };
-        assert!(matches!(answer(true), HostMessage::AcceptRun { .. }));
-        assert!(matches!(answer(false), HostMessage::DeclineRun { .. }));
+        assert!(matches!(answer(true, true), HostMessage::AcceptRun { .. }));
+        assert!(matches!(
+            answer(true, false),
+            HostMessage::DeclineRun { .. }
+        ));
+        assert!(
+            matches!(answer(false, false), HostMessage::AcceptRun { .. }),
+            "a hub from before the mark offers to unmarked hosts"
+        );
     }
 
     #[test]

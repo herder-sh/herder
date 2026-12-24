@@ -6,7 +6,6 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use herder_adapters::{
@@ -16,7 +15,9 @@ use herder_client_core::Client as HubClient;
 use herder_daemon::auth::{Auth, PAIRING_TTL, authenticator};
 use herder_daemon::config::{HubConfig, HubWorkConfig, Retention};
 use herder_daemon::hub::route::HubRoute;
-use herder_daemon::hub::{HubStore, LIVENESS_TIMEOUT, Replicator, Server, WakeOnEvent};
+use herder_daemon::hub::{
+    HostSecrets, HubStore, LIVENESS_TIMEOUT, Replicator, Server, WakeOnEvent,
+};
 use herder_daemon::mcp;
 use herder_daemon::session::hub_work::{HubWork, Platform};
 use herder_daemon::session::{
@@ -32,7 +33,6 @@ use herder_store::Store;
 use herder_tasktools::CallToolResult;
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, DuplexStream};
-use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{Notify, mpsc};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
@@ -268,6 +268,8 @@ struct Daemon {
     data_dir: PathBuf,
     auth: Arc<Auth>,
     shutdown: CancellationToken,
+    /// Where the host says why its hub connection last failed.
+    secrets: Arc<HostSecrets>,
     /// Locked, it blocks the journal from the next event on.
     journal_gate: Arc<tokio::sync::Mutex<()>>,
 }
@@ -301,6 +303,7 @@ impl Daemon {
         );
         let changed = Arc::new(Notify::new());
         let journal_gate = Arc::default();
+        let secrets = Arc::new(HostSecrets::default());
         let sink = Arc::new(WakeOnEvent {
             next: Arc::new(Quiet(Arc::clone(&journal_gate))) as Arc<dyn EventSink>,
             notify: Arc::clone(&changed),
@@ -366,7 +369,7 @@ impl Daemon {
                 },
                 sessions: sessions.clone(),
                 changed,
-                secrets: Arc::default(),
+                secrets: Arc::clone(&secrets),
                 commands: Arc::default(),
                 relayed: Arc::default(),
                 route: HubRoute::new(dir.to_owned(), None),
@@ -378,6 +381,7 @@ impl Daemon {
             data_dir,
             auth,
             shutdown,
+            secrets,
             journal_gate,
         }
     }
@@ -804,34 +808,10 @@ async fn without_a_hub_both_tools_stay_on_this_machine() {
 async fn a_busy_journal_does_not_drop_the_hub_connection() {
     let tmp = tempfile::tempdir().unwrap();
     let hub = Hub::start(&tmp.path().join("hub"), &[]).await;
-    let mut config = hub.host_config("linux-box");
-    // Counts the connections the host makes to the hub.
-    let gate = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let to = std::mem::replace(&mut config.address, gate.local_addr().unwrap().to_string());
-    let dialed = Arc::new(AtomicUsize::new(0));
-    let count = Arc::clone(&dialed);
-    let forward = tokio::spawn(async move {
-        loop {
-            let (mut client, _) = gate.accept().await.unwrap();
-            count.fetch_add(1, Ordering::SeqCst);
-            let mut server = TcpStream::connect(&to).await.unwrap();
-            tokio::spawn(async move {
-                let _ = tokio::io::copy_bidirectional(&mut client, &mut server).await;
-            });
-        }
-    });
+    let config = hub.host_config("linux-box");
     let linux = Daemon::start(&tmp.path().join("linux"), "linux-box", &[], Some(config)).await;
     let session_id = linux.session("alice", PermissionMode::Ask).await;
     hub.online(&["linux-box"]).await;
-    // Control, backup, and the backup's one look for sessions other hosts took over.
-    let deadline = tokio::time::Instant::now() + TIMEOUT;
-    while dialed.load(Ordering::SeqCst) < 3 {
-        assert!(
-            tokio::time::Instant::now() < deadline,
-            "the host never settled"
-        );
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
 
     let held = linux.journal_gate.lock().await;
     let (sessions, by) = (linux.sessions.clone(), linux.user("alice"));
@@ -848,15 +828,13 @@ async fn a_busy_journal_does_not_drop_the_hub_connection() {
     {
         assert!(tokio::time::Instant::now() < deadline, "never held up");
     }
-    let before = dialed.load(Ordering::SeqCst);
     // Longer than a keepalive and the 15 s of silence after which a host gives the hub up.
-    tokio::time::sleep(Duration::from_secs(21)).await;
-    assert_eq!(
-        dialed.load(Ordering::SeqCst),
-        before,
-        "the host dialed a hub that never stopped answering again"
-    );
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(21);
+    while tokio::time::Instant::now() < deadline {
+        let link = linux.secrets.hub_account_missing("main");
+        assert!(!link.contains("has not answered"), "{link}");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
     drop(held);
     writing.await.unwrap().unwrap();
-    forward.abort();
 }
