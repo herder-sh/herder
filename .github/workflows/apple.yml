@@ -52,7 +52,9 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       key: ${{ steps.key.outputs.key }}
-      hit: ${{ steps.cache.outputs.cache-hit }}
+      # Only once the run has the bindings: were the upload to fail, the jobs behind would each
+      # wait for a macOS runner to find none.
+      hit: ${{ steps.upload.outcome == 'success' }}
       ios-shards: ${{ steps.shards.outputs.shards }}
     steps:
       - uses: actions/checkout@v7
@@ -71,7 +73,8 @@ jobs:
       - name: Pack the bindings for the jobs behind this one
         if: steps.cache.outputs.cache-hit == 'true'
         run: tar -cf "$RUNNER_TEMP/bindings.tar" crates/herder-ffi/swift/build target/debug/examples/fake_daemon
-      - uses: actions/upload-artifact@v7
+      - id: upload
+        uses: actions/upload-artifact@v7
         if: steps.cache.outputs.cache-hit == 'true'
         with:
           name: bindings
