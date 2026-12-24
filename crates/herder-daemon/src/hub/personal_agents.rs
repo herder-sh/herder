@@ -119,6 +119,9 @@ pub(crate) const OFF: &str = "the personal agent is off on this hub: an owner tu
 /// How long the hub waits for an agent's machine to take a prompt from a chat.
 const PROMPT_TTL: Duration = Duration::from_secs(120);
 
+/// How long the hub waits for an agent's machine to take a reply to a task.
+const REPLY_TTL: Duration = Duration::from_secs(60);
+
 /// What a batch of an agent's journal says about its turns, for its tasks.
 type Followed = (SessionId, Vec<Seen>);
 
@@ -1268,14 +1271,16 @@ impl PersonalAgents {
                 "Your personal agent's machine just went away: try again in a few minutes.".into(),
             ));
         }
-        let outcome = tokio::time::timeout(PROMPT_TTL, answered).await;
+        let outcome = tokio::time::timeout(REPLY_TTL, answered).await;
         self.lock().replies.remove(&request_id);
         match outcome {
             Ok(Ok(TaskReplyOutcome::Taken { .. })) => {}
             Ok(Ok(TaskReplyOutcome::Refused { reason })) => return Err(away(reason)),
             _ => {
+                // A host from before P43.1 skips the message, so it never answers.
                 return Err(away(
-                    "Your personal agent's machine did not answer: try again in a few minutes."
+                    "Your personal agent's machine did not take the reply: it may run a herder \
+                     too old for replies to tasks, so update it, or it is away"
                         .into(),
                 ));
             }

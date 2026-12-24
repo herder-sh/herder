@@ -481,7 +481,8 @@ So `LedgerEntrySpec` has a wire form of its own:
   person's prompt under the hub's `prompt_id`. Once the host took it, that id joins the
   task's `from`, without changing `updated_at`: a reply is the person's, not the agent's, so
   the reminders go on as they were. An agent that is away, or a host that refuses or does
-  not answer within two minutes, is answered `unavailable`, with the reason for the person.
+  not answer within 60 s (an older host skips `task_reply`), is answered `unavailable`: the
+  agent's machine needs updating or is away.
 - **`start_task`** (in `hub/tasks.rs`, the one place the choice is made):
   - a tracker item that a native task that is not dropped completes, anyone's, is refused
     with `conflict` on either path;
