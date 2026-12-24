@@ -53,7 +53,8 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       key: ${{ steps.key.outputs.key }}
-      hit: ${{ steps.cache.outputs.cache-hit }}
+      # Only once the run has the bindings as its artifact: a failed upload skips the jobs below.
+      hit: ${{ steps.upload.outcome == 'success' }}
       ios-shards: ${{ steps.shards.outputs.shards }}
     steps:
       - uses: actions/checkout@v7
@@ -77,7 +78,8 @@ jobs:
       # from the cache: GitHub evicts cache entries once the repo passes its 10 GB, and a job
       # that waited hours for a macOS runner then found the entry gone. Kept two days, past the
       # day a job may wait for a runner.
-      - uses: actions/upload-artifact@v7
+      - id: upload
+        uses: actions/upload-artifact@v7
         if: steps.cache.outputs.cache-hit == 'true'
         with:
           name: apple-ffi
