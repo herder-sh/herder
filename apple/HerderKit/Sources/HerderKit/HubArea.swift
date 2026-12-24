@@ -56,7 +56,7 @@ struct HubTabs: View {
         #if os(macOS)
         .fixedSize()
         #endif
-        .accessibilityIdentifier("hub-tabs")
+        .accessibilityIdentifier("hub-area-tabs")
     }
 }
 
