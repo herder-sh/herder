@@ -81,6 +81,28 @@ private func agentMachine(person: PersonId? = "p1") -> Machine {
         #expect(AgentMark.initial("7") == "7")
     }
 
+    /// The row keeps its place while its hub is away, under the title the machine lists: the
+    /// hub's name for the agent goes with its connection, and comes back with it.
+    @Test func theRowStaysWhileItsHubIsAway() throws {
+        guard case .opened(let fleet) = Profile.open(at: temporaryProfile(), client: "test") else {
+            throw CancellationError()
+        }
+        #expect(!PersonalAgentRow.shows(fleet))
+        var hub = agentMachine()
+        hub.hosts = [FleetHost(hostId: "box", hostName: "box", online: true, lastSeen: "")]
+        hub.sessions[0].title = "Juniper"
+        hub.connection = .disconnected(error: "gone")
+        fleet.setMachinesForTesting([hub])
+        #expect(fleet.agentHub == nil)
+        #expect(PersonalAgentRow.shows(fleet))
+        #expect(PersonalAgentRow.shows(fleet, query: "juni"))
+        #expect(!PersonalAgentRow.shows(fleet, query: "padding"))
+        #expect(fleet.agentName == "Juniper")
+        hub.sessions.removeFirst()
+        fleet.setMachinesForTesting([hub])
+        #expect(!PersonalAgentRow.shows(fleet))
+    }
+
     /// The row's mark carries a state only when the person has to act.
     @Test func theRowsMarkSaysOnlyWhatNeedsThePerson() {
         let shown = [SessionState.running, .waiting, .needsYou, .idle, .done, .error, .archived, .moved]

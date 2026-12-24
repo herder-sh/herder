@@ -132,10 +132,11 @@ struct PersonalAgentRow: View {
     let selection: Binding<SessionKey?>?
     @Environment(\.sessionPath) private var path
 
-    /// Whether there is one to pin: an agent session, or the hub's word on why none runs; in a
+    /// Whether there is one to pin: an agent session a machine lists, connected or not, so the
+    /// row keeps its place while its hub is away; or the hub's word on why none runs. In a
     /// search, one whose name it finds.
     @MainActor static func shows(_ fleet: Fleet, query: String = "") -> Bool {
-        fleet.agentHub != nil && (fleet.lists.agent != nil || fleet.personalAgent?.waiting != nil)
+        (fleet.lists.agent != nil || fleet.personalAgent?.waiting != nil)
             && (query.isEmpty || fleet.agentName.localizedStandardContains(query))
     }
 
