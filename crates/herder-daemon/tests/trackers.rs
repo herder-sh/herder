@@ -32,9 +32,10 @@ use herder_daemon::worktree::Worktrees;
 use herder_daemon::ws::{Host, Tls};
 use herder_protocol::{
     AccountId, CommandBody, CommandResult, ConnectionMethod, ConnectionScope, ErrorCode, HostId,
-    PersonId, Project, ProjectId, ProjectTaskSettings, Provider, Role, SecretRef, SecretValue,
-    SessionId, SessionStatus, TaskSection, TaskSource, TaskState, Timestamp, Tracker,
-    TrackerIntegration, TrackerList, TrackerProject, TrackerTask, TurnId, UserId,
+    LedgerRefRole, LedgerRefTarget, LedgerStatus, PersonId, Project, ProjectId,
+    ProjectTaskSettings, Provider, Role, SecretRef, SecretValue, SessionId, SessionStatus,
+    TaskSection, TaskSource, TaskState, Timestamp, Tracker, TrackerIntegration, TrackerList,
+    TrackerProject, TrackerTask, TurnId, UserId,
 };
 use herder_store::Store;
 use serde_json::{Value, json};
@@ -1415,6 +1416,88 @@ async fn comments_when(basecamp: &FakeBasecamp, id: u64, count: usize) {
         );
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn start_hands_an_item_to_the_persons_agent_once() {
+    let tmp = tempfile::tempdir().unwrap();
+    let basecamp = FakeBasecamp::start();
+    basecamp.add_in(BASECAMP_PROJECT, 41, "Tidy the settings page", vec![BOB]);
+    basecamp.add_in(SIDE_PROJECT, 42, "Write the release notes", vec![BOB]);
+    let hub = Hub::start(&tmp.path().join("hub"), &basecamp.base).await;
+    let (bob, bob_client) = hub.member(tmp.path(), "bob").await;
+    hub.connect(
+        Tracker::Basecamp,
+        ConnectionMethod::Oauth,
+        &basecamp_secret(),
+        basecamp_link(),
+    )
+    .await;
+    hub.connect_yours(
+        &bob,
+        Tracker::Basecamp,
+        &basecamp_secret_with("bob-token"),
+        bob_link(),
+    );
+    hub.link(basecamp_source(), 2, "Do the task.").await;
+    let ledger = || {
+        hub.store
+            .lock()
+            .unwrap()
+            .ledger(&UserId::new(bob.as_str()))
+            .unwrap()
+    };
+    let conflict = |result: &Result<TrackerTask, herder_client_core::Error>| {
+        matches!(result, Err(herder_client_core::Error::Rejected { info })
+            if info.code == ErrorCode::Conflict)
+    };
+
+    // Without a personal agent, Start is a hand run, which no machine takes here.
+    let by_hand = start(&bob_client, Tracker::Basecamp, "41", None)
+        .await
+        .unwrap();
+    assert_eq!(by_hand.state, TaskState::Queued);
+
+    // Turning the agent on leaves that run as it is: a second Start is refused, and makes
+    // no native task of it.
+    let command = CommandBody::SetPersonalAgentEnabled { enabled: true };
+    hub.client.send(HostId::new("hub"), command).await.unwrap();
+    let again = start(&bob_client, Tracker::Basecamp, "41", None).await;
+    assert!(conflict(&again), "{again:?}");
+    assert!(ledger().is_empty());
+
+    // With the agent, Start makes the item the agent's open task, which completes it, and
+    // starts no run.
+    let native = start(&bob_client, Tracker::Basecamp, "42", None)
+        .await
+        .unwrap();
+    assert_eq!(native.state, TaskState::Queued);
+    let entries = ledger();
+    assert_eq!(entries.len(), 1, "{entries:#?}");
+    let entry = &entries[0];
+    assert_eq!(entry.spec.goal, "Write the release notes");
+    assert_eq!(entry.spec.status, LedgerStatus::Open);
+    assert!(entry.spec.tasks);
+    assert!(
+        matches!(&entry.spec.refs[..], [r] if r.role == LedgerRefRole::Completes
+            && matches!(&r.target, LedgerRefTarget::Task(task) if task.task_id == "42")),
+        "{entry:#?}"
+    );
+    let runs = hub
+        .store
+        .lock()
+        .unwrap()
+        .task_runs(Tracker::Basecamp, "42")
+        .unwrap();
+    assert!(runs.is_empty(), "{runs:#?}");
+    let listed = tasks_of(&bob_client).await;
+    let item = listed.iter().find(|t| t.task.task_id == "42").unwrap();
+    assert_eq!(item.state, TaskState::Running, "{listed:#?}");
+
+    // An item a task that is not dropped completes is started once.
+    let twice = start(&bob_client, Tracker::Basecamp, "42", None).await;
+    assert!(conflict(&twice), "{twice:?}");
+    assert_eq!(ledger().len(), 1);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
