@@ -1210,6 +1210,27 @@ impl PersonalAgents {
         self.clock.clone()
     }
 
+    /// Whether `person` has a personal agent to take the tasks they start: the Personal agent
+    /// integration is on, and they are on the hub, so the hub keeps an agent for them, even
+    /// one away or being placed again.
+    pub(crate) fn takes_tasks(&self, person: &PersonId) -> bool {
+        self.enabled() && self.auth.role(&UserId::new(person.as_str())).is_some()
+    }
+
+    /// Tells `person`'s agent that they started `entry`, a native task. The note waits on the
+    /// hub while the agent is away; an agent never placed yet gets none, and its task's
+    /// reminders bring it there instead.
+    pub(crate) async fn task_started(&self, person: &PersonId, entry: &LedgerEntry) {
+        let Some(agent) = self.agent_of(person).0 else {
+            info!(%person, "a task was started before the person's agent ever ran");
+            return;
+        };
+        let note = agent_todos::started_note(entry, &agent.session_id);
+        if let Err(err) = self.send(person, note).await {
+            warn!(%person, "cannot tell a personal agent about a task: {err:#}");
+        }
+    }
+
     /// Keeps `prompt`, just forwarded to `person`'s agent, until it is checked for a task.
     fn keep_prompt(&self, person: &PersonId, prompt: KeptPrompt) {
         let (store, person) = (Arc::clone(&self.store), person.clone());

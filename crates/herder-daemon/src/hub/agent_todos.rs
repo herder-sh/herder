@@ -465,6 +465,32 @@ fn todo_note(
     }
 }
 
+/// The note telling `person`'s agent, `agent`, that its person started `entry`, a new
+/// native task that completes a tracker item.
+pub(crate) fn started_note(entry: &LedgerEntry, agent: &SessionId) -> AgentNote {
+    let item = entry
+        .spec
+        .refs
+        .iter()
+        .find_map(|r| match &r.target {
+            herder_protocol::LedgerRefTarget::Task(task) => Some(task.url.as_str()),
+            herder_protocol::LedgerRefTarget::Url(_) => None,
+        })
+        .unwrap_or_default();
+    todo_note(
+        entry,
+        agent,
+        "start",
+        "Started",
+        format!(
+            "[herder] Your person pressed Start on {item}, so it is your task {} now, open, \
+             with the item as the ref it completes. Run it as you run any task, and set it done \
+             with its evidence once it is.",
+            entry.entry_id
+        ),
+    )
+}
+
 /// `text` cut to a short line for the person.
 fn short(text: &str) -> String {
     match text.char_indices().nth(80) {
