@@ -70,6 +70,7 @@ use herder_protocol::{
     SessionStatus, SessionSummary, ThreadLink, UserId,
 };
 use tokio::sync::{Notify, mpsc};
+use tokio::task::JoinHandle;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
@@ -131,6 +132,8 @@ struct State {
     agents: HashMap<PersonId, Agent>,
     /// What the hub follows of each session it sends notes about.
     turns: HashMap<SessionId, Turn>,
+    /// The task noting each session's latest batch, which the task of its next one waits for.
+    noting: HashMap<SessionId, JoinHandle<()>>,
     /// The id of the last note sent.
     last_note: u64,
     /// Notes sent to an agent's machine and not answered yet, by the hub's id: kept in the
@@ -572,7 +575,8 @@ impl PersonalAgents {
     }
 
     /// Takes `events` of `host`'s `session`, new to the hub, and sends the notes they make to
-    /// the agents that watch it. Not awaited: the batch's ack does not wait on it.
+    /// the agents that watch it, a session's batches in the order they came: a turn's note quotes
+    /// the reply before it. Not awaited: the batch's ack does not wait on it.
     pub(crate) fn stored(
         self: &Arc<Self>,
         host: &HostId,
@@ -592,11 +596,20 @@ impl PersonalAgents {
             session.clone(),
             events.to_vec(),
         );
-        tokio::spawn(async move {
+        let mut state = self.lock();
+        state.noting.retain(|_, task| !task.is_finished());
+        let before = state.noting.remove(&session);
+        let id = session.clone();
+        let task = tokio::spawn(async move {
+            if let Some(before) = before {
+                // One that panicked holds up no later batch.
+                let _ = before.await;
+            }
             if let Err(err) = agents.note(&host, &session, events).await {
                 warn!(%session, "cannot tell a personal agent about a session: {err:#}");
             }
         });
+        state.noting.insert(id, task);
     }
 
     async fn note(
@@ -1654,6 +1667,90 @@ mod tests {
         EventBody::TurnCompleted {
             turn_id: herder_protocol::TurnId::new("t"),
             usage: None,
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_sessions_batches_are_noted_in_order() {
+        const TURNS: u64 = 40;
+        let dir = tempfile::tempdir().unwrap();
+        let auth = Arc::new(Auth::open(dir.path()).unwrap());
+        let mut store = HubStore::open(dir.path().join("hub.db")).unwrap();
+        let (person, host) = (PersonId::new("ann"), HostId::new("mac"));
+        let session = SessionId::new("s1");
+        let summary = SessionSummary {
+            session_id: session.clone(),
+            project_id: herder_protocol::ProjectId::new("p"),
+            chat: false,
+            repo: "/repo".into(),
+            branch: None,
+            status: SessionStatus::Idle,
+            prs: Vec::new(),
+            parent: None,
+            parent_host: None,
+            task: None,
+            title: None,
+            summary: None,
+            head_seq: 0,
+            updated_at: Timestamp::now(),
+            origin: None,
+            personal_agent: None,
+            schedule_run: None,
+        };
+        store.put_summary(&host, &summary).unwrap();
+        let entry = LedgerEntry {
+            entry_id: LedgerEntryId::new("e1"),
+            spec: LedgerEntrySpec {
+                goal: "Fix the padding".into(),
+                session: Some(LedgerSession {
+                    session_id: session.clone(),
+                    host_id: host.clone(),
+                }),
+                status: LedgerStatus::Active,
+                decisions: Vec::new(),
+                prs: Vec::new(),
+                open_questions: Vec::new(),
+            },
+            created_at: Timestamp::now(),
+            updated_at: Timestamp::now(),
+        };
+        let user = UserId::new(person.as_str());
+        assert!(store.put_ledger_entry(&user, &entry).unwrap());
+        let store = Arc::new(Mutex::new(store));
+        let schedules = Arc::new(Schedules::new(
+            Arc::clone(&store),
+            Arc::clone(&auth),
+            Arc::default(),
+        ));
+        let agents = Arc::new(PersonalAgents::new(schedules, auth, Arc::clone(&store)));
+
+        // Each turn's reply and end come in batches of their own.
+        for turn in 0..TURNS {
+            for (seq, body) in [
+                (turn * 2 + 1, says(&format!("Reply {turn}."))),
+                (turn * 2 + 2, done()),
+            ] {
+                let record = JournalRecord {
+                    seq,
+                    at: Timestamp::now(),
+                    by: None,
+                    body: herder_protocol::RawEventBody::encode(&body).unwrap(),
+                };
+                agents.stored(&host, &session, &[record]);
+            }
+        }
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let notes = loop {
+            let notes = store.lock().unwrap().agent_notes(&person).unwrap();
+            if notes.len() as u64 == TURNS {
+                break notes;
+            }
+            assert!(Instant::now() < deadline, "{} notes", notes.len());
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        };
+        for (turn, note) in notes.iter().enumerate() {
+            let reply = format!("Reply {turn}.");
+            assert!(note.text.contains(&reply), "{reply} not in {}", note.text);
         }
     }
 
