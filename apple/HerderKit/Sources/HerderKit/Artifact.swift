@@ -225,8 +225,8 @@ struct ArtifactBlock: View {
     /// once; its own, where nothing keeps it.
     @Environment(\.pageHeights) private var heights
     @State private var measured: CGFloat?
-    /// The thumbnail's width, which its picture is taken at.
-    @State private var width: CGFloat = 0
+    /// The thumbnail's width, once it is laid out.
+    @State private var width: CGFloat?
     #if os(macOS)
     @Environment(\.openWindow) private var openWindow
     #else
@@ -288,8 +288,10 @@ struct ArtifactBlock: View {
                 // A picture of the page, not a page to use: swipes scroll the thread, a click opens it.
                 let id = artifact.attachment.attachmentId
                 Group {
-                    // Drawn again at the width it showed at, it is the picture it was.
-                    if let picture = heights?.pictures[id], abs(picture.width - width) < 0.5 {
+                    // Drawn again at the width it showed at, it is the picture it was, from its
+                    // first layout, before it knows its width: a web view made for that one layout
+                    // took the stall the picture saves, and could stay on a busy main thread.
+                    if let picture = heights?.pictures[id], abs(picture.width - (width ?? picture.width)) < 0.5 {
                         Image(decorative: picture.image, scale: CGFloat(picture.image.width) / max(picture.width, 1))
                             .resizable()
                             .frame(maxWidth: .infinity, alignment: .top)
@@ -298,8 +300,8 @@ struct ArtifactBlock: View {
                         SandboxedWebView(html: String(decoding: page, as: UTF8.self), thumbnail: true, measured: { height in
                             measured = height
                             heights?.heights[id] = height
-                        }, pictured: { image in
-                            heights?.pictures[id] = PagePicture(image: image, width: width)
+                        }, pictured: { page in
+                            heights?.pictures[id] = page.kept(for: width)
                         })
                     }
                 }
