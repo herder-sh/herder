@@ -823,6 +823,15 @@ async fn a_busy_journal_does_not_drop_the_hub_connection() {
     let linux = Daemon::start(&tmp.path().join("linux"), "linux-box", &[], Some(config)).await;
     let session_id = linux.session("alice", PermissionMode::Ask).await;
     hub.online(&["linux-box"]).await;
+    // Control, backup, and the backup's one look for sessions other hosts took over.
+    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    while dialed.load(Ordering::SeqCst) < 3 {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the host never settled"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
 
     let held = linux.journal_gate.lock().await;
     let (sessions, by) = (linux.sessions.clone(), linux.user("alice"));
