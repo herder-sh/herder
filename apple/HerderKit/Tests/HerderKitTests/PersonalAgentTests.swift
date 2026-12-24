@@ -96,6 +96,7 @@ private func agentMachine(person: PersonId? = "p1") -> Machine {
         #expect(fleet.agentHub == nil)
         #expect(PersonalAgentRow.shows(fleet))
         #expect(PersonalAgentRow.shows(fleet, query: "juni"))
+        #expect(PersonalAgentRow.shows(fleet, query: "juniper "))
         #expect(!PersonalAgentRow.shows(fleet, query: "padding"))
         #expect(fleet.agentName == "Juniper")
         hub.sessions.removeFirst()
