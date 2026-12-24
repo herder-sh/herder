@@ -200,6 +200,23 @@ final class TranscriptScrollTests {
         #expect(abs(top - scroll.top - 600) <= 1, "\(scroll.position)\n\(transcriptLog())")
     }
 
+    /// On a busy Mac a wheel's tick moves the view once its scroll counts as over, and before its
+    /// phase says so: taken as the content's, the move was undone.
+    @Test func aWheelUpThatMovesTheViewLateIsNotTakenBack() async throws {
+        load()
+        let scroll = try await open()
+        // Past the transcript's own last move, which the wheel comes after.
+        Self.runLoop(0.5)
+        let clip = scroll.contentView
+        let top = scroll.top
+        Fleet.scrolled(up: true)
+        Fleet.lastScroll -= 1.2 * Fleet.scrollSettles
+        clip.scroll(to: NSPoint(x: clip.bounds.minX, y: top - 50))
+        scroll.reflectScrolledClipView(clip)
+        await Self.settle(scroll)
+        #expect(abs(top - scroll.top - 50) <= 1, "\(scroll.position)\n\(transcriptLog())")
+    }
+
     /// Drawing a page more each time the reader neared the top of what was drawn put them back
     /// at the top of it, which drew another: one scroll up went all the way to the start.
     @Test func scrollingUpMovesAsFarAsScrolled() async throws {
@@ -663,13 +680,37 @@ final class TranscriptScrollTests {
         return view.subviews.lazy.compactMap(transcript(in:)).first
     }
 
-    /// Scrolls as a mouse wheel does, 50 points at a time: positive `points` towards the top.
+    /// Scrolls as a mouse wheel does, 50 points at a time: positive `points` towards the top. Each
+    /// tick lands before another test gets the main actor.
+    ///
+    /// SwiftUI moves the view at the frame after a tick, not as the tick comes, and takes the scroll
+    /// as over some 150 ms after its last event. A frame later than that, on a busy Mac, moves
+    /// nothing: the tick waits for the next event, and the last one stayed 50 points short. (A
+    /// `ScrollView` of plain rows does the same.) So a tick that waits gets an event of no distance.
     private static func wheel(_ scroll: NSScrollView, _ points: Int) async {
+        func event(_ points: Int) -> NSEvent? {
+            CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: Int32(points), wheel2: 0, wheel3: 0)
+                .flatMap(NSEvent.init(cgEvent:))
+        }
         for _ in 0..<abs(points) / 50 {
-            let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
-                                wheel1: Int32(points.signum() * 50), wheel2: 0, wheel3: 0)
-            if let event = event.flatMap(NSEvent.init(cgEvent:)) { deliver(event, to: scroll) }
-            await spin(0.016)
+            // What the last tick brought into view is laid out first: it would hold up the frame.
+            runLoop(0.016)
+            let before = scroll.top
+            if let tick = event(points.signum() * 50) { deliver(tick, to: scroll) }
+            let deadline = Date().addingTimeInterval(10)
+            var nudge = Date().addingTimeInterval(0.3)
+            runLoop(0.005)
+            while abs(scroll.top - before) < 25, points > 0 ? scroll.top > 0 : scroll.fromEnd > 1, Date() < deadline {
+                if Date() > nudge, let empty = event(0) {
+                    // Still the reader's scroll, and up or down as the tick was: `deliver` would tell
+                    // the app an event of no distance goes down.
+                    Fleet.scrolled(up: points > 0)
+                    scroll.scrollWheel(with: empty)
+                    nudge = Date().addingTimeInterval(0.3)
+                }
+                runLoop(0.005)
+            }
+            await Task.yield()
         }
         await settle(scroll)
     }
