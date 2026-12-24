@@ -4,7 +4,9 @@ import SwiftUI
 /// The sidebar's entries: `board` is Sessions. Skills has no row of its own; Hub and the Go
 /// menu lead to it.
 enum SidebarItem: Hashable {
-    case board, machines, chats, skills, providers, hub
+    case board, chats, skills
+    /// The Hub area, on one of its sections: the machines, providers and your devices are in it.
+    case hub(HubSection)
     /// Tasks: the Basecamp to-dos and Jira issues assigned to you and to the agent.
     case tasks
     /// Integrations: connected services and web artifacts, for owners (`Fleet.showsIntegrations`).
@@ -14,8 +16,17 @@ enum SidebarItem: Hashable {
     case bots(String?)
 }
 
+extension SidebarItem {
+    /// Whether `row`'s entry in the sidebar is selected while this shows: Hub's, for every
+    /// section of the Hub area.
+    func selects(_ row: SidebarItem) -> Bool {
+        if case .hub = self, case .hub = row { return true }
+        return self == row
+    }
+}
+
 /// The tab bar's tabs on compact width: the sidebar's sections, with the projects as one tab,
-/// Machines, Skills and Providers inside Hub, and Integrations for owners.
+/// Skills and the Hub area's sections inside Hub, and Integrations for owners.
 enum CompactTab: Hashable, CaseIterable {
     case board, chats, projects, hub, integrations
 
@@ -25,7 +36,7 @@ enum CompactTab: Hashable, CaseIterable {
         case .project, .tasks: self = .projects
         case .chats, .bots: self = .chats
         case .board: self = .board
-        case .machines, .skills, .providers, .hub: self = .hub
+        case .skills, .hub: self = .hub
         case .integrations: self = .integrations
         }
     }
@@ -77,6 +88,8 @@ struct FleetView: View {
     @State private var boardPath: [NavRoute] = []
     @State private var chatsPath: [NavRoute] = []
     @State private var hubPath: [NavRoute] = []
+    /// The Hub tab's section on iPhone, as the Mac and iPad keep it in `item`.
+    @State private var hubSection = HubSection.overview
     @State private var integrationsPath: [NavRoute] = []
     @State private var boardQuery = ""
     /// The session a `herder://session` link asked for, until its machine says whether it has it.
@@ -227,7 +240,11 @@ struct FleetView: View {
         }
         #if os(iOS)
         // An iPad going compact keeps the section it showed.
-        .onChange(of: sizeClass) { if sizeClass == .compact { tab = CompactTab(item) } }
+        .onChange(of: sizeClass) {
+            guard sizeClass == .compact else { return }
+            tab = CompactTab(item)
+            if case .hub(let section) = item { hubSection = section }
+        }
         #endif
     }
 
@@ -553,6 +570,7 @@ struct FleetView: View {
             pages.back(to: 0)
             select(next)
             tab = CompactTab(next)
+            if case .hub(let section) = next { hubSection = section }
             if case .project(let id) = next { projectsStack.wrappedValue = [.project(id)] }
         case .session(let key):
             linkProblem = nil
@@ -611,15 +629,19 @@ struct FleetView: View {
         }
     }
 
-    /// Shows a machine's page: over the section on the Mac and iPad, on the Hub tab on iPhone.
+    /// Shows a machine's page under the Hub area's Machines: over that section on the Mac and
+    /// iPad, pushed on the Hub tab on iPhone.
     private func openMachine(_ hostId: HostId) {
         #if os(iOS)
         if sizeClass == .compact {
             tab = .hub
+            hubSection = .machines
             hubPath = [.page(.machine(hostId))]
             return
         }
         #endif
+        pages.back(to: 0)
+        select(.hub(.machines))
         pages.open(.machine(hostId))
     }
 
@@ -715,7 +737,12 @@ struct FleetView: View {
                     // Only while open work waits on an offline machine.
                     .safeAreaInset(edge: .bottom, spacing: 0) {
                         BoardStalledWork(fleet: fleet) { hostId in
-                            if let hostId { openMachine(hostId) } else { self.tab = .hub }
+                            if let hostId {
+                                openMachine(hostId)
+                            } else {
+                                hubSection = .machines
+                                self.tab = .hub
+                            }
                         }
                     }
                     .toolbar {
@@ -728,7 +755,7 @@ struct FleetView: View {
             .environment(\.sessionPath, $boardPath)
         case .hub:
             NavigationStack(path: $hubPath) {
-                HubView(fleet: fleet, people: people, sheet: $sheet, showsSections: true)
+                HubArea(fleet: fleet, people: people, sheet: $sheet, section: $hubSection)
                     .navigationDestination(for: NavRoute.self, destination: destination)
             }
             .environment(\.sessionPath, $hubPath)

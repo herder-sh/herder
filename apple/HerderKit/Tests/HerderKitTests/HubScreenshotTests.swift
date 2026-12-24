@@ -17,9 +17,12 @@ import Testing
 
     /// Each machine's people: you own all four, Sam is a member of the three that run sessions,
     /// and Kim owns draugelis; your iPhone is not on draugelis yet.
-    nonisolated static let people: [HostId: [PersonInfo]] = {
+    nonisolated static let people = people(owner: "Tomas")
+
+    /// `people`, with the owner named `owner`.
+    nonisolated static func people(owner: String) -> [HostId: [PersonInfo]] {
         let mac = FleetPeople.thisClient + "/0.21.0"
-        let me = { (devices: [UserDevice]) in person("p-tomas", "Tomas", .owner, devices: devices) }
+        let me = { (devices: [UserDevice]) in person("p-tomas", owner, .owner, devices: devices) }
         return [
             "h-mbp": [me([PeopleTests.device("m1", mac, online: true),
                           PeopleTests.device("i1", "herder-ios/0.21.0", lastSeen: "2026-10-29T10:00:00Z")]),
@@ -33,11 +36,12 @@ import Testing
                                                               PeopleTests.device("k3", "herder-tui/0.21.0", online: true)])],
             "h-hub": [me([])],
         ]
-    }()
+    }
 
     /// `sampleFleetMachines` as yours, with or without their hub: draugelis is asleep,
-    /// trash-can-01 runs an older herder, and the hub has a public address.
-    private func setup(hub: Bool = true) async throws -> (Fleet, FleetPeople) {
+    /// trash-can-01 runs an older herder, and the hub has a public address. The Hub area's
+    /// screenshots draw it too.
+    func setup(hub: Bool = true, owner: String = "Tomas") async throws -> (Fleet, FleetPeople) {
         guard case .opened(let fleet) = Profile.open(at: temporaryProfile(), client: "test") else {
             throw CancellationError()
         }
@@ -52,15 +56,16 @@ import Testing
         machines[3].addresses = ["wss://hub.example.com"]
         if !hub { machines.removeLast() }
         fleet.setMachinesForTesting(machines)
-        let people = FleetPeople { hostId, _ in .people(people: Self.people[hostId] ?? []) }
+        let named = Self.people(owner: owner)
+        let people = FleetPeople { hostId, _ in .people(people: named[hostId] ?? []) }
         await people.reload(machines)
         return (fleet, people)
     }
 
     @Test func drawsTheMacPage() async throws {
         let (fleet, people) = try await setup()
-        let switcher = Switcher(fleet: fleet, item: .constant(.hub), session: .constant(nil), order: ProjectOrder(sort: .manual, stored: ""))
-        let page = HubPane(fleet: fleet, people: people, sheet: .constant(nil), switcher: switcher)
+        let switcher = Switcher(fleet: fleet, item: .constant(.hub(.overview)), session: .constant(nil), order: ProjectOrder(sort: .manual, stored: ""))
+        let page = HubPane(fleet: fleet, people: people, sheet: .constant(nil), section: .constant(.overview), switcher: switcher)
         try await shoot(page, size: CGSize(width: 1180, height: 1300), named: "hub-mac.png")
     }
 

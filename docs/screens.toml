@@ -333,7 +333,7 @@ web = "crates/herder-web/src/hub_view.rs:Updates"
 [[screen]]
 id = "devices"
 name = "Hub: your devices"
-apple = "DevicesSection"
+apple = "HubDevices"
 linux = "linux/src/needs_you.rs:devices"
 web = "crates/herder-web/src/hub_view.rs:Devices"
 

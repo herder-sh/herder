@@ -136,9 +136,11 @@ struct CommandsTests {
         let sections = AppCommand.Section.allCases
         #expect(sections.map(\.key) == ["1", "2", "3", "4", "5", "6", "7", "8"])
         #expect(sections.map(\.title) == ["Sessions", "Machines", "Providers", "Hub", "Integrations", "Bots", "Chats", "Skills"])
-        #expect(CommandRoute(.go(.machines), fleet: fleet, item: .board) == .section(.machines))
+        // Machines and Providers keep their keys, and land in their sections of the Hub area.
+        #expect(CommandRoute(.go(.machines), fleet: fleet, item: .board) == .section(.hub(.machines)))
+        #expect(CommandRoute(.go(.providers), fleet: fleet, item: .board) == .section(.hub(.providers)))
         #expect(CommandRoute(.go(.bots), fleet: fleet, item: .board) == .section(.bots(nil)))
-        #expect(CommandRoute(.go(.hub), fleet: fleet, item: .chats) == .section(.hub))
+        #expect(CommandRoute(.go(.hub), fleet: fleet, item: .chats) == .section(.hub(.overview)))
         // The demo owns its machines, so it lists Integrations, fifth as in the sidebar.
         #expect(CommandRoute(.go(.integrations), fleet: fleet, item: .board) == .section(.integrations))
         #expect(CommandRoute(.reconnect, fleet: fleet, item: .board) == .reconnect)

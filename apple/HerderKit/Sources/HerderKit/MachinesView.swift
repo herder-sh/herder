@@ -396,12 +396,14 @@ struct SetupStructure: Equatable {
     }
 }
 
-/// Hub's centre: each hub as a group, its row first and the machines that sync to it under it,
-/// then the machines that sync to none. A row opens its page; a hub this device has not signed
-/// in to offers Sign In.
+/// The Hub area's Machines: each hub as a group, its row first and the machines that sync to it
+/// under it, then the machines that sync to none. A row opens its page; a hub this device has
+/// not signed in to offers Sign In. With `hubsOnly`, Overview's part: the hubs alone, then the
+/// machines this device isn't signed in to, so a sign-in that didn't finish stays in sight.
 struct MachinesView: View {
     let fleet: Fleet
     @Binding var sheet: AppSheet?
+    var hubsOnly = false
     @State private var unpaired: [UnpairedHub] = []
     /// What each hub's public address's name resolves to here.
     @State private var resolved: [String: [String]] = [:]
@@ -415,7 +417,8 @@ struct MachinesView: View {
         let structure = SetupStructure(machines: fleet.liveMachines, summaries: fleet.lists.machines, unpaired: unpaired,
                                        resolved: resolved)
         let unsigned = UnsignedMachine.listed(fleet.liveMachines, left: left)
-        let unlisted = unsigned.filter { machine in !structure.hubs.contains { $0.hostId != nil && $0.hostId == machine.hub } }
+        let unlisted = hubsOnly ? unsigned
+            : unsigned.filter { machine in !structure.hubs.contains { $0.hostId != nil && $0.hostId == machine.hub } }
         VStack(alignment: .leading, spacing: Space.p8) {
             if structure.hubs.isEmpty && structure.others.isEmpty {
                 EmptyState(symbol: "desktopcomputer", title: "No machines yet",
@@ -423,6 +426,10 @@ struct MachinesView: View {
                     Button("Add machine…") { sheet = .addMachine() }
                         .buttonStyle(.primary)
                         .accessibilityIdentifier("add-first-machine")
+                }
+            } else if hubsOnly {
+                if !structure.hubs.isEmpty {
+                    SectionHeader(structure.hubs.count == 1 ? "This hub" : "Hubs")
                 }
             } else {
                 SectionHeader(structure.hubs.isEmpty ? "Machines" : "Hub and machines",
@@ -432,11 +439,11 @@ struct MachinesView: View {
                 SettingsGroup {
                     HubLine(hub: hub, open: { if let hostId = hub.hostId { pages.open(.hub(hostId)) } },
                             signIn: { sheet = .addMachine(hub: hub.unpaired) })
-                    ForEach(hub.machines) { row in
+                    ForEach(hubsOnly ? [] : hub.machines) { row in
                         RowDivider()
                         MachineLine(row: row) { pages.open(.machine(row.hostId)) }
                     }
-                    ForEach(unsigned.filter { $0.hub != nil && $0.hub == hub.hostId }) { machine in
+                    ForEach(hubsOnly ? [] : unsigned.filter { $0.hub != nil && $0.hub == hub.hostId }) { machine in
                         RowDivider()
                         unsignedLine(machine)
                     }
@@ -451,7 +458,7 @@ struct MachinesView: View {
                     }
                 }
             }
-            if !structure.others.isEmpty {
+            if !hubsOnly && !structure.others.isEmpty {
                 if !structure.hubs.isEmpty {
                     SectionHeader("Other machines", count: structure.others.count).padding(.top, Space.p16)
                 }

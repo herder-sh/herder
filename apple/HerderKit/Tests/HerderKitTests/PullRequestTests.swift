@@ -376,10 +376,10 @@ struct CompactTabTests {
         #expect(CompactTab(.chats) == .chats)
         #expect(CompactTab(.board) == .board)
         #expect(CompactTab(.skills) == .hub)
-        #expect(CompactTab(.machines) == .hub)
-        // Usage shows on Providers, inside Hub.
-        #expect(CompactTab(.providers) == .hub)
-        #expect(CompactTab(.hub) == .hub)
+        // Every section of the Hub area, Usage on Providers among them, is on the Hub tab.
+        for section in HubSection.allCases {
+            #expect(CompactTab(.hub(section)) == .hub)
+        }
         // Bots' conversations live under Chats, apart from your own chats.
         #expect(CompactTab(.bots(nil)) == .chats)
         #expect(CompactTab(.bots("devbox/trash-can")) == .chats)
