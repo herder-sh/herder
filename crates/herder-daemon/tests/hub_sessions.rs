@@ -6,6 +6,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use herder_adapters::{
@@ -31,6 +32,7 @@ use herder_store::Store;
 use herder_tasktools::CallToolResult;
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, DuplexStream};
+use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{Notify, mpsc};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
@@ -211,10 +213,14 @@ impl Hub {
     }
 }
 
-struct Quiet;
+struct Quiet(Arc<tokio::sync::Mutex<()>>);
 
 impl EventSink for Quiet {
-    fn event(&self, _: &Event) {}
+    /// Runs under the journal's lock, so whoever holds the mutex holds the journal up, as a
+    /// slow disk does.
+    fn event(&self, _: &Event) {
+        drop(self.0.blocking_lock());
+    }
     fn snapshot(&self, _: &SessionId, _: &Item) {}
     fn delta(&self, _: &SessionId, _: &ItemId, _: &str) {}
     fn sessions_changed(&self, _: &[herder_protocol::SessionHead]) {}
@@ -262,6 +268,8 @@ struct Daemon {
     data_dir: PathBuf,
     auth: Arc<Auth>,
     shutdown: CancellationToken,
+    /// Locked, it blocks the journal from the next event on.
+    journal_gate: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl Daemon {
@@ -292,8 +300,9 @@ impl Daemon {
             },
         );
         let changed = Arc::new(Notify::new());
+        let journal_gate = Arc::default();
         let sink = Arc::new(WakeOnEvent {
-            next: Arc::new(Quiet) as Arc<dyn EventSink>,
+            next: Arc::new(Quiet(Arc::clone(&journal_gate))) as Arc<dyn EventSink>,
             notify: Arc::clone(&changed),
         });
         let setup = Setup {
@@ -369,6 +378,7 @@ impl Daemon {
             data_dir,
             auth,
             shutdown,
+            journal_gate,
         }
     }
 
@@ -788,4 +798,56 @@ async fn without_a_hub_both_tools_stay_on_this_machine() {
         )
         .await;
     assert_eq!(missing["code"], "not_found", "{missing}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_busy_journal_does_not_drop_the_hub_connection() {
+    let tmp = tempfile::tempdir().unwrap();
+    let hub = Hub::start(&tmp.path().join("hub"), &[]).await;
+    let mut config = hub.host_config("linux-box");
+    // Counts the connections the host makes to the hub.
+    let gate = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let to = std::mem::replace(&mut config.address, gate.local_addr().unwrap().to_string());
+    let dialed = Arc::new(AtomicUsize::new(0));
+    let count = Arc::clone(&dialed);
+    let forward = tokio::spawn(async move {
+        loop {
+            let (mut client, _) = gate.accept().await.unwrap();
+            count.fetch_add(1, Ordering::SeqCst);
+            let mut server = TcpStream::connect(&to).await.unwrap();
+            tokio::spawn(async move {
+                let _ = tokio::io::copy_bidirectional(&mut client, &mut server).await;
+            });
+        }
+    });
+    let linux = Daemon::start(&tmp.path().join("linux"), "linux-box", &[], Some(config)).await;
+    let session_id = linux.session("alice", PermissionMode::Ask).await;
+    hub.online(&["linux-box"]).await;
+
+    let held = linux.journal_gate.lock().await;
+    let (sessions, by) = (linux.sessions.clone(), linux.user("alice"));
+    let switch = CommandBody::SetModel {
+        session_id,
+        model: "other".into(),
+    };
+    let writing = tokio::spawn(async move { sessions.handle(by, switch).await });
+    // The write holds the journal: reads wait.
+    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    while tokio::time::timeout(Duration::from_millis(500), linux.sessions.sessions())
+        .await
+        .is_ok()
+    {
+        assert!(tokio::time::Instant::now() < deadline, "never held up");
+    }
+    let before = dialed.load(Ordering::SeqCst);
+    // Longer than a keepalive and the 15 s of silence after which a host gives the hub up.
+    tokio::time::sleep(Duration::from_secs(21)).await;
+    assert_eq!(
+        dialed.load(Ordering::SeqCst),
+        before,
+        "the host dialed a hub that never stopped answering again"
+    );
+    drop(held);
+    writing.await.unwrap().unwrap();
+    forward.abort();
 }
