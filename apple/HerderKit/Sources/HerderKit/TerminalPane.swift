@@ -58,24 +58,23 @@ final class TerminalConnection {
         pump = Task {
             defer { ended?() }
             do {
-                let stream = try await withTimeout(seconds: 10) { [hostId, terminalId, account, relogin, install] in
-                    if let terminalId {
-                        try await client.attachTerminal(hostId: hostId, terminalId: terminalId)
-                    } else if let account {
-                        try await client.addAccount(
-                            hostId: hostId, account: account, cols: UInt16(clamping: cols), rows: UInt16(clamping: rows))
-                    } else if let relogin {
-                        try await client.logInAccount(
-                            hostId: hostId, accountId: relogin, cols: UInt16(clamping: cols), rows: UInt16(clamping: rows))
-                    } else if let install {
-                        try await client.installProvider(
-                            hostId: hostId, provider: install, cols: UInt16(clamping: cols), rows: UInt16(clamping: rows))
-                    } else if let sessionId {
-                        try await client.openTerminal(
-                            hostId: hostId, sessionId: sessionId, cols: UInt16(clamping: cols), rows: UInt16(clamping: rows))
-                    } else {
-                        throw HerderError.Local(detail: "No session or account selected.")
-                    }
+                // No timeout: the person may have to approve it with their passkey first.
+                let stream = if let terminalId {
+                    try await client.attachTerminal(hostId: hostId, terminalId: terminalId)
+                } else if let account {
+                    try await client.addAccount(
+                        hostId: hostId, account: account, cols: UInt16(clamping: cols), rows: UInt16(clamping: rows))
+                } else if let relogin {
+                    try await client.logInAccount(
+                        hostId: hostId, accountId: relogin, cols: UInt16(clamping: cols), rows: UInt16(clamping: rows))
+                } else if let install {
+                    try await client.installProvider(
+                        hostId: hostId, provider: install, cols: UInt16(clamping: cols), rows: UInt16(clamping: rows))
+                } else if let sessionId {
+                    try await client.openTerminal(
+                        hostId: hostId, sessionId: sessionId, cols: UInt16(clamping: cols), rows: UInt16(clamping: rows))
+                } else {
+                    throw HerderError.Local(detail: "No session or account selected.")
                 }
                 self.stream = stream
                 terminalId = stream.terminalId()
@@ -148,20 +147,6 @@ final class TerminalConnection {
             return
         }
         emulator.feed(byteArray: bytes[...])
-    }
-}
-
-/// Runs `body`, failing with a local error if it takes longer than `seconds`.
-private func withTimeout<T: Sendable>(seconds: Double, _ body: @escaping @Sendable () async throws -> T) async throws -> T {
-    try await withThrowingTaskGroup(of: T.self) { group in
-        group.addTask { try await body() }
-        group.addTask {
-            try await Task.sleep(for: .seconds(seconds))
-            throw HerderError.Local(detail: "The machine did not open the terminal in time.")
-        }
-        defer { group.cancelAll() }
-        guard let first = try await group.next() else { throw HerderError.Closed }
-        return first
     }
 }
 
