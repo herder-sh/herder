@@ -1061,11 +1061,14 @@ Where it shows:
   a session not loaded yet, whose row shows what its machine lists.
 - **A sent message** (`DeliveryLine`, under its bubble, which stays dimmed until the session
   takes it): nothing for the first second, as almost every message is delivered by then; then
-  "Sending…" with a small spinner; **✓ Delivered** once the machine has it and until the
-  session takes it; "Waiting for devbox: offline · sends when it is back" (or "connecting")
-  while its machine is not connected; after 15 s (`Outgoing.overdue`, #654) "Not delivered yet"
-  with the reason, in the failure colour; "Not sent: ‹reason›" with **Retry** when the machine
-  refused it. Tapping the line opens the same connection card.
+  "Sending…" with a small spinner; after 15 s (`Outgoing.overdue`, #654) "Waiting to send" with
+  a clock, as it is kept and goes by itself; **✓ Delivered** once the machine has it and until
+  the session takes it; "Not sent: ‹reason›" in the failure colour with **Retry**, which sends
+  its attachments too, only when the machine refused it. The line follows the message alone, so
+  it never goes back as the connection drops and returns. Tapping it opens the same connection
+  card, which says why the machine is not reached.
+- **Out of reach** (over the composer): "devbox is out of reach · messages send once it’s back",
+  once the host has been away for 5 s (`Fleet.awayDelay`), so a short drop moves nothing.
 - **Hub's machine rows** (§4.4): a connected machine's word is its route's kind ("Tailscale",
   "Local network", "Tunnel", "Through herder-hub"), where it said "Direct".
 - **Machine page** (§8.7): the Connection section opens with the card, always shown, above

@@ -350,6 +350,10 @@ public final class Fleet {
         return machines.contains { $0.hostId == host }
     }
 
+    /// How long a host is out of reach before the composer says so: a connection that drops and
+    /// is back in a moment moves nothing on the screen.
+    nonisolated static let awayDelay: Duration = .seconds(5)
+
     /// The line over the composer while the session's host is out of reach, saying that what
     /// is sent waits for it.
     nonisolated static func away(machine: String?, offline: Bool, reached: Bool) -> String? {
@@ -1319,6 +1323,12 @@ public final class Fleet {
     /// the project has sessions that are not archived.
     func removeProject(_ projectId: ProjectId, on hostId: HostId) async throws {
         _ = try await client.send(hostId: hostId, command: .removeProject(projectId: projectId))
+    }
+
+    /// Sends a refused message again, with everything it carried, in place of the refused one.
+    func resubmit(_ outgoing: Outgoing, to key: SessionKey) async {
+        discard(outgoing, from: key)
+        await submit(outgoing.text, images: outgoing.images, files: outgoing.files, to: key)
     }
 
     /// Drops a prompt that failed to send.

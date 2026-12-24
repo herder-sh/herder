@@ -180,6 +180,21 @@ struct FlakyConnectionTests {
         #expect(fleet.session(replica)?.outbox.isEmpty == true)
     }
 
+    /// Retry on a refused message sends its images with it, and leaves one message, not two.
+    @Test func retryKeepsWhatTheMessageCarried() async throws {
+        let fleet = try openFleet()
+        list([devbox()], on: fleet)
+        fleet.applyForTesting(SessionUpdate(events: journal(), streaming: []), to: direct)
+        let image = Herder.Image(mediaType: "image/png", data: Data([1, 2, 3]))
+        let refused = Outgoing(text: "Like this.", images: [image], state: .failed("refused"))
+        fleet.setOutboxForTesting([refused], of: direct)
+        await fleet.resubmit(refused, to: direct)
+        let outbox = try #require(fleet.session(direct)?.outbox)
+        #expect(outbox.map(\.text) == ["Like this."])
+        #expect(outbox.first?.images == [image])
+        #expect(outbox.first?.id != refused.id)
+    }
+
     /// A session its machine stops listing while it is open keeps what it shows.
     @Test func anOpenSessionKeepsItsStateWhenItsMachineStopsListingIt() throws {
         let fleet = try openFleet()

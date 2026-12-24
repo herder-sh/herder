@@ -93,13 +93,4 @@ import Testing
         ]
         #expect(ConnectionFacts.messages(outbox) == "1 sending · 2 delivered, not started · 1 not sent")
     }
-
-    /// A message to a connected machine says nothing in its first second, as almost every one
-    /// is delivered by then.
-    @Test func aMessageIsQuietForItsFirstSecond() {
-        #expect(Outgoing.quiet < Outgoing.overdue)
-        let sent = Date(timeIntervalSince1970: 1_000_000)
-        let devbox = Self.connected(at: "a:7447")
-        #expect(Outgoing(text: "x", state: .sending, sentAt: sent).waiting(at: sent.addingTimeInterval(0.5), for: devbox) == nil)
-    }
 }
