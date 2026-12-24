@@ -3659,10 +3659,14 @@ fn started(prompt_id: &PromptId) -> ErrorInfo {
     )
 }
 
-/// Whether `model`, as `provider`'s CLI reports it, is what the alias `alias` stands for. Only
-/// the Claude CLI's aliases are known: a word such as `opus` stands for `claude-opus-<n>…`,
-/// with the same context suffix, so `opus[1m]` for `claude-opus-5-6[1m]` but not `opus` for
-/// it, as a change of context window is a switch.
+/// Whether `model`, as `provider`'s CLI reports it, is what the alias `alias` stands for, so
+/// the session stays on the alias and journals no switch. Only the Claude CLI's aliases are
+/// known: a word such as `opus` stands for any `claude-opus-<n>…`, whichever version that
+/// host's CLI picks, an older one included (`claude-opus-5-5` on a CLI that predates 5.6).
+/// The context suffix must match: `opus[1m]` stands for `claude-opus-5-6[1m]`, but `opus`
+/// running `claude-opus-5-6[1m]`, or `opus[1m]` running `claude-opus-5-6`, is another context
+/// window and so a switch. Like any switch the CLI reports, it puts the session on the
+/// concrete id it runs, until someone picks another model.
 fn resolves(provider: &herder_protocol::Provider, alias: &str, model: &str) -> bool {
     if *provider != herder_protocol::Provider::Claude {
         return false;
@@ -3680,4 +3684,25 @@ fn resolves(provider: &herder_protocol::Provider, alias: &str, model: &str) -> b
             .and_then(|rest| rest.strip_prefix(alias.as_str()))
             .and_then(|rest| rest.strip_prefix('-'))
             .is_some_and(|version| version.starts_with(|c: char| c.is_ascii_digit()))
+}
+
+#[cfg(test)]
+mod tests {
+    use herder_protocol::Provider;
+
+    use super::resolves;
+
+    #[test]
+    fn a_claude_alias_stands_for_any_version_of_its_line_in_the_same_context_window() {
+        let claude = |alias, model| resolves(&Provider::Claude, alias, model);
+        assert!(claude("opus", "claude-opus-5-6"));
+        // A CLI that predates the newest Opus runs the one it knows: still what it asked for.
+        assert!(claude("opus", "claude-opus-5-5"));
+        assert!(claude("opus[1m]", "claude-opus-5-6[1m]"));
+        assert!(!claude("opus", "claude-opus-5-6[1m]"));
+        assert!(!claude("opus[1m]", "claude-opus-5-6"));
+        assert!(!claude("opus", "claude-sonnet-5-6"));
+        assert!(!claude("opus", "claude-opusx-5"));
+        assert!(!resolves(&Provider::Codex, "gpt", "gpt-6-luna"));
+    }
 }
