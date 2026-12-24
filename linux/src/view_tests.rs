@@ -1,7 +1,7 @@
 //! The session view in the window, fed the screenshots' demo session, with a sender that
 //! records the commands instead of sending them.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -323,6 +323,248 @@ fn the_composer_sends_prompts_which_wait_marked_until_they_join() {
     assert!(has(&view.transcript_texts(), "One more."));
     settle(Duration::from_millis(50));
     assert!(!has(&view.transcript_texts(), "One more."));
+    // Its text is back in the composer.
+    assert_eq!(view.prompt(), "One more.");
+}
+
+/// Makes the machine refuse each command once the flag returned is set, and not answer before.
+fn refuse_when_told(window: &MainWindow) -> Rc<Cell<bool>> {
+    let told = Rc::new(Cell::new(false));
+    let refuses = Rc::clone(&told);
+    window.set_sender(Rc::new(move |_, _| {
+        let refuses = Rc::clone(&refuses);
+        Box::pin(async move {
+            while !refuses.get() {
+                glib::timeout_future(Duration::from_millis(5)).await;
+            }
+            Err("the session is archived and read-only".to_owned())
+        })
+    }));
+    told
+}
+
+/// The composer keeps what was typed and attached while the refusal was on its way, after the
+/// prompt refused.
+#[gtk::test]
+fn a_refused_prompt_goes_back_ahead_of_what_was_typed_since() {
+    let (window, _) = open("chat");
+    let view = window.session_view();
+    let refuse = refuse_when_told(&window);
+    let red = png(40, 30, 0xf776_8eff);
+    let blue = png(30, 40, 0x7aa2_f7ff);
+    view.attach_image(red.clone());
+    until("the first image", || view.attached().len() == 1);
+    view.submit("What is wrong here?");
+    assert!(view.attached().is_empty());
+    view.attach_image(blue.clone());
+    until("the second image", || view.attached().len() == 1);
+    view.type_prompt("And here?");
+    refuse.set(true);
+    until("the prompt", || {
+        view.prompt() == "What is wrong here?\n\nAnd here?"
+    });
+    assert_eq!(view.attached().len(), 2);
+
+    // Sent again, it all goes, in that order.
+    let sent = Rc::new(RefCell::new(Vec::new()));
+    let log = Rc::clone(&sent);
+    window.set_sender(Rc::new(move |_, command| {
+        log.borrow_mut().push(command);
+        Box::pin(async { Ok(CommandResult::Applied) })
+    }));
+    view.press_in_prompt(gdk::Key::Return);
+    let image = |data: Vec<u8>| Image {
+        media_type: "image/png".to_owned(),
+        data: Bytes(data),
+    };
+    assert_eq!(
+        *sent.borrow(),
+        [CommandBody::SendPrompt {
+            session_id: SessionId::new("s-api"),
+            text: "What is wrong here?\n\nAnd here?".to_owned(),
+            files: Vec::new(),
+            images: vec![image(red), image(blue)],
+        }]
+    );
+}
+
+#[gtk::test]
+fn a_refusal_takes_off_only_the_prompt_refused() {
+    let (window, _) = open("chat");
+    let view = window.session_view();
+    let refuse = refuse_when_told(&window);
+    view.submit("Go on.");
+    // The second one gets no answer.
+    refuse_when_told(&window);
+    view.submit("Go on.");
+    let waiting = || {
+        let texts = view.transcript_texts();
+        texts.iter().filter(|text| *text == "Go on.").count()
+    };
+    assert_eq!(waiting(), 2);
+    refuse.set(true);
+    until("the refusal", || waiting() < 2);
+    assert_eq!(waiting(), 1);
+}
+
+/// Refused after another session was opened, a prompt goes to its own session's draft, not to
+/// the composer of the one shown.
+#[gtk::test]
+fn a_prompt_refused_while_away_waits_in_its_sessions_draft() {
+    let (window, _) = open("chat");
+    let view = window.session_view();
+    let refuse = refuse_when_told(&window);
+    view.attach_image(png(40, 30, 0xf776_8eff));
+    until("the image", || view.attached().len() == 1);
+    view.submit("What is wrong here?");
+    view.type_prompt("And here?");
+    let buffer = view.prompt_buffer();
+    buffer.place_cursor(&buffer.iter_at_offset(3));
+    let docs = SessionKey {
+        host_id: api().host_id,
+        session_id: SessionId::new("s-docs"),
+    };
+    window.open(&docs);
+    assert_eq!(view.key(), Some(docs));
+    refuse.set(true);
+    settle(Duration::from_millis(100));
+    assert_eq!(view.prompt(), "");
+    assert!(view.attached().is_empty());
+    window.open(&api());
+    assert_eq!(view.prompt(), "What is wrong here?\n\nAnd here?");
+    assert_eq!(view.attached().len(), 1);
+    // The cursor is still after "And".
+    let before = "What is wrong here?\n\nAnd".chars().count();
+    assert_eq!(buffer.cursor_position() as usize, before);
+}
+
+/// Prompts refused one after another, as those sent while the machine was out of reach are,
+/// go back in the order they were sent, with their images, whichever refusal comes first.
+#[gtk::test]
+fn prompts_refused_together_go_back_in_the_order_sent() {
+    let docs = SessionKey {
+        host_id: api().host_id,
+        session_id: SessionId::new("s-docs"),
+    };
+    for (away, last_first) in [(false, false), (false, true), (true, false), (true, true)] {
+        let (window, _) = open("chat");
+        let view = window.session_view();
+        let mut refusals = Vec::new();
+        let images = [png(40, 30, 0xf776_8eff), png(30, 40, 0x7aa2_f7ff)];
+        for (text, image) in ["First.", "Second."].into_iter().zip(&images) {
+            view.attach_image(image.clone());
+            until("the image", || view.attached().len() == 1);
+            refusals.push(refuse_when_told(&window));
+            view.submit(text);
+        }
+        view.type_prompt("Third.");
+        if away {
+            window.open(&docs);
+        }
+        if last_first {
+            refusals.reverse();
+        }
+        for refuse in refusals {
+            refuse.set(true);
+            settle(Duration::from_millis(50));
+        }
+        window.open(&api());
+        assert_eq!(
+            view.prompt(),
+            "First.\n\nSecond.\n\nThird.",
+            "{away} {last_first}"
+        );
+        let sent = Rc::new(RefCell::new(Vec::new()));
+        let log = Rc::clone(&sent);
+        window.set_sender(Rc::new(move |_, command| {
+            log.borrow_mut().push(command);
+            Box::pin(async { Ok(CommandResult::Applied) })
+        }));
+        view.press_in_prompt(gdk::Key::Return);
+        let sent = sent.borrow();
+        let Some(CommandBody::SendPrompt { images: went, .. }) = sent
+            .iter()
+            .find(|command| matches!(command, CommandBody::SendPrompt { .. }))
+        else {
+            panic!("sent {sent:?}");
+        };
+        let went: Vec<_> = went.iter().map(|image| image.data.0.clone()).collect();
+        assert_eq!(went, images, "{away} {last_first}");
+        window.root().close();
+    }
+}
+
+/// What was put back and then changed stays as the user has it: a prompt refused later goes
+/// ahead of edited text, and its image ahead of those attached since.
+#[gtk::test]
+fn a_later_refusal_keeps_what_was_changed_in_one_put_back() {
+    for edited in [true, false] {
+        let (window, sent) = open("chat");
+        let view = window.session_view();
+        let images = [
+            png(40, 30, 0xf776_8eff),
+            png(30, 40, 0x7aa2_f7ff),
+            png(20, 20, 0x9ece_6aff),
+        ];
+        let mut refusals = Vec::new();
+        for (text, image) in ["First.", "Second."].into_iter().zip(&images) {
+            view.attach_image(image.clone());
+            until("the image", || view.attached().len() == 1);
+            refusals.push(refuse_when_told(&window));
+            view.submit(text);
+        }
+        refusals[0].set(true);
+        until("the first prompt", || view.prompt() == "First.");
+        view.remove_attached(0);
+        view.attach_image(images[2].clone());
+        until("the new image", || view.attached().len() == 1);
+        if edited {
+            view.append_prompt(" Please.");
+        }
+        refusals[1].set(true);
+        let whole = if edited {
+            "Second.\n\nFirst. Please."
+        } else {
+            "First.\n\nSecond."
+        };
+        until("the second prompt", || view.prompt() == whole);
+        let log = Rc::clone(&sent);
+        window.set_sender(Rc::new(move |_, command| {
+            log.borrow_mut().push(command);
+            Box::pin(async { Ok(CommandResult::Applied) })
+        }));
+        view.press_in_prompt(gdk::Key::Return);
+        let sent = sent.borrow();
+        let [CommandBody::SendPrompt { images: went, .. }] = sent.as_slice() else {
+            panic!("sent {sent:?}");
+        };
+        let went: Vec<_> = went.iter().map(|image| &image.data.0).collect();
+        assert_eq!(went, [&images[1], &images[2]], "{edited}");
+        window.root().close();
+    }
+}
+
+/// A prompt whose Send waits for its image does not go once a refused one joins it: the two
+/// wait in the composer.
+#[gtk::test]
+fn a_refusal_stops_the_send_that_waits_for_an_image() {
+    let (window, _) = open("chat");
+    let view = window.session_view();
+    let sent = Rc::new(Cell::new(0));
+    let count = Rc::clone(&sent);
+    window.set_sender(Rc::new(move |_, command| {
+        if matches!(command, CommandBody::SendPrompt { .. }) {
+            count.set(count.get() + 1);
+        }
+        Box::pin(async { Err("the session is archived and read-only".to_owned()) })
+    }));
+    view.submit("First.");
+    view.attach_image(png(40, 30, 0xf776_8eff));
+    view.submit("Second.");
+    until("the image", || view.attached().len() == 1);
+    settle(Duration::from_millis(50));
+    assert_eq!(view.prompt(), "First.\n\nSecond.");
+    assert_eq!(sent.get(), 1);
 }
 
 /// Runs the main loop until `done` holds, for at most 10 s.

@@ -152,6 +152,92 @@ struct PromptDraft {
     images: Vec<Attached>,
 }
 
+/// A prompt sent from here that is not in the transcript yet.
+struct Pending {
+    /// Which one it is, as two may say the same.
+    id: u64,
+    text: String,
+    images: Vec<Attached>,
+}
+
+/// The refused prompts put back at the front of a session's composer since its last send, in
+/// the order they were sent.
+#[derive(Default)]
+struct Returned(Vec<ReturnedPrompt>);
+
+struct ReturnedPrompt {
+    id: u64,
+    text: String,
+    images: usize,
+}
+
+impl Returned {
+    /// The text of `prompts`, as the composer has it.
+    fn text(prompts: &[ReturnedPrompt]) -> String {
+        let texts: Vec<&str> = prompts
+            .iter()
+            .map(|prompt| prompt.text.as_str())
+            .filter(|text| !text.is_empty())
+            .collect();
+        texts.join("\n\n")
+    }
+
+    /// Adds the refused prompt `id` to a composer of `typed` and `images`, among those put
+    /// back before it, as refusals may come in any order: what to insert in the text, and at
+    /// which character. Once what was put back has been edited, it goes to the front.
+    fn add(
+        &mut self,
+        id: u64,
+        text: &str,
+        refused: Vec<Attached>,
+        typed: &str,
+        images: &mut Vec<Attached>,
+    ) -> (usize, String) {
+        let back = Self::text(&self.0);
+        let kept = typed
+            .strip_prefix(back.as_str())
+            .is_some_and(|rest| back.is_empty() || rest.is_empty() || rest.starts_with("\n\n"));
+        if !kept {
+            self.0.clear();
+        }
+        let nth = self.0.partition_point(|prompt| prompt.id < id);
+        let earlier = &self.0[..nth];
+        let at = earlier.iter().map(|prompt| prompt.images).sum::<usize>();
+        let at = at.min(images.len());
+        let before = Self::text(earlier);
+        self.0.insert(
+            nth,
+            ReturnedPrompt {
+                id,
+                text: text.to_owned(),
+                images: refused.len(),
+            },
+        );
+        images.splice(at..at, refused);
+        let added = if text.is_empty() {
+            String::new()
+        } else if !before.is_empty() {
+            format!("\n\n{text}")
+        } else if typed.is_empty() {
+            text.to_owned()
+        } else {
+            format!("{text}\n\n")
+        };
+        (before.chars().count(), added)
+    }
+
+    /// Counts out the composer's image `at`, which the user removed.
+    fn image_removed(&mut self, mut at: usize) {
+        for prompt in &mut self.0 {
+            if at < prompt.images {
+                prompt.images -= 1;
+                return;
+            }
+            at -= prompt.images;
+        }
+    }
+}
+
 /// What the view shows, as of the last update.
 struct State {
     key: Option<SessionKey>,
@@ -172,7 +258,9 @@ struct State {
     /// What the PR list was drawn from: the PRs, narrow, read-only.
     drawn_prs: Option<(Vec<PullRequest>, bool, bool)>,
     /// Prompts sent from here not in the transcript yet, with their images.
-    pending: Vec<(String, Vec<Attached>)>,
+    pending: Vec<Pending>,
+    /// How many prompts were sent from here, the next one's id.
+    sent: u64,
     /// The images the next prompt carries, in the order they were attached.
     attached: Vec<Attached>,
     /// Images on their way into `attached`, still loading.
@@ -180,6 +268,8 @@ struct State {
     /// Send was pressed while images were loading: the prompt goes once they are in.
     sends_when_loaded: bool,
     drafts: HashMap<SessionKey, PromptDraft>,
+    /// The refused prompts at the front of each session's composer or draft.
+    returned: HashMap<SessionKey, Returned>,
     /// The session's images, fetched for its prompts' thumbnails.
     gallery: Gallery,
     /// The bytes of the session's artifacts.
@@ -355,10 +445,12 @@ impl SessionView {
                 people: None,
                 skills: Vec::new(),
                 pending: Vec::new(),
+                sent: 0,
                 attached: Vec::new(),
                 loading: 0,
                 sends_when_loaded: false,
                 drafts: HashMap::new(),
+                returned: HashMap::new(),
                 gallery: Gallery::new(Rc::clone(&fetch)),
                 artifacts: crate::artifacts::Store::new(fetch),
                 previews: crate::artifacts::Store::new(fetcher(true)),
@@ -671,7 +763,7 @@ impl SessionView {
             {
                 if let crate::session::Entry::Item(item) = entry
                     && let ItemBody::UserMessage { text, .. } = &item.body
-                    && let Some(at) = state.pending.iter().position(|(p, _)| p == text)
+                    && let Some(at) = state.pending.iter().position(|p| p.text == *text)
                 {
                     state.pending.remove(at);
                 }
@@ -885,17 +977,72 @@ impl SessionView {
     /// Sends `prompt` again, as the composer sends one.
     fn resend(&self, prompt: String) {
         let Some(key) = self.key() else { return };
-        self.state
-            .borrow_mut()
-            .pending
-            .push((prompt.clone(), Vec::new()));
+        let id = self.add_pending(&prompt, Vec::new());
         self.redraw_streaming();
-        self.send(CommandBody::SendPrompt {
+        let command = CommandBody::SendPrompt {
             session_id: key.session_id,
             text: prompt,
             images: Vec::new(),
             files: Vec::new(),
+        };
+        self.send_or(command, move |view| view.remove_pending(id));
+    }
+
+    /// Shows a prompt as sent until it joins the transcript; its id, to take it off with.
+    fn add_pending(&self, text: &str, images: Vec<Attached>) -> u64 {
+        let mut state = self.state.borrow_mut();
+        let id = state.sent;
+        state.sent += 1;
+        state.pending.push(Pending {
+            id,
+            text: text.to_owned(),
+            images,
         });
+        id
+    }
+
+    /// Takes a prompt the machine refused off the transcript.
+    fn remove_pending(&self, id: u64) {
+        self.state.borrow_mut().pending.retain(|p| p.id != id);
+        self.redraw_streaming();
+    }
+
+    /// Puts a prompt the machine refused back in the composer of `key`'s session, ahead of
+    /// anything typed since: in its draft while another session shows.
+    fn give_back(&self, key: SessionKey, id: u64, text: &str, refused: Vec<Attached>) {
+        let shown = self.key().as_ref() == Some(&key);
+        let buffer = self.composer.text.buffer();
+        let typed = buffer.text(&buffer.start_iter(), &buffer.end_iter(), true);
+        let (place, added) = {
+            let mut state = self.state.borrow_mut();
+            let state = &mut *state;
+            let returned = state.returned.entry(key.clone()).or_default();
+            if shown {
+                // A prompt that waits for its images would take this one along unasked.
+                state.sends_when_loaded = false;
+                returned.add(id, text, refused, &typed, &mut state.attached)
+            } else {
+                let draft = state.drafts.entry(key).or_default();
+                let (place, added) =
+                    returned.add(id, text, refused, &draft.text, &mut draft.images);
+                let mut chars = draft.text.chars();
+                let before: String = chars.by_ref().take(place).collect();
+                draft.text = format!("{before}{added}{}", chars.as_str());
+                let place = i32::try_from(place).unwrap_or(i32::MAX);
+                let moved = i32::try_from(added.chars().count()).unwrap_or(i32::MAX);
+                for offset in [&mut draft.cursor, &mut draft.anchor] {
+                    if *offset >= place {
+                        *offset = offset.saturating_add(moved);
+                    }
+                }
+                return;
+            }
+        };
+        let place = i32::try_from(place).unwrap_or(i32::MAX);
+        buffer.begin_user_action();
+        buffer.insert(&mut buffer.iter_at_offset(place), &added);
+        buffer.end_user_action();
+        self.redraw_attached();
     }
 
     fn child_opener(&self) -> Rc<dyn Fn(SessionId)> {
@@ -1086,11 +1233,11 @@ impl SessionView {
         let running = state.session.running();
         // A prompt the machine queued shows in the tray instead.
         let queued = self.queue.texts();
-        for (prompt, attached) in state.pending.iter().filter(|(p, _)| !queued.contains(p)) {
+        for prompt in state.pending.iter().filter(|p| !queued.contains(&p.text)) {
             let badge = if running { "QUEUED" } else { "SENDING" };
-            let images = (!attached.is_empty()).then(|| {
+            let images = (!prompt.images.is_empty()).then(|| {
                 let row = images::images_row();
-                for image in attached {
+                for image in &prompt.images {
                     row.append(&images::opener(
                         &Thumb::message(&image.texture),
                         &image.texture,
@@ -1100,7 +1247,7 @@ impl SessionView {
                 row
             });
             self.streaming.append(&transcript::user_message(
-                prompt,
+                &prompt.text,
                 Some(badge),
                 images.as_ref(),
             ));
@@ -2032,17 +2179,23 @@ impl SessionView {
         if self.state.borrow().read_only.is_some() {
             return;
         }
-        let attached = std::mem::take(&mut self.state.borrow_mut().attached);
+        let attached = {
+            let mut state = self.state.borrow_mut();
+            state.returned.remove(&key);
+            std::mem::take(&mut state.attached)
+        };
         let images = attached.iter().map(|a| a.image.clone()).collect();
-        self.state
-            .borrow_mut()
-            .pending
-            .push((text.to_owned(), attached));
-        self.send(CommandBody::SendPrompt {
-            session_id: key.session_id,
+        let id = self.add_pending(text, attached.clone());
+        let command = CommandBody::SendPrompt {
+            session_id: key.session_id.clone(),
             text: text.to_owned(),
             images,
             files: Vec::new(),
+        };
+        let text = text.to_owned();
+        self.send_or(command, move |view| {
+            view.remove_pending(id);
+            view.give_back(key, id, &text, attached);
         });
         buffer.set_text("");
         self.follow.set(true);
@@ -2224,6 +2377,10 @@ impl SessionView {
                 let mut state = view.state.borrow_mut();
                 if at < state.attached.len() {
                     state.attached.remove(at);
+                    let key = state.key.clone();
+                    if let Some(returned) = key.and_then(|key| state.returned.get_mut(&key)) {
+                        returned.image_removed(at);
+                    }
                 }
                 drop(state);
                 view.redraw_attached();
@@ -2255,6 +2412,11 @@ impl SessionView {
 
     /// Sends `command` to the session's machine; a refusal shows as a toast.
     fn send(&self, command: CommandBody) {
+        self.send_or(command, |_| {});
+    }
+
+    /// Sends `command` to the session's machine; a refusal runs `refused` and shows as a toast.
+    fn send_or(&self, command: CommandBody, refused: impl FnOnce(&Self) + 'static) {
         let (sender, key) = {
             let state = self.state.borrow();
             (state.sender.clone(), state.key.clone())
@@ -2262,21 +2424,11 @@ impl SessionView {
         let (Some(sender), Some(key)) = (sender, key) else {
             return;
         };
-        let prompt = match &command {
-            CommandBody::SendPrompt { text, .. } => Some(text.clone()),
-            _ => None,
-        };
         let reply = sender(key.host_id, command);
         let view = self.clone();
         glib::spawn_future_local(async move {
             if let Err(message) = reply.await {
-                if let Some(prompt) = prompt {
-                    view.state
-                        .borrow_mut()
-                        .pending
-                        .retain(|(p, _)| *p != prompt);
-                    view.redraw_streaming();
-                }
+                refused(&view);
                 view.toast(&message);
             }
         });
