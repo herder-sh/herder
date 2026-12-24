@@ -66,15 +66,13 @@ struct HubSectionPage: View {
     let people: FleetPeople
     @Binding var sheet: AppSheet?
     @Binding var section: HubSection
+    /// On the iPhone's tab, where Overview leads to Skills and Integrations (`HubView`).
+    var showsSections = false
 
     var body: some View {
         switch section {
         case .overview:
-            #if os(iOS)
-            HubView(fleet: fleet, people: people, sheet: $sheet, showsSections: true) { section = $0 }
-            #else
-            HubView(fleet: fleet, people: people, sheet: $sheet) { section = $0 }
-            #endif
+            HubView(fleet: fleet, people: people, sheet: $sheet, showsSections: showsSections) { section = $0 }
         case .devices:
             HubDevices(fleet: fleet, people: people, sheet: $sheet)
         case .machines:
@@ -98,7 +96,7 @@ struct HubArea: View {
     @Binding var section: HubSection
 
     var body: some View {
-        HubSectionPage(fleet: fleet, people: people, sheet: $sheet, section: $section)
+        HubSectionPage(fleet: fleet, people: people, sheet: $sheet, section: $section, showsSections: true)
             .safeAreaInset(edge: .top, spacing: 0) {
                 HubTabs(section: $section)
                     .padding(.horizontal, Theme.margin)
