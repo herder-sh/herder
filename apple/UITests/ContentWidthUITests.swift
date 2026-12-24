@@ -65,7 +65,7 @@ final class ContentWidthUITests: XCTestCase {
 /// Shows `section` of the Hub tab, from its tabs.
 @MainActor
 private func hubSection(_ section: String, in app: XCUIApplication) {
-    let tab = app.segmentedControls["hub-tabs"].buttons[section]
+    let tab = app.segmentedControls["hub-area-tabs"].buttons[section]
     XCTAssertTrue(tab.waitForExistence(timeout: 10), "Hub has no \(section) tab")
     tab.tap()
 }
