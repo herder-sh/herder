@@ -124,9 +124,4 @@ struct SetupTests {
         #expect(PersonSheet.summary(directory, directory.teammates[1]) == "Different per machine · 2 devices")
         #expect(PersonSheet.summary(directory, directory.teammates[0]) == "Member on all your machines")
     }
-
-    @Test func aDeviceSaysHowManyMachinesItIsOn() {
-        let devices = Directory.demo(now: now).devices
-        #expect(devices.map(DevicesSection.summary) == ["On 3 machines", "On 2 machines", "Signed in with herder login"])
-    }
 }

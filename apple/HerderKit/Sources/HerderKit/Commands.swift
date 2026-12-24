@@ -22,7 +22,8 @@ enum AppCommand: Hashable, Sendable {
     /// A session, as its `herder://session` link opens it.
     case openSession(SessionKey)
 
-    /// The sections ⌘1… go to, in the sidebar's order.
+    /// The sections ⌘1… go to, in the sidebar's order. Machines and Providers, which were
+    /// sections of their own, go to theirs in the Hub area, on the keys they had.
     enum Section: CaseIterable, Hashable, Sendable {
         case board, machines, providers, hub, integrations, bots, chats, skills
 
@@ -42,9 +43,9 @@ enum AppCommand: Hashable, Sendable {
         var item: SidebarItem {
             switch self {
             case .board: .board
-            case .machines: .machines
-            case .providers: .providers
-            case .hub: .hub
+            case .machines: .hub(.machines)
+            case .providers: .hub(.providers)
+            case .hub: .hub(.overview)
             case .integrations: .integrations
             case .bots: .bots(nil)
             case .chats: .chats

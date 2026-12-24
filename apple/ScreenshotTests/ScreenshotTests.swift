@@ -137,7 +137,7 @@ final class ScreenshotTests: XCTestCase {
             }
         }
 
-        // Hub: what needs you, the hub with its machines under it, your devices, and the people.
+        // Hub's Overview: what needs you, the hub, its sections, and the people.
         if section("Hub") {
             settle()
             #if os(macOS)
@@ -210,7 +210,7 @@ final class ScreenshotTests: XCTestCase {
         if open("Upgrade date-fns to v4") { shoot("ipad-approval") }
         agents()
         if section("Hub") { shoot("ipad-machines") }
-        if section("Providers") { shoot("ipad-providers") }
+        if hubSection("Providers") { shoot("ipad-providers") }
         if section("Bots") {
             let row = row("Why invoice exports time out")
             if wait(row, "a bot conversation") {
@@ -575,20 +575,9 @@ final class ScreenshotTests: XCTestCase {
     /// The Providers page, adding accounts on `devbox` (a login that runs in Activity, a second
     /// one cancelled there) and the machine's settings, then Update All.
     private func providers() {
-        #if os(macOS)
-        guard section("Providers") else { return }
+        guard hubSection("Providers") else { return }
         settle()
-        shoot("mac-providers")
-        #else
-        // On the iPhone, Providers is a link at the foot of Hub, not a tab.
-        guard section("Hub") else { return }
-        let link = app.descendants(matching: .any)["providers-link"].firstMatch
-        guard wait(link, "Providers link") else { return }
-        reveal(link)
-        press(link)
-        settle()
-        shoot("ios-providers")
-        #endif
+        shoot(platform("providers"))
         mcpServers()
         guard openAddAccount() else { return }
         // Every machine it can be added on starts ticked; the rest say why not.
@@ -679,7 +668,7 @@ final class ScreenshotTests: XCTestCase {
     /// waits for its Claude while devbox's runs; each ends with its outcome, and the detail of
     /// Claude's shows the warning read out of its installer, then its terminal.
     private func updateAll() {
-        guard section("Providers") else { return }
+        guard hubSection("Providers") else { return }
         let update = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] 'update all ('")).firstMatch
         guard wait(update, "Update all") else { return }
         press(update)
@@ -1013,6 +1002,17 @@ final class ScreenshotTests: XCTestCase {
         return true
     }
 
+    /// Hub's `name` section, from the tabs over it.
+    private func hubSection(_ name: String) -> Bool {
+        guard section("Hub") else { return false }
+        let tab = app.descendants(matching: .any)["hub-tabs"].firstMatch
+            .descendants(matching: .any).matching(NSPredicate(format: "label == %@", name)).firstMatch
+        guard wait(tab, "Hub's \(name) tab") else { return false }
+        press(tab)
+        settle()
+        return true
+    }
+
     /// A session's row: one button labelled with its state, title, age and activity.
     private func row(_ title: String) -> XCUIElement {
         app.buttons.matching(NSPredicate(format: "label CONTAINS %@", ", \(title),")).firstMatch
@@ -1087,9 +1087,9 @@ final class ScreenshotTests: XCTestCase {
         settle()
     }
 
-    /// Hub's row for the machine named `name`, scrolled into sight.
+    /// Hub's Machines' row for the machine named `name`, scrolled into sight.
     private func hubMachine(_ name: String) -> XCUIElement? {
-        guard section("Hub") else { return nil }
+        guard hubSection("Machines") else { return nil }
         let machine = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
         guard wait(machine, "\(name) in Hub") else { return nil }
         reveal(machine)
