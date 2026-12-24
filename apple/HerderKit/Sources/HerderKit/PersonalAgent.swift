@@ -46,14 +46,10 @@ enum PersonalAgentText {
 }
 
 extension SessionModel {
-    /// The state a personal agent's header says, given its queue: none at rest, nor for a turn
-    /// its chat hides (`working`).
+    /// The state the person's agent's header says, given its queue: none at rest.
     func agentState(_ queue: [QueuedPrompt], activity: Bool) -> SessionState? {
-        switch state {
-        case .running: working(queue, activity: activity) ? .running : nil
-        case .idle, .done: nil
-        default: state
-        }
+        let state = headerState(queue, activity: activity)
+        return state == .idle || state == .done ? nil : state
     }
 }
 

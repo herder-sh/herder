@@ -136,6 +136,24 @@ extension SessionModel {
         guard let agent, !activity, agent.view(of: turn) == .hidden else { return true }
         return outbox.contains(where: \.pending) || queue.contains { $0.agentMessage == nil }
     }
+
+    /// The state its view's header says: the session's, but a personal agent's at rest while its
+    /// chat hides what runs, and until the prompt of a turn about to start says which it is.
+    func headerState(_ queue: [QueuedPrompt], activity: Bool) -> SessionState {
+        guard agent != nil, !activity, state == .running, !working(queue, activity: activity) else { return state }
+        return .idle
+    }
+
+    /// What its view's composer asks for while nothing is typed, given its queue.
+    func composerHint(_ queue: [QueuedPrompt], activity: Bool) -> String {
+        if case .question(_, let choices, _) = questions.first?.kind {
+            return choices.isEmpty ? "Type an answer…" : "Type your own answer…"
+        }
+        if status == .needsLogin { return "Messages you send now wait with the others" }
+        let working = working(queue, activity: activity)
+        if parent != nil { return working ? "Queue a message for this child session…" : "Message this child session…" }
+        return working ? "Queue a follow-up…" : "Ask for changes or send a follow-up"
+    }
 }
 
 /// A note the agent answered, as one quiet line that opens to the note itself.
