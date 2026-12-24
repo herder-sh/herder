@@ -244,7 +244,8 @@ struct FleetView: View {
             if sizeClass == .compact {
                 tab = CompactTab(item)
                 if case .hub(let section) = item { hubSection = section }
-            } else if case .hub = item {
+            } else if case .hub = item, item != .hub(hubSection) {
+                pages.back(to: 0)
                 item = .hub(hubSection)
             }
         }
