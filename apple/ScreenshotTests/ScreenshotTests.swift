@@ -137,8 +137,8 @@ final class ScreenshotTests: XCTestCase {
             }
         }
 
-        // Hub's Overview: what needs you, the hub, its sections, and the people.
-        if section("Hub") {
+        // Hub's Machines: the hub with its machines under it; then Overview's people and Add.
+        if hubSection("Machines") {
             settle()
             #if os(macOS)
             shoot("mac-machines")
@@ -151,6 +151,7 @@ final class ScreenshotTests: XCTestCase {
             #else
             shoot("ios-machines")
             #endif
+            _ = hubSection("Overview")
             // A teammate's sheet: their role on all your machines or on each, and their devices.
             // A teammate's row holds their role menu, so the Mac reads it as a menu button.
             let teammate = app.descendants(matching: .any).matching(NSPredicate(
@@ -209,7 +210,7 @@ final class ScreenshotTests: XCTestCase {
         shoot("ipad-home")
         if open("Upgrade date-fns to v4") { shoot("ipad-approval") }
         agents()
-        if section("Hub") { shoot("ipad-machines") }
+        if hubSection("Machines") { shoot("ipad-machines") }
         if hubSection("Providers") { shoot("ipad-providers") }
         if section("Bots") {
             let row = row("Why invoice exports time out")
