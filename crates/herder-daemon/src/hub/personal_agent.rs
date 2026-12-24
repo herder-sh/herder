@@ -1272,6 +1272,11 @@ mod tests {
         }
         let done = LedgerEntrySpec {
             status: LedgerStatus::Done,
+            // Its evidence, with as much text taken off, so that it does not grow.
+            evidence: vec![LedgerEvidence::Other {
+                text: "Moved".into(),
+            }],
+            decisions: vec!["Keep the old schema until the move. ".repeat(399)],
             ..ledger[1].spec.clone()
         };
         let finish = CommandBody::PutLedgerEntry {
