@@ -7,9 +7,9 @@ name: packages
 # release.yml calls it on a tag with the run's own musl binaries; once the installs pass, it
 # has pages serve the tree at herder.sh/pkgs right away, and the tree goes into the GitHub
 # Release as herder-pkgs-VERSION.tar, which every later pages deploy serves.
-# Dispatched with a tag, it does the same for that existing release: it uploads the tarball to
-# it and redeploys pages. On PRs it builds and checks only, from the
-# latest release's binaries.
+# Dispatched on a tag whose release went out without its repos, it builds them from that
+# release's binaries and has pages serve this run's tree; the release itself never changes. On
+# PRs, or dispatched on a branch, it builds and checks only, from the latest release's binaries.
 
 on:
   workflow_call:
@@ -22,10 +22,6 @@ on:
       PACKAGES_GPG_PRIVATE_KEY:
         required: false
   workflow_dispatch:
-    inputs:
-      tag:
-        description: The release to publish into the repos, e.g. v0.27.2
-        required: true
   pull_request:
     paths:
       - "linux/packaging/repo/**"
@@ -33,7 +29,7 @@ on:
       - ".github/workflows/packages.yml"
 
 concurrency:
-  group: packages-${{ github.workflow_ref }}-${{ github.ref }}-${{ inputs.tag }}
+  group: packages-${{ github.workflow_ref }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -59,9 +55,7 @@ jobs:
     # support, so a herder-gtk linked here runs on it and on everything newer.
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ inputs.tag }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install gtk4 and libadwaita
         run: |
           # The runner image's Microsoft repo sometimes answers 403, failing the update;
@@ -71,9 +65,6 @@ jobs:
           sudo apt-get install -y -q libgtk-4-dev libadwaita-1-dev
       - name: Install the toolchain from rust-toolchain.toml
         run: rustup show active-toolchain || rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: gtk-${{ matrix.arch }}
       - name: Build herder-gtk
         run: cargo build --release --locked -p herder-gtk
       - name: Gather herder-gtk and its data files
@@ -85,7 +76,7 @@ jobs:
             linux/data/sh.herder.Herder.metainfo.xml \
             linux/data/icons/hicolor/scalable/apps/sh.herder.Herder.svg out/
           ldd out/herder-gtk
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pkgs-gtk-${{ matrix.arch }}
           path: out/*
@@ -95,11 +86,16 @@ jobs:
     name: build the signed repos
     needs: gtk
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      # For actions/attest: its signing certificate, and storing the attestation.
+      id-token: write
+      attestations: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Take the herder binaries from this run
         if: inputs.from-artifacts
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: herder-*-unknown-linux-musl
           path: musl
@@ -108,12 +104,16 @@ jobs:
         if: ${{ !inputs.from-artifacts }}
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.tag }}
         run: |
-          tag=${TAG:-$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName)}
-          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir musl \
-            --pattern 'herder-*-unknown-linux-musl.tar.gz*'
-      - uses: actions/download-artifact@v8
+          tag=$GITHUB_REF_NAME
+          if [ "$GITHUB_REF_TYPE" != tag ]; then
+            tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName)
+          fi
+          for arch in x86_64 aarch64; do
+            file=$(scripts/release-asset.py asset "$tag" "herder-${tag#v}-$arch-unknown-linux-musl.tar.gz" musl)
+            test -n "$file"
+          done
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: pkgs-gtk-*
           path: gtk
@@ -129,7 +129,6 @@ jobs:
         id: packages
         run: |
           cd musl
-          sha256sum -c ./*.sha256
           for f in ./*.tar.gz; do tar -xzf "$f"; done
           cd ..
           version=$(ls musl/*.tar.gz | sed -n 's#.*/herder-\(.*\)-x86_64-unknown-linux-musl.tar.gz#\1#p')
@@ -164,7 +163,12 @@ jobs:
         env:
           VERSION: ${{ steps.packages.outputs.version }}
         run: tar -cf "herder-pkgs-$VERSION.tar" -C repo .
-      - uses: actions/upload-artifact@v7
+      - name: Attest where it was built
+        if: github.ref_type == 'tag'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: herder-pkgs-*.tar
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pkgs-repo
           path: herder-pkgs-*.tar
@@ -189,8 +193,8 @@ jobs:
           - { image: "fedora:42", arch: aarch64, runner: ubuntu-24.04-arm }
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: pkgs-repo
       - name: Install from the repo, and refuse it tampered
@@ -209,33 +213,24 @@ jobs:
     needs: [repo, check]
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: pkgs-repo
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: herder-pkgs
           path: herder-pkgs-*.tar
           if-no-files-found: error
 
-  upload:
-    name: add the repos to ${{ inputs.tag }}
-    if: github.event_name == 'workflow_dispatch'
-    needs: [repo, check]
+  redeploy:
+    name: serve the repos at herder.sh/pkgs
+    if: github.event_name == 'workflow_dispatch' && github.ref_type == 'tag'
+    needs: checked
     runs-on: ubuntu-24.04
     permissions:
-      contents: write
       actions: write
     steps:
-      - uses: actions/download-artifact@v8
-        with:
-          name: pkgs-repo
-      - name: Upload the repo tree to the release
+      - name: Deploy pages with this run's repos
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.tag }}
-        run: gh release upload "$TAG" herder-pkgs-*.tar --repo "$GITHUB_REPOSITORY" --clobber
-      - name: Redeploy herder.sh with it
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main
+        run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main -f pkgs-run="$GITHUB_RUN_ID"
