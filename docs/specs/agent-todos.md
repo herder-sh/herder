@@ -469,8 +469,11 @@ So `LedgerEntrySpec` has a wire form of its own:
   nudged nor woken. Their `done` with no stored evidence takes the first PR in `prs` that the
   hub tracks as merged as its `pr` evidence, and is refused without one. The entry kept is
   marked `tasks` again.
-- **`answered_at`** becomes the put's time whenever a put brings an answer other than the
-  stored one; an older peer's put keeps the stored answer, so it never does.
+- **`answered_at`** becomes the put's time whenever a put brings an answer whose text or
+  links differ from the stored one's; the same answer from another turn, or an older peer's
+  put, which keeps the stored answer, is not new.
+- **`answer.turn`** is filled by the agent's host when the agent leaves it out: the agent's
+  turn that runs while it puts the answer, whose reply holds it in full.
 - **`reply_to_task`** still answers `unsupported`. The hub reaches the agent as its person
   only through `agent_prompt`, whose `thread` is required, and a reply from the app has none.
   Making it optional is a contract change, raised with P43.1.

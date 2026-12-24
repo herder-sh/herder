@@ -276,10 +276,16 @@ fn put_entry(
     };
     // It holds every field now, as any entry the hub reads back does.
     spec.tasks = true;
+    // A new answer, or a changed one; not the same one put again from another turn.
+    let said = |spec: &LedgerEntrySpec| {
+        spec.answer
+            .as_deref()
+            .map(|answer| (answer.text.clone(), answer.links.clone()))
+    };
     let answered = spec.answer.is_some()
         && old
             .as_ref()
-            .is_none_or(|old| old.spec.answer != spec.answer);
+            .is_none_or(|old| said(&old.spec) != said(&spec));
     let entry = match old {
         Some(old) => LedgerEntry {
             spec,
@@ -956,6 +962,26 @@ mod tests {
             panic!("a task is kept");
         };
         assert!(first.answered_at.is_some(), "an answer is noted");
+        // The same answer put again, from another turn, is not a new one.
+        let again = LedgerEntrySpec {
+            answer: Some(Box::new(LedgerAnswer {
+                text: "Renewed until 2028".into(),
+                links: Vec::new(),
+                turn: Some(herder_protocol::LedgerTurn {
+                    session_id: SessionId::new("agent"),
+                    turn_id: herder_protocol::TurnId::new("t2"),
+                }),
+            })),
+            ..task.clone()
+        };
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        let Ok(CommandResult::LedgerEntry { entry: same }) =
+            command(&store, &ada(), put(Some(first.entry_id.clone()), again)).await
+        else {
+            panic!("a task is kept");
+        };
+        assert_eq!(same.answered_at, first.answered_at);
+        let task = same.spec;
         // What an older peer sends: its session, a blocked status and nothing new.
         let old = LedgerEntrySpec {
             sessions: vec![session("a")],
