@@ -4,9 +4,11 @@ name: apple
 # only when the apps or what they build on change. The bindings, xcframework and fake daemon
 # build once and are cached by the Rust sources they come from and this workflow; a Linux job
 # looks the cache up, so a change to the apps alone neither builds Rust nor waits for a macOS
-# runner to find that out. The iOS and macOS jobs then run side by side on them. macOS runners
-# are few and shared by every PR, so the builds that only ship (the iOS device build and the
-# Release macOS app, uploaded as an artifact) run on main alone.
+# runner to find that out. Either way the run hands them on as its `apple-ffi` artifact, not
+# through the cache, which can evict them while a job waits hours for a runner. The iOS and
+# macOS jobs then run side by side on them. macOS runners are few and shared by every PR, so
+# the builds that only ship (the iOS device build and the Release macOS app, uploaded as an
+# artifact) run on main alone.
 #
 # The macOS jobs run on our own Mac when the repo variable MAC_RUNNER holds its labels as JSON,
 # e.g. ["self-hosted","macOS","ARM64"]; otherwise on GitHub's. Pull requests from forks always
@@ -66,7 +68,23 @@ jobs:
             crates/herder-ffi/swift/build
             target/debug/examples/fake_daemon
           key: ${{ steps.key.outputs.key }}
-          lookup-only: true
+      # Tarred, as an artifact keeps neither the xcframework's symlinks nor the fake daemon's
+      # execute bit.
+      - name: Pack the bindings, the xcframework and the fake daemon
+        if: steps.cache.outputs.cache-hit == 'true'
+        run: tar -czf "$RUNNER_TEMP/apple-ffi.tgz" crates/herder-ffi/swift/build target/debug/examples/fake_daemon
+      # The jobs below take the bindings from this artifact, which belongs to the run, and not
+      # from the cache: GitHub evicts cache entries once the repo passes its 10 GB, and a job
+      # that waited hours for a macOS runner then found the entry gone. Kept two days, past the
+      # day a job may wait for a runner.
+      - uses: actions/upload-artifact@v7
+        if: steps.cache.outputs.cache-hit == 'true'
+        with:
+          name: apple-ffi
+          path: ${{ runner.temp }}/apple-ffi.tgz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 2
       # Fails, before any macOS runner starts, when a UI test class is in no shard.
       - id: shards
         name: Split the iOS UI tests into shards
@@ -86,7 +104,7 @@ jobs:
           rustup show active-toolchain || rustup toolchain install
           rustup target add aarch64-apple-ios aarch64-apple-ios-sim aarch64-apple-darwin
       # Saved from main alone: a PR's 1 GB Rust cache pushes the repo past GitHub's 10 GB limit
-      # and evicts the small bindings and fake daemon entry the jobs below restore.
+      # and evicts the entries main's runs restore.
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -104,27 +122,36 @@ jobs:
             crates/herder-ffi/swift/build
             target/debug/examples/fake_daemon
           key: ${{ needs.key.outputs.key }}
+      # Handed to the jobs below as the `key` job does on a cache hit.
+      - name: Pack the bindings, the xcframework and the fake daemon
+        run: tar -czf "$RUNNER_TEMP/apple-ffi.tgz" crates/herder-ffi/swift/build target/debug/examples/fake_daemon
+      - uses: actions/upload-artifact@v7
+        with:
+          name: apple-ffi
+          path: ${{ runner.temp }}/apple-ffi.tgz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 2
 
   # The iOS UI tests (apple/UITests) build once, here, and run in shards side by side, each on its
   # own runner and simulator: one runner takes 10 to 20 minutes for them all.
   ios-build:
     name: ios-build
     needs: [key, bindings]
-    # Only with bindings to restore: built just now, or in the cache already, which skips that
+    # Only with bindings to download: built just now, or in the cache already, which skips that
     # job. scripts/apple-jobs.py checks each job here for it: `result != 'cancelled'` holds for
-    # a job no macOS runner took, and each job here then took a runner to fail on the cache miss.
+    # a job no macOS runner took, and each job here then took a runner to fail on the missing artifact.
     if: ${{ !cancelled() && (needs.bindings.result == 'success' || needs.key.outputs.hit == 'true') && github.base_ref != 'ds-1-foundation' }}
     runs-on: ${{ vars.MAC_RUNNER != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.MAC_RUNNER) || 'macos-latest' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/cache/restore@v6
+      - uses: actions/download-artifact@v8
         with:
-          path: |
-            crates/herder-ffi/swift/build
-            target/debug/examples/fake_daemon
-          key: ${{ needs.key.outputs.key }}
-          fail-on-cache-miss: true
+          name: apple-ffi
+          path: ${{ runner.temp }}
+      - name: Unpack the bindings, the xcframework and the fake daemon
+        run: tar -xzf "$RUNNER_TEMP/apple-ffi.tgz"
       - name: Install the Metal toolchain (SwiftTerm's renderer needs it)
         run: xcodebuild -downloadComponent MetalToolchain
       - name: Install the watchOS platform (the iOS app embeds the watch app)
@@ -172,13 +199,12 @@ jobs:
           # Booted first, so the tests do not wait out a cold boot.
           xcrun simctl boot "$device"
       - uses: actions/checkout@v7
-      - uses: actions/cache/restore@v6
+      - uses: actions/download-artifact@v8
         with:
-          path: |
-            crates/herder-ffi/swift/build
-            target/debug/examples/fake_daemon
-          key: ${{ needs.key.outputs.key }}
-          fail-on-cache-miss: true
+          name: apple-ffi
+          path: ${{ runner.temp }}
+      - name: Unpack the bindings, the xcframework and the fake daemon
+        run: tar -xzf "$RUNNER_TEMP/apple-ffi.tgz"
       - uses: actions/download-artifact@v8
         with:
           name: ios-products
@@ -344,13 +370,12 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/cache/restore@v6
+      - uses: actions/download-artifact@v8
         with:
-          path: |
-            crates/herder-ffi/swift/build
-            target/debug/examples/fake_daemon
-          key: ${{ needs.key.outputs.key }}
-          fail-on-cache-miss: true
+          name: apple-ffi
+          path: ${{ runner.temp }}
+      - name: Unpack the bindings, the xcframework and the fake daemon
+        run: tar -xzf "$RUNNER_TEMP/apple-ffi.tgz"
       - name: Test what the watch shares with the iPhone app
         run: swift test --disable-index-store --package-path apple/WatchLink
       - name: Install the watchOS platform
@@ -430,13 +455,12 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/cache/restore@v6
+      - uses: actions/download-artifact@v8
         with:
-          path: |
-            crates/herder-ffi/swift/build
-            target/debug/examples/fake_daemon
-          key: ${{ needs.key.outputs.key }}
-          fail-on-cache-miss: true
+          name: apple-ffi
+          path: ${{ runner.temp }}
+      - name: Unpack the bindings, the xcframework and the fake daemon
+        run: tar -xzf "$RUNNER_TEMP/apple-ffi.tgz"
       - name: Install the Metal toolchain (SwiftTerm's renderer needs it)
         run: xcodebuild -downloadComponent MetalToolchain
       - name: Install the watchOS platform (the iOS app embeds the watch app)
@@ -464,13 +488,12 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/cache/restore@v6
+      - uses: actions/download-artifact@v8
         with:
-          path: |
-            crates/herder-ffi/swift/build
-            target/debug/examples/fake_daemon
-          key: ${{ needs.key.outputs.key }}
-          fail-on-cache-miss: true
+          name: apple-ffi
+          path: ${{ runner.temp }}
+      - name: Unpack the bindings, the xcframework and the fake daemon
+        run: tar -xzf "$RUNNER_TEMP/apple-ffi.tgz"
       - name: Install the Metal toolchain (SwiftTerm's renderer needs it)
         run: xcodebuild -downloadComponent MetalToolchain
       - name: Test the macOS app against the demo fleet
@@ -514,21 +537,20 @@ jobs:
   macos:
     name: macos
     needs: [key, bindings]
-    # Only with bindings to restore: built just now, or in the cache already, which skips that
+    # Only with bindings to download: built just now, or in the cache already, which skips that
     # job. scripts/apple-jobs.py checks each job here for it: `result != 'cancelled'` holds for
-    # a job no macOS runner took, and each job here then took a runner to fail on the cache miss.
+    # a job no macOS runner took, and each job here then took a runner to fail on the missing artifact.
     if: ${{ !cancelled() && (needs.bindings.result == 'success' || needs.key.outputs.hit == 'true') }}
     runs-on: ${{ vars.MAC_RUNNER != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.MAC_RUNNER) || 'macos-latest' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/cache/restore@v6
+      - uses: actions/download-artifact@v8
         with:
-          path: |
-            crates/herder-ffi/swift/build
-            target/debug/examples/fake_daemon
-          key: ${{ needs.key.outputs.key }}
-          fail-on-cache-miss: true
+          name: apple-ffi
+          path: ${{ runner.temp }}
+      - name: Unpack the bindings, the xcframework and the fake daemon
+        run: tar -xzf "$RUNNER_TEMP/apple-ffi.tgz"
       # build-mac-release.sh reads the version with cargo.
       - name: Install the toolchain
         if: github.event_name == 'push'
@@ -604,13 +626,12 @@ jobs:
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/cache/restore@v6
+      - uses: actions/download-artifact@v8
         with:
-          path: |
-            crates/herder-ffi/swift/build
-            target/debug/examples/fake_daemon
-          key: ${{ needs.key.outputs.key }}
-          fail-on-cache-miss: true
+          name: apple-ffi
+          path: ${{ runner.temp }}
+      - name: Unpack the bindings, the xcframework and the fake daemon
+        run: tar -xzf "$RUNNER_TEMP/apple-ffi.tgz"
       - name: Install the Metal toolchain (SwiftTerm's renderer needs it)
         run: xcodebuild -downloadComponent MetalToolchain
       - name: Install the watchOS platform (the iOS app embeds the watch app)
