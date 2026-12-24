@@ -147,6 +147,55 @@ enum AgentScript {
         #expect(shown(model, queue: queue).last == "working")
     }
 
+    /// The header says that the session runs only for a turn the chat shows, or one the person
+    /// waits behind: at no event of a quiet turn, nor before a turn's prompt is known.
+    @Test func theHeaderDoesNotRunForAHiddenTurn() {
+        var script = Script(), other = Script()
+        var chat = script.model([Chat.created]), ordinary = other.model([created()])
+        for body in Chat.quiet("t1") {
+            chat.apply(script.event(body))
+            ordinary.apply(other.event(body))
+            #expect(chat.headerState([], activity: false) == .idle, "after \(body)")
+            #expect(chat.agentState([], activity: false) == nil, "after \(body)")
+            // With the activity, and in an ordinary session, as ever.
+            #expect(chat.headerState([], activity: true) == chat.state)
+            #expect(ordinary.headerState([], activity: false) == ordinary.state)
+        }
+        let mine = Chat.turn("t2", [Chat.asks("t2", "How is it going?")], [], ends: false)
+        chat.apply(script.event(mine[0]))
+        #expect(chat.state == .running)
+        #expect(chat.headerState([], activity: false) == .idle)
+        for body in mine.dropFirst() { chat.apply(script.event(body)) }
+        #expect(chat.headerState([], activity: false) == .running)
+        // Behind a quiet turn, the person's message is what it says it works for.
+        for body in [EventBody.turnCompleted(turnId: "t2", usage: nil)] + Chat.turn("t3", [Chat.note("t3")], [], ends: false) {
+            chat.apply(script.event(body))
+        }
+        #expect(chat.headerState([], activity: false) == .idle)
+        #expect(chat.headerState([Self.waiting], activity: false) == .running)
+        // What needs the person is said whatever runs.
+        chat.apply(script.event(.sessionStatusChanged(status: .needsYou, retryAt: nil)))
+        #expect(chat.headerState([], activity: false) == .needsYou)
+    }
+
+    /// The composer offers to queue only behind a turn the chat shows.
+    @Test func theComposerDoesNotQueueBehindAHiddenTurn() {
+        let (ask, queue) = ("Ask for changes or send a follow-up", "Queue a follow-up…")
+        var script = Script(), other = Script()
+        let hidden = Chat.turn("t1", [Chat.note("t1")], Chat.runs("t1"), ends: false)
+        var chat = script.model([Chat.created] + hidden)
+        #expect(chat.composerHint([], activity: false) == ask)
+        #expect(chat.composerHint([], activity: true) == queue)
+        #expect(chat.composerHint([Self.waiting], activity: false) == queue)
+        #expect(other.model([created()] + hidden).composerHint([], activity: false) == queue)
+        for body in [EventBody.turnCompleted(turnId: "t1", usage: nil)] + Chat.turn("t2", [Chat.asks("t2", "Hi")], [], ends: false) {
+            chat.apply(script.event(body))
+        }
+        #expect(chat.composerHint([], activity: false) == queue)
+    }
+
+    private static let waiting = QueuedPrompt(promptId: "1", text: "One more thing", images: 0, by: nil, agentMessage: nil)
+
     @Test func aFailedTurnStaysInView() {
         var script = Script()
         let failed = EventBody.turnFailed(turnId: "t1", error: TurnError(class: .fatal, message: "The CLI stopped"))
