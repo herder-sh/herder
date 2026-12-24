@@ -595,8 +595,8 @@ private struct SessionPane: View {
                     .padding(.horizontal, Space.p12)
                     .surface(radius: Radius.lg)
             } else {
-                if let away = Fleet.away(machine: summary?.machine, offline: summary?.machineOffline == true,
-                                         reached: fleet.reachesHost(of: key)) {
+                if let away = Fleet.away(machine: fleet.namesMachine(of: key) ? summary?.machine : nil,
+                                         offline: summary?.machineOffline == true, reached: fleet.reachesHost(of: key)) {
                     ComposerNote(text: away, symbol: "wifi.slash")
                 }
                 Composer(fleet: fleet, key: key, draft: opened, model: model, drafts: drafts) { host, account in
@@ -626,7 +626,10 @@ private struct SessionPane: View {
     /// one: what is typed waits in the outbox and goes once the host is back.
     private func readOnly(_ model: SessionModel, _ summary: SessionSummary?) -> String? {
         if model.state == .moved { return "Moved to another machine. Read-only here." }
-        if !fleet.drivable(key) { return "\(summary?.machine ?? "The machine") is reached only through its hub. Read-only here." }
+        if !fleet.drivable(key) {
+            let machine = fleet.namesMachine(of: key) ? summary?.machine : nil
+            return "\(machine ?? "The machine") is reached only through its hub. Read-only here."
+        }
         return nil
     }
 }
@@ -987,6 +990,7 @@ private struct Composer: View {
         let machine = fleet.machines.first { $0.hostId == key.hostId }
         let accounts = machine?.accounts ?? []
         let account = accounts.first { $0.accountId == model.accountId }
+        let namesMachine = fleet.namesMachine(of: key)
         // The provider is the session's; its account menu moves it to another provider's account.
         let current = ModelCatalog.Choice(provider: model.provider ?? "", model: model.model ?? "")
         VStack(alignment: .leading, spacing: Space.p6) {
@@ -1014,15 +1018,17 @@ private struct Composer: View {
                     guard let account else { return }
                     Task { await fleet.switchSession(key, to: account, model: choice.model) }
                 },
-                settings: [accountSection(accounts), machineSection],
+                settings: [accountSection(accounts)] + (namesMachine ? [machineSection] : []),
                 skills: fleet.skills(of: key),
                 setMode: { mode in Task { await fleet.setMode(mode, of: key) } },
                 send: send,
                 stop: { Task { await fleet.interrupt(key) } }
             ) {
-                FooterMenu(section: machineSection, text: handoffText ?? machine?.name ?? "Machine",
-                           help: "Where it runs; pick another machine to hand it off there",
-                           busy: handoffText != nil)
+                if namesMachine {
+                    FooterMenu(section: machineSection, text: handoffText ?? machine?.name ?? "Machine",
+                               help: "Where it runs; pick another machine to hand it off there",
+                               busy: handoffText != nil)
+                }
                 FooterMenu(section: accountSection(accounts), text: account.map(SettingsOption.title(of:)) ?? model.accountId ?? "")
                 Spacer()
                 if let branch = model.branch {

@@ -91,6 +91,10 @@ extension Fleet {
         lists.agent?.title ?? PersonalAgentText.title(name: personalAgent?.name, head: nil)
     }
 
+    /// Whether `key`'s chat names the machine it runs on and offers another: not the person's
+    /// agent's, which works on all of them, and which the hub places. The inspector names it.
+    func namesMachine(of key: SessionKey) -> Bool { !isPersonalAgent(key) }
+
     /// How a machine lists `key`'s session now.
     func head(_ key: SessionKey) -> SessionHead? {
         liveMachines.first { $0.hostId == key.hostId }?.sessions.first { $0.sessionId == key.sessionId }
