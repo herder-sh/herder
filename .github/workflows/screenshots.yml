@@ -29,7 +29,7 @@ jobs:
   screenshots:
     name: screenshots
     runs-on: ${{ vars.MAC_RUNNER != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.MAC_RUNNER) || 'macos-latest' }}
-    timeout-minutes: 120
+    timeout-minutes: 160
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The bindings, the xcframework and the fake daemon, as the `apple` workflow builds and
@@ -106,14 +106,15 @@ jobs:
             COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO \
             HERDER_MAC_ENTITLEMENTS="$(apple/scripts/adhoc-entitlements.sh)"
       - name: Screenshot the iOS app
-        # The iPhone's walk reaches every screen in about 35 minutes on a hosted runner.
-        timeout-minutes: 45
+        # The iPhone's walk reaches every screen in 35 to 45 minutes on a hosted runner, more on a
+        # slow one.
+        timeout-minutes: 60
         run: |
           xcrun simctl bootstatus "$device"
           xcrun simctl status_bar "$device" override --time 9:41 --dataNetwork wifi --wifiBars 3 \
             --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100
           # A demo fleet per app, so neither sees what the other changed. It runs until stdin closes.
-          (sleep 3600 | target/debug/examples/fake_daemon --demo > "$RUNNER_TEMP/ios-demo.out" &)
+          (sleep 4200 | target/debug/examples/fake_daemon --demo > "$RUNNER_TEMP/ios-demo.out" &)
           for _ in $(seq 120); do [ "$(wc -l < "$RUNNER_TEMP/ios-demo.out")" -ge 2 ] && break; sleep 1; done
           [ "$(wc -l < "$RUNNER_TEMP/ios-demo.out")" -ge 2 ] || { echo "the demo did not start"; exit 1; }
           # The iPhone app has hung mid-tour, scrolling a transcript, with nothing to say where:
