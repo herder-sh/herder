@@ -165,10 +165,10 @@ struct FleetTests {
     func aShellOpensAndEchoes() async throws {
         let daemon = try FakeDaemon()
         // Opening a terminal takes the owner's passkey, which signs in place of Face ID.
-        let passkey = try #require(RecordedPasskey(daemon.passkey))
+        let passkey = try RecordedFaceID(#require(RecordedPasskey(daemon.passkey)))
         let profile = temporaryProfile()
         let fleet = Fleet(
-            client: try Client.openWithPasskey(configDir: profile.path, client: "test", authenticator: FaceID { passkey }),
+            client: try Client.openWithPasskey(configDir: profile.path, client: "test", authenticator: passkey),
             doneFile: profile.appendingPathComponent("done.json"))
         let following = Task { await fleet.follow() }
         defer { following.cancel() }
@@ -193,6 +193,50 @@ struct FleetTests {
         #expect(shell.view(client: fleet.client, sessionId: key.sessionId) === screen)
         shell.input(Array("echo again-$((1+1))\n".utf8)[...])
         #expect(await eventually { Self.text(of: screen).contains("again-2") })
+    }
+
+    /// Signs a machine's challenges with a recorded passkey, `delay` after they are asked, off
+    /// the main actor: a machine refuses a challenge left unanswered for a minute, and CI's
+    /// parallel run keeps the main actor busy longer than that.
+    private final class RecordedFaceID: PasskeyAuthenticator {
+        private let passkey: RecordedPasskey
+        private let delay: Duration
+
+        init(_ passkey: RecordedPasskey, delay: Duration = .zero) {
+            self.passkey = passkey
+            self.delay = delay
+        }
+
+        func assert(hostId: HostId, challenge: PasskeyChallenge) async throws -> PasskeyAssertion {
+            try await Task.sleep(for: delay)
+            let (bytes, credentials) = try decoded(challenge)
+            return try passkey.signed(bytes, allowing: credentials)
+        }
+    }
+
+    /// A shell opens for as long as the machine takes its owner's approval: one approved after
+    /// 10 s failed as if the machine had not answered, and was left running there with nothing
+    /// attached.
+    @Test(.enabled(if: FakeDaemon.path != nil, "needs HERDER_FAKE_DAEMON"))
+    func aShellApprovedSlowlyStillOpens() async throws {
+        let daemon = try FakeDaemon()
+        let passkey = try RecordedFaceID(#require(RecordedPasskey(daemon.passkey)), delay: .seconds(12))
+        let profile = temporaryProfile()
+        let fleet = Fleet(
+            client: try Client.openWithPasskey(configDir: profile.path, client: "test", authenticator: passkey),
+            doneFile: profile.appendingPathComponent("done.json"))
+        let following = Task { await fleet.follow() }
+        defer { following.cancel() }
+        let machine = try await fleet.signIn(to: daemon)
+        try await fleet.client.synced(hostId: machine.hostId)
+        let key = try await fleet.createSession(
+            on: machine.hostId, repo: daemon.repo, projectId: nil, accountId: daemon.account, model: "",
+            mode: .fullAccess, prompt: "")
+
+        let shell = TerminalConnection(hostId: machine.hostId, terminalId: nil)
+        shell.connect(client: fleet.client, sessionId: key.sessionId, cols: 80, rows: 24)
+        #expect(await eventually { shell.state != .connecting })
+        #expect(shell.state == .attached)
     }
 
     private static func text(of view: SwiftTerm.TerminalView) -> String {
