@@ -832,7 +832,10 @@ async fn a_busy_journal_does_not_drop_the_hub_connection() {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(21);
     while tokio::time::Instant::now() < deadline {
         let link = linux.secrets.hub_account_missing("main");
-        assert!(!link.contains("has not answered"), "{link}");
+        assert!(
+            !link.contains("has not answered"),
+            "the host gave up a hub that answers"
+        );
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     drop(held);
