@@ -213,6 +213,8 @@ async fn a_terminal_away_from_home_logs_in_with_a_fleet_link_through_the_hubs_pa
             let connected = sharing.machines().iter().any(|m| {
                 m.connection == herder_client_core::ConnectionState::Connected
                     && m.person_id.is_some()
+                    // Told after the hello: until then a link goes without the hub's pass.
+                    && m.hub.is_some()
             });
             if connected && let Ok(link) = sharing.share().await {
                 return link;
