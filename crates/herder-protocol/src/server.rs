@@ -33,7 +33,8 @@ pub enum LoginRoute {
     /// On the daemon's own port: the address is the connection's, a router's or a proxy's
     /// when one is in between.
     Direct,
-    /// Through a tunnel or a reverse proxy: the address is the one the tunnel names, if any.
+    /// Through a tunnel or a reverse proxy: the address is the one Cloudflare names through
+    /// its relay, and none through any other.
     Tunnel,
     /// Through the hub, or inside herder's WireGuard: the daemon knows no address.
     Hub,

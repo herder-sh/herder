@@ -5485,7 +5485,7 @@
           "const": "direct"
         },
         {
-          "description": "Through a tunnel or a reverse proxy: the address is the one the tunnel names, if any.",
+          "description": "Through a tunnel or a reverse proxy: the address is the one Cloudflare names through\nits relay, and none through any other.",
           "type": "string",
           "const": "tunnel"
         },
