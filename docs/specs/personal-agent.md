@@ -556,6 +556,7 @@ The chat reads as a conversation between the person and their agent only.
 | Contract | Change |
 | --- | --- |
 | `herder-protocol` (P39.15) | `AgentMessage.note` (`NoteAbout`), the `withdraw_note` hub message, and `QUIET_REPLY`. |
+| `herder-protocol` (P39.17a) | The `name_personal_agent` hub message (`PersonalAgentNamed`). |
 | `herder-protocol` | Creating a session placed by the hub (Best machine). A session summary on session heads. Agents read the hub's session index and send to a session on another machine. Personal agent commands and events: name, agent prompt, ledger and memory. |
 | `herder-store` | A session's summary. |
 | Hub store | Ledger entries, personal memory, agent names and the hub's agent prompt. |
