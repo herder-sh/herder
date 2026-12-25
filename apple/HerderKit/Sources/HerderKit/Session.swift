@@ -46,19 +46,19 @@ final class SessionBox {
     @ObservationIgnored private(set) var revision = 0
     /// The transcript as the session view shows it, for the queue it was built with: built once
     /// per change to the session, not on each redraw of the view.
-    @ObservationIgnored private var transcript: (queue: [QueuedPrompt], blocks: [TranscriptBlock])?
+    @ObservationIgnored private var transcript: (queue: [QueuedPrompt], activity: Bool, blocks: [TranscriptBlock])?
 
     init(_ model: SessionModel) {
         self.model = model
     }
 
     /// `Transcript.collapsed` of the session with `queue`.
-    func transcript(queue: [QueuedPrompt]) -> [TranscriptBlock] {
+    func transcript(queue: [QueuedPrompt], activity: Bool = false) -> [TranscriptBlock] {
         // Read first, so a view that asks redraws when the session changes, cached or not.
         let model = model
-        if let transcript, transcript.queue == queue { return transcript.blocks }
-        let blocks = Transcript.collapsed(model, queue: queue)
-        transcript = (queue, blocks)
+        if let transcript, transcript.queue == queue, transcript.activity == activity { return transcript.blocks }
+        let blocks = Transcript.collapsed(model, queue: queue, activity: activity)
+        transcript = (queue, activity, blocks)
         return blocks
     }
 }
@@ -129,6 +129,8 @@ struct SessionModel {
     var turnEnds: [TurnId: TurnEnd] = [:]
     /// When each item was journaled, by "turn/item": how long a provider's own sub-agent ran.
     var itemTimes: [String: Date] = [:]
+    /// What the chat shows of the session when it is a personal agent's; `nil` for any other.
+    var agent: AgentChat?
 
     init(key: SessionKey) {
         self.key = key
@@ -216,6 +218,7 @@ struct SessionModel {
         loaded = true
         apply(update.events)
         streaming = update.streaming
+        agent?.stream(streaming)
     }
 
     mutating func apply(_ event: Event) { apply([event]) }
@@ -245,7 +248,8 @@ struct SessionModel {
         default: break
         }
         switch event.body {
-        case .sessionCreated(let repo, let worktree, let branch, let provider, let accountId, let model, let mode, let parent, let parentHost, let task, _, _, _, _, _):
+        case .sessionCreated(let repo, let worktree, let branch, let provider, let accountId, let model, let mode, let parent, let parentHost, let task, _, _, _, let personalAgent, _):
+            if personalAgent != nil { agent = AgentChat() }
             self.repo = repo
             self.worktree = worktree
             self.branch = branch
@@ -332,6 +336,8 @@ struct SessionModel {
              .unknown:
             break
         }
+        agent?.fold(event)
+        if let agent { lastMessage = agent.said }
     }
 
     /// Adds an event to the transcript, worded as the TUI words it
@@ -753,6 +759,9 @@ struct SessionModel {
             }
         }
         switch state {
+        // A turn the agent's chat does not show is not told of here either.
+        case .running where agent != nil && agent?.running != .shown:
+            return agent?.running == .folded ? "Working…" : lastMessage.map(firstLine) ?? "Idle"
         case .running:
             if let item = streaming.last(where: { $0.parentCallId == nil }), let text = item.body.text, !text.isEmpty {
                 return firstLine(text)

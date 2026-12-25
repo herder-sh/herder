@@ -6,7 +6,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use herder_client_core::{ConnectionState, Machine};
+use herder_client_core::{AgentView, ConnectionState, Machine};
 use herder_protocol::{
     ApprovalId, BotId, HostId, ItemBody, ProjectId, QuestionId, SessionHead, SessionId,
     SessionOrigin, SessionStatus, Timestamp,
@@ -894,12 +894,20 @@ pub fn activity(session: &Session) -> String {
     if let Some(question) = session.questions.first() {
         return first_line(&question.text).to_owned();
     }
-    let streaming = session.streaming.iter().rev().map(|item| &item.body);
+    // What a personal agent does on its own is not for its person.
+    let streaming = session
+        .streaming
+        .iter()
+        .rev()
+        .filter(|item| session.streaming_view(item) == AgentView::Shown)
+        .map(|item| &item.body);
     let done = session
         .entries
         .iter()
+        .enumerate()
         .rev()
-        .filter_map(|entry| match entry {
+        .filter(|(at, _)| session.entry_view(*at) == AgentView::Shown)
+        .filter_map(|(_, entry)| match entry {
             Entry::Item(item) => Some(&item.body),
             _ => None,
         });

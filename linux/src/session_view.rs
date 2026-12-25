@@ -24,7 +24,7 @@ use std::rc::Rc;
 
 use adw::prelude::*;
 use gtk::{gdk, gio, glib, pango};
-use herder_client_core::Machine;
+use herder_client_core::{AgentView, Machine};
 use herder_protocol::{
     Account, Answer, ApprovalDecision, CommandBody, CommandResult, ItemBody, ItemId,
     MAX_PROMPT_ATTACHMENT_BYTES, PermissionMode, PullRequest, QuestionId, Route, SessionId,
@@ -76,6 +76,8 @@ pub struct SessionView {
     acts_for: adw::Banner,
     title: adw::WindowTitle,
     status: gtk::Label,
+    /// The session's menu, with the agent's activity last in a personal agent's chat.
+    menu: gio::Menu,
     /// The session's actions: `link-pr`.
     actions: gio::SimpleActionGroup,
     /// The session's PRs, over the transcript.
@@ -163,6 +165,8 @@ struct State {
     /// Why the session cannot be driven from here, if it cannot.
     read_only: Option<&'static str>,
     status: SessionStatus,
+    /// Whether a personal agent's chat shows the agent's activity.
+    activity: bool,
     /// Models the app's sessions of the same provider use, for the model picker.
     recent: Vec<String>,
     /// What each entry was drawn from, by entry, with its widget.
@@ -334,6 +338,7 @@ impl SessionView {
                 accounts: Vec::new(),
                 read_only: None,
                 status: SessionStatus::Unknown,
+                activity: false,
                 recent: Vec::new(),
                 drawn: Vec::new(),
                 expanded: Rc::default(),
@@ -415,6 +420,10 @@ impl SessionView {
                 let state = marks_of.borrow();
                 crate::checkpoints::checkpoints(&state.session.entries)
                     .into_iter()
+                    .filter(|checkpoint| {
+                        state.activity
+                            || state.session.entry_view(checkpoint.entry) == AgentView::Shown
+                    })
                     .filter_map(|checkpoint| {
                         let widget = state.drawn.get(checkpoint.entry)?.1.clone()?;
                         Some((checkpoint, widget))
@@ -486,6 +495,7 @@ impl SessionView {
             acts_for,
             title,
             status,
+            menu,
             actions,
             prs,
             toasts,
@@ -684,9 +694,7 @@ impl SessionView {
         let running = self.state.borrow().session.running();
         self.queue.show(key, machine, running);
         self.redraw_acts_for(machine);
-        self.redraw_transcript();
-        self.find.search();
-        self.checkpoints.refresh();
+        self.redraw_chat();
         self.redraw_inspector();
         self.redraw_streaming();
         self.redraw_pages();
@@ -701,6 +709,25 @@ impl SessionView {
                 adjustment.set_value(adjustment.upper() - adjustment.page_size());
             });
         }
+    }
+
+    /// Redraws the transcript, and leaves the agent's activity out of a personal agent's chat
+    /// unless its person asked for it, which the menu offers there.
+    fn redraw_chat(&self) {
+        let (agent, activity) = {
+            let state = self.state.borrow();
+            (state.session.personal_agent, state.activity)
+        };
+        self.queue.leave_notes(agent && !activity);
+        if agent && self.menu.n_items() == 2 {
+            self.menu
+                .append(Some("Show agent activity"), Some("session.agent-activity"));
+        } else if !agent && self.menu.n_items() == 3 {
+            self.menu.remove(2);
+        }
+        self.redraw_transcript();
+        self.find.search();
+        self.checkpoints.refresh();
     }
 
     /// Who the session's agents act for, its primary's for a child; set before [`Self::show`].
@@ -797,6 +824,7 @@ impl SessionView {
                 state.key.as_ref().map(|key| &key.session_id) == Some(&head.session_id)
                     && head.personal_agent.is_some()
             }),
+            activity: state.activity,
             promote: self.promoter(),
         }
     }
@@ -1023,7 +1051,8 @@ impl SessionView {
         let mut previous: Option<gtk::Widget> = None;
         for (at, entry) in cx.session.entries.iter().enumerate() {
             let signature = format!(
-                "{}{}{}{}",
+                "{:?}{}{}{}{}",
+                cx.view(at),
                 transcript::signature(cx.session, entry),
                 match &cx.session.entries[at] {
                     crate::session::Entry::Child { session_id, .. } if cx.agent => {
@@ -1078,6 +1107,7 @@ impl SessionView {
             .streaming
             .iter()
             .filter(|item| item.parent_call_id.is_none())
+            .filter(|item| cx.streaming_view(item) == AgentView::Shown)
         {
             if let Some(widget) = transcript::item(&cx, item, true) {
                 self.streaming.append(&widget);
@@ -1699,7 +1729,10 @@ impl SessionView {
         if let Some(image) = c.account.child().and_then(|b| b.first_child()) {
             image.set_visible(state.compact);
         }
-        let running = session.running();
+        // What a personal agent does on its own does not show, unless a message of its
+        // person's waits for it.
+        let unseen = !state.activity && session.hidden_turn() && self.queue.texts().is_empty();
+        let running = session.running() && !unseen;
         c.stop.set_visible(running);
         c.placeholder.set_label(if running {
             "Queue a prompt for after this turn"
@@ -2315,6 +2348,17 @@ impl SessionView {
         let bar = self.find.clone();
         find.connect_activate(move |_, _| bar.open());
         self.actions.add_action(&find);
+        let activity = gio::SimpleAction::new_stateful("agent-activity", None, &false.to_variant());
+        let view = self.clone();
+        activity.connect_activate(move |action, _| {
+            let shows = !view.state.borrow().activity;
+            view.state.borrow_mut().activity = shows;
+            action.set_state(&shows.to_variant());
+            view.redraw_chat();
+            view.redraw_streaming();
+            view.redraw_chrome();
+        });
+        self.actions.add_action(&activity);
         // Ctrl+F finds, Ctrl+G and Shift+Ctrl+G step through the matches.
         let keys = gtk::ShortcutController::new();
         keys.set_scope(gtk::ShortcutScope::Managed);
@@ -2756,6 +2800,12 @@ impl SessionView {
     #[cfg(test)]
     pub fn loading_earlier(&self) -> bool {
         self.earlier.is_visible()
+    }
+
+    /// Whether the composer offers to stop the turn.
+    #[cfg(test)]
+    pub fn stop_for_test(&self) -> bool {
+        self.composer.stop.get_visible()
     }
 
     #[cfg(test)]
