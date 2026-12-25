@@ -1177,6 +1177,8 @@ struct DraftSessionView: View {
     @State private var placement: Placement?
     /// A request for the best machine is on its way to the hub, or waits there.
     @State private var placing = false
+    /// That request until the hub answers it, followed while this view is open.
+    @State private var request: Task<Result<Placement, any Error>, Never>?
     /// The heading's sizes, which follow the reader's text size.
     @ScaledMetric(relativeTo: .title) private var headingSize: CGFloat = 24
     @ScaledMetric(relativeTo: .title) private var wideHeadingSize: CGFloat = 30
@@ -1315,20 +1317,29 @@ struct DraftSessionView: View {
                 images = kept.herderImages
                 files = kept.promptFiles
             }
-            // A request of yours still waiting for the project is picked up again.
-            if let pending = BestMachine.pending(for: draft.projectId, in: fleet.machines) {
+            // A request of yours still waiting for the project is picked up again, as is one
+            // still on its way to the hub.
+            let pending = BestMachine.pending(for: draft.projectId, in: fleet.machines)
+            request = fleet.placing[draft.key]
+            if pending != nil || request != nil {
                 best = true
                 placement = pending
                 placing = true
-                starting = ""
+                starting = PromptDrafts.shared.held(draft.key)?.text ?? ""
             }
         }
         // The hub's placements carry the request on, to the session once placed.
         .onChange(of: hub?.placements ?? []) { follow() }
+        // What was sent came back to the draft: the hub refused it, or has it no more.
+        .onChange(of: PromptDrafts.shared.returned[draft.key]) { takeBack() }
         // Kept a moment after the last keystroke, and at once on leaving; not while the
         // session is starting, so a sent prompt is not kept again.
         .task(id: draftContent) {
-            guard starting == nil, (try? await Task.sleep(for: .milliseconds(300))) != nil else { return }
+            guard starting == nil else { return }
+            // At once while a sent prompt may come back: it is put before what is kept here.
+            if PromptDrafts.shared.requests[draft.key] == nil {
+                guard (try? await Task.sleep(for: .milliseconds(300))) != nil else { return }
+            }
             PromptDrafts.shared.save(draftContent, for: draft.key)
         }
         .onChange(of: text, initial: true) { typed?.wrappedValue = text }
@@ -1342,6 +1353,9 @@ struct DraftSessionView: View {
         // Cancelled on leaving: the session then starts without pulling you back to it.
         .task(id: sent) {
             if let sent { await follow(sent) }
+        }
+        .task(id: request) {
+            if let request { await follow(request) }
         }
         .onDisappear {
             if starting == nil { PromptDrafts.shared.save(draftContent, for: draft.key) }
@@ -1458,7 +1472,7 @@ struct DraftSessionView: View {
         let prompt = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !prompt.isEmpty || !images.isEmpty || !files.isEmpty else { return }
         if onBest, let hub {
-            return place(prompt, on: hub.hostId)
+            return place(prompt, on: hub)
         }
         guard let account else {
             need = nil
@@ -1497,19 +1511,22 @@ struct DraftSessionView: View {
         .font(.footnote)
     }
 
-    /// Asks the hub for the session on the best machine, with `prompt` as its first message;
-    /// a refusal puts the prompt back and says why.
-    private func place(_ prompt: String, on hub: HostId) {
-        guard images.isEmpty, files.isEmpty else {
-            error = "Best machine sends text only: remove the attachments, or pick a machine."
+    /// Asks the hub for the session on the best machine, with `prompt` and what is attached as
+    /// its first message. The fleet puts them back in the draft on a refusal, which this says.
+    private func place(_ prompt: String, on hub: Machine) {
+        guard let projectId = draft.projectId else { return }
+        guard (images.isEmpty && files.isEmpty) || BestMachine.takesAttachments(hub) else {
+            need = nil
+            error = "Update herder on \(hub.name) to send images and files to the best machine, or pick a machine."
             return
         }
-        guard !prompt.isEmpty, let projectId = draft.projectId else { return }
         ModePreference.remember(mode, for: draft)
         let spec = PlacementSpec(projectId: projectId, provider: choice.provider,
                                  model: choice.model.isEmpty ? nil : choice.model,
-                                 permissionMode: mode, needs: [], prompt: prompt)
+                                 permissionMode: mode, needs: [], prompt: prompt.isEmpty ? nil : prompt,
+                                 images: images, files: files)
         PromptDrafts.shared.save(PromptDrafts.Content(text: "", images: []), for: draft.key)
+        request = fleet.place(spec, from: target, on: hub.hostId)
         withAnimation(.smooth(duration: 0.4)) {
             placing = true
             placement = nil
@@ -1517,28 +1534,45 @@ struct DraftSessionView: View {
             error = nil
             need = nil
             text = ""
+            images = []
+            files = []
         }
-        Task {
-            do {
-                placement = try await fleet.place(spec, on: hub)
-                follow()
-            } catch {
-                withAnimation(.smooth(duration: 0.4)) {
-                    placing = false
-                    starting = nil
-                    text = prompt
-                    self.error = describe(error)
-                }
-            }
+    }
+
+    /// Takes in the hub's answer to the request, while this view is still open.
+    private func follow(_ request: Task<Result<Placement, any Error>, Never>) async {
+        let result = await request.value
+        guard !Task.isCancelled else { return }
+        self.request = nil
+        switch result {
+        case .success(let taken):
+            placement = taken
+            follow()
+        case .failure(let refusal):
+            takeBack()
+            error = describe(refusal)
+        }
+    }
+
+    /// Shows the draft as it is kept, with what was sent put back in it, to send again.
+    private func takeBack() {
+        let kept = PromptDrafts.shared.load(draft.key)
+        withAnimation(.smooth(duration: 0.4)) {
+            text = kept?.text ?? ""
+            images = kept?.herderImages ?? []
+            files = kept?.promptFiles ?? []
+            starting = nil
+            placement = nil
+            placing = false
         }
     }
 
     /// Takes in where the request stands from the hub's `placements`; once placed, opens the
     /// session.
     private func follow() {
-        guard let asked = placement else { return }
-        let latest = BestMachine.latest(asked, in: fleet.machines)
-        if latest != asked { placement = latest }
+        guard let request = placement else { return }
+        let latest = BestMachine.latest(request, in: fleet.machines)
+        if latest != request { placement = latest }
         if let key = BestMachine.session(of: latest, in: fleet.machines) {
             placement = nil
             placing = false
@@ -1546,18 +1580,13 @@ struct DraftSessionView: View {
         }
     }
 
-    /// Stops waiting for a machine: the prompt comes back to send again.
+    /// Stops waiting for a machine: what was sent comes back to send again.
     private func cancelPlacement() async {
-        guard let asked = placement, let hub else { return }
+        guard let request = placement, let hub else { return }
         do {
-            try await fleet.cancelPlacement(asked.placementId, on: hub.hostId)
-            withAnimation(.smooth(duration: 0.4)) {
-                text = starting ?? ""
-                starting = nil
-                placement = nil
-                placing = false
-                error = nil
-            }
+            guard try await fleet.cancelPlacement(request.placementId, from: draft, on: hub.hostId) else { return }
+            takeBack()
+            error = nil
         } catch {
             self.error = describe(error)
         }
