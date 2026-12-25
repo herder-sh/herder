@@ -905,7 +905,11 @@ final class ScreenshotTests: XCTestCase {
             guard name.waitForExistence(timeout: 5) else { break }
             // Return puts the keyboard away, so the sheet holds still while the transport changes
             // and the URL field takes the next press.
-            if name.value as? String != "notion" { type("notion\n", into: "mcp-name") }
+            if name.value as? String != "notion" {
+                type("notion\n", into: "mcp-name")
+                // A redraw follows the keyboard's going away: let it come before the transport.
+                settle()
+            }
             if !url.exists, http.waitForExistence(timeout: 5) { press(http) }
             settle()
             if url.waitForExistence(timeout: 5), (url.value as? String)?.contains("notion.com") != true {
