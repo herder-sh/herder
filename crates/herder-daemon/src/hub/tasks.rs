@@ -34,8 +34,10 @@ use std::time::Duration;
 
 use herder_protocol::{
     CommandBody, CommandResult, ConnectionScope, DEFAULT_TASK_TEMPLATE, ErrorCode, ErrorInfo,
-    EventBody, HostId, ItemBody, PersonId, ProjectId, ProjectTaskSettings, RunFor, RunId, RunState,
-    ScheduleRun, SessionId, SessionStatus, TaskRef, TaskSection, TaskState, Tracker, TrackerTask,
+    EventBody, HostId, ItemBody, LedgerEntry, LedgerEntryId, LedgerEntrySpec, LedgerKind,
+    LedgerRef, LedgerRefRole, LedgerRefTarget, LedgerStatus, MAX_LEDGER_BYTES, MAX_LEDGER_ENTRIES,
+    PersonId, ProjectId, ProjectTaskSettings, RunFor, RunId, RunState, ScheduleRun, SessionId,
+    SessionStatus, TaskRef, TaskSection, TaskState, Tracker, TrackerTask, UserId,
 };
 use tokio::sync::{Notify, mpsc};
 use tokio_util::sync::CancellationToken;
@@ -70,6 +72,8 @@ pub(crate) struct Tasks {
     schedules: Arc<Schedules>,
     /// The hub's connections to the trackers, which give each call its credential.
     trackers: Arc<Trackers>,
+    /// The personal agents, which take the tasks their people start.
+    agents: Arc<super::personal_agents::PersonalAgents>,
     timing: Mutex<Timing>,
     /// Woken when there may be new work: settings changed, an integration came on.
     wake: Notify,
@@ -102,16 +106,87 @@ struct Finished {
     reply: Option<String>,
 }
 
+/// A new native task of `task`, titled `title`, made at `now`: open, `work`, with the item as
+/// the ref it completes.
+fn native_entry(task: &TaskRef, title: &str, now: herder_protocol::Timestamp) -> LedgerEntry {
+    let goal = crate::hub::personal_agent::one_line(title);
+    LedgerEntry {
+        entry_id: LedgerEntryId::new(ulid::Ulid::generate().to_string()),
+        spec: LedgerEntrySpec {
+            goal: if goal.is_empty() {
+                task.url.clone()
+            } else {
+                goal
+            },
+            sessions: Vec::new(),
+            status: LedgerStatus::Open,
+            decisions: Vec::new(),
+            prs: Vec::new(),
+            open_questions: Vec::new(),
+            from: Vec::new(),
+            refs: vec![LedgerRef {
+                target: LedgerRefTarget::Task(task.clone()),
+                role: LedgerRefRole::Completes,
+                title: Some(title.to_owned()).filter(|title| !title.trim().is_empty()),
+            }],
+            evidence: Vec::new(),
+            blocked_on: None,
+            kind: LedgerKind::Work,
+            answer: None,
+            tasks: true,
+        },
+        created_at: now,
+        updated_at: now,
+        stalled: false,
+        write_backs: Vec::new(),
+        answered_at: None,
+        seen_at: None,
+    }
+}
+
+/// Keeps `entry`, a native task of `user`'s that completes `tracker`'s item `item`, unless
+/// the item is under way already (`conflict`: a task that is not dropped completes it, or a
+/// run of it goes on) or the ledger is full (`unavailable`). Checked and kept in one call on
+/// the store, so that two Starts at once make one task.
+fn keep_native_task(
+    store: &mut HubStore,
+    user: &UserId,
+    entry: &LedgerEntry,
+    tracker: Tracker,
+    item: &str,
+) -> super::store::Result<Option<ErrorCode>> {
+    let runs = store.task_runs(tracker, item)?;
+    if !store.completing(tracker, item)?.is_empty()
+        || runs.first().is_some_and(|run| !run.state.is_final())
+    {
+        return Ok(Some(ErrorCode::Conflict));
+    }
+    let held: usize = store
+        .ledger_text_lens(user)?
+        .iter()
+        .map(|(_, len)| len)
+        .sum();
+    if store.ledger_len(user)? >= MAX_LEDGER_ENTRIES
+        || held + entry.spec.text_len() > MAX_LEDGER_BYTES
+    {
+        return Ok(Some(ErrorCode::Unavailable));
+    }
+    store.put_ledger_entry(user, entry)?;
+    Ok(None)
+}
+
 impl Tasks {
     pub(crate) fn new(
         store: Arc<Mutex<HubStore>>,
         schedules: Arc<Schedules>,
         trackers: Arc<Trackers>,
+        agents: Arc<super::personal_agents::PersonalAgents>,
     ) -> Self {
         Self {
             store,
             schedules,
             trackers,
+            agents,
             timing: Mutex::new(Timing {
                 poll_every: POLL_EVERY,
                 grace: OUTCOME_GRACE,
@@ -388,6 +463,8 @@ impl Tasks {
                 }
                 let runs = store.task_runs(tracker, &task.task_id)?;
                 match runs.first() {
+                    // An item a person's agent already works on, as a native task, is not run.
+                    None if !store.completing(tracker, &task.task_id)?.is_empty() => {}
                     None => queued.push(task),
                     Some(run) if !run.state.is_final() => {
                         let by_hand = store.task_run(&run.run_id)?.is_some_and(|s| s.by_hand);
@@ -796,16 +873,53 @@ impl Tasks {
                 let mut tasks = self
                     .store_call(move |store| agent_tasks(store, &closed))
                     .await?;
-                if let Some(person) = person {
+                if let Some(person) = &person {
                     // A task both the agent's and the person's shows once, as the agent's.
                     let agents: HashSet<(Tracker, String)> = tasks
                         .iter()
                         .map(|task| (task.task.tracker, task.task.task_id.clone()))
                         .collect();
-                    let mine = self.assigned_tasks(&person).await?;
+                    let mine = self.assigned_tasks(person).await?;
                     tasks.extend(mine.into_iter().filter(|task| {
                         !agents.contains(&(task.task.tracker, task.task.task_id.clone()))
                     }));
+                }
+                // An item a native task works on is under way, for apps that list it.
+                let listed: Vec<(Tracker, String)> = tasks
+                    .iter()
+                    .map(|task| (task.task.tracker, task.task.task_id.clone()))
+                    .collect();
+                let asker = person.clone();
+                let worked = self
+                    .store_call(move |store| {
+                        let mut worked = HashMap::new();
+                        for (tracker, task_id) in listed {
+                            let working = store.completing(tracker, &task_id)?.into_iter().find(
+                                |(_, entry)| {
+                                    matches!(
+                                        entry.spec.status,
+                                        LedgerStatus::Open
+                                            | LedgerStatus::Active
+                                            | LedgerStatus::Blocked
+                                    )
+                                },
+                            );
+                            // Another person's task is under way, but its id is theirs.
+                            if let Some((whose, entry)) = working {
+                                let mine = asker.as_ref() == Some(&whose);
+                                worked.insert((tracker, task_id), mine.then_some(entry.entry_id));
+                            }
+                        }
+                        Ok(worked)
+                    })
+                    .await?;
+                for task in &mut tasks {
+                    if let Some(entry_id) =
+                        worked.get(&(task.task.tracker, task.task.task_id.clone()))
+                    {
+                        task.state = TaskState::Running;
+                        task.entry_id.clone_from(entry_id);
+                    }
                 }
                 // Assigned to me first; each section by herder project, unlinked ones last.
                 tasks.sort_by(|a, b| {
@@ -883,6 +997,7 @@ impl Tasks {
                             session_id: standing.session_id,
                             pr_url: standing.pr_url,
                             message: standing.message,
+                            entry_id: None,
                         });
                     }
                     Ok(found)
@@ -975,6 +1090,59 @@ impl Tasks {
                 )
             }
         };
+        let task = TaskRef {
+            tracker,
+            task_id: found.found.task_id.clone(),
+            url: found.found.url.clone(),
+        };
+        let item = task.task_id.clone();
+        let (completed, running) = self
+            .store_call(move |store| {
+                let runs = store.task_runs(tracker, &item)?;
+                Ok((
+                    !store.completing(tracker, &item)?.is_empty(),
+                    runs.first().is_some_and(|run| !run.state.is_final()),
+                ))
+            })
+            .await?;
+        if completed {
+            return Err(error(
+                ErrorCode::Conflict,
+                format!(
+                    "{name} task {} is already a personal agent's task",
+                    task.task_id
+                ),
+            ));
+        }
+        // With a personal agent, the item becomes the agent's native task; a run already
+        // going finishes as it is.
+        if self.agents.takes_tasks(&person) {
+            if running {
+                return Err(error(
+                    ErrorCode::Conflict,
+                    format!("{name} task {} is already running", task.task_id),
+                ));
+            }
+            let entry = self.native_task(&person, &task, &found.found.title).await?;
+            self.agents.task_started(&person, &entry).await;
+            info!(tracker = tracker.as_str(), task_id = %task.task_id, entry_id = %entry.entry_id, "a task was started as a personal agent's");
+            return Ok(CommandResult::Task {
+                task: TrackerTask {
+                    task,
+                    title: found.found.title,
+                    tracker_project: found.tracker_project,
+                    tracker_project_name: found.tracker_project_name,
+                    section,
+                    project_id: linked,
+                    state: TaskState::Queued,
+                    host_id: None,
+                    session_id: None,
+                    pr_url: None,
+                    message: None,
+                    entry_id: Some(entry.entry_id),
+                },
+            });
+        }
         let Some(project_id) = project_id.or_else(|| linked.clone()) else {
             return Err(error(
                 ErrorCode::BadRequest,
@@ -983,11 +1151,6 @@ impl Tasks {
                     found.tracker_project_name
                 ),
             ));
-        };
-        let task = TaskRef {
-            tracker,
-            task_id: found.found.task_id.clone(),
-            url: found.found.url.clone(),
         };
         // Read through the connection that will write back on it.
         let (project, conn) = self
@@ -1029,7 +1192,9 @@ impl Tasks {
         let started = self
             .store_call(move |store| {
                 let runs = store.task_runs(tracker, &started_id)?;
-                if runs.first().is_some_and(|run| !run.state.is_final()) {
+                if runs.first().is_some_and(|run| !run.state.is_final())
+                    || !store.completing(tracker, &started_id)?.is_empty()
+                {
                     return Ok(None);
                 }
                 let settings = store.task_settings(&run_project)?;
@@ -1081,8 +1246,42 @@ impl Tasks {
                 session_id: standing.session_id,
                 pr_url: standing.pr_url,
                 message: standing.message,
+                entry_id: None,
             },
         })
+    }
+
+    /// Makes `task`, titled `title`, a native task of `person`'s agent: open, with the item
+    /// as the ref it completes.
+    async fn native_task(
+        &self,
+        person: &PersonId,
+        task: &TaskRef,
+        title: &str,
+    ) -> Result<LedgerEntry, ErrorInfo> {
+        let now = self.schedules.now();
+        let entry = native_entry(task, title, now);
+        let (user, kept) = (UserId::new(person.as_str()), entry.clone());
+        let (tracker, item) = (task.tracker, task.task_id.clone());
+        // Checked and kept in one call on the store, so that two Starts at once make one task.
+        let refused = self
+            .store_call(move |store| keep_native_task(store, &user, &kept, tracker, &item))
+            .await?;
+        match refused {
+            Some(ErrorCode::Conflict) => Err(error(
+                ErrorCode::Conflict,
+                format!(
+                    "{} task {} is already under way",
+                    tracker_name(tracker),
+                    task.task_id
+                ),
+            )),
+            Some(_) => Err(error(
+                ErrorCode::Unavailable,
+                "your personal agent's tasks are full: ask it to delete finished ones first".into(),
+            )),
+            None => Ok(entry),
+        }
     }
 
     /// Runs `call` on the store, failing as an internal error.
@@ -1171,6 +1370,7 @@ fn agent_tasks(
             session_id: standing.session_id,
             pr_url: standing.pr_url,
             message: standing.message,
+            entry_id: None,
         });
     }
     Ok(tasks)

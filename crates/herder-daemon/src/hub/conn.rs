@@ -16,8 +16,8 @@ use anyhow::{Context, Result, bail};
 use futures_util::{SinkExt, StreamExt};
 use herder_protocol::{
     ArtifactEditId, Cursor, DeviceId, HostId, HostMessage, HubHello, HubMessage, HubSkill,
-    ProviderLogin, REPLICATION_VERSION, RelayGrant, RelayRoute, ReplicationError,
-    ReplicationErrorCode, SkillWriteOutcome, SkillWriteResult,
+    PersonalAgentCommandBody, ProviderLogin, REPLICATION_VERSION, RelayGrant, RelayRoute,
+    ReplicationError, ReplicationErrorCode, SkillWriteOutcome, SkillWriteResult,
 };
 use tokio::net::TcpStream;
 use tokio::sync::{mpsc, watch};
@@ -829,6 +829,28 @@ async fn receive(
             Ok(HostMessage::ScheduleCommand(command)) => HubMessage::ScheduleCommandResult(
                 super::schedule_commands::answer(shared, &owners, command).await,
             ),
+            // A reply to a task waits up to a minute for the agent's machine, which may be this
+            // one: it is answered beside this loop, which goes on reading the host meanwhile.
+            Ok(HostMessage::PersonalAgentCommand(command))
+                if matches!(
+                    command.command,
+                    PersonalAgentCommandBody::ReplyToTask { .. }
+                ) =>
+            {
+                let (request_id, authorized) =
+                    super::personal_agent::authorized(shared, &owners, command);
+                let (fleet, schedules, host) = (
+                    shared.fleet.clone(),
+                    Arc::clone(&shared.schedules),
+                    host.clone(),
+                );
+                tokio::spawn(async move {
+                    let result =
+                        super::personal_agent::apply_carried(&fleet, request_id, authorized).await;
+                    schedules.send_to(&host, HubMessage::PersonalAgentCommandResult(result));
+                });
+                continue;
+            }
             Ok(HostMessage::PersonalAgentCommand(command)) => {
                 HubMessage::PersonalAgentCommandResult(
                     super::personal_agent::answer(shared, &owners, command).await,
@@ -899,6 +921,10 @@ async fn receive(
                     request_id: write.request_id,
                     outcome,
                 })
+            }
+            Ok(HostMessage::TaskReplyResult(result)) => {
+                shared.agents.replied(host, result);
+                continue;
             }
             Ok(HostMessage::Unknown) => continue,
             Err(err) => return fail(ws, bad(&err)).await,

@@ -656,7 +656,10 @@ async fn handle<B: Backend>(
 fn takes_minutes(command: &CommandBody) -> bool {
     matches!(
         command,
-        CommandBody::CloneProject { .. } | CommandBody::ComposeDown { .. }
+        CommandBody::CloneProject { .. }
+            | CommandBody::ComposeDown { .. }
+            // It waits up to a minute for the agent's machine to take it.
+            | CommandBody::ReplyToTask { .. }
     )
 }
 
@@ -1184,6 +1187,19 @@ async fn write(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_reply_to_a_task_holds_up_no_other_message() {
+        use herder_protocol::{CommandBody, LedgerEntryId};
+
+        // It waits up to a minute for the agent's machine.
+        let reply = CommandBody::ReplyToTask {
+            entry_id: LedgerEntryId::new("01J9TASK"),
+            text: "Blue.".into(),
+        };
+        assert!(super::takes_minutes(&reply));
+        assert!(!super::takes_minutes(&CommandBody::ListLedger));
+    }
+
     /// Fuzz targets, run briefly by `cargo test`, at length with `PROPTEST_CASES`: what the
     /// daemon decodes of a peer before it is authenticated.
     mod fuzz {

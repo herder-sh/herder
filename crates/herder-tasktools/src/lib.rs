@@ -394,14 +394,26 @@ impl Tool {
                  `not_allowed` as `remember` does."
             }
             Tool::Ledger => {
-                "Your ledger, kept on the hub: one entry per piece of your person's work, with its \
-                 goal, session, status, decisions, PRs and open questions. It is your working \
-                 state, and you watch every session an active or blocked entry names: you get a \
-                 note when its turn ends, when it asks something, and when your person writes \
-                 to it. `list` it before you act on work, `put` an entry the moment something \
-                 changes (a session started, a decision, a PR, a question answered, done), and \
-                 `delete` old ones to make room: it holds 500. `put` with `entry_id` replaces \
-                 every field, so pass the entry whole. Returns the whole ledger."
+                "Your ledger, kept on the hub: your person's tasks, one per piece of work, with \
+                 its goal, sessions, status, decisions, PRs, open questions, the messages it came \
+                 from (`from`), links (`refs`), `evidence` and what it waits for (`blocked_on`). \
+                 It is your working state, and you watch every session an open, active or \
+                 blocked task names: you get a note when its turn ends, when it asks something, and when \
+                 your person writes to it. Make a task for every request in a message; one you \
+                 add while answering a message gets that message's id in `from` unless you give \
+                 `from` yourself, as a note from herder about messages with no task asks. A \
+                 `blocked` task needs `blocked_on`; a question there names the session that asked \
+                 it, which you leave out for one you asked. herder tells you once when what it \
+                 waits for moves, and asks you each day to look at it again. `done` \
+                 needs `evidence`: a `pr` (which must be merged), a `deploy`, an `answer` or \
+                 `other`. A question your person asks is a task of kind `question`: record \
+                 your `answer` on it (short text and links, never a secret), then set it \
+                 done. An open or active \
+                 task nobody works on brings a reminder, and after three it shows as stalled. \
+                 `list` it before you act on work, `put` a task the moment something changes \
+                 (a session started, a decision, a PR, a question answered, done), and `delete` \
+                 old ones to make room: it holds 2000. `put` with `entry_id` replaces every \
+                 field, so pass the task whole. Returns the whole ledger."
             }
             Tool::Memory => {
                 "What you know about your person, kept on the hub: their preferences and how \
@@ -455,7 +467,13 @@ impl Tool {
             Tool::Schedule => tool_schema::<ScheduleInput>(),
             Tool::Remember => tool_schema::<RememberInput>(),
             Tool::Forget => tool_schema::<ForgetInput>(),
-            Tool::Ledger => tool_schema::<LedgerInput>(),
+            Tool::Ledger => {
+                let mut schema = tool_schema::<LedgerInput>();
+                if let Some(wait) = schema.pointer_mut("/properties/entry/properties/blocked_on") {
+                    own_question_optional(wait);
+                }
+                schema
+            }
             Tool::Memory => tool_schema::<MemoryInput>(),
             Tool::SearchHistory => tool_schema::<SearchHistoryInput>(),
             Tool::StartSession => tool_schema::<StartSessionInput>(),
@@ -526,6 +544,26 @@ fn tool_schema<T: JsonSchema>() -> Schema {
     schema.remove("description");
     schema.insert("type".into(), "object".into());
     schema
+}
+
+/// Drops `session_id` from what a `question` wait in `schema` requires: the agent may leave
+/// it out of a question it asked itself, see [`LedgerInput::entry`].
+fn own_question_optional(schema: &mut Value) {
+    match schema {
+        Value::Object(fields) => {
+            let question = fields
+                .get("properties")
+                .and_then(|properties| properties.pointer("/kind/const"))
+                .and_then(Value::as_str)
+                == Some("question");
+            if question && let Some(Value::Array(required)) = fields.get_mut("required") {
+                required.retain(|field| field != "session_id");
+            }
+            fields.values_mut().for_each(own_question_optional);
+        }
+        Value::Array(items) => items.iter_mut().for_each(own_question_optional),
+        _ => {}
+    }
 }
 
 /// Every command `command` takes, by its `type`, with the JSON Schema of its arguments. Listing

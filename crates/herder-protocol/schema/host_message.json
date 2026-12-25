@@ -582,6 +582,20 @@
       ]
     },
     {
+      "description": "How a [`HubMessage::TaskReply`] went.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "task_reply_result"
+        }
+      },
+      "$ref": "#/$defs/TaskReplyResult",
+      "required": [
+        "type"
+      ]
+    },
+    {
       "description": "A skill command for the hub's library, from one of the host's clients, or one of the\nhost's own skills when it first links; the hub answers with\n[`HubMessage::SkillWriteResult`].",
       "type": "object",
       "properties": {
@@ -2135,14 +2149,67 @@
         "body"
       ]
     },
+    "LedgerAnswer": {
+      "description": "The agent's answer to a question task, readable on the task without the chat.",
+      "type": "object",
+      "properties": {
+        "links": {
+          "description": "The links it gives.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "text": {
+          "description": "The answer, in short. Never a secret.",
+          "type": "string"
+        },
+        "turn": {
+          "description": "The agent's turn whose reply holds the full answer, to jump to in its chat; absent\nwhen it is not known.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LedgerTurn"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "text"
+      ]
+    },
     "LedgerEntryId": {
       "description": "Identifies an entry of a personal agent's ledger, on its hub; a ULID string, opaque.",
       "type": "string"
     },
     "LedgerEntrySpec": {
-      "description": "What the agent writes in a ledger entry: every field of it but its id and times.",
+      "description": "What the agent writes in a ledger entry, a to-do: every field of it but its id and times.",
       "type": "object",
       "properties": {
+        "answer": {
+          "description": "The agent's answer, on a question task once it answered.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LedgerAnswer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "blocked_on": {
+          "description": "What it waits for: a session to end, the person to answer a question, a PR to move,\nor anything else. Absent when nothing blocks it.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LedgerWait"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "decisions": {
           "description": "Decisions made along the way, oldest first.",
           "type": "array",
@@ -2150,9 +2217,32 @@
             "type": "string"
           }
         },
+        "evidence": {
+          "description": "What shows it is done: a merged PR, a deploy, an answer given.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LedgerEvidence"
+          }
+        },
+        "from": {
+          "description": "The prompt ids of the person's messages it came from.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PromptId"
+          }
+        },
         "goal": {
           "description": "What the work is for, on one line.",
           "type": "string"
+        },
+        "kind": {
+          "description": "What it is; `work` when absent.",
+          "$ref": "#/$defs/LedgerKind",
+          "default": "work"
+        },
+        "open": {
+          "description": "Set on an open entry, whose `status` says `active` for older peers.",
+          "type": "boolean"
         },
         "open_questions": {
           "description": "Questions still open, for the agent or its person.",
@@ -2168,8 +2258,15 @@
             "type": "string"
           }
         },
+        "refs": {
+          "description": "What it is about elsewhere: a Basecamp to-do or Jira issue it completes or is related\nto, or any URL.\nA ref this build cannot read, such as one to a tracker newer than it, is left out.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LedgerRef"
+          }
+        },
         "session": {
-          "description": "The session doing it; absent before one starts.",
+          "description": "The first of `sessions`, for older peers, which know only one. Read only when\n`sessions` is absent.",
           "anyOf": [
             {
               "$ref": "#/$defs/LedgerSession"
@@ -2179,9 +2276,21 @@
             }
           ]
         },
+        "sessions": {
+          "description": "The sessions doing it, first the main one; absent before one starts. One session can\nbe on several entries.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LedgerSession"
+          }
+        },
         "status": {
-          "description": "Where it stands.",
+          "description": "Where it stands. An open entry goes as `active` with `open` set, for older peers.",
           "$ref": "#/$defs/LedgerStatus"
+        },
+        "tasks": {
+          "description": "Always true from a peer that knows tasks. A put without it comes from an older peer,\nand leaves the hub's `sessions` beyond the first, `from`, `refs`, `evidence`,\n`blocked_on`, `kind` and `answer` as they are.",
+          "type": "boolean",
+          "default": false
         }
       },
       "required": [
@@ -2189,8 +2298,159 @@
         "status"
       ]
     },
+    "LedgerEvidence": {
+      "description": "What shows a task is done.",
+      "oneOf": [
+        {
+          "description": "A pull request; one the hub tracks must be merged.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "pr"
+            },
+            "url": {
+              "description": "The pull request.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "url"
+          ]
+        },
+        {
+          "description": "A deploy.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "deploy"
+            },
+            "url": {
+              "description": "Where it runs.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "url"
+          ]
+        },
+        {
+          "description": "An answer given.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "answer"
+            },
+            "text": {
+              "description": "The answer, in short.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "text"
+          ]
+        },
+        {
+          "description": "Anything else.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "other"
+            },
+            "text": {
+              "description": "What it is.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "text"
+          ]
+        }
+      ]
+    },
+    "LedgerKind": {
+      "description": "What a task is.",
+      "oneOf": [
+        {
+          "description": "A question the person asked the agent, done once it is answered.",
+          "type": "string",
+          "const": "question"
+        },
+        {
+          "description": "Work to do; also a kind newer than this build.",
+          "type": "string",
+          "const": "work"
+        }
+      ]
+    },
+    "LedgerRef": {
+      "description": "What a task is about, elsewhere: a tracker's item or any web page. herder writes to a\ntracker only to finish an item a done task [`completes`](LedgerRefRole::Completes), and\nnothing else.",
+      "type": "object",
+      "properties": {
+        "role": {
+          "description": "Whether the task finishes it; `related` when absent.",
+          "$ref": "#/$defs/LedgerRefRole",
+          "default": "related"
+        },
+        "title": {
+          "description": "Its title, for showing it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "oneOf": [
+        {
+          "description": "A Basecamp to-do or a Jira issue, as P42's runs name it.",
+          "type": "object",
+          "properties": {
+            "task": {
+              "$ref": "#/$defs/TaskRef"
+            }
+          },
+          "required": [
+            "task"
+          ]
+        },
+        {
+          "description": "Any web page.",
+          "type": "object",
+          "properties": {
+            "url": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "url"
+          ]
+        }
+      ]
+    },
+    "LedgerRefRole": {
+      "description": "What a task does to what a [`LedgerRef`] points to.",
+      "oneOf": [
+        {
+          "description": "It finishes it: once the task is done, herder completes the tracker item.",
+          "type": "string",
+          "const": "completes"
+        },
+        {
+          "description": "It is only about it; also a role newer than this build, so that one is never\nwritten back.",
+          "type": "string",
+          "const": "related"
+        }
+      ]
+    },
     "LedgerSession": {
-      "description": "The session a ledger entry's work runs in.",
+      "description": "A session a ledger entry's work runs in.",
       "type": "object",
       "properties": {
         "host_id": {
@@ -2208,8 +2468,13 @@
       ]
     },
     "LedgerStatus": {
-      "description": "Where a piece of work in the ledger stands.",
+      "description": "Where a piece of work in the ledger, a to-do, stands.\n\nOlder peers know every status but [`LedgerStatus::Open`], and fail on a status they do not\nknow, so an open entry goes on the wire as `active` with `open` set: an older host or app\nreads it as active, and one it writes back is active.",
       "oneOf": [
+        {
+          "description": "Created, not worked on yet.",
+          "type": "string",
+          "const": "open"
+        },
         {
           "description": "Being worked on.",
           "type": "string",
@@ -2229,6 +2494,111 @@
           "description": "Given up, or no longer wanted.",
           "type": "string",
           "const": "dropped"
+        }
+      ]
+    },
+    "LedgerTurn": {
+      "description": "A turn of a session, which its journal resolves to the turn's messages.",
+      "type": "object",
+      "properties": {
+        "session_id": {
+          "description": "The session.",
+          "$ref": "#/$defs/SessionId"
+        },
+        "turn_id": {
+          "description": "The turn.",
+          "$ref": "#/$defs/TurnId"
+        }
+      },
+      "required": [
+        "session_id",
+        "turn_id"
+      ]
+    },
+    "LedgerWait": {
+      "description": "What a blocked ledger entry waits for.",
+      "oneOf": [
+        {
+          "description": "A session to end.",
+          "type": "object",
+          "properties": {
+            "host_id": {
+              "description": "The machine it runs on.",
+              "$ref": "#/$defs/HostId"
+            },
+            "kind": {
+              "type": "string",
+              "const": "session"
+            },
+            "session_id": {
+              "description": "The session.",
+              "$ref": "#/$defs/SessionId"
+            }
+          },
+          "required": [
+            "kind",
+            "session_id",
+            "host_id"
+          ]
+        },
+        {
+          "description": "The person to answer a question the agent asked them.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "question"
+            },
+            "question_id": {
+              "description": "The question, in that session.",
+              "$ref": "#/$defs/QuestionId"
+            },
+            "session_id": {
+              "description": "The session whose journal asked it. Question ids are numbered per CLI process, so\nthe same id comes up in every session: the pair names one question.",
+              "$ref": "#/$defs/SessionId"
+            }
+          },
+          "required": [
+            "kind",
+            "session_id",
+            "question_id"
+          ]
+        },
+        {
+          "description": "A pull request to move: its checks, a review, a merge.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "pr"
+            },
+            "url": {
+              "description": "The pull request.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "url"
+          ]
+        },
+        {
+          "description": "Anything else, outside herder.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "text"
+            },
+            "text": {
+              "description": "What it is, on one line.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "text"
+          ]
         }
       ]
     },
@@ -2516,6 +2886,47 @@
           "required": [
             "type",
             "entry_id"
+          ]
+        },
+        {
+          "description": "`mark_task_seen`.",
+          "type": "object",
+          "properties": {
+            "entry_id": {
+              "description": "The task.",
+              "$ref": "#/$defs/LedgerEntryId"
+            },
+            "type": {
+              "type": "string",
+              "const": "mark_task_seen"
+            }
+          },
+          "required": [
+            "type",
+            "entry_id"
+          ]
+        },
+        {
+          "description": "`reply_to_task`.",
+          "type": "object",
+          "properties": {
+            "entry_id": {
+              "description": "The task.",
+              "$ref": "#/$defs/LedgerEntryId"
+            },
+            "text": {
+              "description": "The reply.",
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "reply_to_task"
+            }
+          },
+          "required": [
+            "type",
+            "entry_id",
+            "text"
           ]
         },
         {
@@ -3970,6 +4381,89 @@
         }
       ]
     },
+    "TaskRef": {
+      "description": "A task on a tracker: what a run for it carries.",
+      "type": "object",
+      "properties": {
+        "task_id": {
+          "description": "Its id on the tracker: a Basecamp to-do's id, or a Jira issue's key.",
+          "type": "string"
+        },
+        "tracker": {
+          "description": "The tracker.",
+          "$ref": "#/$defs/Tracker"
+        },
+        "url": {
+          "description": "Its web page.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tracker",
+        "task_id",
+        "url"
+      ]
+    },
+    "TaskReplyOutcome": {
+      "description": "What became of a [`TaskReply`].",
+      "oneOf": [
+        {
+          "description": "The agent took it.",
+          "type": "object",
+          "properties": {
+            "answered": {
+              "description": "Whether it answered the reply's `question_id`, rather than going as the prompt\n`prompt_id`: the question had closed, or there was none.",
+              "type": "boolean"
+            },
+            "outcome": {
+              "type": "string",
+              "const": "taken"
+            }
+          },
+          "required": [
+            "outcome"
+          ]
+        },
+        {
+          "description": "The agent did not take it.",
+          "type": "object",
+          "properties": {
+            "outcome": {
+              "type": "string",
+              "const": "refused"
+            },
+            "reason": {
+              "description": "Why, for the person, with what fixes it: such as the agent's session not being on\nthis host any more.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "outcome",
+            "reason"
+          ]
+        }
+      ]
+    },
+    "TaskReplyResult": {
+      "description": "How a [`TaskReply`] went, from the agent's host.",
+      "type": "object",
+      "properties": {
+        "outcome": {
+          "description": "What happened.",
+          "$ref": "#/$defs/TaskReplyOutcome"
+        },
+        "request_id": {
+          "description": "The reply's `request_id`.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "request_id",
+        "outcome"
+      ]
+    },
     "ThreadLink": {
       "description": "A chat thread linked to a session: the thread's messages reach the session, and the bot\nposts the session's answers there.",
       "type": "object",
@@ -4003,6 +4497,21 @@
         "bot_id",
         "channel_id",
         "thread_id"
+      ]
+    },
+    "Tracker": {
+      "description": "A tracker herder takes tasks from.",
+      "oneOf": [
+        {
+          "description": "Basecamp, through its API version 4. A task is a to-do.",
+          "type": "string",
+          "const": "basecamp"
+        },
+        {
+          "description": "Jira Cloud. A task is an issue.",
+          "type": "string",
+          "const": "jira"
+        }
       ]
     },
     "TurnId": {

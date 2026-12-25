@@ -12,9 +12,9 @@ use std::time::Duration;
 
 use herder_protocol::{
     CommandBody, CommandResult, ErrorInfo, EventBody, FactId, ItemBody, LedgerEntrySpec,
-    LedgerSession, LedgerStatus, PermissionMode, PersonId, PersonalAgentCommandBody,
-    PersonalAgentStart, PersonalFact, PlacementSpec, PlacementState, ScheduleCommandBody,
-    SessionId, UserId,
+    LedgerSession, LedgerStatus, LedgerTurn, PermissionMode, PersonId, PersonalAgentCommandBody,
+    PersonalAgentStart, PersonalFact, PlacementSpec, PlacementState, PromptId, ScheduleCommandBody,
+    SessionId, TurnId, UserId,
 };
 use herder_store::Session;
 use herder_tasktools::{
@@ -31,6 +31,9 @@ use crate::hub::schedules::cap_permission;
 
 /// How long `start_session` waits for the hub to place a session on another machine.
 const PLACING: Duration = Duration::from_secs(60);
+
+/// Events of an agent's journal read back at a time for the message its running turn answers.
+const RECENT: u64 = 500;
 
 /// How many matches `search_history` returns unless asked for another number.
 const MATCHES: u32 = 20;
@@ -57,10 +60,29 @@ minutes; or your person asked for its own session. Small work runs in a hidden h
 your person asks to see it.
 - Work with the top of each tree: message a session's parent, never a child another session \
 runs, so no session gets orders from two bosses.
-- Your `ledger` is your working state: one entry per piece of work. Keep it current as things \
-happen, and read it before you act. You watch every session an active or blocked entry \
-names, and your helpers: herder sends you a note when a turn of theirs ends, when one asks \
+- Your `ledger` holds your person's tasks, and is your working state. Keep it current as \
+things happen, and read it before you act. You watch every session an open, active or \
+blocked task names, and your helpers: herder sends you a note when a turn of theirs ends, when one asks \
 something, and when your person writes to one directly; update the ledger from it.
+- Make tasks for every request. Go through the whole of each message from your person, and \
+answer with the tasks you made from it, one line each, so they can catch one you missed. A \
+task you add while answering a message comes from it; list the ids of the messages it came \
+from in `from` yourself when a note from herder names them. Put what it is about in `refs`: a \
+Basecamp to-do or Jira issue (`task`), as `completes` when the task finishes it, or any `url`.
+- A task that waits is `blocked`, with what it waits for in `blocked_on`: a session, a \
+question to your person, a PR, or text. herder tells you once when it moves. A session's turn \
+ending does not make its task done.
+- Set a task `done` only with its `evidence`: a `pr` (which must be merged), a `deploy` URL, \
+an `answer` given, or `other` text.
+- Each question your person asks you is a task too, of kind `question`. When you answer it, \
+record the `answer` on the task, a short text and its links, so they can read it there without \
+the chat, then set it done with the answer as its evidence. Never put a secret, a login code \
+or a token in an answer: point to the hub secret instead.
+- herder reminds you of an open or active task nobody works on, and after the third reminder \
+shows it to your person as stalled. A task blocked on text outside herder is brought back \
+every 24 hours, and stalls the same way.
+- The tasks are yours: your person sees them but never ticks, drops or adds one in the app. \
+They change a task by telling you, and you change it.
 - Write what you learn about your person to `memory` the moment you learn it (preferences, \
 how they like things done), and say so in one line: \"noted: …\". \"remember …\" and \
 \"forget …\" from them change it. Decisions about a product go in its repository, through \
@@ -71,7 +93,9 @@ needs their decision. Everything else goes into the ledger quietly. Scheduled jo
 report their runs to you.
 - Your person also writes to you from Slack or Telegram: the same conversation. What you answer \
 a note from herder with is posted to the chat thread the work was started from, so when your \
-person need hear nothing of a note, answer it with only `(quiet)`.";
+person need hear nothing of a note, answer it with only `(quiet)`. That goes for herder's \
+notes about your tasks too: a message without a task, a reminder, a wait that moved. Fix the \
+task, then answer `(quiet)` unless there is something your person should hear.";
 
 impl SessionManager {
     /// Starts the personal agent the hub placed here: a chat session created as its person,
@@ -194,9 +218,26 @@ impl SessionManager {
         let entry_id = match input.action {
             LedgerAction::List => None,
             LedgerAction::Put => {
-                let entry = input.entry.ok_or_else(|| {
-                    invalid("`put` takes the whole `entry`; `list` shows the ledger")
-                })?;
+                let mut entry = input
+                    .entry(&caller)
+                    .ok_or_else(|| {
+                        invalid("`put` takes the whole `entry`; `list` shows the ledger")
+                    })?
+                    .map_err(|error| invalid(&format!("`entry`: {error}")))?;
+                // A new task comes from the message being answered, unless it says otherwise.
+                if input.entry_id.is_none() && entry.from.is_empty() {
+                    entry.from.extend(self.answering(&caller).await);
+                }
+                // An answer is the running turn's, whose reply holds it in full.
+                if let Some(answer) = entry.answer.as_deref_mut()
+                    && answer.turn.is_none()
+                    && let Some(turn_id) = self.running_turn(&caller).await
+                {
+                    answer.turn = Some(LedgerTurn {
+                        session_id: caller.clone(),
+                        turn_id,
+                    });
+                }
                 let kept = run(PersonalAgentCommandBody::PutLedgerEntry {
                     entry_id: input.entry_id,
                     entry,
@@ -530,14 +571,21 @@ impl SessionManager {
     ) -> Result<herder_protocol::LedgerEntryId, ToolError> {
         let entry = LedgerEntrySpec {
             goal,
-            session: Some(LedgerSession {
+            sessions: vec![LedgerSession {
                 session_id: session_id.clone(),
                 host_id: host_id.clone(),
-            }),
+            }],
             status: LedgerStatus::Active,
             decisions: Vec::new(),
             prs: Vec::new(),
             open_questions: Vec::new(),
+            refs: Vec::new(),
+            evidence: Vec::new(),
+            blocked_on: None,
+            kind: herder_protocol::LedgerKind::Work,
+            answer: None,
+            tasks: true,
+            from: self.answering(caller).await.into_iter().collect(),
         };
         let kept = self
             .agent_command(
@@ -561,6 +609,74 @@ impl SessionManager {
             CommandResult::LedgerEntry { entry } => Ok(entry.entry_id),
             _ => Err(unexpected("put_ledger_entry")),
         }
+    }
+
+    /// The id of the person's message the agent `caller`'s turn answers: the last message
+    /// whose turn has not ended. None while no turn runs, or one a note started does.
+    async fn answering(&self, caller: &SessionId) -> Option<PromptId> {
+        self.latest(caller, |event| match event.body {
+            // Its retry, on another account or once the limit resets, answers the same
+            // message.
+            EventBody::TurnFailed { ref error, .. }
+                if crate::hub::personal_agents::retried(error) =>
+            {
+                None
+            }
+            EventBody::TurnCompleted { .. }
+            | EventBody::TurnFailed { .. }
+            | EventBody::TurnInterrupted { .. } => Some(None),
+            EventBody::ItemAdded { item }
+                if item.parent_call_id.is_none()
+                    && matches!(item.body, ItemBody::UserMessage { .. }) =>
+            {
+                Some(
+                    (event.by.is_some() && item.agent_message.is_none())
+                        .then(|| PromptId::new(item.id.as_str())),
+                )
+            }
+            _ => None,
+        })
+        .await?
+    }
+
+    /// The turn of the agent `caller` that runs now; None while none does.
+    async fn running_turn(&self, caller: &SessionId) -> Option<TurnId> {
+        self.latest(caller, |event| match event.body {
+            EventBody::TurnCompleted { .. }
+            | EventBody::TurnFailed { .. }
+            | EventBody::TurnInterrupted { .. } => Some(None),
+            EventBody::TurnStarted { turn_id } => Some(Some(turn_id)),
+            _ => None,
+        })
+        .await?
+    }
+
+    /// The first `found` gives, reading `caller`'s journal back from its last event, a page
+    /// of [`RECENT`] at a time: a long turn's start may be thousands of events back.
+    async fn latest<T>(
+        &self,
+        caller: &SessionId,
+        mut found: impl FnMut(herder_protocol::Event) -> Option<T>,
+    ) -> Option<T> {
+        let journal = &self.inner.journal;
+        let mut before = journal.session(caller.clone()).await.ok()??.last_seq;
+        while before > 0 {
+            let after = before.saturating_sub(RECENT);
+            let events = journal
+                .read_since(caller.clone(), after, RECENT as usize)
+                .await
+                .ok()?;
+            if let Some(hit) = events
+                .into_iter()
+                .filter(|event| event.seq <= before)
+                .rev()
+                .find_map(&mut found)
+            {
+                return Some(hit);
+            }
+            before = after;
+        }
+        None
     }
 
     /// This machine, as its hub knows it.

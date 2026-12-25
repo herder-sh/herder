@@ -795,12 +795,50 @@ pub struct LedgerInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "String")]
     pub entry_id: Option<LedgerEntryId>,
-    /// The whole entry `put` keeps: its one-line goal, its session (`session_id` and
-    /// `host_id`, as `overview` lists them), status (`active`, `blocked`, `done`, `dropped`),
-    /// and its decisions, PR URLs and open questions as lists of short lines.
+    /// The whole entry `put` keeps: its one-line goal, its `sessions` (`session_id` and
+    /// `host_id`, as `overview` lists them), status (`open`, `active`, `blocked`, `done`,
+    /// `dropped`), its decisions, PR URLs and open questions as lists of short lines, and the
+    /// task fields: `from`, `refs`, `evidence`, `blocked_on`, `kind` and `answer`. Leave out
+    /// `session` and `open`, which only older peers read. A `blocked_on` question may leave
+    /// out `session_id` when you asked it yourself; give it for a question another session
+    /// asked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "LedgerEntrySpec")]
-    pub entry: Option<LedgerEntrySpec>,
+    pub entry: Option<serde_json::Value>,
+}
+
+impl LedgerInput {
+    /// The entry `put` keeps, from the agent in session `agent`: a question it waits on that
+    /// names no session (or a null one) is one that session asked, as question ids are only
+    /// unique within a session. The agent knows tasks, so the entry is marked `tasks`, which
+    /// it leaves out. `None` without an entry; an error for an entry that is not one.
+    pub fn entry(&self, agent: &SessionId) -> Option<Result<LedgerEntrySpec, serde_json::Error>> {
+        let mut entry = self.entry.clone()?;
+        if let Some(wait) = entry
+            .get_mut("blocked_on")
+            .and_then(serde_json::Value::as_object_mut)
+            && wait.get("kind").and_then(serde_json::Value::as_str) == Some("question")
+        {
+            let session = wait.entry("session_id").or_insert(serde_json::Value::Null);
+            if session.is_null() {
+                *session = agent.as_str().into();
+            }
+        }
+        // `session` is read only when `sessions` is absent, as its schema says, whatever
+        // `tasks` the agent sent. Marked before it is read when `sessions` is there, so that
+        // an emptied `sessions` stays empty, whatever stale `session` is left beside it.
+        if let Some(fields) = entry.as_object_mut() {
+            if fields.contains_key("sessions") {
+                fields.insert("tasks".into(), true.into());
+            } else {
+                fields.remove("tasks");
+            }
+        }
+        Some(serde_json::from_value(entry).map(|entry| LedgerEntrySpec {
+            tasks: true,
+            ..entry
+        }))
+    }
 }
 
 /// Result of `ledger`: the whole ledger after the action.
@@ -810,8 +848,31 @@ pub struct LedgerOutput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "String")]
     pub entry_id: Option<LedgerEntryId>,
-    /// Every entry, most recently changed first.
+    /// Every entry, most recently changed first, as the agent writes them: an open one with
+    /// status `open`, and without the copies older peers read (`session`, `open`, `tasks`),
+    /// so that one put back unchanged means what it says.
+    #[serde(serialize_with = "as_the_agent_writes")]
     pub entries: Vec<LedgerEntry>,
+}
+
+/// `entries` in the form the agent writes them, not the wire form older peers read.
+fn as_the_agent_writes<S: serde::Serializer>(
+    entries: &[LedgerEntry],
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    let mut values = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let mut value = serde_json::to_value(entry).map_err(serde::ser::Error::custom)?;
+        if let Some(fields) = value.as_object_mut() {
+            if fields.remove("open") == Some(serde_json::Value::Bool(true)) {
+                fields.insert("status".into(), "open".into());
+            }
+            fields.remove("session");
+            fields.remove("tasks");
+        }
+        values.push(value);
+    }
+    serde::Serialize::serialize(&values, serializer)
 }
 
 /// What `memory` does.

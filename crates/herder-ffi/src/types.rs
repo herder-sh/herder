@@ -20,28 +20,29 @@ use herder_protocol::{
     EscalationReason, Event, EventBody, FactId, FailoverSettings, FailoverTotal, FleetHost,
     FollowUp, FollowUpReason, FollowUpSettings, HistoryPart, HostId, HostNeed, HostReplication,
     HostResources, HostUsage, HubFailoverTotal, HubStatus, HubUsageTotal, HubVolume,
-    HubWorkSettings, Image, Item, ItemBody, ItemId, LedgerEntry, LedgerEntryId, LedgerEntrySpec,
-    LedgerSession, LedgerStatus, LeftoverDecision, LibrarySkill, LinkedHub, LogFormat, LogSettings,
-    McpServerSettings, McpTransport, Mergeable, Need, NewPerson, NoteAbout, NoteRequest,
-    PasskeyAssertion, PasskeyChallenge, PasskeyCreation, PasskeyKey, PasskeyRegistration,
-    PermissionMode, PersonCard, PersonId, PersonInfo, PersonPasskey, PersonalAgent, PersonalFact,
-    Placement, PlacementId, PlacementSpec, PlacementState, PrState, Pressure, Project,
-    ProjectDiscovery, ProjectId, ProjectTaskSettings, PromptFile, PromptId, Provider,
-    ProviderBinary, ProviderLogin, ProviderLoginState, ProviderReload, ProviderStatus,
-    PublishedArtifact, PullRequest, PushEnvironment, PushRegistration, QuestionId, QueuedPrompt,
-    RefusedPasskey, RegistrationResponse, Relay, RelayGrant, RemoteAccess, RemoteAccessSettings,
-    ResourceSettings, ReviewStatus, Role, Route, RouteState, RouteStatus, RunFor, RunId, RunRef,
-    RunState, Schedule, ScheduleId, ScheduleRun, ScheduleSpec, ScheduleSummary, ScheduleTime,
-    ScheduledJobs, SecretAccess, SecretInfo, SecretRef, SecretRequest, SecretSet,
-    SecretStoreRequest, SecretValue, SessionHead, SessionId, SessionOrigin, SessionSkill,
-    SessionStatus, SessionUsage, SignIn, SignInPass, SignInRefusal, SkillFile, SkillReload,
-    SkillSource, SkillsStatus, TaskRef, TaskSection, TaskSource, TaskState, TelemetrySettings,
-    Terminal, TerminalId, TerminalPurpose, ThreadLink, Timestamp, TitleSettings, TitleSource,
-    Tracker, TrackerAuth, TrackerConnection, TrackerIntegration, TrackerList, TrackerProject,
-    TrackerTask, TurnError, TurnId, TurnUsage, UpdateStage, UpdateWhen, UsagePeriod, UsageTotal,
-    UsageWindow, UserDevice, UserId, UserInfo, WaitReason, WebArtifactSettings, WebArtifactStorage,
-    WebArtifacts, WebArtifactsCheck, WebArtifactsProbe, WireGuardEnrollment, WireGuardOffer,
-    WireGuardPass, WireGuardSettings,
+    HubWorkSettings, Image, Item, ItemBody, ItemId, LedgerAnswer, LedgerEntry, LedgerEntryId,
+    LedgerEntrySpec, LedgerEvidence, LedgerKind, LedgerRef, LedgerRefRole, LedgerRefTarget,
+    LedgerSession, LedgerStatus, LedgerTurn, LedgerWait, LedgerWriteBack, LedgerWriteBackState,
+    LeftoverDecision, LibrarySkill, LinkedHub, LogFormat, LogSettings, McpServerSettings,
+    McpTransport, Mergeable, Need, NewPerson, NoteAbout, NoteRequest, PasskeyAssertion,
+    PasskeyChallenge, PasskeyCreation, PasskeyKey, PasskeyRegistration, PermissionMode, PersonCard,
+    PersonId, PersonInfo, PersonPasskey, PersonalAgent, PersonalFact, Placement, PlacementId,
+    PlacementSpec, PlacementState, PrState, Pressure, Project, ProjectDiscovery, ProjectId,
+    ProjectTaskSettings, PromptFile, PromptId, Provider, ProviderBinary, ProviderLogin,
+    ProviderLoginState, ProviderReload, ProviderStatus, PublishedArtifact, PullRequest,
+    PushEnvironment, PushRegistration, QuestionId, QueuedPrompt, RefusedPasskey,
+    RegistrationResponse, Relay, RelayGrant, RemoteAccess, RemoteAccessSettings, ResourceSettings,
+    ReviewStatus, Role, Route, RouteState, RouteStatus, RunFor, RunId, RunRef, RunState, Schedule,
+    ScheduleId, ScheduleRun, ScheduleSpec, ScheduleSummary, ScheduleTime, ScheduledJobs,
+    SecretAccess, SecretInfo, SecretRef, SecretRequest, SecretSet, SecretStoreRequest, SecretValue,
+    SessionHead, SessionId, SessionOrigin, SessionSkill, SessionStatus, SessionUsage, SignIn,
+    SignInPass, SignInRefusal, SkillFile, SkillReload, SkillSource, SkillsStatus, TaskRef,
+    TaskSection, TaskSource, TaskState, TelemetrySettings, Terminal, TerminalId, TerminalPurpose,
+    ThreadLink, Timestamp, TitleSettings, TitleSource, Tracker, TrackerAuth, TrackerConnection,
+    TrackerIntegration, TrackerList, TrackerProject, TrackerTask, TurnError, TurnId, TurnUsage,
+    UpdateStage, UpdateWhen, UsagePeriod, UsageTotal, UsageWindow, UserDevice, UserId, UserInfo,
+    WaitReason, WebArtifactSettings, WebArtifactStorage, WebArtifacts, WebArtifactsCheck,
+    WebArtifactsProbe, WireGuardEnrollment, WireGuardOffer, WireGuardPass, WireGuardSettings,
 };
 use serde_json::Value as Json;
 
@@ -1204,6 +1205,13 @@ pub enum CommandBody {
     DeleteLedgerEntry {
         entry_id: LedgerEntryId,
     },
+    MarkTaskSeen {
+        entry_id: LedgerEntryId,
+    },
+    ReplyToTask {
+        entry_id: LedgerEntryId,
+        text: String,
+    },
     GetPersonalMemory,
     SetPersonalFact {
         fact_id: Option<FactId>,
@@ -1551,6 +1559,7 @@ pub struct PersonalAgent {
 
 #[uniffi::remote(Enum)]
 pub enum LedgerStatus {
+    Open,
     Active,
     Blocked,
     Done,
@@ -1566,11 +1575,107 @@ pub struct LedgerSession {
 #[uniffi::remote(Record)]
 pub struct LedgerEntrySpec {
     pub goal: String,
-    pub session: Option<LedgerSession>,
+    pub sessions: Vec<LedgerSession>,
     pub status: LedgerStatus,
     pub decisions: Vec<String>,
     pub prs: Vec<String>,
     pub open_questions: Vec<String>,
+    // Defaulted, so Swift and Kotlin code that builds one need not name them.
+    #[uniffi(default)]
+    pub from: Vec<PromptId>,
+    #[uniffi(default)]
+    pub refs: Vec<LedgerRef>,
+    #[uniffi(default)]
+    pub evidence: Vec<LedgerEvidence>,
+    #[uniffi(default = None)]
+    pub blocked_on: Option<Box<LedgerWait>>,
+    pub kind: LedgerKind,
+    #[uniffi(default = None)]
+    pub answer: Option<Box<LedgerAnswer>>,
+    #[uniffi(default = true)]
+    pub tasks: bool,
+}
+
+#[uniffi::remote(Enum)]
+pub enum LedgerKind {
+    Question,
+    Work,
+}
+
+#[uniffi::remote(Enum)]
+pub enum LedgerEvidence {
+    Pr { url: String },
+    Deploy { url: String },
+    Answer { text: String },
+    Other { text: String },
+    Unknown,
+}
+
+#[uniffi::remote(Record)]
+pub struct LedgerAnswer {
+    pub text: String,
+    #[uniffi(default)]
+    pub links: Vec<String>,
+    #[uniffi(default = None)]
+    pub turn: Option<LedgerTurn>,
+}
+
+#[uniffi::remote(Record)]
+pub struct LedgerTurn {
+    pub session_id: SessionId,
+    pub turn_id: TurnId,
+}
+
+#[uniffi::remote(Enum)]
+pub enum LedgerWait {
+    Session {
+        session_id: SessionId,
+        host_id: HostId,
+    },
+    Question {
+        session_id: SessionId,
+        question_id: QuestionId,
+    },
+    Pr {
+        url: String,
+    },
+    Text {
+        text: String,
+    },
+    Unknown,
+}
+
+#[uniffi::remote(Record)]
+pub struct LedgerRef {
+    pub target: LedgerRefTarget,
+    pub role: LedgerRefRole,
+    #[uniffi(default = None)]
+    pub title: Option<String>,
+}
+
+#[uniffi::remote(Enum)]
+pub enum LedgerRefTarget {
+    Task(TaskRef),
+    Url(String),
+}
+
+#[uniffi::remote(Enum)]
+pub enum LedgerRefRole {
+    Completes,
+    Related,
+}
+
+#[uniffi::remote(Record)]
+pub struct LedgerWriteBack {
+    pub task: TaskRef,
+    pub state: LedgerWriteBackState,
+}
+
+#[uniffi::remote(Enum)]
+pub enum LedgerWriteBackState {
+    Pending,
+    Made { at: Timestamp },
+    Failed { reason: String },
 }
 
 #[uniffi::remote(Record)]
@@ -1579,6 +1684,15 @@ pub struct LedgerEntry {
     pub spec: LedgerEntrySpec,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+    // Defaulted, as the hub's, so Swift and Kotlin code that builds one need not name them.
+    #[uniffi(default = false)]
+    pub stalled: bool,
+    #[uniffi(default)]
+    pub write_backs: Vec<LedgerWriteBack>,
+    #[uniffi(default = None)]
+    pub answered_at: Option<Timestamp>,
+    #[uniffi(default = None)]
+    pub seen_at: Option<Timestamp>,
 }
 
 #[uniffi::remote(Record)]
@@ -2523,6 +2637,9 @@ pub struct TrackerTask {
     pub session_id: Option<SessionId>,
     pub pr_url: Option<String>,
     pub message: Option<String>,
+    // Defaulted, so Swift and Kotlin code that builds one need not name it.
+    #[uniffi(default = None)]
+    pub entry_id: Option<LedgerEntryId>,
 }
 
 #[uniffi::remote(Record)]

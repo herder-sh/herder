@@ -257,11 +257,287 @@ The owner decided:
 - The hub makes the choice in one place, in `start_task` (built in P43.2), so it is easy to
   change. The apps show the row that comes back.
 
+## Decided in P43.1
+
+Names, as in `herder-protocol`. Nothing bumps `PROTOCOL_VERSION` or `REPLICATION_VERSION`;
+every new field is optional on the wire.
+
+**What the agent puts: `LedgerEntrySpec`**
+- `sessions: Vec<LedgerSession>`, first the main one; `from: Vec<PromptId>`;
+  `refs: Vec<LedgerRef>`; `evidence: Vec<LedgerEvidence>`;
+  `blocked_on: Option<Box<LedgerWait>>`; `kind: LedgerKind`;
+  `answer: Option<Box<LedgerAnswer>>`; `tasks: bool`. Beside them stay the goal, status,
+  decisions, PRs and open questions. `blocked_on` and `answer` are boxed only to keep the
+  type small; the wire does not see it.
+- `LedgerStatus` gains `open`. `LedgerKind` is `work` (the default) or `question`; a kind
+  newer than the build reads as `work`.
+- `LedgerRef { target, role, title }`. `target` is a `LedgerRefTarget`: `task`, a tracker
+  item as P42's `TaskRef` names it (`tracker`, `task_id`, `url`), or `url`, any web page; on
+  the wire it is the ref's `task` or `url` field. `role` is a `LedgerRefRole`, `related`
+  (the default) or `completes`; only a `task` ref that completes is ever written back. A role
+  newer than the build reads as `related`, so it is never written back, and a ref the build
+  cannot read at all (another target, or a tracker it does not know) is left out of the list
+  rather than failing the entry.
+- `LedgerEvidence` is tagged by `kind`: `pr` (`url`), `deploy` (`url`), `answer` (`text`) or
+  `other` (`text`).
+- `LedgerWait` is tagged by `kind`: `session` (`session_id`, `host_id`), `question`
+  (`session_id`, `question_id`: a question the agent asked its person), `pr` (`url`) or
+  `text` (`text`).
+- **A question wait names its session.** `session_id` is the session whose journal asked it,
+  and is required. Question ids are numbered per CLI process (`question-1` in every
+  session), so the id alone would wake the wrong tasks and let `reply_to_task` answer the
+  wrong question. Required, not optional, as no released peer has `LedgerWait`. The
+  `ledger` tool lets the agent leave it out of a question it asked itself, and the host
+  fills in the agent's own session, as `tasks: true` is filled in.
+- A `LedgerEvidence` or `LedgerWait` kind newer than the build reads as `unknown`, so a later
+  kind breaks no peer from P43.1 on.
+- `LedgerAnswer { text, links, turn }`. **The jump to the full message** is
+  `turn: Option<LedgerTurn { session_id, turn_id }>`: the agent's turn whose reply holds the
+  answer. The journal resolves a turn to its items, and the agent's host knows the turn the
+  `ledger` call runs in, while the reply's own item id does not exist yet when the agent
+  records the answer. The host fills it in (P43.2).
+- `MAX_LEDGER_ENTRY_BYTES` counts every text and id a task holds, and one byte more for each
+  item of its lists, so that no list grows without bound, even with empty items
+  (`LedgerEntrySpec::text_len`).
+- Text the person sees and may copy is refused with `bad_request` when it looks like a
+  secret: the answer and its links, evidence, and the `pr` or `text` a task waits for.
+- `MAX_LEDGER_ENTRIES` is 2000. At 16 KiB each, a full ledger would not fit in the one
+  WebSocket message (16 MiB at most) that lists it, and the host reading it would lose its
+  hub connection. So `MAX_LEDGER_BYTES`, 4 MiB, caps the text of the whole ledger, counted
+  as `text_len` counts each entry, leaving room for the answer's JSON and escaped text. A put
+  that grows the ledger past it is refused with `bad_request`, as one past 2000 entries is.
+  A put that does not grow it is kept, so that a ledger from before the cap, which may hold
+  more, can still finish its tasks while the agent trims it.
+
+**What the hub writes: `LedgerEntry`**
+- `stalled: bool`.
+- `write_backs: Vec<LedgerWriteBack { task: TaskRef, state }>`, one per completes item the hub
+  set out to finish. `state` is a `LedgerWriteBackState`: `pending`, `made` (`at`) or
+  `failed` (`reason`, for the person). An item not tried yet has none. A write-back the build
+  cannot read (a newer state or tracker) is left out rather than failing the entry.
+- `answered_at` and `seen_at`, both `Option<Timestamp>`. `LedgerEntry::unread()` is true while
+  `answered_at` is later than `seen_at`, or, with no `seen_at`, while it has `answered_at` or
+  an answer.
+- A `put_ledger_entry` leaves all of these as they are.
+
+**Older peers on the wire.** Hosts and apps from before P43.1 fail on a status they do not
+know, and an old host's replication drops its hub connection on any message it cannot read.
+So `LedgerEntrySpec` has a wire form of its own:
+- `session` is still sent, as the first of `sessions`. A reader takes `sessions`, and
+  `[session]` only from a peer that sends no `sessions` and no `tasks` mark, an older one; an
+  agent that empties `sessions` but leaves the copied `session` has no sessions.
+- An **open** task goes as `"status": "active"` with `"open": true`. An older peer reads it
+  as active; a newer one as open. `open` counts only with `active`: an agent that copies an
+  open task and sets it done leaves `open` behind, and it is read as done.
+  `"status": "open"` is read too.
+- Every spec this build sends carries `"tasks": true`, whatever its `tasks` field says.
+  `tasks` is false only on a spec read without it: an older peer's put. For such a put of an
+  existing task the hub keeps the stored `sessions` after the first, `from`, `refs`,
+  `evidence`, `blocked_on`, `kind` and `answer`, and takes the goal, status, decisions, PRs,
+  open questions and first session from the put. An older peer that sets an open task's
+  status leaves it active, which is meant: it is being worked on. The agent's own `ledger`
+  tool input may leave `tasks` out, because its host sends the spec on to the hub as from a
+  peer that knows tasks.
+- The agent reads its ledger (`ledger` `list`) as it writes it: an open task as
+  `"status": "open"`, without `open`, `session` or `tasks`. Then an agent that copies an
+  entry, changes it and puts it back says what it meant. An older peer's put that the hub
+  merges is checked against `MAX_LEDGER_ENTRY_BYTES` again.
+
+**Start**
+- `TrackerTask` gains `entry_id: Option<LedgerEntryId>`, with `#[serde(default)]`: the
+  person's native task that completes the item, as `start_task` and `list_tasks` report it
+  ("Start, with and without a personal agent" above), and absent when there is none. Nothing
+  else in `start_task`'s wire shape changes. Filling it in is P43.2's.
+
+**Commands**
+- `mark_task_seen { entry_id }` and `reply_to_task { entry_id, text }` are client commands
+  for owners and members, on the sender's own ledger. A host carries both as
+  `personal_agent_command`, as it carries the other ledger commands; a daemon that is not a
+  hub answers `unsupported`. Both answer `ledger_entry`.
+- `mark_task_seen` is done here: it sets `seen_at` to now.
+- `reply_to_task` is defined here and refuses empty or secret-looking text with
+  `bad_request`, and a task not in the sender's ledger with `not_found`. It then answers
+  `unsupported` until P43.2 carries the reply to the agent (answering its open question, or
+  as a prompt) and adds its prompt id to `from`.
+- The hub carries a reply to the agent's host as `HubMessage::TaskReply(TaskReply)`:
+  `request_id`, `person`, `session_id` (the agent's), `entry_id`, `text`,
+  `question_id: Option<QuestionId>` and `prompt_id`, which the hub picks. The host gives it to
+  the agent as from the person: as the answer to `question_id`, a question asked in that
+  session, while it is open,
+  and otherwise as a prompt queued under `prompt_id`, as an `AgentPrompt` from a bot goes.
+- The host answers `HostMessage::TaskReplyResult(TaskReplyResult { request_id, outcome })`.
+  `TaskReplyOutcome` is `taken { answered }`, where `answered` says it answered the question
+  rather than going as a prompt, or `refused { reason }`, a reason for the person. An outcome
+  newer than the build reads as `unknown`, rather than failing the message.
+- Both are new message types. A host or hub from before P43.1 skips them through its
+  `Unknown` variant, so it does not lose the connection. What the hub does when no answer
+  comes is P43.2's. `AgentPrompt` is not reused, because its
+  `thread` is required, and an older host fails to read one without it.
+- P43.1 defines the messages only: the hub sends no `TaskReply` and ignores a
+  `TaskReplyResult` until P43.2.
+
+**Hub store**
+- The migration remakes `ledger_entries`, because the check on `status` changes. `sessions`,
+  `from_prompts`, `refs` and `evidence` are JSON lists; `blocked_on` and `answer` are JSON or
+  `NULL`; `kind` is `work` or `question`; `stalled`, `answered_at` and `seen_at` are the
+  hub's. An existing entry keeps its status and rowid, its session becomes `sessions[0]`, and
+  the rest starts empty, `work` and not stalled.
+- Deleting an entry and its write-back rows is one transaction.
+- `ledger_watchers` finds a session among any of an active or blocked entry's sessions.
+  Watching open tasks too ("The loop" above) is P43.2's.
+- **At most once.** `ledger_write_backs` holds one row per entry and tracker item, keyed by
+  the entry, tracker and task id.
+  - `HubStore::begin_write_back` writes the row, as `pending`, before the tracker is called.
+    It answers true only the first time, across retries and restarts.
+  - `end_write_back` records `made` or `failed`, once.
+  - A pending row is never begun again. Retrying a failure that may pass, and reading the
+    item after a restart, are P43.4's, working from the pending rows.
+  - Deleting an entry deletes its write-back rows.
+- `set_ledger_stalled`, `set_ledger_answered` and `set_ledger_seen` write the hub's fields.
+
+**Left to P43.2 and P43.4**
+- The hub does not yet trim `blocked_on`, check a ref or require evidence for `done`.
+- It does not yet fill in an answer's `turn` or set `answered_at`.
+- Write-backs are recorded per task and item. Which of several tasks that complete one item
+  writes back ("Shared items" above) is P43.4's to decide before it begins one.
+- A `LedgerStatus` newer than P43.1 would fail older peers again; a later status needs a
+  wire note like `open`'s.
+- The write-back itself and the pushes are P43.4's.
+
+## Decided in P43.2
+
+- **Which messages.** Those the hub forwards from Slack and Telegram, and those the person
+  types in the app: a `user_message` of the agent's main conversation whose `by` is the
+  person the agent is for, as its journal replicates, keyed by the item's id (the prompt's
+  id). Not the session's first message, the hub's own prompt that starts the agent, nor the
+  daemon's follow-ups and agent notes. The hub follows each batch's turn starts and ends in
+  order, in one task, so a turn's start is kept before its end is taken. It keeps how far it
+  followed each session (`todo_followed`), and on start follows the agent sessions' events
+  after that, so a batch acked just before it stopped is not lost; agent sessions already
+  there when the table came start at their last event. A turn that fails over (`limit_reached`
+  or `unreachable`, which the session retries) has not ended: its retry answers the same
+  message. A turn the person stops (`turn_interrupted`) lets its messages go without a note.
+- **Agents on older hosts.** An agent whose ledger puts come without the `tasks` mark runs on
+  a host from before tasks, which fills in no `from`; the hub lets its messages go instead
+  of noting them all back. It learns this from the puts, in memory: a hub records no host's
+  version.
+- **How the agent knows a message's id.** It never sees one in the text. A task the agent
+  adds (`ledger put` with no `entry_id`, and `start_session` or `promote`) while it answers a
+  person's message gets that message's id in `from`, unless the agent gives `from` itself: the
+  host reads its own journal back, as far as the turn's start, for the last person's message
+  whose turn has not ended. A
+  capture note lists the messages' ids, for the agent to name in `from`.
+- **What the hub keeps.** `agent_prompts` in the hub's database: each message, the
+  agent session it went to, its first 300 characters, and how far its turn got (`sent`,
+  `started`, `ended`). The hub moves it along as the agent's journal replicates, by the item's
+  id, from its own records rather than from the agents it knows of, so a restart loses
+  nothing. A message that started no turn of its own (refused, or the answer to a question)
+  is forgotten.
+- **When it checks.** Once none of the messages forwarded to the agent waits for its turn to
+  start or end, so a burst gives one note: when a turn ends, and every 5 seconds. A message
+  sent to an agent that is no longer the person's (it moved), or whose turn did not start
+  within an hour (`STALE`), counts as ended. Each message checked is forgotten, so it is
+  noted at most once; the note is kept (`agent_notes`) before the messages are forgotten, and
+  keyed `herder-capture:<first message id>`.
+- **Idle.** A task's session runs while it is `running` or `waiting_for_capacity`, as the
+  hub's index has it (where the session is now, whichever machine). An idle task's wait is
+  counted from the latest of its own `updated_at`, its sessions' `updated_at` and the last
+  note, so a session that just stopped restarts the wait. An open or active task with no
+  sessions is idle.
+- **Stalled.** The third note marks the task stalled (`LedgerEntry.stalled`, through
+  `set_ledger_stalled`), and says so. A `put_ledger_entry` of the task clears it. What the
+  hub told the agent about each task (the notes sent, the last note's time, whether a blocked
+  one was woken, the PR's state as first seen) is `todo_watch` in its database, counted from
+  the entry's `updated_at`: any change starts it afresh. The same task put again (an
+  identical spec) is no change: the hub keeps the stored entry, `updated_at` included.
+- **Blocked wake-ups**, once per change of the task, also when what it waits for had already
+  moved when the hub first looked:
+  - a session: once the session no longer runs;
+  - a question: when its `question_answered` replicates in the session the wait names (question
+    ids are per session), or as soon as the hub sees it was answered there before; the agent's
+    host fills in the agent's own session when the agent leaves it out;
+  - a PR: merged or closed when the hub first sees it, or, after the hub records its state,
+    checks and review, when its state or review changes, or its checks change to anything but
+    running (a new push restarting them is not a move).
+- **Every blocked task** is also a reminder: a note every 24 hours to look at it again,
+  counted from the task's last change and the last note, and the third marks the task
+  stalled, as for an idle one. A PR no session of the hub tracks gets only these.
+- **How many notes.** A person's agent gets at most 3 notes about tasks from one look, and at
+  most 10 reminders an hour. A note over either limit waits for a later look, with nothing
+  about its task changed; tasks noted fewest times, then longest ago, go first, so none waits
+  forever. The hub saves what it told the agent only after the notes are kept. A person
+  removed from the hub gets none.
+- **A busy machine.** A host whose agent's prompt queue is full refuses a note as `host_busy`
+  (retry in 60 s) instead of dropping it; the hub keeps it and sends it again then.
+- **Sessions of open tasks** are watched too: `ledger_watchers` takes open, active and
+  blocked tasks.
+- **Hooks for P43.4.** Each look at the tasks reports those that just stalled, and those that
+  just became blocked on a question to their person (once per question, which outlives other
+  changes to the task: `todo_watch.asked`). `PersonalAgents::task_stalled` and
+  `task_needs_person` take them; they only log until P43.4 pushes from them.
+- **Notes** are agent messages like the notes about sessions, so the agent's chat hides them
+  as it hides those. Each is from the task's first session, else from the agent's own
+  session, so the agent's answer goes to the thread the work was started from, and keyed
+  `herder-task:<entry>:<updated_at in ms>:<n>`, or `…:wake`.
+- **The hub's checks on `put_ledger_entry`:**
+  - a blocked task needs `blocked_on`; a task of any other status has it cleared. A session
+    wait names its session and machine, a question wait its question, a PR wait a PR's URL
+    (`https://…/pull/<n>`), and a text wait some text; `unknown` is refused;
+  - a ref's `url`, or its tracker item's `task_id` and `url`, is never empty; titles,
+    evidence and text waits are put on one line;
+  - `done` needs `evidence`, and each `pr` in it that a session of the hub tracks must be
+    merged, by the state the hub's index holds (merged if any session saw it merged). A PR
+    the hub tracks in no session cannot be checked, and passes: the hub cannot know its state,
+    and refusing would block work done outside herder. A `pr` must be a pull request's URL;
+    `answer` and `other` text is put on one line, and empty text dropped;
+  - an answer, its links, and `answer` or `other` evidence that look like a secret are
+    refused, as memory facts are.
+- **Older peers' puts** (no `tasks` mark) keep the stored `from`, `refs`, `evidence`,
+  `blocked_on`, `kind` and `answer`, and the stored sessions after the one they send (all of
+  them when they send none). Their blocked task need not say what it waits for: it is never
+  nudged nor woken. Their `done` with no stored evidence takes the first PR in `prs` that the
+  hub tracks as merged as its `pr` evidence, and is refused without one. The entry kept is
+  marked `tasks` again.
+- **`answered_at`** becomes the put's time whenever a put brings an answer whose text or
+  links differ from the stored one's; the same answer from another turn, or an older peer's
+  put, which keeps the stored answer, is not new.
+- **`answer.turn`** is filled by the agent's host when the agent leaves it out: the agent's
+  turn that runs while it puts the answer, whose reply holds it in full.
+- **`reply_to_task`** is checked by the hub (empty, secret-looking, not the sender's task),
+  then carried with P43.1's `task_reply` to the machine the person's agent runs on now. A task
+  blocked on a question the agent asked in its own session sends its `question_id`, and the
+  host answers that question as the person while it is open; otherwise (another session's
+  question, or one that closed) the host queues the reply as the person's prompt under the
+  hub's `prompt_id`, as "(About my task <entry>) <reply>". Only the machine the reply went
+  to settles it. The host takes it beside its other messages, as the hub does on its side. Once the host took it, that id joins the
+  task's `from`, without changing `updated_at`: a reply is the person's, not the agent's, so
+  the reminders go on as they were. An agent that is away, or a host that refuses or does
+  not answer within 60 s (an older host skips `task_reply`), is answered `unavailable`: the
+  agent's machine needs updating or is away.
+- **`start_task`** (in `hub/tasks.rs`, the one place the choice is made; the check and the
+  put are one store call, so two devices pressing Start at once make one task):
+  - a tracker item that a native task that is not dropped completes, anyone's, is refused
+    with `conflict` on either path;
+  - the agent path is taken when the Personal agent integration is on and the person is on
+    the hub, so the hub keeps an agent for them, away or being placed again included. A run
+    of the item still going is refused with `conflict` there too, so turning the agent on
+    never duplicates it. Otherwise P42.6's hand run, unchanged;
+  - on the agent path the hub puts the native task itself: open, `work`, the item's title as
+    its goal, one `completes` ref to the item with its title, `tasks: true`, no herder project
+    needed. It answers `task` with state `queued` and the new task's `entry_id`;
+  - the agent gets a note keyed `herder-task:<entry>:<ms>:start`, "Started: <goal>", which
+    waits on the hub while the agent is away. An agent that never ran yet gets none: the
+    open task's reminders bring it to it;
+  - `list_tasks` reports an item that an open, active or blocked native task completes as
+    `running`, with that task's `entry_id` only to the person whose task it is; a queued
+    tracker item that a native task completes is not started again by the agent path.
+- **Tests** move the hub's clock ahead (`Server::agent_clock`) instead of waiting.
+
 ## Work items
 
 | Item | Scope |
 | --- | --- |
-| [P43.1 · [CONTRACT] Tasks in the ledger](https://github.com/herder-sh/herder/issues/1380) | `LedgerEntrySpec` gains `sessions`, `from`, `refs` (tracker item or URL, completes or related), typed `evidence`, `blocked_on` (session, question, PR or text), `kind` (work, question), `answer`, the `tasks` mark and status `open` (on the wire `active` plus `open: true`). `TrackerTask` gains `entry_id`. `LedgerEntry` gains `stalled`, per-ref write-back state (pending, made, failed), `answered_at` and `seen_at`. Commands `mark_task_seen` and `reply_to_task`. Cap 2000. All compatible with older peers. Hub store migration and the write-back record. |
+| [P43.1 · [CONTRACT] Tasks in the ledger](https://github.com/herder-sh/herder/issues/1380) | `LedgerEntrySpec` gains `sessions`, `from`, `refs` (tracker item or URL, completes or related), typed `evidence`, `blocked_on` (session, question with its session, PR or text), `kind` (work, question), `answer`, the `tasks` mark and status `open` (on the wire `active` plus `open: true`). `TrackerTask` gains `entry_id`. `LedgerEntry` gains `stalled`, per-ref write-back state (pending, made, failed), `answered_at` and `seen_at`. Commands `mark_task_seen` and `reply_to_task`. Cap 2000. All compatible with older peers. Hub store migration and the write-back record. |
 | [P43.2 · The hub keeps the agent on its tasks](https://github.com/herder-sh/herder/issues/1381) | The uncovered-message note, the stalled-task notes with backoff (idle only when no session runs), the blocked wake-up including PR state changes, the rule to list a message's tasks back to the person, both notes hidden as agent notes, the done check, keeping new fields from older puts, question tasks and their answers, `reply_to_task` forwarding, refusing secret-looking answers, its own note-state table, `start_task`'s choice between a native task and a hand run, and the agent's rules and `ledger` tool text. |
 | [P43.3 · Redesigned Tasks screen: one list with filters](https://github.com/herder-sh/herder/issues/1382) | An audit and an approved mockup first, then a redesigned Tasks screen with filters, on Mac, iPhone and Linux: native tasks and tracker items no task completes, Start (a native task with a personal agent, else P42.6's hand run), read-only for the person; question tasks with unread answers and the Answers filter, replying from Needs you, and the Questions button in the agent's chat header, with their `docs/screens.toml` entries. |
 | [P43.4 · Write-back to trackers and task pushes](https://github.com/herder-sh/herder/issues/1395) | Completing and commenting on **completes** refs on verified done, once, through the person's connection; the stall and blocked-on-you pushes. |

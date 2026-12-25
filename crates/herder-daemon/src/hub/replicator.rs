@@ -452,7 +452,8 @@ impl Replicator {
                                 message @ (HubMessage::AgentPrompt(_)
                                 | HubMessage::AgentPromptResult(_)
                                 | HubMessage::AgentPost(_)
-                                | HubMessage::AgentStop(_)) => {
+                                | HubMessage::AgentStop(_)
+                                | HubMessage::TaskReply(_)) => {
                                     self.sessions.bot_agent_message(message).await;
                                 }
                                 message => link.receive(message)?,
@@ -1236,7 +1237,8 @@ impl Link {
             | HubMessage::AgentPrompt(_)
             | HubMessage::AgentPromptResult(_)
             | HubMessage::AgentPost(_)
-            | HubMessage::AgentStop(_) => {}
+            | HubMessage::AgentStop(_)
+            | HubMessage::TaskReply(_) => {}
         }
         Ok(())
     }

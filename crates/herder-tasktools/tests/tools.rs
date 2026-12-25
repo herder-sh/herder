@@ -8,7 +8,7 @@ use herder_protocol::{Answer, ApprovalDecision, CommandBody, CommandResult, Sess
 use herder_protocol::{
     ApprovalId, FactId, Need, PermissionMode, Provider, QuestionId, SessionId, TurnId,
 };
-use herder_protocol::{LedgerEntrySpec, LedgerStatus, ProjectId};
+use herder_protocol::{LedgerEntrySpec, LedgerStatus, LedgerWait, ProjectId};
 use herder_tasktools::*;
 use serde_json::{Value, json};
 
@@ -367,19 +367,24 @@ fn calls_parse_validate_and_round_trip() {
         (
             json!({
                 "action": "put",
-                "entry": { "goal": "Dark mode", "status": "active", "decisions": ["Follow the system"] }
+                "entry": {
+                    "goal": "Dark mode",
+                    "status": "active",
+                    "decisions": ["Follow the system"],
+                    "kind": "work",
+                    "tasks": true
+                }
             }),
             ToolCall::Ledger(LedgerInput {
                 action: LedgerAction::Put,
                 entry_id: None,
-                entry: Some(LedgerEntrySpec {
-                    goal: "Dark mode".into(),
-                    session: None,
-                    status: LedgerStatus::Active,
-                    decisions: vec!["Follow the system".into()],
-                    prs: Vec::new(),
-                    open_questions: Vec::new(),
-                }),
+                entry: Some(json!({
+                    "goal": "Dark mode",
+                    "status": "active",
+                    "decisions": ["Follow the system"],
+                    "kind": "work",
+                    "tasks": true
+                })),
             }),
         ),
         (
@@ -1120,4 +1125,154 @@ fn schedule_outputs_match_their_schema() {
             &serde_json::to_value(output).unwrap(),
         );
     }
+}
+
+#[test]
+fn the_agent_reads_its_ledger_as_it_writes_it() {
+    use herder_protocol::{HostId, LedgerSession, SessionId};
+    let spec = LedgerEntrySpec {
+        goal: "Dark mode".into(),
+        sessions: vec![LedgerSession {
+            session_id: SessionId::new("s1"),
+            host_id: HostId::new("mac"),
+        }],
+        status: LedgerStatus::Open,
+        decisions: Vec::new(),
+        prs: Vec::new(),
+        open_questions: Vec::new(),
+        from: Vec::new(),
+        refs: Vec::new(),
+        evidence: Vec::new(),
+        blocked_on: None,
+        kind: herder_protocol::LedgerKind::Work,
+        answer: None,
+        tasks: true,
+    };
+    let output = LedgerOutput {
+        entry_id: None,
+        entries: vec![herder_protocol::LedgerEntry {
+            entry_id: herder_protocol::LedgerEntryId::new("e1"),
+            spec: spec.clone(),
+            created_at: "2027-01-15T08:00:00Z".parse().unwrap(),
+            updated_at: "2027-01-15T08:00:00Z".parse().unwrap(),
+            stalled: false,
+            write_backs: Vec::new(),
+            answered_at: None,
+            seen_at: None,
+        }],
+    };
+    let value = serde_json::to_value(&output).unwrap();
+    let entry = &value["entries"][0];
+    assert_eq!(entry["status"], "open");
+    for wire_only in ["open", "session", "tasks"] {
+        assert_eq!(entry.get(wire_only), None, "{wire_only}");
+    }
+    // Put back as it reads, it is the same task; set active, it is active.
+    let mut put = entry.clone();
+    let back: LedgerEntrySpec = serde_json::from_value(put.clone()).unwrap();
+    assert_eq!(
+        LedgerEntrySpec {
+            tasks: true,
+            ..back
+        },
+        spec
+    );
+    put["status"] = "active".into();
+    let active: LedgerEntrySpec = serde_json::from_value(put).unwrap();
+    assert_eq!(active.status, LedgerStatus::Active);
+}
+
+#[test]
+fn a_question_the_agent_waits_on_is_its_own_unless_it_names_another_session() {
+    let agent = SessionId::new("01J9AGENT");
+    let put = |wait: serde_json::Value| LedgerInput {
+        action: LedgerAction::Put,
+        entry_id: None,
+        entry: Some(json!({ "goal": "Pick a name", "status": "blocked", "blocked_on": wait })),
+    };
+    let wait = |input: LedgerInput| {
+        input
+            .entry(&agent)
+            .expect("an entry")
+            .expect("a valid entry")
+            .blocked_on
+            .map(|wait| *wait)
+    };
+    assert_eq!(
+        wait(put(
+            json!({ "kind": "question", "question_id": "question-1" })
+        )),
+        Some(LedgerWait::Question {
+            session_id: agent.clone(),
+            question_id: QuestionId::new("question-1"),
+        })
+    );
+    assert_eq!(
+        wait(put(
+            json!({ "kind": "question", "session_id": null, "question_id": "question-1" })
+        )),
+        Some(LedgerWait::Question {
+            session_id: agent.clone(),
+            question_id: QuestionId::new("question-1"),
+        })
+    );
+    assert_eq!(
+        wait(put(json!({
+            "kind": "question",
+            "session_id": "01J9CHILD",
+            "question_id": "question-1"
+        }))),
+        Some(LedgerWait::Question {
+            session_id: SessionId::new("01J9CHILD"),
+            question_id: QuestionId::new("question-1"),
+        })
+    );
+    // Only a question takes the agent's session: another wait is kept as written.
+    assert_eq!(
+        wait(put(json!({ "kind": "text", "text": "the vendor" }))),
+        Some(LedgerWait::Text {
+            text: "the vendor".into()
+        })
+    );
+    let nothing = LedgerInput {
+        entry: None,
+        ..put(json!(null))
+    };
+    assert!(nothing.entry(&agent).is_none());
+    // The agent leaves out `tasks`, as `list` shows it the entries, but it knows them.
+    let known = put(json!(null))
+        .entry(&agent)
+        .expect("an entry")
+        .expect("valid");
+    assert!(known.tasks);
+    // So a stale `session` left beside the sessions it emptied does not come back.
+    let emptied = LedgerInput {
+        action: LedgerAction::Put,
+        entry_id: None,
+        entry: Some(json!({
+            "goal": "Pick a name",
+            "status": "active",
+            "sessions": [],
+            "session": { "session_id": "01J9OLD", "host_id": "linux" },
+        })),
+    };
+    let emptied = emptied.entry(&agent).expect("an entry").expect("valid");
+    assert!(emptied.sessions.is_empty(), "{:?}", emptied.sessions);
+    // Without `sessions`, `session` is read, as its schema says, whatever `tasks` it sent.
+    let single = LedgerInput {
+        action: LedgerAction::Put,
+        entry_id: None,
+        entry: Some(json!({
+            "goal": "Pick a name",
+            "status": "active",
+            "session": { "session_id": "01J9ONE", "host_id": "linux" },
+            "tasks": true,
+        })),
+    };
+    let single = single.entry(&agent).expect("an entry").expect("valid");
+    assert_eq!(single.sessions.len(), 1);
+    assert_eq!(single.sessions[0].session_id, SessionId::new("01J9ONE"));
+    assert!(single.tasks);
+    let broken = put(json!({ "kind": "question" }));
+    assert!(broken.entry(&agent).expect("an entry").is_err());
 }
