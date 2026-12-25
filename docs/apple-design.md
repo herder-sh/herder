@@ -795,8 +795,8 @@ A device with no machines shows Welcome full screen, in place of the tabs or the
   all set" and one quiet line, "This Mac runs agents too. You can turn it off on its page.", with
   **Done**. A failure says why, with **Try again** and **Skip** (the switch stays in Add › This
   Mac). That Touch ID is the setup's second: the sign-in's assertion is bound to each machine it
-  signs in to (P28.15), and this Mac's daemon only starts after it. The iPhone and the
-  TestFlight Mac app have no such step.
+  signs in to (P28.15), and this Mac's daemon only starts after it. The iPhone and a
+  sandboxed development build of the Mac app have no such step.
 - **Explore a demo**, quietly under the two. A teammate's invite line ("Got an invite from a
   teammate? Open it") shows once the app can open `herder://invite` links; `WelcomeView(invite:)`
   takes it.
