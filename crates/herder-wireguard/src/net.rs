@@ -6,7 +6,7 @@
 //! driver, which polls the interface: that moves the buffers' bytes into packets and the
 //! packets' into the buffers, and wakes the streams waiting on them.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::future::poll_fn;
 use std::io;
 use std::net::{IpAddr, SocketAddr};
@@ -20,8 +20,12 @@ use smoltcp::phy::{self, DeviceCapabilities, Medium};
 use smoltcp::socket::tcp;
 use smoltcp::time::Instant;
 use smoltcp::wire::{HardwareAddress, IpAddress, IpCidr, IpEndpoint, IpListenEndpoint};
+use smoltcp::wire::{IpVersion, Ipv4Packet, Ipv6Packet, TcpPacket};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::sync::Notify;
+
+#[cfg(test)]
+mod silence;
 
 /// The largest IP packet inside the tunnel: WireGuard's default MTU, which fits a 1500-byte
 /// path with WireGuard's and UDP's headers over IPv6.
@@ -104,6 +108,8 @@ pub(crate) struct Net {
     iface: Interface,
     sockets: SocketSet<'static>,
     queue: Queue,
+    /// When each connection last heard from its peer.
+    heard: HashMap<SocketHandle, Instant>,
     next_port: u16,
     /// Sockets whose stream is gone: removed once closed.
     dropped: Vec<SocketHandle>,
@@ -148,6 +154,7 @@ impl Shared {
                 iface,
                 sockets: SocketSet::new(Vec::new()),
                 queue,
+                heard: HashMap::new(),
                 next_port: FIRST_PORT,
                 dropped: Vec::new(),
                 listening: Vec::new(),
@@ -267,7 +274,27 @@ impl Shared {
 impl Net {
     /// Takes in a packet from the tunnel.
     pub(crate) fn receive(&mut self, packet: Vec<u8>) {
+        self.hear(&packet);
         self.queue.rx.push_back(packet);
+    }
+
+    /// Notes that the connection `packet` belongs to hears from its peer, which gives it the
+    /// whole of [`SILENCE`] again after a [`time_to_answer`] cut it short.
+    fn hear(&mut self, packet: &[u8]) {
+        let Some((from, to)) = ends(packet) else {
+            return;
+        };
+        for (handle, socket) in self.sockets.iter_mut() {
+            if let smoltcp::socket::Socket::Tcp(socket) = socket
+                && socket.remote_endpoint() == Some(from)
+                && socket.local_endpoint() == Some(to)
+                // Its stream's end gave it a timeout of its own.
+                && !self.dropped.contains(&handle)
+            {
+                self.heard.insert(handle, now());
+                socket.set_timeout(Some(SILENCE));
+            }
+        }
     }
 
     /// Polls the interface: the packets for the tunnel, and how soon to poll again at the
@@ -278,6 +305,7 @@ impl Net {
             iface,
             sockets,
             queue,
+            heard,
             dropped,
             ..
         } = self;
@@ -287,6 +315,7 @@ impl Net {
             let gone = matches!(state, tcp::State::Closed | tcp::State::TimeWait);
             if gone {
                 sockets.remove(*handle);
+                heard.remove(handle);
             }
             !gone
         });
@@ -331,6 +360,41 @@ fn opening(socket: &tcp::Socket<'_>) -> bool {
     )
 }
 
+/// How long the peer of a connection that last heard from it at `heard` gets to answer a
+/// write that finds nothing else unanswered. smoltcp counts [`SILENCE`] anew from such a
+/// write, though the tunnel may have been silent for most of it already: the write gets what
+/// is left, and no less than the last probe does.
+fn time_to_answer(heard: Instant) -> smoltcp::time::Duration {
+    let silent = now() - heard;
+    // The stack ends a connection this silent, so it was not running, as in an app the system
+    // suspended: the peer was not asked, and its silence says nothing.
+    if silent >= SILENCE + PROBE {
+        return SILENCE;
+    }
+    // Not `-`, which panics below zero.
+    let left = SILENCE.total_micros().saturating_sub(silent.total_micros());
+    smoltcp::time::Duration::from_micros(left).max(PROBE)
+}
+
+/// The ends the TCP segment in `packet` is from and to.
+fn ends(packet: &[u8]) -> Option<(IpEndpoint, IpEndpoint)> {
+    let (from, to, segment): (IpAddress, IpAddress, _) = match IpVersion::of_packet(packet).ok()? {
+        IpVersion::Ipv4 => {
+            let ip = Ipv4Packet::new_checked(packet).ok()?;
+            (ip.src_addr().into(), ip.dst_addr().into(), ip.payload())
+        }
+        IpVersion::Ipv6 => {
+            let ip = Ipv6Packet::new_checked(packet).ok()?;
+            (ip.src_addr().into(), ip.dst_addr().into(), ip.payload())
+        }
+    };
+    let tcp = TcpPacket::new_checked(segment).ok()?;
+    Some((
+        IpEndpoint::new(from, tcp.src_port()),
+        IpEndpoint::new(to, tcp.dst_port()),
+    ))
+}
+
 fn endpoint(address: SocketAddr) -> IpEndpoint {
     IpEndpoint::new(IpAddress::from(address.ip()), address.port())
 }
@@ -351,8 +415,17 @@ pub struct TcpStream {
 
 impl TcpStream {
     fn socket<R>(&self, f: impl FnOnce(&mut tcp::Socket<'static>) -> R) -> R {
+        self.socket_heard(|socket, _| f(socket))
+    }
+
+    /// As [`Self::socket`], with when the connection last heard from its peer.
+    fn socket_heard<R>(
+        &self,
+        f: impl FnOnce(&mut tcp::Socket<'static>, Option<Instant>) -> R,
+    ) -> R {
         let mut net = self.shared.lock();
-        let result = f(net.sockets.get_mut::<tcp::Socket>(self.handle));
+        let heard = net.heard.get(&self.handle).copied();
+        let result = f(net.sockets.get_mut::<tcp::Socket>(self.handle), heard);
         drop(net);
         self.shared.poke.notify_one();
         result
@@ -392,14 +465,18 @@ impl AsyncWrite for TcpStream {
         cx: &mut Context<'_>,
         buf: &[u8],
     ) -> Poll<io::Result<usize>> {
-        self.socket(|socket| {
+        self.socket_heard(|socket, heard| {
             if !socket.may_send() && !opening(socket) {
                 return Poll::Ready(Err(io::ErrorKind::BrokenPipe.into()));
             }
             if socket.can_send() {
+                let first = socket.send_queue() == 0;
                 let sent = socket
                     .send_slice(buf)
                     .map_err(|err| io::Error::other(err.to_string()))?;
+                if let Some(heard) = heard.filter(|_| first && sent > 0) {
+                    socket.set_timeout(Some(time_to_answer(heard)));
+                }
                 return Poll::Ready(Ok(sent));
             }
             socket.register_send_waker(cx.waker());
