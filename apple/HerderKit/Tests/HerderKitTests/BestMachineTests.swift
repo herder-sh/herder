@@ -64,6 +64,93 @@ import SwiftUI
         #expect(BestMachine.session(of: waiting, in: machines) == nil)
     }
 
+    @Test func onlyANewerHubIsSentImagesAndFiles() {
+        var hub = Self.machines()[1]
+        #expect(!BestMachine.takesAttachments(hub))
+        for (version, takes) in [("0.31.1", false), ("0.32.0", false), ("0.32.1", true), ("0.33.0", true), ("1.0.0", true)] {
+            hub.herderVersion = version
+            #expect(BestMachine.takesAttachments(hub) == takes, "\(version)")
+        }
+    }
+
+    /// A draft of the api project, and drafts that hold what it was sent with.
+    private let draft = Draft(hostId: "box", projectId: "p-api")
+    private let image = Herder.Image(mediaType: "image/png", data: Data([1, 2, 3]))
+    private let drafts = PromptDrafts(directory: FileManager.default.temporaryDirectory
+        .appendingPathComponent("drafts-\(UUID().uuidString)", isDirectory: true))
+
+    private func fleet(placements: [Placement]) throws -> Fleet {
+        guard case .opened(let fleet) = Profile.open(at: temporaryProfile(), client: "test") else {
+            throw CancellationError()
+        }
+        fleet.setMachinesForTesting(Self.machines(placements: placements))
+        return fleet
+    }
+
+    private func hold(as placement: PlacementId?, for hub: HostId = "h-hub") {
+        drafts.hold(.init(text: "fix it", images: [image]), from: draft, for: hub)
+        if let placement { drafts.took(placement, for: draft.key) }
+    }
+
+    @Test func aRequestIsHeldWhileItWaitsAndDoneWithOncePlaced() throws {
+        hold(as: "pl1")
+        let waiting = Self.placement(.waiting(reason: .noRoom, message: "full"))
+        let fleet = try fleet(placements: [waiting])
+        fleet.settlePlacements(in: drafts)
+        fleet.settle(draft.key, "pl1", listed: [waiting], in: drafts)
+        #expect(drafts.requests[draft.key]?.placement == "pl1")
+        fleet.setMachinesForTesting(Self.machines(placements: [Self.placement(.placed(hostId: "box", sessionId: "s1"))]))
+        fleet.settlePlacements(in: drafts)
+        #expect(drafts.requests.isEmpty)
+        #expect(drafts.load(draft.key) == nil)
+        #expect(fleet.toast == nil)
+    }
+
+    @Test func aRequestItsHubForgotGoesBackInItsDraft() throws {
+        hold(as: "pl1")
+        let fleet = try fleet(placements: [])
+        // Not on the machines' lists alone: a hub just connected has not sent its own yet.
+        fleet.settlePlacements(in: drafts)
+        #expect(drafts.requests[draft.key]?.placement == "pl1")
+        fleet.settle(draft.key, "pl1", listed: [], in: drafts)
+        #expect(drafts.load(draft.key)?.text == "fix it")
+        #expect(drafts.load(draft.key)?.herderImages == [image])
+        #expect(fleet.toast?.text == "Your message is back in its draft")
+    }
+
+    @Test func aRequestTheAppQuitOnOrWhoseHubIsGoneGoesBackInItsDraft() throws {
+        let fleet = try fleet(placements: [])
+        for (placement, hub) in [(nil, "h-hub"), ("pl1", "h-gone")] as [(PlacementId?, HostId)] {
+            hold(as: placement, for: hub)
+            fleet.settlePlacements(in: drafts)
+            #expect(drafts.requests.isEmpty)
+            #expect(drafts.load(draft.key)?.text == "fix it")
+            drafts.save(.init(text: "", images: []), for: draft.key)
+        }
+    }
+
+    @Test func aRequestTheHubNeverGotGoesBackInItsDraft() async throws {
+        let fleet = try fleet(placements: [])
+        drafts.save(.init(text: "And another thing.", images: [], draft: draft), for: draft.key)
+        let spec = PlacementSpec(projectId: "p-api", provider: "claude", model: nil, permissionMode: .ask, needs: [],
+                                 prompt: "fix it", images: [image], files: [])
+        // No profile knows this hub, so the client refuses to send to it.
+        let request = fleet.place(spec, from: draft, on: "h-hub", drafts: drafts)
+        #expect(drafts.held(draft.key)?.herderImages == [image])
+        // Still on its way, so nothing settles it.
+        fleet.settlePlacements(in: drafts)
+        #expect(drafts.requests[draft.key] != nil)
+        guard case .failure = await request.value else {
+            Issue.record("a hub no profile knows took the request")
+            return
+        }
+        #expect(fleet.placing.isEmpty)
+        #expect(drafts.requests.isEmpty)
+        #expect(drafts.load(draft.key)?.text == "fix it\n\nAnd another thing.")
+        #expect(drafts.load(draft.key)?.herderImages == [image])
+        #expect(fleet.toast?.failed == true)
+    }
+
     #if os(macOS)
     /// The draft with a request of yours waiting on Best machine, with why and Cancel, at the
     /// Mac's width and the iPhone's, in light and dark; with `HERDER_SCREENSHOT_DIR` set, written
