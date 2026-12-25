@@ -1504,6 +1504,103 @@ async fn start_hands_an_item_to_the_persons_agent_once() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_item_an_agent_works_on_runs_once_and_stays_its_persons() {
+    let tmp = tempfile::tempdir().unwrap();
+    let basecamp = FakeBasecamp::start();
+    // One for herder's agent, which bob shares, and one of bob's own.
+    basecamp.add_in(
+        BASECAMP_PROJECT,
+        44,
+        "Fix the login redirect",
+        vec![HERDER, BOB],
+    );
+    basecamp.add_in(SIDE_PROJECT, 45, "Write the release notes", vec![BOB]);
+    let hub = Hub::start(&tmp.path().join("hub"), &basecamp.base).await;
+    let (bob, bob_client) = hub.member(tmp.path(), "bob").await;
+    hub.connect(
+        Tracker::Basecamp,
+        ConnectionMethod::Oauth,
+        &basecamp_secret(),
+        basecamp_link(),
+    )
+    .await;
+    hub.connect_yours(
+        &bob,
+        Tracker::Basecamp,
+        &basecamp_secret_with("bob-token"),
+        bob_link(),
+    );
+    let command = CommandBody::SetPersonalAgentEnabled { enabled: true };
+    hub.client.send(HostId::new("hub"), command).await.unwrap();
+
+    // Two of bob's devices pressing Start at once make one task; the other is refused.
+    let phone = Client::open(
+        tmp.path().join("bob-phone").display().to_string(),
+        "test".into(),
+    )
+    .unwrap();
+    authenticator::sign_in(
+        &hub.auth,
+        &phone,
+        vec![hub.addr.to_string()],
+        &hub.fingerprint,
+        "bob",
+    )
+    .await
+    .unwrap();
+    let (one, two) = tokio::join!(
+        start(&bob_client, Tracker::Basecamp, "45", None),
+        start(&phone, Tracker::Basecamp, "45", None),
+    );
+    let refused = |result: &Result<TrackerTask, herder_client_core::Error>| {
+        matches!(result, Err(herder_client_core::Error::Rejected { info })
+            if info.code == ErrorCode::Conflict)
+    };
+    assert!(
+        one.is_ok() != two.is_ok() && (refused(&one) || refused(&two)),
+        "{one:?} {two:?}"
+    );
+
+    // An item bob starts before the project takes tasks from it is his agent's task: once
+    // the project takes it, its own runs leave it.
+    let native = start(&bob_client, Tracker::Basecamp, "44", Some(project()))
+        .await
+        .unwrap();
+    let ledger = hub
+        .store
+        .lock()
+        .unwrap()
+        .ledger(&UserId::new(bob.as_str()))
+        .unwrap();
+    assert_eq!(ledger.len(), 2, "{ledger:#?}");
+    hub.link(basecamp_source(), 2, "Do the task.").await;
+    hub.tasks_when(|tasks| {
+        tasks
+            .iter()
+            .any(|t| t.task.task_id == "44" && t.state == TaskState::Running)
+    })
+    .await;
+    // Polls later (every 200 ms here), still no run of it.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let runs = hub
+        .store
+        .lock()
+        .unwrap()
+        .task_runs(Tracker::Basecamp, "44")
+        .unwrap();
+    assert!(runs.is_empty(), "{runs:#?}");
+
+    // Alice sees the item under way, but not bob's task.
+    let alices = hub.tasks().await;
+    let item = alices.iter().find(|t| t.task.task_id == "44").unwrap();
+    assert_eq!(item.state, TaskState::Running);
+    assert_eq!(item.entry_id, None, "{item:#?}");
+    let bobs = tasks_of(&bob_client).await;
+    let item = bobs.iter().find(|t| t.task.task_id == "44").unwrap();
+    assert_eq!(item.entry_id, native.entry_id);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_person_starts_their_linked_and_unlinked_tasks_by_hand() {
     let tmp = tempfile::tempdir().unwrap();
     let basecamp = FakeBasecamp::start();
