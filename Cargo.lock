@@ -2938,6 +2938,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "ulid",
+ "unicode-general-category",
  "ureq",
  "url",
  "uuid",

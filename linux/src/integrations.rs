@@ -2801,8 +2801,12 @@ impl BotPage {
         });
         group.add(&provider);
 
-        // Model, of the provider's catalog.
-        let models = model_choices(defaults.provider.as_ref(), defaults.model.as_deref());
+        // Model, of those the machine offers for the provider.
+        let models = model_choices(
+            machine,
+            defaults.provider.as_ref(),
+            defaults.model.as_deref(),
+        );
         let mut labels = vec!["Provider’s default".to_owned()];
         labels.extend(models.iter().map(|(_, name)| name.clone()));
         let at = defaults
@@ -2964,19 +2968,19 @@ fn provider_name(provider: &Provider) -> String {
     )
 }
 
-/// The models a bot's Model menu offers, as (id, name): the provider's catalog, then the bot's
-/// own model when the catalog no longer lists it.
-fn model_choices(provider: Option<&Provider>, model: Option<&str>) -> Vec<(String, String)> {
+/// The models a bot's Model menu offers, as (id, name): those its machine offers for the
+/// provider, then the bot's own model when they leave it out.
+fn model_choices(
+    machine: &Machine,
+    provider: Option<&Provider>,
+    model: Option<&str>,
+) -> Vec<(String, String)> {
     let mut models: Vec<(String, String)> = provider
-        .and_then(herder_client_core::catalog_entry)
-        .map(|entry| {
-            entry
-                .models
-                .iter()
-                .map(|m| (m.id.to_owned(), m.name.to_owned()))
-                .collect()
-        })
-        .unwrap_or_default();
+        .map(|provider| herder_client_core::offered_models(machine, provider))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|m| (m.id, m.name))
+        .collect();
     if let Some(model) = model
         && !models.iter().any(|(id, _)| id == model)
     {
@@ -3050,12 +3054,45 @@ mod tests {
         }
     }
 
+    /// The Model menu offers the models the bot's machine serves, else the bundled ones.
+    #[test]
+    fn a_bots_model_menu_offers_its_machines_served_models() {
+        let claude = Provider::Claude;
+        let mut machine = crate::lists::tests::machine("h1", "box", Vec::new());
+        let ids = |machine: &Machine| -> Vec<String> {
+            model_choices(machine, Some(&claude), None)
+                .into_iter()
+                .map(|(id, _)| id)
+                .collect()
+        };
+        assert_eq!(ids(&machine)[0], "opus");
+        machine.providers = vec![herder_protocol::ProviderStatus {
+            provider: claude.clone(),
+            installed: true,
+            version: None,
+            latest_version: None,
+            binary: None,
+            can_install: false,
+            can_update: false,
+            models: vec![herder_protocol::ProviderModel {
+                id: "claude-opus-9".into(),
+                name: "Claude Opus 9".into(),
+                detail: None,
+            }],
+        }];
+        assert_eq!(
+            model_choices(&machine, Some(&claude), None),
+            [("claude-opus-9".to_owned(), "Claude Opus 9".to_owned())]
+        );
+    }
+
     /// The Model menu names a bot's model, even one the catalog no longer lists.
     #[test]
     fn a_bots_model_reads_as_its_name_even_once_dropped() {
         let claude = Provider::Claude;
+        let machine = crate::lists::tests::machine("h1", "box", Vec::new());
         let names = |model: &str| {
-            model_choices(Some(&claude), Some(model))
+            model_choices(&machine, Some(&claude), Some(model))
                 .into_iter()
                 .find(|(id, _)| id == model)
                 .map(|(_, name)| name)

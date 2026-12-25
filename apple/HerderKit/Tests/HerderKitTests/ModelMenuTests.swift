@@ -12,13 +12,28 @@ struct ModelCatalogTests {
             offersDefault: false)
         #expect(groups.map(\.provider) == ["claude", "codex", "zed"])
         #expect(groups[0].models.map(\.id) == [
-            "claude-opus-5-6", "claude-sonnet-5-6", "claude-fable-5-2", "claude-haiku-5-5",
+            "opus", "claude-opus-5-6", "claude-sonnet-5-6", "claude-fable-5-2", "claude-mythos-5-2",
+            "claude-haiku-5-5",
             "claude-3-7", "claude-opus-4-1",
         ])
         #expect(groups[1].models.map(\.id) == ["gpt-6.1-sol", "gpt-6-luna"])
         // No catalog for the provider: its default is the one choice.
         #expect(groups[2].models.map(\.id) == [""])
         #expect(groups[2].models[0].name == "Zed default")
+    }
+
+    @Test func aMachinesServedModelsReplaceTheBundledOnes() {
+        let served = [ProviderModel(id: "claude-opus-9", name: "Claude Opus 9", detail: "Most capable")]
+        let groups = ModelCatalog.groups(
+            providers: ["claude", "codex"], current: nil, used: [:], offersDefault: false,
+            served: ["claude": served, "codex": []])
+        #expect(groups[0].models == [ModelCatalog.Model(id: "claude-opus-9", name: "Claude Opus 9", detail: "Most capable")])
+        // A served model reads by its served name, where it is passed.
+        let sol9 = ModelCatalog.Model(id: "gpt-9-sol", name: "GPT-9 Sol")
+        #expect(ModelCatalog.name("gpt-9-sol", provider: "codex") == "gpt-9-sol")
+        #expect(ModelCatalog.name("gpt-9-sol", provider: "codex", served: [sol9]) == "GPT-9 Sol")
+        // A provider served nothing keeps the bundled catalog.
+        #expect(groups[1].models.map(\.id) == ["gpt-6.1-sol", "gpt-6-luna"])
     }
 
     @Test func draftsOfferEachProvidersDefault() {
@@ -35,7 +50,7 @@ struct ModelCatalogTests {
         #expect(ModelCatalog.filter(groups, "").map(\.provider) == ["claude", "codex"])
         let opus = ModelCatalog.filter(groups, "claude OPUS")
         #expect(opus.map(\.provider) == ["claude"])
-        #expect(opus[0].models.map(\.id) == ["claude-opus-5-6"])
+        #expect(opus[0].models.map(\.id) == ["opus", "claude-opus-5-6"])
         #expect(ModelCatalog.filter(groups, "codex").first?.models.count == 3)
         #expect(ModelCatalog.filter(groups, "gpt-6.1").flatMap(\.models).map(\.id) == ["gpt-6.1-sol"])
         #expect(ModelCatalog.filter(groups, "nothing like it").isEmpty)
@@ -48,11 +63,13 @@ struct ModelCatalogTests {
         #expect(ModelCatalog.name("claude-opus-4-5", provider: "claude") == "Claude Opus 4.5")
         #expect(ModelCatalog.name("claude-sonnet-4-5-20250929", provider: "claude") == "Claude Sonnet 4.5")
         #expect(ModelCatalog.name("claude-opus-4", provider: "claude") == "Claude Opus 4")
+        #expect(ModelCatalog.name("claude-mythos-5-1", provider: "claude") == "Claude Mythos 5.1")
         #expect(ModelCatalog.name("claude-sonnet-4-5-20250929-preview", provider: "claude")
             == "claude-sonnet-4-5-20250929-preview")
         #expect(ModelCatalog.name("", provider: "opencode") == "OpenCode default")
         // Beside the provider's logo the composer leaves the provider's name out.
         #expect(ModelCatalog.shortName("claude-opus-5-6", provider: "claude") == "Opus 5.6")
+        #expect(ModelCatalog.shortName("opus", provider: "claude") == "Opus (latest)")
         #expect(ModelCatalog.shortName("", provider: "claude") == "Default")
         #expect(ModelCatalog.shortName("gpt-6-luna", provider: "codex") == "GPT-6 Luna")
         #expect(ModelCatalog.shortName("custom-1", provider: "codex") == "custom-1")
@@ -220,7 +237,7 @@ struct DraftModelTests {
             Account(accountId: "gpt", provider: "codex", label: "gpt", configDir: nil, email: nil, usage: []),
         ]
         let fleet = try #require(makeFleet([host]))
-        #expect(fleet.draftChoice(on: "h", projectId: "p") == .init(provider: "claude", model: "claude-opus-5-6"))
+        #expect(fleet.draftChoice(on: "h", projectId: "p") == .init(provider: "claude", model: "opus"))
         #expect(Set(fleet.providers(on: "h")) == ["claude", "codex"])
         let groups = fleet.modelGroups(on: "h", providers: fleet.providers(on: "h"),
                                        current: fleet.draftChoice(on: "h", projectId: "p"), offersDefault: true)
@@ -258,7 +275,7 @@ struct DraftModelTests {
         let fleet = try #require(makeFleet([both, claudeOnly]))
         let codex = ModelCatalog.Choice(provider: "codex", model: "gpt-6-luna")
         #expect(fleet.draftChoice(codex, movedTo: "a", projectId: nil) == codex)
-        #expect(fleet.draftChoice(codex, movedTo: "b", projectId: nil) == .init(provider: "claude", model: "claude-opus-5-6"))
+        #expect(fleet.draftChoice(codex, movedTo: "b", projectId: nil) == .init(provider: "claude", model: "opus"))
         let sonnet = ModelCatalog.Choice(provider: "claude", model: "claude-sonnet-5-5")
         #expect(fleet.draftChoice(sonnet, movedTo: "b", projectId: nil) == sonnet)
     }
@@ -274,7 +291,7 @@ struct DraftModelTests {
         fleet.setMachinesForTesting([air])
         // What the draft does as the machine's providers change.
         let choice = fleet.draftChoice(empty, movedTo: "air", projectId: nil)
-        #expect(choice == .init(provider: "claude", model: "claude-opus-5-6"))
+        #expect(choice == .init(provider: "claude", model: "opus"))
         #expect(fleet.defaultAccount(on: "air", projectId: nil, provider: choice.provider)?.accountId == "vault-work")
         #expect(Fleet.noAccount(on: "MacBookAir", provider: "codex") == "MacBookAir has no Codex account.")
     }

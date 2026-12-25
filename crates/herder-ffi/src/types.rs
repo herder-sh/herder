@@ -27,8 +27,8 @@ use herder_protocol::{
     PersonId, PersonInfo, PersonPasskey, PersonalAgent, PersonalFact, Placement, PlacementId,
     PlacementSpec, PlacementState, PrState, Pressure, Project, ProjectDiscovery, ProjectId,
     ProjectTaskSettings, PromptFile, PromptId, Provider, ProviderBinary, ProviderLogin,
-    ProviderLoginState, ProviderReload, ProviderStatus, PublishedArtifact, PullRequest,
-    PushEnvironment, PushRegistration, QuestionId, QueuedPrompt, RefusedPasskey,
+    ProviderLoginState, ProviderModel, ProviderReload, ProviderStatus, PublishedArtifact,
+    PullRequest, PushEnvironment, PushRegistration, QuestionId, QueuedPrompt, RefusedPasskey,
     RegistrationResponse, Relay, RelayGrant, RemoteAccess, RemoteAccessSettings, ResourceSettings,
     ReviewStatus, Role, Route, RouteState, RouteStatus, RunFor, RunId, RunRef, RunState, Schedule,
     ScheduleId, ScheduleRun, ScheduleSpec, ScheduleSummary, ScheduleTime, ScheduledJobs,
@@ -2268,6 +2268,16 @@ pub struct ProviderStatus {
     pub binary: Option<String>,
     pub can_install: bool,
     pub can_update: bool,
+    #[uniffi(default)]
+    pub models: Vec<ProviderModel>,
+}
+
+#[uniffi::remote(Record)]
+pub struct ProviderModel {
+    pub id: String,
+    pub name: String,
+    #[uniffi(default)]
+    pub detail: Option<String>,
 }
 
 #[uniffi::remote(Enum)]

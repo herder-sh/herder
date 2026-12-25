@@ -218,17 +218,22 @@ impl App {
         models
     }
 
-    /// Catalog models for `account`'s provider, then the ones this machine has used.
+    /// The models the machine offers for `account`'s provider, then the ones it has used.
     pub fn catalog_models(&self, key: &SessionKey, account: &Account) -> Vec<String> {
-        let mut models: Vec<String> = herder_client_core::catalog_entry(&account.provider)
-            .map(|entry| {
-                entry
-                    .models
-                    .iter()
-                    .map(|model| model.id.to_owned())
-                    .collect()
-            })
-            .unwrap_or_default();
+        let mut models: Vec<String> = match self
+            .machines
+            .iter()
+            .find(|machine| machine.host_id == key.host_id)
+        {
+            Some(machine) => herder_client_core::offered_models(machine, &account.provider)
+                .into_iter()
+                .map(|model| model.id)
+                .collect(),
+            // A machine not listed yet offers the bundled models.
+            None => herder_client_core::catalog_entry(&account.provider)
+                .map(|entry| entry.models.iter().map(|m| m.id.to_owned()).collect())
+                .unwrap_or_default(),
+        };
         for recent in self.recent_models(key, account) {
             if !models.contains(&recent) {
                 models.push(recent);
@@ -503,6 +508,43 @@ mod tests {
         assert_eq!(
             (switch.model.as_str(), switch.editing),
             ("claude-sonnet", true)
+        );
+    }
+
+    #[test]
+    fn the_models_a_machines_daemon_serves_are_offered() {
+        let mut app = app();
+        let accounts = app.machines[0].accounts.clone();
+        let provider = accounts[0].provider.clone();
+        app.machines[0].providers = vec![herder_protocol::ProviderStatus {
+            provider: provider.clone(),
+            installed: true,
+            version: None,
+            latest_version: None,
+            binary: None,
+            can_install: false,
+            can_update: false,
+            models: vec![herder_protocol::ProviderModel {
+                id: "served-model".into(),
+                name: "Served".into(),
+                detail: None,
+            }],
+        }];
+        let models = app.catalog_models(&key("h1", "s2"), &accounts[0]);
+        assert_eq!(models.first().map(String::as_str), Some("served-model"));
+    }
+
+    #[test]
+    fn a_machine_not_listed_yet_offers_the_bundled_models() {
+        let app = app();
+        let account = app.machines[0].accounts[0].clone();
+        let bundled: Vec<String> = herder_client_core::catalog_entry(&account.provider)
+            .map(|entry| entry.models.iter().map(|m| m.id.to_owned()).collect())
+            .unwrap_or_default();
+        assert!(!bundled.is_empty());
+        assert_eq!(
+            app.catalog_models(&key("elsewhere", "s9"), &account),
+            bundled
         );
     }
 

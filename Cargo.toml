@@ -116,6 +116,7 @@ toml_edit = "0.25"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 ulid = "3"
+unicode-general-category = "1"
 # 3.6 sends with aws-lc-rs for its `rustls` feature, which sentry's `rustls-no-provider` turns
 # on; aws-lc-sys builds C with cmake, which the static musl, iOS and Flatpak builds avoid.
 ureq = "~3.5"

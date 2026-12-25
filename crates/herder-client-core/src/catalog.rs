@@ -1,7 +1,8 @@
 //! The providers herder can add, and the models each one offers, so the TUI and the apps
-//! stay on one list.
+//! stay on one list. The lists here are bundled for a machine whose daemon has no live model
+//! catalog: [`offered_models`] prefers the one it serves.
 
-use herder_protocol::Provider;
+use herder_protocol::{Provider, ProviderModel};
 
 use crate::Machine;
 
@@ -30,10 +31,16 @@ pub struct CatalogEntry {
 }
 
 const CLAUDE: &[CatalogModel] = &[
+    // The Claude CLI's alias for its newest Opus, so new sessions follow Opus releases.
+    CatalogModel {
+        id: "opus",
+        name: "Claude Opus (latest)",
+        detail: Some("Most capable"),
+    },
     CatalogModel {
         id: "claude-opus-5-6",
         name: "Claude Opus 5.6",
-        detail: Some("Most capable"),
+        detail: None,
     },
     CatalogModel {
         id: "claude-sonnet-5-6",
@@ -44,6 +51,11 @@ const CLAUDE: &[CatalogModel] = &[
         id: "claude-fable-5-2",
         name: "Claude Fable 5.2",
         detail: None,
+    },
+    CatalogModel {
+        id: "claude-mythos-5-2",
+        name: "Claude Mythos 5.2",
+        detail: Some("Verified organizations only"),
     },
     CatalogModel {
         id: "claude-haiku-5-5",
@@ -118,7 +130,7 @@ const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         provider: Provider::Claude,
         display_name: "Claude",
-        default_model: "claude-opus-5-6",
+        default_model: "opus",
         models: CLAUDE,
     },
     CatalogEntry {
@@ -155,6 +167,33 @@ pub fn provider_catalog() -> &'static [CatalogEntry] {
 /// The catalog row for `provider`, if herder names one.
 pub fn catalog_entry(provider: &Provider) -> Option<&'static CatalogEntry> {
     CATALOG.iter().find(|entry| entry.provider == *provider)
+}
+
+/// The models a picker offers for `provider` on `machine`: those its daemon serves from the
+/// live model catalog, else the bundled ones.
+pub fn offered_models(machine: &Machine, provider: &Provider) -> Vec<ProviderModel> {
+    let served = machine
+        .providers
+        .iter()
+        .find(|status| status.provider == *provider)
+        .map(|status| status.models.clone())
+        .unwrap_or_default();
+    if !served.is_empty() {
+        return served;
+    }
+    catalog_entry(provider)
+        .map(|entry| {
+            entry
+                .models
+                .iter()
+                .map(|model| ProviderModel {
+                    id: model.id.to_owned(),
+                    name: model.name.to_owned(),
+                    detail: model.detail.map(str::to_owned),
+                })
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// The next account id for `provider` that is not in `taken`: `cursor`, then `cursor-2`.
@@ -344,6 +383,7 @@ pub(crate) mod tests {
                     binary: Some(provider.as_str().into()),
                     can_install: true,
                     can_update: true,
+                    models: Vec::new(),
                 })
                 .collect(),
             needs: Vec::new(),
@@ -413,9 +453,50 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_machine_offers_its_daemons_models_else_the_bundled_ones() {
+        let mut box_ = machine(
+            "b",
+            "box",
+            &[Provider::Claude],
+            &[(&Provider::Claude, "2.1.0")],
+        );
+        let bundled = offered_models(&box_, &Provider::Claude);
+        assert_eq!(bundled[0].id, "opus");
+        assert_eq!(bundled.len(), CLAUDE.len());
+        let served = vec![ProviderModel {
+            id: "claude-opus-9".into(),
+            name: "Claude Opus 9".into(),
+            detail: None,
+        }];
+        box_.providers[0].models = served.clone();
+        assert_eq!(offered_models(&box_, &Provider::Claude), served);
+        // A provider the daemon serves nothing for keeps its bundled list.
+        assert_eq!(offered_models(&box_, &Provider::Cursor)[0].id, "auto");
+    }
+
+    #[test]
+    fn claude_starts_on_its_newest_opus() {
+        assert_eq!(
+            catalog_entry(&Provider::Claude).unwrap().default_model,
+            "opus"
+        );
+    }
+
+    #[test]
     fn cursor_has_named_models() {
         let entry = catalog_entry(&Provider::Cursor).unwrap();
         assert!(entry.models.len() > 1);
         assert!(entry.models.iter().any(|model| model.id == "composer-2.5"));
+    }
+
+    #[test]
+    fn claude_offers_mythos_and_says_who_can_use_it() {
+        let entry = catalog_entry(&Provider::Claude).unwrap();
+        let mythos = entry
+            .models
+            .iter()
+            .find(|model| model.id == "claude-mythos-5-2")
+            .unwrap();
+        assert_eq!(mythos.detail, Some("Verified organizations only"));
     }
 }
