@@ -53,8 +53,8 @@ struct ApprovalTests {
     }
 
     /// A terminal's login as its machine tells of it.
-    static func login(_ login: ApprovalRequest.Login?) -> ApprovalRequest {
-        ApprovalRequest(kind: .login, name: "trash-can-01", code: "K7Q4PD", fingerprint: fingerprint,
+    static func login(_ login: HerderKit.ApprovalRequest.Login?) -> HerderKit.ApprovalRequest {
+        HerderKit.ApprovalRequest(kind: .login, name: "trash-can-01", code: "K7Q4PD", fingerprint: fingerprint,
                         hosts: ["10.0.4.21:7447"], login: login)
     }
 
