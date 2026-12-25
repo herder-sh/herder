@@ -152,7 +152,7 @@ async fn a_write_the_suspension_interrupts_gets_the_whole_limit() {
     let (mut path, mut near, _far) = Path::open().await;
     path.run(Duration::from_secs(3)).await;
     near.write_all(b"ping").await.unwrap();
-    // The write reaches the server, which hears from the device, but its answer is lost.
+    // The write reaches the server, which hears from the device, but no answer is back yet.
     path.run(TICK * 2).await;
     path.flying.clear();
     tokio::time::advance(Duration::from_secs(13)).await;
@@ -166,7 +166,7 @@ async fn a_tunnel_silent_since_a_suspension_is_noticed_in_time_after_a_write() {
     tokio::time::advance(Duration::from_secs(6)).await;
     path.cut = true;
     let resumed = tokio::time::Instant::now();
-    path.run(Duration::from_secs(8)).await;
+    path.run(Duration::from_secs(7)).await;
     near.write_all(b"ping").await.unwrap();
     while open(&near) {
         path.run(TICK).await;

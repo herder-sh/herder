@@ -308,10 +308,12 @@ impl Net {
             return;
         }
         self.polled = now;
-        for (handle, heard) in &mut self.heard {
-            *heard = now;
-            if !self.dropped.contains(handle) {
-                let socket = self.sockets.get_mut::<tcp::Socket>(*handle);
+        for (handle, socket) in self.sockets.iter_mut() {
+            if let smoltcp::socket::Socket::Tcp(socket) = socket
+                && let Some(heard) = self.heard.get_mut(&handle)
+                && !self.dropped.contains(&handle)
+            {
+                *heard = now;
                 socket.set_timeout(Some(SILENCE));
             }
         }
