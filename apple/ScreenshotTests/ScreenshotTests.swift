@@ -544,6 +544,7 @@ final class ScreenshotTests: XCTestCase {
         guard hubSection("Overview") else { return }
         let link = app.descendants(matching: .any)["skills-link"].firstMatch
         guard wait(link, "Skills link") else { return }
+        uncover(link)
         reveal(link)
         press(link)
         guard wait(app.staticTexts["review-pr"].firstMatch, "the skill library") else { return }
@@ -689,8 +690,13 @@ final class ScreenshotTests: XCTestCase {
         }
         press(chip)
         settle()
-        shoot("mac-activity-done", screen: true)
         let claude = job("job-install-claude-studio")
+        // The chip can still hold a popover that left the tree; the press then closed it.
+        if !claude.waitForExistence(timeout: 3) {
+            press(chip)
+            settle()
+        }
+        shoot("mac-activity-done", screen: true)
         guard wait(claude, "Claude on studio updated") else { return closeActivity() }
         press(claude)
         if wait(app.descendants(matching: .any)["job-terminal"].firstMatch, "update terminal") {
@@ -809,15 +815,12 @@ final class ScreenshotTests: XCTestCase {
             let save = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Add to'")).firstMatch
             if wait(save, "Add to machines") { press(save) }
             settle()
-            #if os(iOS)
-            // A sheet it couldn't save, its name lost to a banner, stays over the list, whose
-            // rows the next steps press. (The Mac's sheet stays in the tree as it closes.)
-            if !gone(app.descendants(matching: .any)["mcp-name"].firstMatch, "notion added") { dismiss() }
-            #endif
         }
         let linear = app.descendants(matching: .any)["mcp-server-linear"].firstMatch
         if wait(linear, "linear server") {
             reveal(linear)
+            // A sheet that couldn't save (its name lost to a banner) stays over the row.
+            guard shown(linear) else { missed.append("linear server shown"); return }
             press(linear)
             settle()
             shoot(platform("mcp-edit"))
@@ -1035,6 +1038,21 @@ final class ScreenshotTests: XCTestCase {
         press(tab)
         settle()
         return true
+    }
+
+    /// Scrolls `element` out from under Hub's tabs, pinned over its sections. A section keeps
+    /// where it was scrolled to, and a row under the tabs counts as hittable, yet a tap on it
+    /// goes elsewhere.
+    private func uncover(_ element: XCUIElement) {
+        let tabs = app.descendants(matching: .any)["hub-area-tabs"].firstMatch
+        for _ in 0..<6 where element.exists && tabs.exists && element.frame.minY < tabs.frame.maxY {
+            #if os(iOS)
+            app.swipeDown()
+            #else
+            app.scrollViews.firstMatch.scroll(byDeltaX: 0, deltaY: 250)
+            #endif
+            Thread.sleep(forTimeInterval: 0.5)
+        }
     }
 
     /// A session's row: one button labelled with its state, title, age and activity.
