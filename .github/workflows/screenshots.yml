@@ -4,6 +4,10 @@ name: screenshots
 # iOS app on an iPhone and an iPad simulator and the macOS app with the screenshot UI tests in
 # apple/ScreenshotTests, and uploads the PNGs as the `screenshots` artifact. Run it by hand to
 # refresh the site's images; it also runs when the demo or the tests change.
+#
+# The apps build once; each walk then runs on a runner of its own, the iPhone's in two halves, so
+# none runs out of time or shares its machine with another's simulator. A walk that failed can be
+# run again without the others.
 
 on:
   workflow_dispatch:
@@ -26,10 +30,10 @@ env:
   CARGO_PROFILE_RELEASE_STRIP: debuginfo
 
 jobs:
-  screenshots:
-    name: screenshots
+  build:
+    name: screenshots-build
     runs-on: ${{ vars.MAC_RUNNER != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.MAC_RUNNER) || 'macos-latest' }}
-    timeout-minutes: 120
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       # The bindings, the xcframework and the fake daemon, as the `apple` workflow builds and
@@ -66,8 +70,87 @@ jobs:
             crates/herder-ffi/swift/build
             target/debug/examples/fake_daemon
           key: ${{ steps.key.outputs.key }}
+      - name: Install the Metal toolchain (SwiftTerm's renderer needs it)
+        run: xcodebuild -downloadComponent MetalToolchain
+      - name: Install the watchOS platform (the iOS app embeds the watch app)
+        run: apple/scripts/watchos-platform.sh
+      - name: Generate the Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate --spec apple/project.yml
+      - name: Build the apps and the screenshot tests
+        run: |
+          xcodebuild build-for-testing -quiet -skipPackagePluginValidation -project apple/herder.xcodeproj \
+            -scheme herder-iOS-Screenshots -destination "generic/platform=iOS Simulator" \
+            -derivedDataPath "$RUNNER_TEMP/ios" COMPILER_INDEX_STORE_ENABLE=NO
+          xcodebuild build-for-testing -quiet -skipPackagePluginValidation -project apple/herder.xcodeproj \
+            -scheme herder-macOS-Screenshots -destination "platform=macOS,arch=arm64" \
+            -derivedDataPath "$RUNNER_TEMP/mac" \
+            COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO \
+            HERDER_MAC_ENTITLEMENTS="$(apple/scripts/adhoc-entitlements.sh)"
+      # Tarred, as an artifact keeps neither the app bundles' symlinks nor their permissions. The
+      # .xctestrun files name the products relative to their own folder, so they run from anywhere.
+      - name: Pack the apps, the screenshot tests and the fake daemon
+        run: |
+          for app in ios mac; do
+            tar -czf "$RUNNER_TEMP/$app-products.tgz" -C "$RUNNER_TEMP/$app/Build" Products \
+              -C "$GITHUB_WORKSPACE/target/debug/examples" fake_daemon
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: products-ios
+          path: ${{ runner.temp }}/ios-products.tgz
+          compression-level: 0
+          retention-days: 3
+          overwrite: true
+      - uses: actions/upload-artifact@v7
+        with:
+          name: products-mac
+          path: ${{ runner.temp }}/mac-products.tgz
+          compression-level: 0
+          retention-days: 3
+          overwrite: true
+
+  walk:
+    name: screenshots-${{ matrix.part }}
+    needs: build
+    runs-on: ${{ vars.MAC_RUNNER != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.MAC_RUNNER) || 'macos-latest' }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # The iPad is a 13-inch one, the size the App Store listing needs.
+        include:
+          - { part: iphone-sessions, app: ios, test: testPhoneSessions, device: "^iPhone [0-9]+ Pro$" }
+          - { part: iphone-pages, app: ios, test: testPhonePages, device: "^iPhone [0-9]+ Pro$" }
+          - { part: ipad, app: ios, test: testPad, device: "^iPad Pro 13-inch" }
+          - { part: mac, app: mac, test: testMac }
+    env:
+      PART: ${{ matrix.part }}
+      ONLY: ScreenshotTests/${{ matrix.test }}
+    steps:
+      - name: Pick and boot the simulator
+        if: matrix.app == 'ios'
+        env:
+          DEVICE: ${{ matrix.device }}
+        run: |
+          device=$(xcrun simctl list devices available -j |
+            jq -r --arg name "$DEVICE" '[.devices[][] | select(.name | test($name))] | last | .udid')
+          echo "device=$device" >> "$GITHUB_ENV"
+          xcrun simctl boot "$device"
+      # The demo reads its scripts from the checkout it was built in (crates/herder-ffi/fixtures).
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: products-${{ matrix.app }}
+          path: ${{ runner.temp }}
+      - name: Unpack the app, its screenshot tests and the fake daemon
+        run: |
+          tar -xzf "$RUNNER_TEMP"/*-products.tgz -C "$RUNNER_TEMP"
+          echo "xctestrun=$(ls "$RUNNER_TEMP"/Products/*.xctestrun)" >> "$GITHUB_ENV"
       # The runner's display is small; the largest mode it offers gives the Mac window room.
       - name: Enlarge the display
+        if: matrix.part == 'mac'
         run: |
           system_profiler SPDisplaysDataType | grep -iE "resolution|retina|looks like" || true
           brew install jakehilborn/jakehilborn/displayplacer || exit 0
@@ -79,136 +162,115 @@ jobs:
           echo "screen $id, best mode: $mode"
           [ -n "$id" ] && [ -n "$mode" ] && displayplacer "id:$id res:${mode% *} hz:${mode#* } scaling:off origin:(0,0) degree:0" || true
           displayplacer list | grep -E "^(Resolution|Scaling)" || true
-      - name: Install the Metal toolchain (SwiftTerm's renderer needs it)
-        run: xcodebuild -downloadComponent MetalToolchain
-      - name: Install the watchOS platform (the iOS app embeds the watch app)
-        run: apple/scripts/watchos-platform.sh
-      - name: Generate the Xcode project
-        run: |
-          brew install xcodegen
-          xcodegen generate --spec apple/project.yml
-      # The iPad is a 13-inch one, the size the App Store listing needs.
-      - name: Pick and boot the simulators
-        run: |
-          device=$(xcrun simctl list devices available -j |
-            jq -r '[.devices[][] | select(.name | test("^iPhone [0-9]+ Pro$"))] | last | .udid')
-          ipad=$(xcrun simctl list devices available -j |
-            jq -r '[.devices[][] | select(.name | test("^iPad Pro 13-inch"))] | last | .udid')
-          echo "device=$device" >> "$GITHUB_ENV"
-          echo "ipad=$ipad" >> "$GITHUB_ENV"
-          xcrun simctl boot "$device"
-          xcrun simctl boot "$ipad"
-      # Built before the demo starts: its pairing codes expire 10 minutes after it mints them.
-      - name: Build the apps and the screenshot tests
-        run: |
-          xcodebuild build-for-testing -quiet -skipPackagePluginValidation -project apple/herder.xcodeproj \
-            -scheme herder-iOS-Screenshots -destination "platform=iOS Simulator,id=$device" \
-            COMPILER_INDEX_STORE_ENABLE=NO
-          xcodebuild build-for-testing -quiet -skipPackagePluginValidation -project apple/herder.xcodeproj \
-            -scheme herder-macOS-Screenshots -destination "platform=macOS,arch=arm64" \
-            COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO \
-            HERDER_MAC_ENTITLEMENTS="$(apple/scripts/adhoc-entitlements.sh)"
-      - name: Screenshot the iOS app
-        # The iPhone's walk reaches every screen in about 35 minutes on a hosted runner.
-        timeout-minutes: 45
+      # Apart from the walk's own limit: a cold boot's data migration alone can take 7 minutes.
+      - name: Wait for the simulator to boot
+        if: matrix.app == 'ios'
+        timeout-minutes: 15
         run: |
           xcrun simctl bootstatus "$device"
           xcrun simctl status_bar "$device" override --time 9:41 --dataNetwork wifi --wifiBars 3 \
             --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100
-          # A demo fleet per app, so neither sees what the other changed. It runs until stdin closes.
-          (sleep 3600 | target/debug/examples/fake_daemon --demo > "$RUNNER_TEMP/ios-demo.out" &)
-          for _ in $(seq 120); do [ "$(wc -l < "$RUNNER_TEMP/ios-demo.out")" -ge 2 ] && break; sleep 1; done
-          [ "$(wc -l < "$RUNNER_TEMP/ios-demo.out")" -ge 2 ] || { echo "the demo did not start"; exit 1; }
-          # The iPhone app has hung mid-tour, scrolling a transcript, with nothing to say where:
-          # its stacks every minute, the last few kept, show what its main thread was doing.
-          mkdir -p "$RUNNER_TEMP/ios-samples"
-          while sleep 60; do
-            pid=$(pgrep -f '/herder\.app/herder$' | head -1 || true)
-            [ -n "$pid" ] || continue
-            sample "$pid" 3 -mayDie -file "$RUNNER_TEMP/ios-samples/$(date +%H%M%S).txt" > /dev/null 2>&1 || true
-            ls -t "$RUNNER_TEMP"/ios-samples/*.txt 2>/dev/null | tail -n +6 | xargs rm -f || true
-          done &
-          # Not into the iPad's walk, whose app has the same name. And the transcript's own log
-          # (its geometry, each place it kept), which says what moved it frame after frame.
-          trap "kill $! 2>/dev/null; xcrun simctl spawn $device log show --last 60m --style compact \
-            --predicate 'subsystem == \"sh.herder.Herder\" AND category == \"transcript\"' \
-            > $RUNNER_TEMP/ios-samples/transcript.log 2>&1 || true" EXIT
-          TEST_RUNNER_HERDER_PAIR_LINK=$(head -1 "$RUNNER_TEMP/ios-demo.out") \
-          TEST_RUNNER_HERDER_PASSKEY=$(sed -n 2p "$RUNNER_TEMP/ios-demo.out") \
-            xcodebuild test-without-building -quiet -skipPackagePluginValidation -project apple/herder.xcodeproj \
-            -scheme herder-iOS-Screenshots -destination "platform=iOS Simulator,id=$device" \
-            -resultBundlePath "$RUNNER_TEMP/ios.xcresult"
-      - name: Screenshot the iPad app
-        if: success() || failure()
-        timeout-minutes: 15
+      - name: Take the screenshots
+        # The iPhone's whole walk took 35 to 45 minutes; each half, and the others, take less than 25.
+        timeout-minutes: 40
         run: |
-          xcrun simctl bootstatus "$ipad"
-          xcrun simctl status_bar "$ipad" override --time 9:41 --dataNetwork wifi --wifiBars 3 \
-            --batteryState charged --batteryLevel 100
-          (sleep 3600 | target/debug/examples/fake_daemon --demo > "$RUNNER_TEMP/ipad-demo.out" &)
-          for _ in $(seq 120); do [ "$(wc -l < "$RUNNER_TEMP/ipad-demo.out")" -ge 2 ] && break; sleep 1; done
-          [ "$(wc -l < "$RUNNER_TEMP/ipad-demo.out")" -ge 2 ] || { echo "the demo did not start"; exit 1; }
-          TEST_RUNNER_HERDER_PAIR_LINK=$(head -1 "$RUNNER_TEMP/ipad-demo.out") \
-          TEST_RUNNER_HERDER_PASSKEY=$(sed -n 2p "$RUNNER_TEMP/ipad-demo.out") \
-            xcodebuild test-without-building -quiet -skipPackagePluginValidation -project apple/herder.xcodeproj \
-            -scheme herder-iOS-Screenshots -destination "platform=iOS Simulator,id=$ipad" \
-            -resultBundlePath "$RUNNER_TEMP/ipad.xcresult"
-      - name: Screenshot the macOS app
-        if: success() || failure()
-        timeout-minutes: 30
-        run: |
-          (sleep 3600 | target/debug/examples/fake_daemon --demo > "$RUNNER_TEMP/mac-demo.out" &)
-          for _ in $(seq 120); do [ "$(wc -l < "$RUNNER_TEMP/mac-demo.out")" -ge 2 ] && break; sleep 1; done
-          [ "$(wc -l < "$RUNNER_TEMP/mac-demo.out")" -ge 2 ] || { echo "the demo did not start"; exit 1; }
-          TEST_RUNNER_HERDER_PAIR_LINK=$(head -1 "$RUNNER_TEMP/mac-demo.out") \
-          TEST_RUNNER_HERDER_PASSKEY=$(sed -n 2p "$RUNNER_TEMP/mac-demo.out") \
-            xcodebuild test-without-building -quiet -skipPackagePluginValidation -project apple/herder.xcodeproj \
-            -scheme herder-macOS-Screenshots -destination "platform=macOS,arch=arm64" \
-            -resultBundlePath "$RUNNER_TEMP/mac.xcresult"
+          # A demo fleet of its own, so no walk sees what another changed. It runs until stdin
+          # closes. Started last: its pairing codes expire 10 minutes after it mints them.
+          (sleep 3600 | "$RUNNER_TEMP/fake_daemon" --demo > "$RUNNER_TEMP/demo.out" &)
+          for _ in $(seq 120); do [ "$(wc -l < "$RUNNER_TEMP/demo.out")" -ge 2 ] && break; sleep 1; done
+          [ "$(wc -l < "$RUNNER_TEMP/demo.out")" -ge 2 ] || { echo "the demo did not start"; exit 1; }
+          target=herder-macOS-Screenshots destination="platform=macOS,arch=arm64"
+          if [ -n "${device:-}" ]; then
+            target=herder-iOS-Screenshots destination="platform=iOS Simulator,id=$device"
+            # The iPhone app has hung mid-tour, scrolling a transcript, with nothing to say where:
+            # its stacks every minute, the last few kept, show what its main thread was doing.
+            mkdir -p "$RUNNER_TEMP/samples"
+            while sleep 60; do
+              pid=$(pgrep -f '/herder\.app/herder$' | head -1 || true)
+              [ -n "$pid" ] || continue
+              sample "$pid" 3 -mayDie -file "$RUNNER_TEMP/samples/$(date +%H%M%S).txt" > /dev/null 2>&1 || true
+              ls -t "$RUNNER_TEMP"/samples/*.txt 2>/dev/null | tail -n +6 | xargs rm -f || true
+            done &
+            # And the transcript's own log (its geometry, each place it kept), which says what moved
+            # it frame after frame.
+            trap "kill $! 2>/dev/null; xcrun simctl spawn $device log show --last 60m --style compact \
+              --predicate 'subsystem == \"sh.herder.Herder\" AND category == \"transcript\"' \
+              > $RUNNER_TEMP/samples/transcript.log 2>&1 || true" EXIT
+          fi
+          TEST_RUNNER_HERDER_PAIR_LINK=$(head -1 "$RUNNER_TEMP/demo.out") \
+          TEST_RUNNER_HERDER_PASSKEY=$(sed -n 2p "$RUNNER_TEMP/demo.out") \
+            xcodebuild test-without-building -quiet -xctestrun "$xctestrun" -only-testing:"$target/$ONLY" \
+            -destination "$destination" -resultBundlePath "$RUNNER_TEMP/$PART.xcresult"
       - name: Print the failures
         if: failure()
         run: |
-          for bundle in "$RUNNER_TEMP"/*.xcresult; do
-            [ -d "$bundle" ] || continue
-            xcrun xcresulttool get test-results summary --path "$bundle" |
-              jq -r '.testFailures[]? | "\(.testIdentifierString): \(.failureText)"'
-          done
+          bundle="$RUNNER_TEMP/$PART.xcresult"
+          [ -d "$bundle" ] || exit 0
+          xcrun xcresulttool get test-results summary --path "$bundle" |
+            jq -r '.testFailures[]? | "\(.testIdentifierString): \(.failureText)"'
       - name: Export the screenshots
         if: success() || failure()
         shell: bash {0}
         run: |
           mkdir -p screenshots
-          for result in ios ipad mac; do
-            bundle="$RUNNER_TEMP/$result.xcresult"
-            [ -d "$bundle" ] || continue
-            out="$RUNNER_TEMP/$result-attachments"
-            xcrun xcresulttool export attachments --path "$bundle" --output-path "$out"
-            # Each attachment is exported under a generated name; the manifest maps it to the name
-            # the test gave it, such as `mac-home_0_<uuid>.png`.
-            jq -r '.[].attachments[] | [.exportedFileName, .suggestedHumanReadableName] | @tsv' \
-              "$out/manifest.json" | while IFS=$'\t' read -r file name; do
-              # XCTest names a failure's debug attachments after the query, quotes and all,
-              # which upload-artifact refuses.
-              clean=$(echo "$name" | sed -E 's/_[0-9]+_[0-9A-Fa-f-]{36}//' | tr '"`:<>|*?' '_')
-              cp "$out/$file" "screenshots/$clean" || echo "could not copy $file ($name)"
-            done
+          bundle="$RUNNER_TEMP/$PART.xcresult"
+          [ -d "$bundle" ] || exit 0
+          out="$RUNNER_TEMP/attachments"
+          xcrun xcresulttool export attachments --path "$bundle" --output-path "$out"
+          # Each attachment is exported under a generated name; the manifest maps it to the name
+          # the test gave it, such as `mac-home_0_<uuid>.png`.
+          jq -r '.[].attachments[] | [.exportedFileName, .suggestedHumanReadableName] | @tsv' \
+            "$out/manifest.json" | while IFS=$'\t' read -r file name; do
+            # XCTest names a failure's debug attachments after the query, quotes and all,
+            # which upload-artifact refuses.
+            clean=$(echo "$name" | sed -E 's/_[0-9]+_[0-9A-Fa-f-]{36}//' | tr '"`:<>|*?' '_')
+            cp "$out/$file" "screenshots/$clean" || echo "could not copy $file ($name)"
           done
           ls -l screenshots
       - uses: actions/upload-artifact@v7
         if: success() || failure()
         with:
+          name: shots-${{ matrix.part }}
+          path: screenshots
+          if-no-files-found: error
+          overwrite: true
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: xcresult-${{ matrix.part }}
+          path: ${{ runner.temp }}/*.xcresult
+          if-no-files-found: ignore
+          overwrite: true
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: samples-${{ matrix.part }}
+          path: ${{ runner.temp }}/samples
+          if-no-files-found: ignore
+          overwrite: true
+
+  # Every walk's shots in one artifact, which scripts/site-screenshots.sh and
+  # apple/scripts/listing-screenshots.py take. Also when a walk missed a screen: the others' shots
+  # are good, and the names say what is missing.
+  screenshots:
+    name: screenshots
+    needs: [build, walk]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: shots-*
+          path: screenshots
+          merge-multiple: true
+      - uses: actions/upload-artifact@v7
+        with:
           name: screenshots
           path: screenshots
           if-no-files-found: error
-      - uses: actions/upload-artifact@v7
-        if: failure()
-        with:
-          name: screenshots-xcresult
-          path: ${{ runner.temp }}/*.xcresult
-          if-no-files-found: ignore
-      - uses: actions/upload-artifact@v7
-        if: failure()
-        with:
-          name: screenshots-ios-samples
-          path: ${{ runner.temp }}/ios-samples
-          if-no-files-found: ignore
+          overwrite: true
+      - name: Fail unless every walk reached every screen
+        env:
+          RESULT: ${{ needs.walk.result }}
+        run: '[ "$RESULT" = success ] || { echo "the walks: $RESULT"; exit 1; }'
