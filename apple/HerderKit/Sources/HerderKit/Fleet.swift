@@ -57,13 +57,13 @@ public final class Fleet {
     var forkOrigins: [SessionKey: ForkOrigin] = [:]
     /// Sessions being handed off, to the machine they go to; see `handOff`.
     var handoffs: [SessionKey: HostId] = [:]
-    /// The requests for the best machine on their way to the hub, by the key of the draft each
-    /// was sent from.
+    /// The requests for the best machine on their way to the hub, by the id `PromptDrafts` holds
+    /// each by.
     @ObservationIgnored var placing: [String: Task<Result<Placement, any Error>, Never>] = [:]
-    /// The drafts whose request is being cancelled.
-    @ObservationIgnored var cancellingPlacements: Set<String> = []
-    /// The drafts whose hub is being asked whether it still has their request.
-    @ObservationIgnored var askingPlacements: Set<String> = []
+    /// The requests for the best machine being cancelled.
+    @ObservationIgnored var cancellingPlacements: Set<PlacementId> = []
+    /// The requests whose hub is being asked whether it still has them.
+    @ObservationIgnored var askingPlacements: Set<PlacementId> = []
     /// The last command a session refused, until its next command succeeds.
     private(set) var refusals: [SessionKey: String] = [:]
     /// Answers to a batch of questions this device holds, in the order given, until the last of

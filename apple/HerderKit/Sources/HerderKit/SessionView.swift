@@ -1299,27 +1299,18 @@ struct DraftSessionView: View {
                 images = kept.herderImages
                 files = kept.promptFiles
             }
-            // A request of yours still waiting for the project is picked up again, as is one
-            // still on its way to the hub.
-            let pending = BestMachine.pending(for: draft.projectId, in: fleet.machines)
-            request = fleet.placing[draft.key]
-            if pending != nil || request != nil {
-                best = true
-                placement = pending
-                placing = true
-                starting = PromptDrafts.shared.held(draft.key)?.text ?? ""
-            }
+            pickUp()
         }
         // The hub's placements carry the request on, to the session once placed.
         .onChange(of: hub?.placements ?? []) { follow() }
         // What was sent came back to the draft: the hub refused it, or has it no more.
-        .onChange(of: PromptDrafts.shared.returned[draft.key]) { takeBack() }
+        .onChange(of: PromptDrafts.shared.returned[draft.key]) { returned() }
         // Kept a moment after the last keystroke, and at once on leaving; not while the
         // session is starting, so a sent prompt is not kept again.
         .task(id: draftContent) {
             guard starting == nil else { return }
             // At once while a sent prompt may come back: it is put before what is kept here.
-            if PromptDrafts.shared.requests[draft.key] == nil {
+            if !PromptDrafts.shared.holdsAny(from: draft.key) {
                 guard (try? await Task.sleep(for: .milliseconds(300))) != nil else { return }
             }
             PromptDrafts.shared.save(draftContent, for: draft.key)
@@ -1395,10 +1386,12 @@ struct DraftSessionView: View {
     /// Moves to the picked project, taking the prompt along; the draft left behind is forgotten.
     private func move(to picked: Draft) {
         guard picked.key != draft.key else { return }
-        PromptDrafts.shared.move(PromptDrafts.Content(text: text, images: images, draft: picked), from: draft.key, to: picked.key)
+        PromptDrafts.shared.move(PromptDrafts.Content(text: text, images: images, files: files, draft: picked),
+                                 from: draft.key, to: picked.key)
         // Emptied, so leaving this draft does not keep the prompt here again.
         text = ""
         images = []
+        files = []
         moved(picked)
     }
 
@@ -1536,6 +1529,32 @@ struct DraftSessionView: View {
         }
     }
 
+    /// Picks up a request of yours still waiting for the project, or still on its way to the hub.
+    private func pickUp() {
+        let drafts = PromptDrafts.shared
+        if let sending = fleet.placing(from: draft.key) {
+            request = sending.answer
+            starting = drafts.held(sending.id)?.text ?? ""
+        } else if let pending = BestMachine.pending(for: draft.projectId, in: fleet.machines,
+                                                    held: { drafts.request(of: $0) != nil }) {
+            placement = pending
+            // Nothing for one sent from another of your devices.
+            starting = drafts.request(of: pending.placementId).flatMap { drafts.held($0.id) }?.text ?? ""
+        } else {
+            return
+        }
+        best = true
+        placing = true
+    }
+
+    /// What a request was sent with came back to the draft: shown, unless this view follows
+    /// another one still held; the draft has it for later.
+    private func returned() {
+        if request != nil { return }
+        if let placement, PromptDrafts.shared.request(of: placement.placementId) != nil { return }
+        takeBack()
+    }
+
     /// Shows the draft as it is kept, with what was sent put back in it, to send again.
     private func takeBack() {
         let kept = PromptDrafts.shared.load(draft.key)
@@ -1566,7 +1585,7 @@ struct DraftSessionView: View {
     private func cancelPlacement() async {
         guard let request = placement, let hub else { return }
         do {
-            guard try await fleet.cancelPlacement(request.placementId, from: draft, on: hub.hostId) else { return }
+            guard try await fleet.cancelPlacement(request.placementId, on: hub.hostId) else { return }
             takeBack()
             error = nil
         } catch {
