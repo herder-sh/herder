@@ -185,7 +185,7 @@ impl HubStore {
     }
 
     /// Records how the write-back of `task` begun for `person`'s entry `id` went: made or
-    /// failed. False when none was begun, or it already ended; `Pending` changes nothing.
+    /// failed, with the first [`MAX_FAILURE_BYTES`] of the reason. False when none was begun, or it already ended; `Pending` changes nothing.
     pub fn end_write_back(
         &mut self,
         person: &UserId,
@@ -195,7 +195,7 @@ impl HubStore {
     ) -> Result<bool> {
         let (made_at, failure) = match state {
             LedgerWriteBackState::Made { at } => (Some(SqlTime(*at)), None),
-            LedgerWriteBackState::Failed { reason } => (None, Some(reason.as_str())),
+            LedgerWriteBackState::Failed { reason } => (None, Some(cut(reason, MAX_FAILURE_BYTES))),
             LedgerWriteBackState::Pending => return Ok(false),
         };
         let ended = self
@@ -485,8 +485,48 @@ fn entry_from_row(row: &Row<'_>) -> rusqlite::Result<LedgerEntry> {
     })
 }
 
+/// Most bytes of a write-back's failure reason the hub keeps: a tracker's error can be a
+/// whole page.
+const MAX_FAILURE_BYTES: usize = 500;
+
+/// The longest start of `text` within `max` bytes, cut between characters.
+fn cut(text: &str, max: usize) -> &str {
+    let mut end = text.len().min(max);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_write_back_keeps_only_the_start_of_a_long_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = HubStore::open(dir.path().join("hub.db")).unwrap();
+        let entry = entry("01J9ADA", "2027-01-15T09:00:00Z");
+        let id = &entry.entry_id;
+        assert!(store.put_ledger_entry(&ada(), &entry).unwrap());
+        let started = at("2027-01-15T10:00:00Z");
+        assert!(
+            store
+                .begin_write_back(&ada(), id, &jira(), started)
+                .unwrap()
+        );
+        // A tracker's error page, in two-byte characters: 500 bytes would split one.
+        let page = format!("x{}", "é".repeat(1000));
+        let failed = LedgerWriteBackState::Failed {
+            reason: page.clone(),
+        };
+        assert!(store.end_write_back(&ada(), id, &jira(), &failed).unwrap());
+        let kept = &store.ledger(&ada()).unwrap()[0].write_backs[0].state;
+        let LedgerWriteBackState::Failed { reason } = kept else {
+            panic!("not failed: {kept:?}");
+        };
+        assert_eq!(reason.len(), 499);
+        assert!(page.starts_with(reason.as_str()));
+    }
+
     use herder_protocol::{
         HostId, LedgerAnswer, LedgerEvidence, LedgerRef, LedgerRefRole, LedgerRefTarget,
         LedgerSession, LedgerTurn, LedgerWait, PromptId, Tracker, TurnId,
