@@ -1397,6 +1397,9 @@ impl PersonalAgents {
                     let by = record.by.as_ref().map(|by| by.as_str().to_owned());
                     Some(Seen::Started(typed, by, record.seq))
                 }
+                // A turn its session retries, failed over to another account or waiting for its
+                // limit to reset, goes on: the message it runs has not had its answer yet.
+                EventBody::TurnFailed { error, .. } if retried(&error) => None,
                 EventBody::TurnCompleted { .. }
                 | EventBody::TurnFailed { .. }
                 | EventBody::TurnInterrupted { .. } => Some(Seen::Ended),
@@ -2070,6 +2073,15 @@ fn seed_text(
         text.push_str(&recent.join("\n"));
     }
     text
+}
+
+/// Whether a turn that failed with `error` is tried again by its session: a spent limit or an
+/// unreachable endpoint fails over to another account, or waits for the limit to reset.
+pub(crate) fn retried(error: &herder_protocol::TurnError) -> bool {
+    matches!(
+        error.class,
+        herder_protocol::ErrorClass::LimitReached | herder_protocol::ErrorClass::Unreachable
+    )
 }
 
 #[cfg(test)]

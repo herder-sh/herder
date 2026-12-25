@@ -622,6 +622,13 @@ impl SessionManager {
             .into_iter()
             .rev()
             .find_map(|event| match event.body {
+                // Its retry, on another account or once the limit resets, answers the same
+                // message.
+                EventBody::TurnFailed { ref error, .. }
+                    if crate::hub::personal_agents::retried(error) =>
+                {
+                    None
+                }
                 EventBody::TurnCompleted { .. }
                 | EventBody::TurnFailed { .. }
                 | EventBody::TurnInterrupted { .. } => Some(None),

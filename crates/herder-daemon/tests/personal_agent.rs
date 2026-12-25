@@ -11,6 +11,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use herder_adapters::{
@@ -42,6 +43,7 @@ use herder_protocol::{
     NoteRequest, PermissionMode, PersonId, Project, ProjectId, Provider, QuestionId, Role,
     SessionHead, SessionId, SessionStatus, TurnId, UserId,
 };
+use herder_protocol::{ErrorClass, TurnError};
 use herder_store::Store;
 use herder_tasktools::CallToolResult;
 use serde_json::{Value, json};
@@ -54,6 +56,9 @@ const TIMEOUT: Duration = Duration::from_secs(30);
 
 /// The pull request the scripted agent opens once its question is answered.
 const PR: &str = "https://github.com/org/app/pull/7";
+
+/// Whether the scripted agent spent its first account's limit on a prompt of `Limit.`.
+static LIMITED: AtomicBool = AtomicBool::new(false);
 
 /// A provider whose agent asks "A or B?" on a prompt of `Ask.`, then answers with the pull
 /// request it opened; asks for approval on `Approve.`; works on a prompt of `Hang.` until stopped; and answers any other prompt
@@ -123,6 +128,19 @@ impl Adapter for Scripted {
                                 blocked = Some(turn_id);
                             } else if text == "Hang." {
                                 blocked = Some(turn_id);
+                            } else if text == "Limit." {
+                                // The first account's limit is spent; the next one works on.
+                                if LIMITED.swap(true, Ordering::SeqCst) {
+                                    blocked = Some(turn_id);
+                                } else {
+                                    out.push(AdapterEvent::TurnFailed {
+                                        turn_id,
+                                        error: TurnError {
+                                            class: ErrorClass::LimitReached,
+                                            message: "You've hit your limit".into(),
+                                        },
+                                    });
+                                }
                             } else if ["No task came", "Pick this task", "the task", "The task"]
                                 .iter()
                                 .any(|marker| text.contains(marker))
@@ -491,6 +509,17 @@ impl Daemon {
                 endpoint: None,
             },
         );
+        // Where a spent limit fails over to.
+        accounts.insert(
+            AccountId::new("spare"),
+            AccountConfig {
+                provider: scripted(),
+                label: "Spare".into(),
+                config_dir: None,
+                fallback: false,
+                endpoint: None,
+            },
+        );
         let changed = Arc::new(Notify::new());
         let fanout = Arc::new(Fanout::default());
         let sink = Arc::new(WakeOnEvent {
@@ -746,7 +775,8 @@ impl Client {
     async fn call(&mut self, name: &str, arguments: Value) -> CallToolResult {
         let params = json!({ "name": name, "arguments": arguments });
         let response = self.request("tools/call", params).await;
-        serde_json::from_value(response["result"].clone()).unwrap()
+        serde_json::from_value(response["result"].clone())
+            .unwrap_or_else(|err| panic!("{err}: {response}"))
     }
 
     /// A successful call's `structuredContent`.
@@ -2941,4 +2971,70 @@ async fn a_reply_to_a_task_answers_its_question_or_goes_as_a_prompt() {
         )
         .await;
     assert!(refused.is_err(), "{refused:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_that_fails_over_still_answers_its_message() {
+    let tmp = tempfile::tempdir().unwrap();
+    let hub = Hub::start(&tmp.path().join("hub"), &[]).await;
+    let alice = hub.person("alice");
+    let mac = Daemon::start(&tmp.path().join("mac"), "mac", &[], hub.host_config("mac")).await;
+    hub.agents(true).await;
+    let agent = mac.agent(&alice).await;
+    let capture = "No task came from";
+
+    // The turn alice's message starts hits a limit and runs again on the spare account.
+    write(&mac, &alice, &agent, "Limit.").await;
+    let limited = message_id(&mac, &agent, "Limit.").await;
+    mac.until(&agent, |event| {
+        matches!(event.body, EventBody::TurnFailed { .. }).then_some(())
+    })
+    .await;
+    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    loop {
+        let started = mac
+            .journal(&agent)
+            .await
+            .iter()
+            .skip_while(|event| !matches!(event.body, EventBody::TurnFailed { .. }))
+            .any(|event| matches!(event.body, EventBody::TurnStarted { .. }));
+        if started {
+            break;
+        }
+        assert!(tokio::time::Instant::now() < deadline, "never retried");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+
+    // A task the retried turn adds comes from that message. The move to the spare account
+    // restarted the session, so its tools connect again.
+    let mut tools = mac.connect(&agent);
+    let entry = put(
+        &mut tools,
+        json!({ "goal": "Handle the limit", "status": "active" }),
+    )
+    .await;
+    let ledger = tools.ok("ledger", json!({ "action": "list" })).await;
+    let kept = ledger["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["entry_id"] == entry.as_str())
+        .unwrap()
+        .clone();
+    assert_eq!(kept["from"], json!([limited]), "{kept}");
+
+    // Once the turn ends, the message has its task: a later message's note leaves it out.
+    let stop = CommandBody::Interrupt {
+        session_id: agent.clone(),
+    };
+    mac.sessions
+        .handle(UserId::new(alice.as_str()), stop)
+        .await
+        .unwrap();
+    finished(&mac, &agent, 1).await;
+    write(&mac, &alice, &agent, "Rename the app.").await;
+    let later = message_id(&mac, &agent, "Rename the app.").await;
+    noted(&mac, &agent, &[capture, &later]).await;
+    let all = notes(&mac, &agent, capture).await;
+    assert!(!all.iter().any(|note| note.contains(&limited)), "{all:#?}");
 }
