@@ -761,12 +761,19 @@ final class TranscriptScrollTests {
     var gesture: (@MainActor (Bool) -> Void)?
     var isAwayFromEnd: (@MainActor () -> Bool)?
 
-    /// Establishes the reading position without relying on synthetic wheel delivery.
+    /// Establishes the reading position without relying on synthetic wheel delivery: moves the view
+    /// in a live scroll, as AppKit does for a drag of the scroller's knob. Moved outside one, the
+    /// view is still at the end it opened at to SwiftUI on macOS 27, which goes back there as
+    /// content comes.
     func moveUp(_ scroll: NSScrollView, by points: CGFloat) async throws {
         let setScrolling = try #require(gesture)
         let isAwayFromEnd = try #require(isAwayFromEnd)
         setScrolling(true)
-        defer { setScrolling(false) }
+        NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+        defer {
+            NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
+            setScrolling(false)
+        }
         let clip = scroll.contentView
         let start = clip.bounds.minY
         let target = NSPoint(x: clip.bounds.minX, y: start - points)
