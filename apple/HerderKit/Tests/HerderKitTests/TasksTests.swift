@@ -69,7 +69,7 @@ enum TaskFixtures {
         search.spec.refs = [LedgerRef(target: .task(item(.jira, "WEB-40")), role: .completes, title: nil)]
         search.spec.blockedOn = .pr(url: "https://github.com/herder-sh/demo/pull/1412")
         var colour = entry("t-3", "Choose the new logo colour", .blocked, minutes: 30)
-        colour.spec.blockedOn = .question(questionId: "q-colour")
+        colour.spec.blockedOn = .question(sessionId: "s-agent", questionId: "q-colour")
         var notes = entry("t-4", "Draft the release notes", .active, minutes: 20)
         notes.stalled = true
         let sidebar = entry("t-5", "Tidy the docs sidebar", .open, minutes: 10)
