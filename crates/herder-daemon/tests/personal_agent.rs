@@ -61,7 +61,8 @@ const PR: &str = "https://github.com/org/app/pull/7";
 static LIMITED: AtomicBool = AtomicBool::new(false);
 
 /// A provider whose agent asks "A or B?" on a prompt of `Ask.`, then answers with the pull
-/// request it opened; asks for approval on `Approve.`; works on a prompt of `Hang.` until stopped; and answers any other prompt
+/// request it opened; asks for approval on `Approve.`; works on a prompt of `Hang.` until stopped,
+/// and on `Chatter.` too, after 600 lines of output; and answers any other prompt
 /// `Done: <prompt>`.
 struct Scripted;
 
@@ -127,6 +128,21 @@ impl Adapter for Scripted {
                                 out.insert(1, AdapterEvent::ItemCompleted { item });
                                 blocked = Some(turn_id);
                             } else if text == "Hang." {
+                                blocked = Some(turn_id);
+                            } else if text == "Chatter." {
+                                for n in 0..600 {
+                                    let item = Item {
+                                        agent_message: None,
+                                        follow_up: None,
+                                        parent_call_id: None,
+                                        id: ItemId::new(format!("line-{n}-{turn_id}")),
+                                        turn_id: turn_id.clone(),
+                                        body: ItemBody::AssistantMessage {
+                                            text: format!("Line {n}."),
+                                        },
+                                    };
+                                    out.push(AdapterEvent::ItemCompleted { item });
+                                }
                                 blocked = Some(turn_id);
                             } else if text == "Limit." {
                                 // The first account's limit is spent; the next one works on.
@@ -2632,6 +2648,24 @@ async fn every_message_ends_up_on_a_to_do_or_in_one_note() {
     let typed = message_id(&mac, &agent, "Rename the app.").await;
     noted(&mac, &agent, &[capture, &typed, "\"Rename the app.\""]).await;
 
+    // A message whose turn its person stops is let go: no note brings the agent back to it.
+    write(&mac, &alice, &agent, "Hang.").await;
+    let stopped = message_id(&mac, &agent, "Hang.").await;
+    let stop = CommandBody::Interrupt {
+        session_id: agent.clone(),
+    };
+    mac.sessions
+        .handle(UserId::new(alice.as_str()), stop)
+        .await
+        .unwrap();
+    mac.until(&agent, |event| {
+        matches!(event.body, EventBody::TurnInterrupted { .. }).then_some(())
+    })
+    .await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let all = notes(&mac, &agent, capture).await;
+    assert!(!all.iter().any(|note| note.contains(&stopped)), "{all:#?}");
+
     // Each message was noted once, the hub's own prompt that started the agent never, and
     // the agent's quiet answers reached no thread.
     let seed = mac
@@ -3257,4 +3291,38 @@ async fn a_question_wait_is_the_question_of_one_session() {
             .iter()
             .all(|note| !note.contains(&theirs))
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_task_put_late_in_a_long_turn_comes_from_its_message() {
+    let tmp = tempfile::tempdir().unwrap();
+    let hub = Hub::start(&tmp.path().join("hub"), &[]).await;
+    let alice = hub.person("alice");
+    let mac = Daemon::start(&tmp.path().join("mac"), "mac", &[], hub.host_config("mac")).await;
+    hub.agents(true).await;
+    let agent = mac.agent(&alice).await;
+    let mut tools = mac.connect(&agent);
+
+    // The turn says 600 things before the agent puts its task.
+    write(&mac, &alice, &agent, "Chatter.").await;
+    mac.until(&agent, |event| match &event.body {
+        EventBody::ItemAdded { item } => item.id.as_str().starts_with("line-599-").then_some(()),
+        _ => None,
+    })
+    .await;
+    let message = message_id(&mac, &agent, "Chatter.").await;
+    let put = tools
+        .ok(
+            "ledger",
+            json!({ "action": "put", "entry": { "goal": "Say less", "status": "open" } }),
+        )
+        .await;
+    let entry = put["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["entry_id"] == put["entry_id"])
+        .unwrap()
+        .clone();
+    assert_eq!(entry["from"], json!([message]), "{entry}");
 }

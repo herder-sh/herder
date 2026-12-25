@@ -204,7 +204,12 @@ impl HubStore {
 
     /// Notes that the agent session `session`'s turn ended: so did those of the messages that
     /// started in it. The people whose messages those were.
-    pub fn agent_prompts_ended(&mut self, session: &SessionId) -> Result<Vec<PersonId>> {
+    /// When the turn was `stopped`, its person stopped them, and they are let go instead.
+    pub fn agent_prompts_ended(
+        &mut self,
+        session: &SessionId,
+        stopped: bool,
+    ) -> Result<Vec<PersonId>> {
         let tx = self.conn.transaction()?;
         let people = tx
             .prepare_cached(
@@ -215,10 +220,12 @@ impl HubStore {
                 Ok(PersonId::new(row.get::<_, String>(0)?))
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
-        tx.prepare_cached(
-            "UPDATE agent_prompts SET state = 'ended' WHERE session_id = ?1 AND state = 'started'",
-        )?
-        .execute([session.as_str()])?;
+        let ended = if stopped {
+            "DELETE FROM agent_prompts WHERE session_id = ?1 AND state = 'started'"
+        } else {
+            "UPDATE agent_prompts SET state = 'ended' WHERE session_id = ?1 AND state = 'started'"
+        };
+        tx.prepare_cached(ended)?.execute([session.as_str()])?;
         tx.commit()?;
         Ok(people)
     }

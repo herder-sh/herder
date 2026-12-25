@@ -137,8 +137,8 @@ struct Followed {
 enum Seen {
     /// A person's message started a turn: the message as kept, and its author.
     Started(KeptPrompt, Option<String>),
-    /// A turn ended.
-    Ended,
+    /// A turn ended; `stopped` when someone stopped it.
+    Ended { stopped: bool },
     /// A question was answered.
     Answered(QuestionId),
 }
@@ -1503,7 +1503,7 @@ impl PersonalAgents {
                     })
                     .await
                 }
-                Seen::Ended => self.ended(&session).await,
+                Seen::Ended { stopped } => self.ended(&session, stopped).await,
                 Seen::Answered(question) => self.question_answered(session.clone(), question).await,
             };
             if let Err(err) = result {
@@ -1521,13 +1521,13 @@ impl PersonalAgents {
     }
 
     /// Notes that a turn of `session` ended, and checks the messages forwarded to it, if it is
-    /// an agent, for a task.
-    async fn ended(&self, session: &SessionId) -> anyhow::Result<()> {
+    /// an agent, for a task; the messages of a turn its person `stopped` are let go.
+    async fn ended(&self, session: &SessionId, stopped: bool) -> anyhow::Result<()> {
         let (agent, now) = (session.clone(), self.clock.now());
         let older = self.lock().older.clone();
         let notes = blocking(&self.store, move |store| {
             let mut notes = Vec::new();
-            for person in store.agent_prompts_ended(&agent)? {
+            for person in store.agent_prompts_ended(&agent, stopped)? {
                 let older = older.contains(&person);
                 if let Some(note) = capture(store, &person, &agent, now, older)? {
                     notes.push((person, note));
@@ -2213,9 +2213,10 @@ fn seen(session: &SessionId, events: &[JournalRecord]) -> Vec<(u64, Seen)> {
                 // A turn its session retries, failed over to another account or waiting for its
                 // limit to reset, goes on: the message it runs has not had its answer yet.
                 EventBody::TurnFailed { error, .. } if retried(&error) => return None,
-                EventBody::TurnCompleted { .. }
-                | EventBody::TurnFailed { .. }
-                | EventBody::TurnInterrupted { .. } => Seen::Ended,
+                EventBody::TurnCompleted { .. } | EventBody::TurnFailed { .. } => {
+                    Seen::Ended { stopped: false }
+                }
+                EventBody::TurnInterrupted { .. } => Seen::Ended { stopped: true },
                 EventBody::QuestionAnswered { question_id, .. } => Seen::Answered(question_id),
                 _ => return None,
             };
