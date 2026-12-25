@@ -24,7 +24,10 @@ import Testing
         let blocks = scene == "reading" ? Self.reading : scene == "details" ? Self.details : Self.stress
         let expanded: Set<String> = scene == "details" ? ["work-t2", "tools-t2/c1"] : []
         for (device, width) in Self.devices {
-            let view = LazyVStack(alignment: .leading, spacing: 16) {
+            // Not lazy, though the session view's stack is: that one scrolls, and this window takes its
+            // height from its content. A lazy stack's height is a guess from the rows its window shows,
+            // so the two never settled, and macOS 27 ends the process for it.
+            let view = VStack(alignment: .leading, spacing: 16) {
                 ForEach(blocks) { TranscriptBlockView(block: $0, fleet: fleet, key: key, open: { _ in }) }
             }
             .padding(Theme.paneMargin)
