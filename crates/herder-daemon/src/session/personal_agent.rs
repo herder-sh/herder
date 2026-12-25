@@ -32,7 +32,7 @@ use crate::hub::schedules::cap_permission;
 /// How long `start_session` waits for the hub to place a session on another machine.
 const PLACING: Duration = Duration::from_secs(60);
 
-/// Events of an agent's journal read back for the message its running turn answers.
+/// Events of an agent's journal read back at a time for the message its running turn answers.
 const RECENT: u64 = 500;
 
 /// How many matches `search_history` returns unless asked for another number.
@@ -614,59 +614,69 @@ impl SessionManager {
     /// The id of the person's message the agent `caller`'s turn answers: the last message
     /// whose turn has not ended. None while no turn runs, or one a note started does.
     async fn answering(&self, caller: &SessionId) -> Option<PromptId> {
-        let journal = &self.inner.journal;
-        let session = journal.session(caller.clone()).await.ok()??;
-        let after = session.last_seq.saturating_sub(RECENT);
-        let events = journal
-            .read_since(caller.clone(), after, RECENT as usize)
-            .await
-            .ok()?;
-        events
-            .into_iter()
-            .rev()
-            .find_map(|event| match event.body {
-                // Its retry, on another account or once the limit resets, answers the same
-                // message.
-                EventBody::TurnFailed { ref error, .. }
-                    if crate::hub::personal_agents::retried(error) =>
-                {
-                    None
-                }
-                EventBody::TurnCompleted { .. }
-                | EventBody::TurnFailed { .. }
-                | EventBody::TurnInterrupted { .. } => Some(None),
-                EventBody::ItemAdded { item }
-                    if item.parent_call_id.is_none()
-                        && matches!(item.body, ItemBody::UserMessage { .. }) =>
-                {
-                    Some(
-                        (event.by.is_some() && item.agent_message.is_none())
-                            .then(|| PromptId::new(item.id.as_str())),
-                    )
-                }
-                _ => None,
-            })?
+        self.latest(caller, |event| match event.body {
+            // Its retry, on another account or once the limit resets, answers the same
+            // message.
+            EventBody::TurnFailed { ref error, .. }
+                if crate::hub::personal_agents::retried(error) =>
+            {
+                None
+            }
+            EventBody::TurnCompleted { .. }
+            | EventBody::TurnFailed { .. }
+            | EventBody::TurnInterrupted { .. } => Some(None),
+            EventBody::ItemAdded { item }
+                if item.parent_call_id.is_none()
+                    && matches!(item.body, ItemBody::UserMessage { .. }) =>
+            {
+                Some(
+                    (event.by.is_some() && item.agent_message.is_none())
+                        .then(|| PromptId::new(item.id.as_str())),
+                )
+            }
+            _ => None,
+        })
+        .await?
     }
 
     /// The turn of the agent `caller` that runs now; None while none does.
     async fn running_turn(&self, caller: &SessionId) -> Option<TurnId> {
+        self.latest(caller, |event| match event.body {
+            EventBody::TurnCompleted { .. }
+            | EventBody::TurnFailed { .. }
+            | EventBody::TurnInterrupted { .. } => Some(None),
+            EventBody::TurnStarted { turn_id } => Some(Some(turn_id)),
+            _ => None,
+        })
+        .await?
+    }
+
+    /// The first `found` gives, reading `caller`'s journal back from its last event, a page
+    /// of [`RECENT`] at a time: a long turn's start may be thousands of events back.
+    async fn latest<T>(
+        &self,
+        caller: &SessionId,
+        mut found: impl FnMut(herder_protocol::Event) -> Option<T>,
+    ) -> Option<T> {
         let journal = &self.inner.journal;
-        let session = journal.session(caller.clone()).await.ok()??;
-        let after = session.last_seq.saturating_sub(RECENT);
-        let events = journal
-            .read_since(caller.clone(), after, RECENT as usize)
-            .await
-            .ok()?;
-        events
-            .into_iter()
-            .rev()
-            .find_map(|event| match event.body {
-                EventBody::TurnCompleted { .. }
-                | EventBody::TurnFailed { .. }
-                | EventBody::TurnInterrupted { .. } => Some(None),
-                EventBody::TurnStarted { turn_id } => Some(Some(turn_id)),
-                _ => None,
-            })?
+        let mut before = journal.session(caller.clone()).await.ok()??.last_seq;
+        while before > 0 {
+            let after = before.saturating_sub(RECENT);
+            let events = journal
+                .read_since(caller.clone(), after, RECENT as usize)
+                .await
+                .ok()?;
+            if let Some(hit) = events
+                .into_iter()
+                .filter(|event| event.seq <= before)
+                .rev()
+                .find_map(&mut found)
+            {
+                return Some(hit);
+            }
+            before = after;
+        }
+        None
     }
 
     /// This machine, as its hub knows it.
