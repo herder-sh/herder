@@ -97,4 +97,39 @@ struct PromptDraftsTests {
         #expect(PromptDrafts(directory: directory).passageComments(for: "first").items.isEmpty)
     }
 
+    @Test func whatWasSentToTheBestMachineIsHeldUntilItIsPlaced() {
+        let app = Draft(hostId: "mac", projectId: "app")
+        let image = Herder.Image(mediaType: "image/png", data: Data([1, 2, 3]))
+        let file = PromptFile(name: "report.xlsx", data: Data([4, 5]))
+        drafts.hold(.init(text: "fix it", images: [image], files: [file]), from: app, for: "hub")
+        drafts.took("pl1", for: app.key)
+        // Neither the draft's own nor one of those unsent, and still there once the app reopens.
+        #expect(drafts.load(app.key) == nil)
+        let reopened = PromptDrafts(directory: directory)
+        #expect(reopened.unsent.isEmpty)
+        #expect(reopened.requests == [app.key: .init(hub: "hub", placement: "pl1")])
+        #expect(reopened.held(app.key)?.herderImages == [image])
+        reopened.placed(app.key)
+        #expect(PromptDrafts(directory: directory).requests.isEmpty)
+        #expect(reopened.load(app.key) == nil)
+    }
+
+    @Test func whatIsPutBackKeepsWhatWasWrittenSince() {
+        let app = Draft(hostId: "mac", projectId: "app")
+        let image = Herder.Image(mediaType: "image/png", data: Data([1, 2, 3]))
+        let file = PromptFile(name: "report.xlsx", data: Data([4, 5]))
+        drafts.hold(.init(text: "", images: [image], files: [file]), from: app, for: "hub")
+        drafts.save(.init(text: "and this", images: [], draft: app), for: app.key)
+        drafts.putBack(app.key)
+        #expect(drafts.load(app.key)?.text == "and this")
+        #expect(drafts.load(app.key)?.herderImages == [image])
+        #expect(drafts.load(app.key)?.promptFiles == [file])
+        #expect(drafts.unsent.map(\.draft) == [app])
+        #expect(drafts.requests.isEmpty)
+        #expect(drafts.returned[app.key] == 1)
+        // With nothing held, the draft stays as it is.
+        drafts.putBack(app.key)
+        #expect(drafts.load(app.key)?.text == "and this")
+        #expect(drafts.returned[app.key] == 1)
+    }
 }

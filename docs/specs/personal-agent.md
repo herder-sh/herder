@@ -148,9 +148,13 @@ The owner has not reviewed these yet. Change them here before they are built:
   account then reads "Any Claude account": the machine picked starts it on one of its own. In the
   TUI it is the first row of the project's machines; its form has no path, and its account cycles
   the providers of every machine's accounts.
-- The apps send the draft's first prompt with the request, as text only: a draft with
-  attachments says to remove them or pick a machine. The TUI sends none, as its new session has
-  no prompt.
+- The apps send the draft's first prompt with the request, on Mac and iPhone with its images and
+  files since P39.18, to a hub newer than 0.32.0: an older one would drop them, so the draft says
+  to update it. The Linux draft takes no attachments, and the web app's has no Best machine. The
+  TUI sends no prompt, as its new session has none.
+- Mac and iPhone keep what was sent on the device until the session is placed. A refusal, a
+  cancel, a hub that no longer has the request, or an app that quit before the hub answered puts
+  it back in the draft, before whatever was written there since.
 - The draft then says where the request stands from the hub's `placements`: "Finding the best
   machine…", "Waiting: <the hub's message>" with Cancel, or "Starting a session on <machine>…".
   Once placed it opens the session: on its machine when the device is paired with it, else
