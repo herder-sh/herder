@@ -108,8 +108,10 @@ pub(crate) struct Net {
     iface: Interface,
     sockets: SocketSet<'static>,
     queue: Queue,
-    /// When each connection last heard from its peer.
+    /// When each connection last heard from its peer, since the stack last stood still.
     heard: HashMap<SocketHandle, Instant>,
+    /// When the interface was last polled.
+    polled: Instant,
     next_port: u16,
     /// Sockets whose stream is gone: removed once closed.
     dropped: Vec<SocketHandle>,
@@ -155,6 +157,7 @@ impl Shared {
                 sockets: SocketSet::new(Vec::new()),
                 queue,
                 heard: HashMap::new(),
+                polled: now(),
                 next_port: FIRST_PORT,
                 dropped: Vec::new(),
                 listening: Vec::new(),
@@ -297,10 +300,20 @@ impl Net {
         }
     }
 
+    /// Forgets how long connections were silent if the stack stood still meanwhile, as in an
+    /// app the system suspended: their peers were not asked, so that says nothing.
+    fn wake(&mut self) {
+        if now() - self.polled >= PROBE {
+            self.heard.clear();
+        }
+    }
+
     /// Polls the interface: the packets for the tunnel, and how soon to poll again at the
     /// latest.
     pub(crate) fn poll(&mut self) -> (Vec<Vec<u8>>, Option<Duration>) {
+        self.wake();
         let now = now();
+        self.polled = now;
         let Net {
             iface,
             sockets,
@@ -366,11 +379,6 @@ fn opening(socket: &tcp::Socket<'_>) -> bool {
 /// is left, and no less than the last probe does.
 fn time_to_answer(heard: Instant) -> smoltcp::time::Duration {
     let silent = now() - heard;
-    // The stack ends a connection this silent, so it was not running, as in an app the system
-    // suspended: the peer was not asked, and its silence says nothing.
-    if silent >= SILENCE + PROBE {
-        return SILENCE;
-    }
     // Not `-`, which panics below zero.
     let left = SILENCE.total_micros().saturating_sub(silent.total_micros());
     smoltcp::time::Duration::from_micros(left).max(PROBE)
@@ -424,6 +432,7 @@ impl TcpStream {
         f: impl FnOnce(&mut tcp::Socket<'static>, Option<Instant>) -> R,
     ) -> R {
         let mut net = self.shared.lock();
+        net.wake();
         let heard = net.heard.get(&self.handle).copied();
         let result = f(net.sockets.get_mut::<tcp::Socket>(self.handle), heard);
         drop(net);

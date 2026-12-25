@@ -91,11 +91,14 @@ async fn a_write_near_the_limit_does_not_start_the_silence_again() {
         assert!(open(&near), "ended before the limit");
         tokio::time::advance(Duration::from_millis(late)).await;
         near.write_all(b"ping").await.unwrap();
+        let written = tokio::time::Instant::now();
         while open(&near) {
             path.run(TICK).await;
         }
         let noticed = cut.elapsed();
         assert!(noticed <= Duration::from_secs(21), "{noticed:?}");
+        let waited = written.elapsed();
+        assert!(waited >= Duration::from_secs(5), "{waited:?}");
     }
 }
 
@@ -105,9 +108,9 @@ async fn a_slow_answer_to_a_write_keeps_an_idle_connection_open() {
     path.delay = Duration::from_secs(4);
     path.run(Duration::from_secs(60)).await;
     // Whenever in the time between two probes it is written.
-    for _ in 0..20 {
+    for wait in (8_500..18_500).step_by(500) {
         near.write_all(b"ping").await.unwrap();
-        path.run(Duration::from_millis(12_700)).await;
+        path.run(Duration::from_millis(wait)).await;
         assert!(open(&near));
     }
 }
@@ -130,10 +133,16 @@ async fn a_tunnel_that_comes_back_in_time_gives_the_connection_its_whole_limit_a
 
 #[tokio::test(start_paused = true)]
 async fn a_write_after_the_stack_was_suspended_gets_the_whole_limit() {
-    let (mut path, mut near, _far) = Path::open().await;
-    tokio::time::advance(Duration::from_secs(60)).await;
-    near.write_all(b"ping").await.unwrap();
-    path.cut = true;
-    path.run(Duration::from_secs(14)).await;
-    assert!(open(&near));
+    // Written before the stack is polled again, and after.
+    for (suspended, polled) in [(12, false), (12, true), (17, false), (60, false)] {
+        let (mut path, mut near, _far) = Path::open().await;
+        tokio::time::advance(Duration::from_secs(suspended)).await;
+        path.cut = true;
+        if polled {
+            path.run(TICK).await;
+        }
+        near.write_all(b"ping").await.unwrap();
+        path.run(Duration::from_secs(14)).await;
+        assert!(open(&near), "after {suspended} s, polled: {polled}");
+    }
 }
