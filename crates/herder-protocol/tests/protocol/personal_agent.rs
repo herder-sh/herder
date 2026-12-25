@@ -215,7 +215,8 @@ const STATUSES: [LedgerStatus; 5] = [
 fn waiting() -> Vec<LedgerEntrySpec> {
     [
         LedgerWait::Question {
-            question_id: QuestionId::new("01J9QUESTION"),
+            session_id: SessionId::new("01J9AGENT"),
+            question_id: QuestionId::new("question-1"),
         },
         LedgerWait::Pr {
             url: "https://github.com/herder-sh/herder/pull/1300".into(),
@@ -813,9 +814,14 @@ fn a_to_do_waits_for_a_session_a_question_a_pr_or_anything_else() {
     let waits = [
         (
             LedgerWait::Question {
-                question_id: QuestionId::new("01J9QUESTION"),
+                session_id: SessionId::new("01J9AGENT"),
+                question_id: QuestionId::new("question-1"),
             },
-            serde_json::json!({ "kind": "question", "question_id": "01J9QUESTION" }),
+            serde_json::json!({
+                "kind": "question",
+                "session_id": "01J9AGENT",
+                "question_id": "question-1"
+            }),
         ),
         (
             LedgerWait::Pr {
@@ -837,6 +843,9 @@ fn a_to_do_waits_for_a_session_a_question_a_pr_or_anything_else() {
     let newer: LedgerWait =
         serde_json::from_value(serde_json::json!({ "kind": "deploy", "env": "prod" })).unwrap();
     assert_eq!(newer, LedgerWait::Unknown);
+    // Every session numbers its questions from `question-1`, so an id alone names none.
+    let unowned = serde_json::json!({ "kind": "question", "question_id": "question-1" });
+    assert!(serde_json::from_value::<LedgerWait>(unowned).is_err());
     let text = LedgerEntrySpec {
         blocked_on: Some(Box::new(LedgerWait::Text {
             text: "x".repeat(10),

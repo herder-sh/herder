@@ -6294,12 +6294,17 @@
               "const": "question"
             },
             "question_id": {
-              "description": "The question.",
+              "description": "The question, in that session.",
               "$ref": "#/$defs/QuestionId"
+            },
+            "session_id": {
+              "description": "The session whose journal asked it. Question ids are numbered per CLI process, so\nthe same id comes up in every session: the pair names one question.",
+              "$ref": "#/$defs/SessionId"
             }
           },
           "required": [
             "kind",
+            "session_id",
             "question_id"
           ]
         },
