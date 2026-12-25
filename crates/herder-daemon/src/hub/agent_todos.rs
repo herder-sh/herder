@@ -13,19 +13,24 @@
 //!
 //! # The loop
 //!
-//! Every [`SWEEP`] the hub looks at each task of every person whose agent runs ([`sweep`]).
-//! An open or active task is idle while none of its sessions runs. Once it is idle and nothing
-//! changed for the next of [`GAPS`] (counted from its last change, the last time one of its
-//! sessions changed, and the last note), the agent gets a note to pick it back up. The third
-//! note marks it stalled, and no more go. A task blocked on text outside herder gets the same
-//! three notes, every [`TEXT_WAIT`], and stalls the same way. A task blocked on a session, a
-//! question or a pull request gets none, and is never stalled: it gets one note when what it
-//! waits for moves. A session it waits on that changed since the task and no longer runs; a
-//! question its person answered ([`answered`]); a pull request whose state, checks or review
-//! changed since the hub first saw it; or [`TEXT_WAIT`] after the task changed, for a pull
-//! request no session tracks. What the hub told the agent about each task is kept
+//! Every [`SWEEP`] the hub looks at each task of every person on the hub whose agent runs
+//! ([`sweep`]). An open or active task is idle while none of its sessions runs. Once it is idle
+//! and nothing changed for the next of [`GAPS`] (counted from its last change, the last time
+//! one of its sessions changed, and the last note), the agent gets a note to pick it back up.
+//! The third note marks it stalled, and no more go. A blocked task gets one note when what it
+//! waits for moves, also when it had moved before the hub first looked: a session it waits on
+//! that no longer runs; a question its person answered ([`answered`]); a pull request that is
+//! merged or closed, or whose state, checks or review changed since the hub first saw it.
+//! Whatever it waits for, it also gets a note every [`TEXT_WAIT`] to look at it again, three
+//! at most, and stalls the same way. What the hub told the agent about each task is kept
 //! ([`TodoWatch`]), counted from the task's `updated_at`: any change the agent makes starts it
-//! afresh, and the hub's own writes (`stalled`) change no `updated_at`.
+//! afresh (the same task put again is no change), and the hub's own writes (`stalled`) change
+//! no `updated_at`.
+//!
+//! An agent gets at most [`NOTES_PER_SWEEP`] notes about tasks from one look, and at most
+//! [`REMINDERS_PER_HOUR`] reminders an hour. A note over either limit waits for a later look,
+//! with nothing about its task changed; the tasks noted least, then longest ago, go first, so
+//! none waits forever.
 //!
 //! A task that just stalled, and one that just became blocked on a question to its person
 //! (once per question), are handed to the hub's hooks ([`Swept`]), where P43.4 pushes.
@@ -38,9 +43,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use herder_protocol::{
-    AgentMessage, CiStatus, LedgerEntry, LedgerStatus, LedgerWait, NoteAbout, PermissionMode,
-    PersonId, PrState, PromptId, QUIET_REPLY, QuestionId, SessionId, SessionStatus, Timestamp,
-    UserId,
+    AgentMessage, CiStatus, LedgerEntry, LedgerEntryId, LedgerStatus, LedgerWait, NoteAbout,
+    PermissionMode, PersonId, PrState, PromptId, QUIET_REPLY, QuestionId, SessionId, SessionStatus,
+    Timestamp, UserId,
 };
 use jiff::SignedDuration;
 use tokio::sync::Notify;
@@ -57,8 +62,7 @@ pub(crate) const GAPS: [SignedDuration; 3] = [
     SignedDuration::from_mins(240),
 ];
 
-/// How long a blocked task waits on text, or on a pull request no session tracks, before the
-/// agent is told to look at it again.
+/// How long a blocked task waits, between notes, before the agent is told to look at it again.
 pub(crate) const TEXT_WAIT: SignedDuration = SignedDuration::from_hours(24);
 
 /// How long a forwarded message's turn may take to start before it is checked anyway.
@@ -66,6 +70,13 @@ pub(crate) const STALE: SignedDuration = SignedDuration::from_hours(1);
 
 /// How often the tasks are looked at.
 pub(crate) const SWEEP: Duration = Duration::from_secs(5);
+
+/// Most notes about tasks one person's agent gets from one look at them; the rest wait for the
+/// next look, so that a person with many due tasks does not start as many turns at once.
+pub(crate) const NOTES_PER_SWEEP: usize = 3;
+
+/// Most tasks one person's agent is reminded of within an hour; the rest wait.
+pub(crate) const REMINDERS_PER_HOUR: usize = 10;
 
 /// Characters of a message a capture note quotes.
 const QUOTED: usize = 300;
@@ -213,8 +224,32 @@ pub(crate) fn sweep(
     let user = UserId::new(person.as_str());
     store.prune_todo_watches(&user)?;
     let mut watches = store.todo_watches(&user)?;
+    let hour_ago = now
+        .saturating_sub(SignedDuration::from_hours(1))
+        .unwrap_or(now);
+    let mut reminded = watches
+        .values()
+        .filter(|watch| watch.noted_at.is_some_and(|at| at > hour_ago))
+        .count();
     let mut swept = Swept::default();
-    for entry in store.ledger(&user)? {
+    // What changed, written once the notes are kept: a crash between the two sends the same
+    // notes again, under the same keys, which the agent's machine takes once.
+    let mut changed: Vec<(LedgerEntryId, TodoWatch)> = Vec::new();
+    let mut stalled: Vec<LedgerEntryId> = Vec::new();
+    // Those reminded least, then longest ago, first: over the budget, the rest wait, and none
+    // waits behind another's later reminders for ever.
+    let mut ledger = store.ledger(&user)?;
+    ledger.sort_by_key(|entry| {
+        let watch = watches
+            .get(&entry.entry_id)
+            .filter(|watch| watch.changed_at == entry.updated_at);
+        let notes = watch.map_or(0, |watch| watch.notes);
+        let last = watch
+            .and_then(|watch| watch.noted_at)
+            .unwrap_or(entry.updated_at);
+        (notes, last)
+    });
+    for entry in ledger {
         let before = watches.remove(&entry.entry_id);
         let kept = before
             .clone()
@@ -225,24 +260,32 @@ pub(crate) fn sweep(
             asked: before.and_then(|watch| watch.asked),
             ..TodoWatch::new(entry.updated_at)
         });
+        let full = swept.notes.len() >= NOTES_PER_SWEEP;
         // A reminder counts towards stalling; a wake-up comes once.
+        let mut looked = watch.clone();
         let (note, reminder) = match (&entry.spec.status, entry.spec.blocked_on.as_deref()) {
             (LedgerStatus::Open | LedgerStatus::Active, _) => {
                 (pick_up(store, &entry, &watch, now)?, true)
             }
-            (LedgerStatus::Blocked, Some(LedgerWait::Text { text })) => {
-                (still_waiting(&entry, text, &watch, now), true)
-            }
-            (LedgerStatus::Blocked, _) => (wake(store, &entry, &mut watch, now)?, false),
+            (LedgerStatus::Blocked, wait) => match wake(store, &entry, &mut looked)? {
+                Some(text) => (Some(text), false),
+                None => (still_waiting(&entry, wait, &watch, now), true),
+            },
             (LedgerStatus::Done | LedgerStatus::Dropped, _) => (None, false),
         };
-        if let Some(mut text) = note {
+        // Due, but over the budget: it waits, as it is, for a later look.
+        let deferred = note.is_some() && (full || (reminder && reminded >= REMINDERS_PER_HOUR));
+        if !deferred {
+            watch = looked;
+        }
+        if let (Some(mut text), false) = (note, deferred) {
             let mut line = match (reminder, entry.spec.blocked_on.as_deref()) {
                 (false, _) => "Moved on",
-                (true, Some(LedgerWait::Text { .. })) => "Still waiting",
-                (true, _) => "Reminded",
+                (true, Some(_)) => "Still waiting",
+                (true, None) => "Reminded",
             };
             let key = if reminder {
+                reminded += 1;
                 watch.notes += 1;
                 watch.noted_at = Some(now);
                 watch.notes.to_string()
@@ -251,11 +294,11 @@ pub(crate) fn sweep(
                 "wake".to_owned()
             };
             if reminder && watch.notes as usize == GAPS.len() {
-                store.set_ledger_stalled(&user, &entry.entry_id, true)?;
                 text.push_str(
                     " This is the last reminder: it shows as stalled to your person until it \
                      changes.",
                 );
+                stalled.push(entry.entry_id.clone());
                 swept.stalled.push(entry.clone());
                 line = "Stalled";
             }
@@ -269,11 +312,17 @@ pub(crate) fn sweep(
             swept.need_person.push((entry.clone(), question_id.clone()));
         }
         if kept.as_ref() != Some(&watch) {
-            store.put_todo_watch(&user, &entry.entry_id, &watch)?;
+            changed.push((entry.entry_id.clone(), watch));
         }
     }
     for note in &swept.notes {
         store.put_agent_note(person, note)?;
+    }
+    for (entry_id, watch) in &changed {
+        store.put_todo_watch(&user, entry_id, watch)?;
+    }
+    for entry_id in &stalled {
+        store.set_ledger_stalled(&user, entry_id, true)?;
     }
     Ok(swept)
 }
@@ -314,11 +363,11 @@ fn pick_up(
     )))
 }
 
-/// The note to look again at `entry`, blocked on `text` outside herder, if one is due: every
+/// The note to look again at the blocked `entry`, which waits on `wait`, if one is due: every
 /// [`TEXT_WAIT`], three times.
 fn still_waiting(
     entry: &LedgerEntry,
-    text: &str,
+    wait: Option<&LedgerWait>,
     watch: &TodoWatch,
     now: Timestamp,
 ) -> Option<String> {
@@ -331,8 +380,15 @@ fn still_waiting(
     if now.duration_since(since) < TEXT_WAIT {
         return None;
     }
+    let what = match wait {
+        Some(LedgerWait::Text { text }) => text.clone(),
+        Some(LedgerWait::Session { session_id, .. }) => format!("the session {session_id}"),
+        Some(LedgerWait::Question { question_id }) => format!("the question {question_id}"),
+        Some(LedgerWait::Pr { url }) => format!("the pull request {url}"),
+        Some(LedgerWait::Unknown) | None => "something it does not name".to_owned(),
+    };
     Some(format!(
-        "[herder] The task \"{}\" ({}) has waited {} hours on: {text}. Look at it again: is it \
+        "[herder] The task \"{}\" ({}) has waited {} hours on: {what}. Look at it again: is it \
          still blocked?",
         entry.spec.goal,
         entry.entry_id,
@@ -341,26 +397,19 @@ fn still_waiting(
 }
 
 /// The one note a blocked `entry` gets when what it waits for moved, if it moved now.
-fn wake(
-    store: &HubStore,
-    entry: &LedgerEntry,
-    watch: &mut TodoWatch,
-    now: Timestamp,
-) -> Result<Option<String>> {
+fn wake(store: &HubStore, entry: &LedgerEntry, watch: &mut TodoWatch) -> Result<Option<String>> {
     if watch.woke {
         return Ok(None);
     }
-    let waited = now.duration_since(entry.updated_at);
     let todo = format!("\"{}\" ({})", entry.spec.goal, entry.entry_id);
     let text = match entry.spec.blocked_on.as_deref() {
+        // Also one that stopped before the task was blocked on it: nothing else would wake it.
         Some(LedgerWait::Session { session_id, .. }) => match store.current_summary(session_id)? {
-            Some(summary) if !running(summary.status) && summary.updated_at > entry.updated_at => {
-                Some(format!(
-                    "[herder] The session {session_id} that the task {todo} waits on is \
+            Some(summary) if !running(summary.status) => Some(format!(
+                "[herder] The session {session_id} that the task {todo} waits on is \
                          no longer running ({}). Look at what it did and move the task on.",
-                    status_name(summary.status)
-                ))
-            }
+                status_name(summary.status)
+            )),
             _ => None,
         },
         // Answered as it happens: see [`answered`].
@@ -369,6 +418,15 @@ fn wake(
             Some(pr) => {
                 let seen = PrSeen::from(&pr);
                 match watch.pr {
+                    // Merged or closed already: nothing more will move it.
+                    None if matches!(seen.state, PrState::Merged | PrState::Closed) => {
+                        watch.pr = Some(seen);
+                        Some(format!(
+                            "[herder] The pull request {url} that the task {todo} waits on is \
+                             {} already. Move the task on.",
+                            pr_state_name(seen.state),
+                        ))
+                    }
                     None => {
                         watch.pr = Some(seen);
                         None
@@ -383,11 +441,7 @@ fn wake(
                     Some(_) => None,
                 }
             }
-            None if waited >= TEXT_WAIT => Some(format!(
-                "[herder] The task {todo} has waited {} hours on the pull request {url}, \
-                 which no session of this hub tracks. Look at it again: is it still blocked?",
-                waited.as_hours()
-            )),
+            // Looked at again every day, as any blocked task: see [`still_waiting`].
             None => None,
         },
         // Looked at again every day: see [`still_waiting`].
@@ -611,6 +665,164 @@ pub(crate) mod tests {
         store.put_summary(&HostId::new("mac"), &summary).unwrap();
     }
 
+    /// Puts ada's task `id`, with `status` and what it waits for, as changed `at`.
+    fn task(
+        store: &mut HubStore,
+        id: &str,
+        status: LedgerStatus,
+        wait: Option<LedgerWait>,
+        at: Timestamp,
+    ) {
+        let entry = LedgerEntry {
+            entry_id: LedgerEntryId::new(id),
+            spec: LedgerEntrySpec {
+                goal: format!("Task {id}"),
+                sessions: Vec::new(),
+                status,
+                decisions: Vec::new(),
+                prs: Vec::new(),
+                open_questions: Vec::new(),
+                from: Vec::new(),
+                refs: Vec::new(),
+                evidence: Vec::new(),
+                blocked_on: wait.map(Box::new),
+                kind: herder_protocol::LedgerKind::Work,
+                answer: None,
+                tasks: true,
+            },
+            created_at: at,
+            updated_at: at,
+            stalled: false,
+            write_backs: Vec::new(),
+            answered_at: None,
+            seen_at: None,
+        };
+        let user = UserId::new(ada().as_str());
+        assert!(store.put_ledger_entry(&user, &entry).unwrap());
+    }
+
+    #[test]
+    fn a_blocked_task_whose_wait_is_over_already_wakes_and_any_other_is_looked_at_daily() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = HubStore::open(dir.path().join("hub.db")).unwrap();
+        let agent = SessionId::new("agent");
+        let t0: Timestamp = "2027-01-15T08:00:00Z".parse().unwrap();
+        let hours = |n: i64| t0.checked_add(SignedDuration::from_hours(n)).unwrap();
+        // The session "work" stopped, and its PR merged, before the tasks were blocked on them.
+        let merged = pr(PrState::Merged, CiStatus::Passing, ReviewStatus::Approved);
+        tracks(&mut store, vec![merged], t0);
+        let session = LedgerWait::Session {
+            session_id: SessionId::new("work"),
+            host_id: HostId::new("mac"),
+        };
+        task(
+            &mut store,
+            "session",
+            LedgerStatus::Blocked,
+            Some(session),
+            hours(1),
+        );
+        let on_pr = LedgerWait::Pr { url: PR.into() };
+        task(
+            &mut store,
+            "pr",
+            LedgerStatus::Blocked,
+            Some(on_pr),
+            hours(1),
+        );
+        let untracked = LedgerWait::Pr {
+            url: "https://github.com/org/app/pull/99".into(),
+        };
+        task(
+            &mut store,
+            "far",
+            LedgerStatus::Blocked,
+            Some(untracked),
+            hours(1),
+        );
+        let look = |store: &mut HubStore, at| sweep(store, &ada(), &agent, at).unwrap();
+
+        let first = look(&mut store, hours(1));
+        let woke: Vec<&str> = first
+            .notes
+            .iter()
+            .map(|n| n.message.message_id.as_str())
+            .collect();
+        assert_eq!(woke.len(), 2, "{woke:?}");
+        assert!(woke.iter().any(|id| id.starts_with("herder-task:session:")));
+        assert!(woke.iter().any(|id| id.starts_with("herder-task:pr:")));
+        assert!(
+            look(&mut store, hours(2)).notes.is_empty(),
+            "each wakes once"
+        );
+
+        // Every blocked task is looked at again each day, and stalls after the third time.
+        for day in 1..=3 {
+            let swept = look(&mut store, hours(1 + 24 * day));
+            assert_eq!(swept.notes.len(), 3, "day {day}: {:?}", swept.notes);
+            assert_eq!(swept.stalled.len(), if day == 3 { 3 } else { 0 });
+        }
+        assert!(look(&mut store, hours(1 + 24 * 5)).notes.is_empty());
+        let user = UserId::new(ada().as_str());
+        assert!(
+            store
+                .ledger(&user)
+                .unwrap()
+                .iter()
+                .all(|entry| entry.stalled)
+        );
+    }
+
+    #[test]
+    fn reminders_come_a_few_at_a_time_and_none_is_lost() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = HubStore::open(dir.path().join("hub.db")).unwrap();
+        let agent = SessionId::new("agent");
+        let t0: Timestamp = "2027-01-15T08:00:00Z".parse().unwrap();
+        let minutes = |n: i64| t0.checked_add(SignedDuration::from_mins(n)).unwrap();
+        // Twelve idle tasks, all due their first reminder at once.
+        for n in 0..12 {
+            task(
+                &mut store,
+                &format!("t{n:02}"),
+                LedgerStatus::Open,
+                None,
+                t0,
+            );
+        }
+        // A look a minute, for two hours: at most three notes a look and ten in any hour, and
+        // every task gets its first reminder.
+        let mut sent: Vec<(i64, String)> = Vec::new();
+        for at in 15..135 {
+            let notes = sweep(&mut store, &ada(), &agent, minutes(at))
+                .unwrap()
+                .notes;
+            assert!(notes.len() <= NOTES_PER_SWEEP, "{notes:?}");
+            sent.extend(notes.into_iter().map(|note| (at, note.message.message_id)));
+        }
+        for start in 15..75 {
+            let within = sent
+                .iter()
+                .filter(|(at, _)| (start..start + 60).contains(at))
+                .count();
+            assert!(
+                within <= REMINDERS_PER_HOUR,
+                "{within} from minute {start}: {sent:?}"
+            );
+        }
+        let first: std::collections::HashSet<&str> = sent
+            .iter()
+            .filter(|(_, id)| id.ends_with(":1"))
+            .map(|(_, id)| id.as_str())
+            .collect();
+        assert_eq!(first.len(), 12, "{sent:?}");
+        assert_eq!(
+            sent.iter().filter(|(_, id)| id.ends_with(":1")).count(),
+            12,
+            "each once"
+        );
+    }
+
     fn blocked_on_pr(store: &mut HubStore, at: Timestamp) -> LedgerEntryId {
         let entry = LedgerEntry {
             entry_id: LedgerEntryId::new("todo"),
@@ -681,7 +893,15 @@ pub(crate) mod tests {
         );
         let merged = pr(PrState::Merged, CiStatus::Passing, ReviewStatus::Approved);
         tracks(&mut store, vec![merged], minutes(6));
-        assert!(look(&mut store, minutes(7 + 48 * 60)).is_empty());
+        assert!(look(&mut store, minutes(7)).is_empty());
+        // Still blocked a day on, it is looked at again, as any blocked task.
+        let again = look(&mut store, minutes(7 + 24 * 60));
+        assert_eq!(again.len(), 1, "{again:?}");
+        assert!(
+            again[0].text.contains("Look at it again"),
+            "{}",
+            again[0].text
+        );
     }
 
     #[test]
