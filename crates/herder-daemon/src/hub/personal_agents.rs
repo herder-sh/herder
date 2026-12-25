@@ -1714,17 +1714,28 @@ mod tests {
             entry_id: LedgerEntryId::new("e1"),
             spec: LedgerEntrySpec {
                 goal: "Fix the padding".into(),
-                session: Some(LedgerSession {
+                sessions: vec![LedgerSession {
                     session_id: session.clone(),
                     host_id: host.clone(),
-                }),
+                }],
                 status: LedgerStatus::Active,
                 decisions: Vec::new(),
                 prs: Vec::new(),
                 open_questions: Vec::new(),
+                from: Vec::new(),
+                refs: Vec::new(),
+                evidence: Vec::new(),
+                blocked_on: None,
+                kind: herder_protocol::LedgerKind::Work,
+                answer: None,
+                tasks: true,
             },
             created_at: Timestamp::now(),
             updated_at: Timestamp::now(),
+            stalled: false,
+            write_backs: Vec::new(),
+            answered_at: None,
+            seen_at: None,
         };
         let user = UserId::new(person.as_str());
         assert!(store.put_ledger_entry(&user, &entry).unwrap());
