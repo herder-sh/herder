@@ -146,3 +146,31 @@ async fn a_write_after_the_stack_was_suspended_gets_the_whole_limit() {
         assert!(open(&near), "after {suspended} s, polled: {polled}");
     }
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_write_the_suspension_interrupts_gets_the_whole_limit() {
+    let (mut path, mut near, _far) = Path::open().await;
+    path.run(Duration::from_secs(3)).await;
+    near.write_all(b"ping").await.unwrap();
+    // The write reaches the server, which hears from the device, but its answer is lost.
+    path.run(TICK * 2).await;
+    path.flying.clear();
+    tokio::time::advance(Duration::from_secs(13)).await;
+    path.run(Duration::from_secs(5)).await;
+    assert!(open(&near));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_tunnel_silent_since_a_suspension_is_noticed_in_time_after_a_write() {
+    let (mut path, mut near, _far) = Path::open().await;
+    tokio::time::advance(Duration::from_secs(6)).await;
+    path.cut = true;
+    let resumed = tokio::time::Instant::now();
+    path.run(Duration::from_secs(8)).await;
+    near.write_all(b"ping").await.unwrap();
+    while open(&near) {
+        path.run(TICK).await;
+    }
+    let noticed = resumed.elapsed();
+    assert!(noticed <= Duration::from_secs(21), "{noticed:?}");
+}

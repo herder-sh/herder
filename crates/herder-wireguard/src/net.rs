@@ -108,7 +108,7 @@ pub(crate) struct Net {
     iface: Interface,
     sockets: SocketSet<'static>,
     queue: Queue,
-    /// When each connection last heard from its peer, since the stack last stood still.
+    /// When each connection last heard from its peer, or the stack last stood still if later.
     heard: HashMap<SocketHandle, Instant>,
     /// When the interface was last polled.
     polled: Instant,
@@ -300,11 +300,20 @@ impl Net {
         }
     }
 
-    /// Forgets how long connections were silent if the stack stood still meanwhile, as in an
+    /// Starts counting connections' silence again if the stack stood still meanwhile, as in an
     /// app the system suspended: their peers were not asked, so that says nothing.
     fn wake(&mut self) {
-        if now() - self.polled >= PROBE {
-            self.heard.clear();
+        let now = now();
+        if now - self.polled < PROBE {
+            return;
+        }
+        self.polled = now;
+        for (handle, heard) in &mut self.heard {
+            *heard = now;
+            if !self.dropped.contains(handle) {
+                let socket = self.sockets.get_mut::<tcp::Socket>(*handle);
+                socket.set_timeout(Some(SILENCE));
+            }
         }
     }
 
