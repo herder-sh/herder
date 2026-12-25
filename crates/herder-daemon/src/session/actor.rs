@@ -707,7 +707,10 @@ impl Actor {
                     return Ok(CommandResult::Applied);
                 }
                 if self.queue.len() >= 256 {
-                    return Err(error(ErrorCode::Conflict, "recipient prompt queue is full"));
+                    return Err(error(
+                        ErrorCode::Unavailable,
+                        "recipient prompt queue is full",
+                    ));
                 }
                 let queued = self.turn.is_some() || !self.queue.is_empty();
                 self.queue.push_back(Prompt {

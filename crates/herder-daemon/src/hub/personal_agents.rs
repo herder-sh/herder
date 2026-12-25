@@ -175,6 +175,11 @@ struct State {
     /// Replies to tasks sent to an agent's machine and not answered yet, by the hub's id:
     /// the machine, and who waits for its answer.
     replies: HashMap<u64, (HostId, oneshot::Sender<TaskReplyOutcome>)>,
+    /// The people whose agent's machine said it was busy, and when their kept notes go again.
+    busy: HashMap<PersonId, Instant>,
+    /// The people whose agent runs on a machine older than tasks (P43.2): its puts carry no
+    /// `tasks` mark and no `from`, so its messages get no capture note.
+    older: std::collections::HashSet<PersonId>,
 }
 
 /// A note sent to an agent's machine.
@@ -912,6 +917,11 @@ impl PersonalAgents {
             SessionMessageOutcome::Delivered { .. } => true,
             SessionMessageOutcome::Refused { reason, message } => {
                 info!(person = %sent.person, %message, "an agent's machine did not take a note");
+                // Kept, and sent again once the machine has room.
+                if let SessionMessageRefusal::HostBusy { retry_after_secs } = reason {
+                    let at = Instant::now() + Duration::from_secs(u64::from(*retry_after_secs));
+                    self.lock().busy.insert(sent.person.clone(), at);
+                }
                 *reason == SessionMessageRefusal::NotAllowed
             }
         };
@@ -1312,6 +1322,17 @@ impl PersonalAgents {
         }
     }
 
+    /// Notes whether `person`'s agent put a task as a machine from before tasks (P43.2) does:
+    /// without the `tasks` mark.
+    pub(crate) fn agent_put(&self, person: &PersonId, older: bool) {
+        let mut state = self.lock();
+        if older {
+            state.older.insert(person.clone());
+        } else {
+            state.older.remove(person);
+        }
+    }
+
     /// Takes the answer of `host`, an agent's machine, to a reply to a task the hub sent it.
     pub(crate) fn replied(&self, host: &HostId, result: TaskReplyResult) {
         let mut state = self.lock();
@@ -1442,10 +1463,12 @@ impl PersonalAgents {
     /// an agent, for a task.
     async fn ended(&self, session: &SessionId) -> anyhow::Result<()> {
         let (agent, now) = (session.clone(), self.clock.now());
+        let older = self.lock().older.clone();
         let notes = blocking(&self.store, move |store| {
             let mut notes = Vec::new();
             for person in store.agent_prompts_ended(&agent)? {
-                if let Some(note) = agent_todos::capture(store, &person, &agent, now)? {
+                let older = older.contains(&person);
+                if let Some(note) = capture(store, &person, &agent, now, older)? {
                     notes.push((person, note));
                 }
             }
@@ -1498,21 +1521,43 @@ impl PersonalAgents {
         if !self.enabled() {
             return Ok(());
         }
-        let agents: Vec<(PersonId, SessionId)> = self
-            .lock()
-            .agents
-            .iter()
-            .filter_map(|(person, agent)| {
-                let current = agent.current.as_ref()?;
-                Some((person.clone(), current.session_id.clone()))
-            })
-            .collect();
+        let agents: Vec<(PersonId, LedgerSession, bool)> = {
+            let state = self.lock();
+            state
+                .agents
+                .iter()
+                .filter_map(|(person, agent)| {
+                    let current = agent.current.as_ref()?;
+                    let older = state.older.contains(person);
+                    Some((person.clone(), current.clone(), older))
+                })
+                .collect()
+        };
         let now = self.clock.now();
-        for (person, agent) in agents {
-            let owner = person.clone();
+        for (person, current, older) in agents {
+            // A person no longer on the hub gets no more reminders.
+            if self.auth.role(&UserId::new(person.as_str())).is_none() {
+                continue;
+            }
+            let resend = {
+                let mut state = self.lock();
+                let due = state
+                    .busy
+                    .get(&person)
+                    .is_some_and(|at| *at <= Instant::now());
+                if due {
+                    state.busy.remove(&person);
+                }
+                due
+            };
+            if resend && self.schedules.connected(&current.host_id) {
+                self.resend(&person, &current).await?;
+            }
+            let (owner, agent) = (person.clone(), current.session_id.clone());
             let (swept, captured) = blocking(&self.store, move |store| {
                 let swept = agent_todos::sweep(store, &owner, &agent, now)?;
-                Ok((swept, agent_todos::capture(store, &owner, &agent, now)?))
+                let captured = capture(store, &owner, &agent, now, older)?;
+                Ok((swept, captured))
             })
             .await?;
             for note in swept.notes.into_iter().chain(captured) {
@@ -2075,6 +2120,27 @@ fn seed_text(
     text
 }
 
+/// [`agent_todos::capture`] for `person`'s agent `agent`; when it runs on an older machine,
+/// which fills in no `from`, its messages are let go instead of all coming back in notes.
+fn capture(
+    store: &mut HubStore,
+    person: &PersonId,
+    agent: &SessionId,
+    now: herder_protocol::Timestamp,
+    older: bool,
+) -> super::store::Result<Option<AgentNote>> {
+    if !older {
+        return agent_todos::capture(store, person, agent, now);
+    }
+    let prompts: Vec<PromptId> = store
+        .agent_prompts(person)?
+        .into_iter()
+        .map(|prompt| prompt.prompt_id)
+        .collect();
+    store.forget_agent_prompts(person, &prompts)?;
+    Ok(None)
+}
+
 /// Whether a turn that failed with `error` is tried again by its session: a spent limit or an
 /// unreachable endpoint fails over to another account, or waits for the limit to reset.
 pub(crate) fn retried(error: &herder_protocol::TurnError) -> bool {
@@ -2089,6 +2155,34 @@ mod tests {
     use herder_protocol::{FactId, LedgerEntryId, LedgerEntrySpec, Timestamp};
 
     use super::*;
+
+    #[test]
+    fn an_agent_on_an_older_machine_gets_no_capture_note() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = HubStore::open(dir.path().join("hub.db")).unwrap();
+        let (ada, agent) = (PersonId::new("ada"), SessionId::new("agent"));
+        let t0: Timestamp = "2027-01-15T08:00:00Z".parse().unwrap();
+        let ended = |id: &str, store: &mut HubStore| {
+            let mut prompt =
+                agent_todos::kept_prompt(PromptId::new(id), agent.clone(), "Fix it.", t0);
+            prompt.state = crate::hub::store::agent_todos::PromptState::Ended;
+            store.put_agent_prompt(&ada, &prompt).unwrap();
+        };
+        // Its puts fill in no `from`: its messages are let go, not all noted back.
+        ended("p1", &mut store);
+        assert!(
+            capture(&mut store, &ada, &agent, t0, true)
+                .unwrap()
+                .is_none()
+        );
+        assert!(store.agent_prompts(&ada).unwrap().is_empty());
+        // On a machine that knows tasks, a message no task came from is noted.
+        ended("p2", &mut store);
+        let note = capture(&mut store, &ada, &agent, t0, false)
+            .unwrap()
+            .unwrap();
+        assert!(note.text.contains("p2"), "{}", note.text);
+    }
 
     #[test]
     fn a_turns_end_settles_the_requests_before_it_and_no_later_one() {

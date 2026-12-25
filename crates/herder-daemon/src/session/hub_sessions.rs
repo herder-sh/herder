@@ -397,10 +397,20 @@ impl SessionManager {
             Err(error) if error.code == Command::NotFound => {
                 refuse(SessionMessageRefusal::NotFound, error.message)
             }
+            // Its queue is full: the hub keeps the message and sends it again later.
+            Err(error) if error.code == Command::Unavailable => refuse(
+                SessionMessageRefusal::HostBusy {
+                    retry_after_secs: QUEUE_RETRY_SECS,
+                },
+                error.message,
+            ),
             Err(error) => refuse(SessionMessageRefusal::NotAllowed, error.message),
         }
     }
 }
+
+/// How long the hub waits to send a message again to a session whose queue was full.
+const QUEUE_RETRY_SECS: u32 = 60;
 
 impl SessionManager {
     /// Answers `answer` from an agent on another machine, as its person with their role here.

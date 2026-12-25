@@ -218,6 +218,11 @@ impl Fleet {
             CommandBody::ReplyToTask { text, .. } => Some(text.trim().to_owned()),
             _ => None,
         };
+        // Only an agent puts tasks; one without the `tasks` mark runs on an older machine.
+        let older = match &command {
+            CommandBody::PutLedgerEntry { entry, .. } => Some(!entry.tasks),
+            _ => None,
+        };
         let mut result = super::personal_agent::command(&self.store, user_id, command).await;
         // A reply checked goes on to the agent.
         if let (Some(text), Ok(CommandResult::LedgerEntry { entry })) = (reply, &result) {
@@ -234,6 +239,9 @@ impl Fleet {
                 .await;
         }
         if let (Ok(_), Some(person)) = (&result, self.auth.person_of(user_id)) {
+            if let Some(older) = older {
+                self.agents.agent_put(&person, older);
+            }
             for session in &put {
                 self.agents.ledger_put(&person, session).await;
             }

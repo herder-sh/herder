@@ -2726,6 +2726,16 @@ async fn an_idle_to_do_brings_the_agent_back_then_stalls() {
         vec![alone.clone()],
         "the stalled task shows as stalled"
     );
+    // The same task put again is no change: it stays stalled, and no more notes come.
+    tools
+        .ok(
+            "ledger",
+            json!({ "action": "put", "entry_id": alone, "entry": {
+                "goal": "Write the notes", "status": "open",
+            } }),
+        )
+        .await;
+    assert_eq!(hub.stalled().await, vec![alone.clone()]);
     hub.clock.advance(Duration::from_secs(24 * 60 * 60));
     tokio::time::sleep(Duration::from_secs(1)).await;
     assert_eq!(notes(&mac, &agent, &alone).await.len(), 3);
@@ -2835,31 +2845,64 @@ async fn a_blocked_to_do_wakes_once_when_what_it_waits_for_moves() {
         .unwrap();
     noted(&mac, &agent, &["no longer running", &on_session]).await;
 
-    // A day on, the outside waits are looked at again: the text, and the PR no session
-    // tracks.
+    // A day on, every task still blocked is looked at again: the text, the PR no session
+    // tracks, and those that woke but did not move.
     assert!(notes(&mac, &agent, &on_text).await.is_empty());
     hub.clock.advance(Duration::from_secs(20 * 60 * 60));
     noted(&mac, &agent, &["the registrar's answer", &on_text]).await;
-    noted(&mac, &agent, &["no session of this hub tracks", &on_pr]).await;
+    noted(
+        &mac,
+        &agent,
+        &["the pull request", "Look at it again", &on_pr],
+    )
+    .await;
 
-    // Each woke once; the text wait comes back every day, and stalls after the third.
-    for day in 2..=4 {
+    // Each woke once, and each comes back every day, stalling after the third.
+    let mut all = vec![
+        on_session.clone(),
+        on_question.clone(),
+        on_text.clone(),
+        on_pr.clone(),
+    ];
+    all.sort();
+    for (day, woken, outside) in [(2, 2, 2), (3, 3, 3), (4, 4, 3)] {
         hub.clock.advance(Duration::from_secs(24 * 60 * 60));
         let deadline = tokio::time::Instant::now() + TIMEOUT;
-        while notes(&mac, &agent, &on_text).await.len() < day.min(3) {
-            assert!(
-                tokio::time::Instant::now() < deadline,
-                "no note on day {day}"
-            );
-            tokio::time::sleep(Duration::from_millis(100)).await;
+        for (entry, count) in [
+            (&on_session, woken),
+            (&on_question, woken),
+            (&on_text, outside),
+            (&on_pr, outside),
+        ] {
+            while notes(&mac, &agent, entry).await.len() < count {
+                assert!(
+                    tokio::time::Instant::now() < deadline,
+                    "no note on day {day} for {entry}"
+                );
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
         }
     }
-    tokio::time::sleep(Duration::from_secs(1)).await;
-    for entry in [&on_session, &on_question, &on_pr] {
-        assert_eq!(notes(&mac, &agent, entry).await.len(), 1, "{entry}");
+    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    loop {
+        let mut stalled = hub.stalled().await;
+        stalled.sort();
+        if stalled == all {
+            break;
+        }
+        assert!(tokio::time::Instant::now() < deadline, "{stalled:?}");
+        tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    assert_eq!(notes(&mac, &agent, &on_text).await.len(), 3);
-    assert_eq!(hub.stalled().await, vec![on_text.clone()]);
+    hub.clock.advance(Duration::from_secs(24 * 60 * 60));
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    for (entry, count) in [
+        (&on_session, 4),
+        (&on_question, 4),
+        (&on_text, 3),
+        (&on_pr, 3),
+    ] {
+        assert_eq!(notes(&mac, &agent, entry).await.len(), count, "{entry}");
+    }
 
     // Done needs evidence.
     let refused = tools
@@ -3037,4 +3080,90 @@ async fn a_turn_that_fails_over_still_answers_its_message() {
     noted(&mac, &agent, &[capture, &later]).await;
     let all = notes(&mac, &agent, capture).await;
     assert!(!all.iter().any(|note| note.contains(&limited)), "{all:#?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_person_removed_from_the_hub_gets_no_more_reminders() {
+    let tmp = tempfile::tempdir().unwrap();
+    let hub = Hub::start(&tmp.path().join("hub"), &["bob"]).await;
+    let bob = hub.person("bob");
+    let mac = Daemon::start(
+        &tmp.path().join("mac"),
+        "mac",
+        &["bob"],
+        hub.host_config("mac"),
+    )
+    .await;
+    hub.agents(true).await;
+    let agent = mac.agent(&bob).await;
+    let mut tools = mac.connect(&agent);
+    let idle = put(
+        &mut tools,
+        json!({ "goal": "Write the notes", "status": "open" }),
+    )
+    .await;
+
+    // bob leaves; his idle task brings his agent back no more.
+    hub.auth.revoke_person(&bob).unwrap();
+    hub.clock.advance(Duration::from_secs(16 * 60));
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert!(notes(&mac, &agent, &idle).await.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_note_the_agents_full_queue_turns_away_comes_again_later() {
+    let tmp = tempfile::tempdir().unwrap();
+    let hub = Hub::start(&tmp.path().join("hub"), &[]).await;
+    let alice = hub.person("alice");
+    let mac = Daemon::start(&tmp.path().join("mac"), "mac", &[], hub.host_config("mac")).await;
+    hub.agents(true).await;
+    let agent = mac.agent(&alice).await;
+    let mut tools = mac.connect(&agent);
+    let idle = put(
+        &mut tools,
+        json!({ "goal": "Write the notes", "status": "open" }),
+    )
+    .await;
+
+    // The agent hangs on a turn, with a full queue behind it.
+    write(&mac, &alice, &agent, "Hang.").await;
+    mac.until(&agent, |event| {
+        matches!(event.body, EventBody::TurnStarted { .. }).then_some(())
+    })
+    .await;
+    for n in 0..256 {
+        write(&mac, &alice, &agent, &format!("Wait {n}.")).await;
+    }
+
+    // The reminder finds no room: it is kept, not lost.
+    hub.clock.advance(Duration::from_secs(16 * 60));
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert!(notes(&mac, &agent, &idle).await.is_empty());
+
+    // Once the queue has room, it comes.
+    for queued in mac.head(&agent).await.queue {
+        let remove = CommandBody::RemoveQueued {
+            session_id: agent.clone(),
+            prompt_id: queued.prompt_id,
+        };
+        mac.sessions
+            .handle(UserId::new(alice.as_str()), remove)
+            .await
+            .unwrap();
+    }
+    let stop = CommandBody::Interrupt {
+        session_id: agent.clone(),
+    };
+    mac.sessions
+        .handle(UserId::new(alice.as_str()), stop)
+        .await
+        .unwrap();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
+    while notes(&mac, &agent, &idle).await.is_empty() {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the kept note never came"
+        );
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
 }

@@ -294,6 +294,11 @@ fn put_entry(
     };
     // It holds every field now, as any entry the hub reads back does.
     spec.tasks = true;
+    // The same task put again changes nothing, not even when it last changed: its reminders
+    // go on counting towards stalling.
+    if let Some(old) = old.as_ref().filter(|old| old.spec == spec) {
+        return Ok(Ok(CommandResult::LedgerEntry { entry: old.clone() }));
+    }
     // A new answer, or a changed one; not the same one put again from another turn.
     let said = |spec: &LedgerEntrySpec| {
         spec.answer
