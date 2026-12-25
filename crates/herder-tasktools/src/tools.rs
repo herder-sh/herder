@@ -809,8 +809,9 @@ pub struct LedgerInput {
 
 impl LedgerInput {
     /// The entry `put` keeps, from the agent in session `agent`: a question it waits on that
-    /// names no session is one that session asked, as question ids are only unique within
-    /// a session. `None` without an entry; an error for an entry that is not one.
+    /// names no session (or a null one) is one that session asked, as question ids are only
+    /// unique within a session. The agent knows tasks, so the entry is marked `tasks`, which
+    /// it leaves out. `None` without an entry; an error for an entry that is not one.
     pub fn entry(&self, agent: &SessionId) -> Option<Result<LedgerEntrySpec, serde_json::Error>> {
         let mut entry = self.entry.clone()?;
         if let Some(wait) = entry
@@ -818,10 +819,15 @@ impl LedgerInput {
             .and_then(serde_json::Value::as_object_mut)
             && wait.get("kind").and_then(serde_json::Value::as_str) == Some("question")
         {
-            wait.entry("session_id")
-                .or_insert_with(|| agent.as_str().into());
+            let session = wait.entry("session_id").or_insert(serde_json::Value::Null);
+            if session.is_null() {
+                *session = agent.as_str().into();
+            }
         }
-        Some(serde_json::from_value(entry))
+        Some(serde_json::from_value(entry).map(|entry| LedgerEntrySpec {
+            tasks: true,
+            ..entry
+        }))
     }
 }
 
