@@ -1258,7 +1258,7 @@ fn a_question_the_agent_waits_on_is_its_own_unless_it_names_another_session() {
     };
     let emptied = emptied.entry(&agent).expect("an entry").expect("valid");
     assert!(emptied.sessions.is_empty(), "{:?}", emptied.sessions);
-    // Without `sessions`, `session` is read, as its schema says.
+    // Without `sessions`, `session` is read, as its schema says, whatever `tasks` it sent.
     let single = LedgerInput {
         action: LedgerAction::Put,
         entry_id: None,
@@ -1266,6 +1266,7 @@ fn a_question_the_agent_waits_on_is_its_own_unless_it_names_another_session() {
             "goal": "Pick a name",
             "status": "active",
             "session": { "session_id": "01J9ONE", "host_id": "linux" },
+            "tasks": true,
         })),
     };
     let single = single.entry(&agent).expect("an entry").expect("valid");

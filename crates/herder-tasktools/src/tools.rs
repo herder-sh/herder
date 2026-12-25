@@ -824,13 +824,15 @@ impl LedgerInput {
                 *session = agent.as_str().into();
             }
         }
-        // `session` is read only when `sessions` is absent, as its schema says. Marked before
-        // it is read when `sessions` is there, so that an emptied `sessions` stays empty,
-        // whatever stale `session` is left beside it.
-        if let Some(fields) = entry.as_object_mut()
-            && fields.contains_key("sessions")
-        {
-            fields.insert("tasks".into(), true.into());
+        // `session` is read only when `sessions` is absent, as its schema says, whatever
+        // `tasks` the agent sent. Marked before it is read when `sessions` is there, so that
+        // an emptied `sessions` stays empty, whatever stale `session` is left beside it.
+        if let Some(fields) = entry.as_object_mut() {
+            if fields.contains_key("sessions") {
+                fields.insert("tasks".into(), true.into());
+            } else {
+                fields.remove("tasks");
+            }
         }
         Some(serde_json::from_value(entry).map(|entry| LedgerEntrySpec {
             tasks: true,
