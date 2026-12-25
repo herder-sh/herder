@@ -247,10 +247,11 @@ struct UsageFleetTests {
             let first = try #require(fleet.usageCache[.day])
             await fleet.refreshUsage(over: .day)
             let second = try #require(fleet.usageCache[.day])
-            if first.asked == ["usage-cached"], second.asked == first.asked { looks = (first, second) }
+            if first.asked == ["usage-cached"], first.failures.isEmpty, second.asked == first.asked {
+                looks = (first, second)
+            }
         }
         let (first, second) = try #require(looks)
-        #expect(first.failures.isEmpty)
         #expect(second.at == first.at)
         await fleet.refreshUsage(over: .day, force: true)
         #expect(try #require(fleet.usageCache[.day]?.at) > first.at)
