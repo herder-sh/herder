@@ -559,7 +559,7 @@ final class ScreenshotTests: XCTestCase {
         #endif
         let add = app.descendants(matching: .any)["add-bot"].firstMatch
         guard wait(add, "Slack's Add") else { return }
-        press(add)
+        press(add, opening: app.descendants(matching: .any)["bot-name"].firstMatch)
         // Return would press the sheet's default button on the Mac; on the iPhone it puts the
         // keyboard away.
         #if os(macOS)
@@ -842,7 +842,7 @@ final class ScreenshotTests: XCTestCase {
         shoot(platform("mcp-servers"))
         let add = app.buttons["Add MCP server"].firstMatch
         if wait(add, "Add MCP server") {
-            press(add)
+            press(add, opening: app.descendants(matching: .any)["mcp-name"].firstMatch)
             // Return puts the keyboard away, so the sheet holds still while the transport changes
             // and the URL field takes the next press.
             type("notion\n", into: "mcp-name")
@@ -867,7 +867,7 @@ final class ScreenshotTests: XCTestCase {
         let paste = app.buttons["Paste JSON"].firstMatch
         if wait(paste, "Paste JSON") {
             reveal(paste)
-            press(paste)
+            press(paste, opening: app.descendants(matching: .any)["mcp-json"].firstMatch)
             type(#"{"mcpServers": {"filesystem": {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "/srv/shared"]}, "context7": {"type": "http", "url": "https://mcp.context7.com/mcp"}}}"#,
                  into: "mcp-json")
             settle()
@@ -1099,6 +1099,21 @@ final class ScreenshotTests: XCTestCase {
         #else
         element.tap()
         #endif
+    }
+
+    /// Presses `element` until `sheet`, a field of the sheet it opens, shows: a simulator can lose
+    /// a tap on a button in plain sight, on a page at rest. Once the sheet covers `element`, it is
+    /// left alone.
+    private func press(_ element: XCUIElement, opening sheet: XCUIElement) {
+        press(element)
+        for _ in 0..<2 where !sheet.waitForExistence(timeout: 5) {
+            #if os(iOS)
+            guard element.isHittable else { return }
+            #else
+            guard !app.sheets.firstMatch.exists else { return }
+            #endif
+            press(element)
+        }
     }
 
     /// Closes the sheet on screen.
