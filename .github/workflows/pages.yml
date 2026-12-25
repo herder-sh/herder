@@ -9,7 +9,8 @@ name: pages
 # tree packages.yml built and install-checked, taken from the newest release that has one
 # (herder-pkgs-VERSION.tar). The repos live in the releases, not in git or in an earlier
 # deploy, so a site-only deploy rebuilds them as they were and Pages only ever holds one
-# version's packages. A dispatched packages run that adds them to a release redeploys too.
+# version's packages. For a release that went out without them, they come from the packages run
+# dispatched on its tag, while GitHub keeps that run's artifacts (90 days).
 #
 # The web app is served at /app/: the release build of crates/herder-web attached to the
 # latest release (herder-web-VERSION.tar.gz), so its version is that release's. Its file names
@@ -18,18 +19,23 @@ name: pages
 # `Cache-Control: max-age=600`), so the hashed names are what keep a new release from mixing
 # with an old one; its Content-Security-Policy is a <meta> tag for the same reason.
 #
-# With pkgs-run, the repos come from that tag's release run instead: release.yml dispatches
-# it as soon as the packages' install checks pass, before the Mac app is built and the GitHub
-# Release is out.
+# With pkgs-run, the repos come from that tag's release or packages run instead: release.yml
+# dispatches it as soon as the packages' install checks pass, before the Mac app is built and
+# the GitHub Release is out.
+#
+# scripts/release-asset.py verifies each of these files before it is unpacked or served: this
+# repository's release.yml (packages.yml for the repos) built it on that release's tag. A file
+# a release does not have is a warning; one that does not verify fails the deploy, and the
+# site stays as it was.
 
 on:
   push:
     branches: [main]
-    paths: ["site/**", "install.sh", ".github/workflows/pages.yml"]
+    paths: ["site/**", "install.sh", "scripts/release-asset.py", ".github/workflows/pages.yml"]
   workflow_dispatch:
     inputs:
       pkgs-run:
-        description: A tag's release run to take the checked package repos from
+        description: A tag's release or packages run to take the checked package repos from
         required: false
 
 permissions:
@@ -37,6 +43,7 @@ permissions:
   pages: write
   id-token: write
   actions: read
+  attestations: read
 
 concurrency:
   group: pages
@@ -49,84 +56,104 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Find the latest release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName)
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - name: Assemble the site
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag }}
         run: |
           mkdir -p _site
           cp -r site/. _site/
           cp install.sh _site/install
           # Point every Mac download link and the version pill at the latest release. With no
-          # release, or no Mac asset in it, the links committed in index.html stay.
-          tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName || true)
-          url=$(gh release view --repo "$GITHUB_REPOSITORY" --json assets \
-            -q '.assets[] | select(.name | test("^herder-app-.*-macos-arm64\\.zip$")) | .url' || true)
-          if [ -n "$tag" ] && [ -n "$url" ]; then
+          # Mac asset in it, the links committed in index.html stay.
+          url=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets \
+            -q '.assets[] | select(.name | test("^herder-app-.*-macos-arm64\\.zip$")) | .url')
+          if [ -n "$url" ]; then
             sed -i \
               -e "s#data-mac-download href=\"[^\"]*\"#data-mac-download href=\"$url\"#g" \
-              -e "s#<span data-version>[^<]*</span>#<span data-version>$tag</span>#" \
+              -e "s#<span data-version>[^<]*</span>#<span data-version>$TAG</span>#" \
               _site/index.html
             grep -q "$url" _site/index.html
           fi
           # The Mac app's Sparkle feed: the latest release's appcast.xml, which offers its zip.
-          if gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern appcast.xml --dir _site; then
-            echo "serving the appcast of $tag"
+          file=$(scripts/release-asset.py asset "$TAG" appcast.xml "$RUNNER_TEMP/appcast")
+          if [ -n "$file" ]; then
+            cp "$file" _site/appcast.xml
+            echo "serving the appcast of $TAG"
           else
-            echo "::warning::$tag has no appcast.xml, so the Mac app sees no update"
+            echo "::warning::$TAG has no appcast.xml, so the Mac app sees no update"
           fi
+      # Needs only a checkout, the token, the tag and where to unpack, so another workflow can
+      # take the step as it is.
       - name: Add the web app
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag }}
+          OUT: _site/app
         run: |
-          tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName || true)
-          if [ -n "$tag" ] && gh release download "$tag" --repo "$GITHUB_REPOSITORY" \
-            --pattern 'herder-web-*.tar.gz' --dir "$RUNNER_TEMP/web"; then
-            mkdir _site/app
-            tar -xzf "$RUNNER_TEMP"/web/herder-web-*.tar.gz -C _site/app
-            test "$(basename "$RUNNER_TEMP"/web/herder-web-*.tar.gz)" = "herder-web-${tag#v}.tar.gz"
-            grep -q 'http-equiv="Content-Security-Policy"' _site/app/index.html
-            echo "serving the web app of $tag at /app/"
+          file=$(scripts/release-asset.py asset "$TAG" "herder-web-${TAG#v}.tar.gz" "$RUNNER_TEMP/web")
+          if [ -n "$file" ]; then
+            mkdir -p "$OUT"
+            tar -xzf "$file" -C "$OUT"
+            grep -q 'http-equiv="Content-Security-Policy"' "$OUT/index.html"
+            echo "serving the web app of $TAG"
           else
-            echo "::warning::$tag has no herder-web-*.tar.gz, so herder.sh/app/ serves nothing"
+            echo "::warning::$TAG has no herder-web-${TAG#v}.tar.gz, so the web app is not served"
           fi
       - name: Add the package repos
         env:
           GH_TOKEN: ${{ github.token }}
           PKGS_RUN: ${{ inputs.pkgs-run }}
         run: |
-          if [ -n "$PKGS_RUN" ]; then
-            # Only a release run on a tag, whose herder-pkgs artifact passed the install checks.
-            gh run view "$PKGS_RUN" --repo "$GITHUB_REPOSITORY" --json workflowName,event \
-              -q '"\(.workflowName) \(.event)"' | grep -qx 'release push'
-            gh run download "$PKGS_RUN" --repo "$GITHUB_REPOSITORY" --name herder-pkgs --dir "$RUNNER_TEMP/pkgs"
-            mkdir _site/pkgs
-            tar -xf "$RUNNER_TEMP"/pkgs/herder-pkgs-*.tar -C _site/pkgs
+          pkgs="$RUNNER_TEMP/pkgs"
+          mkdir _site/pkgs
+          serve() {
+            tar -xf "$1" -C _site/pkgs
             test -f _site/pkgs/apt/dists/stable/InRelease
-            echo "serving $(ls "$RUNNER_TEMP/pkgs") from release run $PKGS_RUN at /pkgs"
+            echo "serving $(basename "$1") from $2 at /pkgs"
+          }
+          if [ -n "$PKGS_RUN" ]; then
+            file=$(scripts/release-asset.py run "$PKGS_RUN" "$pkgs")
+            if [ -z "$file" ]; then
+              echo "::error::run $PKGS_RUN has no herder-pkgs artifact"
+              exit 1
+            fi
+            serve "$file" "run $PKGS_RUN"
             exit 0
           fi
-          for tag in $(gh release list --repo "$GITHUB_REPOSITORY" --exclude-pre-releases \
-            --exclude-drafts --limit 10 --json tagName -q '.[].tagName'); do
-            asset=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets \
-              -q '.assets[] | select(.name | test("^herder-pkgs-.*\\.tar$")) | .name')
-            if [ -n "$asset" ]; then
-              gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$asset" --dir "$RUNNER_TEMP"
-              mkdir _site/pkgs
-              tar -xf "$RUNNER_TEMP/$asset" -C _site/pkgs
-              test -f _site/pkgs/apt/dists/stable/InRelease
-              echo "serving $asset from $tag at /pkgs"
+          tags=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-pre-releases \
+            --exclude-drafts --limit 10 --json tagName -q '.[].tagName')
+          for tag in $tags; do
+            file=$(scripts/release-asset.py asset "$tag" "herder-pkgs-${tag#v}.tar" "$pkgs")
+            from=$tag
+            if [ -z "$file" ]; then
+              # Its repos may have been built after it was out, by packages.yml on its tag.
+              run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow packages.yml --branch "$tag" \
+                --event workflow_dispatch --status success --limit 1 --json databaseId -q '.[].databaseId')
+              [ -n "$run" ] || continue
+              file=$(scripts/release-asset.py run "$run" "$pkgs")
+              from="run $run"
+            fi
+            if [ -n "$file" ]; then
+              serve "$file" "$from"
               exit 0
             fi
           done
           echo "::warning::no release has herder-pkgs-*.tar yet; /pkgs serves only the key"
-          mkdir _site/pkgs
           cp linux/packaging/repo/herder.asc _site/pkgs/herder.asc
-      - uses: actions/configure-pages@v6
-      - uses: actions/upload-pages-artifact@v5
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: _site
           # .well-known/apple-app-site-association lets the apps use passkeys for herder.sh.
           include-hidden-files: true
       - id: deployment
-        uses: actions/deploy-pages@v5
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

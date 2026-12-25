@@ -51,7 +51,8 @@ oldest of the supported releases, and everything newer runs the same binary.
    unpacks that run's tree into `/pkgs` beside the site, without waiting for the Mac app. The
    tree is also attached to the GitHub Release as `herder-pkgs-VERSION.tar`; every later pages
    deploy, including the one `release.yml` dispatches once the release is out, unpacks the
-   newest release's tree.
+   newest release's tree. The tree carries a build attestation, which pages verifies before it
+   unpacks it (`scripts/release-asset.py`).
 
 The repos live in the releases, not in git or in a previous Pages deploy, so any site deploy
 rebuilds `/pkgs` as it was, and Pages holds one version's packages (about 140 MB of the 1 GB
@@ -59,14 +60,17 @@ limit). A prerelease never reaches the repos: pages takes the newest non-prerele
 a tree. If a release's packages fail, the release still goes out, and the repos keep the
 previous version.
 
-To publish an existing release into the repos (the first one, or after fixing a failed run):
+To publish the repos of a release that went out without them, for example after a mirror was
+down, run the workflow on its tag:
 
 ```sh
-gh workflow run packages.yml -R herder-sh/herder -f tag=v0.27.2
+gh workflow run packages.yml -R herder-sh/herder --ref v0.33.0
 ```
 
-It builds herder-gtk from the tag's source, uses the release's own musl binaries, runs the
-same checks, uploads the tree to that release, and pages redeploys when it succeeds.
+It builds from the tag's source and packaging, uses the release's own musl binaries and runs
+the same checks. The release does not change: pages serves the tree from that run, and later
+deploys find it there for the 90 days GitHub keeps it. If the packaging itself needs a fix,
+make a new release.
 
 ## The signing key
 
