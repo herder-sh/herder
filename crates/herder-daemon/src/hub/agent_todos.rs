@@ -304,7 +304,7 @@ pub(crate) fn sweep(
             }
             swept.notes.push(todo_note(&entry, agent, &key, line, text));
         }
-        if let (LedgerStatus::Blocked, Some(LedgerWait::Question { question_id })) =
+        if let (LedgerStatus::Blocked, Some(LedgerWait::Question { question_id, .. })) =
             (&entry.spec.status, entry.spec.blocked_on.as_deref())
             && watch.asked.as_ref() != Some(question_id)
         {
@@ -383,7 +383,10 @@ fn still_waiting(
     let what = match wait {
         Some(LedgerWait::Text { text }) => text.clone(),
         Some(LedgerWait::Session { session_id, .. }) => format!("the session {session_id}"),
-        Some(LedgerWait::Question { question_id }) => format!("the question {question_id}"),
+        Some(LedgerWait::Question {
+            session_id,
+            question_id,
+        }) => format!("the question {question_id} in the session {session_id}"),
         Some(LedgerWait::Pr { url }) => format!("the pull request {url}"),
         Some(LedgerWait::Unknown) | None => "something it does not name".to_owned(),
     };
@@ -412,8 +415,13 @@ fn wake(store: &HubStore, entry: &LedgerEntry, watch: &mut TodoWatch) -> Result<
             )),
             _ => None,
         },
-        // Answered as it happens: see [`answered`].
-        Some(LedgerWait::Question { .. }) => None,
+        // Answered as it happens (see [`answered`]), or before the hub first looked.
+        Some(LedgerWait::Question {
+            session_id,
+            question_id,
+        }) => store
+            .question_answered(session_id, question_id)?
+            .then(|| answered_text(question_id, &todo)),
         Some(LedgerWait::Pr { url }) => match store.tracked_pr(url)? {
             Some(pr) => {
                 let seen = PrSeen::from(&pr);
@@ -450,15 +458,16 @@ fn wake(store: &HubStore, entry: &LedgerEntry, watch: &mut TodoWatch) -> Result<
     Ok(text)
 }
 
-/// The notes for each blocked task of any person that waited for `question`, just answered,
-/// for the agents `agent_of` gives. Each task is woken once.
+/// The notes for each blocked task of any person that waited for `question` of `session`,
+/// just answered, for the agents `agent_of` gives. Each task is woken once.
 pub(crate) fn answered(
     store: &mut HubStore,
+    session: &SessionId,
     question: &QuestionId,
     agent_of: impl Fn(&PersonId) -> Option<SessionId>,
 ) -> Result<Vec<(PersonId, AgentNote)>> {
     let mut notes = Vec::new();
-    for (user, entry) in store.waiting_on_question(question)? {
+    for (user, entry) in store.waiting_on_question(session, question)? {
         let person = PersonId::new(user.as_str());
         let Some(agent) = agent_of(&person) else {
             continue;
@@ -472,16 +481,21 @@ pub(crate) fn answered(
         }
         watch.woke = true;
         store.put_todo_watch(&user, &entry.entry_id, &watch)?;
-        let text = format!(
-            "[herder] Your person answered the question {question} that the task \"{}\" ({}) \
-             waits on. Move the task on.",
-            entry.spec.goal, entry.entry_id
-        );
+        let todo = format!("\"{}\" ({})", entry.spec.goal, entry.entry_id);
+        let text = answered_text(question, &todo);
         let note = todo_note(&entry, &agent, "wake", "Answered", text);
         store.put_agent_note(&person, &note)?;
         notes.push((person, note));
     }
     Ok(notes)
+}
+
+/// The note that the question `question` a task `todo` waits on was answered.
+fn answered_text(question: &QuestionId, todo: &str) -> String {
+    format!(
+        "[herder] Your person answered the question {question} that the task {todo} waits on. \
+         Move the task on."
+    )
 }
 
 /// A note about `entry`, keyed by its last change and `key`: from its first session, else
@@ -923,6 +937,7 @@ pub(crate) mod tests {
             }
             let mut entry = entry.unwrap();
             entry.spec.blocked_on = Some(Box::new(LedgerWait::Question {
+                session_id: agent.clone(),
                 question_id: QuestionId::new(question),
             }));
             entry.updated_at = at;
