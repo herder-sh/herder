@@ -1242,12 +1242,6 @@ impl PersonalAgents {
             code: ErrorCode::Unavailable,
             message,
         };
-        let question_id = match (entry.spec.status, entry.spec.blocked_on.as_deref()) {
-            (LedgerStatus::Blocked, Some(LedgerWait::Question { question_id })) => {
-                Some(question_id.clone())
-            }
-            _ => None,
-        };
         let agent = self
             .agent_of(person)
             .0
@@ -1255,6 +1249,18 @@ impl PersonalAgents {
             .ok_or_else(|| {
                 away("Your personal agent is away: reply again once it is back.".into())
             })?;
+        // Only a question the agent asked itself: another session's goes to the agent as a
+        // prompt, which the agent answers there.
+        let question_id = match (entry.spec.status, entry.spec.blocked_on.as_deref()) {
+            (
+                LedgerStatus::Blocked,
+                Some(LedgerWait::Question {
+                    session_id,
+                    question_id,
+                }),
+            ) if *session_id == agent.session_id => Some(question_id.clone()),
+            _ => None,
+        };
         let prompt_id = PromptId::new(ulid::Ulid::generate().to_string());
         let (answer, answered) = oneshot::channel();
         let request_id = {
@@ -1450,7 +1456,9 @@ impl PersonalAgents {
                         .await
                     }
                     Seen::Ended => self.ended(&session).await,
-                    Seen::Answered(question) => self.question_answered(question).await,
+                    Seen::Answered(question) => {
+                        self.question_answered(session.clone(), question).await
+                    }
                 };
                 if let Err(err) = done {
                     warn!(%session, "cannot follow a personal agent's tasks: {err:#}");
@@ -1482,8 +1490,12 @@ impl PersonalAgents {
         Ok(())
     }
 
-    /// Wakes the blocked tasks that wait on `question`, just answered.
-    async fn question_answered(&self, question: QuestionId) -> anyhow::Result<()> {
+    /// Wakes the blocked tasks that wait on `question` of `session`, just answered.
+    async fn question_answered(
+        &self,
+        session: SessionId,
+        question: QuestionId,
+    ) -> anyhow::Result<()> {
         let agents: HashMap<PersonId, SessionId> = self
             .lock()
             .agents
@@ -1494,7 +1506,9 @@ impl PersonalAgents {
             })
             .collect();
         let notes = blocking(&self.store, move |store| {
-            agent_todos::answered(store, &question, |person| agents.get(person).cloned())
+            agent_todos::answered(store, &session, &question, |person| {
+                agents.get(person).cloned()
+            })
         })
         .await?;
         for (person, note) in notes {

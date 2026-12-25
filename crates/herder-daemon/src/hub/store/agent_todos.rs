@@ -330,29 +330,47 @@ impl HubStore {
         Ok(())
     }
 
-    /// Every person's blocked task that waits for the person to answer `question`.
-    pub fn waiting_on_question(&self, question: &QuestionId) -> Result<Vec<(UserId, LedgerEntry)>> {
+    /// Every person's blocked task that waits for the person to answer `question`, asked in
+    /// `session`.
+    pub fn waiting_on_question(
+        &self,
+        session: &SessionId,
+        question: &QuestionId,
+    ) -> Result<Vec<(UserId, LedgerEntry)>> {
         let people: Vec<String> = self
             .conn
             .prepare_cached(
                 "SELECT DISTINCT person_id FROM ledger_entries
                  WHERE status = 'blocked' AND blocked_on ->> 'kind' = 'question'
-                     AND blocked_on ->> 'question_id' = ?1",
+                     AND blocked_on ->> 'session_id' = ?1 AND blocked_on ->> 'question_id' = ?2",
             )?
-            .query_map([question.as_str()], |row| row.get(0))?
+            .query_map([session.as_str(), question.as_str()], |row| row.get(0))?
             .collect::<rusqlite::Result<_>>()?;
         let mut found = Vec::new();
         for person in people {
             let person = UserId::new(person);
             for entry in self.ledger(&person)? {
                 let waits = matches!(entry.spec.blocked_on.as_deref(),
-                    Some(herder_protocol::LedgerWait::Question { question_id }) if question_id == question);
+                    Some(herder_protocol::LedgerWait::Question { session_id, question_id })
+                        if session_id == session && question_id == question);
                 if waits && entry.spec.status == herder_protocol::LedgerStatus::Blocked {
                     found.push((person.clone(), entry));
                 }
             }
         }
         Ok(found)
+    }
+
+    /// Whether `question`, asked in `session`, was answered.
+    pub fn question_answered(&self, session: &SessionId, question: &QuestionId) -> Result<bool> {
+        Ok(self
+            .conn
+            .prepare_cached(
+                "SELECT EXISTS (SELECT 1 FROM events
+                     WHERE session_id = ?1 AND event_type = 'question_answered'
+                         AND body ->> '$.question_id' = ?2)",
+            )?
+            .query_row([session.as_str(), question.as_str()], |row| row.get(0))?)
     }
 
     /// `session` where it is now, whichever host has it.

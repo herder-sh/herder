@@ -3188,3 +3188,73 @@ async fn a_note_the_agents_full_queue_turns_away_comes_again_later() {
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_question_wait_is_the_question_of_one_session() {
+    let tmp = tempfile::tempdir().unwrap();
+    let hub = Hub::start(&tmp.path().join("hub"), &[]).await;
+    let alice = hub.person("alice");
+    let mac = Daemon::start(&tmp.path().join("mac"), "mac", &[], hub.host_config("mac")).await;
+    hub.agents(true).await;
+    let agent = mac.agent(&alice).await;
+    let mut tools = mac.connect(&agent);
+    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    while hub.agent().await.session.map(|s| s.session_id) != Some(agent.clone()) {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the hub never knew the agent"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+
+    // The agent's question, and another session's with the same id.
+    let before = mac.journal(&agent).await.len();
+    write(&mac, &alice, &agent, "Ask.").await;
+    let question = question_after(&mac, &agent, before).await;
+    let other = mac.create(&alice).await;
+    let mine = put(
+        &mut tools,
+        json!({
+            "goal": "Pick the colour", "status": "blocked",
+            "blocked_on": { "kind": "question", "question_id": question },
+        }),
+    )
+    .await;
+    let theirs = put(
+        &mut tools,
+        json!({
+            "goal": "Pick the font", "status": "blocked",
+            "blocked_on": { "kind": "question", "session_id": other, "question_id": question },
+        }),
+    )
+    .await;
+
+    // A reply to the other session's question goes to the agent as a prompt, after the turn
+    // that waits on its own question.
+    reply_to(&hub, &theirs, "Use serif.").await;
+
+    // alice answers the agent's question: only its own task wakes.
+    choose(&mac, &alice, &agent, question.clone(), 1).await;
+    noted(&mac, &agent, &["answered the question", &mine]).await;
+    let prompted = format!("(About my task {theirs}) Use serif.");
+    mac.until(&agent, |event| (prompt(event)? == prompted).then_some(()))
+        .await;
+
+    // A task put on a question answered before wakes as the hub first sees it.
+    let late = put(
+        &mut tools,
+        json!({
+            "goal": "Paint the door", "status": "blocked",
+            "blocked_on": { "kind": "question", "question_id": question },
+        }),
+    )
+    .await;
+    noted(&mac, &agent, &["answered the question", &late]).await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(
+        notes(&mac, &agent, "answered the question")
+            .await
+            .iter()
+            .all(|note| !note.contains(&theirs))
+    );
+}

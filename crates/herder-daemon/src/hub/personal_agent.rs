@@ -568,9 +568,12 @@ fn ledger_spec(mut spec: LedgerEntrySpec) -> std::result::Result<LedgerEntrySpec
                 "a task blocked on a session names its `session_id` and `host_id`".into(),
             ));
         }
-        Some(LedgerWait::Question { question_id }) if question_id.as_str().is_empty() => {
+        Some(LedgerWait::Question {
+            session_id,
+            question_id,
+        }) if session_id.as_str().is_empty() || question_id.as_str().is_empty() => {
             return Err(bad_request(
-                "a task blocked on a question names its `question_id`".into(),
+                "a task blocked on a question names its `session_id` and `question_id`".into(),
             ));
         }
         Some(LedgerWait::Pr { url }) => {
