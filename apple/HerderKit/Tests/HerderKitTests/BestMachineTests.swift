@@ -37,6 +37,12 @@ import SwiftUI
     @Test func yourRequestStillWaitingForTheProjectIsPickedUpAgain() {
         let waiting = Self.placement(.waiting(reason: .notCloned, message: "no online machine has api cloned"))
         #expect(BestMachine.pending(for: "p-api", in: Self.machines(placements: [waiting])) == waiting)
+        // The one this device sent comes first, so its draft and its cancel are of that one.
+        var sent = waiting
+        sent.placementId = "pl2"
+        let both = Self.machines(placements: [waiting, sent])
+        #expect(BestMachine.pending(for: "p-api", in: both) { $0 == "pl2" } == sent)
+        #expect(BestMachine.pending(for: "p-api", in: both) == waiting)
         // Not another project's, not someone else's, and not one already placed.
         #expect(BestMachine.pending(for: "p-web", in: Self.machines(placements: [waiting])) == nil)
         let theirs = Self.placement(.waiting(reason: .noRoom, message: "full"), person: "p2")
@@ -88,8 +94,8 @@ import SwiftUI
     }
 
     private func hold(as placement: PlacementId?, for hub: HostId = "h-hub") {
-        drafts.hold(.init(text: "fix it", images: [image]), from: draft, for: hub)
-        if let placement { drafts.took(placement, for: draft.key) }
+        let id = drafts.hold(.init(text: "fix it", images: [image]), from: draft, for: hub)
+        if let placement { drafts.took(placement, for: id) }
     }
 
     @Test func aRequestIsHeldWhileItWaitsAndDoneWithOncePlaced() throws {
@@ -97,8 +103,8 @@ import SwiftUI
         let waiting = Self.placement(.waiting(reason: .noRoom, message: "full"))
         let fleet = try fleet(placements: [waiting])
         fleet.settlePlacements(in: drafts)
-        fleet.settle(draft.key, "pl1", listed: [waiting], in: drafts)
-        #expect(drafts.requests[draft.key]?.placement == "pl1")
+        fleet.settle("pl1", listed: [waiting], in: drafts)
+        #expect(drafts.request(of: "pl1") != nil)
         fleet.setMachinesForTesting(Self.machines(placements: [Self.placement(.placed(hostId: "box", sessionId: "s1"))]))
         fleet.settlePlacements(in: drafts)
         #expect(drafts.requests.isEmpty)
@@ -111,8 +117,8 @@ import SwiftUI
         let fleet = try fleet(placements: [])
         // Not on the machines' lists alone: a hub just connected has not sent its own yet.
         fleet.settlePlacements(in: drafts)
-        #expect(drafts.requests[draft.key]?.placement == "pl1")
-        fleet.settle(draft.key, "pl1", listed: [], in: drafts)
+        #expect(drafts.request(of: "pl1") != nil)
+        fleet.settle("pl1", listed: [], in: drafts)
         #expect(drafts.load(draft.key)?.text == "fix it")
         #expect(drafts.load(draft.key)?.herderImages == [image])
         #expect(fleet.toast?.text == "Your message is back in its draft")
@@ -136,10 +142,11 @@ import SwiftUI
                                  prompt: "fix it", images: [image], files: [])
         // No profile knows this hub, so the client refuses to send to it.
         let request = fleet.place(spec, from: draft, on: "h-hub", drafts: drafts)
-        #expect(drafts.held(draft.key)?.herderImages == [image])
+        let sending = try #require(fleet.placing(from: draft.key, drafts: drafts))
+        #expect(drafts.held(sending.id)?.herderImages == [image])
         // Still on its way, so nothing settles it.
         fleet.settlePlacements(in: drafts)
-        #expect(drafts.requests[draft.key] != nil)
+        #expect(drafts.holdsAny(from: draft.key))
         guard case .failure = await request.value else {
             Issue.record("a hub no profile knows took the request")
             return

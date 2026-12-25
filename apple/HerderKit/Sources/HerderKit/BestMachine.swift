@@ -28,14 +28,18 @@ enum BestMachine {
     }
 
     /// Your own request for a session in `projectId`, still waiting or starting, as your hub
-    /// lists it: the draft shows it again when it opens.
-    static func pending(for projectId: String?, in machines: [Machine]) -> Placement? {
+    /// lists it: the draft shows it again when it opens. One `held` says this device sent comes
+    /// before one from another of your devices.
+    static func pending(
+        for projectId: String?, in machines: [Machine], held: (PlacementId) -> Bool = { _ in false }
+    ) -> Placement? {
         guard let projectId, let hub = hub(in: machines) else { return nil }
-        return hub.placements.first { placement in
+        let yours = hub.placements.filter { placement in
             guard placement.projectId == projectId, placement.personId == hub.personId else { return false }
             if case .placed = placement.state { return false }
             return true
         }
+        return yours.first { held($0.placementId) } ?? yours.first
     }
 
     /// `placement` as the hub's `placements` last said, else as it was.
@@ -77,34 +81,41 @@ extension Fleet {
     func place(
         _ spec: PlacementSpec, from draft: Draft, on hub: HostId, drafts: PromptDrafts = .shared
     ) -> Task<Result<Placement, any Error>, Never> {
-        drafts.hold(PromptDrafts.Content(text: spec.prompt ?? "", images: spec.images, files: spec.files),
-                    from: draft, for: hub)
+        let id = drafts.hold(PromptDrafts.Content(text: spec.prompt ?? "", images: spec.images, files: spec.files),
+                             from: draft, for: hub)
         let request = Task<Result<Placement, any Error>, Never> {
-            defer { placing[draft.key] = nil }
+            defer { placing[id] = nil }
             do {
                 let result = try await client.send(hostId: hub, command: .placeSession(spec: spec))
                 guard case .placement(let placement) = result else {
                     throw HerderError.Local(detail: "the hub did not take the request")
                 }
-                drafts.took(placement.placementId, for: draft.key)
+                drafts.took(placement.placementId, for: id)
                 return .success(placement)
             } catch {
-                drafts.putBack(draft.key)
+                drafts.putBack(id)
                 toast = .failure("Could not ask for a session on the best machine", error)
                 return .failure(error)
             }
         }
-        placing[draft.key] = request
+        placing[id] = request
         return request
     }
 
-    /// Stops `hub` waiting for a machine for the request `id`, sent from `draft`, and puts what
-    /// it was sent with back there. False when it waits no more, as a machine starts it.
+    /// The request sent from the draft kept by `key` that is on its way to the hub.
+    func placing(from key: String, drafts: PromptDrafts = .shared)
+        -> (id: String, answer: Task<Result<Placement, any Error>, Never>)? {
+        for (id, answer) in placing where drafts.requests[id]?.draftKey == key { return (id, answer) }
+        return nil
+    }
+
+    /// Stops `hub` waiting for a machine for the request `id`, and puts what it was sent with
+    /// back in its draft. False when it waits no more, as a machine starts it.
     func cancelPlacement(
-        _ id: PlacementId, from draft: Draft, on hub: HostId, drafts: PromptDrafts = .shared
+        _ id: PlacementId, on hub: HostId, drafts: PromptDrafts = .shared
     ) async throws -> Bool {
-        cancellingPlacements.insert(draft.key)
-        defer { cancellingPlacements.remove(draft.key) }
+        cancellingPlacements.insert(id)
+        defer { cancellingPlacements.remove(id) }
         do {
             _ = try await client.send(hostId: hub, command: .cancelPlacement(placementId: id))
         } catch HerderError.Rejected(let info) where info.code == .notFound {
@@ -112,7 +123,7 @@ extension Fleet {
             if try await listedPlacements(on: hub).contains(where: { $0.placementId == id }) { return false }
         }
         // One picked up from another of your devices left nothing here.
-        if drafts.requests[draft.key]?.placement == id { drafts.putBack(draft.key) }
+        if let request = drafts.request(of: id) { drafts.putBack(request.id) }
         return true
     }
 
@@ -120,38 +131,40 @@ extension Fleet {
     /// its hub no longer has goes back in its draft, as does one the app quit on before the hub
     /// answered. Those may have started, so the toast says to look first.
     func settlePlacements(in drafts: PromptDrafts = .shared) {
-        for (key, request) in drafts.requests where !isMoving(key) {
-            guard let id = request.placement, let hub = machines.first(where: { $0.hostId == request.hub }) else {
-                giveBack(key, in: drafts)
+        for request in drafts.requests.values where !isMoving(request) {
+            guard let placement = request.placement, let hub = machines.first(where: { $0.hostId == request.hub }) else {
+                giveBack(request, in: drafts)
                 continue
             }
-            if let listed = hub.placements.first(where: { $0.placementId == id }) {
-                if case .placed = listed.state { drafts.placed(key) }
+            if let listed = hub.placements.first(where: { $0.placementId == placement }) {
+                if case .placed = listed.state { drafts.placed(request.id) }
                 continue
             }
             // A hub just connected has not sent its list yet, so it is asked.
-            guard hub.connection == .connected, askingPlacements.insert(key).inserted else { continue }
+            guard hub.connection == .connected, askingPlacements.insert(placement).inserted else { continue }
             Task {
-                defer { askingPlacements.remove(key) }
+                defer { askingPlacements.remove(placement) }
                 guard let listed = try? await listedPlacements(on: hub.hostId) else { return }
-                settle(key, id, listed: listed, in: drafts)
+                settle(placement, listed: listed, in: drafts)
             }
         }
     }
 
-    /// Puts what the request `id` was sent with back in the draft kept by `key`, unless `listed`,
-    /// all its hub has, still has it.
-    func settle(_ key: String, _ id: PlacementId, listed: [Placement], in drafts: PromptDrafts) {
-        guard !isMoving(key), drafts.requests[key]?.placement == id,
+    /// Puts what the request `id` was sent with back in its draft, unless `listed`, all its hub
+    /// has, still has it.
+    func settle(_ id: PlacementId, listed: [Placement], in drafts: PromptDrafts) {
+        guard let request = drafts.request(of: id), !isMoving(request),
               !listed.contains(where: { $0.placementId == id }) else { return }
-        giveBack(key, in: drafts)
+        giveBack(request, in: drafts)
     }
 
-    /// Whether the request of the draft kept by `key` is on its way to the hub, or its cancel is.
-    private func isMoving(_ key: String) -> Bool { placing[key] != nil || cancellingPlacements.contains(key) }
+    /// Whether `request` is on its way to the hub, or its cancel is.
+    private func isMoving(_ request: PromptDrafts.Content.Request) -> Bool {
+        placing[request.id] != nil || request.placement.map(cancellingPlacements.contains) == true
+    }
 
-    private func giveBack(_ key: String, in drafts: PromptDrafts) {
-        drafts.putBack(key)
+    private func giveBack(_ request: PromptDrafts.Content.Request, in drafts: PromptDrafts) {
+        drafts.putBack(request.id)
         toast = Toast(text: "Your message is back in its draft",
                       detail: "herder can’t tell what became of the session it was to start. "
                           + "Check that it has not started already before you send it again.",
