@@ -745,7 +745,10 @@ impl Session {
         }
         let last = update.token_usage.last;
         let call = TurnUsage {
-            input: last.input_tokens.saturating_sub(last.cached_input_tokens),
+            input: last
+                .input_tokens
+                .saturating_sub(last.cached_input_tokens)
+                .saturating_sub(last.cache_write_input_tokens),
             output: last.output_tokens,
             cache_read: last.cached_input_tokens,
             cache_write: last.cache_write_input_tokens,

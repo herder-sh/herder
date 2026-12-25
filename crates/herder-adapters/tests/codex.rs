@@ -308,6 +308,44 @@ async fn each_model_call_is_priced_on_its_own_prompt_length() {
     shutdown(session).await;
 }
 
+/// Codex counts tokens written to the cache in its input: they are counted apart, so that they
+/// are not charged as input too.
+#[tokio::test]
+async fn cache_writes_are_not_counted_as_input_too() {
+    // The recording's prompt of 19,423 tokens, 12,032 of them cached, with 7,000 written.
+    let recorded = std::fs::read_to_string(path("turn")).unwrap();
+    let written = recorded.replace(
+        r#"cacheWriteInputTokens\":0"#,
+        r#"cacheWriteInputTokens\":7000"#,
+    );
+    assert_ne!(recorded, written);
+    let fixture = Fixture::parse("cache-write", &written).unwrap();
+    let mut session = start_with(fixture, request(Vec::new())).await;
+    for command in [
+        AdapterCommand::SetModel {
+            model: "gpt-6-luna".into(),
+        },
+        AdapterCommand::SetPermissionMode {
+            mode: PermissionMode::ReadOnly,
+        },
+        prompt("Reply with the word ok."),
+    ] {
+        session.commands.send(command).unwrap();
+    }
+    let events = until(&mut session, is_turn_end).await;
+    let Some(AdapterEvent::TurnCompleted {
+        usage: Some(usage), ..
+    }) = events.last()
+    else {
+        panic!("{events:?}");
+    };
+    assert_eq!(
+        (usage.input, usage.cache_read, usage.cache_write),
+        (391, 12_032, 7_000)
+    );
+    shutdown(session).await;
+}
+
 #[tokio::test]
 async fn a_prompts_images_go_ahead_of_its_text_as_data_urls() {
     assert!(codex::CodexAdapter::default().accepts_images());

@@ -360,7 +360,7 @@ pub struct ThreadTokenUsage {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TokenBreakdown {
-    /// Cached input included.
+    /// Input read from and written to the cache included.
     #[serde(default)]
     pub input_tokens: u64,
     #[serde(default)]

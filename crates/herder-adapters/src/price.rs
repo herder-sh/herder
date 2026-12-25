@@ -54,13 +54,14 @@ const fn claude(input: f64, output: f64, cache_read: f64) -> Rates {
     }
 }
 
-/// An OpenAI model: cached input costs a tenth of input, and there is no cache-write charge.
+/// An OpenAI model: cached input costs a tenth of input, and writing to the cache adds
+/// nothing to it.
 const fn openai(input: f64, output: f64) -> Rates {
     Rates {
         input,
         output,
         cache_read: input / 10.0,
-        cache_write: 0.0,
+        cache_write: input,
     }
 }
 
@@ -209,6 +210,19 @@ mod tests {
         assert_ne!(
             estimate("gpt-5-mini", &usage()),
             estimate("gpt-5", &usage())
+        );
+    }
+
+    #[test]
+    fn an_openai_model_without_a_cache_write_rate_charges_writes_as_input() {
+        let tokens = |input, cache_write| TurnUsage {
+            input,
+            cache_write,
+            ..TurnUsage::default()
+        };
+        assert_eq!(
+            estimate("gpt-5", &tokens(400, 600)),
+            estimate("gpt-5", &tokens(1000, 0))
         );
     }
 

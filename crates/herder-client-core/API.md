@@ -153,6 +153,8 @@ the crate root, not methods on `Client`.
 - `provider_catalog() -> &'static [CatalogEntry]` — Claude, Codex, Cursor, OpenCode, Grok, in
   that order. Gemini is omitted: herder cannot run its sessions.
 - `catalog_entry(provider: &Provider) -> Option<&'static CatalogEntry>` — that row, if named.
+- `offered_models(machine: &Machine, provider: &Provider) -> Vec<ProviderModel>` — what a picker
+  offers: the models that machine's daemon serves, else the bundled row's.
 - `next_account_id(provider: &Provider, taken) -> String` — `cursor`, then `cursor-2`.
 - `provider_hints(machine: &Machine, all: &[Machine]) -> Vec<ProviderHint>` — quiet
   used-elsewhere and update lines for `machine`, inferred from the other machines you own.

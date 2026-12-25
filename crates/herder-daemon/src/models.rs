@@ -133,11 +133,21 @@ struct Model {
     family: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     release_date: Option<String>,
-    /// `deprecated`, `beta`, or absent.
+    /// `deprecated`, `beta`, `alpha`, or absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     status: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "readable",
+        skip_serializing_if = "Option::is_none"
+    )]
     cost: Option<Cost>,
+}
+
+/// A cost, or `None` for one herder cannot read: that drops the price, not the model.
+fn readable<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Cost>, D::Error> {
+    let cost = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(cost).ok())
 }
 
 /// US dollars per million tokens.
@@ -175,14 +185,14 @@ struct TierKind {
 }
 
 impl CostRates {
-    /// The rates. A missing cache-read rate is plain input: models.dev names no discount. A
-    /// missing cache-write rate is free, as on OpenAI, whose input counts those tokens.
+    /// The rates. A missing cache rate is plain input: models.dev names no discount for
+    /// reads, or no charge of its own for writes, as on OpenAI's older models.
     fn rates(&self) -> Rates {
         Rates {
             input: self.input,
             output: self.output,
             cache_read: self.cache_read.unwrap_or(self.input),
-            cache_write: self.cache_write.unwrap_or(0.0),
+            cache_write: self.cache_write.unwrap_or(self.input),
         }
     }
 
@@ -379,7 +389,7 @@ fn bundled(provider: &Provider, prefix: &str, family: &str) -> Option<(String, S
     Some((model.id.to_owned(), model.name.to_owned()))
 }
 
-/// The newest current model of `family` in `source`. A deprecated or beta model is skipped,
+/// The newest current model of `family` in `source`. A deprecated, beta or alpha model is skipped,
 /// and so is a variant: a model whose id is another one's of the family plus a suffix, such as
 /// `-healthcare` or a `-YYYYMMDD` snapshot, but not a version's next number (`claude-opus-5`
 /// and `claude-opus-5-6`). Of models released the same day, the higher version wins.
@@ -388,7 +398,12 @@ fn newest<'a>(source: &'a Source, family: &str) -> Option<&'a Model> {
         .models
         .values()
         .filter(|model| model.family.as_deref() == Some(family))
-        .filter(|model| !matches!(model.status.as_deref(), Some("deprecated" | "beta")))
+        .filter(|model| {
+            !matches!(
+                model.status.as_deref(),
+                Some("deprecated" | "beta" | "alpha")
+            )
+        })
         .collect();
     family
         .iter()
@@ -447,7 +462,8 @@ fn stale(path: &Path) -> bool {
     old || load(path).is_none()
 }
 
-/// Fetches the catalog from `url` and caches it at `path`, whole or not at all. Blocks on the
+/// Fetches the catalog from `url` and caches it at `path`, whole or not at all. One without a
+/// model to offer or a price is refused, so that it does not replace a good one. Blocks on the
 /// network.
 pub fn fetch(url: &str, path: &Path) -> Result<Catalog, String> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
@@ -466,6 +482,9 @@ pub fn fetch(url: &str, path: &Path) -> Result<Catalog, String> {
         .read_to_string(&mut body)
         .map_err(|err| format!("cannot read {url}: {err}"))?;
     let catalog = Catalog::parse(&body)?;
+    if catalog.offered().is_empty() || catalog.prices().is_empty() {
+        return Err(format!("{url} lists no model herder can use"));
+    }
     let json = serde_json::to_string(&catalog).map_err(|err| err.to_string())?;
     let cannot = |err: std::io::Error| format!("cannot cache {}: {err}", path.display());
     let partial = path.with_extension("json.partial");
@@ -596,9 +615,9 @@ mod tests {
         let (size, long) = haiku.tiers[0];
         assert_eq!(size, 100_000);
         assert_eq!((long.input, long.output, long.cache_read), (0.5, 2.5, 0.05));
-        // OpenAI names no cache-write rate: its input already counts those tokens.
+        // No cache-write rate of its own: written tokens cost what other input does.
         let mini = &prices["gpt-5.4-mini"];
-        assert_eq!(mini.rates.cache_write, 0.0);
+        assert_eq!(mini.rates.cache_write, mini.rates.input);
         // A provider herder does not price is not read.
         assert!(!prices.contains_key("x"));
     }
@@ -697,6 +716,43 @@ mod tests {
     }
 
     #[test]
+    fn a_cost_that_cannot_be_read_drops_the_price_and_keeps_the_model() {
+        for cost in [
+            r#""free""#,
+            r#"{"input": 1}"#,
+            r#"{"input": 1, "output": 2, "tiers": [{"input": 1, "output": 2}]}"#,
+        ] {
+            let json = format!(
+                r#"{{"anthropic": {{"models": {{"claude-opus-9": {{"id": "claude-opus-9",
+                    "name": "Claude Opus 9", "family": "claude-opus",
+                    "release_date": "2027-01-01", "cost": {cost}}}}}}}}}"#
+            );
+            let catalog = Catalog::parse(&json).unwrap();
+            assert_eq!(
+                catalog.offered()[&Provider::Claude][1].id,
+                "claude-opus-9",
+                "{cost}"
+            );
+            assert!(catalog.prices().is_empty(), "{cost}");
+        }
+    }
+
+    #[test]
+    fn an_answer_with_no_usable_model_leaves_the_cached_catalog() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("models.json");
+        fetch(&serve(RECORDED), &path).unwrap();
+        for empty in [
+            "{}",
+            r#"{"error": "down"}"#,
+            r#"{"anthropic": {"models": {}}}"#,
+        ] {
+            assert!(fetch(&serve(empty), &path).is_err(), "{empty}");
+            assert_eq!(load(&path), Some(catalog()), "{empty}");
+        }
+    }
+
+    #[test]
     fn beta_models_are_skipped_and_a_same_day_higher_version_wins() {
         let json = r#"{"anthropic": {"models": {
             "claude-opus-5": {"id": "claude-opus-5", "name": "Claude Opus 5",
@@ -704,7 +760,9 @@ mod tests {
             "claude-opus-5-1": {"id": "claude-opus-5-1", "name": "Claude Opus 5.1",
                 "family": "claude-opus", "release_date": "2027-01-01"},
             "claude-opus-6": {"id": "claude-opus-6", "name": "Claude Opus 6",
-                "family": "claude-opus", "release_date": "2027-02-01", "status": "beta"}
+                "family": "claude-opus", "release_date": "2027-02-01", "status": "beta"},
+            "claude-opus-7": {"id": "claude-opus-7", "name": "Claude Opus 7",
+                "family": "claude-opus", "release_date": "2027-03-01", "status": "alpha"}
         }}}"#;
         let offered = Catalog::parse(json).unwrap().offered();
         assert_eq!(offered[&Provider::Claude][1].id, "claude-opus-5-1");
