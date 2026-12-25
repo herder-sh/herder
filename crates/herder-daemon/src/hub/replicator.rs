@@ -444,6 +444,8 @@ impl Replicator {
                                 message @ (HubMessage::HubSessions(_)
                                 | HubMessage::SessionMessage(_)
                                 | HubMessage::SessionMessageResult(_)
+                                | HubMessage::WithdrawNote(_)
+                                | HubMessage::NamePersonalAgent(_)
                                 | HubMessage::SessionAnswer(_)
                                 | HubMessage::SessionAnswerResult(_)) => {
                                     self.sessions.hub_session_message(message).await;
@@ -1228,6 +1230,7 @@ impl Link {
             | HubMessage::HubSessions(_)
             | HubMessage::SessionMessage(_)
             | HubMessage::WithdrawNote(_)
+            | HubMessage::NamePersonalAgent(_)
             | HubMessage::SessionMessageResult(_)
             | HubMessage::SessionAnswer(_)
             | HubMessage::SessionAnswerResult(_)

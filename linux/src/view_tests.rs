@@ -3410,6 +3410,7 @@ fn open_agent_chat(seq: u64, asked: bool) -> (MainWindow, SessionKey) {
     ];
     if !asked {
         fleet[0].sessions[0].queue.truncate(1);
+        fleet[0].sessions[0].status = SessionStatus::Running;
     }
     update.events.retain(|event| event.seq <= seq);
     window.show_machines(&fleet);
@@ -3485,11 +3486,15 @@ fn a_turn_for_the_agent_alone_shows_nothing_while_it_runs() {
     };
     let shown = |window: &MainWindow| {
         let view = window.session_view();
-        (view.transcript_texts(), view.stop_for_test())
+        (
+            view.transcript_texts(),
+            view.header_for_test(),
+            view.stop_for_test(),
+        )
     };
     let (window, _) = open_agent_chat(first, false);
     let before = shown(&window);
-    assert!(!before.1);
+    assert!(!before.2);
     for seq in first + 1..=second {
         let (window, _) = open_agent_chat(seq, false);
         assert_eq!(shown(&window), before, "at {seq}");
@@ -3516,7 +3521,7 @@ fn a_turn_for_the_agent_alone_shows_nothing_while_it_runs() {
 
     // A message of the person's that waits for the turn shows that it runs.
     let (window, _) = open_agent_chat(second - 1, true);
-    assert!(shown(&window).1);
+    assert!(shown(&window).2);
 }
 
 #[gtk::test]
@@ -5766,24 +5771,116 @@ fn the_personal_agent_is_pinned_by_name_and_its_helper_is_left_out() {
     window.pick_for_test(crate::lists::Section::Chats);
     window.flush();
     let texts = window.list_texts();
-    assert_eq!(
-        texts.first().map(String::as_str),
-        Some("Juniper"),
-        "{texts:?}"
-    );
+    assert_eq!(texts.first().map(String::as_str), Some("J"), "{texts:?}");
+    assert_eq!(texts[1], "Juniper");
     assert!(has(&texts, "Runs your work"), "{texts:?}");
     window.pick_for_test(crate::lists::Section::Board);
     window.flush();
     let texts = window.list_texts();
-    assert_eq!(
-        texts.first().map(String::as_str),
-        Some("Juniper"),
-        "{texts:?}"
-    );
+    assert_eq!(texts.first().map(String::as_str), Some("J"), "{texts:?}");
+    assert_eq!(texts[1], "Juniper");
     assert!(has(&texts, "Dark theme for settings"), "{texts:?}");
     // The session's summary, under its title.
     assert!(has(&texts, "Adds a dark theme"), "{texts:?}");
     assert!(!has(&texts, "Fix the settings padding"), "{texts:?}");
+    // It keeps its place while the hub is away.
+    let (mut fleet, _) = crate::screenshots::agent_fleet();
+    fleet.retain(|machine| machine.hosts.is_empty());
+    window.show_machines(&fleet);
+    window.flush();
+    let texts = window.list_texts();
+    assert_eq!(texts[..2], ["J".to_owned(), "Juniper".to_owned()]);
+}
+
+#[gtk::test]
+fn the_agents_chat_is_headed_by_its_name_and_all_machines() {
+    let (window, _) = agent_window(true);
+    let (_, key, update) = crate::screenshots::agent_chat(true);
+    window.apply(&key, &update);
+    window.open(&key);
+    settle(Duration::from_millis(200));
+    let (texts, agent) = window.session_view().header_for_test();
+    assert_eq!(
+        texts[..3],
+        ["J", "Juniper", "Your agent · All machines"].map(str::to_owned)
+    );
+    assert!(agent);
+    // An ordinary session has neither.
+    window.open(&SessionKey {
+        host_id: HostId::new("h1"),
+        session_id: SessionId::new("s-theme"),
+    });
+    settle(Duration::from_millis(200));
+    let (texts, agent) = window.session_view().header_for_test();
+    assert!(!agent && texts[1].starts_with("box"), "{texts:?}");
+}
+
+#[gtk::test]
+fn someone_elses_agent_is_not_headed_as_ones_own() {
+    let (window, _) = agent_window(true);
+    let (mut fleet, key, update) = crate::screenshots::agent_chat(true);
+    let head = &mut fleet[0].sessions[0];
+    assert_eq!(head.session_id, key.session_id);
+    head.personal_agent = Some(herder_protocol::PersonId::new("someone-else"));
+    head.title = Some("Heron".into());
+    window.show_machines(&fleet);
+    window.apply(&key, &update);
+    window.open(&key);
+    settle(Duration::from_millis(200));
+    let (texts, agent) = window.session_view().header_for_test();
+    assert!(!agent, "{texts:?}");
+    assert!(has(&texts, "Heron"), "{texts:?}");
+    assert!(!has(&texts, "Your agent"), "{texts:?}");
+}
+
+#[gtk::test]
+fn a_rename_on_another_device_asks_the_hub_again() {
+    let (window, sent) = agent_window(true);
+    let asks = || {
+        let sent = sent.borrow();
+        let asked = sent
+            .iter()
+            .filter(|(_, c)| matches!(c, CommandBody::GetPersonalAgent));
+        asked.count()
+    };
+    let (mut fleet, key, _) = crate::screenshots::agent_chat(true);
+    let before = asks();
+    window.show_machines(&fleet);
+    assert_eq!(asks(), before, "nothing changed");
+    let head = fleet[0]
+        .sessions
+        .iter_mut()
+        .find(|head| head.session_id == key.session_id);
+    head.expect("the agent").title = Some("Heron".into());
+    window.show_machines(&fleet);
+    assert_eq!(asks(), before + 1);
+}
+
+#[gtk::test]
+fn a_search_finds_the_agent_by_its_name_whatever_its_session_is_titled() {
+    let (window, _) = agent_window(true);
+    let (mut fleet, key, _) = crate::screenshots::agent_chat(true);
+    let head = fleet[0]
+        .sessions
+        .iter_mut()
+        .find(|head| head.session_id == key.session_id);
+    head.expect("the agent").title = Some("Merge two PRs".into());
+    window.show_machines(&fleet);
+    settle(Duration::from_millis(200));
+    window.search_for("junip");
+    window.flush();
+    assert!(
+        has(&window.list_texts(), "Juniper"),
+        "{:?}",
+        window.list_texts()
+    );
+    window.search_for("no such words");
+    window.flush();
+    assert!(
+        !has(&window.list_texts(), "Juniper"),
+        "{:?}",
+        window.list_texts()
+    );
 }
 
 #[gtk::test]

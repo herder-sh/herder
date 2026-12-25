@@ -344,12 +344,13 @@ struct BoardView: View {
         let sections = BoardSection.sections(lists.board(matching: query), by: sort, now: .now)
         let archived = lists.archivedToday(matching: query)
         let rows = sections.flatMap(\.trees) + (showsArchived ? archived : [])
+        let agent = PersonalAgentRow.shows(fleet, query: query)
         List {
             // Only while a machine is not connected, on every device: the header's status keeps
             // to the tasks.
             ConnectionLine(machines: lists.machines.filter { !$0.hub }).taskListRow()
             // The person's agent, pinned above everything.
-            if query.isEmpty && PersonalAgentRow.shows(fleet) {
+            if agent {
                 PersonalAgentRow(fleet: fleet, selection: selection).taskListRow()
             }
             #if os(iOS)
@@ -358,9 +359,11 @@ struct BoardView: View {
                 ForEach(fleet.starting.filter { !$0.draft.isChat }) { StartingCard(start: $0, fleet: fleet).taskListRow() }
             }
             #endif
-            if sections.isEmpty {
+            // A search that finds the agent found something.
+            let searching = !query.trimmingCharacters(in: .whitespaces).isEmpty
+            if sections.isEmpty && !(searching && agent) {
                 Group {
-                    if query.isEmpty {
+                    if !searching {
                         EmptyState(symbol: "square.stack.3d.up", title: "Nothing open",
                                    message: "Sessions you start, and those waiting on you, show here.")
                     } else {
@@ -685,7 +688,8 @@ struct TaskListRow: View {
             }
             #endif
             .contextMenu {
-                if tree.lead.state.renamable {
+                // The daemon refuses to rename a personal agent: its name is the hub's.
+                if tree.lead.state.renamable, fleet.head(tree.lead.key)?.personalAgent == nil {
                     Button("Rename…", systemImage: "pencil") { fleet.renaming = tree.lead.key }
                 }
                 Button(archived ? "Unarchive" : "Archive", systemImage: archived ? "tray.and.arrow.up" : "archivebox",

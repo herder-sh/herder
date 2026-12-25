@@ -20,7 +20,7 @@ use crate::integrations_view::IntegrationsPage;
 use crate::jobs_view::{JobPage, JobsCtx, JobsPage, ScheduledJobsHubs};
 use crate::lists::{self, List, Recency, Sort};
 use crate::lists_view::{
-    self, BOARD_SORT, DemoBanner, ProjectSessions, SESSIONS_SORT, StalledWork,
+    self, AgentInfo, AgentMark, BOARD_SORT, DemoBanner, ProjectSessions, SESSIONS_SORT, StalledWork,
 };
 use crate::machine_view::MachinePage;
 use crate::new_session::{DraftSession, NewSession};
@@ -186,9 +186,26 @@ pub fn Shell(ctx: Ctx, #[prop(optional)] leave_demo: Option<Callback<()>>) -> im
     let projects = Memo::new(move |_| {
         machines.with(|machines| places.with(|places| lists::projects(machines, places)))
     });
-    let agent_session =
-        Memo::new(move |_| board.with(|b| b.agent.as_ref().map(|(row, _)| row.id.clone())));
-    let agent = Signal::from(lists_view::follow_agent(&ctx, agent_session));
+    let agent_session = Memo::new(move |_| {
+        board.with(|b| {
+            b.agent
+                .as_ref()
+                .map(|(row, _)| (row.id.clone(), row.title.clone()))
+        })
+    });
+    let agent_info = lists_view::follow_agent(&ctx, agent_session);
+    // While its hub does not say, it goes by the name its machine lists it with.
+    let agent = Signal::derive(move || {
+        let listed = || {
+            board.with(|board| {
+                board.agent.as_ref().map(|(row, _)| AgentInfo {
+                    name: row.title.clone(),
+                    waiting: None,
+                })
+            })
+        };
+        agent_info.get().or_else(listed)
+    });
 
     let title = move || match page.get() {
         Page::Board => "Board".to_owned(),
@@ -366,7 +383,7 @@ pub fn Shell(ctx: Ctx, #[prop(optional)] leave_demo: Option<Callback<()>>) -> im
             ),
             Page::Session(opened) => Some(
                 view! {
-                    <SessionView ctx=ctx opened=opened back=Callback::new(move |()| content.set(false)) open=open_session />
+                    <SessionView ctx=ctx opened=opened agent=agent back=Callback::new(move |()| content.set(false)) open=open_session />
                 }
                 .into_any(),
             ),
@@ -431,6 +448,8 @@ pub fn Shell(ctx: Ctx, #[prop(optional)] leave_demo: Option<Callback<()>>) -> im
         <div class="shell" node_ref=shell class:content-open=move || content.get() class:demo=leave_demo.is_some()>
             <Sidebar
                 ctx=ctx_sidebar.clone()
+                agent=agent
+                listed=board
                 places=places
                 projects=projects
                 page=page
@@ -467,6 +486,9 @@ pub fn Shell(ctx: Ctx, #[prop(optional)] leave_demo: Option<Callback<()>>) -> im
 #[component]
 fn Sidebar(
     ctx: Ctx,
+    /// What the person's agent is called.
+    agent: Signal<Option<AgentInfo>>,
+    listed: Memo<lists::Listed>,
     places: Memo<Vec<Place>>,
     projects: Memo<Vec<lists::ProjectEntry>>,
     page: RwSignal<Page>,
@@ -549,12 +571,37 @@ fn Sidebar(
             })
             .collect_view()
     };
+    // The person's agent, above everything else wherever they are.
+    let agent_row = move || {
+        let name = agent.get()?.name;
+        let opened = listed.with(|listed| {
+            listed.agent.as_ref().map(|(row, _)| Opened {
+                via: row.via.clone(),
+                session_id: herder_protocol::SessionId::new(row.id.clone()),
+            })
+        })?;
+        let page_of = Page::Session(opened);
+        let here = page_of.clone();
+        Some(view! {
+            <button
+                class="row agent-row"
+                class:selected=move || page.get() == here
+                data-action="agent"
+                aria-label=format!("{name}, your agent")
+                on:click=move |_| open.run(page_of.clone())
+            >
+                <AgentMark name=name.clone() />
+                <span class="row-name">{name.clone()}</span>
+            </button>
+        })
+    };
     view! {
         <nav class="sidebar" aria-label="Fleet">
             <div class="sidebar-top">
                 <span class="brand-mark" aria-hidden="true"></span>
                 <span class="brand">"herder"</span>
             </div>
+            {agent_row}
             <ul class="rows">
                 <li>
                     <button

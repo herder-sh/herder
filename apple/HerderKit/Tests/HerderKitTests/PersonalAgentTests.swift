@@ -49,6 +49,137 @@ private func agentMachine(person: PersonId? = "p1") -> Machine {
             == "Waiting: no online machine runs hub work")
     }
 
+    /// The agent goes by the hub's name for it, else the title its machine lists, and never by
+    /// the title written from its conversation: in its row, header, requests and search.
+    @Test func theAgentGoesByItsNameEverywhere() {
+        var head = agentMachine().sessions[0]
+        head.title = "Juniper"
+        #expect(PersonalAgentText.title(name: "Robin", head: head) == "Robin")
+        #expect(PersonalAgentText.title(name: nil, head: head) == "Juniper")
+        #expect(PersonalAgentText.title(name: "", head: head) == "Juniper")
+        head.title = nil
+        #expect(PersonalAgentText.title(name: nil, head: head) == "Your agent")
+        #expect(PersonalAgentText.title(name: nil, head: nil) == "Your agent")
+
+        var script = Script("01A", host: "box"), other = Script("01C", host: "box")
+        let titled = EventBody.titleChanged(title: "Fix the padding", source: .auto)
+        let sessions = [
+            script.key: script.model([AgentScript.created, titled] + AgentScript.turn("t1", [AgentScript.note("t1")], [
+                .questionAsked(questionId: "q", turnId: "t1", text: "Merge it?", choices: [], multiSelect: false,
+                               routedTo: .user, reason: nil)], ends: false)),
+            other.key: other.model([created(), titled]),
+        ]
+        let lists = Lists(machines: [agentMachine()], sessions: sessions, agentName: "Juniper")
+        #expect(lists.agent?.title == "Juniper")
+        let request = lists.requests.first { $0.session.key == script.key }
+        #expect(request.map { RequestAlerts.content(of: $0).title } == "Juniper asks you")
+        #expect(request?.session.matches("juniper") == true)
+        #expect(request?.session.matches("padding") == false)
+        #expect(lists.projects.flatMap(\.sessions).first { $0.key == other.key }?.title == "Fix the padding")
+        #expect(AgentMark.initial("juniper") == "J")
+        #expect(AgentMark.initial("7 of nine") == "O")
+        #expect(AgentMark.initial("7") == "7")
+    }
+
+    /// The row keeps its place while its hub is away, under the title the machine lists: the
+    /// hub's name for the agent goes with its connection, and comes back with it.
+    @Test func theRowStaysWhileItsHubIsAway() throws {
+        guard case .opened(let fleet) = Profile.open(at: temporaryProfile(), client: "test") else {
+            throw CancellationError()
+        }
+        #expect(!PersonalAgentRow.shows(fleet))
+        var hub = agentMachine()
+        hub.hosts = [FleetHost(hostId: "box", hostName: "box", online: true, lastSeen: "")]
+        hub.sessions[0].title = "Juniper"
+        hub.connection = .disconnected(error: "gone")
+        fleet.setMachinesForTesting([hub])
+        #expect(fleet.agentHub == nil)
+        #expect(PersonalAgentRow.shows(fleet))
+        #expect(PersonalAgentRow.shows(fleet, query: "juni"))
+        #expect(PersonalAgentRow.shows(fleet, query: "juniper "))
+        #expect(!PersonalAgentRow.shows(fleet, query: "padding"))
+        #expect(fleet.agentName == "Juniper")
+        hub.sessions.removeFirst()
+        fleet.setMachinesForTesting([hub])
+        #expect(!PersonalAgentRow.shows(fleet))
+    }
+
+    /// A rename on another device reaches this one as the title of the agent's session: the hub
+    /// is asked for the name again then, and not by anything else that changes in the lists.
+    @Test func aRenameElsewhereAsksForTheNameAgain() throws {
+        guard case .opened(let fleet) = Profile.open(at: temporaryProfile(), client: "test") else {
+            throw CancellationError()
+        }
+        var hub = agentMachine()
+        hub.hosts = [FleetHost(hostId: "box", hostName: "box", online: true, lastSeen: "")]
+        hub.sessions[0].title = "Juniper"
+        fleet.setMachinesForTesting([hub])
+        let first = try #require(fleet.personalAgentAsked)
+        // What the hub answered names the agent in the lists, whatever its machine lists.
+        fleet.personalAgent = PersonalAgent(enabled: true, name: "Juniper", named: true, defaultName: "Collie", prompt: "")
+        hub.sessions[0].summary = "Something else."
+        hub.sessions[2].title = "Another session"
+        fleet.setMachinesForTesting([hub])
+        #expect(fleet.personalAgentAsked == first)
+        hub.sessions[0].title = "Robin"
+        fleet.setMachinesForTesting([hub])
+        #expect(fleet.lists.agent?.title == "Juniper")
+        let second = try #require(fleet.personalAgentAsked)
+        #expect(second != first)
+        fleet.setMachinesForTesting([hub])
+        #expect(fleet.personalAgentAsked == second)
+    }
+
+    /// The agent's chat leaves its machine to the inspector, reached through the hub's copy or
+    /// its own; every other session names it, another person's agent too.
+    @Test func onlyTheAgentsChatLeavesOutItsMachine() throws {
+        guard case .opened(let fleet) = Profile.open(at: temporaryProfile(), client: "test") else {
+            throw CancellationError()
+        }
+        let own = SessionKey(hostId: "box", sessionId: "01A"), copy = SessionKey(hostId: "h-hub", sessionId: "01A")
+        var hub = machine("h-hub", name: "home-hub", sessions: ["01A"], personId: "p1")
+        hub.sessions[0].hostId = "box"
+        hub.sessions[0].personalAgent = "p1"
+        fleet.setMachinesForTesting([agentMachine(), hub])
+        #expect(!fleet.namesMachine(of: own))
+        #expect(!fleet.namesMachine(of: copy))
+        #expect(fleet.namesMachine(of: SessionKey(hostId: "box", sessionId: "01C")))
+        fleet.setMachinesForTesting([agentMachine(person: "p2")])
+        #expect(fleet.namesMachine(of: own))
+    }
+
+    /// The row's mark carries a state only when the person has to act.
+    @Test func theRowsMarkSaysOnlyWhatNeedsThePerson() {
+        let shown = [SessionState.running, .waiting, .needsYou, .idle, .done, .error, .archived, .moved]
+            .filter { PersonalAgentText.attention($0) != nil }
+        #expect(shown == [.needsYou, .error])
+    }
+
+    /// The header says a turn runs only when its chat shows it, or the person waits behind it.
+    @Test func theHeaderIsQuietDuringAQuietTurn() {
+        var script = Script()
+        var model = script.model([AgentScript.created] + AgentScript.turn("t1", [AgentScript.note("t1")],
+                                                                         AgentScript.runs("t1"), ends: false))
+        let mine = [QueuedPrompt(promptId: "1", text: "Mine", images: 0, by: nil, agentMessage: nil)]
+        let note = [QueuedPrompt(promptId: "2", text: "[herder] Note", images: 0, by: nil, agentMessage: AgentScript.message)]
+        #expect(model.agentState([], activity: false) == nil)
+        #expect(model.agentState(note, activity: false) == nil)
+        #expect(model.agentState(mine, activity: false) == .running)
+        #expect(model.agentState([], activity: true) == .running)
+        for body in [EventBody.turnCompleted(turnId: "t1", usage: nil), .sessionStatusChanged(status: .idle, retryAt: nil)] {
+            model.apply(script.event(body))
+        }
+        #expect(model.agentState(mine, activity: true) == nil)
+        for body in AgentScript.turn("t2", [AgentScript.asks("t2", "Go on.")], [], ends: false) { model.apply(script.event(body)) }
+        #expect(model.agentState([], activity: false) == .running)
+        model.apply(script.event(.sessionStatusChanged(status: .needsLogin, retryAt: nil)))
+        #expect(model.agentState([], activity: false) == .needsYou)
+        #expect(model.stateLabel == "Needs sign-in")
+        #expect(PersonalAgentText.place(state: nil, compact: true) == "Your agent · All machines")
+        #expect(PersonalAgentText.place(state: "Running", compact: true) == "All machines")
+        #expect(PersonalAgentText.place(state: "Running", compact: false) == "Your agent · All machines")
+    }
+
     @Test func aBlankNameGoesBackToTheHubsDefault() {
         #expect(PersonalAgentText.name("  ") == nil)
         #expect(PersonalAgentText.name(" Juniper ") == "Juniper")

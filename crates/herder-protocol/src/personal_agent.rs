@@ -351,6 +351,15 @@ pub enum ResolvedRequests {
     },
 }
 
+/// What a personal agent is called, for the machine it runs on.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PersonalAgentNamed {
+    /// The personal agent's session.
+    pub session_id: SessionId,
+    /// Its name: its person's for it, or the hub's default.
+    pub name: String,
+}
+
 impl PersonalAgentOutcome {
     /// The outcome of a personal agent command that answered `result`; `None` for a result
     /// no such command answers with.

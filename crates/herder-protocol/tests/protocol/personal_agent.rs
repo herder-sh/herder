@@ -208,6 +208,10 @@ pub fn hub() -> Vec<HubMessage> {
             })
         })
         .chain(withdrawals)
+        .chain([HubMessage::NamePersonalAgent(PersonalAgentNamed {
+            session_id: SessionId::new("01J9AGENT"),
+            name: "Juniper".into(),
+        })])
         .collect()
 }
 

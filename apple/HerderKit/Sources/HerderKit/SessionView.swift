@@ -77,7 +77,9 @@ private struct SessionPane: View {
     var body: some View {
         let model = fleet.session(key)
         let listed = fleet.listed(key)
-        let summary = fleet.lists.projects.lazy.flatMap(\.sessions).first { $0.key == listed }
+        // The person's agent is listed apart from the sessions.
+        let agent = fleet.lists.agent.flatMap { $0.key == listed ? $0 : nil }
+        let summary = agent ?? fleet.lists.projects.lazy.flatMap(\.sessions).first { $0.key == listed }
         let passageComments = model.flatMap { model -> PassageComments? in
             guard !showsTerminal, readOnly(model, summary) == nil else { return nil }
             return drafts.passageComments(for: PromptDrafts.key(opened))
@@ -95,8 +97,8 @@ private struct SessionPane: View {
                let actsFor = model?.parent == nil ? model?.actsFor : parent.flatMap({ fleet.session($0)?.actsFor }) {
                 ActsForBanner(fleet: fleet, machine: machine, actsFor: actsFor)
             }
-            header(model, summary)
-            Rectangle().fill(Theme.stroke).frame(height: 1)
+            header(model, summary, agent: agent != nil)
+            Rectangle().fill(agent == nil ? Theme.stroke : Theme.accent.opacity(0.4)).frame(height: 1)
             if showsTerminal {
                 TerminalPane(fleet: fleet, key: opened)
             } else {
@@ -291,13 +293,14 @@ private struct SessionPane: View {
     /// The header, between the transcript's left edge and the composer's right one: the title,
     /// the status and the branch, then a row of header buttons centred on the title's first
     /// line. On a phone the navigation bar holds the buttons, and the title gets the whole width.
-    private func header(_ model: SessionModel?, _ summary: SessionSummary?) -> some View {
+    /// The person's agent's is tinted, under its own mark.
+    private func header(_ model: SessionModel?, _ summary: SessionSummary?, agent: Bool) -> some View {
         SessionColumnLayout {
             if compact {
-                heading(model, summary)
+                heading(model, summary, agent: agent)
             } else {
                 HStack(alignment: .titleLine, spacing: Space.p16) {
-                    heading(model, summary)
+                    heading(model, summary, agent: agent)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     buttons(model, summary)
                 }
@@ -307,12 +310,30 @@ private struct SessionPane: View {
         // of the list pane's title and the sidebar's top bar.
         .padding(.vertical, compact ? Space.p4 : Space.p12)
         .frame(minHeight: compact ? nil : Theme.headerHeight)
+        // Up under the phone's navigation bar too.
+        .background(agent ? Theme.accent.opacity(0.09) : .clear)
     }
 
     /// The title, at most two lines on a Mac and whole on a phone, and the status line under it,
     /// never beside it. The branch shows under the composer,
     /// the rest of the session's detail in the inspector.
-    private func heading(_ model: SessionModel?, _ summary: SessionSummary?) -> some View {
+    @ViewBuilder
+    private func heading(_ model: SessionModel?, _ summary: SessionSummary?, agent: Bool) -> some View {
+        if agent {
+            HStack(alignment: .center, spacing: Space.p12) {
+                AgentMark(name: fleet.agentName, size: 30)
+                titleAndStatus(model, summary, agent: true)
+            }
+            // Two lines beside the mark, in the height of any session's header.
+            #if os(macOS)
+            .navigationTitle(fleet.agentName)
+            #endif
+        } else {
+            titleAndStatus(model, summary, agent: false)
+        }
+    }
+
+    private func titleAndStatus(_ model: SessionModel?, _ summary: SessionSummary?, agent: Bool) -> some View {
         VStack(alignment: .leading, spacing: Space.p4) {
             Text(summary?.title ?? model?.title ?? "Session")
                 .font(Theme.page).foregroundStyle(Theme.text).lineLimit(compact ? nil : 2)
@@ -323,10 +344,18 @@ private struct SessionPane: View {
             // its parts beside each other. A button: it opens the machine's connection card.
             Button { showsConnection = true } label: {
                 HStack(spacing: Space.p6) {
-                    StatusGlyph(state: model?.state ?? .idle, size: 7)
+                    let state = agent ? model?.agentState(fleet.queue(of: key), activity: activity)
+                        : model?.headerState(fleet.queue(of: key), activity: activity) ?? .idle
+                    if let state { StatusGlyph(state: state, size: 7) }
                     let detail = SessionHeading.detail(project: summary?.project, machine: summary?.machine,
                                                        archiving: fleet.archiving.contains(key))
-                    if model?.status == .needsLogin {
+                    if agent {
+                        // Where it works, not the machine it runs on: the inspector names that.
+                        let said = state == nil ? nil : model?.stateLabel
+                        let place = PersonalAgentText.place(state: said, compact: compact)
+                        if said != nil { stateLine(model, place) }
+                        else { Text(place).foregroundStyle(Theme.secondary).lineLimit(1) }
+                    } else if model?.status == .needsLogin {
                         NeedsSignInChip()
                         if !detail.isEmpty { Text(detail).foregroundStyle(Theme.tertiary).lineLimit(1) }
                     } else {
@@ -357,8 +386,9 @@ private struct SessionPane: View {
 
     /// The session's state, then `detail` after a dot.
     private func stateLine(_ model: SessionModel?, _ detail: String) -> some View {
-        (Text(model?.stateLabel ?? "")
-            .foregroundStyle(model?.state == .needsYou ? Theme.attention : Theme.secondary)
+        let state = model?.headerState(fleet.queue(of: key), activity: activity)
+        return (Text((state == model?.state ? model?.stateLabel : state?.label) ?? "")
+            .foregroundStyle(state == .needsYou ? Theme.attention : Theme.secondary)
          + Text(detail.isEmpty ? "" : " · " + detail).foregroundStyle(Theme.tertiary))
             .lineLimit(1)
     }
@@ -509,7 +539,8 @@ private struct SessionPane: View {
                 if model.working(fleet.queue(of: key), activity: activity) {
                     Button("Interrupt", systemImage: "stop.circle") { Task { await fleet.interrupt(key) } }
                 }
-                if model.state.renamable {
+                // The daemon refuses to rename a personal agent: its name is the hub's.
+                if model.state.renamable, model.agent == nil {
                     Button("Rename…", systemImage: "pencil") { fleet.renaming = key }
                 }
                 Divider()
@@ -564,8 +595,8 @@ private struct SessionPane: View {
                     .padding(.horizontal, Space.p12)
                     .surface(radius: Radius.lg)
             } else {
-                if let away = Fleet.away(machine: summary?.machine, offline: summary?.machineOffline == true,
-                                         reached: fleet.reachesHost(of: key)) {
+                if let away = Fleet.away(machine: fleet.namesMachine(of: key) ? summary?.machine : nil,
+                                         offline: summary?.machineOffline == true, reached: fleet.reachesHost(of: key)) {
                     ComposerNote(text: away, symbol: "wifi.slash")
                 }
                 Composer(fleet: fleet, key: key, draft: opened, model: model, drafts: drafts) { host, account in
@@ -595,7 +626,10 @@ private struct SessionPane: View {
     /// one: what is typed waits in the outbox and goes once the host is back.
     private func readOnly(_ model: SessionModel, _ summary: SessionSummary?) -> String? {
         if model.state == .moved { return "Moved to another machine. Read-only here." }
-        if !fleet.drivable(key) { return "\(summary?.machine ?? "The machine") is reached only through its hub. Read-only here." }
+        if !fleet.drivable(key) {
+            let machine = fleet.namesMachine(of: key) ? summary?.machine : nil
+            return "\(machine ?? "The machine") is reached only through its hub. Read-only here."
+        }
         return nil
     }
 }
@@ -956,6 +990,7 @@ private struct Composer: View {
         let machine = fleet.machines.first { $0.hostId == key.hostId }
         let accounts = machine?.accounts ?? []
         let account = accounts.first { $0.accountId == model.accountId }
+        let namesMachine = fleet.namesMachine(of: key)
         // The provider is the session's; its account menu moves it to another provider's account.
         let current = ModelCatalog.Choice(provider: model.provider ?? "", model: model.model ?? "")
         VStack(alignment: .leading, spacing: Space.p6) {
@@ -972,7 +1007,7 @@ private struct Composer: View {
                 text: $text,
                 images: $images,
                 files: $files,
-                placeholder: placeholder,
+                placeholder: model.composerHint(fleet.queue(of: key), activity: activity),
                 tint: model.parent != nil ? Theme.child : nil,
                 models: fleet.modelGroups(on: key.hostId, providers: model.provider.map { [$0] } ?? [],
                                           current: current, offersDefault: false),
@@ -983,15 +1018,17 @@ private struct Composer: View {
                     guard let account else { return }
                     Task { await fleet.switchSession(key, to: account, model: choice.model) }
                 },
-                settings: [accountSection(accounts), machineSection],
+                settings: [accountSection(accounts)] + (namesMachine ? [machineSection] : []),
                 skills: fleet.skills(of: key),
                 setMode: { mode in Task { await fleet.setMode(mode, of: key) } },
                 send: send,
                 stop: { Task { await fleet.interrupt(key) } }
             ) {
-                FooterMenu(section: machineSection, text: handoffText ?? machine?.name ?? "Machine",
-                           help: "Where it runs; pick another machine to hand it off there",
-                           busy: handoffText != nil)
+                if namesMachine {
+                    FooterMenu(section: machineSection, text: handoffText ?? machine?.name ?? "Machine",
+                               help: "Where it runs; pick another machine to hand it off there",
+                               busy: handoffText != nil)
+                }
                 FooterMenu(section: accountSection(accounts), text: account.map(SettingsOption.title(of:)) ?? model.accountId ?? "")
                 Spacer()
                 if let branch = model.branch {
@@ -1047,17 +1084,6 @@ private struct Composer: View {
 
     /// A child session stays with its parent; a session forks once it has loaded.
     private var forkable: Bool { model.loaded && model.parent == nil }
-
-    private var placeholder: String {
-        if case .question(_, let choices, _) = model.questions.first?.kind {
-            return choices.isEmpty ? "Type an answer…" : "Type your own answer…"
-        }
-        if model.status == .needsLogin { return "Messages you send now wait with the others" }
-        if model.parent != nil {
-            return model.turn != nil ? "Queue a message for this child session…" : "Message this child session…"
-        }
-        return model.turn != nil ? "Queue a follow-up…" : "Ask for changes or send a follow-up"
-    }
 
     private func send() {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)

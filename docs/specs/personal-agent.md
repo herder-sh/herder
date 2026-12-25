@@ -533,6 +533,27 @@ The chat reads as a conversation between the person and their agent only.
   taken off the hub's kept notes and, with `withdraw_note`, off the agent's queue. A session on
   the agent's own machine is also checked as the note's turn is about to start.
 
+### Decided in P39.17
+
+The agent looks like itself, not like one more session.
+
+- **One name.** Its session is called by the agent's name, from one source: the hub. The hub
+  tells the agent's machine the name when the session starts, when someone changes it and when
+  the machine comes back (`name_personal_agent`), and the machine titles the session so. The
+  automatic titler leaves it alone, and nobody can rename or retitle it: its name is set on the
+  hub's page. Before, the pinned row asked the hub for the name while headers, windows, search
+  and notifications showed the session's own title, which was written from the conversation. On
+  a machine on an older herder the apps use the hub's name themselves.
+- **One mark.** A filled round letter in the accent, where a session has an outlined state: in
+  the pinned row, and beside the name in its chat's header. The state shows at the mark's
+  corner only when the person has something to do; what it does on its own is not news.
+- **Its place.** Pinned above the sessions of the Board and the chats, in a card of its own,
+  also while the hub is away. What it is about stays the row's small second line. The web app,
+  which shows no list beside an open session, also has it at the top of its sidebar.
+- **Its header.** Tinted with the accent, with "All machines" where a session names its
+  machine and branch: the agent works on every one. The machine it runs on is in the
+  inspector.
+
 ### Decided in P39.18a
 
 - `PlacementSpec` gains `images` and `files`, as `send_prompt` has them, sent with the session's
@@ -557,6 +578,7 @@ The chat reads as a conversation between the person and their agent only.
 | Contract | Change |
 | --- | --- |
 | `herder-protocol` (P39.15) | `AgentMessage.note` (`NoteAbout`), the `withdraw_note` hub message, and `QUIET_REPLY`. |
+| `herder-protocol` (P39.17a) | The `name_personal_agent` hub message (`PersonalAgentNamed`). |
 | `herder-protocol` | Creating a session placed by the hub (Best machine). A session summary on session heads. Agents read the hub's session index and send to a session on another machine. Personal agent commands and events: name, agent prompt, ledger and memory. |
 | `herder-store` | A session's summary. |
 | Hub store | Ledger entries, personal memory, agent names and the hub's agent prompt. |
@@ -602,6 +624,8 @@ Each layer lands on a product that already works end to end.
     24/7 machines on Scheduled jobs, and Best machine as the default.
 12. **[P39.15](https://github.com/herder-sh/herder/issues/1384) The personal agent's chat is a conversation.** Quiet exchanges hidden, other notes
     folded into a line, stale notes withdrawn, on Mac, iPhone, Linux and the web.
+13. **[P39.17](https://github.com/herder-sh/herder/issues/1393) The personal agent looks like itself.** One name everywhere, its own mark and
+    header, and no machine, on Mac, iPhone, Linux and the web.
 
 ## Done when
 

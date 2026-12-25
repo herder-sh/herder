@@ -33,7 +33,9 @@
 //! scheduled jobs its person created report to it the same way when they end. The hub keeps
 //! each note in its database until the agent's machine says it took it: a note raised while
 //! the machine is away, or while the agent is being placed again, goes to the agent once its
-//! machine is back or it runs on another one.
+//! machine is back or it runs on another one. A note about a question or approval request is
+//! taken back once that is resolved, by whoever did, or its turn ends
+//! ([`PersonalAgents::withdraw`]): from the notes kept, and from the agent's queue.
 //!
 //! # Chats
 //!
@@ -64,10 +66,11 @@ use std::time::Duration;
 use herder_protocol::{
     AgentMessage, AgentPost, AgentPrompt, AgentPromptOutcome, AgentPromptResult, AgentStop,
     EventBody, HostId, HubMessage, ItemBody, JournalRecord, LedgerEntry, LedgerSession,
-    LedgerStatus, PermissionMode, PersonId, PersonalAgentStart, PersonalFact, PlacedSessionOutcome,
-    PlacedSessionResult, PlacementId, PromptId, QuestionId, Route, RunState, Schedule, ScheduleRun,
-    SessionId, SessionMessage, SessionMessageOutcome, SessionMessageRefusal, SessionMessageResult,
-    SessionStatus, SessionSummary, ThreadLink, UserId,
+    LedgerStatus, NoteAbout, NoteRequest, NoteWithdrawal, PermissionMode, PersonId,
+    PersonalAgentNamed, PersonalAgentStart, PersonalFact, PlacedSessionOutcome,
+    PlacedSessionResult, PlacementId, PromptId, QuestionId, ResolvedRequests, Route, RunState,
+    Schedule, ScheduleRun, SessionId, SessionMessage, SessionMessageOutcome, SessionMessageRefusal,
+    SessionMessageResult, SessionStatus, SessionSummary, ThreadLink, UserId,
 };
 use tokio::sync::{Notify, mpsc};
 use tokio::time::Instant;
@@ -239,6 +242,8 @@ struct Agent {
     /// Whether the notes kept for it are to be sent once it runs on a connected machine: when
     /// the hub starts, when its machine comes back, and when it starts on another.
     resend: bool,
+    /// What its machine was last told it is called, while connected.
+    named: Option<(u64, PersonalAgentNamed)>,
 }
 
 impl Default for Agent {
@@ -251,6 +256,7 @@ impl Default for Agent {
             passed: HashMap::new(),
             waiting: None,
             resend: true,
+            named: None,
         }
     }
 }
@@ -301,6 +307,11 @@ impl PersonalAgents {
     pub(crate) fn set_enabled(&self, enabled: bool) {
         self.lock().enabled = enabled;
         info!(enabled, "an owner changed the Personal agent integration");
+        self.wake.notify_one();
+    }
+
+    /// Tells the agents' machines the names someone just changed.
+    pub(crate) fn renamed(&self) {
         self.wake.notify_one();
     }
 
@@ -449,6 +460,10 @@ impl PersonalAgents {
                         None
                     }
                 };
+                if runs.is_some() {
+                    let title = summary.and_then(|summary| summary.title);
+                    self.name(&person, &current, title).await?;
+                }
                 match runs {
                     Some(true) => {
                         self.resend(&person, &current).await?;
@@ -629,10 +644,31 @@ impl PersonalAgents {
         if watching.is_empty() {
             return Ok(());
         }
-        for record in events {
-            let body = record.body.decode();
+        let events: Vec<_> = events
+            .into_iter()
+            .map(|record| {
+                let body = record.body.decode();
+                (record, body)
+            })
+            .collect();
+        for (at, (record, body)) in events.iter().enumerate() {
+            if let Some(resolved) = resolves(record.seq, body) {
+                for (person, _) in &watching {
+                    self.withdraw(person, session, resolved.clone()).await?;
+                }
+            }
+            let request = asks(body);
+            // Resolved in the same batch, as after a reconnect: there is nothing to answer.
+            if request.is_some()
+                && events[at + 1..].iter().any(|(later, body)| {
+                    resolves(later.seq, body)
+                        .is_some_and(|resolved| settles(&resolved, request.as_ref(), record.seq))
+                })
+            {
+                continue;
+            }
             // A session's first prompt opens its work, so it is not its person talking to it.
-            let opening = match direct(&record, &body) {
+            let opening = match direct(record, body) {
                 true => {
                     let (owner, id, seq) = (host.clone(), session.clone(), record.seq);
                     !blocking(&self.store, move |store| {
@@ -645,7 +681,7 @@ impl PersonalAgents {
             let text = {
                 let mut state = self.lock();
                 let turn = state.turns.entry(session.clone()).or_default();
-                follow(turn, &body);
+                follow(turn, body);
                 watching
                     .iter()
                     .map(|(person, helper)| {
@@ -654,19 +690,22 @@ impl PersonalAgents {
                                 .by
                                 .as_ref()
                                 .is_some_and(|by| by.as_str() == person.as_str());
-                        note_text(&summary, host, &body, turn, wrote, *helper)
+                        note_text(&summary, host, body, turn, wrote, *helper)
                     })
                     .collect::<Vec<_>>()
             };
-            for ((person, _), text) in watching.iter().zip(text) {
+            for ((person, helper), text) in watching.iter().zip(text) {
                 let Some(text) = text else { continue };
                 let hops = self.lock().turns.get(session).map_or(0, |turn| turn.hops);
                 let message = AgentMessage {
                     sender_session_id: session.clone(),
-                    message_id: format!("herder-note:{session}:{}", record.seq),
+                    message_id: note_id(session, record.seq),
                     hop_count: hops + 1,
                     permission_ceiling: PermissionMode::FullAccess,
-                    note: None,
+                    note: Some(Box::new(NoteAbout {
+                        line: note_line(&summary, body, *helper),
+                        request: request.clone(),
+                    })),
                 };
                 self.send(person, AgentNote { text, message }).await?;
             }
@@ -710,7 +749,10 @@ impl PersonalAgents {
             message_id: format!("herder-run:{}", run.run_id),
             hop_count: 1,
             permission_ceiling: PermissionMode::FullAccess,
-            note: None,
+            note: Some(Box::new(NoteAbout {
+                line: format!("Scheduled job \"{}\" {state}", job.spec.name),
+                request: None,
+            })),
         };
         self.send(&person, AgentNote { text, message }).await
     }
@@ -728,6 +770,76 @@ impl PersonalAgents {
                 self.deliver(person, &agent, note);
             }
             _ => info!(%person, "a personal agent is away; a note waits for it"),
+        }
+        Ok(())
+    }
+
+    /// Takes back the notes about the requests of `session` that `resolved` settles: those kept
+    /// for `person`'s agent, and those in its queue.
+    async fn withdraw(
+        &self,
+        person: &PersonId,
+        session: &SessionId,
+        resolved: ResolvedRequests,
+    ) -> anyhow::Result<()> {
+        let (owner, sender, settled) = (person.clone(), session.clone(), resolved.clone());
+        blocking(&self.store, move |store| {
+            for note in store.agent_notes(&owner)? {
+                let message = &note.message;
+                if message.sender_session_id == sender && withdrawn(message, &settled) {
+                    store.delete_agent_note(&owner, &message.message_id)?;
+                }
+            }
+            Ok(())
+        })
+        .await?;
+        if let Some(agent) = self.agent_of(person).0 {
+            self.schedules.send_to(
+                &agent.host_id,
+                HubMessage::WithdrawNote(NoteWithdrawal {
+                    session_id: agent.session_id,
+                    sender_session_id: session.clone(),
+                    resolved,
+                }),
+            );
+        }
+        Ok(())
+    }
+
+    /// Tells the machine `agent` runs on what `person`'s agent is called, when its session's
+    /// `title` is something else: once for each name on each connection of the machine, as
+    /// an older one does nothing with it.
+    async fn name(
+        &self,
+        person: &PersonId,
+        agent: &LedgerSession,
+        title: Option<String>,
+    ) -> anyhow::Result<()> {
+        let Some(connection) = self.schedules.connection(&agent.host_id) else {
+            return Ok(());
+        };
+        let user = UserId::new(person.as_str());
+        let name = blocking(&self.store, move |store| {
+            super::personal_agent::name_of(store, &user)
+        })
+        .await?;
+        let named = PersonalAgentNamed {
+            session_id: agent.session_id.clone(),
+            name,
+        };
+        if title.as_ref() == Some(&named.name) {
+            return Ok(());
+        }
+        let message = HubMessage::NamePersonalAgent(named.clone());
+        let told = (connection, named);
+        let known = {
+            let state = self.lock();
+            let agent = state.agents.get(person);
+            agent.is_some_and(|agent| agent.named.as_ref() == Some(&told))
+        };
+        if !known && self.schedules.send_to(&agent.host_id, message) {
+            let mut state = self.lock();
+            state.agents.entry(person.clone()).or_default().named = Some(told);
         }
         Ok(())
     }
@@ -1289,6 +1401,88 @@ fn follow(turn: &mut Turn, body: &EventBody) {
     }
 }
 
+/// The request `body` asks someone to answer, if it does.
+pub(crate) fn asks(body: &EventBody) -> Option<NoteRequest> {
+    match body {
+        EventBody::QuestionAsked { question_id, .. } => Some(NoteRequest::Question {
+            question_id: question_id.clone(),
+        }),
+        EventBody::ApprovalRequested { approval_id, .. } => Some(NoteRequest::Approval {
+            approval_id: approval_id.clone(),
+        }),
+        _ => None,
+    }
+}
+
+/// The id of the note about event `seq` of `session`.
+fn note_id(session: &SessionId, seq: u64) -> String {
+    format!("herder-note:{session}:{seq}")
+}
+
+/// The request the note `message` is about, if it is about one.
+pub(crate) fn asked_in(message: &AgentMessage) -> Option<&NoteRequest> {
+    message.note.as_ref()?.request.as_ref()
+}
+
+/// The requests that `body`, event `seq` of its session, resolves, if it resolves any.
+pub(crate) fn resolves(seq: u64, body: &EventBody) -> Option<ResolvedRequests> {
+    let request = match body {
+        EventBody::QuestionAnswered { question_id, .. } => NoteRequest::Question {
+            question_id: question_id.clone(),
+        },
+        EventBody::ApprovalResolved { approval_id, .. } => NoteRequest::Approval {
+            approval_id: approval_id.clone(),
+        },
+        EventBody::TurnCompleted { .. }
+        | EventBody::TurnFailed { .. }
+        | EventBody::TurnInterrupted { .. } => {
+            return Some(ResolvedRequests::Turn { ended_seq: seq });
+        }
+        _ => return None,
+    };
+    Some(ResolvedRequests::Request { request })
+}
+
+/// Whether `resolved` settles `asked`, a request its session made with event `seq`, if there
+/// is one.
+fn settles(resolved: &ResolvedRequests, asked: Option<&NoteRequest>, seq: u64) -> bool {
+    match resolved {
+        ResolvedRequests::Request { request } => asked == Some(request),
+        ResolvedRequests::Turn { ended_seq } => asked.is_some() && seq < *ended_seq,
+    }
+}
+
+/// Whether the note `message` is about a request that `resolved`, of the session it is from,
+/// settles. One that does not say which event it is about is about none before it.
+pub(crate) fn withdrawn(message: &AgentMessage, resolved: &ResolvedRequests) -> bool {
+    let seq = message.message_id.rsplit(':').next();
+    let seq = seq.and_then(|seq| seq.parse().ok()).unwrap_or(u64::MAX);
+    settles(resolved, asked_in(message), seq)
+}
+
+/// What a note about `body`, of `summary`'s session, says in a line for the person: "PR 1342
+/// helper finished".
+fn note_line(summary: &SessionSummary, body: &EventBody, helper: bool) -> String {
+    let kind = if helper { "helper" } else { "session" };
+    let unnamed = summary.prs.is_empty() && summary.title.is_none() && summary.task.is_none();
+    let name = match (
+        summary.prs.last(),
+        summary.title.as_ref().or(summary.task.as_ref()),
+    ) {
+        (Some(pr), _) => format!("PR {} {kind}", pr.number),
+        (None, Some(title)) => format!("{title} ({kind})"),
+        (None, None) => format!("A {kind}"),
+    };
+    match body {
+        EventBody::TurnFailed { .. } => format!("{name} stopped on an error"),
+        EventBody::QuestionAsked { .. } => format!("{name} asked a question"),
+        EventBody::ApprovalRequested { .. } => format!("{name} asked for approval"),
+        EventBody::ItemAdded { .. } if unnamed => format!("You wrote to a {kind}"),
+        EventBody::ItemAdded { .. } => format!("You wrote to {name}"),
+        _ => format!("{name} finished"),
+    }
+}
+
 /// The note an event of `summary`'s session makes for an agent watching it, if any: `wrote`
 /// when the agent's person sent it, `helper` when the session is the agent's own child.
 fn note_text(
@@ -1550,6 +1744,78 @@ mod tests {
     use herder_protocol::{FactId, LedgerEntryId, LedgerEntrySpec, Timestamp};
 
     use super::*;
+
+    #[tokio::test]
+    async fn a_name_goes_once_to_each_connection_of_the_agents_machine() {
+        let dir = tempfile::tempdir().unwrap();
+        let auth = Arc::new(Auth::open(dir.path()).unwrap());
+        let store = HubStore::open(dir.path().join("hub.db")).unwrap();
+        let store = Arc::new(Mutex::new(store));
+        let schedules = Arc::new(Schedules::new(
+            Arc::clone(&store),
+            Arc::clone(&auth),
+            Arc::default(),
+        ));
+        let agents = PersonalAgents::new(Arc::clone(&schedules), auth, store);
+        let person = PersonId::new("ann");
+        let agent = LedgerSession {
+            session_id: SessionId::new("s1"),
+            host_id: HostId::new("mac"),
+        };
+        let told = HubMessage::NamePersonalAgent(PersonalAgentNamed {
+            session_id: agent.session_id.clone(),
+            name: herder_protocol::DEFAULT_AGENT_NAME.into(),
+        });
+        let (_, mut first) = schedules.connect(&agent.host_id);
+        for _ in 0..2 {
+            agents.name(&person, &agent, None).await.unwrap();
+        }
+        assert_eq!(first.try_recv().unwrap(), told);
+        assert!(first.try_recv().is_err());
+
+        // It connects again before the hub saw it gone: what it was told may be lost.
+        let (_, mut second) = schedules.connect(&agent.host_id);
+        agents.name(&person, &agent, None).await.unwrap();
+        assert_eq!(second.try_recv().unwrap(), told);
+    }
+
+    #[test]
+    fn a_turns_end_settles_the_requests_before_it_and_no_later_one() {
+        let session = SessionId::new("s1");
+        let question = |id: &str| NoteRequest::Question {
+            question_id: QuestionId::new(id),
+        };
+        let note = |message_id: String, request| AgentMessage {
+            sender_session_id: session.clone(),
+            message_id,
+            hop_count: 1,
+            permission_ceiling: PermissionMode::FullAccess,
+            note: Some(Box::new(NoteAbout {
+                line: "Checks asked a question".into(),
+                request,
+            })),
+        };
+        let first = note(note_id(&session, 4), Some(question("q1")));
+        let later = note(note_id(&session, 9), Some(question("q2")));
+        let done = note(note_id(&session, 4), None);
+        let foreign = note("another-id".into(), Some(question("q3")));
+        let ended = EventBody::TurnInterrupted {
+            turn_id: herder_protocol::TurnId::new("t1"),
+        };
+        let ended = resolves(7, &ended).unwrap();
+        assert!(withdrawn(&first, &ended));
+        // Asked after it, however late the turn's end is told of.
+        assert!(!withdrawn(&later, &ended));
+        assert!(!withdrawn(&done, &ended));
+        assert!(!withdrawn(&foreign, &ended));
+
+        let answered = ResolvedRequests::Request {
+            request: question("q2"),
+        };
+        assert!(!withdrawn(&first, &answered));
+        assert!(withdrawn(&later, &answered));
+        assert!(!withdrawn(&done, &answered));
+    }
 
     #[test]
     fn a_moved_agent_is_seeded_with_its_ledger_memory_and_conversation() {

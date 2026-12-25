@@ -219,6 +219,17 @@ pub fn ProjectSessions(
     }
 }
 
+/// The agent's mark, wherever it is named: a filled round letter in the accent, where an
+/// ordinary session has an outlined state.
+#[component]
+pub fn AgentMark(#[prop(into)] name: Signal<String>) -> impl IntoView {
+    let letter = move || {
+        let first = name.with(|name| name.trim().chars().next());
+        first.map_or_else(|| "A".to_owned(), |first| first.to_uppercase().collect())
+    };
+    view! { <span class="agent-mark" aria-hidden="true">{letter}</span> }
+}
+
 /// The person's agent, pinned at the top of the Board and the chats: its name, and what it is
 /// about, or why none runs. It opens the agent's session when one runs.
 // screen: personal-agent-row
@@ -234,9 +245,16 @@ pub fn PersonalAgentRow(
         via: row.via.clone(),
         session_id: herder_protocol::SessionId::new(row.id.clone()),
     });
-    let glyph = row
+    // Only what its person should see to: that it works on its own is not news.
+    let state = row
         .as_ref()
-        .map_or("idle", |row| fleet::status_class(row.status));
+        .map(|row| {
+            (
+                fleet::status_class(row.status),
+                fleet::status_text(row.status),
+            )
+        })
+        .filter(|(class, _)| matches!(*class, "needs-you" | "failed"));
     view! {
         <ul class="sessions card personal-agent" data-session=row.map(|row| row.id)>
             <li class="session">
@@ -251,7 +269,12 @@ pub fn PersonalAgentRow(
                         }
                     }
                 >
-                    <span class=format!("agent-mark {glyph}") aria-hidden="true">"◉"</span>
+                    <span class="agent-corner">
+                        <AgentMark name=info.name.clone() />
+                        {state.map(|(class, text)| view! {
+                            <span class=format!("glyph {class}") role="img" aria-label=text title=text></span>
+                        })}
+                    </span>
                     <span class="task-text">
                         <span class="agent-top">
                             <span class="session-title">{info.name.clone()}</span>
@@ -266,8 +289,11 @@ pub fn PersonalAgentRow(
 }
 
 /// Asks the hub the person's agent lives on for its name and why none runs, whenever that hub
-/// or the agent's session changes; `None` with no such hub.
-pub fn follow_agent(ctx: &Ctx, agent_session: Memo<Option<String>>) -> RwSignal<Option<AgentInfo>> {
+/// or the agent's session changes, or its title, as on a rename; `None` with no such hub.
+pub fn follow_agent(
+    ctx: &Ctx,
+    agent_session: Memo<Option<(String, String)>>,
+) -> RwSignal<Option<AgentInfo>> {
     let info = RwSignal::new(None::<AgentInfo>);
     let machines = ctx.machines;
     let hub = Memo::new(move |_| {

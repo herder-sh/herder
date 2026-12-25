@@ -543,7 +543,7 @@ struct ChildBanner: View {
     var body: some View {
         let head = head
         let listed = head != nil
-        let name = fleet.session(parent)?.titled ?? head?.title ?? fleet.session(parent)?.title
+        let name = (fleet.isPersonalAgent(parent) ? fleet.agentName : nil) ?? fleet.session(parent)?.titled ?? head?.title ?? fleet.session(parent)?.title
             ?? "Session …\(parent.sessionId.suffix(6))"
         // In the session's column, so Back sits over the header's title.
         SessionColumnLayout {

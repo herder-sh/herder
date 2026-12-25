@@ -24,6 +24,54 @@ enum PersonalAgentText {
         if let summary = agent.summary, !summary.isEmpty { return summary }
         return agent.activity
     }
+
+    /// What the agent's session is called everywhere: the `name` the hub says, else the title its
+    /// machine lists, which newer machines keep as the agent's name. Never the title written
+    /// from its conversation.
+    static func title(name: String?, head: SessionHead?) -> String {
+        [name, head?.title].lazy.compactMap { $0 }.first { !$0.isEmpty } ?? "Your agent"
+    }
+
+    /// The state the pinned row's mark carries: only one the person has to act on. That the
+    /// agent works on its own is no news.
+    static func attention(_ state: SessionState) -> SessionState? {
+        state == .needsYou || state == .error ? state : nil
+    }
+
+    /// The header's small line after its `state`, if it says one: whose agent it is and where
+    /// it works. On a phone the state takes the place of "Your agent".
+    static func place(state: String?, compact: Bool) -> String {
+        state != nil && compact ? "All machines" : "Your agent · All machines"
+    }
+}
+
+extension SessionModel {
+    /// The state the person's agent's header says, given its queue: none at rest.
+    func agentState(_ queue: [QueuedPrompt], activity: Bool) -> SessionState? {
+        let state = headerState(queue, activity: activity)
+        return state == .idle || state == .done ? nil : state
+    }
+}
+
+/// The personal agent's own mark: the first letter of its name on the accent.
+struct AgentMark: View {
+    let name: String
+    let size: CGFloat
+
+    static func initial(_ name: String) -> String {
+        (name.first(where: \.isLetter) ?? name.first).map { $0.uppercased() } ?? "A"
+    }
+
+    var body: some View {
+        Circle().fill(Theme.accent)
+            .frame(width: size, height: size)
+            .overlay {
+                Text(Self.initial(name))
+                    .font(.system(size: size * 0.48, weight: .bold))
+                    .foregroundStyle(Theme.onAccent)
+            }
+            .accessibilityHidden(true)
+    }
 }
 
 extension Fleet {
@@ -38,20 +86,32 @@ extension Fleet {
         return agent == key || agent == listed(key)
     }
 
+    /// What the person's agent is called; see `PersonalAgentText.title`.
+    var agentName: String {
+        lists.agent?.title ?? PersonalAgentText.title(name: personalAgent?.name, head: nil)
+    }
+
+    /// Whether `key`'s chat names the machine it runs on and offers another: not the person's
+    /// agent's, which works on all of them, and which the hub places. The inspector names it.
+    func namesMachine(of key: SessionKey) -> Bool { !isPersonalAgent(key) }
+
     /// How a machine lists `key`'s session now.
     func head(_ key: SessionKey) -> SessionHead? {
         liveMachines.first { $0.hostId == key.hostId }?.sessions.first { $0.sessionId == key.sessionId }
     }
 
     /// Asks the hub for the person's agent when the hub connects and whenever the listed agent
-    /// session changes; forgets it while no hub is connected.
+    /// session or its title changes, as a rename on another device changes it; forgets it while
+    /// no hub is connected.
     func askPersonalAgent() {
         guard let hub = agentHub else {
             personalAgentAsked = nil
             if personalAgent != nil { personalAgent = nil }
             return
         }
-        let asked = "\(hub) \(lists.agent?.key.sessionId ?? "")"
+        // The title its machine lists: the agent's own in the lists is the hub's name for it.
+        let title = lists.agent.flatMap { head($0.key)?.title } ?? ""
+        let asked = "\(hub) \(lists.agent?.key.sessionId ?? "") \(title)"
         guard asked != personalAgentAsked else { return }
         personalAgentAsked = asked
         Task { try? await changePersonalAgent(.getPersonalAgent) }
@@ -75,20 +135,32 @@ struct PersonalAgentRow: View {
     let selection: Binding<SessionKey?>?
     @Environment(\.sessionPath) private var path
 
-    /// Whether there is one to pin: an agent session, or the hub's word on why none runs.
-    @MainActor static func shows(_ fleet: Fleet) -> Bool {
-        fleet.agentHub != nil && (fleet.lists.agent != nil || fleet.personalAgent?.waiting != nil)
+    /// Whether there is one to pin: an agent session a machine lists, connected or not, so the
+    /// row keeps its place while its hub is away; or the hub's word on why none runs. In a
+    /// search, one whose name it finds.
+    @MainActor static func shows(_ fleet: Fleet, query: String = "") -> Bool {
+        let query = query.trimmingCharacters(in: .whitespaces)
+        return (fleet.lists.agent != nil || fleet.personalAgent?.waiting != nil)
+            && (query.isEmpty || fleet.agentName.localizedStandardContains(query))
     }
 
     var body: some View {
         let agent = fleet.lists.agent
-        let name = fleet.personalAgent?.name ?? "Your agent"
+        let name = fleet.agentName
+        let attention = agent.flatMap { PersonalAgentText.attention($0.state) }
+        let state = attention.map { state in agent.flatMap { fleet.session($0.key)?.stateLabel } ?? state.label }
         let line = PersonalAgentText.line(agent: agent, waiting: fleet.personalAgent?.waiting)
         let content = HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "person.crop.circle.fill")
-                .font(.title3)
-                .foregroundStyle(Theme.link)
-                .accessibilityHidden(true)
+            AgentMark(name: name, size: 32)
+                .overlay(alignment: .bottomTrailing) {
+                    if let attention, let state {
+                        StatusGlyph(state: attention, size: 9)
+                            .frame(width: 16, height: 16)
+                            .background(.ground, in: .circle)
+                            .offset(x: 5, y: 5)
+                            .accessibilityLabel(state)
+                    }
+                }
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(name).font(Theme.title).foregroundStyle(Theme.text).lineLimit(1)
@@ -102,12 +174,18 @@ struct PersonalAgentRow: View {
             }
         }
         .padding(.vertical, 8)
+        .padding(.horizontal, 10)
+        .overlay {
+            RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.accent.opacity(0.38), lineWidth: 1)
+        }
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("personal-agent")
         if let agent {
             SessionButton(key: agent.key, open: sessionOpener(selection: selection, path: path)) { content }
-                .accessibilityLabel("\(name), your agent, \(line)")
+                // The list drew its chevron outside the row's border; the tasks' rows have none.
+                .navigationLinkIndicatorVisibility(.hidden)
+                .accessibilityLabel([name, "your agent", state, line].compactMap { $0 }.joined(separator: ", "))
         } else {
             content
         }

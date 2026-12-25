@@ -813,7 +813,7 @@ struct ProjectSessions: View {
         let sections = BoardSection.sections(open, by: sort, now: .now)
         let rows = sections.flatMap(\.trees) + (showsArchived ? archived : [])
         let machines = Self.spansMachines(live + self.archived)
-        let agent = chats && query.isEmpty && PersonalAgentRow.shows(fleet)
+        let agent = chats && PersonalAgentRow.shows(fleet, query: query)
         List {
             // The person's agent, a chat, pinned above the chats.
             if agent {

@@ -1256,8 +1256,8 @@ async fn an_app_taken_off_the_page_leaves_the_keys_to_the_one_on_it() {
 }
 
 /// The demo's machines, the first of them holding the person's agent and its recorded chat,
-/// with a note and a message of the person's in its queue.
-fn with_agent_chat() -> (Client, String) {
+/// with a note and a message of the person's in its queue; `of` someone else, their agent.
+fn with_agent_chat(of: Option<&str>) -> (Client, String) {
     let demo = include_str!("../../../apple/HerderKit/Sources/HerderKit/Resources/demo.json");
     let mut demo: serde_json::Value = serde_json::from_str(demo).unwrap();
     let chat = include_str!("../../herder-client-core/fixtures/agent_chat.json");
@@ -1281,7 +1281,7 @@ fn with_agent_chat() -> (Client, String) {
         "status": "idle",
         "title": "Juniper",
         "chat": true,
-        "personal_agent": person,
+        "personal_agent": of.map_or_else(|| person.clone(), Into::into),
         "account_id": "claude-work",
         "children_need_you": 0,
         "queue": [
@@ -1317,7 +1317,7 @@ fn with_agent_chat() -> (Client, String) {
 
 #[wasm_bindgen_test]
 async fn the_agents_chat_leaves_out_its_activity_until_asked() {
-    let (client, id) = with_agent_chat();
+    let (client, id) = with_agent_chat(None);
     let document = web_sys::window().unwrap().document().unwrap();
     let root = document.create_element("div").unwrap();
     document.body().unwrap().append_child(&root).unwrap();
@@ -1333,6 +1333,12 @@ async fn the_agents_chat_leaves_out_its_activity_until_asked() {
             .and_then(|el| el.text_content())
             .unwrap_or_else(|| panic!("no {selector}"))
     };
+    // The sidebar keeps it on top, open here.
+    assert_eq!(text(".sidebar .agent-row.selected .row-name"), "Juniper");
+    // Its header is the agent's: its name and mark, and no one machine.
+    assert_eq!(text(".agent-header h1"), "Juniper");
+    assert_eq!(text(".agent-header .agent-mark"), "J");
+    assert!(text(".agent-header .status-line").contains("All machines"));
     let left_out = [
         "(quiet)",
         "asked for approval",
@@ -1374,6 +1380,26 @@ async fn the_agents_chat_leaves_out_its_activity_until_asked() {
     click(&root, "button[data-action=agent-activity]").await;
     find(&root, ".entry.note").await;
     assert!(!text(".transcript").contains("(quiet)"));
+    drop(handle);
+    root.remove();
+}
+
+#[wasm_bindgen_test]
+async fn someone_elses_agent_is_not_headed_as_ones_own() {
+    let (client, id) = with_agent_chat(Some("someone-else"));
+    let document = web_sys::window().unwrap().document().unwrap();
+    let root = document.create_element("div").unwrap();
+    document.body().unwrap().append_child(&root).unwrap();
+    let handle = leptos::mount::mount_to(root.clone().unchecked_into::<HtmlElement>(), move || {
+        view! { <App client=client passkeys=passkeys("unused") /> }
+    });
+    click(&root, "button[data-action=chats]").await;
+    click(&root, &format!("[data-session=\"{id}\"] button")).await;
+    find_text(&root, ".transcript", "it can go out as planned").await;
+    find_text(&root, ".session-header h1", "Juniper").await;
+    for own in [".agent-header", ".session-header .agent-mark"] {
+        assert!(root.query_selector(own).unwrap().is_none(), "{own}");
+    }
     drop(handle);
     root.remove();
 }
