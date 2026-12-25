@@ -444,6 +444,7 @@ impl Replicator {
                                 message @ (HubMessage::HubSessions(_)
                                 | HubMessage::SessionMessage(_)
                                 | HubMessage::SessionMessageResult(_)
+                                | HubMessage::WithdrawNote(_)
                                 | HubMessage::SessionAnswer(_)
                                 | HubMessage::SessionAnswerResult(_)) => {
                                     self.sessions.hub_session_message(message).await;

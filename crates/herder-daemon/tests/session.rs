@@ -3816,6 +3816,40 @@ async fn with_one_turn_allowed_a_second_sessions_turn_waits_until_the_first_ends
 }
 
 #[tokio::test]
+async fn a_session_left_with_nothing_queued_no_longer_waits_for_room() {
+    let dir = tempfile::tempdir().unwrap();
+    let scripts = ["hold.jsonl", "admitted.jsonl"];
+    let mut daemon = Daemon::open_scripts(dir.path(), &scripts, Default::default()).await;
+    admit(&daemon, 1, &FakeHost::new(8 * GIB));
+    let first = daemon.create().await;
+    let second = daemon.create().await;
+    daemon.prompt(alice(), &first, "Hold the machine.").await;
+    daemon
+        .events_until(|body| matches!(body, EventBody::TurnStarted { .. }))
+        .await;
+    daemon.prompt(bob(), &second, "Wait your turn.").await;
+    daemon.until_status(SessionStatus::WaitingForCapacity).await;
+
+    let heads = daemon.manager.sessions().await.unwrap();
+    let head = heads.iter().find(|head| head.session_id == second).unwrap();
+    let remove = CommandBody::RemoveQueued {
+        session_id: second.clone(),
+        prompt_id: head.queue[0].prompt_id.clone(),
+    };
+    daemon.manager.handle(bob(), remove).await.unwrap();
+    daemon.until_status(SessionStatus::Idle).await;
+    assert_eq!(
+        describe(&daemon.journal(&second).await),
+        [
+            "alice: session_created",
+            "-: status WaitingForCapacity",
+            "-: status Idle",
+        ]
+    );
+    daemon.stop().await;
+}
+
+#[tokio::test]
 async fn a_raised_turn_limit_starts_a_waiting_turn_and_a_lowered_one_stops_none() {
     let dir = tempfile::tempdir().unwrap();
     let config = dir.path().join("daemon.toml");
