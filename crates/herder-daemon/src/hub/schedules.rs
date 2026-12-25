@@ -1306,14 +1306,24 @@ impl CronTimes {
                  month, day of week"
             ));
         };
-        let clock = if matches!(hour, "*" | "*/1" | "0-23") {
-            None
-        } else {
-            Some(TimeZone::get(timezone).map_err(|err| err.to_string())?)
+        let parse = |fields: &str, zone: &str| {
+            cronexpr::parse_crontab(&format!("{fields} {zone}"))
+                .map_err(|err| format!("`{cron}` is not a cron expression herder reads: {err}"))
         };
-        let zone = if clock.is_some() { "UTC" } else { timezone };
-        let crontab = cronexpr::parse_crontab(&format!("{} {zone}", fields.join(" ")))
-            .map_err(|err| format!("`{cron}` is not a cron expression herder reads: {err}"))?;
+        let hours = parse(&format!("0 {hour} * * *"), "UTC")?;
+        let every_hour = (0..24).all(|hour| {
+            let hour = Timestamp::UNIX_EPOCH + SignedDuration::from_hours(hour);
+            hours
+                .matches(cronexpr::MakeTimestamp(hour))
+                .unwrap_or(false)
+        });
+        let (clock, zone) = if every_hour {
+            (None, timezone)
+        } else {
+            let clock = TimeZone::get(timezone).map_err(|err| err.to_string())?;
+            (Some(clock), "UTC")
+        };
+        let crontab = parse(&fields.join(" "), zone)?;
         Ok(Self { crontab, clock })
     }
 
@@ -1789,8 +1799,43 @@ mod tests {
     }
 
     #[test]
+    fn a_hub_down_as_the_clocks_change_catches_up_the_latest_fire() {
+        let due = |last, now| {
+            due_fire(
+                &cron("0,30 3 * * *"),
+                "Europe/Vilnius",
+                Some(at(last)),
+                at(now),
+            )
+            .unwrap()
+        };
+        assert_eq!(
+            due("2027-03-27T01:30:00Z", "2027-03-28T09:00:00Z"),
+            Some(at("2027-03-28T01:00:00Z"))
+        );
+        assert_eq!(
+            due("2027-10-30T00:30:00Z", "2027-10-31T09:00:00Z"),
+            Some(at("2027-10-31T00:30:00Z"))
+        );
+    }
+
+    /// On 2027-10-03 Lord Howe goes from 02:00 to 02:30, at 15:30 UTC the day before.
+    #[test]
+    fn a_half_hour_change_skips_no_job() {
+        assert_eq!(
+            next_fire(
+                &cron("15 2 * * *"),
+                "Australia/Lord_Howe",
+                at("2027-10-02T00:00:00Z")
+            )
+            .unwrap(),
+            Some(at("2027-10-02T15:30:00Z"))
+        );
+    }
+
+    #[test]
     fn an_hourly_job_follows_real_time_as_the_clocks_change() {
-        for expr in ["0 * * * *", "0 */1 * * *", "0 0-23 * * *"] {
+        for expr in ["0 * * * *", "0 0-23/1 * * *", "0 0-11,12-23 * * *"] {
             assert_eq!(
                 fires(expr, "2027-03-27T23:30:00Z", "2027-03-28T02:30:00Z"),
                 ["28 00:00", "28 01:00", "28 02:00"]
