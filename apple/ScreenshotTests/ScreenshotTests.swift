@@ -356,6 +356,7 @@ final class ScreenshotTests: XCTestCase {
         reveal(task)
         let fold = app.buttons["Agents of \(title)"].firstMatch
         guard wait(fold, "\(title)'s agents") else { return }
+        reveal(fold)
         press(fold)
         let child = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Open sub-session: '")).firstMatch
         // A tap while the open session's composer holds the focus can be lost: one more, only
