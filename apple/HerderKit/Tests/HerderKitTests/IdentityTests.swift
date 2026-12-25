@@ -65,7 +65,7 @@ struct ApprovalTests {
                 .facts(now: now).map(\.value)
         }
         let direct = facts("herder-tui/0.33.0", "203.0.113.7", .direct)
-        #expect(direct.prefix(2) == ["herder-tui/0.33.0", "203.0.113.7"])
+        #expect(direct.prefix(2) == ["herder-tui/0.33.0", "203.0.113.7, or a router or proxy on the way"])
         #expect(direct.last?.hasSuffix("(3m ago)") == true)
         #expect(facts("", nil, .hub).prefix(2) == ["No name given", "Not known: it comes through your hub"])
         #expect(facts("x", "203.0.113.7", .tunnel)[1] == "203.0.113.7, as the tunnel reports it")

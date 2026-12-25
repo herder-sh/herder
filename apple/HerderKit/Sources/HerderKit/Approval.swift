@@ -144,7 +144,7 @@ struct ApprovalRequest: Equatable, Hashable {
             case .direct, .unknown: "Not known"
             }
         }
-        return route == .tunnel ? "\(address), as the tunnel reports it" : address
+        return "\(address), " + (route == .tunnel ? "as the tunnel reports it" : "or a router or proxy on the way")
     }
 
     /// "14:02 (3m ago)".

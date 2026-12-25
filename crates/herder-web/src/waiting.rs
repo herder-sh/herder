@@ -86,7 +86,7 @@ impl Waiting {
 fn from(address: Option<&str>, route: LoginRoute) -> String {
     match (address, route) {
         (Some(address), LoginRoute::Tunnel) => format!("{address}, as the tunnel reports it"),
-        (Some(address), _) => address.to_owned(),
+        (Some(address), _) => format!("{address}, or a router or proxy on the way"),
         (None, LoginRoute::Hub) => "Not known: it comes through your hub".to_owned(),
         (None, LoginRoute::Tunnel) => "Not known: it comes through a tunnel".to_owned(),
         (None, _) => "Not known".to_owned(),
@@ -147,7 +147,11 @@ mod tests {
                 Some("203.0.113.7"),
                 LoginRoute::Direct
             )),
-            ["herder-tui/0.33.0", "203.0.113.7", "12:00 (3 min ago)"]
+            [
+                "herder-tui/0.33.0",
+                "203.0.113.7, or a router or proxy on the way",
+                "12:00 (3 min ago)"
+            ]
         );
         assert_eq!(
             facts(login("", None, LoginRoute::Hub))[..2],

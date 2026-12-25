@@ -558,15 +558,15 @@ fn login_prompt(
             started_at,
         }) => {
             let client = if client.is_empty() {
-                "no name given"
+                "no name given".to_owned()
             } else {
-                &client
+                format!("\"{client}\"")
             };
             let from = match (address, route) {
                 (Some(address), LoginRoute::Tunnel) => {
                     format!("{address}, as the tunnel reports it")
                 }
-                (Some(address), _) => address,
+                (Some(address), _) => format!("{address}, or a router or proxy on the way"),
                 (None, LoginRoute::Hub) => "not known: it comes through your hub".to_owned(),
                 (None, LoginRoute::Tunnel) => "not known: it comes through a tunnel".to_owned(),
                 (None, _) => "not known".to_owned(),
@@ -993,8 +993,8 @@ mod tests {
         assert_eq!(
             waiting("herder-cli/0.33.0", Some("203.0.113.7"), LoginRoute::Direct),
             "A device asks to sign in as you, with the code K7Q-4PD:\n  \
-             calls itself  herder-cli/0.33.0\n  \
-             address       203.0.113.7\n  \
+             calls itself  \"herder-cli/0.33.0\"\n  \
+             address       203.0.113.7, or a router or proxy on the way\n  \
              started       12:00 (3 min ago)\n\
              Check that it shows the same code. Approve only a login you started just now.\n\
              sign it in"

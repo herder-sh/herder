@@ -286,8 +286,8 @@ async fn a_terminal_claims_a_machine_and_approves_with_its_own_passkey() {
     let said = keyboard.said.lock().unwrap().last().unwrap().clone();
     for part in [
         code.as_str(),
-        "calls itself  herder-cli/test\n",
-        "address       127.0.0.1\n",
+        "calls itself  \"herder-cli/test\"\n",
+        "address       127.0.0.1, or a router or proxy on the way\n",
         "(just now)\n",
         "Approve only a login you started just now.",
     ] {
