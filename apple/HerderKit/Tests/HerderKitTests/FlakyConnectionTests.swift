@@ -253,6 +253,9 @@ struct FlakyConnectionTests {
         #expect(outbox.map(\.text) == ["Like this."])
         #expect(outbox.first?.images == [image])
         #expect(outbox.first?.id != refused.id)
+        // A second press finds the refused one gone, and sends nothing more.
+        await fleet.resubmit(refused, to: direct)
+        #expect(fleet.session(direct)?.outbox.count == 1)
     }
 
     /// A session its machine stops listing while it is open keeps what it shows.

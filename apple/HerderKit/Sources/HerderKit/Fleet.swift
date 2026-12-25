@@ -1363,8 +1363,10 @@ public final class Fleet {
         _ = try await client.send(hostId: hostId, command: .removeProject(projectId: projectId))
     }
 
-    /// Sends a refused message again, with everything it carried, in place of the refused one.
+    /// Sends a refused message again, with everything it carried, in place of the refused one:
+    /// once, however often Retry was pressed.
     func resubmit(_ outgoing: Outgoing, to key: SessionKey) async {
+        guard session(key)?.outbox.contains(where: { $0.id == outgoing.id }) == true else { return }
         discard(outgoing, from: key)
         await submit(outgoing.text, images: outgoing.images, files: outgoing.files, to: key)
     }
