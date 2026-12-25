@@ -30,10 +30,7 @@ pub(crate) async fn clone(url: &str, into: &Path) -> Result<(), ErrorInfo> {
         ));
     }
     if into.symlink_metadata().is_ok() {
-        return Err(error(
-            ErrorCode::Conflict,
-            format!("{} exists already", into.display()),
-        ));
+        return Err(exists(into));
     }
     if let Err(why) = crate::needs::developer_tools().await {
         return Err(error(
@@ -58,6 +55,8 @@ pub(crate) async fn clone(url: &str, into: &Path) -> Result<(), ErrorInfo> {
             format!("cannot create {}: {err}", parent.display()),
         )
     })?;
+    // Taken before git runs, which clones into an empty folder: of two clones into one folder
+    // at once, the second is refused here, and never removes the first's as its own failure.
     let mut args = vec![OsStr::new("clone"), OsStr::new("--quiet")];
     if url.starts_with("https://github.com/") && crate::needs::has_gh() {
         args.extend([OsStr::new("--config"), OsStr::new(GH_HELPER)]);
@@ -163,6 +162,13 @@ fn git_url(url: &str) -> String {
     }
 }
 
+fn exists(into: &Path) -> ErrorInfo {
+    error(
+        ErrorCode::Conflict,
+        format!("{} exists already", into.display()),
+    )
+}
+
 fn error(code: ErrorCode, message: impl Into<String>) -> ErrorInfo {
     ErrorInfo {
         code,
@@ -174,7 +180,9 @@ fn error(code: ErrorCode, message: impl Into<String>) -> ErrorInfo {
 mod tests {
     use std::path::Path;
 
-    use super::{folder, git_url, github_https, without_password};
+    use herder_protocol::ErrorCode;
+
+    use super::{clone, folder, git_url, github_https, without_password};
 
     #[test]
     fn a_github_ssh_url_has_an_https_one_to_fall_back_to() {
@@ -199,6 +207,27 @@ mod tests {
         ] {
             assert_eq!(github_https(url), None, "{url}");
         }
+    }
+
+    #[tokio::test]
+    async fn of_two_clones_into_one_folder_at_once_one_is_refused_and_the_other_stays() {
+        let tmp = tempfile::tempdir().unwrap();
+        let upstream = tmp.path().join("upstream.git");
+        let init = std::process::Command::new("git")
+            .args(["init", "--quiet", "--bare"])
+            .arg(&upstream)
+            .status()
+            .unwrap();
+        assert!(init.success());
+        let url = upstream.to_str().unwrap();
+        let into = tmp.path().join("clone");
+        let (one, other) = tokio::join!(clone(url, &into), clone(url, &into));
+        let refused = match (one, other) {
+            (Ok(()), Err(refused)) | (Err(refused), Ok(())) => refused,
+            both => panic!("expected one clone: {both:?}"),
+        };
+        assert_eq!(refused.code, ErrorCode::Conflict, "{}", refused.message);
+        assert!(into.join(".git").is_dir());
     }
 
     #[test]
