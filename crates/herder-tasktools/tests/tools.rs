@@ -1208,6 +1208,15 @@ fn a_question_the_agent_waits_on_is_its_own_unless_it_names_another_session() {
         })
     );
     assert_eq!(
+        wait(put(
+            json!({ "kind": "question", "session_id": null, "question_id": "question-1" })
+        )),
+        Some(LedgerWait::Question {
+            session_id: agent.clone(),
+            question_id: QuestionId::new("question-1"),
+        })
+    );
+    assert_eq!(
         wait(put(json!({
             "kind": "question",
             "session_id": "01J9CHILD",
@@ -1230,6 +1239,12 @@ fn a_question_the_agent_waits_on_is_its_own_unless_it_names_another_session() {
         ..put(json!(null))
     };
     assert!(nothing.entry(&agent).is_none());
+    // The agent leaves out `tasks`, as `list` shows it the entries, but it knows them.
+    let known = put(json!(null))
+        .entry(&agent)
+        .expect("an entry")
+        .expect("valid");
+    assert!(known.tasks);
     let broken = put(json!({ "kind": "question" }));
     assert!(broken.entry(&agent).expect("an entry").is_err());
 }
