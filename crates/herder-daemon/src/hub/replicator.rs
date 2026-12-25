@@ -1421,8 +1421,13 @@ mod tests {
         tokio::spawn(async move {
             loop {
                 let (tcp, _) = listener.accept().await.unwrap();
-                let stream = tls.acceptor().accept(tcp).await.unwrap();
-                let mut ws = tokio_tungstenite::accept_async(stream).await.unwrap();
+                // Whatever else dials is turned away, so a host that dials again is still seen.
+                let Ok(stream) = tls.acceptor().accept(tcp).await else {
+                    continue;
+                };
+                let Ok(mut ws) = tokio_tungstenite::accept_async(stream).await else {
+                    continue;
+                };
                 let Some(Ok(Message::Text(hello))) = ws.next().await else {
                     continue;
                 };
