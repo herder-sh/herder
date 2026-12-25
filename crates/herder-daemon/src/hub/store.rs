@@ -487,8 +487,23 @@ CREATE TABLE ledger_write_backs (
     // `ended`); and, per task, the notes it was sent since it last changed (`changed_at`
     // is the entry's `updated_at` they count from), whether a blocked one was woken, the
     // state of the PR it waits on as first seen (JSON, NULL while unknown), and the question
-    // to its person it was last found blocked on, which outlives a change.
+    // to its person it was last found blocked on, which outlives a change. `todo_followed`
+    // holds the last event of each session the hub followed for the tasks, so that what it
+    // had not followed when it stopped is followed once it starts; an agent session already
+    // here starts at its last event.
     "
+CREATE TABLE todo_followed (
+    host_id    TEXT    NOT NULL,
+    session_id TEXT    NOT NULL,
+    seq        INTEGER NOT NULL,
+    PRIMARY KEY (host_id, session_id)
+) STRICT;
+INSERT INTO todo_followed (host_id, session_id, seq)
+SELECT s.host_id, s.session_id,
+    COALESCE((SELECT MAX(e.seq) FROM events e
+        WHERE e.host_id = s.host_id AND e.session_id = s.session_id), 0)
+FROM sessions s WHERE s.summary ->> 'personal_agent' IS NOT NULL;
+
 CREATE TABLE agent_prompts (
     prompt_id  TEXT NOT NULL PRIMARY KEY,
     person_id  TEXT NOT NULL,

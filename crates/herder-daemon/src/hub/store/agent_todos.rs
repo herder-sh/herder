@@ -8,8 +8,8 @@
 use std::collections::HashMap;
 
 use herder_protocol::{
-    CiStatus, LedgerEntry, LedgerEntryId, PersonId, PrState, PromptId, PullRequest, QuestionId,
-    ReviewStatus, SessionId, SessionSummary, Timestamp, Tracker, UserId,
+    CiStatus, HostId, LedgerEntry, LedgerEntryId, PersonId, PrState, PromptId, PullRequest,
+    QuestionId, ReviewStatus, SessionId, SessionSummary, Timestamp, Tracker, UserId,
 };
 use herder_store::SqlTime;
 use rusqlite::types::Type;
@@ -359,6 +359,45 @@ impl HubStore {
             }
         }
         Ok(found)
+    }
+
+    /// Notes that the hub followed `host`'s `session` for the tasks up to `seq`.
+    pub fn set_todo_followed(
+        &mut self,
+        host: &HostId,
+        session: &SessionId,
+        seq: u64,
+    ) -> Result<()> {
+        self.conn
+            .prepare_cached(
+                "INSERT INTO todo_followed (host_id, session_id, seq) VALUES (?1, ?2, ?3)
+                 ON CONFLICT (host_id, session_id) DO UPDATE SET seq = MAX(seq, excluded.seq)",
+            )?
+            .execute(params![host.as_str(), session.as_str(), seq])?;
+        Ok(())
+    }
+
+    /// The agent sessions with events the hub has not followed for the tasks: each with the
+    /// last it followed, 0 for one it never did.
+    pub fn todo_unfollowed(&self) -> Result<Vec<(HostId, SessionId, u64)>> {
+        let sessions: Vec<(String, String, u64)> = self
+            .conn
+            .prepare_cached(
+                "SELECT s.host_id, s.session_id, COALESCE(f.seq, 0) FROM sessions s
+                 LEFT JOIN todo_followed f
+                     ON f.host_id = s.host_id AND f.session_id = s.session_id
+                 WHERE s.summary ->> 'personal_agent' IS NOT NULL",
+            )?
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut unfollowed = Vec::new();
+        for (host, session, seq) in sessions {
+            let (host, session) = (HostId::new(host), SessionId::new(session));
+            if self.held(&host, &session)? > seq {
+                unfollowed.push((host, session, seq));
+            }
+        }
+        Ok(unfollowed)
     }
 
     /// Whether `question`, asked in `session`, was answered.

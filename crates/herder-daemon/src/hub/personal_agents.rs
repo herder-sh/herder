@@ -123,12 +123,20 @@ const PROMPT_TTL: Duration = Duration::from_secs(120);
 const REPLY_TTL: Duration = Duration::from_secs(60);
 
 /// What a batch of an agent's journal says about its turns, for its tasks.
-type Followed = (SessionId, Vec<Seen>);
+/// A batch of a session's events, as it means for the tasks.
+struct Followed {
+    host: HostId,
+    session: SessionId,
+    /// What its events say, each with its seq.
+    seen: Vec<(u64, Seen)>,
+    /// The seq of its last event.
+    last: u64,
+}
 
 /// What a journal record says about an agent's turns, for its tasks.
 enum Seen {
-    /// A person's message started a turn: the message as kept, its author, and its seq.
-    Started(KeptPrompt, Option<String>, u64),
+    /// A person's message started a turn: the message as kept, and its author.
+    Started(KeptPrompt, Option<String>),
     /// A turn ended.
     Ended,
     /// A question was answered.
@@ -639,7 +647,7 @@ impl PersonalAgents {
         if events.is_empty() {
             return;
         }
-        self.follow_todos(session, events);
+        self.follow_todos(host, session, events);
         if let Some((person, _)) = self.person_of_agent(session) {
             self.agent_said(&person, session, events);
             return;
@@ -1399,71 +1407,116 @@ impl PersonalAgents {
         });
     }
 
-    /// Follows what `events` of `session` mean for the tasks, in order: the turns of the
-    /// messages forwarded to it, if it is an agent, which are checked for a task once they
+    /// Follows what `events` of `host`'s `session` mean for the tasks, in order: the turns of
+    /// the messages forwarded to it, if it is an agent, which are checked for a task once they
     /// end; and a question answered that a blocked task waits on. Read from the hub's own
     /// records, not from which agents it knows of, so it holds while it starts.
-    fn follow_todos(self: &Arc<Self>, session: &SessionId, events: &[JournalRecord]) {
-        let seen: Vec<Seen> = events
-            .iter()
-            .filter_map(|record| match record.body.decode() {
-                EventBody::ItemAdded { item }
-                    if item.parent_call_id.is_none()
-                        && item.agent_message.is_none()
-                        && item.follow_up.is_none() =>
-                {
-                    let ItemBody::UserMessage { text, .. } = &item.body else {
-                        return None;
-                    };
-                    let typed = agent_todos::kept_prompt(
-                        PromptId::new(item.id.as_str()),
-                        session.clone(),
-                        text,
-                        record.at,
-                    );
-                    let by = record.by.as_ref().map(|by| by.as_str().to_owned());
-                    Some(Seen::Started(typed, by, record.seq))
-                }
-                // A turn its session retries, failed over to another account or waiting for its
-                // limit to reset, goes on: the message it runs has not had its answer yet.
-                EventBody::TurnFailed { error, .. } if retried(&error) => None,
-                EventBody::TurnCompleted { .. }
-                | EventBody::TurnFailed { .. }
-                | EventBody::TurnInterrupted { .. } => Some(Seen::Ended),
-                EventBody::QuestionAnswered { question_id, .. } => {
-                    Some(Seen::Answered(question_id))
-                }
-                _ => None,
-            })
-            .collect();
-        if seen.is_empty() {
+    fn follow_todos(
+        self: &Arc<Self>,
+        host: &HostId,
+        session: &SessionId,
+        events: &[JournalRecord],
+    ) {
+        let seen = seen(session, events);
+        // A batch that says nothing for the tasks is followed again, to no effect, should the
+        // hub stop before a later one.
+        let (Some(last), false) = (events.last(), seen.is_empty()) else {
             return;
-        }
+        };
         // A hub shutting down takes no more.
-        let _ = self.following.send((session.clone(), seen));
+        let _ = self.following.send(Followed {
+            host: host.clone(),
+            session: session.clone(),
+            seen,
+            last: last.seq,
+        });
     }
 
-    /// Takes what [`Self::follow_todos`] sends, in order.
+    /// Takes what [`Self::follow_todos`] sends, in order, after what the hub had not followed
+    /// when it last stopped.
     async fn follow(self: Arc<Self>, mut followed: mpsc::UnboundedReceiver<Followed>) {
-        while let Some((session, seen)) = followed.recv().await {
-            for seen in seen {
-                let done = match seen {
-                    Seen::Started(typed, by, seq) => {
-                        let session = session.clone();
-                        blocking(&self.store, move |store| {
-                            store.agent_prompt_started(&session, &typed, by.as_deref(), seq)
-                        })
-                        .await
-                    }
-                    Seen::Ended => self.ended(&session).await,
-                    Seen::Answered(question) => {
-                        self.question_answered(session.clone(), question).await
-                    }
+        let mut done: HashMap<(HostId, SessionId), u64> = HashMap::new();
+        if let Err(err) = self.follow_missed(&mut done).await {
+            warn!("cannot follow what the personal agents did while the hub was down: {err:#}");
+        }
+        while let Some(followed) = followed.recv().await {
+            self.take_followed(&mut done, followed).await;
+        }
+    }
+
+    /// Follows the agent sessions' events the hub had not followed when it stopped.
+    async fn follow_missed(
+        &self,
+        done: &mut HashMap<(HostId, SessionId), u64>,
+    ) -> anyhow::Result<()> {
+        for (host, session, mut after) in
+            blocking(&self.store, |store| store.todo_unfollowed()).await?
+        {
+            loop {
+                let (from, of) = (host.clone(), session.clone());
+                let events = blocking(&self.store, move |store| {
+                    store.records(&from, &of, after, 500)
+                })
+                .await?;
+                let Some(last) = events.last() else {
+                    break;
                 };
-                if let Err(err) = done {
-                    warn!(%session, "cannot follow a personal agent's tasks: {err:#}");
-                }
+                after = last.seq;
+                let followed = Followed {
+                    host: host.clone(),
+                    session: session.clone(),
+                    seen: seen(&session, &events),
+                    last: after,
+                };
+                self.take_followed(done, followed).await;
             }
+        }
+        Ok(())
+    }
+
+    /// Takes `followed`, but for what `done` says was taken already, and notes how far.
+    async fn take_followed(
+        &self,
+        done: &mut HashMap<(HostId, SessionId), u64>,
+        followed: Followed,
+    ) {
+        let Followed {
+            host,
+            session,
+            seen,
+            last,
+        } = followed;
+        let key = (host.clone(), session.clone());
+        let taken = done.get(&key).copied().unwrap_or(0);
+        if last <= taken {
+            return;
+        }
+        for (seq, seen) in seen {
+            if seq <= taken {
+                continue;
+            }
+            let result = match seen {
+                Seen::Started(typed, by) => {
+                    let session = session.clone();
+                    blocking(&self.store, move |store| {
+                        store.agent_prompt_started(&session, &typed, by.as_deref(), seq)
+                    })
+                    .await
+                }
+                Seen::Ended => self.ended(&session).await,
+                Seen::Answered(question) => self.question_answered(session.clone(), question).await,
+            };
+            if let Err(err) = result {
+                warn!(%session, "cannot follow a personal agent's tasks: {err:#}");
+            }
+        }
+        done.insert(key, last);
+        let saved = blocking(&self.store, move |store| {
+            store.set_todo_followed(&host, &session, last)
+        })
+        .await;
+        if let Err(err) = saved {
+            warn!("cannot note how far the hub followed a session: {err:#}");
         }
     }
 
@@ -2134,6 +2187,43 @@ fn seed_text(
     text
 }
 
+/// What `events` of `session` say about its turns and questions, for the tasks.
+fn seen(session: &SessionId, events: &[JournalRecord]) -> Vec<(u64, Seen)> {
+    events
+        .iter()
+        .filter_map(|record| {
+            let seen = match record.body.decode() {
+                EventBody::ItemAdded { item }
+                    if item.parent_call_id.is_none()
+                        && item.agent_message.is_none()
+                        && item.follow_up.is_none() =>
+                {
+                    let ItemBody::UserMessage { text, .. } = &item.body else {
+                        return None;
+                    };
+                    let typed = agent_todos::kept_prompt(
+                        PromptId::new(item.id.as_str()),
+                        session.clone(),
+                        text,
+                        record.at,
+                    );
+                    let by = record.by.as_ref().map(|by| by.as_str().to_owned());
+                    Seen::Started(typed, by)
+                }
+                // A turn its session retries, failed over to another account or waiting for its
+                // limit to reset, goes on: the message it runs has not had its answer yet.
+                EventBody::TurnFailed { error, .. } if retried(&error) => return None,
+                EventBody::TurnCompleted { .. }
+                | EventBody::TurnFailed { .. }
+                | EventBody::TurnInterrupted { .. } => Seen::Ended,
+                EventBody::QuestionAnswered { question_id, .. } => Seen::Answered(question_id),
+                _ => return None,
+            };
+            Some((record.seq, seen))
+        })
+        .collect()
+}
+
 /// [`agent_todos::capture`] for `person`'s agent `agent`; when it runs on an older machine,
 /// which fills in no `from`, its messages are let go instead of all coming back in notes.
 fn capture(
@@ -2169,6 +2259,96 @@ mod tests {
     use herder_protocol::{FactId, LedgerEntryId, LedgerEntrySpec, Timestamp};
 
     use super::*;
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn what_the_hub_stored_and_never_followed_is_followed_once_it_starts() {
+        use herder_protocol::{
+            Batch, Item, ItemBody, ItemId, JournalRecord, RawEventBody, SessionSummary, TurnId,
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let auth = Arc::new(Auth::open(dir.path()).unwrap());
+        let mut store = HubStore::open(dir.path().join("hub.db")).unwrap();
+        let (ann, host, agent) = (
+            PersonId::new("ann"),
+            HostId::new("mac"),
+            SessionId::new("agent"),
+        );
+        let summary = SessionSummary {
+            session_id: agent.clone(),
+            project_id: herder_protocol::ProjectId::new("p"),
+            chat: true,
+            repo: "/repo".into(),
+            branch: None,
+            status: SessionStatus::Running,
+            prs: Vec::new(),
+            parent: None,
+            parent_host: None,
+            task: None,
+            title: None,
+            summary: None,
+            head_seq: 3,
+            updated_at: Timestamp::now(),
+            origin: None,
+            personal_agent: Some(ann.clone()),
+            schedule_run: None,
+        };
+        store.put_summary(&host, &summary).unwrap();
+        // Ann's messages to her agent, stored as the hub stopped: the hub's own first one,
+        // and one she typed in the app, whose turn has not ended.
+        let event = |seq, body: EventBody| JournalRecord {
+            seq,
+            at: Timestamp::now(),
+            by: Some(UserId::new("ann")),
+            body: RawEventBody::encode(&body).unwrap(),
+        };
+        let typed = |id: &str, text: &str| EventBody::ItemAdded {
+            item: Item {
+                agent_message: None,
+                follow_up: None,
+                parent_call_id: None,
+                id: ItemId::new(id),
+                turn_id: TurnId::new(id),
+                body: ItemBody::UserMessage {
+                    text: text.into(),
+                    attachments: Vec::new(),
+                },
+            },
+        };
+        let batch = Batch {
+            session_id: agent.clone(),
+            events: vec![
+                event(1, typed("p1", "Start.")),
+                event(
+                    2,
+                    EventBody::TurnCompleted {
+                        turn_id: TurnId::new("p1"),
+                        usage: None,
+                    },
+                ),
+                event(3, typed("p3", "Rename the app.")),
+            ],
+        };
+        store.append(&host, &batch).unwrap();
+        let store = Arc::new(Mutex::new(store));
+        let schedules = Arc::new(Schedules::new(
+            Arc::clone(&store),
+            Arc::clone(&auth),
+            Arc::default(),
+        ));
+        let agents = Arc::new(PersonalAgents::new(schedules, auth, Arc::clone(&store)));
+
+        // Started, the hub follows them: the typed message waits for its turn's end.
+        let mut done = HashMap::new();
+        agents.follow_missed(&mut done).await.unwrap();
+        let kept = store.lock().unwrap().agent_prompts(&ann).unwrap();
+        let ids: Vec<&str> = kept
+            .iter()
+            .map(|prompt| prompt.prompt_id.as_str())
+            .collect();
+        assert_eq!(ids, ["p3"]);
+        // Once followed, never again.
+        assert!(store.lock().unwrap().todo_unfollowed().unwrap().is_empty());
+    }
 
     #[test]
     fn an_agent_on_an_older_machine_gets_no_capture_note() {
