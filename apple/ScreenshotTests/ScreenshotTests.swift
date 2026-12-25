@@ -544,7 +544,10 @@ final class ScreenshotTests: XCTestCase {
         guard hubSection("Overview") else { return }
         let link = app.descendants(matching: .any)["skills-link"].firstMatch
         guard wait(link, "Skills link") else { return }
+        #if os(iOS)
+        // On the iPhone the link is a row under Hub's pinned tabs; elsewhere it's in the header.
         uncover(link)
+        #endif
         reveal(link)
         press(link)
         guard wait(app.staticTexts["review-pr"].firstMatch, "the skill library") else { return }
@@ -692,7 +695,7 @@ final class ScreenshotTests: XCTestCase {
         settle()
         let claude = job("job-install-claude-studio")
         // The chip can still hold a popover that left the tree; the press then closed it.
-        if !claude.waitForExistence(timeout: 3) {
+        if !app.popovers.firstMatch.waitForExistence(timeout: 3) {
             press(chip)
             settle()
         }
@@ -819,11 +822,14 @@ final class ScreenshotTests: XCTestCase {
         let linear = app.descendants(matching: .any)["mcp-server-linear"].firstMatch
         if wait(linear, "linear server") {
             reveal(linear)
-            // A sheet that couldn't save (its name lost to a banner) stays over the row.
-            guard shown(linear) else { missed.append("linear server shown"); return }
-            press(linear)
-            settle()
-            shoot(platform("mcp-edit"))
+            if shown(linear) {
+                press(linear)
+                settle()
+                shoot(platform("mcp-edit"))
+            } else {
+                // A sheet that couldn't save (its name lost to a banner) stays over the row.
+                missed.append("linear server shown")
+            }
             dismiss()
         }
         let paste = app.buttons["Paste JSON"].firstMatch
@@ -1040,20 +1046,18 @@ final class ScreenshotTests: XCTestCase {
         return true
     }
 
+    #if os(iOS)
     /// Scrolls `element` out from under Hub's tabs, pinned over its sections. A section keeps
     /// where it was scrolled to, and a row under the tabs counts as hittable, yet a tap on it
     /// goes elsewhere.
     private func uncover(_ element: XCUIElement) {
         let tabs = app.descendants(matching: .any)["hub-area-tabs"].firstMatch
         for _ in 0..<6 where element.exists && tabs.exists && element.frame.minY < tabs.frame.maxY {
-            #if os(iOS)
             app.swipeDown()
-            #else
-            app.scrollViews.firstMatch.scroll(byDeltaX: 0, deltaY: 250)
-            #endif
             Thread.sleep(forTimeInterval: 0.5)
         }
     }
+    #endif
 
     /// A session's row: one button labelled with its state, title, age and activity.
     private func row(_ title: String) -> XCUIElement {
