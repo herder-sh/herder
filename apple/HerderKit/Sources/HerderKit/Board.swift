@@ -360,9 +360,10 @@ struct BoardView: View {
             }
             #endif
             // A search that finds the agent found something.
-            if sections.isEmpty && (query.isEmpty || !agent) {
+            let searching = !query.trimmingCharacters(in: .whitespaces).isEmpty
+            if sections.isEmpty && !(searching && agent) {
                 Group {
-                    if query.isEmpty {
+                    if !searching {
                         EmptyState(symbol: "square.stack.3d.up", title: "Nothing open",
                                    message: "Sessions you start, and those waiting on you, show here.")
                     } else {
