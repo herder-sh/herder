@@ -1080,7 +1080,7 @@ public final class Fleet {
         guard let box = boxes[source], !box.model.outbox.isEmpty, let head = hostHead(of: key),
               !head.queue.isEmpty else { return }
         let before = Set(box.model.outbox.map(\.id))
-        change(source) { $0.settle(head.queue, head: head.headSeq) }
+        change(source) { $0.settle($0.untaken(head.queue, since: head.headSeq), head: head.headSeq) }
         let settled = before.subtracting(box.model.outbox.map(\.id))
         guard !settled.isEmpty else { return }
         changeOutbox(of: key) { $0.removeAll { settled.contains($0.id) } }
