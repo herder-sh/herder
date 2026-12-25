@@ -349,6 +349,8 @@ final class ScreenshotTests: XCTestCase {
         guard archiveFromMenu(task, "Archive in the menu") else { return }
         guard gone(task, "archived from its menu") else { return }
         app.typeKey("z", modifierFlags: .command)
+        // A busy machine can drop the keystroke; one undo again while the row is still gone.
+        if !task.waitForExistence(timeout: 5) { app.typeKey("z", modifierFlags: .command) }
         guard wait(task, "back with ⌘Z") else { return }
         settle()
         // E three times walks down the list from a finished task: each archive opens the next
@@ -610,6 +612,11 @@ final class ScreenshotTests: XCTestCase {
         app.typeKey(.return, modifierFlags: [])
         // The account in the Providers page's list, behind Activity.
         let account = app.buttons["providers.accounts.claude/id:claude"].firstMatch
+        // A busy machine can drop the Return; the prompt still waits for one.
+        if !account.waitForExistence(timeout: 15), terminal.exists {
+            press(terminal)
+            app.typeKey(.return, modifierFlags: [])
+        }
         if wait(account, "Account added") {
             settle()
             shoot("mac-activity-login-added", screen: true)
@@ -806,14 +813,7 @@ final class ScreenshotTests: XCTestCase {
         let add = app.buttons["Add MCP server"].firstMatch
         if wait(add, "Add MCP server") {
             press(add)
-            // Return puts the keyboard away, so the sheet holds still while the transport changes
-            // and the URL field takes the next press.
-            type("notion\n", into: "mcp-name")
-            let http = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'HTTP'")).firstMatch
-            if wait(http, "HTTP transport") { press(http) }
-            settle()
-            type("https://mcp.notion.com/mcp", into: "mcp-url")
-            settle()
+            fillNotion()
             shoot(platform("mcp-add"))
             let save = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Add to'")).firstMatch
             if wait(save, "Add to machines") { press(save) }
@@ -879,16 +879,43 @@ final class ScreenshotTests: XCTestCase {
         guard wait(input, field) else { return }
         for attempt in 0..<3 {
             if attempt > 0 { Thread.sleep(forTimeInterval: 5) }
+            // A form drawn afresh can take the field away meanwhile: the caller sees it unfilled.
+            guard input.exists else { return }
             press(input)
-            for _ in 0..<6 where (input.value(forKey: "hasKeyboardFocus") as? Bool) != true {
+            for _ in 0..<6 where input.exists && (input.value(forKey: "hasKeyboardFocus") as? Bool) != true {
                 Thread.sleep(forTimeInterval: 0.5)
                 press(input)
             }
+            guard input.exists else { return }
             input.typeText(text)
             // Return can close the form the field is in: gone, it took the text.
             if !input.exists || !isEmpty(input) { return }
         }
         missed.append("typing into \(field)")
+    }
+
+    /// Fills Add MCP server in for notion, over HTTP. On the iPhone the form can be drawn afresh
+    /// a moment after the keyboard goes away, losing what was typed (the Providers page is a
+    /// list, whose row presents the sheet), so it is checked and filled in again.
+    private func fillNotion() {
+        let name = app.descendants(matching: .any)["mcp-name"].firstMatch
+        let url = app.descendants(matching: .any)["mcp-url"].firstMatch
+        let http = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'HTTP'")).firstMatch
+        for _ in 0..<3 {
+            guard name.waitForExistence(timeout: 5) else { break }
+            // Return puts the keyboard away, so the sheet holds still while the transport changes
+            // and the URL field takes the next press.
+            if name.value as? String != "notion" { type("notion\n", into: "mcp-name") }
+            if !url.exists, http.waitForExistence(timeout: 5) { press(http) }
+            settle()
+            if url.waitForExistence(timeout: 5), (url.value as? String)?.contains("notion.com") != true {
+                type("https://mcp.notion.com/mcp", into: "mcp-url")
+            }
+            settle()
+            if name.exists, name.value as? String == "notion", url.exists,
+               (url.value as? String)?.contains("notion.com") == true { return }
+        }
+        missed.append("notion filled in")
     }
 
     /// Whether a text field holds nothing: no value, or only its placeholder.
