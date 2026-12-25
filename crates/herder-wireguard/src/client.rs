@@ -11,19 +11,19 @@ use std::time::Duration;
 use boringtun::noise::errors::WireGuardError;
 use boringtun::noise::{Tunn, TunnResult};
 use boringtun::x25519::{PublicKey, StaticSecret};
-use smoltcp::wire::{IpCidr, IpProtocol, Ipv4Packet, Ipv6Packet, TcpPacket};
+use smoltcp::wire::IpCidr;
 use tokio::net::UdpSocket;
 use tokio::sync::Notify;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use tracing::debug;
 
-use crate::net::{MTU, Shared, TcpStream};
+use crate::net::{MTU, Shared, TcpStream, segment};
 use crate::{Key, TIMER_TICK};
 
 /// Time a connection through the tunnel gets to be established, handshake included: past it,
 /// the server is taken not to answer.
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+pub(crate) const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// What a tunnel to a WireGuard server is made of, as a `wg-quick` config has it.
 #[derive(Clone)]
@@ -210,23 +210,9 @@ async fn socket(server: SocketAddr) -> io::Result<UdpSocket> {
 }
 
 /// Whether `packet` is a TCP segment with data: what a move to a new path sends again. A
-/// segment without is not worth it, and a SYN sent again would open a connection again at a
-/// listener such as an [`crate::Endpoint`]'s.
+/// segment without is not worth it, and TCP sends a SYN again itself.
 fn carries_data(packet: &[u8]) -> bool {
-    let segment = match packet.first().map(|byte| byte >> 4) {
-        Some(4) => Ipv4Packet::new_checked(packet)
-            .ok()
-            .filter(|ip| ip.next_header() == IpProtocol::Tcp)
-            .map(|ip| ip.payload()),
-        Some(6) => Ipv6Packet::new_checked(packet)
-            .ok()
-            .filter(|ip| ip.next_header() == IpProtocol::Tcp)
-            .map(|ip| ip.payload()),
-        _ => None,
-    };
-    segment
-        .and_then(|segment| TcpPacket::new_checked(segment).ok())
-        .is_some_and(|tcp| !tcp.syn() && !tcp.payload().is_empty())
+    segment(packet).is_some_and(|(_, _, tcp)| !tcp.syn() && !tcp.payload().is_empty())
 }
 
 /// A handshake initiation waiting for its answer.

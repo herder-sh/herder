@@ -143,8 +143,9 @@ impl Daemon {
         std::fs::write(
             &config,
             format!(
-                "listen = \"127.0.0.1:0\"\ndata_dir = {:?}\n\n[projects]\ndir = {:?}\n",
+                "listen = \"127.0.0.1:0\"\ndata_dir = {:?}\nprofile_dir = {:?}\n\n[projects]\ndir = {:?}\n",
                 data_dir.to_str().unwrap(),
+                dir.join("profile").to_str().unwrap(),
                 dir.join("Projects").to_str().unwrap()
             ),
         )
