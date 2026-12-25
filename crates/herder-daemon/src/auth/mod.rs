@@ -483,14 +483,21 @@ fn shown_client(client: &str) -> String {
                 && !matches!(
                     c,
                     '\u{ad}'
+                        | '\u{34f}'
                         | '\u{61c}'
+                        | '\u{115f}'..='\u{1160}'
+                        | '\u{17b4}'..='\u{17b5}'
                         | '\u{180e}'
                         | '\u{200b}'..='\u{200f}'
                         | '\u{2028}'..='\u{202e}'
                         | '\u{2060}'..='\u{206f}'
+                        | '\u{2800}'
+                        | '\u{3164}'
+                        | '\u{fe00}'..='\u{fe0f}'
                         | '\u{feff}'
+                        | '\u{ffa0}'
                         | '\u{fff9}'..='\u{fffb}'
-                        | '\u{e0000}'..='\u{e007f}'
+                        | '\u{e0000}'..='\u{e01ef}'
                 )
         })
         .collect();
@@ -3362,6 +3369,10 @@ mod people_tests {
             "herder cli[2J /1.0 x"
         );
         assert_eq!(shown_client("\u{202e}\n"), "");
+        // Characters that take room and show nothing would push text where it misleads.
+        for blank in ['\u{115f}', '\u{2800}', '\u{3164}', '\u{fe0f}', '\u{ffa0}'] {
+            assert_eq!(shown_client(&blank.to_string().repeat(70)), "", "{blank:?}");
+        }
         let long = shown_client(&"é".repeat(500));
         assert_eq!(long.chars().count(), SHOWN_CLIENT_CHARS);
         assert!(long.ends_with("é…"));

@@ -237,7 +237,11 @@ pub(crate) async fn accept(
         .max_frame_size(Some(TUNNEL_FRAME_BYTES))
         .max_message_size(Some(TUNNEL_FRAME_BYTES));
     let ws = tokio_tungstenite::accept_hdr_async_with_config(stream, check, Some(config)).await?;
-    let pass = pass.context("the upgrade was taken without a pass")?;
+    let mut pass = pass.context("the upgrade was taken without a pass")?;
+    // Any tunnel or reverse proxy may stand before this listener, and one that is not
+    // Cloudflare's can pass on a header the device wrote. Good enough to count by, not to
+    // tell the person who approves a login.
+    pass.origin = LoginOrigin::tunnel(None);
     Ok((Frames::new(ws), pass, client))
 }
 

@@ -4586,7 +4586,8 @@ async fn a_person_looks_up_a_waiting_login_by_its_code() {
     let (mut mac, _, _) = owned_by_tomas(&daemon).await;
     let before = jiff::Timestamp::now();
 
-    // On the daemon's own port, and through a tunnel, which names the client's address.
+    // On the daemon's own port, and through a tunnel, whose word for the client's address
+    // is not passed on: the device may have written it.
     let key = DeviceKey::generate().unwrap();
     let mut direct = daemon.client_on(&key, None).await;
     let code = waiting(&mut direct, &key, &daemon, "herder-tui/0.33.0").await;
@@ -4624,7 +4625,7 @@ async fn a_person_looks_up_a_waiting_login_by_its_code() {
     };
     assert_eq!(
         (client.as_str(), address.as_deref(), route),
-        ("cli 1", Some(CLIENT_IP), LoginRoute::Tunnel)
+        ("cli 1", None, LoginRoute::Tunnel)
     );
 
     // Looking changes nothing: both still wait. One that stopped waiting is not found.
