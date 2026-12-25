@@ -62,7 +62,7 @@ final class PromptDrafts {
         return kept
     }
 
-    /// The folder the drafts are files in, one per project or session.
+    /// The folder the drafts are files in, one per project or session, and one per request held.
     @ObservationIgnored let directory: URL
     /// The new sessions written and not started, the last written first.
     private(set) var unsent: [Content] = []
@@ -170,7 +170,12 @@ final class PromptDrafts {
             content.request = nil
             restore(content, for: request.draftKey)
         }
-        placed(id)
+        if unwritten[file(request.draftKey)] == nil {
+            placed(id)
+        } else {
+            // The draft is in memory alone: what was held stays on disk, for the next launch.
+            requests[id] = nil
+        }
         returned[request.draftKey, default: 0] += 1
     }
 
