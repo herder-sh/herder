@@ -70,6 +70,8 @@ struct Request {
     answer_by: Option<Instant>,
     /// The hosts passed over for it, each until when.
     passed: HashMap<HostId, Instant>,
+    /// The hosts it was sent to: one may answer after the hub gave up on it.
+    sent_to: HashSet<HostId>,
     /// When it was placed.
     placed_at: Option<Instant>,
 }
@@ -109,6 +111,13 @@ impl Placements {
         let now = Instant::now();
         let mut requests = self.lock();
         requests.retain(|request| request.placed_at.is_none_or(|at| now < at + KEPT_FOR));
+        // What each host is still being sent: a request goes to it after those before.
+        let mut sending: HashMap<HostId, u64> = HashMap::new();
+        for request in requests.iter() {
+            if let PlacementState::Starting { host_id } = &request.placement.state {
+                *sending.entry(host_id.clone()).or_default() += attached(&request.spec);
+            }
+        }
         for request in requests.iter_mut() {
             if let PlacementState::Starting { host_id } = &request.placement.state {
                 if request.answer_by.is_some_and(|by| by > now) {
@@ -145,8 +154,11 @@ impl Placements {
                         .send_to(&host, HubMessage::StartPlacedSession(start))
                     {
                         info!(placement_id = %request.placement.placement_id, host_id = %host, "session placed on a host");
+                        let bytes = sending.entry(host.clone()).or_default();
+                        *bytes += attached(&request.spec);
+                        request.answer_by = Some(now + answer_within(*bytes));
+                        request.sent_to.insert(host.clone());
                         request.placement.state = PlacementState::Starting { host_id: host };
-                        request.answer_by = Some(now + answer_within(&request.spec));
                     }
                 }
                 Err((reason, message)) => {
@@ -159,13 +171,19 @@ impl Placements {
         self.fanout.placements(listed);
     }
 
-    /// `host`'s answer to a placed session it was sent.
+    /// `host`'s answer to a placed session it was sent. One it started counts however late it
+    /// says so, unless another host was first: it runs, so the request goes to no other.
     pub(crate) fn started(&self, host: &HostId, result: PlacedSessionResult) {
         let now = Instant::now();
         let mut requests = self.lock();
         let Some(request) = requests.iter_mut().find(|request| {
             request.placement.placement_id == result.placement_id
-                && matches!(&request.placement.state, PlacementState::Starting { host_id } if host_id == host)
+                && match (&request.placement.state, &result.outcome) {
+                    (PlacementState::Placed { .. }, _) => false,
+                    (_, PlacedSessionOutcome::Started { .. }) => request.sent_to.contains(host),
+                    (PlacementState::Starting { host_id }, _) => host_id == host,
+                    _ => false,
+                }
         }) else {
             info!(placement_id = %result.placement_id, host_id = %host, "a host answered a placed session not its own");
             return;
@@ -261,6 +279,7 @@ impl Placements {
                 spec,
                 answer_by: None,
                 passed: HashMap::new(),
+                sent_to: HashSet::new(),
                 placed_at: None,
             });
         }
@@ -323,9 +342,10 @@ impl Request {
     }
 }
 
-/// How long a host has to answer a request for `spec`: longer the more it carries.
-fn answer_within(spec: &PlacementSpec) -> Duration {
-    OFFER_TIMEOUT + Duration::from_secs(attached(spec) / UPLOAD_RATE)
+/// How long a host has to answer a request that comes with `bytes` of images and files, those
+/// of the requests sent to it before included: a third more on the wire, as base64.
+fn answer_within(bytes: u64) -> Duration {
+    OFFER_TIMEOUT + Duration::from_secs(bytes * 4 / 3 / UPLOAD_RATE)
 }
 
 /// The bytes of the images and files of `spec`.

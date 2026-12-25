@@ -520,7 +520,9 @@ personal agent is a separate feature.
 - The hub refuses at once what `send_prompt` would refuse for its type or size, and holds at most
   64 MB of images and files, in memory, for requests not placed yet; it refuses more
   (`unavailable`). It drops a request's once it is placed.
-- A host has ten seconds to answer, as before, and a second more for each 256 KB attached. Bytes
+- A host has ten seconds to answer, as before, and a second more for each 256 KB it is sent,
+  with the requests before it. A session it says it started later still counts, unless another
+  host was first: the request goes to no other. Bytes
   of a message still coming count as the hub being heard, so a slow link brings a large one
   without the host hanging up.
 - A hub older than this ignores the images and files, so a client sends them only to a newer one.

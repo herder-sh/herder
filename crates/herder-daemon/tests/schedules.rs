@@ -2214,3 +2214,47 @@ async fn a_session_with_files_waits_for_a_machine_that_takes_them() {
     );
     ask(best_machine(project())).await.unwrap();
 }
+
+/// A host that answers after the hub gave up on it still started the session: the request is
+/// placed there, and sent to no host again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_session_started_late_is_still_placed() {
+    let tmp = tempfile::tempdir().unwrap();
+    let clock = TestClock::at("2027-01-15T02:59:00Z");
+    let hub = Hub::start(&tmp.path().join("hub"), 0, &clock).await;
+    let mut slow = replicating(&hub, "slow").await;
+    say(&mut slow, &HostMessage::HostFacts(facts(&hub, 90))).await;
+    hub.online(&["slow"]).await;
+    let asked = place(&hub.client, best_machine(project())).await;
+    let HubMessage::StartPlacedSession(start) = next_message(&mut slow).await else {
+        panic!("the machine was sent nothing");
+    };
+    assert_eq!(start.placement_id, asked.placement_id);
+    placement_when(&hub, &asked.placement_id, |state| {
+        matches!(state, PlacementState::Waiting { .. })
+    })
+    .await;
+
+    let session_id = SessionId::new("late");
+    say(
+        &mut slow,
+        &HostMessage::PlacedSessionStarted(PlacedSessionResult {
+            placement_id: start.placement_id,
+            outcome: PlacedSessionOutcome::Started {
+                session_id: session_id.clone(),
+            },
+        }),
+    )
+    .await;
+    let placed = placement_when(&hub, &asked.placement_id, |state| {
+        matches!(state, PlacementState::Placed { .. })
+    })
+    .await;
+    assert_eq!(
+        placed.state,
+        PlacementState::Placed {
+            host_id: HostId::new("slow"),
+            session_id,
+        }
+    );
+}
