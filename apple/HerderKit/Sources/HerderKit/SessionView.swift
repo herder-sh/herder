@@ -1302,7 +1302,11 @@ struct DraftSessionView: View {
             pickUp()
         }
         // The hub's placements carry the request on, to the session once placed.
-        .onChange(of: hub?.placements ?? []) { follow() }
+        // They can come after the draft opened, as on a launch: an empty one picks its request up.
+        .onChange(of: hub?.placements ?? []) {
+            if starting == nil, draftContent.isEmpty { pickUp() }
+            follow()
+        }
         // What was sent came back to the draft: the hub refused it, or has it no more.
         .onChange(of: PromptDrafts.shared.returned[draft.key]) { returned() }
         // Kept a moment after the last keystroke, and at once on leaving; not while the
