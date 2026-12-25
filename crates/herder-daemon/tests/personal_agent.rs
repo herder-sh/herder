@@ -912,6 +912,27 @@ async fn the_agent_runs_big_and_small_work_and_moves_to_another_machine() {
         .await;
     assert_eq!(memory["facts"][0]["text"], "Prefers small PRs");
 
+    // A question it asked itself is kept as one of its own session's: every session numbers
+    // its questions from `question-1`.
+    let waiting = json!({
+        "goal": "Pick a name",
+        "status": "blocked",
+        "blocked_on": { "kind": "question", "question_id": "question-1" },
+    });
+    let kept = tools
+        .ok("ledger", json!({ "action": "put", "entry": waiting }))
+        .await;
+    assert_eq!(
+        kept["entries"][0]["blocked_on"]["session_id"],
+        agent.as_str()
+    );
+    tools
+        .ok(
+            "ledger",
+            json!({ "action": "delete", "entry_id": kept["entry_id"] }),
+        )
+        .await;
+
     // Big work: a visible session of alice's, which the agent watches through its ledger.
     let started = tools
         .ok(

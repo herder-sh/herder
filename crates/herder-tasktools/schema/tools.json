@@ -1551,71 +1551,6 @@
                             "description": "Caller-chosen stable delivery key, scoped to sender and destination.",
                             "type": "string"
                           },
-                          "note": {
-                            "description": "What a note from herder to a personal agent is about; absent for a message another\nagent wrote.",
-                            "type": [
-                              "object",
-                              "null"
-                            ],
-                            "properties": {
-                              "line": {
-                                "description": "What happened in a few plain words, for the person: \"PR 1342 helper finished\".",
-                                "type": "string"
-                              },
-                              "request": {
-                                "description": "The question or approval request it asks the agent to answer; absent for a note about\nanything else.",
-                                "anyOf": [
-                                  {
-                                    "description": "A question or approval request of the session a note is from.",
-                                    "oneOf": [
-                                      {
-                                        "description": "A question.",
-                                        "type": "object",
-                                        "properties": {
-                                          "question_id": {
-                                            "description": "The question.",
-                                            "type": "string"
-                                          },
-                                          "type": {
-                                            "type": "string",
-                                            "const": "question"
-                                          }
-                                        },
-                                        "required": [
-                                          "type",
-                                          "question_id"
-                                        ]
-                                      },
-                                      {
-                                        "description": "An approval request.",
-                                        "type": "object",
-                                        "properties": {
-                                          "approval_id": {
-                                            "description": "The request.",
-                                            "type": "string"
-                                          },
-                                          "type": {
-                                            "type": "string",
-                                            "const": "approval"
-                                          }
-                                        },
-                                        "required": [
-                                          "type",
-                                          "approval_id"
-                                        ]
-                                      }
-                                    ]
-                                  },
-                                  {
-                                    "type": "null"
-                                  }
-                                ]
-                              }
-                            },
-                            "required": [
-                              "line"
-                            ]
-                          },
                           "permission_ceiling": {
                             "description": "Maximum permissions this message may exercise, retained while queued.",
                             "oneOf": [
@@ -3445,7 +3380,7 @@
     },
     {
       "name": "ledger",
-      "description": "Your ledger, kept on the hub: your person's tasks, one per piece of work, with its goal, sessions, status, decisions, PRs, open questions, the messages it came from (`from`), links (`refs`), `evidence` and what it waits for (`blocked_on`). It is your working state, and you watch every session an open, active or blocked task names: you get a note when its turn ends, when it asks something, and when your person writes to it. Make a task for every request in a message; one you add while answering a message gets that message's id in `from` unless you give `from` yourself, as a note from herder about messages with no task asks. A `blocked` task needs `blocked_on`; herder tells you once when it moves. `done` needs `evidence`: a `pr` (which must be merged), a `deploy`, an `answer` or `other`. A question your person asks is a task of kind `question`: record your `answer` on it (short text and links, never a secret), then set it done. An open or active task nobody works on brings a reminder, and after three it shows as stalled. `list` it before you act on work, `put` a task the moment something changes (a session started, a decision, a PR, a question answered, done), and `delete` old ones to make room: it holds 2000. `put` with `entry_id` replaces every field, so pass the task whole. Returns the whole ledger.",
+      "description": "Your ledger, kept on the hub: one entry per piece of your person's work, with its goal, session, status, decisions, PRs and open questions. It is your working state, and you watch every session an active or blocked entry names: you get a note when its turn ends, when it asks something, and when your person writes to it. `list` it before you act on work, `put` an entry the moment something changes (a session started, a decision, a PR, a question answered, done), and `delete` old ones to make room: it holds 2000. `put` with `entry_id` replaces every field, so pass the entry whole. A `blocked_on` question names the session that asked it; leave out its `session_id` for one you asked, and the herder fills in yours. Returns the whole ledger.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -3470,7 +3405,7 @@
             ]
           },
           "entry": {
-            "description": "The whole entry `put` keeps: its one-line goal, its `sessions` (`session_id` and\n`host_id`, as `overview` lists them), status (`open`, `active`, `blocked`, `done`,\n`dropped`), its decisions, PR URLs and open questions as lists of short lines, and the\ntask fields: `from`, `refs`, `evidence`, `blocked_on`, `kind` and `answer`. Leave out\n`session` and `open`, which only older peers read.",
+            "description": "The whole entry `put` keeps: its one-line goal, its `sessions` (`session_id` and\n`host_id`, as `overview` lists them), status (`open`, `active`, `blocked`, `done`,\n`dropped`), its decisions, PR URLs and open questions as lists of short lines, and the\ntask fields: `from`, `refs`, `evidence`, `blocked_on`, `kind` and `answer`. Leave out\n`session` and `open`, which only older peers read. A `blocked_on` question may leave\nout `session_id` when you asked it yourself; give it for a question another session\nasked.",
             "type": "object",
             "properties": {
               "answer": {
@@ -3555,7 +3490,11 @@
                             "const": "question"
                           },
                           "question_id": {
-                            "description": "The question.",
+                            "description": "The question, in that session.",
+                            "type": "string"
+                          },
+                          "session_id": {
+                            "description": "The session whose journal asked it. Question ids are numbered per CLI process, so\nthe same id comes up in every session: the pair names one question.",
                             "type": "string"
                           }
                         },
@@ -4025,12 +3964,17 @@
                               "const": "question"
                             },
                             "question_id": {
-                              "description": "The question.",
+                              "description": "The question, in that session.",
+                              "type": "string"
+                            },
+                            "session_id": {
+                              "description": "The session whose journal asked it. Question ids are numbered per CLI process, so\nthe same id comes up in every session: the pair names one question.",
                               "type": "string"
                             }
                           },
                           "required": [
                             "kind",
+                            "session_id",
                             "question_id"
                           ]
                         },

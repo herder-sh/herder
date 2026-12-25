@@ -1633,6 +1633,7 @@ pub enum LedgerWait {
         host_id: HostId,
     },
     Question {
+        session_id: SessionId,
         question_id: QuestionId,
     },
     Pr {

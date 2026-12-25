@@ -218,9 +218,12 @@ impl SessionManager {
         let entry_id = match input.action {
             LedgerAction::List => None,
             LedgerAction::Put => {
-                let mut entry = input.entry.ok_or_else(|| {
-                    invalid("`put` takes the whole `entry`; `list` shows the ledger")
-                })?;
+                let mut entry = input
+                    .entry(&caller)
+                    .ok_or_else(|| {
+                        invalid("`put` takes the whole `entry`; `list` shows the ledger")
+                    })?
+                    .map_err(|error| invalid(&format!("`entry`: {error}")))?;
                 // A new task comes from the message being answered, unless it says otherwise.
                 if input.entry_id.is_none() && entry.from.is_empty() {
                     entry.from.extend(self.answering(&caller).await);
