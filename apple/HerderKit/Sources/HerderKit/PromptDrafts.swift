@@ -19,6 +19,10 @@ final class PromptDrafts {
 
         /// A request for a session on the best machine that a draft was sent with.
         struct Request: Codable, Equatable {
+            /// Its own id on this device: a draft can be sent again while one before it waits.
+            var id = UUID().uuidString
+            /// The key of the draft it was sent from.
+            let draftKey: String
             let hub: HostId
             /// The hub's id for it, once the hub took it.
             var placement: PlacementId?
@@ -62,7 +66,7 @@ final class PromptDrafts {
     @ObservationIgnored let directory: URL
     /// The new sessions written and not started, the last written first.
     private(set) var unsent: [Content] = []
-    /// The requests whose drafts are held until their sessions are placed, by the draft's key.
+    /// The requests whose drafts are held until their sessions are placed, by their own id.
     private(set) var requests: [String: Content.Request] = [:]
     /// How often what was held came back to the draft kept by each key: one that is open takes
     /// it in as this changes.
@@ -70,6 +74,8 @@ final class PromptDrafts {
     /// Drafts dropped while open, so leaving them does not keep them again; opening one anew
     /// takes it back.
     @ObservationIgnored private var dropped: Set<String> = []
+    /// What could not be written, as on a full disk: kept until the app quits.
+    @ObservationIgnored private var unwritten: [URL: Content] = [:]
 
     init(directory: URL) {
         self.directory = directory
@@ -77,7 +83,7 @@ final class PromptDrafts {
         let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [written])) ?? []
         let contents = files.compactMap { file in Self.read(file).map { (file: file, content: $0) } }
         for (_, content) in contents {
-            if let request = content.request, let draft = content.draft { requests[draft.key] = request }
+            if let request = content.request { requests[request.id] = request }
         }
         unsent = contents
             .compactMap { file, content -> (content: Content, date: Date)? in
@@ -98,7 +104,7 @@ final class PromptDrafts {
     /// The draft kept by `key`: a new session's project or repository, or a session's.
     func load(_ key: String) -> Content? {
         dropped.remove(key)
-        return Self.read(file(key))
+        return read(file(key))
     }
 
     /// Keeps the draft, or forgets it once it is empty.
@@ -107,7 +113,7 @@ final class PromptDrafts {
         unsent.removeAll { $0.draft?.key == key }
         if !content.isEmpty, content.draft != nil { unsent.insert(content, at: 0) }
         guard !content.isEmpty else {
-            try? FileManager.default.removeItem(at: file(key))
+            remove(file(key))
             return
         }
         write(content, to: file(key))
@@ -116,41 +122,56 @@ final class PromptDrafts {
     /// Keeps `content`, sent from `draft` to the hub `hub` for a session on the best machine,
     /// apart from the draft, until the session is placed (`placed`) or it is put back
     /// (`putBack`): the app can quit meanwhile, and the hub forgets a request as it restarts.
-    func hold(_ content: Content, from draft: Draft, for hub: HostId) {
+    /// Returns the id it is held by.
+    func hold(_ content: Content, from draft: Draft, for hub: HostId) -> String {
+        let request = Content.Request(draftKey: draft.key, hub: hub)
         var held = content
         held.draft = draft
-        held.request = Content.Request(hub: hub)
-        requests[draft.key] = held.request
-        write(held, to: heldFile(draft.key))
+        held.request = request
+        requests[request.id] = request
+        write(held, to: heldFile(request.id))
+        return request.id
     }
 
-    /// What is held for the draft kept by `key`.
-    func held(_ key: String) -> Content? {
-        requests[key] == nil ? nil : Self.read(heldFile(key))
+    /// What is held for the request `id`.
+    func held(_ id: String) -> Content? {
+        requests[id] == nil ? nil : read(heldFile(id))
     }
 
-    /// The hub took the request of the draft kept by `key`, as `placement`.
-    func took(_ placement: PlacementId, for key: String) {
-        guard var held = held(key) else { return }
-        held.request?.placement = placement
-        requests[key] = held.request
-        write(held, to: heldFile(key))
+    /// The request held here that its hub took as `placement`.
+    func request(of placement: PlacementId) -> Content.Request? {
+        requests.values.first { $0.placement == placement }
     }
 
-    /// The session of the draft kept by `key` is placed, with all that was held.
-    func placed(_ key: String) {
-        requests[key] = nil
-        try? FileManager.default.removeItem(at: heldFile(key))
+    /// Whether the draft kept by `key` was sent in a request still held.
+    func holdsAny(from key: String) -> Bool { requests.values.contains { $0.draftKey == key } }
+
+    /// The hub took the request `id`, as `placement`.
+    func took(_ placement: PlacementId, for id: String) {
+        guard var request = requests[id] else { return }
+        request.placement = placement
+        requests[id] = request
+        guard var content = read(heldFile(id)) else { return }
+        content.request = request
+        write(content, to: heldFile(id))
     }
 
-    /// Puts what is held back in the draft kept by `key`, before whatever was written there
-    /// since. Nothing held changes nothing.
-    func putBack(_ key: String) {
-        guard var content = held(key) else { return }
-        content.request = nil
-        restore(content, for: key)
-        placed(key)
-        returned[key, default: 0] += 1
+    /// The session of the request `id` is placed, with all that was held.
+    func placed(_ id: String) {
+        requests[id] = nil
+        remove(heldFile(id))
+    }
+
+    /// Puts what is held for the request `id` back in its draft, before whatever was written
+    /// there since. Nothing held changes nothing.
+    func putBack(_ id: String) {
+        guard let request = requests[id] else { return }
+        if var content = held(id) {
+            content.request = nil
+            restore(content, for: request.draftKey)
+        }
+        placed(id)
+        returned[request.draftKey, default: 0] += 1
     }
 
     /// Moves `content` from the draft `from` to the draft `to`, as the prompt goes along when a
@@ -166,7 +187,7 @@ final class PromptDrafts {
     func restore(_ content: Content, for key: String) {
         dropped.remove(key)
         var restored = content
-        if let since = Self.read(file(key)), !since.isEmpty {
+        if let since = read(file(key)), !since.isEmpty {
             restored.text = [content.text, since.text].filter { !$0.isEmpty }.joined(separator: "\n\n")
             restored.images += since.images
             restored.files += since.files
@@ -187,10 +208,22 @@ final class PromptDrafts {
 
     private func write(_ content: Content, to file: URL) {
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try? JSONEncoder().encode(content).write(to: file, options: .atomic)
+        do {
+            try JSONEncoder().encode(content).write(to: file, options: .atomic)
+            unwritten[file] = nil
+        } catch {
+            unwritten[file] = content
+        }
     }
 
-    private func heldFile(_ key: String) -> URL { file("held:" + key) }
+    private func read(_ file: URL) -> Content? { unwritten[file] ?? Self.read(file) }
+
+    private func remove(_ file: URL) {
+        unwritten[file] = nil
+        try? FileManager.default.removeItem(at: file)
+    }
+
+    private func heldFile(_ id: String) -> URL { file("held:" + id) }
 
     private func file(_ key: String) -> URL {
         let name = key.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? key
