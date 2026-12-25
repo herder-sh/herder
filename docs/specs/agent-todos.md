@@ -411,11 +411,21 @@ So `LedgerEntrySpec` has a wire form of its own:
   person the agent is for, as its journal replicates, keyed by the item's id (the prompt's
   id). Not the session's first message, the hub's own prompt that starts the agent, nor the
   daemon's follow-ups and agent notes. The hub follows each batch's turn starts and ends in
-  order, in one task, so a turn's start is kept before its end is taken.
+  order, in one task, so a turn's start is kept before its end is taken. It keeps how far it
+  followed each session (`todo_followed`), and on start follows the agent sessions' events
+  after that, so a batch acked just before it stopped is not lost; agent sessions already
+  there when the table came start at their last event. A turn that fails over (`limit_reached`
+  or `unreachable`, which the session retries) has not ended: its retry answers the same
+  message. A turn the person stops (`turn_interrupted`) lets its messages go without a note.
+- **Agents on older hosts.** An agent whose ledger puts come without the `tasks` mark runs on
+  a host from before tasks, which fills in no `from`; the hub lets its messages go instead
+  of noting them all back. It learns this from the puts, in memory: a hub records no host's
+  version.
 - **How the agent knows a message's id.** It never sees one in the text. A task the agent
   adds (`ledger put` with no `entry_id`, and `start_session` or `promote`) while it answers a
   person's message gets that message's id in `from`, unless the agent gives `from` itself: the
-  host reads its own journal for the last person's message whose turn has not ended. A
+  host reads its own journal back, as far as the turn's start, for the last person's message
+  whose turn has not ended. A
   capture note lists the messages' ids, for the agent to name in `from`.
 - **What the hub keeps.** `agent_prompts` in the hub's database: each message, the
   agent session it went to, its first 300 characters, and how far its turn got (`sent`,
@@ -438,16 +448,27 @@ So `LedgerEntrySpec` has a wire form of its own:
   `set_ledger_stalled`), and says so. A `put_ledger_entry` of the task clears it. What the
   hub told the agent about each task (the notes sent, the last note's time, whether a blocked
   one was woken, the PR's state as first seen) is `todo_watch` in its database, counted from
-  the entry's `updated_at`: any change starts it afresh.
-- **Blocked wake-ups**, once per change of the task:
-  - a session: once the session no longer runs and has changed since the task did;
-  - a question: when its `question_answered` replicates, in any session;
-  - a PR: the hub records its state, checks and review when it first sees the PR in a
-    session's PRs, and wakes the task when its state or review changes, or its checks change
-    to anything but running (a new push restarting them is not a move);
-  - a PR no session of the hub tracks: 24 hours after the task last changed.
-- **Text waits** are reminders, not a wake-up: a note every 24 hours, counted from the task's
-  last change and the last note, and the third marks the task stalled, as for an idle one.
+  the entry's `updated_at`: any change starts it afresh. The same task put again (an
+  identical spec) is no change: the hub keeps the stored entry, `updated_at` included.
+- **Blocked wake-ups**, once per change of the task, also when what it waits for had already
+  moved when the hub first looked:
+  - a session: once the session no longer runs;
+  - a question: when its `question_answered` replicates in the session the wait names (question
+    ids are per session), or as soon as the hub sees it was answered there before; the agent's
+    host fills in the agent's own session when the agent leaves it out;
+  - a PR: merged or closed when the hub first sees it, or, after the hub records its state,
+    checks and review, when its state or review changes, or its checks change to anything but
+    running (a new push restarting them is not a move).
+- **Every blocked task** is also a reminder: a note every 24 hours to look at it again,
+  counted from the task's last change and the last note, and the third marks the task
+  stalled, as for an idle one. A PR no session of the hub tracks gets only these.
+- **How many notes.** A person's agent gets at most 3 notes about tasks from one look, and at
+  most 10 reminders an hour. A note over either limit waits for a later look, with nothing
+  about its task changed; tasks noted fewest times, then longest ago, go first, so none waits
+  forever. The hub saves what it told the agent only after the notes are kept. A person
+  removed from the hub gets none.
+- **A busy machine.** A host whose agent's prompt queue is full refuses a note as `host_busy`
+  (retry in 60 s) instead of dropping it; the hub keeps it and sends it again then.
 - **Sessions of open tasks** are watched too: `ledger_watchers` takes open, active and
   blocked tasks.
 - **Hooks for P43.4.** Each look at the tasks reports those that just stalled, and those that
@@ -484,14 +505,17 @@ So `LedgerEntrySpec` has a wire form of its own:
   turn that runs while it puts the answer, whose reply holds it in full.
 - **`reply_to_task`** is checked by the hub (empty, secret-looking, not the sender's task),
   then carried with P43.1's `task_reply` to the machine the person's agent runs on now. A task
-  blocked on a question sends its `question_id`, and the host answers that question as the
-  person while it is open; otherwise, or once it closed, the host queues the reply as the
-  person's prompt under the hub's `prompt_id`. Once the host took it, that id joins the
+  blocked on a question the agent asked in its own session sends its `question_id`, and the
+  host answers that question as the person while it is open; otherwise (another session's
+  question, or one that closed) the host queues the reply as the person's prompt under the
+  hub's `prompt_id`, as "(About my task <entry>) <reply>". Only the machine the reply went
+  to settles it. The host takes it beside its other messages, as the hub does on its side. Once the host took it, that id joins the
   task's `from`, without changing `updated_at`: a reply is the person's, not the agent's, so
   the reminders go on as they were. An agent that is away, or a host that refuses or does
   not answer within 60 s (an older host skips `task_reply`), is answered `unavailable`: the
   agent's machine needs updating or is away.
-- **`start_task`** (in `hub/tasks.rs`, the one place the choice is made):
+- **`start_task`** (in `hub/tasks.rs`, the one place the choice is made; the check and the
+  put are one store call, so two devices pressing Start at once make one task):
   - a tracker item that a native task that is not dropped completes, anyone's, is refused
     with `conflict` on either path;
   - the agent path is taken when the Personal agent integration is on and the person is on
@@ -505,7 +529,8 @@ So `LedgerEntrySpec` has a wire form of its own:
     waits on the hub while the agent is away. An agent that never ran yet gets none: the
     open task's reminders bring it to it;
   - `list_tasks` reports an item that an open, active or blocked native task completes as
-    `running`, with that task's `entry_id`.
+    `running`, with that task's `entry_id` only to the person whose task it is; a queued
+    tracker item that a native task completes is not started again by the agent path.
 - **Tests** move the hub's clock ahead (`Server::agent_clock`) instead of waiting.
 
 ## Work items
