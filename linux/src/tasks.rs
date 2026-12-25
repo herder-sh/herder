@@ -1382,6 +1382,7 @@ pub mod ledger_fixtures {
             30,
         );
         colour.spec.blocked_on = Some(Box::new(LedgerWait::Question {
+            session_id: SessionId::new("s-agent"),
             question_id: QuestionId::new("q-colour"),
         }));
         let mut notes = entry("t-4", "Draft the release notes", LedgerStatus::Active, 20);
