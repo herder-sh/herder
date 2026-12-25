@@ -824,10 +824,12 @@ impl LedgerInput {
                 *session = agent.as_str().into();
             }
         }
-        Some(serde_json::from_value(entry).map(|entry| LedgerEntrySpec {
-            tasks: true,
-            ..entry
-        }))
+        // Marked before it is read, so that it reads as a peer that knows tasks writes it: an
+        // emptied `sessions` stays empty, whatever stale `session` is left beside it.
+        if let Some(fields) = entry.as_object_mut() {
+            fields.insert("tasks".into(), true.into());
+        }
+        Some(serde_json::from_value(entry))
     }
 }
 

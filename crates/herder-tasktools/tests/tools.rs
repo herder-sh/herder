@@ -1245,6 +1245,19 @@ fn a_question_the_agent_waits_on_is_its_own_unless_it_names_another_session() {
         .expect("an entry")
         .expect("valid");
     assert!(known.tasks);
+    // So a stale `session` left beside the sessions it emptied does not come back.
+    let emptied = LedgerInput {
+        action: LedgerAction::Put,
+        entry_id: None,
+        entry: Some(json!({
+            "goal": "Pick a name",
+            "status": "active",
+            "sessions": [],
+            "session": { "session_id": "01J9OLD", "host_id": "linux" },
+        })),
+    };
+    let emptied = emptied.entry(&agent).expect("an entry").expect("valid");
+    assert!(emptied.sessions.is_empty(), "{:?}", emptied.sessions);
     let broken = put(json!({ "kind": "question" }));
     assert!(broken.entry(&agent).expect("an entry").is_err());
 }
