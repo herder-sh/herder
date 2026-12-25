@@ -3380,7 +3380,7 @@
     },
     {
       "name": "ledger",
-      "description": "Your ledger, kept on the hub: one entry per piece of your person's work, with its goal, session, status, decisions, PRs and open questions. It is your working state, and you watch every session an active or blocked entry names: you get a note when its turn ends, when it asks something, and when your person writes to it. `list` it before you act on work, `put` an entry the moment something changes (a session started, a decision, a PR, a question answered, done), and `delete` old ones to make room: it holds 500. `put` with `entry_id` replaces every field, so pass the entry whole. Returns the whole ledger.",
+      "description": "Your ledger, kept on the hub: one entry per piece of your person's work, with its goal, session, status, decisions, PRs and open questions. It is your working state, and you watch every session an active or blocked entry names: you get a note when its turn ends, when it asks something, and when your person writes to it. `list` it before you act on work, `put` an entry the moment something changes (a session started, a decision, a PR, a question answered, done), and `delete` old ones to make room: it holds 2000. `put` with `entry_id` replaces every field, so pass the entry whole. A `blocked_on` question names the session that asked it; leave out its `session_id` for one you asked, and the herder fills in yours. Returns the whole ledger.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -3405,7 +3405,7 @@
             ]
           },
           "entry": {
-            "description": "The whole entry `put` keeps: its one-line goal, its `sessions` (`session_id` and\n`host_id`, as `overview` lists them), status (`open`, `active`, `blocked`, `done`,\n`dropped`), its decisions, PR URLs and open questions as lists of short lines, and the\ntask fields: `from`, `refs`, `evidence`, `blocked_on`, `kind` and `answer`. Leave out\n`session` and `open`, which only older peers read.",
+            "description": "The whole entry `put` keeps: its one-line goal, its `sessions` (`session_id` and\n`host_id`, as `overview` lists them), status (`open`, `active`, `blocked`, `done`,\n`dropped`), its decisions, PR URLs and open questions as lists of short lines, and the\ntask fields: `from`, `refs`, `evidence`, `blocked_on`, `kind` and `answer`. Leave out\n`session` and `open`, which only older peers read. A `blocked_on` question may leave\nout `session_id` when you asked it yourself; give it for a question another session\nasked.",
             "type": "object",
             "properties": {
               "answer": {
@@ -3490,7 +3490,11 @@
                             "const": "question"
                           },
                           "question_id": {
-                            "description": "The question.",
+                            "description": "The question, in that session.",
+                            "type": "string"
+                          },
+                          "session_id": {
+                            "description": "The session whose journal asked it. Question ids are numbered per CLI process, so\nthe same id comes up in every session: the pair names one question.",
                             "type": "string"
                           }
                         },
@@ -3960,12 +3964,17 @@
                               "const": "question"
                             },
                             "question_id": {
-                              "description": "The question.",
+                              "description": "The question, in that session.",
+                              "type": "string"
+                            },
+                            "session_id": {
+                              "description": "The session whose journal asked it. Question ids are numbered per CLI process, so\nthe same id comes up in every session: the pair names one question.",
                               "type": "string"
                             }
                           },
                           "required": [
                             "kind",
+                            "session_id",
                             "question_id"
                           ]
                         },

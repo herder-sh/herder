@@ -138,7 +138,10 @@ pub enum LedgerWait {
     },
     /// The person to answer a question the agent asked them.
     Question {
-        /// The question.
+        /// The session whose journal asked it. Question ids are numbered per CLI process, so
+        /// the same id comes up in every session: the pair names one question.
+        session_id: SessionId,
+        /// The question, in that session.
         question_id: QuestionId,
     },
     /// A pull request to move: its checks, a review, a merge.
@@ -365,7 +368,10 @@ impl LedgerEntrySpec {
                 session_id,
                 host_id,
             }) => session_id.as_str().len() + host_id.as_str().len(),
-            Some(LedgerWait::Question { question_id }) => question_id.as_str().len(),
+            Some(LedgerWait::Question {
+                session_id,
+                question_id,
+            }) => session_id.as_str().len() + question_id.as_str().len(),
             Some(LedgerWait::Pr { url: text } | LedgerWait::Text { text }) => text.len(),
             Some(LedgerWait::Unknown) | None => 0,
         };
@@ -791,7 +797,8 @@ pub struct TaskReply {
     pub entry_id: LedgerEntryId,
     /// The reply.
     pub text: String,
-    /// The agent's open question the reply answers, when the task waits on one.
+    /// The agent's open question the reply answers, when the task waits on one asked in
+    /// `session_id`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub question_id: Option<QuestionId>,
     /// Chosen by the hub, which adds it to the task's `from`: the id the host queues the reply

@@ -799,10 +799,30 @@ pub struct LedgerInput {
     /// `host_id`, as `overview` lists them), status (`open`, `active`, `blocked`, `done`,
     /// `dropped`), its decisions, PR URLs and open questions as lists of short lines, and the
     /// task fields: `from`, `refs`, `evidence`, `blocked_on`, `kind` and `answer`. Leave out
-    /// `session` and `open`, which only older peers read.
+    /// `session` and `open`, which only older peers read. A `blocked_on` question may leave
+    /// out `session_id` when you asked it yourself; give it for a question another session
+    /// asked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "LedgerEntrySpec")]
-    pub entry: Option<LedgerEntrySpec>,
+    pub entry: Option<serde_json::Value>,
+}
+
+impl LedgerInput {
+    /// The entry `put` keeps, from the agent in session `agent`: a question it waits on that
+    /// names no session is one that session asked, as question ids are only unique within
+    /// a session. `None` without an entry; an error for an entry that is not one.
+    pub fn entry(&self, agent: &SessionId) -> Option<Result<LedgerEntrySpec, serde_json::Error>> {
+        let mut entry = self.entry.clone()?;
+        if let Some(wait) = entry
+            .get_mut("blocked_on")
+            .and_then(serde_json::Value::as_object_mut)
+            && wait.get("kind").and_then(serde_json::Value::as_str) == Some("question")
+        {
+            wait.entry("session_id")
+                .or_insert_with(|| agent.as_str().into());
+        }
+        Some(serde_json::from_value(entry))
+    }
 }
 
 /// Result of `ledger`: the whole ledger after the action.
