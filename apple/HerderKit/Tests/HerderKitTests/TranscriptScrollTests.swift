@@ -625,14 +625,26 @@ final class TranscriptScrollTests {
         window.orderFront(nil)
     }
 
-    /// Shows the session, if it isn't, and waits for its transcript to be laid out at its end.
+    /// Shows the session, if it isn't, and waits for its transcript to be laid out at its end, the
+    /// pages of the cards in view included: such a card grows by 200 points once its page has
+    /// loaded, and the view, following the end, moves by as much.
     private func open() async throws -> NSScrollView {
         show()
         var found: NSScrollView?
         await Self.wait { found = Self.transcript(in: self.window.contentView); return found != nil }
         guard let scroll = found else { throw CocoaError(.fileNoSuchFile) }
         await Self.settle(scroll)
+        try #require(await eventually { Self.pagesMeasured(in: scroll) }, "a page's card in view was never measured")
+        await Self.settle(scroll)
         return scroll
+    }
+
+    /// Whether no card in view stands at the 160 points it has until its page is measured.
+    private static func pagesMeasured(in scroll: NSScrollView) -> Bool {
+        guard let document = scroll.documentView else { return false }
+        return webViews(in: document).allSatisfy { web in
+            !web.convert(web.bounds, to: document).intersects(scroll.documentVisibleRect) || web.frame.height != 160
+        }
     }
 
     private func reply(turn: String, words: Int) async {
