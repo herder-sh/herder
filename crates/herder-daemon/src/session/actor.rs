@@ -2953,7 +2953,7 @@ impl Actor {
                 // The CLI naming what an alias such as `opus` stands for is no switch: the
                 // session stays on the alias, so it follows the CLI's newest model.
                 if model != self.session.model
-                    && !resolves(&self.session.provider, &self.session.model, &model)
+                    && !alias_resolves(&self.session.provider, &self.session.model, &model)
                 {
                     self.log(EventBody::ModelSwitched {
                         model: model.clone(),
@@ -3761,7 +3761,7 @@ fn started(prompt_id: &PromptId) -> ErrorInfo {
 /// running `claude-opus-5-6[1m]`, or `opus[1m]` running `claude-opus-5-6`, is another context
 /// window and so a switch. Like any switch the CLI reports, it puts the session on the
 /// concrete id it runs, until someone picks another model.
-fn resolves(provider: &herder_protocol::Provider, alias: &str, model: &str) -> bool {
+fn alias_resolves(provider: &herder_protocol::Provider, alias: &str, model: &str) -> bool {
     if *provider != herder_protocol::Provider::Claude {
         return false;
     }
@@ -3784,11 +3784,11 @@ fn resolves(provider: &herder_protocol::Provider, alias: &str, model: &str) -> b
 mod tests {
     use herder_protocol::Provider;
 
-    use super::resolves;
+    use super::alias_resolves;
 
     #[test]
     fn a_claude_alias_stands_for_any_version_of_its_line_in_the_same_context_window() {
-        let claude = |alias, model| resolves(&Provider::Claude, alias, model);
+        let claude = |alias, model| alias_resolves(&Provider::Claude, alias, model);
         assert!(claude("opus", "claude-opus-5-6"));
         // A CLI that predates the newest Opus runs the one it knows: still what it asked for.
         assert!(claude("opus", "claude-opus-5-5"));
@@ -3797,6 +3797,6 @@ mod tests {
         assert!(!claude("opus[1m]", "claude-opus-5-6"));
         assert!(!claude("opus", "claude-sonnet-5-6"));
         assert!(!claude("opus", "claude-opusx-5"));
-        assert!(!resolves(&Provider::Codex, "gpt", "gpt-6-luna"));
+        assert!(!alias_resolves(&Provider::Codex, "gpt", "gpt-6-luna"));
     }
 }
