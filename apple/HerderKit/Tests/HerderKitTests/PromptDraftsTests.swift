@@ -159,4 +159,16 @@ struct PromptDraftsTests {
         #expect(drafts.requests.isEmpty)
         #expect(drafts.load(app.key)?.text == "fix it")
     }
+
+    @Test func whatIsPutBackStaysOnDiskUntilItsDraftIsWritten() throws {
+        let app = Draft(hostId: "mac", projectId: "app")
+        let id = drafts.hold(.init(text: "fix it", images: []), from: app, for: "hub")
+        // A folder where the draft's file would go, so only the draft can't be written.
+        try FileManager.default.createDirectory(at: directory.appendingPathComponent("app.json/x"),
+                                                withIntermediateDirectories: true)
+        drafts.putBack(id)
+        #expect(drafts.requests.isEmpty)
+        #expect(drafts.load(app.key)?.text == "fix it")
+        #expect(PromptDrafts(directory: directory).held(id)?.text == "fix it")
+    }
 }

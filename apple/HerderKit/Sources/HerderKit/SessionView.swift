@@ -1320,7 +1320,12 @@ struct DraftSessionView: View {
             pickUp()
         }
         // The hub's placements carry the request on, to the session once placed.
-        .onChange(of: hub?.placements ?? []) { follow() }
+        // They can come after the draft opened, as on a launch: an empty one picks its request up,
+        // though not one sent meanwhile from another of your devices.
+        .onChange(of: hub?.placements ?? []) {
+            if starting == nil, draftContent.isEmpty { pickUp(sentHere: true) }
+            follow()
+        }
         // What was sent came back to the draft: the hub refused it, or has it no more.
         .onChange(of: PromptDrafts.shared.returned[draft.key]) { returned() }
         // Kept a moment after the last keystroke, and at once on leaving; not while the
@@ -1548,13 +1553,15 @@ struct DraftSessionView: View {
     }
 
     /// Picks up a request of yours still waiting for the project, or still on its way to the hub.
-    private func pickUp() {
+    /// With `sentHere`, only one this device sent.
+    private func pickUp(sentHere: Bool = false) {
         let drafts = PromptDrafts.shared
         if let sending = fleet.placing(from: draft.key) {
             request = sending.answer
             starting = drafts.held(sending.id)?.text ?? ""
         } else if let pending = BestMachine.pending(for: draft.projectId, in: fleet.machines,
-                                                    held: { drafts.request(of: $0) != nil }) {
+                                                    held: { drafts.request(of: $0) != nil }),
+                  !sentHere || drafts.request(of: pending.placementId) != nil {
             placement = pending
             // Nothing for one sent from another of your devices.
             starting = drafts.request(of: pending.placementId).flatMap { drafts.held($0.id) }?.text ?? ""
