@@ -243,7 +243,7 @@ struct UsageFleetTests {
         var looks: (first: UsageCache.Answer, second: UsageCache.Answer)?
         for _ in 0..<20 where looks == nil {
             #expect(await eventually { fleet.machines.first?.connection == .connected })
-            await fleet.refreshUsage(over: .day)
+            await fleet.refreshUsage(over: .day, force: true)
             let first = try #require(fleet.usageCache[.day])
             await fleet.refreshUsage(over: .day)
             let second = try #require(fleet.usageCache[.day])
