@@ -1319,7 +1319,8 @@ impl PersonalAgents {
             .replies
             .get(&result.request_id)
             .is_some_and(|(to, _)| to == host);
-        if let (true, Some((_, answer))) = (sent_there, state.replies.remove(&result.request_id)) {
+        // Another machine's answer leaves the reply waiting for its own.
+        if sent_there && let Some((_, answer)) = state.replies.remove(&result.request_id) {
             let _ = answer.send(result.outcome);
         }
     }

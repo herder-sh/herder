@@ -299,8 +299,9 @@ impl SessionManager {
         if let Err(error) = crate::auth::authorize(role, &command) {
             return refuse(error.message);
         }
+        // As a prompt it says which task it answers; as an answer, the question does.
         let request = Request::SendPrompt {
-            text: reply.text,
+            text: reply_prompt(&reply.entry_id, &reply.text),
             images: Vec::new(),
             files: Vec::new(),
             queued: None,
@@ -345,4 +346,10 @@ impl SessionManager {
             )),
         }
     }
+}
+
+/// The prompt a person's `text`, their reply to their task `entry_id`, goes to their agent
+/// as: it names the task, so the agent knows which one it is about.
+fn reply_prompt(entry_id: &herder_protocol::LedgerEntryId, text: &str) -> String {
+    format!("(About my task {entry_id}) {text}")
 }

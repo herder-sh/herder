@@ -2925,7 +2925,8 @@ async fn a_reply_to_a_task_answers_its_question_or_goes_as_a_prompt() {
         })
         .await;
     assert!(
-        matches!(&said.0, ItemBody::UserMessage { text, .. } if text == "Mention the dark theme."),
+        matches!(&said.0, ItemBody::UserMessage { text, .. }
+            if *text == format!("(About my task {open}) Mention the dark theme.")),
         "{said:?}"
     );
     assert_eq!(said.1.as_ref().map(UserId::as_str), Some(alice.as_str()));

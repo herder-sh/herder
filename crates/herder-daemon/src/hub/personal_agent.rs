@@ -32,20 +32,43 @@ pub(super) async fn answer(
     owners: &[PersonId],
     command: PersonalAgentCommand,
 ) -> PersonalAgentCommandResult {
+    let (request_id, authorized) = authorized(shared, owners, command);
+    apply_carried(&shared.fleet, request_id, authorized).await
+}
+
+/// `command` from a host whose latest facts name `owners` as its owners, authorized as the
+/// person's own client would be ([`super::schedule_commands::authorize_carried`]): its
+/// request id, and who it acts for with what, or why it is refused.
+pub(super) fn authorized(
+    shared: &Shared,
+    owners: &[PersonId],
+    command: PersonalAgentCommand,
+) -> (u64, std::result::Result<(UserId, CommandBody), ErrorInfo>) {
     let PersonalAgentCommand {
         request_id,
         person,
         command,
     } = command;
     let command = CommandBody::from(command);
-    let result = match super::schedule_commands::authorize_carried(
+    let authorized = super::schedule_commands::authorize_carried(
         shared,
         owners,
         &person,
         &command,
         "personal agent commands",
-    ) {
-        Ok(user_id) => shared.fleet.personal_agent_command(&user_id, command).await,
+    )
+    .map(|user_id| (user_id, command));
+    (request_id, authorized)
+}
+
+/// Applies a command [`authorized`] gave, answering its `request_id`.
+pub(super) async fn apply_carried(
+    fleet: &super::fleet::Fleet,
+    request_id: u64,
+    authorized: std::result::Result<(UserId, CommandBody), ErrorInfo>,
+) -> PersonalAgentCommandResult {
+    let result = match authorized {
+        Ok((user_id, command)) => fleet.personal_agent_command(&user_id, command).await,
         Err(error) => Err(error),
     };
     let outcome = match result {
