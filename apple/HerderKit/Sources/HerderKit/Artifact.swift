@@ -242,6 +242,16 @@ struct ArtifactBlock: View {
 
     private var data: Data? { fleet.attachments[artifact.attachment.attachmentId] }
 
+    /// The page's height as last measured, up to the cap.
+    private var pageHeight: CGFloat? {
+        (measured ?? heights?.heights[artifact.attachment.attachmentId]).map { min($0, Self.cap) }
+    }
+
+    /// The thumbnail's height for a page: the cap until it is measured, which most pages reach.
+    /// Grown from a placeholder's height once its page had loaded, the card moved the rows under it
+    /// by 200 points while the reader scrolled past, or a moment after.
+    private var reservedHeight: CGFloat { pageHeight ?? Self.cap }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if artifact.kind != .file {
@@ -303,7 +313,9 @@ struct ArtifactBlock: View {
                         })
                     }
                 }
-                .frame(height: (measured ?? heights?.heights[id]).map { min($0, Self.cap) } ?? 160)
+                // Not the reserved height: a page measures no shorter than its view.
+                .frame(height: pageHeight ?? 160)
+                .frame(height: reservedHeight, alignment: .top)
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
                 .allowsHitTesting(false)
                 .opening(open)
@@ -326,7 +338,7 @@ struct ArtifactBlock: View {
             }
         } else {
             ProgressView().controlSize(.small).tint(Theme.tertiary)
-                .frame(maxWidth: .infinity, minHeight: 120)
+                .frame(maxWidth: .infinity, minHeight: artifact.kind == .page ? reservedHeight : 120)
         }
     }
 

@@ -451,7 +451,31 @@ final class TranscriptScrollTests {
         let plain = ArtifactBlock(artifact: artifact, fleet: fleet, key: script.key).frame(width: 600)
         let kept = NSHostingView(rootView: card).fittingSize.height
         let placeholder = NSHostingView(rootView: plain).fittingSize.height
-        #expect(abs(kept - placeholder - (300 - 160)) < 0.5, "\(kept) against \(placeholder)")
+        #expect(abs(kept - placeholder - (300 - 360)) < 0.5, "\(kept) against \(placeholder)")
+    }
+
+    /// A page's card is as tall before its page is fetched and loaded as after, for a page that
+    /// fills it: it grew by 200 points once measured, and moved what the reader read as they
+    /// scrolled past it.
+    @Test(arguments: [false, true]) func aPagesCardIsAsTallFromItsFirstLayout(fetched: Bool) async throws {
+        let page = Attachment(attachmentId: "01PAGE", mediaType: "application/octet-stream", size: 1, name: "page.html")
+        fleet.applyForTesting(SessionUpdate(events: [
+            script.event(created()),
+            script.event(.artifactPublished(title: "Mockup", attachment: page, version: nil, url: nil, expiresAt: nil)),
+        ], streaming: []), to: script.key)
+        if fetched { fleet.setAttachmentForTesting("01PAGE", try Self.mockup()) }
+        let artifact = try #require(fleet.artifacts(of: script.key).first)
+        let heights = PageHeights()
+        let host = NSHostingView(rootView: ArtifactBlock(artifact: artifact, fleet: fleet, key: script.key)
+            .environment(\.pageHeights, heights)
+            .frame(width: 600))
+        let first = host.fittingSize.height
+        fleet.setAttachmentForTesting("01PAGE", try Self.mockup())
+        window.contentView = host
+        window.orderFront(nil)
+        #expect(await eventually { heights.heights["01PAGE"] != nil })
+        await Self.spin(0.1)
+        #expect(abs(host.fittingSize.height - first) < 1, "first laid out \(first) tall, then \(host.fittingSize.height)")
     }
 
     /// Expects the transcript to show rows; when it shows none, says whether it draws them a
