@@ -356,6 +356,11 @@ impl HubWork {
             members: self.people(Role::Member),
             max_permission: self.max_permission(),
             always_on: self.current().always_on,
+            placed_attachments: true,
+            image_providers: runs
+                .into_iter()
+                .filter(|provider| sessions.takes_images(provider))
+                .collect(),
         }
     }
 

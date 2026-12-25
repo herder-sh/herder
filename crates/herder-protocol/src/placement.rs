@@ -48,7 +48,9 @@ pub struct PlacementSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt: Option<String>,
     /// Images sent with the first prompt, as [`crate::CommandBody::SendPrompt`] has them; the
-    /// hub refuses at once what `send_prompt` would refuse for its type or size.
+    /// hub refuses at once what `send_prompt` would refuse for its type or size. The
+    /// session goes only to a host that takes them ([`crate::HostFacts::placed_attachments`],
+    /// [`crate::HostFacts::image_providers`]). A hub of 0.32.0 or older ignores them, and `files`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub images: Vec<Image>,
     /// Files sent with the first prompt, as `images` are.
@@ -109,7 +111,7 @@ pub enum WaitReason {
     /// No machine with the person as an owner or member is online (for work that runs only on
     /// machines marked 24/7, no such machine marked so).
     NoMachine,
-    /// None of those meets the `needs`.
+    /// None of those meets the `needs`, or none takes the images or files sent along.
     Needs,
     /// None of those has the project cloned.
     NotCloned,

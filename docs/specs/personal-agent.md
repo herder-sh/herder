@@ -512,12 +512,18 @@ personal agent is a separate feature.
 
 - `PlacementSpec` gains `images` and `files`, as `send_prompt` has them, sent with the session's
   first prompt; a request may carry them with no text. This replaces P39.2's text only.
-- The hub refuses at once what `send_prompt` would refuse for its type or size. A host whose
-  provider takes no images refuses the request before it creates the session.
-- A host has ten seconds to answer, as before, and a second more for each 256 KB attached. The
-  hub drops the bytes once the session is placed, and holds them in memory only.
-- A host older than this ignores both fields and starts the session with its text alone: update
-  the machines with the hub.
+- `HostFacts` gains `placed_attachments` and `image_providers`: whether the host sends what a
+  placed session carries, and the providers it can send images to. The hub places a session with
+  images or files only on a host that takes them; with none it waits (`needs`), saying to update
+  herder on the machines, or that the provider takes no images. So a host older than this is
+  never sent one, rather than starting it without them.
+- The hub refuses at once what `send_prompt` would refuse for its type or size, and holds at most
+  64 MB of images and files, in memory, for requests not placed yet; it refuses more
+  (`unavailable`). It drops a request's once it is placed.
+- A host has ten seconds to answer, as before, and a second more for each 256 KB attached. Bytes
+  of a message still coming count as the hub being heard, so a slow link brings a large one
+  without the host hanging up.
+- A hub older than this ignores the images and files, so a client sends them only to a newer one.
 
 ## Contract changes
 

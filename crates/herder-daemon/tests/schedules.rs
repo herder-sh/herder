@@ -1219,6 +1219,8 @@ fn facts(hub: &Hub, headroom: u8) -> HostFacts {
         members: Vec::new(),
         max_permission: PermissionMode::AutoEdit,
         always_on: true,
+        placed_attachments: true,
+        image_providers: vec![fake()],
     }
 }
 
@@ -2147,4 +2149,68 @@ async fn a_placed_session_starts_with_its_images_and_files() {
         "{refused:?}"
     );
     assert_eq!(devbox.sessions().await.len(), 2);
+}
+
+/// A machine too old to take a session's images and files is not sent it, which would start
+/// without them; one that takes them is. What the hub holds for those waiting is bounded.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_session_with_files_waits_for_a_machine_that_takes_them() {
+    let tmp = tempfile::tempdir().unwrap();
+    let clock = TestClock::at("2027-01-15T02:59:00Z");
+    let hub = Hub::start(&tmp.path().join("hub"), 0, &clock).await;
+    let mut old = replicating(&hub, "old").await;
+    let too_old = HostFacts {
+        placed_attachments: false,
+        image_providers: Vec::new(),
+        ..facts(&hub, 90)
+    };
+    say(&mut old, &HostMessage::HostFacts(too_old)).await;
+    hub.online(&["old"]).await;
+    let with_file = |bytes: usize| PlacementSpec {
+        files: vec![PromptFile {
+            name: "notes.txt".into(),
+            data: Bytes(vec![b'n'; bytes]),
+        }],
+        ..best_machine(project())
+    };
+
+    let waiting = place(&hub.client, with_file(11)).await;
+    assert!(
+        matches!(&waiting.state, PlacementState::Waiting { reason: WaitReason::Needs, message }
+            if message.contains("update herder")),
+        "{:?}",
+        waiting.state
+    );
+    // Text alone still goes there: the first thing it is sent.
+    let text = place(&hub.client, best_machine(project())).await;
+    let HubMessage::StartPlacedSession(start) = next_message(&mut old).await else {
+        panic!("the old machine was sent nothing");
+    };
+    assert_eq!(start.placement_id, text.placement_id);
+
+    let mut current = replicating(&hub, "current").await;
+    say(&mut current, &HostMessage::HostFacts(facts(&hub, 5))).await;
+    let HubMessage::StartPlacedSession(start) = next_message(&mut current).await else {
+        panic!("the machine that takes files was sent nothing");
+    };
+    assert_eq!(start.placement_id, waiting.placement_id);
+    assert_eq!(start.spec.files, with_file(11).files);
+    drop(current);
+    hub.online(&["old"]).await;
+
+    // 60 MB waits; 10 more is over what the hub holds, and text is not.
+    let ask = |spec| {
+        hub.client
+            .send(HostId::new("hub"), CommandBody::PlaceSession { spec })
+    };
+    for _ in 0..6 {
+        ask(with_file(10 * 1024 * 1024)).await.unwrap();
+    }
+    let refused = ask(with_file(10 * 1024 * 1024)).await;
+    assert!(
+        matches!(&refused, Err(herder_client_core::Error::Rejected { info })
+            if info.code == ErrorCode::Unavailable),
+        "{refused:?}"
+    );
+    ask(best_machine(project())).await.unwrap();
 }

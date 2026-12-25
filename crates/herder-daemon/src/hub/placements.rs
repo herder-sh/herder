@@ -30,7 +30,7 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use tracing::info;
 
-use super::schedules::{Machines, OFFER_TIMEOUT, Schedules, Work};
+use super::schedules::{Carries, Machines, OFFER_TIMEOUT, Schedules, Work};
 use crate::auth::Auth;
 use crate::fanout::Fanout;
 use crate::session::attachments;
@@ -45,6 +45,9 @@ const PASSED_FOR: Duration = Duration::from_secs(60);
 /// second: it has that much longer than [`OFFER_TIMEOUT`] to answer, so a request is not sent
 /// to a second host while the first still reads it.
 const UPLOAD_RATE: u64 = 256 * 1024;
+
+/// The most bytes of images and files the hub holds, in memory, for requests not placed yet.
+const MAX_HELD: u64 = 64 * 1024 * 1024;
 
 /// How long a placed request stays listed.
 const KEPT_FOR: Duration = Duration::from_secs(10 * 60);
@@ -125,6 +128,10 @@ impl Placements {
                 provider: Some(&request.spec.provider),
                 needs: &request.spec.needs,
                 person: Some(&request.placement.person_id),
+                carries: Carries {
+                    images: !request.spec.images.is_empty(),
+                    files: !request.spec.files.is_empty(),
+                },
             };
             match self.schedules.place_for(Machines::Usable, work, &passed) {
                 Ok(host) => {
@@ -237,13 +244,26 @@ impl Placements {
         };
         let placement_id = placement.placement_id.clone();
         info!(%placement_id, project_id = %spec.project_id, "a person asked for a session on the best machine");
-        self.lock().push(Request {
-            placement,
-            spec,
-            answer_by: None,
-            passed: HashMap::new(),
-            placed_at: None,
-        });
+        {
+            let mut requests = self.lock();
+            let held: u64 = requests.iter().map(|request| attached(&request.spec)).sum();
+            let asked = attached(&spec);
+            if asked > 0 && held + asked > MAX_HELD {
+                return Err(error(
+                    ErrorCode::Unavailable,
+                    "the hub holds too many images and files for sessions still waiting for a \
+                     machine; try again once they start, or pick a machine"
+                        .into(),
+                ));
+            }
+            requests.push(Request {
+                placement,
+                spec,
+                answer_by: None,
+                passed: HashMap::new(),
+                placed_at: None,
+            });
+        }
         self.dispatch();
         let placement = self
             .lock()
@@ -305,9 +325,14 @@ impl Request {
 
 /// How long a host has to answer a request for `spec`: longer the more it carries.
 fn answer_within(spec: &PlacementSpec) -> Duration {
+    OFFER_TIMEOUT + Duration::from_secs(attached(spec) / UPLOAD_RATE)
+}
+
+/// The bytes of the images and files of `spec`.
+fn attached(spec: &PlacementSpec) -> u64 {
     let images = spec.images.iter().map(|image| image.data.0.len() as u64);
     let files = spec.files.iter().map(|file| file.data.0.len() as u64);
-    OFFER_TIMEOUT + Duration::from_secs(images.chain(files).sum::<u64>() / UPLOAD_RATE)
+    images.chain(files).sum()
 }
 
 fn error(code: ErrorCode, message: String) -> ErrorInfo {
