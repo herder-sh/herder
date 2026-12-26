@@ -5,9 +5,9 @@
 use std::collections::HashMap;
 
 use herder_client_core::{
-    ConnectionQuality, ConnectionState, Diagnostics, FleetLink, FleetMachine, FleetPerson,
-    FrontDoor, GatewayState, LoginUri, Machine, NewAccount, OwnUri, RouteChoice, RouteKind,
-    SessionUpdate, TerminalEvent, WireGuardKind, WireGuardTunnel,
+    AgentTurn, AgentView, ConnectionQuality, ConnectionState, Diagnostics, FleetLink, FleetMachine,
+    FleetPerson, FrontDoor, GatewayState, LoginUri, Machine, NewAccount, OwnUri, RouteChoice,
+    RouteKind, SessionUpdate, TerminalEvent, WireGuardKind, WireGuardTunnel,
 };
 use herder_protocol::{
     Account, AccountId, AccountSkills, AgentMessage, Answer, Answerer, ApprovalDecision,
@@ -24,25 +24,25 @@ use herder_protocol::{
     LedgerEntrySpec, LedgerEvidence, LedgerKind, LedgerRef, LedgerRefRole, LedgerRefTarget,
     LedgerSession, LedgerStatus, LedgerTurn, LedgerWait, LedgerWriteBack, LedgerWriteBackState,
     LeftoverDecision, LibrarySkill, LinkedHub, LogFormat, LogSettings, McpServerSettings,
-    McpTransport, Mergeable, Need, NewPerson, PasskeyAssertion, PasskeyChallenge, PasskeyCreation,
-    PasskeyKey, PasskeyRegistration, PermissionMode, PersonCard, PersonId, PersonInfo,
-    PersonPasskey, PersonalAgent, PersonalFact, Placement, PlacementId, PlacementSpec,
-    PlacementState, PrState, Pressure, Project, ProjectDiscovery, ProjectId, ProjectTaskSettings,
-    PromptFile, PromptId, Provider, ProviderBinary, ProviderLogin, ProviderLoginState,
-    ProviderReload, ProviderStatus, PublishedArtifact, PullRequest, PushEnvironment,
-    PushRegistration, QuestionId, QueuedPrompt, RefusedPasskey, RegistrationResponse, Relay,
-    RelayGrant, RemoteAccess, RemoteAccessSettings, ResourceSettings, ReviewStatus, Role, Route,
-    RouteState, RouteStatus, RunFor, RunId, RunRef, RunState, Schedule, ScheduleId, ScheduleRun,
-    ScheduleSpec, ScheduleSummary, ScheduleTime, ScheduledJobs, SecretAccess, SecretInfo,
-    SecretRef, SecretRequest, SecretSet, SecretStoreRequest, SecretValue, SessionHead, SessionId,
-    SessionOrigin, SessionSkill, SessionStatus, SessionUsage, SignIn, SignInPass, SignInRefusal,
-    SkillFile, SkillReload, SkillSource, SkillsStatus, TaskRef, TaskSection, TaskSource, TaskState,
-    TelemetrySettings, Terminal, TerminalId, TerminalPurpose, ThreadLink, Timestamp, TitleSettings,
-    TitleSource, Tracker, TrackerAuth, TrackerConnection, TrackerIntegration, TrackerList,
-    TrackerProject, TrackerTask, TurnError, TurnId, TurnUsage, UpdateStage, UpdateWhen,
-    UsagePeriod, UsageTotal, UsageWindow, UserDevice, UserId, UserInfo, WaitReason,
-    WebArtifactSettings, WebArtifactStorage, WebArtifacts, WebArtifactsCheck, WebArtifactsProbe,
-    WireGuardEnrollment, WireGuardOffer, WireGuardPass, WireGuardSettings,
+    McpTransport, Mergeable, Need, NewPerson, NoteAbout, NoteRequest, PasskeyAssertion,
+    PasskeyChallenge, PasskeyCreation, PasskeyKey, PasskeyRegistration, PermissionMode, PersonCard,
+    PersonId, PersonInfo, PersonPasskey, PersonalAgent, PersonalFact, Placement, PlacementId,
+    PlacementSpec, PlacementState, PrState, Pressure, Project, ProjectDiscovery, ProjectId,
+    ProjectTaskSettings, PromptFile, PromptId, Provider, ProviderBinary, ProviderLogin,
+    ProviderLoginState, ProviderReload, ProviderStatus, PublishedArtifact, PullRequest,
+    PushEnvironment, PushRegistration, QuestionId, QueuedPrompt, RefusedPasskey,
+    RegistrationResponse, Relay, RelayGrant, RemoteAccess, RemoteAccessSettings, ResourceSettings,
+    ReviewStatus, Role, Route, RouteState, RouteStatus, RunFor, RunId, RunRef, RunState, Schedule,
+    ScheduleId, ScheduleRun, ScheduleSpec, ScheduleSummary, ScheduleTime, ScheduledJobs,
+    SecretAccess, SecretInfo, SecretRef, SecretRequest, SecretSet, SecretStoreRequest, SecretValue,
+    SessionHead, SessionId, SessionOrigin, SessionSkill, SessionStatus, SessionUsage, SignIn,
+    SignInPass, SignInRefusal, SkillFile, SkillReload, SkillSource, SkillsStatus, TaskRef,
+    TaskSection, TaskSource, TaskState, TelemetrySettings, Terminal, TerminalId, TerminalPurpose,
+    ThreadLink, Timestamp, TitleSettings, TitleSource, Tracker, TrackerAuth, TrackerConnection,
+    TrackerIntegration, TrackerList, TrackerProject, TrackerTask, TurnError, TurnId, TurnUsage,
+    UpdateStage, UpdateWhen, UsagePeriod, UsageTotal, UsageWindow, UserDevice, UserId, UserInfo,
+    WaitReason, WebArtifactSettings, WebArtifactStorage, WebArtifacts, WebArtifactsCheck,
+    WebArtifactsProbe, WireGuardEnrollment, WireGuardOffer, WireGuardPass, WireGuardSettings,
 };
 use serde_json::Value as Json;
 
@@ -518,6 +518,40 @@ pub struct AgentMessage {
     pub hop_count: u32,
     /// Maximum permissions this message may exercise, retained while queued.
     pub permission_ceiling: PermissionMode,
+    /// What a note from herder to a personal agent is about.
+    #[uniffi(default = None)]
+    pub note: Option<Box<NoteAbout>>,
+}
+
+#[uniffi::remote(Record)]
+pub struct NoteAbout {
+    pub line: String,
+    pub request: Option<NoteRequest>,
+}
+
+#[uniffi::remote(Enum)]
+pub enum NoteRequest {
+    Question { question_id: QuestionId },
+    Approval { approval_id: ApprovalId },
+}
+
+#[uniffi::remote(Record)]
+pub struct AgentTurn {
+    pub turn_id: TurnId,
+    pub noted: bool,
+    pub person: bool,
+    pub prompted: bool,
+    pub reached: bool,
+    pub ended: bool,
+    pub reply: Option<ItemId>,
+    pub quiet: bool,
+}
+
+#[uniffi::remote(Enum)]
+pub enum AgentView {
+    Shown,
+    Folded,
+    Hidden,
 }
 
 #[uniffi::remote(Record)]

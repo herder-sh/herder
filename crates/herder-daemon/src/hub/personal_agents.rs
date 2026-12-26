@@ -104,7 +104,7 @@ const FIRST_NOTE: u64 = 1 << 48;
 
 /// What an agent answers a note with when its person need hear nothing of it: its chats get
 /// nothing.
-pub(crate) const QUIET: &str = "(quiet)";
+pub(crate) use herder_protocol::QUIET_REPLY as QUIET;
 
 /// Why no personal agent runs while the integration is off.
 pub(crate) const OFF: &str = "the personal agent is off on this hub: an owner turns it on in \
@@ -679,6 +679,7 @@ impl PersonalAgents {
                     message_id: format!("herder-note:{session}:{}", record.seq),
                     hop_count: hops + 1,
                     permission_ceiling: PermissionMode::FullAccess,
+                    note: None,
                 };
                 self.send(person, AgentNote { text, message }).await?;
             }
@@ -722,6 +723,7 @@ impl PersonalAgents {
             message_id: format!("herder-run:{}", run.run_id),
             hop_count: 1,
             permission_ceiling: PermissionMode::FullAccess,
+            note: None,
         };
         self.send(&person, AgentNote { text, message }).await
     }
@@ -1663,6 +1665,7 @@ mod tests {
             message_id: format!("herder-note:{about}:1"),
             hop_count: 1,
             permission_ceiling: PermissionMode::FullAccess,
+            note: None,
         };
         let body = ItemBody::UserMessage {
             text: "[herder] a note".into(),

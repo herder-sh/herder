@@ -176,6 +176,7 @@ impl Host {
             | HubMessage::SessionAnswer(_)
             | HubMessage::SessionAnswerResult(_)
             | HubMessage::PersonalAgentCommandResult(_)
+            | HubMessage::WithdrawNote(_)
             // Nor do bots' prompts to personal agents and their posts.
             | HubMessage::AgentPrompt(_)
             | HubMessage::AgentPromptResult(_)

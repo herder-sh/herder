@@ -64,7 +64,16 @@ struct WebViewCostTests {
             let host = NSHostingView(rootView: cards)
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 390, height: 2600), styleMask: [.titled],
                                   backing: .buffered, defer: false)
-            window.contentView = host
+            let made = WebViewCost.webViewsMade {
+                window.contentView = host
+                host.layoutSubtreeIfNeeded()
+            }
+            if round == "first" {
+                #expect(made > 0)
+            } else {
+                // Not even for the first layout, before a card knows its width.
+                #expect(made == 0)
+            }
             // WebKit paints only a window on a screen: this one goes behind every other.
             window.setFrameOrigin(NSScreen.main?.visibleFrame.origin ?? .zero)
             window.orderBack(nil)
@@ -88,10 +97,10 @@ struct WebViewCostTests {
                    webs.allSatisfy({ !$0.isLoading && $0.estimatedProgress >= 1 }) {
                     shown = ContinuousClock.now - start
                 }
-                // The first round runs on until each page has its picture: on CI's loaded runner
-                // they came more than 3 s after the pages showed.
-                if let shown, round == "again" || kept.pictures.count == count
-                    || ContinuousClock.now - start > shown + .seconds(60) { break }
+                // The first round runs on until each page has its picture, however long after the
+                // pages showed: the picture is taken on the main thread, which another suite can
+                // hold for a minute at a time.
+                if shown != nil, round == "again" || kept.pictures.count == count { break }
                 try await Task.sleep(for: .milliseconds(1))
                 stall = max(stall, ContinuousClock.now - tick)
                 tick = .now
@@ -100,6 +109,7 @@ struct WebViewCostTests {
             print("herder-cost web \(round) cards=\(count) shown ms=\(shown.map(Self.ms) ?? -1) main-thread-cpu ms=\(main) "
                   + "longest-stall ms=\(Self.ms(stall)) web-views=\(webViews) processes=\(processes.count)")
             #expect(shown != nil)
+            #expect(kept.pictures.count == count, "each card's page has its picture")
             if round == "again" {
                 // Each card is the picture its page left: no web view, no process.
                 #expect(webViews == 0)
@@ -113,12 +123,45 @@ struct WebViewCostTests {
             window.contentView = nil
             window.orderOut(nil)
         }
-        #expect(kept.pictures.count == count, "each card's page has its picture")
         if let dir = ProcessInfo.processInfo.environment["HERDER_SCREENSHOT_DIR"],
            let picture = artifacts.first.flatMap({ kept.pictures[$0.attachment.attachmentId] }) {
             try NSBitmapImageRep(cgImage: picture.image).representation(using: .png, properties: [:])?
                 .write(to: URL(fileURLWithPath: dir).appendingPathComponent("artifact-card-page.png"))
         }
+    }
+
+    /// A web view that fails to take its first `failures` pictures, as WebKit does on a busy Mac.
+    private final class BusyWebView: WKWebView {
+        var failures = 0
+        private(set) var asked = 0
+
+        override func takeSnapshot(with configuration: WKSnapshotConfiguration?, completionHandler: @escaping (NSImage?, (any Error)?) -> Void) {
+            asked += 1
+            if asked <= failures { return completionHandler(nil, WKError(.unknown)) }
+            completionHandler(NSImage(size: bounds.size, flipped: false) { rect in
+                NSColor.black.setFill()
+                rect.fill()
+                return true
+            }, nil)
+        }
+    }
+
+    /// A picture WebKit failed to take is taken again: a card on screen went without one, and each
+    /// redraw made a web view.
+    @Test func aPictureThatFailsIsTakenAgain() async throws {
+        let web = BusyWebView(frame: NSRect(x: 0, y: 0, width: 390, height: 314))
+        web.failures = 2
+        let picture = try #require(await PagePicture.taken(after: .milliseconds(1), of: { web }))
+        #expect(web.asked == 3)
+        #expect(picture.width == 390)
+        // Kept by the card's own width, a fraction of a point off the page's; not a resized card's.
+        #expect(picture.kept(for: 390.4).width == 390.4)
+        #expect(picture.kept(for: 600).width == 390)
+        #expect(picture.kept(for: nil).width == 390)
+        // Until the card is gone, and its web view with it.
+        web.failures = .max
+        #expect(await PagePicture.taken(after: .milliseconds(1), of: { web.asked < 9 ? web : nil }) == nil)
+        #expect(web.asked == 9)
     }
 
     /// What a card's body costs the main thread each time it runs: its page as text.

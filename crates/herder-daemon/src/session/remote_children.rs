@@ -895,6 +895,7 @@ impl SessionManager {
             message_id: format!("spawn-{child}"),
             hop_count: spawn.hop_count,
             permission_ceiling: spawn.permission_ceiling,
+            note: None,
         };
         self.deliver_agent_message(child, spawn.prompt.clone(), message)
             .await
@@ -962,6 +963,7 @@ impl SessionManager {
                     message_id: ulid::Ulid::generate().to_string(),
                     hop_count,
                     permission_ceiling,
+                    note: None,
                 };
                 let sent = self
                     .deliver_agent_message(&child, text, message)
