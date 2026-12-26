@@ -4,7 +4,7 @@
 //! `views::inbox`.
 
 use herder_protocol::{
-    Answer, ApprovalDecision, ApprovalId, CommandBody, QuestionId, Route, Timestamp,
+    Answer, ApprovalDecision, ApprovalId, CommandBody, QuestionId, Route, Timestamp, TurnId,
 };
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use ratatui::style::Style;
@@ -63,6 +63,8 @@ pub struct Inbox {
 pub struct Typed {
     /// The question it was started for.
     pub request: Request,
+    /// The turn that asked it: a provider may use a question's id again in a later one.
+    turn_id: TurnId,
     /// The text so far.
     pub text: TextArea<'static>,
 }
@@ -313,14 +315,24 @@ impl App {
                 };
                 return vec![send(waiting.key, command)];
             }
-            InboxAction::StartAnswer => match self.selected_request().map(|w| w.request()) {
-                Some(request) if matches!(request.ask, Ask::Question(_)) => {
+            InboxAction::StartAnswer => match self.selected_request().map(|w| w.what) {
+                Some(What::Question(question)) => {
+                    let turn_id = question.turn_id.clone();
+                    // The one shown selected may stand in for one answered since.
+                    self.select_request(self.inbox_index(&self.waiting()));
+                    let Some(request) = self.inbox.selected.clone() else {
+                        return Vec::new();
+                    };
                     let mut text = TextArea::default();
                     text.set_cursor_line_style(Style::new());
                     text.set_placeholder_text("Type an answer…");
-                    self.inbox.answer = Some(Typed { request, text });
+                    self.inbox.answer = Some(Typed {
+                        request,
+                        turn_id,
+                        text,
+                    });
                 }
-                Some(_) => {
+                Some(What::Approval(_)) => {
                     self.notice = Some("an approval takes y allow or n deny".into());
                 }
                 None => {}
@@ -364,11 +376,17 @@ impl App {
                 };
                 // The question may be listed from its host now and from a hub before, or the
                 // other way round: it is the same one.
-                let listed = self.waiting().into_iter().find(|waiting| {
+                let waiting = self.waiting();
+                let mut copies = waiting.iter().filter(|waiting| {
                     waiting.key.session_id == request.key.session_id
-                        && waiting.request().ask == request.ask
+                        && matches!(waiting.what, What::Question(question)
+                            if question.id == *question_id && question.turn_id == typed.turn_id)
                 });
-                let Some(listed) = listed else {
+                let Some(listed) = copies
+                    .clone()
+                    .find(|copy| *copy.key == request.key)
+                    .or_else(|| copies.next())
+                else {
                     self.notice = Some("not sent: that question is no longer waiting".into());
                     return Vec::new();
                 };
@@ -379,7 +397,12 @@ impl App {
                     images: Vec::new(),
                     files: Vec::new(),
                 };
-                let effect = send(listed.key, command);
+                let effect = Effect::Send {
+                    // Its host, as a hub takes no answer for one out of reach.
+                    host_id: self.send_host(listed.key),
+                    command,
+                    origin: Origin::Session(listed.key.clone()),
+                };
                 self.inbox.answer = None;
                 return vec![effect];
             }
@@ -658,6 +681,54 @@ mod tests {
                 Some("not sent: that question is no longer waiting")
             );
         }
+    }
+
+    #[test]
+    fn a_typed_answer_does_not_go_to_a_later_question_of_the_same_id() {
+        let mut app = fake::escalated();
+        press(&mut app, KeyCode::Char('I'));
+        press(&mut app, KeyCode::Char('a'));
+        type_text(&mut app, "use 9000");
+        // The turn ends and the next one numbers its questions from the start again.
+        let ended = EventBody::TurnCompleted {
+            turn_id: TurnId::new("turn-1"),
+            usage: None,
+        };
+        let mut asked = question("q1", "Delete the data?", &[]);
+        if let EventBody::QuestionAsked { turn_id, .. } = &mut asked {
+            *turn_id = TurnId::new("turn-2");
+        }
+        let next = update("s3", 7, vec![ended, fake::started("turn-2"), asked], vec![]);
+        fake::feed(&mut app, "h1", "s3", next);
+        assert!(listed(&app).contains(&q1()));
+        assert_eq!(press(&mut app, KeyCode::Enter), []);
+        assert!(app.inbox.answer.is_some());
+        assert!(app.notice.is_some());
+    }
+
+    #[test]
+    fn typing_an_answer_pins_the_pointer_to_its_question() {
+        let mut app = fake::escalated();
+        let feed = |app: &mut App, session: &str, seq, event, second| {
+            let event = at(update(session, seq, vec![event], vec![]), second);
+            fake::feed(app, "h1", session, event);
+        };
+        feed(&mut app, "s1", 5, question("q2", "Rename it?", &[]), 160);
+        press(&mut app, KeyCode::Char('I'));
+        // The pointer falls to q2 as q1 is answered; a newer question then lands above it.
+        let answered = EventBody::QuestionAnswered {
+            question_id: QuestionId::new("q1"),
+            answer: Answer::Choice { index: 0 },
+            answered_by: Answerer::User,
+        };
+        feed(&mut app, "s3", 7, answered, 210);
+        press(&mut app, KeyCode::Char('a'));
+        feed(&mut app, "s1", 6, question("q3", "Ship it?", &[]), 300);
+        let list = app.waiting();
+        assert_eq!(
+            list[app.inbox_index(&list)].request().ask,
+            Ask::Question(QuestionId::new("q2"))
+        );
     }
 
     #[test]

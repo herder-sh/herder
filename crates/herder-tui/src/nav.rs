@@ -797,7 +797,7 @@ mod tests {
     }
 
     #[test]
-    fn a_typed_answer_follows_its_question_from_a_hub_to_its_live_host() {
+    fn a_typed_answer_goes_to_its_questions_host_when_the_listing_moves() {
         let mut app = host_and_hub();
         for host in ["devbox", "v"] {
             let asked = fake::question("q1", "Which port?", &[]);
@@ -808,7 +808,7 @@ mod tests {
         dropped[0].connection = ConnectionState::Disconnected {
             error: "connection refused".into(),
         };
-        app.update(Msg::Machines(dropped));
+        app.update(Msg::Machines(dropped.clone()));
         press(&mut app, KeyCode::Char('I'));
         let asks = |app: &App| -> Vec<_> { app.waiting().iter().map(|w| w.request()).collect() };
         let at = asks(&app)
@@ -819,12 +819,19 @@ mod tests {
         assert_eq!(asks(&app)[at].key, key("v", "s1"));
         press(&mut app, KeyCode::Char('a'));
         fake::type_text(&mut app, "9000");
+        let to_devbox = |sent: Vec<Effect>| {
+            assert!(
+                matches!(&sent[..], [Effect::Send { host_id, .. }] if *host_id == HostId::new("devbox")),
+                "{sent:?}"
+            );
+        };
         app.update(Msg::Machines(connected));
-        let sent = press(&mut app, KeyCode::Enter);
-        assert!(
-            matches!(&sent[..], [Effect::Send { host_id, .. }] if *host_id == HostId::new("devbox")),
-            "{sent:?}"
-        );
+        to_devbox(press(&mut app, KeyCode::Enter));
+        // The other way round: the hub refuses it, the host's queue holds it until it is back.
+        press(&mut app, KeyCode::Char('a'));
+        fake::type_text(&mut app, "9000");
+        app.update(Msg::Machines(dropped));
+        to_devbox(press(&mut app, KeyCode::Enter));
     }
 
     #[test]
