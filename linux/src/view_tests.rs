@@ -7093,6 +7093,14 @@ pub(crate) fn tasks_window() -> (MainWindow, Sent, Opened) {
                 tasks: listed.borrow().clone(),
             }),
             CommandBody::ListTasks => Ok(CommandResult::Tasks { tasks: Vec::new() }),
+            CommandBody::ListLedger if host_id.as_str() == "home-hub" => {
+                Ok(CommandResult::Ledger {
+                    entries: crate::tasks::ledger_fixtures::entries(),
+                })
+            }
+            CommandBody::ListLedger => Ok(CommandResult::Ledger {
+                entries: Vec::new(),
+            }),
             CommandBody::StartTask { task_id, .. } if task_id == "7004" => {
                 let refused = herder_protocol::ErrorInfo {
                     code: ErrorCode::Conflict,
@@ -7118,7 +7126,13 @@ pub(crate) fn tasks_window() -> (MainWindow, Sent, Opened) {
             }
             _ => crate::jobs::fixtures::answer(&command).ok_or_else(|| "unsupported".to_owned()),
         };
-        if matches!(command, CommandBody::StartTask { .. }) {
+        // What changes tasks: Start, and the ledger's commands, which Tasks never sends.
+        if matches!(
+            command,
+            CommandBody::StartTask { .. }
+                | CommandBody::PutLedgerEntry { .. }
+                | CommandBody::DeleteLedgerEntry { .. }
+        ) {
             log.borrow_mut().push((host_id, command));
         }
         Box::pin(async move { answer })
@@ -7166,6 +7180,20 @@ fn find_task_button(window: &MainWindow, title: &str, label: &str) -> Option<gtk
         })
 }
 
+/// Activates the row on Tasks whose title is `title`.
+fn activate_task_row(window: &MainWindow, title: &str) {
+    let mut rows: Vec<adw::ActionRow> = Vec::new();
+    crate::window::find_all_for_test(&window.tasks_page_for_test(), &mut rows);
+    rows.iter()
+        .find(|row| {
+            let mut texts = Vec::new();
+            crate::window::collect_labels_for_test(row.upcast_ref(), &mut texts);
+            texts.first().is_some_and(|t| t == title)
+        })
+        .unwrap_or_else(|| panic!("the row of {title}"))
+        .emit_by_name::<()>("activated", &[]);
+}
+
 pub(crate) fn press_task(window: &MainWindow, title: &str, label: &str) {
     task_button(window, title, label)
         .downcast::<gtk::Button>()
@@ -7187,22 +7215,27 @@ fn tasks_lists_both_sections_by_project_with_every_state() {
             .position(|t| t == wanted)
             .unwrap_or_else(|| panic!("{wanted} in {texts:?}"))
     };
-    // Assigned to me first, its herder project before the unlinked tracker project.
+    // The native tasks under way first, then Assigned to me, its herder project before the
+    // unlinked tracker project, For the agent, and the finished native tasks last.
+    assert!(at("Under way") < at("Fix the flaky checkout test"));
+    assert!(at("Fix the flaky checkout test") < at("Assigned to me"));
     assert!(at("Assigned to me") < at("herder"));
     assert!(at("herder") < at("Fix the login redirect"));
     assert!(at("Fix the login redirect") < at("Jira · WEB"));
     assert!(at("Jira · WEB") < at("Cache the avatars"));
     assert!(at("Cache the avatars") < at("For the agent"));
     assert!(at("For the agent") < at("Add a dark mode toggle"));
+    assert!(at("Add a dark mode toggle") < at("Done"));
+    assert!(at("Done") < at("Update the pricing table"));
     for wanted in [
-        "2 assigned to you · 6 for the agent",
+        "5 under way · 2 assigned to you · 4 for the agent",
         "Feeds no herder project",
-        "New · WEB · on home-hub",
-        "Running · Website · on home-hub",
-        "Queued · Website · on home-hub",
-        "PR open · Website · on home-hub",
-        "Failed · Website · on home-hub · the run ended without a pull request",
-        "Closed in tracker · Website · on home-hub",
+        "Jira · New · WEB · on home-hub",
+        "Jira · PR open · on home-hub",
+        "Basecamp · Running · Website · on home-hub",
+        "Basecamp · Queued · Website · on home-hub",
+        "Basecamp · Failed · Website · on home-hub · the run ended without a pull request",
+        "Basecamp · Closed in tracker · Website · on home-hub",
     ] {
         assert!(has(&texts, wanted), "{wanted} in {texts:?}");
     }
@@ -7218,7 +7251,7 @@ fn a_task_links_to_its_session_pull_request_and_page_and_starts_when_not_running
     // Start sits on every task but the queued and running ones.
     for title in [
         "Fix the login redirect",
-        "Update the pricing table",
+        "Cache the avatars",
         "Retire the old API keys",
     ] {
         task_button(&window, title, "Start");
@@ -7229,24 +7262,15 @@ fn a_task_links_to_its_session_pull_request_and_page_and_starts_when_not_running
             "{title} has no Start"
         );
     }
-    press_task(&window, "Update the pricing table", "Pull request");
+    press_task(&window, "Cache the avatars", "Pull request");
     assert_eq!(
         opened.borrow().last().map(String::as_str),
         Some("https://github.com/herder-sh/herder/pull/1400")
     );
-    let mut rows: Vec<adw::ActionRow> = Vec::new();
-    crate::window::find_all_for_test(&window.tasks_page_for_test(), &mut rows);
-    rows.iter()
-        .find(|row| {
-            let mut texts = Vec::new();
-            crate::window::collect_labels_for_test(row.upcast_ref(), &mut texts);
-            texts.first().is_some_and(|t| t == "Index the search page")
-        })
-        .expect("the row")
-        .emit_by_name::<()>("activated", &[]);
+    activate_task_row(&window, "Fix the login redirect");
     assert_eq!(
         opened.borrow().last().map(String::as_str),
-        Some("https://acme.atlassian.net/browse/WEB-40")
+        Some("https://acme.atlassian.net/browse/WEB-12")
     );
     press_task(&window, "Add a dark mode toggle", "Session");
     until("the session", || {
@@ -7254,6 +7278,83 @@ fn a_task_links_to_its_session_pull_request_and_page_and_starts_when_not_running
         window.shows_session()
     });
     assert_eq!(window.section_for_test(), crate::lists::Section::Board);
+}
+
+#[gtk::test]
+fn a_native_task_shows_its_detail_read_only_and_holds_the_items_it_references() {
+    let (window, sent, opened) = tasks_window();
+    until("the native tasks", || {
+        settle(Duration::from_millis(10));
+        has(&window.tasks_texts(), "Fix the flaky checkout test")
+    });
+    let texts = window.tasks_texts();
+    for wanted in [
+        "Waits on a pull request · on home-hub",
+        "Waits on your answer · on home-hub",
+        "Stalled · on home-hub",
+        "Blocked",
+        "Open",
+        "Tracker not updated · on home-hub",
+        "Dropped",
+        "Couldn’t update Basecamp 7003. Your Basecamp account can’t reach that project.",
+        "Completes · Jira · New",
+        "Completes · Basecamp · PR open",
+        "Related · Link",
+        "From 2 of your messages in the agent’s chat",
+    ] {
+        assert!(has(&texts, wanted), "{wanted} in {texts:?}");
+    }
+    // An item a native task references is no row of its own: "Index the search page" and
+    // "Update the pricing table" are each one native task, with no Start.
+    let mut rows: Vec<adw::ActionRow> = Vec::new();
+    crate::window::find_all_for_test(&window.tasks_page_for_test(), &mut rows);
+    let startable = |title: &str| {
+        rows.iter().any(|row| {
+            let mut texts = Vec::new();
+            crate::window::collect_labels_for_test(row.upcast_ref(), &mut texts);
+            texts.first().is_some_and(|t| t == title) && texts.iter().any(|t| t == "Start")
+        })
+    };
+    assert!(startable("Fix the login redirect"));
+    for title in ["Index the search page", "Update the pricing table"] {
+        assert!(!startable(title), "{title} is no tracker row");
+    }
+    // Its references and evidence open their pages.
+    activate_task_row(&window, "Checkout test fails on Mondays");
+    assert_eq!(
+        opened.borrow().last().map(String::as_str),
+        Some("https://github.com/herder-sh/demo/issues/88")
+    );
+    activate_task_row(&window, "https://github.com/herder-sh/demo/pull/1400");
+    assert_eq!(
+        opened.borrow().last().map(String::as_str),
+        Some("https://github.com/herder-sh/demo/pull/1400")
+    );
+    // Opening one, its session opens in herder; nothing on it changes the task.
+    let mut expanders: Vec<adw::ExpanderRow> = Vec::new();
+    crate::window::find_all_for_test(&window.tasks_page_for_test(), &mut expanders);
+    let checkout = expanders
+        .iter()
+        .find(|row| row.title() == "Fix the flaky checkout test")
+        .expect("the native task");
+    checkout.set_expanded(true);
+    let mut buttons: Vec<gtk::Button> = Vec::new();
+    crate::window::find_all_for_test(checkout.upcast_ref(), &mut buttons);
+    let labels: Vec<String> = buttons
+        .iter()
+        .filter_map(|b| b.label().map(|l| l.to_string()))
+        .collect();
+    assert_eq!(labels, ["Open"], "only its session opens");
+    buttons
+        .iter()
+        .find(|b| b.label().as_deref() == Some("Open"))
+        .expect("its session")
+        .emit_clicked();
+    until("the session", || {
+        settle(Duration::from_millis(10));
+        window.shows_session()
+    });
+    assert!(sent.borrow().is_empty(), "{:?}", sent.borrow());
 }
 
 #[gtk::test]
@@ -7266,7 +7367,7 @@ fn start_runs_a_task_and_asks_for_the_project_of_an_unlinked_one() {
     press_task(&window, "Fix the login redirect", "Start");
     until("it queued", || {
         settle(Duration::from_millis(10));
-        has(&window.tasks_texts(), "Queued · WEB · on home-hub")
+        has(&window.tasks_texts(), "Jira · Queued · WEB · on home-hub")
     });
     // An unlinked task's Start is a menu of the herder projects.
     let menu = task_button(&window, "Cache the avatars", "Start")
@@ -7328,10 +7429,159 @@ fn a_project_counts_its_open_agent_tasks_and_opens_them() {
     assert!(has(&texts, "Only herder’s tasks"), "{texts:?}");
     assert!(!has(&texts, "Cache the avatars"), "{texts:?}");
     assert!(has(&texts, "Fix the login redirect"), "{texts:?}");
+    // And the native tasks referencing its items, not the others.
+    assert!(has(&texts, "Index the search page"), "{texts:?}");
+    assert!(!has(&texts, "Fix the flaky checkout test"), "{texts:?}");
     // Tasks from the sidebar shows them all again.
     window.pick_for_test(crate::lists::Section::Tasks);
     assert!(has(&window.tasks_texts(), "Cache the avatars"));
     // Other projects, and other sections, show no count.
     window.pick_for_test(crate::lists::Section::Board);
     assert!(window.project_tasks_for_test().is_none());
+}
+
+/// P43.3's audit of Tasks: a hub listing 110 made-up items (native tasks and Basecamp and Jira
+/// items, three projects, long titles, every state), drawn at the top, the middle and the end:
+/// `cargo test -p herder-gtk tasks_audit_screenshots -- --ignored` writes them to
+/// `docs/screenshots/p43-3-audit/`.
+#[gtk::test]
+#[ignore = "writes the audit's screenshots; needs a display"]
+fn tasks_audit_screenshots() {
+    use herder_protocol::{LedgerStatus, LedgerWait, TaskSection, TaskState, Tracker};
+    crate::theme::load();
+    if let Some(settings) = gtk::Settings::default() {
+        settings.set_gtk_enable_animations(false);
+    }
+    let words = [
+        "Fix the checkout redirect when a coupon expires during payment",
+        "Move the nightly export off the old cron box",
+        "Translate the onboarding emails",
+        "Investigate why the search index rebuild takes four hours on Sundays",
+        "Add a dark mode toggle",
+        "Retire the legacy API keys for the partner sandbox",
+        "Update the pricing table",
+        "Write the incident review for the 12 December outage",
+        "Speed up the dashboard's first paint",
+        "Tidy the docs sidebar",
+        "Rotate the staging database password",
+    ];
+    let projects = ["p-site", "p-app", "p-ops"];
+    let states = [
+        TaskState::New,
+        TaskState::Queued,
+        TaskState::Running,
+        TaskState::PrOpen,
+        TaskState::Failed,
+        TaskState::ClosedInTracker,
+    ];
+    let mut tasks = Vec::new();
+    for i in 0..66 {
+        let tracker = if i % 2 == 0 {
+            Tracker::Basecamp
+        } else {
+            Tracker::Jira
+        };
+        let id = match tracker {
+            Tracker::Basecamp => format!("{}", 8000 + i),
+            Tracker::Jira => format!("WEB-{}", 100 + i),
+        };
+        let section = if i % 3 == 0 {
+            TaskSection::AssignedToMe
+        } else {
+            TaskSection::ForTheAgent
+        };
+        let project = (i % 7 != 0).then(|| projects[i % 3]);
+        tasks.push(crate::tasks::fixtures::task(
+            tracker,
+            &id,
+            &format!("{} ({})", words[i % words.len()], i),
+            section,
+            project,
+            states[i % states.len()],
+        ));
+    }
+    let statuses = [
+        LedgerStatus::Open,
+        LedgerStatus::Active,
+        LedgerStatus::Blocked,
+        LedgerStatus::Done,
+        LedgerStatus::Dropped,
+    ];
+    let mut entries = Vec::new();
+    for i in 0..44 {
+        let mut entry = crate::tasks::ledger_fixtures::entry(
+            &format!("n-{i}"),
+            &format!("{} — native {}", words[(i + 3) % words.len()], i),
+            statuses[i % statuses.len()],
+            i as i64,
+        );
+        entry.stalled = i % 9 == 1;
+        if entry.spec.status == LedgerStatus::Blocked {
+            entry.spec.blocked_on = Some(Box::new(if i % 2 == 0 {
+                LedgerWait::Text {
+                    text: "the vendor's reply".to_owned(),
+                }
+            } else {
+                LedgerWait::Pr {
+                    url: "https://github.com/herder-sh/demo/pull/77".to_owned(),
+                }
+            }));
+        }
+        entries.push(entry);
+    }
+    adw::init().expect("libadwaita initializes");
+    let window = MainWindow::new(None);
+    window.set_sender(Rc::new(move |_host: HostId, command| {
+        let answer: Result<CommandResult, String> = match &command {
+            CommandBody::ListTasks => Ok(CommandResult::Tasks {
+                tasks: tasks.clone(),
+            }),
+            CommandBody::ListLedger => Ok(CommandResult::Ledger {
+                entries: entries.clone(),
+            }),
+            _ => crate::jobs::fixtures::answer(&command).ok_or_else(|| "unsupported".to_owned()),
+        };
+        Box::pin(async move { answer })
+    }));
+    window.set_ops(Rc::new(FakeOps(Rc::default(), Rc::default())));
+    let mut machines = jobs_fleet();
+    for machine in &mut machines {
+        if machine.name == "devbox" {
+            machine.projects = [
+                ("p-site", "website"),
+                ("p-app", "mobile-app"),
+                ("p-ops", "ops"),
+            ]
+            .into_iter()
+            .map(|(id, name)| {
+                serde_json::from_value(serde_json::json!({
+                    "project_id": id, "name": name, "paths": [format!("/home/me/{name}")],
+                }))
+                .expect("a project")
+            })
+            .collect();
+        }
+    }
+    window.show_machines(&machines);
+    window.pick_for_test(crate::lists::Section::Tasks);
+    window.root().present();
+    window.set_size(1280, 1000);
+    adw::StyleManager::default().set_color_scheme(adw::ColorScheme::ForceDark);
+    settle(Duration::from_millis(1500));
+    let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../docs/screenshots/p43-3-audit");
+    std::fs::create_dir_all(&dir).expect("the dir");
+    let mut scrolls: Vec<gtk::ScrolledWindow> = Vec::new();
+    crate::window::find_all_for_test(&window.tasks_page_for_test(), &mut scrolls);
+    let scroll = scrolls.first().expect("the list").vadjustment();
+    for (name, at) in [("top", 0.0), ("middle", 0.45), ("end", 1.0)] {
+        scroll.set_value((scroll.upper() - scroll.page_size()) * at);
+        settle(Duration::from_millis(600));
+        crate::screenshots::capture(&window.root(), &dir.join(format!("{name}.png")));
+    }
+    eprintln!(
+        "list height {} px for a {} px page",
+        scroll.upper(),
+        scroll.page_size()
+    );
 }

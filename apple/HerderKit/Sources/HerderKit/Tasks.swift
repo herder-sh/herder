@@ -1,22 +1,36 @@
 import Herder
 import SwiftUI
 
-// Tasks (docs/specs/trackers.md, "Where people see it"), as the Linux app's `tasks.rs`: the
-// Basecamp to-dos and Jira issues of every hub this device is on, in two sections, Assigned to
-// me and For the agent, each grouped by herder project with the tracker projects no herder
-// project takes tasks from last. Each task shows its tracker, title and state, links to its
-// session and pull request, opens its page, and has Start while it is not running; one of an
-// unlinked tracker project asks which herder project to run it in.
+// Tasks (docs/specs/agent-todos.md, "One list of tasks"), as the Linux app's `tasks.rs`: one
+// list of the person's native tasks, which their agent keeps in its ledger, and the Basecamp
+// to-dos and Jira issues of every hub this device is on that no native task references. It is
+// in sections: Under way, the native tasks not finished; Assigned to me and For the agent, the
+// tracker items, each grouped by herder project with the tracker projects no herder project
+// takes tasks from last; and Done, the finished native tasks.
 //
-// Nothing pushes tasks to the apps: the hubs are asked with `list_tasks` when Tasks or a
-// project's list shows, on pull to refresh, every 30 seconds while either shows, and after a
-// Start.
+// A native task is read-only here: the agent owns it. Its row shows its goal, status, whether
+// it stalled and what it waits on; opened, its sessions, references, evidence, the message it
+// came from and a write-back that failed. A tracker item shows its tracker, title and state,
+// links to its session and pull request, opens its page, and has Start while it is not
+// running; one of an unlinked tracker project asks which herder project to run it in. An item
+// a native task references shows only as that task's reference.
+//
+// Nothing pushes tasks to the apps: the hubs are asked with `list_ledger` and `list_tasks` when
+// Tasks or a project's list shows, on pull to refresh, every 30 seconds while either shows,
+// and after a Start.
 
 /// A task as a hub listed it.
 struct HubTask: Identifiable {
     let hub: HostId
     let task: TrackerTask
     var id: String { "\(hub)/\(task.task.tracker.slug)/\(task.task.taskId)" }
+}
+
+/// A native task as a hub listed it: an entry of the person's agent's ledger.
+struct HubEntry: Identifiable {
+    let hub: HostId
+    let entry: LedgerEntry
+    var id: String { "\(hub)/\(entry.entryId)" }
 }
 
 /// A section's tasks of one herder project, or of one tracker project no herder project takes
@@ -76,10 +90,10 @@ enum TaskWords {
         state != .queued && state != .running
     }
 
-    /// What a task's row says under its title: its state, the tracker project when the group
-    /// does not say it, the hub when there are several, and why it failed.
+    /// What a task's row says under its title: its tracker, its state, the tracker project
+    /// when the group does not say it, the hub when there are several, and why it failed.
     static func status(_ task: HubTask, hub: String?) -> String {
-        var parts = [Self.state(task.task.state).text]
+        var parts = [task.task.task.tracker.name, Self.state(task.task.state).text]
         if task.task.projectId != nil { parts.append(task.task.trackerProjectName) }
         if let hub { parts.append("on \(hub)") }
         if task.task.state == .failed, let message = task.task.message { parts.append(message) }
@@ -126,8 +140,8 @@ enum TaskWords {
         count == 1 ? "1 agent task" : "\(count) agent tasks"
     }
 
-    /// Why a Start failed, in plain words: the hub's reason as a sentence after what failed.
-    static func startError(title: String, why: String) -> String {
+    /// `why` as a sentence: capitalised, with its full stop.
+    private static func sentence(_ why: String) -> String {
         var sentence = why.trimmingCharacters(in: .whitespacesAndNewlines)
         if let first = sentence.first {
             sentence = first.uppercased() + sentence.dropFirst()
@@ -135,7 +149,144 @@ enum TaskWords {
         if !(sentence.hasSuffix(".") || sentence.hasSuffix("!") || sentence.hasSuffix("?")) {
             sentence += "."
         }
-        return "Couldn’t start “\(title)”. \(sentence)"
+        return sentence
+    }
+
+    /// Why a Start failed, in plain words: the hub's reason as a sentence after what failed.
+    static func startError(title: String, why: String) -> String {
+        "Couldn’t start “\(title)”. \(sentence(why))"
+    }
+
+    /// What Start on a tracker item sends its hub: P42's `start_task`, a hand run of it. This
+    /// is the one place that decides what Start does (the spec's open question).
+    static func startCommand(_ task: HubTask, projectId: ProjectId?) -> CommandBody {
+        .startTask(tracker: task.task.task.tracker, taskId: task.task.task.taskId, projectId: projectId)
+    }
+
+    // MARK: Native tasks
+
+    /// A native task's status word, and its dot's tone.
+    static func native(_ status: LedgerStatus) -> (text: String, tone: Tone) {
+        switch status {
+        case .open: ("Open", .neutral)
+        case .active: ("Active", .success)
+        case .blocked: ("Blocked", .warning)
+        case .done: ("Done", .info)
+        case .dropped: ("Dropped", .neutral)
+        }
+    }
+
+    /// A native task's dot: a stalled one's is red, else its status's.
+    static func nativeTone(_ entry: LedgerEntry) -> Tone {
+        entry.stalled ? .danger : native(entry.spec.status).tone
+    }
+
+    /// Whether a native task is finished: done or dropped.
+    static func finished(_ status: LedgerStatus) -> Bool {
+        status == .done || status == .dropped
+    }
+
+    /// What a native task waits on, in plain words.
+    static func waitsOn(_ wait: LedgerWait) -> String {
+        switch wait {
+        case .session: "Waits on a session"
+        case .question: "Waits on your answer"
+        case .pr: "Waits on a pull request"
+        case .text(let text): "Waits on \(text.trimmingCharacters(in: .whitespacesAndNewlines))"
+        case .unknown: "Waits on something"
+        }
+    }
+
+    /// Why a write-back to a tracker did not happen, for the person; nil for one that did.
+    static func writeBackFailure(_ writeBack: LedgerWriteBack) -> String? {
+        guard case .failed(let reason) = writeBack.state else { return nil }
+        return "Couldn’t update \(writeBack.task.tracker.name) \(writeBack.task.taskId). \(sentence(reason))"
+    }
+
+    /// What a native task's row says under its goal, beside its status: whether it stalled,
+    /// what it waits on, that a tracker was not updated, and its hub when there are several.
+    static func nativeStatus(_ entry: HubEntry, hub: String?) -> String {
+        let task = entry.entry
+        var parts: [String] = []
+        if task.stalled { parts.append("Stalled") }
+        if let wait = task.spec.blockedOn { parts.append(waitsOn(wait)) }
+        if task.writeBacks.contains(where: { writeBackFailure($0) != nil }) { parts.append("Tracker not updated") }
+        if let hub { parts.append("on \(hub)") }
+        return parts.joined(separator: " · ")
+    }
+
+    /// Whether `entry` references the tracker item `item`, in either role.
+    static func references(_ entry: LedgerEntry, _ item: TaskRef) -> Bool {
+        entry.spec.refs.contains { ref in
+            if case .task(let task) = ref.target { return task.tracker == item.tracker && task.taskId == item.taskId }
+            return false
+        }
+    }
+
+    /// The tracker items no native task references, in their order: a referenced one shows
+    /// only as its task's reference.
+    static func unreferenced(_ tasks: [HubTask], entries: [HubEntry]) -> [HubTask] {
+        tasks.filter { task in !entries.contains { references($0.entry, task.task.task) } }
+    }
+
+    /// The native tasks Tasks shows, under way and finished (of the herder project `only`, when
+    /// given: those referencing one of its tracker items). Those under way keep the order their
+    /// hub listed them in; the finished ones are last changed first.
+    static func native(_ entries: [HubEntry], tasks: [HubTask],
+                       only: ProjectId?) -> (underWay: [HubEntry], done: [HubEntry]) {
+        let shown = entries.filter { entry in
+            guard let only else { return true }
+            return tasks.contains { $0.task.projectId == only && references(entry.entry, $0.task.task) }
+        }
+        let done = shown.filter { finished($0.entry.spec.status) }.sorted { a, b in
+            (Timestamp.date(a.entry.updatedAt) ?? .distantPast) > (Timestamp.date(b.entry.updatedAt) ?? .distantPast)
+        }
+        return (shown.filter { !finished($0.entry.spec.status) }, done)
+    }
+
+    /// A reference's role, as its row says it.
+    static func role(_ role: LedgerRefRole) -> String {
+        switch role {
+        case .completes: "Completes"
+        case .related: "Related"
+        }
+    }
+
+    /// A reference's row: its title, what it says under it, and the page it opens. A tracker
+    /// item takes its title and state from its listing when it has none of its own.
+    static func reference(_ ref: LedgerRef, tasks: [HubTask]) -> (title: String, subtitle: String, url: String) {
+        switch ref.target {
+        case .task(let item):
+            let listed = tasks.first { $0.task.task.tracker == item.tracker && $0.task.task.taskId == item.taskId }
+            var parts = [role(ref.role), item.tracker.name]
+            if let listed { parts.append(state(listed.task.state).text) }
+            return (ref.title ?? listed?.task.title ?? "\(item.tracker.name) \(item.taskId)",
+                    parts.joined(separator: " · "), item.url)
+        case .url(let url):
+            return (ref.title ?? url, "\(role(ref.role)) · Link", url)
+        }
+    }
+
+    /// Where a native task came from: the person's messages in their agent's chat, which it
+    /// does not link to one by one. Nil when it names none.
+    static func from(_ count: Int) -> String? {
+        switch count {
+        case 0: nil
+        case 1: "From your message in the agent’s chat"
+        default: "From \(count) of your messages in the agent’s chat"
+        }
+    }
+
+    /// A piece of evidence's row: what it says, what kind it is, and the page it opens, if
+    /// any. Nil for a kind newer than this build.
+    static func evidence(_ evidence: LedgerEvidence) -> (text: String, kind: String, url: String?)? {
+        switch evidence {
+        case .pr(let url): return (text: url, kind: "Pull request", url: url)
+        case .deploy(let url): return (text: url, kind: "Deploy", url: url)
+        case .answer(let text): return (text: text, kind: "Answer", url: nil)
+        case .other(let text): return (text: text, kind: "Evidence", url: nil)
+        case .unknown: return nil
+        }
     }
 }
 
@@ -146,8 +297,10 @@ final class FleetTasks {
 
     static let shared = FleetTasks()
 
-    /// What each hub last answered.
+    /// What each hub last answered to `list_tasks`.
     private(set) var read: [HostId: Load<[TrackerTask]>] = [:]
+    /// What each hub last answered to `list_ledger`: the person's native tasks.
+    private(set) var ledger: [HostId: Load<[LedgerEntry]>] = [:]
     /// The tasks being started, by `HubTask.id`.
     private(set) var starting: Set<String> = []
 
@@ -159,10 +312,28 @@ final class FleetTasks {
         }
     }
 
-    /// Asks each of `hubs` for its tasks. A hub too old for tasks has none; a failure to ask
-    /// again keeps what it listed before.
+    /// Every native task `hubs` last listed, in their order.
+    func entries(hubs: [HostId]) -> [HubEntry] {
+        hubs.flatMap { hub -> [HubEntry] in
+            guard case .loaded(let entries)? = ledger[hub] else { return [] }
+            return entries.map { HubEntry(hub: hub, entry: $0) }
+        }
+    }
+
+    /// Asks each of `hubs` for its native tasks and its tasks. A hub too old for them has none;
+    /// a failure to ask again keeps what it listed before.
     func refresh(hubs: [HostId], send: Send) async {
         for hub in hubs {
+            do {
+                guard case .ledger(let entries) = try await send(hub, .listLedger) else {
+                    throw HerderError.Local(detail: "the hub did not list its tasks")
+                }
+                ledger[hub] = .loaded(entries)
+            } catch let error as HerderError where error.needsNewerHerder {
+                ledger[hub] = .loaded([])
+            } catch {
+                if case .loaded? = ledger[hub] {} else { ledger[hub] = .failed(describe(error)) }
+            }
             do {
                 guard case .tasks(let tasks) = try await send(hub, .listTasks) else {
                     throw HerderError.Local(detail: "the hub did not list its tasks")
@@ -183,7 +354,7 @@ final class FleetTasks {
         starting.insert(task.id)
         defer { starting.remove(task.id) }
         let ref = task.task.task
-        let answer = try await send(task.hub, .startTask(tracker: ref.tracker, taskId: ref.taskId, projectId: projectId))
+        let answer = try await send(task.hub, TaskWords.startCommand(task, projectId: projectId))
         if case .task(let started) = answer, case .loaded(var tasks)? = read[task.hub],
            let index = tasks.firstIndex(where: { $0.task.tracker == ref.tracker && $0.task.taskId == ref.taskId }) {
             tasks[index] = started
@@ -201,6 +372,17 @@ extension Fleet {
     /// Every task the hubs last listed.
     var trackerTasks: [HubTask] {
         FleetTasks.shared.tasks(hubs: taskHubs.map(\.hostId))
+    }
+
+    /// Every native task the hubs last listed.
+    var nativeTasks: [HubEntry] {
+        FleetTasks.shared.entries(hubs: taskHubs.map(\.hostId))
+    }
+
+    /// A session's name, as the machines list it: its title, its task, or "Session".
+    func sessionName(_ sessionId: SessionId) -> String {
+        let head = machines.lazy.flatMap(\.sessions).first { $0.sessionId == sessionId }
+        return head?.title ?? head?.task ?? "Session"
     }
 
     /// Asks the hubs for their tasks.
@@ -266,11 +448,15 @@ struct TasksView: View {
         let model = FleetTasks.shared
         let hubs = fleet.taskHubs
         let several = hubs.count > 1
-        let shown = TaskWords.sections(fleet.trackerTasks, projectName: fleet.projectName, only: only)
+        let tasks = fleet.trackerTasks
+        let entries = fleet.nativeTasks
+        let native = TaskWords.native(entries, tasks: tasks, only: only)
+        let shown = TaskWords.sections(TaskWords.unreferenced(tasks, entries: entries),
+                                       projectName: fleet.projectName, only: only)
         let projects = JobSheet.projects(fleet)
         if hubs.isEmpty {
             EmptyState(symbol: TaskWords.symbol, title: "Tasks need a hub",
-                       message: "Basecamp to-dos and Jira issues come through a hub with the integrations on.")
+                       message: "Your agent’s tasks, Basecamp to-dos and Jira issues come through a hub.")
                 .frame(maxWidth: .infinity, minHeight: 240)
         } else {
             if let only {
@@ -284,15 +470,17 @@ struct TasksView: View {
                 }
             }
             ForEach(hubs, id: \.hostId) { hub in
-                if case .failed(let why)? = model.read[hub.hostId] {
-                    Callout(tone: .danger, title: "Couldn’t list the tasks on \(hub.name)", message: why) {
+                let whys = Self.failures(model, hub: hub.hostId)
+                if !whys.isEmpty {
+                    Callout(tone: .danger, title: "Couldn’t list the tasks on \(hub.name)", message: whys) {
                         Button("Try again") { Task { await fleet.refreshTasks() } }.buttonStyle(.secondary)
                     }
                 }
             }
-            if hubs.allSatisfy({ model.read[$0.hostId] == nil }) {
+            if hubs.allSatisfy({ model.read[$0.hostId] == nil && model.ledger[$0.hostId] == nil }) {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity, minHeight: 120)
             } else {
+                nativeSection("Under way", native.underWay, empty: "No tasks under way", tasks: tasks, hubs: hubs)
                 ForEach(shown) { section in
                     VStack(alignment: .leading, spacing: Space.p12) {
                         Text(TaskWords.title(section.section)).font(Theme.heading).foregroundStyle(Theme.text)
@@ -309,6 +497,33 @@ struct TasksView: View {
                             }
                         }
                     }
+                }
+                if !native.done.isEmpty {
+                    nativeSection("Done", native.done, empty: nil, tasks: tasks, hubs: hubs)
+                }
+            }
+        }
+    }
+
+    /// Why a hub's lists failed, as one message; empty when neither did.
+    private static func failures(_ model: FleetTasks, hub: HostId) -> String {
+        var whys: [String] = []
+        if case .failed(let why)? = model.ledger[hub] { whys.append(why) }
+        if case .failed(let why)? = model.read[hub], !whys.contains(why) { whys.append(why) }
+        return whys.joined(separator: " ")
+    }
+
+    /// A section of native tasks, under its heading.
+    private func nativeSection(_ title: String, _ entries: [HubEntry], empty: String?,
+                               tasks: [HubTask], hubs: [Machine]) -> some View {
+        VStack(alignment: .leading, spacing: Space.p12) {
+            Text(title).font(Theme.heading).foregroundStyle(Theme.text)
+            SettingsGroup {
+                if entries.isEmpty, let empty { EmptyRow(text: empty) }
+                ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+                    if index > 0 { RowDivider() }
+                    NativeTaskRow(entry: entry, hub: hubs.count > 1 ? hubs.first { $0.hostId == entry.hub }?.name : nil,
+                                  tasks: tasks, fleet: fleet) { host, session in open(host: host, session: session) }
                 }
             }
         }
@@ -363,6 +578,89 @@ struct TasksView: View {
         let machine = lists.first { $0.hostId == host } ?? lists.first
         let key = SessionKey(hostId: machine?.hostId ?? host, sessionId: session)
         if let url = URL(string: ShortcutActions.link(key)) { openURL(url) }
+    }
+}
+
+/// A native task: its goal, status, whether it stalled and what it waits on; opened, its
+/// sessions, references, evidence, the message it came from, and each write-back that failed.
+/// Nothing on it changes the task: the agent owns it.
+// screen: native-task
+struct NativeTaskRow: View {
+    let entry: HubEntry
+    let hub: String?
+    let tasks: [HubTask]
+    let fleet: Fleet
+    let openSession: (HostId, SessionId) -> Void
+    @State private var expanded = false
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        let spec = entry.entry.spec
+        VStack(alignment: .leading, spacing: 0) {
+            DataRow(title: spec.goal, subtitle: TaskWords.nativeStatus(entry, hub: hub),
+                    open: { withAnimation(Motion.quick) { expanded.toggle() } }) {
+                Image(systemName: TaskWords.symbol)
+                    .foregroundStyle(Theme.tertiary)
+                    .frame(width: 28)
+            } accessories: {
+                HStack(spacing: Space.p6) {
+                    Circle().fill(TaskWords.nativeTone(entry.entry).foreground).frame(width: 6, height: 6)
+                    Text(TaskWords.native(spec.status).text).font(Theme.meta).foregroundStyle(Theme.secondary)
+                }
+                .accessibilityElement(children: .combine)
+            }
+            .accessibilityIdentifier("native-task-\(entry.entry.entryId)")
+            if expanded {
+                VStack(alignment: .leading, spacing: 0) { detail }
+                    .padding(.leading, Space.p20)
+            }
+        }
+    }
+
+    @ViewBuilder private var detail: some View {
+        let spec = entry.entry.spec
+        ForEach(Array(entry.entry.writeBacks.compactMap(TaskWords.writeBackFailure).enumerated()), id: \.offset) { _, failure in
+            DataRow(title: failure, subtitle: "Its tracker was left as it was") {
+                Image(systemName: "exclamationmark.triangle").foregroundStyle(Tone.danger.foreground).frame(width: 20)
+            } accessories: { EmptyView() }
+        }
+        ForEach(spec.sessions, id: \.sessionId) { session in
+            DataRow(title: fleet.sessionName(session.sessionId), subtitle: "A session on this task") {
+                Image(systemName: "terminal").foregroundStyle(Theme.tertiary).frame(width: 20)
+            } accessories: {
+                Button("Open") { openSession(session.hostId, session.sessionId) }
+                    .buttonStyle(.secondary)
+                    .help("Open the session in herder")
+            }
+        }
+        ForEach(Array(spec.refs.enumerated()), id: \.offset) { _, ref in
+            let shown = TaskWords.reference(ref, tasks: tasks)
+            DataRow(title: shown.title, subtitle: shown.subtitle,
+                    open: { if let url = URL(string: shown.url) { openURL(url) } }) {
+                if case .task(let item) = ref.target {
+                    IntegrationLogo(integration: item.tracker.integration, size: 20)
+                } else {
+                    Image(systemName: "link").foregroundStyle(Theme.tertiary).frame(width: 20)
+                }
+            } accessories: { EmptyView() }
+            .help(shown.url)
+        }
+        ForEach(Array(spec.evidence.compactMap(TaskWords.evidence).enumerated()), id: \.offset) { _, evidence in
+            DataRow(title: evidence.text, subtitle: evidence.kind, open: opener(evidence.url)) {
+                Image(systemName: "checkmark.seal").foregroundStyle(Theme.tertiary).frame(width: 20)
+            } accessories: { EmptyView() }
+        }
+        if let from = TaskWords.from(spec.from.count) {
+            DataRow(title: from, subtitle: "Tell the agent there to change this task") {
+                Image(systemName: "bubble.left").foregroundStyle(Theme.tertiary).frame(width: 20)
+            } accessories: { EmptyView() }
+        }
+    }
+
+    /// Opens a piece of evidence's page; nil for one with none.
+    private func opener(_ page: String?) -> (() -> Void)? {
+        guard let page, let url = URL(string: page) else { return nil }
+        return { openURL(url) }
     }
 }
 
