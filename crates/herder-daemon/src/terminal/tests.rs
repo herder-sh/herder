@@ -187,6 +187,70 @@ async fn a_shell_exit_closes_the_terminal_and_updates_the_list() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_background_job_does_not_keep_its_shell_s_terminal_open() {
+    let f = fixture();
+    let outbox = Arc::new(Outbox::default());
+    let terminal_id = f.open(&outbox);
+    f.next_list().await;
+    // Outlives the shell, writing to the terminal all the while, then says so in a file.
+    let survived = f.dir.path().join("survived");
+    f.type_line(
+        &terminal_id,
+        &outbox,
+        "(i=0; while [ $i -lt 25 ]; do echo job; i=$((i+1)); sleep 0.1; done; \
+         touch survived; sleep 30) &",
+    )
+    .await;
+    // The command echoes as typed; only its output reads "last words".
+    let exited = std::time::Instant::now();
+    f.type_line(&terminal_id, &outbox, "printf 'last %s\\n' words; exit 3")
+        .await;
+    assert_eq!(f.next_closed().await, (terminal_id.clone(), Some(3)));
+    assert!(exited.elapsed() < Duration::from_secs(10), "not soon after");
+    assert_eq!(f.next_list().await, []);
+    read_until(&outbox, "last words").await;
+    while outbox.pop().is_some() {}
+    // The job runs on: closing the terminal did not stop it, and it no longer reaches clients.
+    tokio::time::timeout(TIMEOUT, async {
+        while !survived.exists() {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("the background job stopped");
+    assert!(outbox.pop().is_none(), "output after the terminal closed");
+}
+
+#[tokio::test]
+async fn an_exit_hook_s_line_comes_last_while_a_background_job_writes() {
+    let f = fixture();
+    let outbox = Arc::new(Outbox::default());
+    let mut command = CommandBuilder::new("/bin/sh");
+    command.args([
+        "-c",
+        "trap '' HUP; (i=0; while [ $i -lt 100 ]; do echo job; i=$((i+1)); sleep 0.05; done) & \
+         exit 4",
+    ]);
+    f.terminals
+        .open_install(
+            Provider::Codex,
+            command,
+            80,
+            24,
+            &outbox,
+            Box::new(|exit_code| format!("exited {exit_code:?}")),
+        )
+        .unwrap();
+    f.next_list().await;
+    assert_eq!(f.next_closed().await.1, Some(4));
+    let output = read_until(&outbox, "exited Some(4)").await;
+    assert!(output.contains("job"), "{output:?}");
+    assert!(output.ends_with("exited Some(4)"), "{output:?}");
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(outbox.pop().is_none(), "output after the last line");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn archiving_a_session_closes_its_terminals() {
     let f = fixture();
     let outbox = Arc::new(Outbox::default());

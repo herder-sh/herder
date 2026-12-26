@@ -15,15 +15,17 @@
 //!
 //! A terminal closes when its shell exits, or when an owner closes it ([`Terminals::close`]),
 //! its session is archived ([`KillOnArchive`]) or the daemon stops ([`Terminals::close_all`]),
-//! which hang the shell up. The owners' terminal list ([`Fanout::terminals_changed`]) is updated on every open and close; a close is
-//! announced first with the shell's exit code ([`Fanout::terminal_closed`]).
+//! which hang the shell up. A job the shell left in the background runs on, its output read but
+//! no longer kept or sent. The owners' terminal list ([`Fanout::terminals_changed`]) is updated
+//! on every open and close; a close is announced first with the shell's exit code
+//! ([`Fanout::terminal_closed`]).
 //!
 //! Owner-only access is enforced before commands get here, by [`crate::auth::authorize`].
 
 use std::collections::{BTreeMap, VecDeque};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, mpsc};
 
 use herder_protocol::{
     Account, AccountId, Bytes, ErrorCode, ErrorInfo, Event, EventBody, Item, ItemId, Provider,
@@ -47,6 +49,10 @@ pub fn login_shell() -> PathBuf {
         .filter(|shell| !shell.is_empty())
         .map_or_else(|| PathBuf::from("/bin/sh"), PathBuf::from)
 }
+
+/// How long a terminal's last output is waited for once its program has exited. Only a job left
+/// in the background, which may hold the terminal open for good, makes it take this long.
+const DRAIN: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// Runs once a login terminal's program exits, with its exit code; returns a last line of
 /// output for the terminal.
@@ -93,8 +99,8 @@ struct Term {
     master: Mutex<Box<dyn MasterPty + Send>>,
     /// The shell's input.
     writer: Arc<Mutex<Box<dyn Write + Send>>>,
-    /// Hangs the shell up.
-    killer: Mutex<Box<dyn ChildKiller + Send + Sync>>,
+    /// Hangs the shell up; `None` once it exited, as its process id may then be another's.
+    killer: Mutex<Option<Box<dyn ChildKiller + Send + Sync>>>,
     output: Mutex<Output>,
 }
 
@@ -103,6 +109,8 @@ struct Output {
     scrollback: VecDeque<u8>,
     /// Clients streaming the output.
     attached: Vec<Arc<Outbox>>,
+    /// Whether the last of the output is out: a background job's is dropped from then on.
+    ended: bool,
 }
 
 impl Terminals {
@@ -219,7 +227,8 @@ impl Terminals {
             .slave
             .spawn_command(command)
             .map_err(|err| internal("cannot start the terminal's program", &err))?;
-        // The program holds the only other handle to its side, so reads end once it exits.
+        // The program holds the only other handle to its side, so reads end once it exits; on
+        // Linux, once the jobs it started have too.
         drop(pair.slave);
         let reader = pair
             .master
@@ -234,7 +243,7 @@ impl Terminals {
             purpose: purpose.clone(),
             master: Mutex::new(pair.master),
             writer: Arc::new(Mutex::new(writer)),
-            killer: Mutex::new(child.clone_killer()),
+            killer: Mutex::new(Some(child.clone_killer())),
             output: Mutex::new(Output::default()),
         });
         {
@@ -250,21 +259,26 @@ impl Terminals {
         }
         info!(%terminal_id, ?purpose, "terminal opened");
         let terminals = self.clone();
+        let opened = Arc::clone(&term);
         let id = terminal_id.clone();
-        // The exit hook runs on the reader's thread: a login's adds its account, which pulls
+        // The exit hook runs on the waiting thread: a login's adds its account, which pulls
         // the skill library on the runtime, and panicked there without one.
         let runtime = tokio::runtime::Handle::try_current().ok();
-        let spawned = std::thread::Builder::new()
-            .name(format!("terminal-{terminal_id}"))
-            .spawn(move || {
-                let _runtime = runtime.as_ref().map(tokio::runtime::Handle::enter);
-                terminals.pump(&id, &term, reader, child, hooks);
-            });
+        let spawned = read_output(&terminal_id, &term, reader).and_then(|drained| {
+            std::thread::Builder::new()
+                .name(format!("terminal-{terminal_id}"))
+                .spawn(move || {
+                    let _runtime = runtime.as_ref().map(tokio::runtime::Handle::enter);
+                    terminals.wait(&id, &term, child, &drained, hooks);
+                })
+        });
         if let Err(err) = spawned {
+            // The reader may have started.
+            opened.end(&terminal_id, &[]);
             if let Some(term) = self.inner.remove(&terminal_id) {
                 term.hang_up();
             }
-            return Err(internal("cannot start a terminal reader", &err));
+            return Err(internal("cannot start the terminal's threads", &err));
         }
         Ok(terminal_id)
     }
@@ -278,6 +292,9 @@ impl Terminals {
     ) -> Result<(), ErrorInfo> {
         let term = self.get(terminal_id)?;
         let mut output = lock(&term.output);
+        if output.ended {
+            return Err(not_found(terminal_id));
+        }
         if output.is_attached(outbox) {
             return Ok(());
         }
@@ -374,30 +391,17 @@ impl Terminals {
         }
     }
 
-    /// Reads the shell's output until it exits, then closes the terminal. Runs on its own
-    /// thread: the reads block.
-    fn pump(
+    /// Waits for the shell to exit, then closes the terminal once its last output is `drained`.
+    /// Runs on its own thread: the wait blocks.
+    fn wait(
         &self,
         terminal_id: &TerminalId,
         term: &Term,
-        mut reader: Box<dyn Read + Send>,
         mut child: Box<dyn portable_pty::Child + Send + Sync>,
+        drained: &mpsc::Receiver<()>,
         hooks: Hooks,
     ) {
         let Hooks { on_exit, .. } = hooks;
-        let mut buf = vec![0; READ_CHUNK];
-        loop {
-            match reader.read(&mut buf) {
-                Ok(0) => break,
-                Ok(n) => term.publish(terminal_id, &buf[..n]),
-                Err(err) if err.kind() == std::io::ErrorKind::Interrupted => {}
-                // Linux reports EIO once the last process holding the shell's side exits.
-                Err(err) => {
-                    debug!(%terminal_id, "terminal read ended: {err}");
-                    break;
-                }
-            }
-        }
         let exit_code = match child.wait() {
             Ok(status) => {
                 info!(
@@ -418,9 +422,12 @@ impl Terminals {
                 None
             }
         };
-        if let Some(on_exit) = on_exit {
-            term.publish(terminal_id, on_exit(exit_code).as_bytes());
-        }
+        *lock(&term.killer) = None;
+        // Reading ends with the shell, or goes on for as long as a background job holds the
+        // terminal; the shell's own output comes first either way.
+        let _ = drained.recv_timeout(DRAIN);
+        let last = on_exit.map(|on_exit| on_exit(exit_code));
+        term.end(terminal_id, last.unwrap_or_default().as_bytes());
         self.inner.close(terminal_id, exit_code);
     }
 
@@ -429,10 +436,7 @@ impl Terminals {
             .lock()
             .get(terminal_id)
             .cloned()
-            .ok_or_else(|| ErrorInfo {
-                code: ErrorCode::NotFound,
-                message: format!("terminal {terminal_id} does not exist"),
-            })
+            .ok_or_else(|| not_found(terminal_id))
     }
 
     /// The terminal, if `outbox` is attached to it.
@@ -479,9 +483,38 @@ impl Term {
     /// Adds output to the scrollback and sends it to every attached client, letting go of
     /// clients that fell too far behind.
     fn publish(&self, terminal_id: &TerminalId, data: &[u8]) {
+        lock(&self.output).publish(terminal_id, data);
+    }
+
+    /// Publishes `last`, the last of the output, and lets go of the clients and the scrollback:
+    /// a background job may keep the reader, and with it this terminal, around.
+    fn end(&self, terminal_id: &TerminalId, last: &[u8]) {
         let mut output = lock(&self.output);
-        keep(&mut output.scrollback, data);
-        output.attached.retain(|outbox| {
+        if !last.is_empty() {
+            output.publish(terminal_id, last);
+        }
+        *output = Output {
+            ended: true,
+            ..Output::default()
+        };
+    }
+
+    fn hang_up(&self) {
+        if let Some(killer) = &mut *lock(&self.killer)
+            && let Err(err) = killer.kill()
+        {
+            debug!("cannot hang up a terminal: {err}");
+        }
+    }
+}
+
+impl Output {
+    fn publish(&mut self, terminal_id: &TerminalId, data: &[u8]) {
+        if self.ended {
+            return;
+        }
+        keep(&mut self.scrollback, data);
+        self.attached.retain(|outbox| {
             outbox.terminal_output(ServerMessage::TerminalOutput {
                 terminal_id: terminal_id.clone(),
                 data: Bytes(data.to_vec()),
@@ -489,17 +522,41 @@ impl Term {
         });
     }
 
-    fn hang_up(&self) {
-        if let Err(err) = lock(&self.killer).kill() {
-            debug!("cannot hang up a terminal: {err}");
-        }
-    }
-}
-
-impl Output {
     fn is_attached(&self, outbox: &Arc<Outbox>) -> bool {
         self.attached.iter().any(|other| Arc::ptr_eq(other, outbox))
     }
+}
+
+/// Publishes what `reader` reads, on a thread of its own: the reads block. Reading goes on for as
+/// long as anything holds the terminal, or a background job would block on writing to it. The
+/// returned channel disconnects once it ends.
+fn read_output(
+    terminal_id: &TerminalId,
+    term: &Arc<Term>,
+    mut reader: Box<dyn Read + Send>,
+) -> std::io::Result<mpsc::Receiver<()>> {
+    let (reading, drained) = mpsc::channel();
+    let terminal_id = terminal_id.clone();
+    let term = Arc::clone(term);
+    std::thread::Builder::new()
+        .name(format!("terminal-output-{terminal_id}"))
+        .spawn(move || {
+            let _reading: mpsc::Sender<()> = reading;
+            let mut buf = vec![0; READ_CHUNK];
+            loop {
+                match reader.read(&mut buf) {
+                    Ok(0) => break,
+                    Ok(n) => term.publish(&terminal_id, &buf[..n]),
+                    Err(err) if err.kind() == std::io::ErrorKind::Interrupted => {}
+                    // Linux reports EIO once the last process holding the shell's side exits.
+                    Err(err) => {
+                        debug!(%terminal_id, "terminal read ended: {err}");
+                        break;
+                    }
+                }
+            }
+        })?;
+    Ok(drained)
 }
 
 /// Forwards session events to `next`, closing a session's terminals once it is archived: its
@@ -589,6 +646,13 @@ fn size(cols: u16, rows: u16) -> Result<PtySize, ErrorInfo> {
         pixel_width: 0,
         pixel_height: 0,
     })
+}
+
+fn not_found(terminal_id: &TerminalId) -> ErrorInfo {
+    ErrorInfo {
+        code: ErrorCode::NotFound,
+        message: format!("terminal {terminal_id} does not exist"),
+    }
 }
 
 fn internal(context: &str, err: &dyn std::fmt::Display) -> ErrorInfo {
