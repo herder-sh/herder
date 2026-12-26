@@ -158,10 +158,31 @@ pub struct Compose {
     pub images: Vec<Image>,
     /// Images being loaded.
     pub loading: usize,
-    /// Send the prompt once the images being loaded are in.
-    pub send_loaded: bool,
+    /// Send the prompt to this session once the images being loaded are in.
+    pub send_loaded: Option<SessionKey>,
+    /// The [`Draft::id`] of the prompt being written.
+    pub prompt: u64,
+    /// Prompts sent while their images still load, set aside when the reader left for
+    /// another session, each with the session it was sent in. One whose image cannot load
+    /// stays, unsent, until that session shows an empty prompt to put it back in.
+    pub held: Vec<(SessionKey, Draft)>,
     /// The folder the `@` popup lists, as typed, with its entries.
     pub listing: Option<(String, Vec<attach::Entry>)>,
+}
+
+/// The prompt's part of [`Compose`], while it is set aside.
+#[derive(Debug)]
+pub struct Draft {
+    /// Tells the prompts apart: an image being loaded joins the one it was asked for.
+    id: u64,
+    editor: TextArea<'static>,
+    pastes: Vec<(String, String)>,
+    images: Vec<Image>,
+    loading: usize,
+    send_loaded: Option<SessionKey>,
+    recall: Option<Recall>,
+    popup: usize,
+    popup_hidden: Option<String>,
 }
 
 impl Default for Compose {
@@ -183,7 +204,9 @@ impl Default for Compose {
             full: false,
             images: Vec::new(),
             loading: 0,
-            send_loaded: false,
+            send_loaded: None,
+            prompt: 0,
+            held: Vec::new(),
             listing: None,
         }
     }
@@ -201,10 +224,47 @@ impl Compose {
         self.editor = editor("Write a prompt…");
         self.pastes.clear();
         self.images.clear();
-        self.send_loaded = false;
+        self.send_loaded = None;
         self.recall = None;
         self.popup = 0;
         self.popup_hidden = None;
+    }
+
+    /// Whether the prompt holds nothing, not even an image on its way.
+    fn is_blank(&self) -> bool {
+        self.editor.is_empty() && self.images.is_empty() && self.loading == 0
+    }
+
+    /// Exchanges the prompt being written with `draft`.
+    fn swap(&mut self, draft: &mut Draft) {
+        use std::mem::swap;
+        swap(&mut self.prompt, &mut draft.id);
+        swap(&mut self.editor, &mut draft.editor);
+        swap(&mut self.pastes, &mut draft.pastes);
+        swap(&mut self.images, &mut draft.images);
+        swap(&mut self.loading, &mut draft.loading);
+        swap(&mut self.send_loaded, &mut draft.send_loaded);
+        swap(&mut self.recall, &mut draft.recall);
+        swap(&mut self.popup, &mut draft.popup);
+        swap(&mut self.popup_hidden, &mut draft.popup_hidden);
+    }
+
+    /// Sets the prompt aside for `key`, leaving an empty one.
+    fn set_aside(&mut self, key: SessionKey) {
+        let last = self.held.iter().map(|(_, draft)| draft.id).max();
+        let mut draft = Draft {
+            id: last.unwrap_or(0).max(self.prompt) + 1,
+            editor: editor("Write a prompt…"),
+            pastes: Vec::new(),
+            images: Vec::new(),
+            loading: 0,
+            send_loaded: None,
+            recall: None,
+            popup: 0,
+            popup_hidden: None,
+        };
+        self.swap(&mut draft);
+        self.held.push((key, draft));
     }
 }
 
@@ -407,14 +467,83 @@ impl App {
     /// Loads an image for the prompt, named by `word` of its text if any.
     pub(crate) fn attach(&mut self, source: Source, word: Option<String>) -> Vec<Effect> {
         self.compose.loading += 1;
-        vec![Effect::Attach { source, word }]
+        vec![Effect::Attach {
+            prompt: self.compose.prompt,
+            source,
+            word,
+        }]
     }
 
-    /// Folds in an image loaded for the prompt: it joins the prompt and the `@path` word that
-    /// named it leaves the text; the prompt goes out if it waited on it. Why it could not
-    /// load shows under the prompt.
+    /// Folds in an image loaded for `prompt`: the one being written, or one set aside.
     pub(crate) fn attached(
         &mut self,
+        prompt: u64,
+        word: Option<String>,
+        result: Result<Image, String>,
+    ) -> Vec<Effect> {
+        if prompt == self.compose.prompt {
+            return self.load(self.open.clone(), word, result);
+        }
+        let held = &mut self.compose.held;
+        let Some(at) = held.iter().position(|(_, draft)| draft.id == prompt) else {
+            return Vec::new();
+        };
+        let (key, mut draft) = held.remove(at);
+        let waited = draft.send_loaded.is_some();
+        // In the composer's place for as long as it takes, then the reader's own is back.
+        self.compose.swap(&mut draft);
+        let effects = self.load(Some(key.clone()), word, result);
+        let unsent = !self.compose.is_blank();
+        self.compose.swap(&mut draft);
+        if unsent {
+            if waited && draft.send_loaded.is_none() {
+                let title = self.sessions.get(&key).map(Session::short_title);
+                let title = title.unwrap_or_else(|| "its session".to_owned());
+                let why = self.compose.errors.get(&key).cloned();
+                let why = why.unwrap_or_else(|| "it is gone".to_owned());
+                self.notice = Some(format!("prompt to {title} not sent: {why}"));
+            }
+            self.compose.held.insert(at, (key, draft));
+        }
+        effects
+    }
+
+    /// Sets the prompt aside once the reader has left the session it waits to go to, and puts
+    /// one set aside back into an empty prompt: in its session, or, when that is gone, in the
+    /// open one, unsent.
+    pub(crate) fn settle_prompts(&mut self) {
+        if let Some(key) = &self.compose.send_loaded
+            && self.open.as_ref() != Some(key)
+        {
+            self.compose.set_aside(key.clone());
+        }
+        if self.open.is_none() || !self.compose.is_blank() {
+            return;
+        }
+        let held = &self.compose.held;
+        let back = held
+            .iter()
+            .position(|(key, _)| self.open.as_ref() == Some(key))
+            .or_else(|| {
+                held.iter()
+                    .position(|(key, _)| !self.sessions.contains_key(key))
+            });
+        if let Some(at) = back {
+            let (key, mut draft) = self.compose.held.remove(at);
+            if self.open.as_ref() != Some(&key) {
+                draft.send_loaded = None;
+                self.notice = Some("prompt not sent: its session is gone".to_owned());
+            }
+            self.compose.swap(&mut draft);
+        }
+    }
+
+    /// Folds in an image loaded for the composer's prompt, in session `key`: it joins the
+    /// prompt and the `@path` word that named it leaves the text; the prompt goes out if it
+    /// waited on it. Why it could not load shows under the prompt.
+    fn load(
+        &mut self,
+        key: Option<SessionKey>,
         word: Option<String>,
         result: Result<Image, String>,
     ) -> Vec<Effect> {
@@ -440,19 +569,23 @@ impl App {
             }
             Err(error) => Some(error),
         };
-        if let Some(key) = self.open.clone() {
+        if let Some(key) = key {
             match error {
                 Some(error) => {
-                    self.compose.send_loaded = false;
+                    self.compose.send_loaded = None;
                     self.compose.errors.insert(key, error);
                 }
-                None => {
+                // Out of view, why an earlier image failed is still to be read.
+                None if self.open.as_ref() == Some(&key) => {
                     self.compose.errors.remove(&key);
                 }
+                None => {}
             }
         }
-        if self.compose.loading == 0 && std::mem::take(&mut self.compose.send_loaded) {
-            return self.submit();
+        if self.compose.loading == 0
+            && let Some(key) = self.compose.send_loaded.take()
+        {
+            return self.submit_to(key);
         }
         Vec::new()
     }
@@ -665,13 +798,24 @@ impl App {
     }
 
     pub(crate) fn submit(&mut self) -> Vec<Effect> {
-        let Some(key) = self.open.clone() else {
-            return Vec::new();
-        };
+        match self.open.clone() {
+            Some(key) => self.submit_to(key),
+            None => Vec::new(),
+        }
+    }
+
+    /// Sends the composer to `key`'s session.
+    fn submit_to(&mut self, key: SessionKey) -> Vec<Effect> {
         if !self.sessions.contains_key(&key) {
             return Vec::new();
         }
         let typed = text(&self.compose.editor);
+        if self.open.as_ref() != Some(&key)
+            && let Some(why) = self.unsent_away(&key, &typed)
+        {
+            self.compose.errors.insert(key, why.to_owned());
+            return Vec::new();
+        }
         if typed.trim().is_empty() {
             // Nothing typed sends a multi-select question's picks.
             if let Some(session) = self.sessions.get(&key)
@@ -697,12 +841,12 @@ impl App {
         }
         // The prompt waits for its images: the ones loading, and those its `@path`s name.
         if self.compose.loading > 0 {
-            self.compose.send_loaded = true;
+            self.compose.send_loaded = Some(key);
             return Vec::new();
         }
         let words = Self::image_words(&typed);
         if !words.is_empty() {
-            self.compose.send_loaded = true;
+            self.compose.send_loaded = Some(key);
             return words
                 .into_iter()
                 .flat_map(|word| {
@@ -733,7 +877,9 @@ impl App {
         let images = std::mem::take(&mut self.compose.images);
         self.compose.clear();
         // What is sent shows at the transcript's end: follow it there.
-        self.scroll.top = None;
+        if self.open.as_ref() == Some(&key) {
+            self.scroll.top = None;
+        }
         let Some(session) = self.sessions.get_mut(&key) else {
             return Vec::new();
         };
@@ -767,6 +913,22 @@ impl App {
             files: Vec::new(),
         };
         vec![self.send_about(&key, command, Origin::Prompt(key.clone(), prompt))]
+    }
+
+    /// Why `typed`, a prompt that waited for its images, does not go to `key`'s session while
+    /// another one is open: what happened there meanwhile makes it something else.
+    fn unsent_away(&self, key: &SessionKey, typed: &str) -> Option<&'static str> {
+        if self.archived(key) {
+            Some("the session is archived")
+        } else if !self.sessions.get(key)?.questions.is_empty() {
+            // It would be sent as the answer.
+            Some("the session asks a question")
+        } else if typed.starts_with('/') && !typed.starts_with("//") {
+            // Many commands act on the open session.
+            Some("a command runs only in its open session")
+        } else {
+            None
+        }
     }
 
     fn ctrl_c(&mut self) -> Vec<Effect> {
@@ -1023,6 +1185,7 @@ mod tests {
         assert_eq!(
             effects,
             [Effect::Attach {
+                prompt: 0,
                 source: Source::Clipboard,
                 word: None,
             }]
@@ -1032,6 +1195,7 @@ mod tests {
         // Sent before the image is in, the prompt waits for it.
         assert_eq!(press(&mut app, KeyCode::Enter), []);
         let effects = app.update(Msg::Attached {
+            prompt: 0,
             word: None,
             result: Ok(image(10)),
         });
@@ -1045,6 +1209,7 @@ mod tests {
             matches!(
                 &effects[..],
                 [Effect::Attach {
+                    prompt: 0,
                     source: Source::Clipboard,
                     ..
                 }]
@@ -1054,11 +1219,206 @@ mod tests {
         // Without a clipboard, as over SSH, it says what to do instead.
         let reason = "no clipboard here; attach a file with @path";
         app.update(Msg::Attached {
+            prompt: 0,
             word: None,
             result: Err(reason.into()),
         });
         assert_eq!(error(&app), Some(reason));
         assert!(app.compose.images.is_empty());
+    }
+
+    /// `s2` with "look" sent before its image is in, then `s1` open.
+    fn left_waiting() -> App {
+        let mut app = writing();
+        type_text(&mut app, "look");
+        press_with(&mut app, KeyCode::Char('v'), KeyModifiers::CONTROL);
+        assert_eq!(press(&mut app, KeyCode::Enter), []);
+        app.open_key(key("h1", "s1"));
+        app.update(Msg::Tick(std::time::Instant::now()));
+        app
+    }
+
+    fn loaded(app: &mut App, prompt: u64, result: Result<Image, String>) -> Vec<Effect> {
+        app.update(Msg::Attached {
+            prompt,
+            word: None,
+            result,
+        })
+    }
+
+    #[test]
+    fn a_prompt_waiting_for_its_image_goes_to_the_session_it_was_sent_in() {
+        let mut app = left_waiting();
+        assert_eq!(app.open, Some(key("h1", "s1")));
+        // The prompt here is another one, with an image of its own on its way.
+        type_text(&mut app, "other");
+        app.scroll.top = Some(0);
+        let effects = press_with(&mut app, KeyCode::Char('v'), KeyModifiers::CONTROL);
+        assert!(matches!(effects[..], [Effect::Attach { prompt: 1, .. }]));
+        assert_eq!(press(&mut app, KeyCode::Enter), []);
+        assert_eq!(
+            loaded(&mut app, 0, Ok(image(1))),
+            [prompt("look", vec![image(1)])]
+        );
+        assert!(app.compose.held.is_empty());
+        assert_eq!(text(&app.compose.editor), "other");
+        assert_eq!(app.scroll.top, Some(0));
+        let effects = loaded(&mut app, 1, Ok(image(2)));
+        let [Effect::Send { command, .. }] = &effects[..] else {
+            panic!("one prompt");
+        };
+        assert_eq!(
+            *command,
+            CommandBody::SendPrompt {
+                session_id: SessionId::new("s1"),
+                text: "other".into(),
+                images: vec![image(2)],
+                files: Vec::new(),
+            }
+        );
+    }
+
+    #[test]
+    fn a_prompt_whose_image_fails_elsewhere_waits_in_its_session() {
+        let mut app = left_waiting();
+        type_text(&mut app, "other");
+        assert_eq!(loaded(&mut app, 0, Err("no such file".into())), []);
+        assert_eq!(
+            app.notice.as_deref(),
+            Some("prompt to app · api not sent: no such file")
+        );
+        // Back there, it does not take the place of what is being written.
+        app.open_key(key("h1", "s2"));
+        app.update(Msg::Tick(std::time::Instant::now()));
+        assert_eq!(text(&app.compose.editor), "other");
+        assert_eq!(error(&app), Some("no such file"));
+        press_with(&mut app, KeyCode::Char('c'), KeyModifiers::CONTROL);
+        assert_eq!(text(&app.compose.editor), "look");
+        assert_eq!(app.compose.send_loaded, None);
+        assert_eq!(press(&mut app, KeyCode::Enter), [prompt("look", vec![])]);
+    }
+
+    #[test]
+    fn a_prompt_still_waiting_is_back_when_its_session_is() {
+        let mut app = left_waiting();
+        assert!(app.compose.editor.is_empty());
+        app.open_key(key("h1", "s2"));
+        app.update(Msg::Tick(std::time::Instant::now()));
+        assert_eq!(text(&app.compose.editor), "look");
+        assert_eq!(
+            loaded(&mut app, 0, Ok(image(1))),
+            [prompt("look", vec![image(1)])]
+        );
+        assert!(app.compose.editor.is_empty());
+    }
+
+    #[test]
+    fn a_prompt_whose_session_is_gone_is_kept_unsent() {
+        let mut app = left_waiting();
+        let mut machines = app.machines.clone();
+        machines[0]
+            .sessions
+            .retain(|head| head.session_id != SessionId::new("s2"));
+        app.update(Msg::Machines(machines));
+        assert_eq!(text(&app.compose.editor), "look");
+        assert_eq!(
+            app.notice.as_deref(),
+            Some("prompt not sent: its session is gone")
+        );
+        assert_eq!(loaded(&mut app, 0, Ok(image(1))), []);
+        assert_eq!(app.compose.images, [image(1)]);
+    }
+
+    #[test]
+    fn a_command_waiting_for_an_image_does_not_run_on_another_session() {
+        let mut app = writing();
+        type_text(&mut app, "/term");
+        app.compose.popup_hidden = Some("/term".into());
+        app.compose.loading = 1;
+        app.compose(Act::Submit);
+        app.open_key(key("h1", "s1"));
+        app.update(Msg::Tick(std::time::Instant::now()));
+        assert_eq!(loaded(&mut app, 0, Ok(image(1))), []);
+        assert_eq!(app.terminals, None);
+        assert_eq!(app.compose.held.len(), 1);
+        assert_eq!(
+            app.notice.as_deref(),
+            Some("prompt to app · api not sent: a command runs only in its open session")
+        );
+    }
+
+    #[test]
+    fn a_waiting_prompt_does_not_answer_a_question_nobody_saw() {
+        let mut app = left_waiting();
+        let asked = fake::question("q1", "Delete it?", &[]);
+        fake::feed(&mut app, "h1", "s2", update("s2", 5, vec![asked], vec![]));
+        assert_eq!(loaded(&mut app, 0, Ok(image(1))), []);
+        assert_eq!(
+            app.notice.as_deref(),
+            Some("prompt to app · api not sent: the session asks a question")
+        );
+        app.open_key(key("h1", "s2"));
+        app.update(Msg::Tick(std::time::Instant::now()));
+        assert_eq!(text(&app.compose.editor), "look");
+        assert_eq!(app.compose.images, [image(1)]);
+    }
+
+    #[test]
+    fn a_waiting_prompt_and_its_image_are_kept_when_its_session_is_archived() {
+        let mut app = left_waiting();
+        let archived = fake::status(SessionStatus::Archived);
+        fake::feed(
+            &mut app,
+            "h1",
+            "s2",
+            update("s2", 5, vec![archived], vec![]),
+        );
+        assert_eq!(loaded(&mut app, 0, Ok(image(1))), []);
+        assert_eq!(
+            app.notice.as_deref(),
+            Some("prompt to app · api not sent: the session is archived")
+        );
+        assert_eq!(app.compose.held.len(), 1);
+    }
+
+    #[test]
+    fn two_images_of_a_waiting_prompt_keep_it_and_say_why_when_one_fails() {
+        let mut app = writing();
+        type_text(&mut app, "look @a.png @b.png");
+        assert_eq!(press(&mut app, KeyCode::Enter).len(), 2);
+        app.open_key(key("h1", "s1"));
+        app.update(Msg::Tick(std::time::Instant::now()));
+        let mut arrives = |word: &str, result| {
+            app.update(Msg::Attached {
+                prompt: 0,
+                word: Some(word.into()),
+                result,
+            })
+        };
+        assert_eq!(arrives("@a.png", Err("a.png: no such file".into())), []);
+        assert_eq!(arrives("@b.png", Ok(image(2))), []);
+        assert_eq!(error(&app), Some("a.png: no such file"));
+        app.open_key(key("h1", "s2"));
+        app.update(Msg::Tick(std::time::Instant::now()));
+        assert_eq!(text(&app.compose.editor), "look @a.png");
+        assert_eq!(app.compose.images, [image(2)]);
+    }
+
+    #[test]
+    fn a_failed_prompt_whose_session_goes_later_says_so_where_it_is_put_back() {
+        let mut app = left_waiting();
+        loaded(&mut app, 0, Err("no such file".into()));
+        app.notice = None;
+        let mut machines = app.machines.clone();
+        machines[0]
+            .sessions
+            .retain(|head| head.session_id != SessionId::new("s2"));
+        app.update(Msg::Machines(machines));
+        assert_eq!(text(&app.compose.editor), "look");
+        assert_eq!(
+            app.notice.as_deref(),
+            Some("prompt not sent: its session is gone")
+        );
     }
 
     #[test]
@@ -1067,12 +1427,14 @@ mod tests {
         type_text(&mut app, "compare @shots/a.png with @b.PNG please");
         let effects = press(&mut app, KeyCode::Enter);
         let attach = |path: &str| Effect::Attach {
+            prompt: 0,
             source: Source::File(path.into()),
             word: Some(format!("@{path}")),
         };
         assert_eq!(effects, [attach("shots/a.png"), attach("b.PNG")]);
         let loaded = |app: &mut App, word: &str, bytes| {
             app.update(Msg::Attached {
+                prompt: 0,
                 word: Some(word.into()),
                 result: Ok(image(bytes)),
             })
@@ -1092,13 +1454,14 @@ mod tests {
         type_text(&mut app, "see @gone.png");
         press(&mut app, KeyCode::Enter);
         let effects = app.update(Msg::Attached {
+            prompt: 0,
             word: Some("@gone.png".into()),
             result: Err("gone.png: no such file".into()),
         });
         assert_eq!(effects, []);
         assert_eq!(error(&app), Some("gone.png: no such file"));
         assert_eq!(text(&app.compose.editor), "see @gone.png");
-        assert!(!app.compose.send_loaded);
+        assert_eq!(app.compose.send_loaded, None);
     }
 
     #[test]
@@ -1108,6 +1471,7 @@ mod tests {
         for _ in 0..2 {
             app.compose(Act::PasteImage);
             app.update(Msg::Attached {
+                prompt: 0,
                 word: None,
                 result: Ok(image(six_mb)),
             });
@@ -1130,6 +1494,7 @@ mod tests {
         let mut app = writing();
         let effects = app.update(Msg::Paste("'/home/ann/Screen Shot.png' /tmp/b.jpg".into()));
         let file = |path: &str| Effect::Attach {
+            prompt: 0,
             source: Source::File(path.into()),
             word: None,
         };
@@ -1186,6 +1551,7 @@ mod tests {
         assert_eq!(
             effects,
             [Effect::Attach {
+                prompt: 0,
                 source: Source::File("docs/mock.webp".into()),
                 word: None,
             }]
@@ -1580,6 +1946,7 @@ mod tests {
         );
         // An attached image goes with the answer, not into a prompt queued behind it.
         app.update(Msg::Attached {
+            prompt: 0,
             word: None,
             result: Ok(image(3)),
         });
@@ -1777,6 +2144,7 @@ mod tests {
         assert_eq!(
             effects,
             [Effect::Attach {
+                prompt: 0,
                 source: Source::Clipboard,
                 word: None,
             }]

@@ -83,6 +83,8 @@ pub enum Msg {
     /// An image for the prompt loaded, from an `@path` `word` of its text if any; or why it
     /// could not.
     Attached {
+        /// The prompt it was loaded for: a [`crate::compose::Draft::id`].
+        prompt: u64,
         /// The word it was named by, to take out of the text.
         word: Option<String>,
         /// The image, or why it could not be attached.
@@ -206,8 +208,11 @@ pub enum Effect {
     Save,
     /// Put text on the clipboard, through the terminal (OSC 52).
     Copy(String),
-    /// Load an image for the prompt; it comes back as [`Msg::Attached`] with `word`.
+    /// Load an image for the prompt; it comes back as [`Msg::Attached`] with `prompt` and
+    /// `word`.
     Attach {
+        /// The prompt it is for: a [`crate::compose::Draft::id`].
+        prompt: u64,
         /// Where it comes from.
         source: crate::attach::Source,
         /// The `@path` word of the prompt that named it.
@@ -510,6 +515,7 @@ impl App {
             self.revision += 1;
         }
         let mut effects = self.handle(msg);
+        self.settle_prompts();
         effects.extend(self.ask_latest());
         effects
     }
@@ -627,7 +633,11 @@ impl App {
                 }
                 Vec::new()
             }
-            Msg::Attached { word, result } => self.attached(word, result),
+            Msg::Attached {
+                prompt,
+                word,
+                result,
+            } => self.attached(prompt, word, result),
             Msg::Listed { dir, entries } => {
                 self.compose.listing = Some((dir, entries));
                 Vec::new()

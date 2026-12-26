@@ -355,7 +355,11 @@ fn attached(app: &mut App, bytes: Result<usize, &str>) {
         })
         .map_err(str::to_owned);
     app.compose.loading += 1;
-    app.update(Msg::Attached { word: None, result });
+    app.update(Msg::Attached {
+        prompt: 0,
+        word: None,
+        result,
+    });
 }
 
 /// The accounts screen with one email signed in twice: as the hub's login, which every

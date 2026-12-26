@@ -286,11 +286,19 @@ async fn run_in(config_dir: PathBuf) -> Result<()> {
                         }
                     }
                     Effect::Copy(text) => copy(&text),
-                    Effect::Attach { source, word } => {
+                    Effect::Attach {
+                        prompt,
+                        source,
+                        word,
+                    } => {
                         let tx = tx.clone();
                         tokio::task::spawn_blocking(move || {
                             let result = attach::load(&source);
-                            let _ = tx.send(Msg::Attached { word, result });
+                            let _ = tx.send(Msg::Attached {
+                                prompt,
+                                word,
+                                result,
+                            });
                         });
                     }
                     Effect::List(dir) => {
