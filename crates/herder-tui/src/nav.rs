@@ -820,10 +820,10 @@ mod tests {
         press(&mut app, KeyCode::Char('a'));
         fake::type_text(&mut app, "9000");
         let to_devbox = |sent: Vec<Effect>| {
-            assert!(
-                matches!(&sent[..], [Effect::Send { host_id, .. }] if *host_id == HostId::new("devbox")),
-                "{sent:?}"
-            );
+            assert!(matches!(
+                &sent[..],
+                [Effect::Send { host_id, .. }] if *host_id == HostId::new("devbox")
+            ));
         };
         app.update(Msg::Machines(connected));
         to_devbox(press(&mut app, KeyCode::Enter));
