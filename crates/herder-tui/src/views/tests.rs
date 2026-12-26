@@ -1112,6 +1112,42 @@ fn an_empty_inbox_says_so() {
 }
 
 #[test]
+fn an_answer_whose_question_is_gone_stays_in_view() {
+    let mut app = fake::escalated();
+    app.clock = Some(herder_protocol::Timestamp::from_second(320).unwrap());
+    press(&mut app, KeyCode::Char('i'));
+    press(&mut app, KeyCode::Enter);
+    fake::type_text(&mut app, "9000");
+    let answered = herder_protocol::EventBody::QuestionAnswered {
+        question_id: herder_protocol::QuestionId::new("q1"),
+        answer: herder_protocol::Answer::Choice { index: 0 },
+        answered_by: herder_protocol::Answerer::User,
+    };
+    fake::feed(
+        &mut app,
+        "h1",
+        "s3",
+        fake::update("s3", 7, vec![answered], vec![]),
+    );
+    press(&mut app, KeyCode::Enter);
+    // The approval is selected now; the answer still names the session it was for.
+    insta::assert_snapshot!(render(&mut app, 110, 20).backend());
+    let resolved = herder_protocol::EventBody::ApprovalResolved {
+        approval_id: herder_protocol::ApprovalId::new("a1"),
+        decision: herder_protocol::ApprovalOutcome::Allow,
+        answered_by: herder_protocol::Answerer::User,
+    };
+    fake::feed(
+        &mut app,
+        "h1",
+        "s1",
+        fake::update("s1", 5, vec![resolved], vec![]),
+    );
+    let screen = render(&mut app, 110, 20).backend().to_string();
+    assert!(screen.contains("│ 9000 "), "{screen}");
+}
+
+#[test]
 fn a_child_names_its_primary_and_what_the_primary_answered() {
     let mut app = fake::escalated();
     let resolved = herder_protocol::EventBody::ApprovalResolved {
