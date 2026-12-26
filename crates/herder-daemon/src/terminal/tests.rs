@@ -244,7 +244,10 @@ async fn an_exit_hook_s_line_comes_last_while_a_background_job_writes() {
     f.next_list().await;
     assert_eq!(f.next_closed().await.1, Some(4));
     let output = read_until(&outbox, "exited Some(4)").await;
-    assert!(output.contains("job"), "{output:?}");
+    // The job did write; macOS may cut it off as the shell exits.
+    if cfg!(target_os = "linux") {
+        assert!(output.contains("job\r\n"), "{output:?}");
+    }
     assert!(output.ends_with("exited Some(4)"), "{output:?}");
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(outbox.pop().is_none(), "output after the last line");
