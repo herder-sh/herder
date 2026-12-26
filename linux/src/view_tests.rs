@@ -1,7 +1,7 @@
 //! The session view in the window, fed the screenshots' demo session, with a sender that
 //! records the commands instead of sending them.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::future::Future;
 use std::pin::Pin;
 use std::rc::Rc;
@@ -6578,6 +6578,17 @@ fn open_project_tasks(window: &MainWindow) {
     row.emit_by_name::<()>("activated", &[]);
 }
 
+/// Presses the button `label` of the open tasks.
+fn press_in_tasks(window: &MainWindow, label: &str) {
+    let mut buttons: Vec<gtk::Button> = Vec::new();
+    crate::window::find_all_for_test(window.root().upcast_ref(), &mut buttons);
+    buttons
+        .iter()
+        .rfind(|b| b.label().as_deref() == Some(label))
+        .unwrap_or_else(|| panic!("a {label} button"))
+        .emit_clicked();
+}
+
 #[gtk::test]
 fn a_projects_tasks_show_its_sources_and_send_each_change() {
     let (window, sent, _) = trackers_window();
@@ -6614,6 +6625,281 @@ fn a_projects_tasks_show_its_sources_and_send_each_change() {
             |c| matches!(c, CommandBody::SetTaskSettings { settings } if settings.at_once == 4),
         )
     });
+}
+
+/// The text view of the open tasks' prompt.
+fn task_prompt(window: &MainWindow) -> gtk::TextBuffer {
+    let mut views: Vec<gtk::TextView> = Vec::new();
+    crate::window::find_all_for_test(window.root().upcast_ref(), &mut views);
+    views.last().expect("the prompt").buffer()
+}
+
+fn buffer_text(buffer: &gtk::TextBuffer) -> String {
+    buffer
+        .text(&buffer.start_iter(), &buffer.end_iter(), false)
+        .to_string()
+}
+
+/// The Model row of the open tasks.
+fn task_model(window: &MainWindow) -> adw::EntryRow {
+    let mut rows: Vec<adw::EntryRow> = Vec::new();
+    crate::window::find_all_for_test(window.root().upcast_ref(), &mut rows);
+    rows.into_iter()
+        .find(|row| row.title().starts_with("Model"))
+        .expect("the Model row")
+}
+
+/// Applies the Model row, as Enter in it does when it has an Apply button.
+fn apply_model(window: &MainWindow) {
+    task_model(window)
+        .delegate()
+        .and_downcast::<gtk::Text>()
+        .expect("the row's text")
+        .emit_activate();
+}
+
+/// Changes At once on the open tasks, and waits for the page drawn from the hub's answer.
+fn change_at_once(window: &MainWindow, value: f64) {
+    let shown = task_prompt(window);
+    let mut spins: Vec<adw::SpinRow> = Vec::new();
+    crate::window::find_all_for_test(window.root().upcast_ref(), &mut spins);
+    spins.last().expect("At once").set_value(value);
+    until("the page drawn again", || {
+        settle(Duration::from_millis(10));
+        task_prompt(window) != shown
+    });
+}
+
+#[gtk::test]
+fn a_projects_tasks_keep_typed_text_until_it_is_saved() {
+    let (window, sent, _) = trackers_window();
+    open_project_tasks(&window);
+    until("the sources", || {
+        settle(Duration::from_millis(10));
+        has(&window.window_texts(), "Basecamp · Website")
+    });
+    task_prompt(&window).set_text("Fix {title}");
+    task_model(&window).set_text("opus");
+    change_at_once(&window, 4.0);
+    assert_eq!(buffer_text(&task_prompt(&window)), "Fix {title}");
+    assert_eq!(task_model(&window).text(), "opus");
+
+    // Each is still there to save, and saving one keeps the other.
+    let shown = task_prompt(&window);
+    apply_model(&window);
+    until("the model saved", || {
+        settle(Duration::from_millis(10));
+        task_prompt(&window) != shown
+    });
+    let saved = |sent: &Sent| {
+        commands(sent)
+            .into_iter()
+            .rev()
+            .find_map(|c| match c {
+                CommandBody::SetTaskSettings { settings } => Some(settings),
+                _ => None,
+            })
+            .expect("a change sent")
+    };
+    assert_eq!(saved(&sent).model.as_deref(), Some("opus"));
+    assert_eq!(saved(&sent).template, None);
+    assert_eq!(buffer_text(&task_prompt(&window)), "Fix {title}");
+    press_in_tasks(&window, "Save");
+    until("the prompt saved", || {
+        settle(Duration::from_millis(10));
+        has(&window.window_texts(), "Use the default")
+    });
+    assert_eq!(saved(&sent).template.as_deref(), Some("Fix {title}"));
+
+    // The default drops what is typed over it.
+    task_prompt(&window).set_text("Never mind");
+    press_in_tasks(&window, "Use the default");
+    until("the default", || {
+        settle(Duration::from_millis(10));
+        buffer_text(&task_prompt(&window)) == herder_protocol::DEFAULT_TASK_TEMPLATE
+    });
+}
+
+#[gtk::test]
+fn a_projects_tasks_keep_typed_text_the_hub_refuses() {
+    let (window, _, _) = trackers_window();
+    let gone = Rc::new(Cell::new(false));
+    let unread = Rc::clone(&gone);
+    window.set_sender(Rc::new(move |_, command| {
+        let answer = match command {
+            CommandBody::GetTaskSettings { .. } if unread.get() => Err("no connection".to_owned()),
+            CommandBody::GetTaskSettings { project_id } => Ok(CommandResult::TaskSettings {
+                settings: herder_protocol::ProjectTaskSettings {
+                    template: Some("The saved one".to_owned()),
+                    ..crate::trackers::fixtures::settings(&project_id)
+                },
+            }),
+            CommandBody::SetTaskSettings { .. } => Err("the hub is read-only".to_owned()),
+            _ => Err("unsupported".to_owned()),
+        };
+        Box::pin(async move { answer })
+    }));
+    open_project_tasks(&window);
+    until("the sources", || {
+        settle(Duration::from_millis(10));
+        has(&window.window_texts(), "Basecamp · Website")
+    });
+    task_prompt(&window).set_text("Fix {title}");
+    task_model(&window).set_text("opus");
+    let refuse = |change: &dyn Fn()| {
+        let shown = task_prompt(&window);
+        change();
+        until("the refusal", || {
+            settle(Duration::from_millis(10));
+            task_prompt(&window) != shown && has(&window.window_texts(), "the hub is read-only")
+        });
+        // Past the settings read again after it.
+        settle(Duration::from_millis(50));
+        assert_eq!(buffer_text(&task_prompt(&window)), "Fix {title}");
+        assert_eq!(task_model(&window).text(), "opus");
+    };
+    refuse(&|| press_in_tasks(&window, "Save"));
+    refuse(&|| apply_model(&window));
+    refuse(&|| press_in_tasks(&window, "Use the default"));
+    // Nor is it lost when the settings cannot be read again either.
+    gone.set(true);
+    refuse(&|| press_in_tasks(&window, "Save"));
+}
+
+#[gtk::test]
+fn a_projects_tasks_keep_a_prompt_saved_just_before_another_change() {
+    let (window, _, _) = trackers_window();
+    let held: Rc<RefCell<Vec<(herder_protocol::ProjectTaskSettings, DeferredReply)>>> =
+        Rc::default();
+    let log = Rc::clone(&held);
+    window.set_sender(Rc::new(move |_, command| -> crate::session_view::Reply {
+        let answer = match command {
+            CommandBody::GetTaskSettings { project_id } => Ok(CommandResult::TaskSettings {
+                settings: crate::trackers::fixtures::settings(&project_id),
+            }),
+            CommandBody::SetTaskSettings { settings } => {
+                let reply = DeferredReply::new();
+                log.borrow_mut().push((settings, reply.clone()));
+                return Box::pin(reply);
+            }
+            _ => Err("unsupported".to_owned()),
+        };
+        Box::pin(async move { answer })
+    }));
+    open_project_tasks(&window);
+    until("the sources", || {
+        settle(Duration::from_millis(10));
+        has(&window.window_texts(), "Basecamp · Website")
+    });
+    task_prompt(&window).set_text("Fix {title}");
+    press_in_tasks(&window, "Save");
+    let mut spins: Vec<adw::SpinRow> = Vec::new();
+    crate::window::find_all_for_test(window.root().upcast_ref(), &mut spins);
+    spins.last().expect("At once").set_value(4.0);
+    until("both sent", || {
+        settle(Duration::from_millis(10));
+        held.borrow().len() == 2
+    });
+    assert_eq!(held.borrow()[1].0.template.as_deref(), Some("Fix {title}"));
+    // Typed since, so the save's answer does not take it.
+    task_prompt(&window).set_text("Fix {title} well");
+    let answer = |index: usize| {
+        let (settings, reply) = held.borrow()[index].clone();
+        reply.answer(Ok(CommandResult::TaskSettings { settings }));
+        settle(Duration::from_millis(50));
+    };
+    answer(0);
+    assert_eq!(buffer_text(&task_prompt(&window)), "Fix {title} well");
+    // The first answer is older than the second change: a third one keeps that.
+    task_model(&window).emit_by_name::<()>("apply", &[]);
+    settle(Duration::from_millis(50));
+    assert_eq!(held.borrow()[2].0.at_once, 4);
+    answer(1);
+    answer(2);
+    assert_eq!(buffer_text(&task_prompt(&window)), "Fix {title} well");
+}
+
+#[gtk::test]
+fn a_projects_tasks_build_on_the_latest_change_sent() {
+    let (window, _, _) = trackers_window();
+    let mut fleet = jobs_fleet();
+    fleet[0].accounts = serde_json::from_value(serde_json::json!([
+        { "account_id": "acc-1", "provider": "claude", "label": "Work", "usage": [] },
+    ]))
+    .expect("an account");
+    window.show_machines(&fleet);
+    let held: Rc<RefCell<Vec<(CommandBody, DeferredReply)>>> = Rc::default();
+    let log = Rc::clone(&held);
+    window.set_sender(Rc::new(move |_, command| -> crate::session_view::Reply {
+        let reply = DeferredReply::new();
+        if matches!(
+            command,
+            CommandBody::GetTaskSettings { .. } | CommandBody::SetTaskSettings { .. }
+        ) {
+            log.borrow_mut().push((command, reply.clone()));
+        } else {
+            reply.answer(Err("unsupported".to_owned()));
+        }
+        Box::pin(reply)
+    }));
+    open_project_tasks(&window);
+    settle(Duration::from_millis(50));
+    let answer = |index: usize, why: Option<&str>| {
+        let (command, reply) = held.borrow()[index].clone();
+        let settings = match command {
+            CommandBody::GetTaskSettings { project_id } => {
+                crate::trackers::fixtures::settings(&project_id)
+            }
+            CommandBody::SetTaskSettings { settings } => settings,
+            other => panic!("held {other:?}"),
+        };
+        reply.answer(match why {
+            Some(why) => Err(why.to_owned()),
+            None => Ok(CommandResult::TaskSettings { settings }),
+        });
+        settle(Duration::from_millis(50));
+    };
+    let sent = |index: usize| match &held.borrow()[index].0 {
+        CommandBody::SetTaskSettings { settings } => settings.clone(),
+        other => panic!("sent {other:?}"),
+    };
+    let at_once = |value: f64| {
+        let mut spins: Vec<adw::SpinRow> = Vec::new();
+        crate::window::find_all_for_test(window.root().upcast_ref(), &mut spins);
+        spins.last().expect("At once").set_value(value);
+        settle(Duration::from_millis(50));
+    };
+    let pick = |title: &str, index: u32| {
+        let mut rows: Vec<adw::ComboRow> = Vec::new();
+        crate::window::find_all_for_test(window.root().upcast_ref(), &mut rows);
+        rows.iter()
+            .rfind(|row| row.title() == title)
+            .unwrap_or_else(|| panic!("the {title} row"))
+            .set_selected(index);
+        settle(Duration::from_millis(50));
+    };
+    answer(0, None);
+
+    // A refusal reads the settings again; a change sent before they come is newer.
+    at_once(4.0);
+    answer(1, Some("the hub is read-only"));
+    assert!(matches!(
+        held.borrow()[2].0,
+        CommandBody::GetTaskSettings { .. }
+    ));
+    at_once(5.0);
+    answer(2, None);
+    pick("Permission", 0);
+    assert_eq!(sent(4).at_once, 5);
+    answer(3, None);
+    answer(4, None);
+
+    // An account picked before the page lists the new provider's keeps its own.
+    pick("Provider", 2);
+    pick("Account", 1);
+    assert_eq!(sent(5).provider, Some(herder_protocol::Provider::Codex));
+    assert_eq!(sent(6).account_id, Some(AccountId::new("acc-1")));
+    assert_eq!(sent(6).provider, None);
 }
 
 #[gtk::test]
