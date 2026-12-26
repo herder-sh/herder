@@ -201,6 +201,8 @@ struct Deferred {
     text: String,
     images: Vec<Image>,
     agent_sender: Option<herder_protocol::SessionId>,
+    /// Whether herder asked to interrupt it, so it is never sent.
+    interrupted: bool,
 }
 
 /// A tool call item, and the turn it is in.
@@ -338,6 +340,7 @@ impl Session {
                     text,
                     images,
                     agent_sender,
+                    interrupted: false,
                 };
                 // The daemon sends a prompt only while no turn of its own runs, so an open
                 // turn is one the CLI started itself, which the prompt must not join.
@@ -348,6 +351,9 @@ impl Session {
                 }
             }
             AdapterCommand::Interrupt => {
+                if let Some(prompt) = &mut self.deferred {
+                    prompt.interrupted = true;
+                }
                 if let Some(turn) = &mut self.turn
                     && !turn.interrupted
                 {
@@ -395,7 +401,16 @@ impl Session {
             text,
             images,
             agent_sender,
+            interrupted,
         } = prompt;
+        if interrupted {
+            self.emit(AdapterEvent::TurnStarted {
+                turn_id: turn_id.clone(),
+            })
+            .await;
+            self.emit(AdapterEvent::TurnInterrupted { turn_id }).await;
+            return;
+        }
         let text = crate::rewrite_skill_mentions(&text, &self.skills, |name| format!("/{name}"));
         let text = crate::agent_prompt(&text, agent_sender.as_ref());
         self.turn = Some(OpenTurn {

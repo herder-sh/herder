@@ -1834,6 +1834,53 @@ async fn an_interrupt_stops_a_turn_the_cli_started() {
     shutdown(session).await;
 }
 
+#[tokio::test]
+async fn an_interrupt_stops_a_prompt_held_back_by_a_turn_the_cli_started() {
+    // The replay fails if "go" is sent: after the interrupt only "next" may be.
+    let fixture = Fixture::parse(
+        "inline",
+        &[
+            INITIALIZED.to_owned(),
+            notification("toolu_unknown", "completed", "Done."),
+            reply("Looking."),
+            r#"{"dir":"in","line":"{\"type\":\"control_request\",\"request_id\":\"herder-2\",\"request\":{\"subtype\":\"interrupt\"}}"}
+"#.to_owned(),
+            out(json!({"type": "result", "subtype": "error_during_execution", "is_error": true})),
+            sent("next"),
+            reply("ok"),
+            success(),
+            STOPPED.to_owned(),
+        ]
+        .concat(),
+    )
+    .unwrap();
+    let mut session = start_with(fixture, request(Vec::new())).await;
+    let events = until(&mut session, |event| {
+        matches!(event, AdapterEvent::ItemCompleted { .. })
+    })
+    .await;
+    let turn_id = unprompted(&events[0]);
+    session.commands.send(prompt("go")).unwrap();
+    session.commands.send(AdapterCommand::Interrupt).unwrap();
+    let mut events = until(&mut session, is_turn_end).await;
+    events.extend(until(&mut session, is_turn_end).await);
+    assert_eq!(
+        events,
+        [
+            AdapterEvent::TurnInterrupted { turn_id },
+            started(),
+            AdapterEvent::TurnInterrupted { turn_id: turn() },
+        ]
+    );
+    // The next prompt runs as usual.
+    session.commands.send(prompt("next")).unwrap();
+    assert_eq!(
+        until(&mut session, is_turn_end).await.last(),
+        Some(&completed())
+    );
+    shutdown(session).await;
+}
+
 fn result(input: u64, output: u64, total_cost_usd: Option<f64>) -> String {
     let mut result = json!({
         "type": "result", "subtype": "success", "is_error": false, "result": "",
