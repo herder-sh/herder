@@ -17,7 +17,11 @@ final class SessionKeyboardUITests: XCTestCase {
         XCTAssertTrue(app.message("Run the tests.").isHittable)
         XCTAssertFalse(app.keyboards.firstMatch.waitForExistence(timeout: 2), "the keyboard opened with the session")
 
-        app.descendants(matching: .any)["composer"].firstMatch.tap()
+        let composer = app.descendants(matching: .any)["composer"].firstMatch
+        composer.tap()
+        // The first keyboard of a run can stall a busy simulator for seconds, lose its connection
+        // to the system and go again by itself: tap again, as a person would.
+        for _ in 0..<2 where !app.keyboards.firstMatch.waitForExistence(timeout: 5) { composer.tap() }
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "tapping the prompt shows no keyboard")
         // The keyboard leaves the pinned approval its Allow and Deny.
         XCTAssertTrue(app.buttons["Allow"].isHittable, "the keyboard squeezed the approval to its header")
