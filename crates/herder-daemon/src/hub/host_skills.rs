@@ -6,18 +6,65 @@
 //! here its library is mirrored. On a first link, the first library the hub sends is not
 //! mirrored at once: the host's own skills the hub lacks go up first, and the library mirrored
 //! is the one that follows the last upload's answer, which holds them.
+//!
+//! All of it runs beside the connection ([`beside`]): the library is files on this host's disk,
+//! and waiting for a slow one on the connection would pass for the hub's silence.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use herder_protocol::{HostMessage, HubSkill, SkillWrite, SkillWriteOutcome, SkillWriteResult};
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::sync::oneshot;
 use tracing::warn;
 
 use crate::skills::{Forward, Skills};
 
+/// What the hub says about skills.
+pub(super) enum FromHub {
+    Library(Vec<HubSkill>),
+    Written(SkillWriteResult),
+}
+
+/// Takes what the hub says on one connection, and the writes in `forwards`, one at a time and
+/// in order, until the returned receiver of what to send the hub drops.
+pub(super) fn beside(
+    skills: Option<Arc<Skills>>,
+    mut forwards: UnboundedReceiver<Forward>,
+) -> (UnboundedSender<FromHub>, UnboundedReceiver<HostMessage>) {
+    let (from_hub, mut heard) = unbounded_channel();
+    let (to_hub, messages) = unbounded_channel();
+    tokio::spawn(async move {
+        let mut sync = SkillsSync::new(skills);
+        let serve = async {
+            loop {
+                let replies = tokio::select! {
+                    Some(forward) = forwards.recv() => vec![sync.forward(forward)],
+                    Some(said) = heard.recv() => match said {
+                        FromHub::Library(library) => sync.library(library).await,
+                        FromHub::Written(result) => {
+                            sync.result(result).await;
+                            Vec::new()
+                        }
+                    },
+                    else => return,
+                };
+                for reply in replies {
+                    // The connection is gone, and this ends with it.
+                    let _ = to_hub.send(reply);
+                }
+            }
+        };
+        tokio::select! {
+            () = to_hub.closed() => {}
+            () = serve => {}
+        }
+    });
+    (from_hub, messages)
+}
+
 /// What one connection knows of the skill library's traffic.
-pub(super) struct SkillsSync {
+struct SkillsSync {
     skills: Option<Arc<Skills>>,
     /// Writes sent, by request id, with where their answer goes.
     pending: HashMap<u64, oneshot::Sender<SkillWriteOutcome>>,
@@ -30,7 +77,7 @@ pub(super) struct SkillsSync {
 
 impl SkillsSync {
     /// For a connection of a daemon with `skills`, if it has a library.
-    pub(super) fn new(skills: Option<Arc<Skills>>) -> Self {
+    fn new(skills: Option<Arc<Skills>>) -> Self {
         Self {
             skills,
             pending: HashMap::new(),
@@ -41,7 +88,7 @@ impl SkillsSync {
     }
 
     /// The message that carries `forward` to the hub.
-    pub(super) fn forward(&mut self, forward: Forward) -> HostMessage {
+    fn forward(&mut self, forward: Forward) -> HostMessage {
         let request_id = self.request_id();
         // A client that gave up is no longer waiting.
         self.pending.retain(|_, answer| !answer.is_closed());
@@ -54,7 +101,7 @@ impl SkillsSync {
 
     /// Takes the hub's library: mirrors it, unless uploads are out or due first; returns the
     /// uploads to send.
-    pub(super) async fn library(&mut self, library: Vec<HubSkill>) -> Vec<HostMessage> {
+    async fn library(&mut self, library: Vec<HubSkill>) -> Vec<HostMessage> {
         let Some(skills) = self.skills.clone() else {
             return Vec::new();
         };
@@ -80,7 +127,7 @@ impl SkillsSync {
 
     /// Takes the hub's answer to a write: to the client that sent it, or, for the last upload
     /// out, mirrors the library held meanwhile.
-    pub(super) async fn result(&mut self, result: SkillWriteResult) {
+    async fn result(&mut self, result: SkillWriteResult) {
         if let Some(answer) = self.pending.remove(&result.request_id) {
             let _ = answer.send(result.outcome);
             return;
