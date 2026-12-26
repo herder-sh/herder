@@ -9,7 +9,7 @@
 //! the prompt they start with, how many run at once, and the provider, model, account and
 //! permission they run with.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -1562,7 +1562,14 @@ fn source_editor(anchor: &gtk::Button, tasks: &ProjectTasks, settings: &ProjectT
             .iter()
             .map(|s| format!("{}/{}", s.tracker.as_str(), s.tracker_project))
             .collect();
+        // The latest ask: an answer to an earlier one is another tracker's, or out of date.
+        let latest = Rc::new(Cell::new(0_u32));
         move |picked: Tracker| {
+            let asked = latest.get() + 1;
+            latest.set(asked);
+            let latest = Rc::clone(&latest);
+            // Whatever comes back, none of the last tracker's projects can be added.
+            listed.borrow_mut().clear();
             list.set_visible(picked == Tracker::Basecamp);
             jql.set_visible(picked == Tracker::Jira);
             project.set_sensitive(false);
@@ -1590,6 +1597,9 @@ fn source_editor(anchor: &gtk::Button, tasks: &ProjectTasks, settings: &ProjectT
                     CommandBody::ListTrackerProjects { tracker: picked },
                 )
                 .await;
+                if latest.get() != asked {
+                    return;
+                }
                 match read {
                     Ok(CommandResult::TrackerProjects { projects }) => {
                         let projects: Vec<TrackerProject> = projects
