@@ -398,15 +398,16 @@ fn newest<'a>(source: &'a Source, family: &str) -> Option<&'a Model> {
         .models
         .values()
         .filter(|model| model.family.as_deref() == Some(family))
+        .collect();
+    family
+        .iter()
         .filter(|model| {
             !matches!(
                 model.status.as_deref(),
                 Some("deprecated" | "beta" | "alpha")
             )
         })
-        .collect();
-    family
-        .iter()
+        // Compared with the skipped ones too: a variant outlives its deprecated model.
         .filter(|model| {
             !family.iter().any(|other| {
                 model
@@ -600,6 +601,24 @@ mod tests {
             ]
         );
         assert!(!offered.contains_key(&Provider::Cursor));
+    }
+
+    #[test]
+    fn a_variant_of_a_deprecated_model_is_not_offered() {
+        let model = |id: &str, released: &str, status: &str| {
+            format!(
+                r#""{id}": {{"id": "{id}", "name": "{id}", "family": "gpt-sol",
+                    "release_date": "{released}"{status}}}"#
+            )
+        };
+        let source: Source = serde_json::from_str(&format!(
+            r#"{{"models": {{{}, {}, {}}}}}"#,
+            model("gpt-6.1-sol", "2026-09-01", r#", "status": "deprecated""#),
+            model("gpt-6.1-sol-healthcare", "2026-11-24", ""),
+            model("gpt-6.2-sol", "2026-11-17", ""),
+        ))
+        .unwrap();
+        assert_eq!(newest(&source, "gpt-sol").unwrap().id, "gpt-6.2-sol");
     }
 
     #[test]

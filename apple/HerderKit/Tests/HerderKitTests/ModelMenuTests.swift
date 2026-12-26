@@ -16,6 +16,8 @@ struct ModelCatalogTests {
             "claude-haiku-5-5",
             "claude-3-7", "claude-opus-4-1",
         ])
+        // A model in use that the catalog lacks still reads by its name, not its id.
+        #expect(groups[0].models.last?.name == "Claude Opus 4.1")
         #expect(groups[1].models.map(\.id) == ["gpt-6.1-sol", "gpt-6-luna"])
         // No catalog for the provider: its default is the one choice.
         #expect(groups[2].models.map(\.id) == [""])

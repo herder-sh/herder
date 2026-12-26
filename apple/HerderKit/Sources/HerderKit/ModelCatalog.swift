@@ -111,7 +111,7 @@ enum ModelCatalog {
             var extra = used[provider] ?? []
             if let current, current.provider == provider { extra.append(current.model) }
             for id in extra where !id.isEmpty && !models.contains(where: { $0.id == id }) {
-                models.append(Model(id: id, name: id))
+                models.append(Model(id: id, name: name(id, provider: provider)))
             }
             if offersDefault || models.isEmpty || current == Choice(provider: provider, model: "") {
                 models.append(Model(id: "", name: name("", provider: provider)))
