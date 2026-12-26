@@ -290,7 +290,7 @@ impl Replicator {
         };
         // Children on other machines: what waits for the hub goes first, then what comes.
         let children = Arc::clone(self.sessions.remote_children());
-        let _carrying = children.connect();
+        let mut carrying = None;
         let mut child_news = children.subscribe();
         child_news.mark_changed();
         let mut keepalive = tokio::time::interval_at(Instant::now() + KEEPALIVE, KEEPALIVE);
@@ -307,11 +307,18 @@ impl Replicator {
             let known = working
                 .as_ref()
                 .is_none_or(|working| working.facts.is_some());
+            if known && carrying.is_none() {
+                carrying = Some(children.connect());
+            }
 
             let turn = async {
                 tokio::select! {
                     Some(ask) = asks.recv() => send(&mut ws, link.ask(ask)).await?,
-                    Some(ask) = commands.recv(), if known => send(&mut ws, link.carry(ask)).await?,
+                    Some(ask) = commands.recv(), if known => {
+                        if !ask.given_up() {
+                            send(&mut ws, link.carry(ask)).await?;
+                        }
+                    }
                     Some(message) = skills_news.recv() => send(&mut ws, message).await?,
                     Some(prepared) = uploads.recv() => {
                         let (summary, upload) = prepared?;
@@ -1750,7 +1757,7 @@ mod tests {
     /// hosts comes after them.
     #[tokio::test]
     async fn a_busy_journal_holds_up_the_first_facts_but_not_the_keepalive() {
-        use herder_protocol::{PersonId, ScheduleCommandBody, UserId};
+        use herder_protocol::{PersonId, ScheduleCommandBody, ScheduleCommandResult, UserId};
 
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path();
@@ -1787,23 +1794,40 @@ mod tests {
         let (mut ws, mut connections) =
             linked(dir, &sessions, Arc::clone(&commands), &shutdown).await;
         only_keepalives(&mut ws).await;
-        // The hub would refuse a command now.
+        // What goes to other machines is refused at once, as without a connection.
+        let stopping = sessions.stop_agent(PersonId::new("alice"));
+        let stopping = tokio::time::timeout(Duration::from_millis(500), stopping).await;
+        assert!(stopping.expect("it waits for the facts").is_err());
+        // The hub would refuse a command now: one waits, unless whoever asked gives up.
+        let given_up = commands.schedule(PersonId::new("bob"), ScheduleCommandBody::ListSchedules);
+        let given_up = tokio::time::timeout(Duration::from_millis(100), given_up).await;
+        assert!(given_up.is_err());
         let asking = tokio::spawn(async move {
             let person = PersonId::new("alice");
             commands
                 .schedule(person, ScheduleCommandBody::ListSchedules)
                 .await
         });
-        only_keepalives(&mut ws).await;
+        // One keepalive only: the command is given up after two.
+        assert!(hear(&mut ws).await.is_none());
         drop(held);
 
         let first = told(&mut ws).await;
         assert!(matches!(first, HostMessage::HostFacts(_)), "{first:?}");
-        let then = told(&mut ws).await;
-        assert!(matches!(then, HostMessage::ScheduleCommand(_)), "{then:?}");
+        let HostMessage::ScheduleCommand(command) = told(&mut ws).await else {
+            panic!("expected the command");
+        };
+        assert_eq!(command.person, PersonId::new("alice"));
+        let result = ScheduleCommandResult {
+            request_id: command.request_id,
+            outcome: ScheduleCommandOutcome::Schedules {
+                schedules: Vec::new(),
+            },
+        };
+        say(&mut ws, HubMessage::ScheduleCommandResult(result)).await;
+        asking.await.unwrap().unwrap();
         renaming.await.unwrap().unwrap();
         assert!(connections.try_recv().is_err(), "the host dialled again");
-        asking.abort();
         shutdown.cancel();
     }
 
@@ -1817,7 +1841,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn a_slow_skill_library_holds_up_its_writes_but_not_the_keepalive() {
-        use herder_protocol::{CommandBody, SkillWriteOutcome, SkillWriteResult};
+        use herder_protocol::{CommandBody, SkillWriteBody, SkillWriteOutcome, SkillWriteResult};
 
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path();
@@ -1835,6 +1859,11 @@ mod tests {
         let held = gate.lock().await;
         say(&mut ws, HubMessage::Skills { skills: Vec::new() }).await;
         only_keepalives(&mut ws).await;
+        // A write whose client gives up meanwhile is not sent; another waits.
+        let name = "given-up".to_owned();
+        let given_up = skills.command(CommandBody::DeleteSkill { name });
+        let given_up = tokio::time::timeout(Duration::from_millis(100), given_up).await;
+        assert!(given_up.is_err());
         let writing = tokio::spawn(async move {
             let name = "notes".to_owned();
             skills.command(CommandBody::DeleteSkill { name }).await
@@ -1845,6 +1874,8 @@ mod tests {
         let HostMessage::SkillWrite(write) = told(&mut ws).await else {
             panic!("expected the write");
         };
+        let name = "notes".to_owned();
+        assert_eq!(write.write, SkillWriteBody::Delete { name });
         let result = SkillWriteResult {
             request_id: write.request_id,
             outcome: SkillWriteOutcome::Applied,

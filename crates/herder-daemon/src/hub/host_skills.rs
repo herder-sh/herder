@@ -27,7 +27,8 @@ pub(super) enum FromHub {
 }
 
 /// Takes what the hub says on one connection, and the writes in `forwards`, one at a time and
-/// in order, until the returned receiver of what to send the hub drops.
+/// in order, until the returned receiver of what to send the hub drops. The one in hand is
+/// finished even then: the next connection's library is written after it, not at the same time.
 pub(super) fn beside(
     skills: Option<Arc<Skills>>,
     mut forwards: UnboundedReceiver<Forward>,
@@ -36,28 +37,28 @@ pub(super) fn beside(
     let (to_hub, messages) = unbounded_channel();
     tokio::spawn(async move {
         let mut sync = SkillsSync::new(skills);
-        let serve = async {
-            loop {
-                let replies = tokio::select! {
-                    Some(forward) = forwards.recv() => vec![sync.forward(forward)],
-                    Some(said) = heard.recv() => match said {
-                        FromHub::Library(library) => sync.library(library).await,
-                        FromHub::Written(result) => {
-                            sync.result(result).await;
-                            Vec::new()
-                        }
-                    },
-                    else => return,
-                };
-                for reply in replies {
-                    // The connection is gone, and this ends with it.
-                    let _ = to_hub.send(reply);
-                }
+        loop {
+            let replies = tokio::select! {
+                biased;
+                () = to_hub.closed() => return,
+                Some(said) = heard.recv() => match said {
+                    FromHub::Library(library) => sync.library(library).await,
+                    FromHub::Written(result) => {
+                        sync.result(result).await;
+                        Vec::new()
+                    }
+                },
+                // A client that gave up while the library was written was told it failed.
+                Some(forward) = forwards.recv() => if forward.answer.is_closed() {
+                    Vec::new()
+                } else {
+                    vec![sync.forward(forward)]
+                },
+            };
+            for reply in replies {
+                // Fails once the connection is gone, and then this ends too.
+                let _ = to_hub.send(reply);
             }
-        };
-        tokio::select! {
-            () = to_hub.closed() => {}
-            () = serve => {}
         }
     });
     (from_hub, messages)
