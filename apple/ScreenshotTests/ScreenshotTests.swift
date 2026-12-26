@@ -1022,6 +1022,15 @@ final class ScreenshotTests: XCTestCase {
         return app.windows.firstMatch.frame.contains(frame)
             && scrollViews(holding: element).allSatisfy { $0.frame.contains(middle) }
         #else
+        // Asked about a row in a list still gliding after a swipe, XCTest fails the whole test on
+        // its activation point: it comes to rest first.
+        var frame = CGRect.null
+        for _ in 0..<10 where element.exists {
+            let now = element.frame
+            if now == frame { break }
+            frame = now
+            Thread.sleep(forTimeInterval: 0.3)
+        }
         return element.isHittable
         #endif
     }
