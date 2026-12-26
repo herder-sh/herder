@@ -145,14 +145,7 @@ impl App {
                 self.prs.strip = 0;
                 self.focus = Focus::Prs;
             }
-            Tab::Term => {
-                let open = self.open.clone();
-                self.chosen = self
-                    .rows()
-                    .into_iter()
-                    .find(|row| row.session() == open.as_ref());
-                self.open_picker();
-            }
+            Tab::Term => self.open_picker(self.open.clone()),
         }
     }
 
@@ -424,16 +417,31 @@ impl App {
         self.open_key(key);
     }
 
-    /// Selects `key`'s row, unfolding its task, and opens it.
+    /// Opens `key`, and selects its row, unfolding its task; the sidebar may list none, as for
+    /// an archived session.
     pub(crate) fn open_key(&mut self, key: SessionKey) {
         self.reveal(&key);
         self.chosen = self
             .rows()
             .into_iter()
             .find(|row| row.session() == Some(&key));
-        // Open from the sidebar's selection, wherever the focus was.
-        self.focus = Focus::Sessions;
-        self.act(crate::action::Action::Open);
+        self.show_session(key);
+    }
+
+    /// Shows `key` in the main pane.
+    pub(crate) fn show_session(&mut self, key: SessionKey) {
+        if self.open.as_ref() != Some(&key) {
+            self.scroll = Default::default();
+            self.prs.strip = 0;
+            self.chat.reset();
+        }
+        self.done.remove(&key);
+        self.open = Some(key);
+        // Into the prompt, as OpenCode does; to the request, if one waits.
+        self.focus = Focus::Transcript;
+        if !self.asking() {
+            self.compose(crate::compose::Act::Write);
+        }
     }
 
     /// Selects the row above the selected one in the tree: a task's primary, a session's
@@ -669,6 +677,54 @@ mod tests {
         // The terminal tab opens the picker, for an owner.
         app.show_tab(Tab::Term);
         assert!(app.terminals.is_some());
+    }
+
+    #[test]
+    fn an_archived_task_opens_itself_from_the_tasks_tab() {
+        let mut app = fake::tree();
+        set_status(&mut app, "s4", 9, SessionStatus::Archived);
+        // Another session is first in the sidebar, which leaves the archived task out.
+        app.update(Msg::Machines(vec![{
+            let mut machine = app.machines[0].clone();
+            machine.sessions.push(fake::head("s5", None));
+            machine
+        }]));
+        app.open_key(key("h1", "s2"));
+        assert_eq!(listed(&app)[0], key("h1", "s5"));
+        assert!(!listed(&app).contains(&key("h1", "s4")));
+        app.show_tab(Tab::Tasks);
+        press(&mut app, KeyCode::Char('j'));
+        assert_eq!(app.tasks()[app.task_cursor], key("h1", "s4"));
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(app.open, Some(key("h1", "s4")));
+    }
+
+    #[test]
+    fn the_terminal_picker_is_for_the_open_session_listed_or_not() {
+        let picked = |app: &mut App| app.terminals.take().map(|picker| picker.session);
+        // Folded away under its primary, and the sidebar's selection gone with it.
+        let mut app = fake::tree();
+        app.open_key(key("h1", "s3"));
+        app.folded.insert(key("h1", "s2"));
+        app.update(Msg::Machines(app.machines.clone()));
+        app.show_tab(Tab::Term);
+        assert_eq!(picked(&mut app), Some(key("h1", "s3")));
+        app.focus = Focus::Transcript;
+        press(&mut app, KeyCode::Char('t'));
+        assert_eq!(picked(&mut app), Some(key("h1", "s3")));
+        // Archived, so hidden.
+        app.folded.clear();
+        set_status(&mut app, "s3", 9, SessionStatus::Archived);
+        app.show_tab(Tab::Term);
+        assert_eq!(picked(&mut app), Some(key("h1", "s3")));
+        // In the session list, `t` is still for the selected session.
+        app.focus = Focus::Sessions;
+        app.choose_row(Row::Session {
+            key: key("h1", "s1"),
+            depth: 0,
+        });
+        press(&mut app, KeyCode::Char('t'));
+        assert_eq!(picked(&mut app), Some(key("h1", "s1")));
     }
 
     #[test]
