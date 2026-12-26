@@ -199,7 +199,7 @@ final class ScreenshotTests: XCTestCase {
                 format: "identifier BEGINSWITH 'person-' AND label BEGINSWITH 'kim, '")).firstMatch
             if wait(teammate, "Kim in People") {
                 reveal(teammate)
-                press(teammate)
+                press(teammate, opening: app.buttons["Done"].firstMatch)
                 settle()
                 shoot(platform("person-sheet"))
                 let done = app.buttons["Done"].firstMatch
@@ -312,10 +312,12 @@ final class ScreenshotTests: XCTestCase {
         let card = app.buttons["artifact-open"].firstMatch
         guard wait(card, "artifact card") else { return }
         // Published during the turn, the card sits above the reply the transcript opens on.
-        for _ in 0..<8 where !card.isHittable {
+        for _ in 0..<8 {
             #if os(iOS)
+            if shown(card) { break }
             app.swipeDown(velocity: .slow)
             #else
+            if card.isHittable { break }
             app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5))
                 .scroll(byDeltaX: 0, deltaY: 250)
             #endif
@@ -323,12 +325,15 @@ final class ScreenshotTests: XCTestCase {
         }
         settle()
         shoot(platform("artifact-card"))
-        press(card)
+        let fit = app.buttons["Fit width"].firstMatch
+        press(card, opening: fit)
+        // No viewer, no more of it to see: the rest of the walk still counts.
+        guard wait(fit, "artifact viewer's Fit width") else { return }
         // Open in Browser shows for a public link, or on the Mac; this mockup has no link.
         #if os(macOS)
-        let labels = ["Fit width", "Zoom out", "Actual size", "Zoom in", "Open in browser"]
+        let labels = ["Zoom out", "Actual size", "Zoom in", "Open in browser"]
         #else
-        let labels = ["Fit width", "Zoom out", "Actual size", "Zoom in"]
+        let labels = ["Zoom out", "Actual size", "Zoom in"]
         #endif
         for label in labels {
             _ = wait(app.buttons[label].firstMatch, "artifact viewer's \(label)")
@@ -723,7 +728,7 @@ final class ScreenshotTests: XCTestCase {
         let queued = app.descendants(matching: .any).matching(NSPredicate(
             format: "identifier == 'job-install-codex-studio' AND label ENDSWITH ', Queued'")).firstMatch
         if wait(queued, "studio's Codex queued") { shoot("mac-activity-queued", screen: true) }
-        // The demo's installers take 30 seconds, so the three end within about a minute;
+        // Claude's demo installer takes 90 seconds, so the three end within two minutes;
         // Activity's chip stops counting once they have. A popover open that long drops out of
         // the view tree, though it stays on screen, so the chip, in the window, says when they
         // are done, and Activity opens afresh to be used. A busy runner took over 2 minutes.
@@ -1019,6 +1024,16 @@ final class ScreenshotTests: XCTestCase {
         return app.windows.firstMatch.frame.contains(frame)
             && scrollViews(holding: element).allSatisfy { $0.frame.contains(middle) }
         #else
+        // Asked about a row in a list still gliding after a swipe, XCTest fails the whole test on
+        // its activation point: it comes to rest first.
+        var frame: CGRect?
+        for _ in 0..<10 {
+            // A row that has left its list has no snapshot, where asking for its frame would fail.
+            guard let now = (try? element.snapshot())?.frame else { return false }
+            if now == frame { break }
+            frame = now
+            Thread.sleep(forTimeInterval: 0.3)
+        }
         return element.isHittable
         #endif
     }
@@ -1101,9 +1116,9 @@ final class ScreenshotTests: XCTestCase {
         #endif
     }
 
-    /// Presses `element` until `sheet`, a field of the sheet it opens, shows: a simulator can lose
-    /// a tap on a button in plain sight, on a page at rest. Once the sheet covers `element`, it is
-    /// left alone.
+    /// Presses `element` until `sheet`, something in the sheet or viewer it opens, shows: a
+    /// simulator can lose a tap on a button in plain sight, on a page at rest. Once the sheet
+    /// covers `element`, it is left alone.
     private func press(_ element: XCUIElement, opening sheet: XCUIElement) {
         press(element)
         for _ in 0..<2 where !sheet.waitForExistence(timeout: 5) {
