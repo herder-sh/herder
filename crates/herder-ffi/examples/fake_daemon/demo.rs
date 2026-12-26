@@ -1638,19 +1638,21 @@ fn clis(dir: &Path, name: &str) -> Result<(HashMap<Provider, PathBuf>, Vec<Recip
         .context("a machine without CLIs")?;
     // Writes the version and the CLI's binary, as a vendor installer would. Claude's warns of a
     // second, npm-installed copy, as its real updater does, for the apps to explain. It takes
-    // long enough that a machine's second update is still queued once the screenshot test has
-    // opened Activity, which took it 18 seconds on a slow CI runner.
+    // long enough that the update behind it is still queued once the screenshot test has
+    // opened Activity, which took it 62 seconds on a slow CI runner; the others are quick.
     let install = bin.join("install.sh");
     std::fs::write(
         &install,
         "bin=$(dirname \"$0\")\n\
          echo \"Installing $1 $2...\"\n\
+         took=5\n\
          if [ \"$1\" = claude ]; then\n\
+         took=90\n\
          echo 'Warning: Multiple installations found'\n\
          echo '- npm-global at /opt/homebrew/bin/claude'\n\
          echo '- native at ~/.local/bin/claude (currently running)'\n\
          fi\n\
-         sleep 30\n\
+         sleep $took\n\
          printf '%s\\n' \"$2\" > \"$bin/$1.version\"\n\
          printf '#!/bin/sh\\nexec /bin/sh \"%s\" \"$@\"\\n' \"$bin/$1.sh\" > \"$bin/$1\"\n\
          chmod +x \"$bin/$1\"\n\

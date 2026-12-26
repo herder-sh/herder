@@ -728,7 +728,7 @@ final class ScreenshotTests: XCTestCase {
         let queued = app.descendants(matching: .any).matching(NSPredicate(
             format: "identifier == 'job-install-codex-studio' AND label ENDSWITH ', Queued'")).firstMatch
         if wait(queued, "studio's Codex queued") { shoot("mac-activity-queued", screen: true) }
-        // The demo's installers take 30 seconds, so the three end within about a minute;
+        // Claude's demo installer takes 90 seconds, so the three end within two minutes;
         // Activity's chip stops counting once they have. A popover open that long drops out of
         // the view tree, though it stays on screen, so the chip, in the window, says when they
         // are done, and Activity opens afresh to be used. A busy runner took over 2 minutes.
