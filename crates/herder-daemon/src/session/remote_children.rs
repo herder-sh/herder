@@ -244,8 +244,9 @@ impl RemoteChildren {
     }
 
     /// What to send the hub now, in order: messages not sent yet, without the requests whose
-    /// callers gave up or were told the hub is out of reach, as they may ask again; spawns this connection did
-    /// not carry, and each child's oldest update not acknowledged, once it is due.
+    /// callers gave up or were told the hub is out of reach, as they may ask again; spawns this
+    /// connection did not carry; and each child's oldest update not acknowledged, once it is
+    /// due.
     pub(crate) fn outbox(&self) -> Vec<HostMessage> {
         let mut state = self.lock();
         let unsent = std::mem::take(&mut state.unsent);
@@ -1155,5 +1156,39 @@ mod tests {
         let (answer, _waiting) = oneshot::channel();
         assert!(remote.ask(stop, Asked::Prompt(answer)));
         assert_eq!(remote.outbox(), [ack, stop(3)]);
+    }
+
+    /// The same for a command to a child on another machine.
+    #[test]
+    fn a_command_whose_caller_was_told_it_failed_is_not_sent() {
+        let remote = Arc::new(RemoteChildren::default());
+        let queue = |request_id| {
+            let (answer, answered) = oneshot::channel();
+            let command = HostMessage::ChildCommand(ChildCommand {
+                request_id,
+                child_session_id: SessionId::new("child"),
+                parent_session_id: SessionId::new("primary"),
+                body: ChildCommandBody::Send {
+                    text: "Continue.".into(),
+                    hop_count: 0,
+                    permission_ceiling: PermissionMode::Ask,
+                },
+            });
+            let mut state = remote.lock();
+            let sent_by = None;
+            state
+                .commands
+                .insert(request_id, Commanded { answer, sent_by });
+            state.unsent.push_back((Some(request_id), command.clone()));
+            (command, answered)
+        };
+        let connected = remote.connect();
+        let _told = queue(1);
+        drop(connected);
+
+        let _connected = remote.connect();
+        drop(queue(2));
+        let (waited_for, _waiting) = queue(3);
+        assert_eq!(remote.outbox(), [waited_for]);
     }
 }
