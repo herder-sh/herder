@@ -45,12 +45,12 @@ pub(super) fn draw(frame: &mut Frame, area: Rect, app: &mut App, compact: bool, 
         "",
         compact,
     );
-    if waiting.is_empty() {
+    if waiting.is_empty() && app.inbox.answer.is_none() {
         super::nothing(frame, area, ui, "Nothing is waiting on you.");
         return;
     }
     let answer_height = app.inbox.answer.as_ref().map_or(0, |answer| {
-        Prompt::height(answer, area.width, ANSWER_LINES, true)
+        Prompt::height(&answer.text, area.width, ANSWER_LINES, true)
     });
     let [list_area, _, answer_area] = Layout::vertical([
         Constraint::Fill(1),
@@ -71,10 +71,6 @@ pub(super) fn draw(frame: &mut Frame, area: Rect, app: &mut App, compact: bool, 
         items.push(rows.len());
         rows.push(entry(app, ui, waiting, width, compact));
     }
-    let task = waiting
-        .get(selected)
-        .map(|waiting| waiting.session.short_title())
-        .unwrap_or_default();
     let mut offset = 0;
     let placed = ListView::new(ui, rows)
         .select(items.get(selected).copied())
@@ -87,7 +83,13 @@ pub(super) fn draw(frame: &mut Frame, area: Rect, app: &mut App, compact: bool, 
         }
     }
     if let Some(answer) = &app.inbox.answer {
-        Prompt::new(ui, answer)
+        // The session the answer goes to, which the selection may have left.
+        let task = app
+            .sessions
+            .get(&answer.request.key)
+            .map(|session| session.short_title())
+            .unwrap_or_default();
+        Prompt::new(ui, &answer.text)
             .focused(true)
             .accent(theme.attention)
             .placeholder("Type an answer…")

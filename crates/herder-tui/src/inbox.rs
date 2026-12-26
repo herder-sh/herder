@@ -53,8 +53,18 @@ pub struct Inbox {
     pub selected: Option<Request>,
     /// Where the selection was last; selects a neighbour once the selected request is answered.
     pub index: usize,
-    /// The answer being typed to the selected question.
-    pub answer: Option<TextArea<'static>>,
+    /// The answer being typed.
+    pub answer: Option<Typed>,
+}
+
+/// An answer being typed, and the question it is for: it goes to that one, whatever the
+/// selection has moved to since.
+#[derive(Debug)]
+pub struct Typed {
+    /// The question it was started for.
+    pub request: Request,
+    /// The text so far.
+    pub text: TextArea<'static>,
 }
 
 /// One request waiting on the user, by identity.
@@ -123,7 +133,7 @@ pub fn for_key(key: KeyEvent, app: &App) -> Option<InboxAction> {
     if inbox && app.inbox.answer.is_some() {
         return Some(match key.code {
             KeyCode::Esc => InboxAction::Cancel,
-            KeyCode::Backspace if app.inbox.answer.as_ref().is_some_and(|a| a.is_empty()) => {
+            KeyCode::Backspace if app.inbox.answer.as_ref().is_some_and(|a| a.text.is_empty()) => {
                 InboxAction::Cancel
             }
             KeyCode::Enter if key.modifiers.is_empty() => InboxAction::Submit,
@@ -225,7 +235,7 @@ impl App {
     pub(crate) fn paste_inbox(&mut self, text: &str) -> bool {
         match &mut self.inbox.answer {
             Some(answer) if self.focus == Focus::Inbox => {
-                answer.insert_str(text.replace(['\r', '\n'], " "));
+                answer.text.insert_str(text.replace(['\r', '\n'], " "));
                 true
             }
             _ => false,
@@ -303,21 +313,21 @@ impl App {
                 };
                 return vec![send(waiting.key, command)];
             }
-            InboxAction::StartAnswer => match self.selected_request().map(|w| w.what) {
-                Some(What::Question(_)) => {
-                    let mut answer = TextArea::default();
-                    answer.set_cursor_line_style(Style::new());
-                    answer.set_placeholder_text("Type an answer…");
-                    self.inbox.answer = Some(answer);
+            InboxAction::StartAnswer => match self.selected_request().map(|w| w.request()) {
+                Some(request) if matches!(request.ask, Ask::Question(_)) => {
+                    let mut text = TextArea::default();
+                    text.set_cursor_line_style(Style::new());
+                    text.set_placeholder_text("Type an answer…");
+                    self.inbox.answer = Some(Typed { request, text });
                 }
-                Some(What::Approval(_)) => {
+                Some(_) => {
                     self.notice = Some("an approval takes y allow or n deny".into());
                 }
                 None => {}
             },
             InboxAction::Key(key) => {
                 if let Some(answer) = &mut self.inbox.answer {
-                    answer.input(key);
+                    answer.text.input(key);
                 }
             }
             InboxAction::Cancel => self.inbox.answer = None,
@@ -341,31 +351,29 @@ impl App {
                 return vec![send(waiting.key, command)];
             }
             InboxAction::Submit => {
-                let text = self
-                    .inbox
-                    .answer
-                    .as_ref()
-                    .map(|answer| answer.lines().join("\n"))
-                    .unwrap_or_default();
+                let Some(typed) = &self.inbox.answer else {
+                    return Vec::new();
+                };
+                let text = typed.text.lines().join("\n");
                 if text.trim().is_empty() {
                     return Vec::new();
                 }
-                let Some(waiting) = self.selected_request() else {
-                    self.inbox.answer = None;
+                let request = &typed.request;
+                let Ask::Question(question_id) = &request.ask else {
                     return Vec::new();
                 };
-                let What::Question(question) = waiting.what else {
-                    self.inbox.answer = None;
+                if !self.waiting().iter().any(|w| w.request() == *request) {
+                    self.notice = Some("not sent: that question is no longer waiting".into());
                     return Vec::new();
-                };
+                }
                 let command = CommandBody::AnswerQuestion {
-                    session_id: waiting.key.session_id.clone(),
-                    question_id: question.id.clone(),
+                    session_id: request.key.session_id.clone(),
+                    question_id: question_id.clone(),
                     answer: Answer::Text { text },
                     images: Vec::new(),
                     files: Vec::new(),
                 };
-                let effect = send(waiting.key, command);
+                let effect = send(&request.key, command);
                 self.inbox.answer = None;
                 return vec![effect];
             }
@@ -599,6 +607,51 @@ mod tests {
             update("s3", 7, vec![answered], vec![]),
         );
         assert_eq!(listed(&app), [a1()]);
+    }
+
+    #[test]
+    fn a_typed_answer_goes_only_to_the_question_it_was_typed_for() {
+        let mut app = fake::escalated();
+        let other = question("q2", "Rename it?", &[]);
+        fake::feed(
+            &mut app,
+            "h1",
+            "s1",
+            at(update("s1", 5, vec![other], vec![]), 160),
+        );
+        press(&mut app, KeyCode::Char('I'));
+        assert_eq!(app.inbox.selected, Some(q1()));
+        press(&mut app, KeyCode::Char('a'));
+        type_text(&mut app, "use 9000");
+        // Answered elsewhere, a question, then an approval, then nothing takes its place:
+        // nothing is sent, the text stays, and the status line says so.
+        let answered = |id: &str| EventBody::QuestionAnswered {
+            question_id: QuestionId::new(id),
+            answer: Answer::Text { text: "no".into() },
+            answered_by: Answerer::User,
+        };
+        let resolved = EventBody::ApprovalResolved {
+            approval_id: ApprovalId::new("a1"),
+            decision: herder_protocol::ApprovalOutcome::Allow,
+            answered_by: Answerer::User,
+        };
+        let gone = [
+            ("s3", 7, answered("q1")),
+            ("s1", 6, answered("q2")),
+            ("s1", 7, resolved),
+        ];
+        for (left, (session, seq, event)) in (0..3).rev().zip(gone) {
+            let event = update(session, seq, vec![event], vec![]);
+            fake::feed(&mut app, "h1", session, event);
+            assert_eq!(app.waiting().len(), left);
+            assert_eq!(press(&mut app, KeyCode::Enter), []);
+            let typed = app.inbox.answer.as_ref().map(|typed| typed.text.lines());
+            assert_eq!(typed, Some(&["use 9000".to_owned()][..]));
+            assert_eq!(
+                app.notice.as_deref(),
+                Some("not sent: that question is no longer waiting")
+            );
+        }
     }
 
     #[test]
