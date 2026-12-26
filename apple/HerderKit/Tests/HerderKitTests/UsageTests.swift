@@ -238,12 +238,13 @@ struct UsageFleetTests {
         let daemon = try FakeDaemon(name: "usage-cached")
         let (fleet, following) = try await follow(pairing: [daemon])
         defer { following.cancel() }
-        // A busy runner drops the connection for a moment, and another set of machines connected
-        // is asked again, rightly: only two looks at the same machine tell.
+        // A busy runner can drop the connection for a moment. The app then rightly asks again, as
+        // the connected machines changed, so only two looks at the same machine tell. Later tries
+        // force the first look, as an answer that was cut off is kept too.
         var looks: (first: UsageCache.Answer, second: UsageCache.Answer)?
-        for _ in 0..<20 where looks == nil {
-            #expect(await eventually { fleet.machines.first?.connection == .connected })
-            await fleet.refreshUsage(over: .day, force: true)
+        for attempt in 0..<20 where looks == nil {
+            try #require(await eventually { fleet.machines.first?.connection == .connected })
+            await fleet.refreshUsage(over: .day, force: attempt > 0)
             let first = try #require(fleet.usageCache[.day])
             await fleet.refreshUsage(over: .day)
             let second = try #require(fleet.usageCache[.day])
