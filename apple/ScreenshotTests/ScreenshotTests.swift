@@ -312,10 +312,12 @@ final class ScreenshotTests: XCTestCase {
         let card = app.buttons["artifact-open"].firstMatch
         guard wait(card, "artifact card") else { return }
         // Published during the turn, the card sits above the reply the transcript opens on.
-        for _ in 0..<8 where !card.isHittable {
+        for _ in 0..<8 {
             #if os(iOS)
+            if shown(card) { break }
             app.swipeDown(velocity: .slow)
             #else
+            if card.isHittable { break }
             app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5))
                 .scroll(byDeltaX: 0, deltaY: 250)
             #endif
@@ -1024,9 +1026,10 @@ final class ScreenshotTests: XCTestCase {
         #else
         // Asked about a row in a list still gliding after a swipe, XCTest fails the whole test on
         // its activation point: it comes to rest first.
-        var frame = CGRect.null
-        for _ in 0..<10 where element.exists {
-            let now = element.frame
+        var frame: CGRect?
+        for _ in 0..<10 {
+            // A row that has left its list has no snapshot, where asking for its frame would fail.
+            guard let now = (try? element.snapshot())?.frame else { return false }
             if now == frame { break }
             frame = now
             Thread.sleep(forTimeInterval: 0.3)
