@@ -12,6 +12,7 @@ use crate::fleet_people::{self, FleetPeople};
 use crate::people::{self, Column, Device, Kind, You};
 use crate::people_view::{ConfirmBox, Confirming, run};
 use crate::sheet::{Avatar, Callout, CopyButton, QrCode, SectionHead, Sheet, Working};
+use crate::sign_in_words::NewDevice;
 
 /// What the You page shows over itself.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -305,7 +306,7 @@ fn MachineSwitch(
                 if device.current {
                     task.client
                         .unforget(host)
-                        .map_err(crate::sign_in::describe)?;
+                        .map_err(crate::sign_in_words::describe)?;
                 }
                 Ok(())
             });
@@ -337,7 +338,10 @@ fn MachineSwitch(
                     if device.current {
                         // The machine closes this browser's connection as it signs it out,
                         // which can cut its answer off: forgetting it here is what counts.
-                        return task.client.forget(host).map_err(crate::sign_in::describe);
+                        return task
+                            .client
+                            .forget(host)
+                            .map_err(crate::sign_in_words::describe);
                     }
                     signed_out
                 });
@@ -661,7 +665,7 @@ pub fn RecoveryPage(ctx: Ctx) -> impl IntoView {
             />
         })
     };
-    let case = |glyph: &'static str, title: &'static str, detail: &'static str| {
+    let case = |glyph: &'static str, title: &'static str, detail: String| {
         view! {
             <li class="group-row case">
                 <span class="row-mark" aria-hidden="true">{glyph}</span>
@@ -679,19 +683,24 @@ pub fn RecoveryPage(ctx: Ctx) -> impl IntoView {
                 {case(
                     "▯",
                     "Lost one device",
-                    "Sign it out from any other: You › Devices. It can't use your machines after that.",
+                    "Sign it out from any other: You › Devices. It can't use your machines after that."
+                        .to_owned(),
                 )}
                 {case(
                     "⚿",
                     "Lost every device",
-                    "Your passkey is synced. On a new device, open herder.sh/app, paste a \
-                     machine's address or a herder link, and sign in with your passkey.",
+                    format!(
+                        "Your passkey is synced. On a new device, open {}, paste a machine's \
+                         address or a herder link, and sign in with your passkey.",
+                        crate::WEB_APP
+                    ),
                 )}
                 {case(
                     "›_",
                     "Lost your passkeys too",
                     "Anyone with a shell on a machine can run herder claim to become its owner. \
-                     Do it on each, then remove the old you.",
+                     Do it on each, then remove the old you."
+                        .to_owned(),
                 )}
             </ul>
         </div>
@@ -699,59 +708,70 @@ pub fn RecoveryPage(ctx: Ctx) -> impl IntoView {
     }
 }
 
-/// Add › A device of yours: the `herder://fleet` link of every machine this browser has, as a
-/// QR code to scan or a link to copy, which a new device signs in with using your passkey.
-/// Nearby discovery is Apple's; a browser shares the link.
+/// Add › A device of yours: what is being added and what to do on it, then the
+/// `herder://fleet` link of every machine this browser has, as a QR code to scan and a link to
+/// copy, which the new device signs in with using your passkey. Nearby discovery is Apple's; a
+/// browser shares the link.
 // screen: add-device
 #[component]
 fn AddDeviceSheet(ctx: Ctx, close: Callback<()>) -> impl IntoView {
-    let link = RwSignal::new(None::<Result<(String, usize), String>>);
+    let link = RwSignal::new(None::<Result<(String, Option<String>), String>>);
+    let adding = RwSignal::new(NewDevice::Browser);
     spawn_local(async move {
         let shared = ctx
             .client
             .share()
             .await
-            .map(|link| (link.to_string(), link.machines.len()))
-            .map_err(crate::sign_in::describe);
+            .map(|link| {
+                let until = crate::sign_in_words::expiry_words(crate::paste::expires(&link));
+                (link.to_string(), until)
+            })
+            .map_err(crate::sign_in_words::describe);
         link.try_set(Some(shared));
     });
-    let body = move || match link.get() {
+    let choices = NewDevice::ALL.map(|device| {
+        view! {
+            <button
+                class="segment"
+                data-device=device.key()
+                aria-pressed=move || (adding.get() == device).to_string()
+                on:click=move |_| adding.set(device)
+            >
+                {device.label()}
+            </button>
+        }
+    });
+    let body = move || {
+        match link.get() {
         None => view! { <Working doing="Making the link…" /> }.into_any(),
         Some(Err(why)) => {
             view! { <Callout tone="danger" title="Couldn't make the link" message=why /> }
                 .into_any()
         }
-        Some(Ok((text, machines))) => {
-            let yours = if machines == 1 {
-                "your machine's name and address".to_owned()
-            } else {
-                format!("the names and addresses of your {machines} machines")
-            };
-            view! {
+        Some(Ok((text, until))) => view! {
+            <div class="share">
                 <QrCode text=text.clone() label="QR code of the link" />
-                <p class="footnote">
-                    {format!(
-                        "Scan it with the new device's camera, or copy the link and paste it in \
-                         herder there. It holds {yours}, not keys: each machine still asks the new \
-                         device for your passkey."
-                    )}
-                </p>
-                <textarea class="mono link" readonly rows="3" data-link="fleet" prop:value=text.clone()></textarea>
-                <div class="sheet-foot">
-                    <CopyButton text=text action="copy-fleet" />
-                    <button class="primary" on:click=move |_| close.run(())>"Done"</button>
+                <div class="share-side">
+                    <CopyButton text=text.clone() action="copy-fleet" primary=true />
+                    {until.map(|until| view! { <p class="secondary-text" data-help="expires">{until}</p> })}
+                    <p class="footnote">
+                        "It holds your machines' names and addresses, not keys. The new device \
+                         still signs in with your passkey."
+                    </p>
                 </div>
-            }
-            .into_any()
+            </div>
+            <textarea class="mono link" readonly rows="2" data-link="fleet" aria-label="The link" prop:value=text></textarea>
+            <div class="sheet-foot">
+                <button class="secondary" on:click=move |_| close.run(())>"Done"</button>
+            </div>
         }
+        .into_any(),
+    }
     };
     view! {
-        <Sheet
-            title="Add a device"
-            subtitle="On the new device, open herder or herder.sh/app and paste this link, or scan the code."
-            close=close
-            kind="add-device"
-        >
+        <Sheet title="Add a device" subtitle="What are you adding?" close=close kind="add-device">
+            <div class="segmented" role="group" aria-label="What you are adding">{choices}</div>
+            <p class="instruction" data-help="instruction">{move || adding.get().instruction()}</p>
             {body}
         </Sheet>
     }

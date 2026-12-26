@@ -37,16 +37,20 @@ pub fn Welcome(ctx: Ctx, demo: Callback<()>) -> impl IntoView {
                 </div>
                 <h1>"Sign in to your machines"</h1>
                 <p class="lead">
-                    "This browser becomes one of your devices. Paste a herder link from another \
-                     device, or a machine's wss:// address."
+                    "Paste a link from a device you already use herder on. It lets this browser \
+                     sign in to your machines with your passkey."
                 </p>
+                <ol class="where" data-help="where-to-get">
+                    <li>"On your Mac, iPhone or Linux app, open Hub."</li>
+                    <li>"Choose + › A device of yours."</li>
+                    <li>"Copy link, then paste it below."</li>
+                </ol>
                 <AddMachine ctx=ctx done=Callback::new(|()| ()) />
                 <p class="footnote">
-                    "Its keys stay in this browser. Each machine lists it under your devices, \
-                     where you can sign it out."
+                    "This browser keeps its own key. You can sign it out from any of your devices."
                 </p>
                 <p class="footnote">
-                    "No machine yet? "
+                    "No herder yet? "
                     <button class="link" data-action="explore-demo" on:click=move |_| demo.run(())>
                         "Explore the demo"
                     </button>
@@ -101,10 +105,11 @@ pub fn AddMachine(ctx: Ctx, done: Callback<()>) -> impl IntoView {
         match targets() {
             Ok(targets) => {
                 let ctx = passkey_ctx.clone();
+                let expires = pasted.expires();
                 run(
                     "Signing in…",
                     Box::pin(async move {
-                        sign_in::with_passkey(&ctx, targets, pasted.passkeys()).await
+                        sign_in::with_passkey(&ctx, targets, pasted.passkeys(), expires).await
                     }),
                 );
             }
@@ -118,10 +123,14 @@ pub fn AddMachine(ctx: Ctx, done: Callback<()>) -> impl IntoView {
                 return;
             };
             let ctx = code_ctx.clone();
+            let link_expires = pasted
+                .get_untracked()
+                .ok()
+                .and_then(|pasted| pasted.expires());
             run(
                 "Asking for a code…",
                 Box::pin(async move {
-                    sign_in::with_code(&ctx, target, move |code, expires| {
+                    sign_in::with_code(&ctx, target, link_expires, move |code, expires| {
                         step.set(Step::Code { code, expires })
                     })
                     .await
@@ -136,6 +145,22 @@ pub fn AddMachine(ctx: Ctx, done: Callback<()>) -> impl IntoView {
         _ => None,
     };
     let kind = move || pasted.get().ok();
+    // Whose link it is and until when, so a person sees which passkey it asks for.
+    let about = move || {
+        let Some(Pasted::Fleet(link)) = kind() else {
+            return None;
+        };
+        let about = crate::sign_in_words::link_about(
+            &link.person.name,
+            paste::expires(&link),
+            Timestamp::now(),
+        );
+        Some(view! {
+            <p class="secondary-text" data-help="link">
+                {about}
+            </p>
+        })
+    };
     let claim_ctx = ctx.clone();
     let invite_ctx = ctx.clone();
     let actions = move || {
@@ -183,7 +208,7 @@ pub fn AddMachine(ctx: Ctx, done: Callback<()>) -> impl IntoView {
                     </div>
                     <Show when=move || address>
                         <button class="link" data-action="claim" on:click=move |_| claiming.set(true)>
-                            "A fresh machine? Claim it with its code"
+                            "A new machine? Claim it with its code"
                         </button>
                     </Show>
                 }
@@ -195,14 +220,14 @@ pub fn AddMachine(ctx: Ctx, done: Callback<()>) -> impl IntoView {
 
     view! {
         <form class="add-machine" on:submit=|ev| ev.prevent_default()>
-            <label for="paste">"Link or address"</label>
+            <label for="paste">"Link"</label>
             <textarea
                 id="paste"
                 name="paste"
                 rows="3"
                 spellcheck="false"
                 autocomplete="off"
-                placeholder="herder://… or wss://…"
+                placeholder="herder://fleet?… or a machine's wss:// address"
                 prop:value=move || text.get()
                 on:input=move |ev| {
                     text.set(event_target_value(&ev));
@@ -211,6 +236,7 @@ pub fn AddMachine(ctx: Ctx, done: Callback<()>) -> impl IntoView {
                 }
             ></textarea>
             {error}
+            {about}
             <Show when=move || kind().is_some_and(|pasted| pasted.needs_fingerprint())>
                 <label for="fingerprint">"Fingerprint"</label>
                 <input
@@ -219,7 +245,7 @@ pub fn AddMachine(ctx: Ctx, done: Callback<()>) -> impl IntoView {
                     class="mono"
                     spellcheck="false"
                     autocomplete="off"
-                    placeholder="64 hex digits, from herder status"
+                    placeholder="64 hex digits: run herder status on the machine"
                     prop:value=move || fingerprint.get()
                     on:input=move |ev| fingerprint.set(event_target_value(&ev))
                 />

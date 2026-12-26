@@ -28,6 +28,26 @@
 //! GTK and libadwaita are Linux's, so on any other OS the binary only says where it runs and
 //! the workspace still builds there.
 
+/// The web app's address. Moving the app changes only this line; [`WEB_APP`] follows it.
+#[cfg(target_os = "linux")]
+const WEB_APP_URL: &str = "https://herder.sh/app/";
+
+/// The web app's address as texts name it: [`WEB_APP_URL`] without its scheme and its last
+/// slash.
+#[cfg(target_os = "linux")]
+const WEB_APP: &str = shown(WEB_APP_URL);
+
+/// `url` as texts name it: without `https://` and a last `/`.
+#[cfg(target_os = "linux")]
+const fn shown(url: &'static str) -> &'static str {
+    let scheme = "https://".len();
+    let (_, rest) = url.split_at(scheme);
+    match rest.as_bytes() {
+        [.., b'/'] => rest.split_at(rest.len() - 1).0,
+        _ => rest,
+    }
+}
+
 #[cfg(target_os = "linux")]
 mod add_device;
 #[cfg(target_os = "linux")]

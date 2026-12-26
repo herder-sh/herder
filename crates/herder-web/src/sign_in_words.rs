@@ -1,0 +1,316 @@
+//! What signing in says: why a machine was not reached or refused what was pasted, when a
+//! link stops working, and what to do on each kind of new device with the link. Kept apart
+//! from signing in itself, which runs only in the browser, so it is tested natively.
+
+use herder_client_core::Error;
+use herder_protocol::{ErrorCode, SignInRefusal, Timestamp};
+
+use crate::WEB_APP;
+use crate::paste::WHERE_TO_GET;
+
+/// Why a browser reaches no machine, in all it can know: a browser hears nothing of why a
+/// WebSocket failed, so a hub that is off and one that refuses browsers (403 on the upgrade, as
+/// hubs before herder v0.32.0 do) look the same to it.
+pub const UNREACHABLE: &str = "Can't reach your hub or machine. Check that it's on and online, \
+     then try again. If it runs herder older than v0.32.0, it turns browsers away: update it \
+     first.";
+
+/// What a machine refusing a claim code means.
+pub const CLAIM_REFUSED: &str = "The machine didn't take that claim code: it's wrong, expired or \
+     used already. Run herder claim on the machine for a new one.";
+
+/// What a machine whose certificate is not the one the link pins means: a mistyped
+/// fingerprint, a machine set up again, or someone between the browser and the machine.
+pub const NOT_THE_MACHINE: &str = "This isn't the machine the link names: its certificate doesn't \
+     match. Check that you pasted the whole link from your own device. If it is, someone may be \
+     between you and the machine: don't sign in, and make a new link.";
+
+/// What a machine refusing an invite means.
+pub const INVITE_REFUSED: &str = "The machine didn't take this invite: it's wrong, expired or used \
+     already. Ask for a new one.";
+
+/// `err`, saying `why` when the machine refused the code or invite that was pasted. Other
+/// refusals, such as a passkey that does not verify, come with the same `forbidden` code, so
+/// only the daemon's words about a code, a claim or an invite are taken to mean that; any other
+/// refusal says the machine's own words.
+pub fn refused(err: Error, why: &str) -> String {
+    match err {
+        Error::Rejected { info }
+            if info.code == ErrorCode::Forbidden && about_the_code(&info.message) =>
+        {
+            why.to_owned()
+        }
+        Error::Rejected { info } => format!("The machine refused: {}.", info.message),
+        other => describe(other),
+    }
+}
+
+/// Whether a daemon's refusal is about a claim code or an invite (`herder-daemon` auth: "the
+/// code is wrong or expired…", "the invite is invalid, expired or already used").
+fn about_the_code(message: &str) -> bool {
+    ["the code is", "the invite is"]
+        .iter()
+        .any(|words| message.contains(words))
+}
+
+/// Whether reaching a machine failed because its certificate is not the pinned one
+/// (`herder-client-core` auth's fingerprint check), rather than because nothing answered.
+fn not_the_machine(message: &str) -> bool {
+    message.contains("certificate fingerprint is")
+}
+
+/// What went wrong, in words that say what to do.
+pub fn describe(err: Error) -> String {
+    match err {
+        Error::SignInRefused { refusal, .. } => match refusal {
+            SignInRefusal::OtherPasskey { passkeys } => {
+                let labels: Vec<String> = passkeys.into_iter().map(|key| key.label).collect();
+                format!(
+                    "This machine knows you by another passkey ({}). Sign in with that one.",
+                    labels.join(", ")
+                )
+            }
+            SignInRefusal::UnknownPerson { owners } if !owners.is_empty() => format!(
+                "This machine doesn't know you yet. Ask {} to invite you.",
+                owners.join(" or ")
+            ),
+            SignInRefusal::UnknownPerson { .. } => {
+                "This machine doesn't know you yet. Ask its owner to invite you.".to_owned()
+            }
+            SignInRefusal::UserNotVerified => "The passkey didn't verify you. Try again, and \
+                 confirm with your fingerprint, face or PIN."
+                .to_owned(),
+        },
+        Error::Unreachable { message } if not_the_machine(&message) => NOT_THE_MACHINE.to_owned(),
+        Error::Unreachable { .. } => UNREACHABLE.to_owned(),
+        other => other.to_string(),
+    }
+}
+
+/// [`describe`], for a sign-in from a pasted link whose hub pass ran out at `expires`, if it
+/// has one. Past then, reaching nothing may be the pass having run out, or the hub being off:
+/// the browser can't tell, so it says both.
+pub fn describe_link(err: Error, expires: Option<Timestamp>, now: Timestamp) -> String {
+    match (&err, expires) {
+        (Error::Unreachable { message }, Some(at)) if at <= now && !not_the_machine(message) => {
+            format!(
+                "Can't reach your hub or machine, and this link's time ran out at {}. Make a \
+                 new one. {WHERE_TO_GET}",
+                clock(at)
+            )
+        }
+        _ => describe(err),
+    }
+}
+
+/// What the sign-in page says of a pasted fleet link: whose passkey it signs in with, and by
+/// when to use it. The name is the link's, so a link can choose it; it is only ever shown as
+/// text.
+pub fn link_about(name: &str, expires: Option<Timestamp>, now: Timestamp) -> String {
+    let until = match expires {
+        Some(at) if at <= now => format!(
+            " Its time ran out at {}: if signing in fails, make a new one.",
+            clock(at)
+        ),
+        Some(at) => format!(" Use it by {}.", clock(at)),
+        None => String::new(),
+    };
+    format!("Signs in as {name}, with their passkey.{until}")
+}
+
+/// `at` as a local time of day, as the link's expiry shows: within the quarter hour a pass
+/// lasts, the day goes without saying.
+pub fn clock(at: Timestamp) -> String {
+    at.to_zoned_datetime(jiff::tz::TimeZone::system())
+        .strftime("%H:%M")
+        .to_string()
+}
+
+/// What a person adds on Add a device, each with what to do on it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NewDevice {
+    Phone,
+    Browser,
+    Computer,
+}
+
+impl NewDevice {
+    pub const ALL: [Self; 3] = [Self::Phone, Self::Browser, Self::Computer];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Phone => "A phone",
+            Self::Browser => "A browser",
+            Self::Computer => "Another computer",
+        }
+    }
+
+    /// Its `data-device`, for tests and the stylesheet.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Phone => "phone",
+            Self::Browser => "browser",
+            Self::Computer => "computer",
+        }
+    }
+
+    /// What to do on the new device with the link or its code.
+    pub fn instruction(self) -> String {
+        match self {
+            Self::Phone => "Open herder on it and scan this code with its camera.".to_owned(),
+            Self::Browser => format!("Open {WEB_APP} on it and paste this link."),
+            Self::Computer => format!(
+                "Open herder on it and paste this link. No app there? Open {WEB_APP} instead."
+            ),
+        }
+    }
+}
+
+/// When a shared link stops working, as Add a device says it: only when it carries an expiry.
+pub fn expiry_words(expires: Option<Timestamp>) -> Option<String> {
+    expires.map(|at| format!("Use it by {}, or make a new one.", clock(at)))
+}
+
+#[cfg(test)]
+mod tests {
+    use herder_protocol::ErrorInfo;
+
+    use super::*;
+
+    fn unreachable() -> Error {
+        Error::Unreachable {
+            message: "wss://hub.example.com: the browser could not keep the WebSocket open"
+                .to_owned(),
+        }
+    }
+
+    #[test]
+    fn an_unreachable_hub_may_be_off_or_too_old_and_says_both() {
+        let said = describe(unreachable());
+        assert!(said.contains("on and online"), "{said}");
+        assert!(said.contains("v0.32.0"), "{said}");
+        // The browser's own words say nothing more, so they are left out.
+        assert!(!said.contains("WebSocket"), "{said}");
+    }
+
+    #[test]
+    fn a_link_past_its_expiry_says_it_expired_and_where_to_get_another() {
+        let at = Timestamp::from_second(1_800_000_000).expect("a time");
+        let later = Timestamp::from_second(1_800_000_060).expect("a time");
+        let said = describe_link(unreachable(), Some(at), later);
+        assert!(said.contains("this link's time ran out at "), "{said}");
+        assert!(
+            said.starts_with("Can't reach your hub or machine"),
+            "{said}"
+        );
+        assert!(said.contains("A device of yours › Copy link"), "{said}");
+        // Before it expires, or with no expiry, it is the hub that isn't there.
+        assert_eq!(describe_link(unreachable(), Some(later), at), UNREACHABLE);
+        assert_eq!(describe_link(unreachable(), None, later), UNREACHABLE);
+        // Anything but reaching nothing says what it is, expired link or not.
+        let refused = Error::SignInRefused {
+            refusal: SignInRefusal::UnknownPerson {
+                owners: vec!["Ada".to_owned()],
+            },
+            message: String::new(),
+        };
+        assert!(describe_link(refused, Some(at), later).contains("Ask Ada to invite you"));
+    }
+
+    #[test]
+    fn a_refused_code_or_invite_says_to_get_a_new_one() {
+        let forbidden = |message: &str| Error::Rejected {
+            info: ErrorInfo {
+                code: ErrorCode::Forbidden,
+                message: message.to_owned(),
+            },
+        };
+        assert_eq!(
+            refused(
+                forbidden("the invite is invalid, expired or already used"),
+                INVITE_REFUSED
+            ),
+            INVITE_REFUSED
+        );
+        assert_eq!(refused(unreachable(), CLAIM_REFUSED), UNREACHABLE);
+        assert_eq!(
+            refused(
+                forbidden(
+                    "the code is wrong or expired, or this daemon has an owner already; run \
+                     `herder claim` on it for a new code"
+                ),
+                CLAIM_REFUSED
+            ),
+            CLAIM_REFUSED
+        );
+    }
+
+    #[test]
+    fn a_passkey_that_does_not_verify_is_not_blamed_on_the_code() {
+        let forbidden = |message: &str| Error::Rejected {
+            info: ErrorInfo {
+                code: ErrorCode::Forbidden,
+                message: message.to_owned(),
+            },
+        };
+        for (message, why) in [
+            ("the passkey's signature does not verify", INVITE_REFUSED),
+            ("the new passkey does not verify", CLAIM_REFUSED),
+        ] {
+            let said = refused(forbidden(message), why);
+            assert_eq!(said, format!("The machine refused: {message}."));
+        }
+    }
+
+    #[test]
+    fn a_certificate_that_is_not_the_pinned_one_is_not_called_unreachable() {
+        let mismatch = Error::Unreachable {
+            message: "wss://hub.example.com: the daemon's certificate fingerprint is ab12, not \
+                      the paired cd34; it may be an impostor"
+                .to_owned(),
+        };
+        assert_eq!(describe(mismatch.clone()), NOT_THE_MACHINE);
+        // Nor is it called an expired link once the link's time ran out.
+        let at = Timestamp::from_second(1_800_000_000).expect("a time");
+        let later = Timestamp::from_second(1_800_000_060).expect("a time");
+        assert_eq!(describe_link(mismatch, Some(at), later), NOT_THE_MACHINE);
+    }
+
+    #[test]
+    fn a_pasted_link_says_whose_passkey_and_by_when() {
+        let at = Timestamp::from_second(1_800_000_000).expect("a time");
+        let later = Timestamp::from_second(1_800_000_060).expect("a time");
+        assert_eq!(
+            link_about("Ada", None, at),
+            "Signs in as Ada, with their passkey."
+        );
+        assert!(
+            link_about("Ada", Some(later), at).ends_with(&format!(" Use it by {}.", clock(later)))
+        );
+        assert!(link_about("Ada", Some(at), later).contains("Its time ran out at "));
+    }
+
+    /// Texts name the web app as its address without the scheme and the last slash.
+    #[test]
+    fn the_web_apps_name_is_its_address_shown() {
+        assert_eq!(format!("https://{WEB_APP}/"), crate::WEB_APP_URL);
+        assert!(!WEB_APP.contains("://") && !WEB_APP.ends_with('/'));
+    }
+
+    #[test]
+    fn each_new_device_says_what_to_do_on_it() {
+        assert_eq!(
+            NewDevice::Browser.instruction(),
+            format!("Open {WEB_APP} on it and paste this link.")
+        );
+        assert!(NewDevice::Phone.instruction().contains("scan"));
+        assert!(NewDevice::Computer.instruction().contains("paste"));
+    }
+
+    #[test]
+    fn a_link_with_no_expiry_says_none() {
+        assert_eq!(expiry_words(None), None);
+        let at = Timestamp::from_second(1_800_000_000).expect("a time");
+        assert!(expiry_words(Some(at)).is_some_and(|words| words.starts_with("Use it by ")));
+    }
+}

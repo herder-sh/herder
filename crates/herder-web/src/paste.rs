@@ -5,10 +5,15 @@
 use std::str::FromStr;
 
 use herder_client_core::{FleetLink, FleetMachine, LoginUri, OwnUri};
+use herder_protocol::Timestamp;
 
 /// Where a machine with no `wss://` address learns to get one.
 pub const REMOTE_ACCESS: &str =
     "https://github.com/herder-sh/herder/blob/main/docs/public-access.md";
+
+/// Where a person gets the link a browser signs in with.
+pub const WHERE_TO_GET: &str =
+    "On your Mac, iPhone or Linux app: Hub › + › A device of yours › Copy link.";
 
 /// What was pasted.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -26,37 +31,59 @@ pub enum Pasted {
     Invite(InviteLink),
 }
 
-/// Reads what was pasted, or says what is wrong with it.
+/// Reads what was pasted, or says what is wrong with it and what to do.
 pub fn read(text: &str) -> Result<Pasted, String> {
     let text = text.trim();
     if text.is_empty() {
-        return Err("Paste a herder link or a wss:// address.".to_owned());
+        return Err(format!(
+            "Paste the link from your other device. {WHERE_TO_GET}"
+        ));
     }
-    let link =
-        |result: Result<Pasted, herder_client_core::Error>| result.map_err(|e| e.to_string());
+    let damaged = |_| format!("This link is incomplete. Copy it again. {WHERE_TO_GET}");
     if text.starts_with("herder://fleet") {
-        return link(FleetLink::from_str(text).map(Pasted::Fleet));
+        return FleetLink::from_str(text)
+            .map(Pasted::Fleet)
+            .map_err(damaged);
     }
+    let from_terminal =
+        |_| "This link is incomplete. Copy it again from the machine's terminal.".to_owned();
     if text.starts_with("herder://login") {
-        return link(LoginUri::from_str(text).map(Pasted::Login));
+        return LoginUri::from_str(text)
+            .map(Pasted::Login)
+            .map_err(from_terminal);
     }
     if text.starts_with("herder://own") {
-        return link(OwnUri::from_str(text).map(Pasted::Own));
+        return OwnUri::from_str(text)
+            .map(Pasted::Own)
+            .map_err(from_terminal);
     }
     if text.starts_with("herder://invite") {
         return InviteLink::from_str(text).map(Pasted::Invite);
     }
     if text.starts_with("herder://") {
-        return Err("That herder link is not one this browser can open.".to_owned());
+        return Err(format!(
+            "A browser can't sign in with this kind of herder link. {WHERE_TO_GET}"
+        ));
     }
     address(text).map(Pasted::Address)
 }
 
 /// `text` as an address a browser reaches a machine at.
 fn address(text: &str) -> Result<String, String> {
-    let url = url::Url::parse(text).map_err(|_| {
+    let set_up = || {
         format!("A browser reaches a machine only at a wss:// address. Set one up: {REMOTE_ACCESS}")
-    })?;
+    };
+    let Ok(url) = url::Url::parse(text) else {
+        // `host:port` is an address a browser can't use; anything else is no address at all.
+        let host_port = text
+            .rsplit_once(':')
+            .is_some_and(|(host, port)| !host.is_empty() && port.parse::<u16>().is_ok());
+        return Err(if host_port {
+            set_up()
+        } else {
+            format!("That isn't a herder link. {WHERE_TO_GET}")
+        });
+    };
     let loopback = match url.host() {
         Some(url::Host::Domain(domain)) => domain == "localhost",
         Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
@@ -76,10 +103,19 @@ fn address(text: &str) -> Result<String, String> {
                 .map_err(|()| "That address cannot be a wss:// one.".to_owned())?;
             Ok(wss.as_str().trim_end_matches('/').to_owned())
         }
-        _ => Err(format!(
-            "A browser reaches a machine only at a wss:// address. Set one up: {REMOTE_ACCESS}"
-        )),
+        _ => Err(set_up()),
     }
+}
+
+/// When `link`'s way in to its hub stops working: the sign-in pass's relay token's expiry, the
+/// earliest when there are several. `None` for a link whose pass has no relay token, or that
+/// has no pass: such a link says nothing of when it stops working.
+pub fn expires(link: &FleetLink) -> Option<Timestamp> {
+    link.machines
+        .iter()
+        .filter_map(|machine| machine.pass.as_ref()?.relay.as_ref())
+        .map(|relay| relay.expires_at)
+        .min()
 }
 
 /// A fingerprint as typed or pasted: 64 hex digits, any case, maybe with separators.
@@ -137,6 +173,14 @@ impl Pasted {
         }
     }
 
+    /// When a fleet link's way in to its hub stops working; `None` when it carries no expiry.
+    pub fn expires(&self) -> Option<Timestamp> {
+        match self {
+            Pasted::Fleet(link) => expires(link),
+            _ => None,
+        }
+    }
+
     /// Whether the pasted text names its machines' fingerprints, so none is asked for.
     pub fn needs_fingerprint(&self) -> bool {
         matches!(self, Pasted::Address(_))
@@ -178,7 +222,7 @@ impl FromStr for InviteLink {
         let query = link
             .trim()
             .strip_prefix("herder://invite?")
-            .ok_or_else(|| "That is not a herder://invite link.".to_owned())?;
+            .ok_or_else(|| "This invite link is incomplete. Ask for it again.".to_owned())?;
         let mut parsed = Self {
             by: None,
             owner: false,
@@ -191,10 +235,7 @@ impl FromStr for InviteLink {
                 || machine.fingerprint.is_empty()
                 || machine.invite.is_empty()
             {
-                return Err(
-                    "The invite link is missing a machine's address, fingerprint or invite."
-                        .to_owned(),
-                );
+                return Err("This invite link is incomplete. Ask for it again.".to_owned());
             }
             machines.push(machine);
             Ok(())
@@ -254,6 +295,81 @@ mod tests {
         );
         assert!(read("").is_err());
         assert!(read("herder://pair?x=1").is_err());
+    }
+
+    #[test]
+    fn what_is_wrong_with_a_paste_says_where_to_get_the_link() {
+        // Nothing, or something that is no link at all.
+        for text in ["", "  ", "hello there", "Copy link"] {
+            let said = read(text).unwrap_err();
+            assert!(said.contains(WHERE_TO_GET), "{text:?}: {said}");
+        }
+        // A fleet link cut short.
+        let said = read("herder://fleet?person=Robin").unwrap_err();
+        assert!(said.starts_with("This link is incomplete."), "{said}");
+        assert!(said.contains("A device of yours › Copy link"), "{said}");
+        // A herder link of a kind a browser doesn't sign in with.
+        let said = read("herder://pair?x=1").unwrap_err();
+        assert!(said.contains("can't sign in with this kind"), "{said}");
+        assert!(said.contains(WHERE_TO_GET), "{said}");
+        // A terminal's link cut short points back to the terminal.
+        assert!(
+            read("herder://own?host=a")
+                .unwrap_err()
+                .contains("terminal")
+        );
+        // An invite cut short asks for a new one.
+        assert!(
+            read("herder://invite?host=a")
+                .unwrap_err()
+                .contains("Ask for it again")
+        );
+    }
+
+    #[test]
+    fn a_fleet_link_expires_with_its_pass_and_only_then() {
+        use herder_protocol::{RelayGrant, SignInPass};
+
+        let machine = |pass: Option<SignInPass>| FleetMachine {
+            hosts: vec!["wss://hub.example.com".to_owned()],
+            fingerprint: FP.to_owned(),
+            name: None,
+            host_id: None,
+            pass,
+        };
+        let at = |second| Timestamp::from_second(second).expect("a time");
+        let relay = |second| SignInPass {
+            wireguard: None,
+            relay: Some(RelayGrant {
+                url: "https://relay.example.com".to_owned(),
+                token: "t".to_owned(),
+                expires_at: at(second),
+            }),
+        };
+        let link = |machines| {
+            Pasted::Fleet(FleetLink {
+                person: herder_client_core::FleetPerson {
+                    name: "Robin".to_owned(),
+                    passkeys: vec!["cHJvYmU".to_owned()],
+                },
+                machines,
+            })
+        };
+        assert_eq!(link(vec![machine(None)]).expires(), None);
+        // A pass with only a WireGuard peer says nothing of when.
+        assert_eq!(
+            link(vec![machine(Some(SignInPass::default()))]).expires(),
+            None
+        );
+        assert_eq!(
+            link(vec![
+                machine(Some(relay(2_000))),
+                machine(Some(relay(1_000)))
+            ])
+            .expires(),
+            Some(at(1_000))
+        );
+        assert_eq!(read("wss://a.example.com").unwrap().expires(), None);
     }
 
     #[test]

@@ -3,23 +3,28 @@
 //! machines know them by or a new one. Each saves the machines it signs in to in the browser's
 //! profile, which the window then lists.
 
-use herder_client_core::{Error, FleetMachine};
+use herder_client_core::FleetMachine;
 use herder_protocol::{
     CommandBody, CommandResult, NewPerson, PasskeyChallenge, PersonInfo, PersonPasskey, SignIn,
-    SignInRefusal, Timestamp,
+    Timestamp,
 };
 
 use crate::app::Ctx;
 use crate::paste::InviteLink;
 
+use crate::sign_in_words::{CLAIM_REFUSED, INVITE_REFUSED, describe, describe_link, refused};
+
 /// Signs in to each of `targets` not signed in to yet with a passkey, one of `passkeys` when
 /// a fleet link names them. A hub's assertion also signs the browser in to the hosts behind
-/// it. Fails when none signs in, with the first reason.
+/// it. Fails when none signs in, with the first reason; `expires` is when the link pasted
+/// stops working, if it says.
 pub async fn with_passkey(
     ctx: &Ctx,
     targets: Vec<FleetMachine>,
     passkeys: Vec<String>,
+    expires: Option<Timestamp>,
 ) -> Result<(), String> {
+    let describe = |err| describe_link(err, expires, Timestamp::now());
     let mut first_failure = None;
     let mut signed_in = false;
     for target in targets {
@@ -54,17 +59,19 @@ pub async fn with_passkey(
 }
 
 /// Signs in to `target` with a login code: `shown` gets the code and when it expires, to
-/// show until another device of the person approves it.
+/// show until another device of the person approves it. `expires` is when the link pasted
+/// stops working, if it says.
 pub async fn with_code(
     ctx: &Ctx,
     target: FleetMachine,
+    expires: Option<Timestamp>,
     shown: impl FnOnce(String, Timestamp) + Send + 'static,
 ) -> Result<(), String> {
     ctx.client
-        .log_in(target, move |code, expires| shown(code.to_owned(), expires))
+        .log_in(target, move |code, at| shown(code.to_owned(), at))
         .await
         .map(drop)
-        .map_err(describe)
+        .map_err(|err| describe_link(err, expires, Timestamp::now()))
 }
 
 /// You as the machines this browser is signed in to know you, with your passkeys; none for a
@@ -140,7 +147,7 @@ pub async fn claim(
         })
         .await
         .map(drop)
-        .map_err(describe)
+        .map_err(|err| refused(err, CLAIM_REFUSED))
 }
 
 /// Joins every machine of `invite`: as `known`, with the passkey your machines know you by,
@@ -167,7 +174,7 @@ pub async fn join(
                     person,
                 })
                 .await
-                .map_err(describe)?;
+                .map_err(|err| refused(err, INVITE_REFUSED))?;
             continue;
         }
         let person = match &me {
@@ -186,7 +193,7 @@ pub async fn join(
                         },
                     })
                     .await
-                    .map_err(describe)?;
+                    .map_err(|err| refused(err, INVITE_REFUSED))?;
                 // The others take you by the new passkey's public key, as this one lists it.
                 let people = ctx
                     .client
@@ -224,7 +231,7 @@ pub async fn join(
                 person,
             })
             .await
-            .map_err(describe)?;
+            .map_err(|err| refused(err, INVITE_REFUSED))?;
     }
     Ok(())
 }
@@ -235,31 +242,4 @@ fn known(ctx: &Ctx, target: &FleetMachine) -> bool {
         .machines()
         .iter()
         .any(|machine| machine.fingerprint == target.fingerprint)
-}
-
-/// What went wrong, in words that say what to do.
-pub fn describe(err: Error) -> String {
-    match err {
-        Error::SignInRefused { refusal, .. } => match refusal {
-            SignInRefusal::OtherPasskey { passkeys } => {
-                let labels: Vec<String> = passkeys.into_iter().map(|key| key.label).collect();
-                format!(
-                    "This machine knows you by another passkey ({}). Sign in with that one.",
-                    labels.join(", ")
-                )
-            }
-            SignInRefusal::UnknownPerson { owners } if !owners.is_empty() => format!(
-                "This machine doesn't know you yet. Ask {} to invite you.",
-                owners.join(" or ")
-            ),
-            SignInRefusal::UnknownPerson { .. } => {
-                "This machine doesn't know you yet. Ask its owner to invite you.".to_owned()
-            }
-            SignInRefusal::UserNotVerified => "The passkey didn't verify you. Try again, and \
-                 confirm with your fingerprint, face or PIN."
-                .to_owned(),
-        },
-        Error::Unreachable { message } => format!("Can't reach the machine: {message}"),
-        other => other.to_string(),
-    }
 }

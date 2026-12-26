@@ -449,6 +449,49 @@ button:disabled {
   height: 100%;
 }
 
+/* Add a device: the code beside the button that copies its link. */
+.share {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.share .qr {
+  flex: none;
+}
+
+.share-side {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.share-side button.primary {
+  min-height: 44px;
+  font-size: 15px;
+}
+
+[data-sheet="add-device"] .segmented {
+  align-self: stretch;
+}
+
+[data-sheet="add-device"] .segment {
+  white-space: nowrap;
+  padding: 0 12px;
+}
+
+.instruction {
+  font-weight: 550;
+}
+
+@media (max-width: 520px) {
+  .share {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
 textarea.link {
   font-size: 12px;
   resize: none;

@@ -15,7 +15,7 @@ use leptos::task::spawn_local;
 
 use crate::app::Ctx;
 use crate::people::{self, Column, Device, Directory, Minted, People, Person};
-use crate::sign_in::describe;
+use crate::sign_in_words::describe;
 
 /// What the machines said of their people, for a page to draw.
 #[derive(Clone, Copy)]
