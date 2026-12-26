@@ -137,8 +137,8 @@ final class ScreenshotTests: XCTestCase {
             }
         }
 
-        // Hub: what needs you, the hub with its machines under it, your devices, and the people.
-        if section("Hub") {
+        // Hub's Machines: the hub with its machines under it; then Overview's people and Add.
+        if hubSection("Machines") {
             settle()
             #if os(macOS)
             shoot("mac-machines")
@@ -151,6 +151,7 @@ final class ScreenshotTests: XCTestCase {
             #else
             shoot("ios-machines")
             #endif
+            _ = hubSection("Overview")
             // A teammate's sheet: their role on all your machines or on each, and their devices.
             // A teammate's row holds their role menu, so the Mac reads it as a menu button.
             let teammate = app.descendants(matching: .any).matching(NSPredicate(
@@ -209,8 +210,8 @@ final class ScreenshotTests: XCTestCase {
         shoot("ipad-home")
         if open("Upgrade date-fns to v4") { shoot("ipad-approval") }
         agents()
-        if section("Hub") { shoot("ipad-machines") }
-        if section("Providers") { shoot("ipad-providers") }
+        if hubSection("Machines") { shoot("ipad-machines") }
+        if hubSection("Providers") { shoot("ipad-providers") }
         if section("Bots") {
             let row = row("Why invoice exports time out")
             if wait(row, "a bot conversation") {
@@ -348,6 +349,8 @@ final class ScreenshotTests: XCTestCase {
         guard archiveFromMenu(task, "Archive in the menu") else { return }
         guard gone(task, "archived from its menu") else { return }
         app.typeKey("z", modifierFlags: .command)
+        // A busy machine can drop the keystroke; one undo again while the row is still gone.
+        if !task.waitForExistence(timeout: 5) { app.typeKey("z", modifierFlags: .command) }
         guard wait(task, "back with ⌘Z") else { return }
         settle()
         // E three times walks down the list from a finished task: each archive opens the next
@@ -538,11 +541,15 @@ final class ScreenshotTests: XCTestCase {
 
     /// The Skills page: the library, a switch per machine, one skill off on `studio`.
     private func skills() {
-        // Skills is Hub's: a button in its header on the Mac and iPad, a link at its foot on
-        // the iPhone.
-        guard section("Hub") else { return }
+        // Skills is Hub's Overview's: a button in its header on the Mac and iPad, a link on the
+        // iPhone, whose Hub tab keeps the section it last showed.
+        guard hubSection("Overview") else { return }
         let link = app.descendants(matching: .any)["skills-link"].firstMatch
         guard wait(link, "Skills link") else { return }
+        #if os(iOS)
+        // On the iPhone the link is a row under Hub's pinned tabs; elsewhere it's in the header.
+        uncover(link)
+        #endif
         reveal(link)
         press(link)
         guard wait(app.staticTexts["review-pr"].firstMatch, "the skill library") else { return }
@@ -575,20 +582,9 @@ final class ScreenshotTests: XCTestCase {
     /// The Providers page, adding accounts on `devbox` (a login that runs in Activity, a second
     /// one cancelled there) and the machine's settings, then Update All.
     private func providers() {
-        #if os(macOS)
-        guard section("Providers") else { return }
+        guard hubSection("Providers") else { return }
         settle()
-        shoot("mac-providers")
-        #else
-        // On the iPhone, Providers is a link at the foot of Hub, not a tab.
-        guard section("Hub") else { return }
-        let link = app.descendants(matching: .any)["providers-link"].firstMatch
-        guard wait(link, "Providers link") else { return }
-        reveal(link)
-        press(link)
-        settle()
-        shoot("ios-providers")
-        #endif
+        shoot(platform("providers"))
         mcpServers()
         guard openAddAccount() else { return }
         // Every machine it can be added on starts ticked; the rest say why not.
@@ -616,6 +612,11 @@ final class ScreenshotTests: XCTestCase {
         app.typeKey(.return, modifierFlags: [])
         // The account in the Providers page's list, behind Activity.
         let account = app.buttons["providers.accounts.claude/id:claude"].firstMatch
+        // A busy machine can drop the Return; the prompt still waits for one.
+        if !account.waitForExistence(timeout: 15), terminal.exists {
+            press(terminal)
+            app.typeKey(.return, modifierFlags: [])
+        }
         if wait(account, "Account added") {
             settle()
             shoot("mac-activity-login-added", screen: true)
@@ -679,7 +680,7 @@ final class ScreenshotTests: XCTestCase {
     /// waits for its Claude while devbox's runs; each ends with its outcome, and the detail of
     /// Claude's shows the warning read out of its installer, then its terminal.
     private func updateAll() {
-        guard section("Providers") else { return }
+        guard hubSection("Providers") else { return }
         let update = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] 'update all ('")).firstMatch
         guard wait(update, "Update all") else { return }
         press(update)
@@ -699,8 +700,13 @@ final class ScreenshotTests: XCTestCase {
         }
         press(chip)
         settle()
-        shoot("mac-activity-done", screen: true)
         let claude = job("job-install-claude-studio")
+        // The chip can still hold a popover that left the tree; the press then closed it.
+        if !app.popovers.firstMatch.waitForExistence(timeout: 3) {
+            press(chip)
+            settle()
+        }
+        shoot("mac-activity-done", screen: true)
         guard wait(claude, "Claude on studio updated") else { return closeActivity() }
         press(claude)
         if wait(app.descendants(matching: .any)["job-terminal"].firstMatch, "update terminal") {
@@ -807,14 +813,7 @@ final class ScreenshotTests: XCTestCase {
         let add = app.buttons["Add MCP server"].firstMatch
         if wait(add, "Add MCP server") {
             press(add)
-            // Return puts the keyboard away, so the sheet holds still while the transport changes
-            // and the URL field takes the next press.
-            type("notion\n", into: "mcp-name")
-            let http = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'HTTP'")).firstMatch
-            if wait(http, "HTTP transport") { press(http) }
-            settle()
-            type("https://mcp.notion.com/mcp", into: "mcp-url")
-            settle()
+            fillNotion()
             shoot(platform("mcp-add"))
             let save = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Add to'")).firstMatch
             if wait(save, "Add to machines") { press(save) }
@@ -823,9 +822,14 @@ final class ScreenshotTests: XCTestCase {
         let linear = app.descendants(matching: .any)["mcp-server-linear"].firstMatch
         if wait(linear, "linear server") {
             reveal(linear)
-            press(linear)
-            settle()
-            shoot(platform("mcp-edit"))
+            if shown(linear) {
+                press(linear)
+                settle()
+                shoot(platform("mcp-edit"))
+            } else {
+                // A sheet that couldn't save (its name lost to a banner) stays over the row.
+                missed.append("linear server shown")
+            }
             dismiss()
         }
         let paste = app.buttons["Paste JSON"].firstMatch
@@ -868,15 +872,60 @@ final class ScreenshotTests: XCTestCase {
 
     /// Types `text` into the field with accessibility id `field`, once it has the keyboard: a
     /// field that just appeared may still be moving into place when first pressed.
+    /// The simulator's own banners (iOS's "Ready for Apple Intelligence") can take the keys
+    /// meant for `field` and leave it empty; it is typed into again once the banner has gone.
     private func type(_ text: String, into field: String) {
         let input = app.descendants(matching: .any)[field].firstMatch
         guard wait(input, field) else { return }
-        press(input)
-        for _ in 0..<6 where (input.value(forKey: "hasKeyboardFocus") as? Bool) != true {
-            Thread.sleep(forTimeInterval: 0.5)
+        for attempt in 0..<3 {
+            if attempt > 0 { Thread.sleep(forTimeInterval: 5) }
+            // A form drawn afresh can take the field away meanwhile: the caller sees it unfilled.
+            guard input.exists else { return }
             press(input)
+            for _ in 0..<6 where input.exists && (input.value(forKey: "hasKeyboardFocus") as? Bool) != true {
+                Thread.sleep(forTimeInterval: 0.5)
+                press(input)
+            }
+            guard input.exists else { return }
+            input.typeText(text)
+            // Return can close the form the field is in: gone, it took the text.
+            if !input.exists || !isEmpty(input) { return }
         }
-        input.typeText(text)
+        missed.append("typing into \(field)")
+    }
+
+    /// Fills Add MCP server in for notion, over HTTP. On the iPhone the form can be drawn afresh
+    /// a moment after the keyboard goes away, losing what was typed (the Providers page is a
+    /// list, whose row presents the sheet), so it is checked and filled in again.
+    private func fillNotion() {
+        let name = app.descendants(matching: .any)["mcp-name"].firstMatch
+        let url = app.descendants(matching: .any)["mcp-url"].firstMatch
+        let http = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'HTTP'")).firstMatch
+        for _ in 0..<3 {
+            guard name.waitForExistence(timeout: 5) else { break }
+            // Return puts the keyboard away, so the sheet holds still while the transport changes
+            // and the URL field takes the next press.
+            if name.value as? String != "notion" {
+                type("notion\n", into: "mcp-name")
+                // A redraw follows the keyboard's going away: let it come before the transport.
+                settle()
+            }
+            if !url.exists, http.waitForExistence(timeout: 5) { press(http) }
+            settle()
+            if url.waitForExistence(timeout: 5), (url.value as? String)?.contains("notion.com") != true {
+                type("https://mcp.notion.com/mcp", into: "mcp-url")
+            }
+            settle()
+            if name.exists, name.value as? String == "notion", url.exists,
+               (url.value as? String)?.contains("notion.com") == true { return }
+        }
+        missed.append("notion filled in")
+    }
+
+    /// Whether a text field holds nothing: no value, or only its placeholder.
+    private func isEmpty(_ input: XCUIElement) -> Bool {
+        let value = input.value as? String ?? ""
+        return value.isEmpty || value == input.placeholderValue
     }
 
     /// Opens Add Account and picks `devbox` when it asks for a machine.
@@ -922,8 +971,12 @@ final class ScreenshotTests: XCTestCase {
         press(row)
         #if os(iOS)
         // A tap while the Board still settles can be lost; the session's composer says it opened.
+        // The row is tapped again by its point: asked whether it's hittable while the session
+        // slides in, XCTest fails the run on its activation point.
         let composer = app.descendants(matching: .any)["composer"].firstMatch
-        if !composer.waitForExistence(timeout: 3), row.isHittable { press(row) }
+        if !composer.waitForExistence(timeout: 5), row.exists, app.windows.firstMatch.frame.contains(row.frame) {
+            row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
         #endif
         settle()
         return true
@@ -1013,6 +1066,30 @@ final class ScreenshotTests: XCTestCase {
         return true
     }
 
+    /// Hub's `name` section, from the tabs over it.
+    private func hubSection(_ name: String) -> Bool {
+        guard section("Hub") else { return false }
+        let tab = app.descendants(matching: .any)["hub-area-tabs"].firstMatch
+            .descendants(matching: .any).matching(NSPredicate(format: "label == %@", name)).firstMatch
+        guard wait(tab, "Hub's \(name) tab") else { return false }
+        press(tab)
+        settle()
+        return true
+    }
+
+    #if os(iOS)
+    /// Scrolls `element` out from under Hub's tabs, pinned over its sections. A section keeps
+    /// where it was scrolled to, and a row under the tabs counts as hittable, yet a tap on it
+    /// goes elsewhere.
+    private func uncover(_ element: XCUIElement) {
+        let tabs = app.descendants(matching: .any)["hub-area-tabs"].firstMatch
+        for _ in 0..<6 where element.exists && tabs.exists && element.frame.minY < tabs.frame.maxY {
+            app.swipeDown()
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+    }
+    #endif
+
     /// A session's row: one button labelled with its state, title, age and activity.
     private func row(_ title: String) -> XCUIElement {
         app.buttons.matching(NSPredicate(format: "label CONTAINS %@", ", \(title),")).firstMatch
@@ -1087,9 +1164,9 @@ final class ScreenshotTests: XCTestCase {
         settle()
     }
 
-    /// Hub's row for the machine named `name`, scrolled into sight.
+    /// Hub's Machines' row for the machine named `name`, scrolled into sight.
     private func hubMachine(_ name: String) -> XCUIElement? {
-        guard section("Hub") else { return nil }
+        guard hubSection("Machines") else { return nil }
         let machine = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
         guard wait(machine, "\(name) in Hub") else { return nil }
         reveal(machine)

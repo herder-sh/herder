@@ -196,49 +196,80 @@ extension HubProblem {
     }
 }
 
-/// Hub's pane on the Mac and iPad: its header, with what needs you counted in its line and
-/// its one Add, over the page. A view of its own, so only it draws again as
-/// the machines change.
+/// The Hub area's pane on the Mac and iPad: its header, with the section's line and buttons,
+/// then the tabs over the section's page. Overview's line counts what needs you; its buttons are
+/// Skills and the one Add. A view of its own, so only it draws again as the machines change.
 struct HubPane: View {
     let fleet: Fleet
     let people: FleetPeople
     @Binding var sheet: AppSheet?
+    @Binding var section: HubSection
     let switcher: Switcher
     @Environment(\.pages) private var pages
+    @Environment(\.pageMargin) private var margin
 
     var body: some View {
-        let machines = fleet.machines
-        let directory = people.directory(machines)
-        let problems = HubProblem.found(fleet: fleet, directory: directory)
-        Pane(fleet: fleet, title: "Hub", status: HubProblem.status(problems), switcher: switcher) {
-            HubView(fleet: fleet, people: people, sheet: $sheet)
-                #if os(macOS)
-                // A daemon installed from Terminal since the app started offers Switch.
-                .task { ThisMacAgent.shared.refresh() }
-                #endif
+        Pane(fleet: fleet, title: "Hub", status: status, switcher: switcher) {
+            VStack(alignment: .leading, spacing: 0) {
+                HubTabs(section: $section)
+                    .padding(.horizontal, margin)
+                    .padding(.bottom, Space.p8)
+                HubSectionPage(fleet: fleet, people: people, sheet: $sheet, section: $section)
+            }
+            #if os(macOS)
+            // A daemon installed from Terminal since the app started offers Switch.
+            .task { ThisMacAgent.shared.refresh() }
+            #endif
         } actions: {
-            // Skills has no row in the sidebar: the library is the workspace's, set up here.
-            HeaderButton(symbol: "book.closed") { pages.open(.skills) }
-                .help("Skills")
-                .accessibilityLabel("Skills")
-                .accessibilityIdentifier("skills-link")
-            AddMenu(canShare: fleet.canShare, choices: AddChoice.offered(fleet.machines), inHeader: true) { sheet = $0 }
+            switch section {
+            case .overview, .devices:
+                // Skills has no row in the sidebar: the library is the workspace's, set up here.
+                HeaderButton(symbol: "book.closed") { pages.open(.skills) }
+                    .help("Skills")
+                    .accessibilityLabel("Skills")
+                    .accessibilityIdentifier("skills-link")
+                AddMenu(canShare: fleet.canShare, choices: AddChoice.offered(fleet.machines), inHeader: true) { sheet = $0 }
+            case .machines:
+                PaneButton(title: "Add machine", symbol: "plus", prominent: true) { sheet = .addMachine() }
+                    .accessibilityIdentifier("add-machine")
+            case .providers:
+                let updatable = ProvidersOverview(fleet: fleet).updatable
+                if !updatable.isEmpty {
+                    PaneButton(title: "Update all (\(updatable.count))", symbol: "arrow.down.circle") { fleet.update(updatable) }
+                }
+                PaneButton(title: "Add account", symbol: "plus", prominent: true) { sheet = .addAccount }
+            }
+        }
+    }
+
+    /// The header's line: what needs you on Overview, the machines' connections on Machines,
+    /// the accounts on Providers; Devices says its count in its list.
+    private var status: String {
+        switch section {
+        case .overview:
+            HubProblem.status(HubProblem.found(fleet: fleet, directory: people.directory(fleet.machines)))
+        case .devices: ""
+        case .machines: MachinesView.connections(fleet.lists.machines)
+        case .providers: ProvidersOverview(fleet: fleet).status
         }
     }
 }
 
-/// Hub: how your herder is put together. In order: what needs you, each with its fix
-/// (hidden when nothing does); the hub and the machines that sync to it, then the other
-/// machines; how they are reached from outside home; updates, when there are any; your devices; and the people. On iPhone, the
-/// way to Skills, Providers and Integrations comes before the machines.
+/// The Hub area's Overview: how your herder is put together. In order: what needs you, each
+/// with its fix (hidden when nothing does); the hub, and the machines this device isn't signed
+/// in to; a row each for Devices, Machines and Providers, which opens that section; how the
+/// machines are reached from outside home; updates, when there are any; and the people. On
+/// iPhone, the way to Skills and Integrations comes before the hub.
 // screen: hub
 struct HubView: View {
     let fleet: Fleet
     let people: FleetPeople
     @Binding var sheet: AppSheet?
-    /// Leads to Skills and Providers, where they have no section of their own,
+    /// Leads to Skills and Integrations, where they have no section of their own,
     /// and says at the top that everything is set up, when it is.
     var showsSections = false
+    /// Opens one of the Hub area's sections.
+    var open: (HubSection) -> Void = { _ in }
     @Environment(\.pages) private var pages
     @Environment(\.signPasskey) private var sign
     @State private var linking = false
@@ -266,14 +297,15 @@ struct HubView: View {
                 if let linkError {
                     Callout(.danger, title: "Couldn’t put every machine on your hub", message: linkError)
                 }
-                // Skills, Providers and Integrations come first: on iPhone they have no tab.
+                // Skills and Integrations come first: on iPhone they have no tab.
                 if showsSections {
                     VStack(alignment: .leading, spacing: Space.p8) {
                         SectionHeader("Workspace")
-                        WorkspaceLinks(fleet: fleet, sheet: $sheet)
+                        WorkspaceLinks(fleet: fleet)
                     }
                 }
-                MachinesView(fleet: fleet, sheet: $sheet)
+                MachinesView(fleet: fleet, sheet: $sheet, hubsOnly: true)
+                HubSectionLinks(fleet: fleet, directory: directory, open: open)
                 // Each hub has its own remote access: one hub's as before, several a line each.
                 let hubs = machines.filter(\.isHub).map(\.hostId)
                 if hubs.count > 1 {
@@ -288,9 +320,6 @@ struct HubView: View {
                     UpdatesSection(updates: problems.updates, fix: fix)
                 }
                 if let directory {
-                    if !directory.devices.isEmpty {
-                        DevicesSection(devices: directory.devices) { pages.open(.you) }
-                    }
                     PeopleSection(fleet: fleet, people: people, directory: directory, sheet: $sheet)
                 } else if !people.failures.isEmpty {
                     Callout(.warning, title: "Couldn’t list your devices and people",
@@ -592,56 +621,18 @@ struct UpdatesSection: View {
     }
 }
 
-/// Your devices: a row per Mac, iPhone and terminal signed in as you, this one marked, each
-/// with how many machines it is on. A row opens You, where a device is signed out.
-// screen: devices
-struct DevicesSection: View {
-    let devices: [Directory.Device]
-    let open: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Space.p8) {
-            SectionHeader("Your devices", count: devices.count)
-            SettingsGroup {
-                ForEach(Array(devices.enumerated()), id: \.element.id) { index, device in
-                    if index > 0 { RowDivider() }
-                    DataRow(title: YouSections.name(device), subtitle: Self.summary(device), open: open) {
-                        Image(systemName: device.symbol).foregroundStyle(Theme.secondary).frame(width: 20)
-                    } accessories: {
-                        if device.current { ScopeTag(.device) }
-                    }
-                    .accessibilityIdentifier("setup-device-\(device.id)")
-                }
-            }
-        }
-    }
-
-    /// "On 3 machines"; a terminal is signed in to the one it runs on.
-    nonisolated static func summary(_ device: Directory.Device) -> String {
-        device.kind == .terminal ? "Signed in with herder login" : device.reach
-    }
-}
-
-/// Skills and Providers on iPhone, where they have no tab of their own.
+/// Skills and Integrations on iPhone, where they have no tab of their own.
 private struct WorkspaceLinks: View {
     let fleet: Fleet
-    @Binding var sheet: AppSheet?
     @Environment(\.pages) private var pages
 
     var body: some View {
         SettingsGroup {
-            NavigationLink { SkillsView(fleet: fleet, sheet: $sheet) } label: {
+            Button { pages.open(.skills) } label: {
                 link("Skills", symbol: "book.closed", summary: Self.skills(SkillLibrary(fleet.machines).skills.count))
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("skills-link")
-            RowDivider()
-            NavigationLink { ProvidersView(fleet: fleet, sheet: $sheet) } label: {
-                let gaps = SetUpGaps(ProviderAccounts(machines: fleet.machines))
-                link("Providers", symbol: "person.2", summary: gaps.isEmpty ? "Accounts, plan limits, usage and CLIs" : gaps.title)
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("providers-link")
             if fleet.showsIntegrations {
                 RowDivider()
                 Button { pages.open(.integrations) } label: {

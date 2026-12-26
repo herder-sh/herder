@@ -60,7 +60,7 @@ struct DesktopShell: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .environment(\.pages, PageNavigator(scope: "desktop", open: { pages.open($0) }, close: { pages.close() }))
+        .environment(\.pages, PageNavigator(scope: "desktop", open: open, close: { pages.close() }))
         .background(Theme.canvas)
         #if os(macOS)
         .ignoresSafeArea(.container, edges: .top)
@@ -68,6 +68,29 @@ struct DesktopShell: View {
         // under a swipe, each frame of which redraws the whole pane.
         .scrollBounceBehavior(.basedOnSize)
         #endif
+    }
+
+    /// Opens `page`; a page of the Hub area's (`HubSection.home`) opens under its section, as
+    /// the web app's does. Opened from outside Hub, it leaves where it was opened: its Back
+    /// lands on the section that lists it.
+    private func open(_ page: Page) {
+        let shown = Self.item(opening: page, over: item, pages: pages)
+        if shown != item {
+            if case .hub = item {} else {
+                pages.back(to: 0)
+                session = nil
+            }
+            item = shown
+        }
+        pages.open(page)
+    }
+
+    /// The section shown once `page` opens over `item` with `pages` open. Inside Hub, only a
+    /// page opened from the section itself moves; one opened over another page stays over it.
+    static func item(opening page: Page, over item: SidebarItem, pages: PageStack) -> SidebarItem {
+        guard let home = HubSection.home(of: page) else { return item }
+        if case .hub = item, pages.top != nil { return item }
+        return .hub(home)
     }
 
     /// The sidebar's selection: choosing a section, even the one shown, closes its pages.
@@ -84,11 +107,9 @@ struct DesktopShell: View {
         let root = switch item {
         case .board: "Sessions"
         case .tasks: "Tasks"
-        case .machines: "Machines"
         case .chats: "Chats"
         case .skills: "Skills"
-        case .providers: "Providers"
-        case .hub: "Hub"
+        case .hub(let section): section.crumb
         case .integrations: "Integrations"
         case .project(let id): lists.projects.first { $0.id == id }?.name ?? "Project"
         case .bots(let id): lists.bots.first { $0.id == id }.map(fleet.botName) ?? "Bots"
@@ -184,36 +205,15 @@ struct DesktopShell: View {
             } actions: {
                 EmptyView()
             }
-        case .machines:
-            Pane(fleet: fleet, title: "Machines", status: MachinesView.connections(lists.machines), switcher: switcher) {
-                ScrollView {
-                    MachinesView(fleet: fleet, sheet: $sheet).pageColumn(width: .infinity)
-                }
-                .background(.ground)
-                .refreshable { fleet.wake() }
-            } actions: {
-                PaneButton(title: "Add machine", symbol: "plus", prominent: true) { sheet = .addMachine() }
-                    .accessibilityIdentifier("add-machine")
-            }
         case .skills:
             Pane(fleet: fleet, title: "Skills", status: SkillLibrary(fleet.machines).status, switcher: switcher) {
                 SkillsView(fleet: fleet, sheet: $sheet, session: session)
             } actions: {
                 SkillActions(fleet: fleet, sheet: $sheet)
             }
-        case .providers:
-            let overview = ProvidersOverview(fleet: fleet)
-            Pane(fleet: fleet, title: "Providers", status: overview.status, switcher: switcher) {
-                ProvidersView(fleet: fleet, sheet: $sheet)
-            } actions: {
-                let updatable = overview.updatable
-                if !updatable.isEmpty {
-                    PaneButton(title: "Update all (\(updatable.count))", symbol: "arrow.down.circle") { fleet.update(updatable) }
-                }
-                PaneButton(title: "Add account", symbol: "plus", prominent: true) { sheet = .addAccount }
-            }
-        case .hub:
-            HubPane(fleet: fleet, people: people, sheet: $sheet, switcher: switcher)
+        case .hub(let shown):
+            HubPane(fleet: fleet, people: people, sheet: $sheet,
+                    section: Binding(get: { shown }, set: { item = .hub($0) }), switcher: switcher)
         case .integrations:
             // Only owners list it; anywhere else it draws nothing, whatever selected it.
             if fleet.showsIntegrations {
@@ -412,9 +412,7 @@ struct Switcher {
     @MainActor @ViewBuilder var items: some View {
         Button("Sessions", systemImage: Self.sessionsSymbol) { go(.board) }
         Button("Tasks", systemImage: TaskWords.symbol) { go(.tasks) }
-        Button("Machines", systemImage: Self.machinesSymbol) { go(.machines) }
-        Button("Providers", systemImage: Self.providersSymbol) { go(.providers) }
-        Button("Hub", systemImage: Self.hubSymbol) { go(.hub) }
+        Button("Hub", systemImage: Self.hubSymbol) { go(.hub(.overview)) }
         if fleet.showsIntegrations {
             Button("Integrations", systemImage: Self.integrationsSymbol) { go(.integrations) }
         }
@@ -427,7 +425,7 @@ struct Switcher {
     }
 
     @MainActor private func go(_ next: SidebarItem) {
-        if item.wrappedValue != next { session.wrappedValue = nil }
+        if !item.wrappedValue.selects(next) { session.wrappedValue = nil }
         item.wrappedValue = next
     }
 }
@@ -455,18 +453,16 @@ struct Sidebar: View {
     }
 
     /// The sections, in order, Tasks after Sessions; Integrations after Hub for those who own a
-    /// machine.
+    /// machine. The machines, providers and your devices are in Hub's area.
     @MainActor static func sections(_ fleet: Fleet) -> [Entry] {
         var sections = [
             Entry(item: .board, title: "Sessions", symbol: Switcher.sessionsSymbol),
             Entry(item: .tasks, title: "Tasks", symbol: TaskWords.symbol),
-            Entry(item: .machines, title: "Machines", symbol: Switcher.machinesSymbol),
-            Entry(item: .providers, title: "Providers", symbol: Switcher.providersSymbol),
-            Entry(item: .hub, title: "Hub", symbol: Switcher.hubSymbol),
+            Entry(item: .hub(.overview), title: "Hub", symbol: Switcher.hubSymbol),
             Entry(item: .bots(nil), title: "Bots", symbol: Switcher.botsSymbol),
         ]
         if fleet.showsIntegrations {
-            sections.insert(Entry(item: .integrations, title: "Integrations", symbol: Switcher.integrationsSymbol), at: 5)
+            sections.insert(Entry(item: .integrations, title: "Integrations", symbol: Switcher.integrationsSymbol), at: 3)
         }
         return sections
     }
@@ -494,9 +490,9 @@ struct Sidebar: View {
         item = next
     }
 
-    /// Machines, with the machine's page over it when the line names one.
+    /// Hub's Machines, with the machine's page over it when the line names one.
     private func openMachine(_ hostId: HostId?) {
-        select(.machines)
+        select(.hub(.machines))
         if let hostId { pages.open(.machine(hostId)) }
     }
 
@@ -518,7 +514,7 @@ struct Sidebar: View {
                 .padding(.bottom, Space.p12)
 
             ForEach(Self.sections(fleet), id: \.title) { section in
-                SidebarRow(title: section.title, symbol: section.symbol, selected: item == section.item) {
+                SidebarRow(title: section.title, symbol: section.symbol, selected: item.selects(section.item)) {
                     select(section.item)
                 }
             }
@@ -706,8 +702,8 @@ private struct SidebarRail: View {
             .scrollIndicators(.never)
             Spacer(minLength: 0)
             StalledWork(machines: lists.machines, compact: true) { hostId in
-                if item != .machines { session = nil }
-                item = .machines
+                if item != .hub(.machines) { session = nil }
+                item = .hub(.machines)
                 if let hostId { pages.open(.machine(hostId)) }
             }
             #if os(macOS)
@@ -728,7 +724,8 @@ private struct SidebarRail: View {
     private func rail(
         _ symbol: String, _ title: String, _ target: SidebarItem, icon: ProjectIcon? = nil
     ) -> some View {
-        Button {
+        let selected = item.selects(target)
+        return Button {
             if item != target { session = nil }
             item = target
         } label: {
@@ -736,9 +733,9 @@ private struct SidebarRail: View {
                 if let icon { icon } else { Image(systemName: symbol) }
             }
                 .font(Theme.body)
-                .foregroundStyle(item == target ? Theme.text : Theme.secondary)
+                .foregroundStyle(selected ? Theme.text : Theme.secondary)
                 .frame(width: SidebarRow.height + Space.p8, height: SidebarRow.height)
-                .background(item == target ? Theme.raised : .clear, in: .rect(cornerRadius: Radius.sm))
+                .background(selected ? Theme.raised : .clear, in: .rect(cornerRadius: Radius.sm))
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)

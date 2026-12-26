@@ -336,11 +336,13 @@ extension You {
 // MARK: - The You page
 
 /// The You page: you, your passkeys, your devices, and how to get back in. Passkeys open their
-/// sheet; Add a passkey adds one to every machine you are on.
+/// sheet; Add a passkey adds one to every machine you are on. With `devicesOnly`, the Hub
+/// area's Devices (`HubDevices`): your devices alone.
 // screen: you
 struct YouPage: View {
     let fleet: Fleet
     @Binding var sheet: AppSheet?
+    var devicesOnly = false
     @State private var people: FleetPeople
     @State private var shown: YouSheet?
     @State private var signingOut: DestructiveAction?
@@ -348,10 +350,12 @@ struct YouPage: View {
     @Environment(\.signPasskey) private var sign
     @Environment(\.pages) private var pages
 
-    init(fleet: Fleet, sheet: Binding<AppSheet?>) {
+    /// `people` are Hub's, for its Devices; You loads its own.
+    init(fleet: Fleet, sheet: Binding<AppSheet?>, people: FleetPeople? = nil, devicesOnly: Bool = false) {
         self.fleet = fleet
         _sheet = sheet
-        _people = State(initialValue: FleetPeople(fleet: fleet))
+        self.devicesOnly = devicesOnly
+        _people = State(initialValue: people ?? FleetPeople(fleet: fleet))
     }
 
     var body: some View {
@@ -360,7 +364,7 @@ struct YouPage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.p24) {
                 if let you {
-                    YouHeader(you: you)
+                    if !devicesOnly { YouHeader(you: you) }
                     if let error {
                         Callout(.danger, title: "Couldn’t change the device", message: error).accessibilityIdentifier("you-error")
                     }
@@ -372,23 +376,28 @@ struct YouPage: View {
                                 turnOn: { turnOn($0, on: $1, machines: machines) },
                                 addDevice: fleet.canShare ? { sheet = .addDevice } : nil,
                                 approveBrowser: fleet.machines.isEmpty ? nil : { sheet = .approveBrowser },
-                                recovery: { pages.open(.recovery) })
+                                recovery: { pages.open(.recovery) },
+                                devicesOnly: devicesOnly)
                 } else if people.failures.isEmpty {
                     ProgressView().frame(maxWidth: .infinity, minHeight: 120)
                 } else {
-                    EmptyState(symbol: "exclamationmark.triangle", title: "Couldn’t load your passkeys",
+                    EmptyState(symbol: "exclamationmark.triangle",
+                               title: devicesOnly ? "Couldn’t load your devices" : "Couldn’t load your passkeys",
                                message: people.failures.values.sorted().joined(separator: "\n")) {
                         Button("Try again") { Task { await people.reload(machines) } }.buttonStyle(.secondary)
                     }
                 }
-                ThisAppSection(diagnostics: .shared)
+                if !devicesOnly { ThisAppSection(diagnostics: .shared) }
             }
             .pageColumn(width: Theme.settingsWidth)
         }
         .background(.ground)
-        .navigationTitle("You")
+        .navigationTitle(devicesOnly ? "Hub" : "You")
         .refreshable { await people.reload(machines) }
-        .task(id: machines.filter { $0.connection == .connected }.map(\.hostId)) { await people.reload(machines) }
+        // Hub's people, which Devices shows, are reloaded as the machines connect already.
+        .task(id: machines.filter { $0.connection == .connected }.map(\.hostId)) {
+            if !devicesOnly { await people.reload(machines) }
+        }
         .sheet(item: $shown, onDismiss: { Task { await people.reload(machines) } }) { shown in
             if let you {
                 switch shown {
@@ -500,8 +509,9 @@ struct YouHeader: View {
     }
 }
 
-/// The You page's sections: Passkeys, Devices and Recovery. Each passkey row says where it is
-/// kept and ends in its credential id, so two kept in one place never read alike.
+/// The You page's sections: Passkeys, Devices and Recovery; with `devicesOnly`, Devices alone.
+/// Each passkey row says where it is kept and ends in its credential id, so two kept in one
+/// place never read alike.
 struct YouSections: View {
     let you: You
     let open: (You.Passkey) -> Void
@@ -516,20 +526,24 @@ struct YouSections: View {
     /// Opens Approve a Browser, for a browser signing in to a hub's web hostname.
     var approveBrowser: (() -> Void)?
     let recovery: () -> Void
+    /// Only the devices, for the Hub area's Devices.
+    var devicesOnly = false
     /// When the devices' last-seen times are counted from.
     var now = Date()
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.p24) {
-            VStack(alignment: .leading, spacing: Space.p8) {
-                SectionHeader("Passkeys", count: you.passkeys.count)
-                SettingsGroup {
-                    ForEach(you.passkeys) { passkey in
-                        passkeyRow(passkey)
-                        RowDivider()
+            if !devicesOnly {
+                VStack(alignment: .leading, spacing: Space.p8) {
+                    SectionHeader("Passkeys", count: you.passkeys.count)
+                    SettingsGroup {
+                        ForEach(you.passkeys) { passkey in
+                            passkeyRow(passkey)
+                            RowDivider()
+                        }
+                        AddRow(title: Self.adding("Add a passkey"), action: addPasskey)
+                            .accessibilityIdentifier("you-add-passkey")
                     }
-                    AddRow(title: Self.adding("Add a passkey"), action: addPasskey)
-                        .accessibilityIdentifier("you-add-passkey")
                 }
             }
             VStack(alignment: .leading, spacing: Space.p8) {
@@ -551,7 +565,7 @@ struct YouSections: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            if let approveBrowser {
+            if !devicesOnly, let approveBrowser {
                 VStack(alignment: .leading, spacing: Space.p8) {
                     SectionHeader("Browsers")
                     SettingsGroup {
@@ -560,14 +574,20 @@ struct YouSections: View {
                     }
                 }
             }
-            VStack(alignment: .leading, spacing: Space.p8) {
-                SectionHeader("Recovery")
-                SettingsGroup {
-                    DataRow(title: "If you lose your devices", subtitle: Self.cover(you), open: recovery) {
-                        EmptyView()
-                    }
-                    .accessibilityIdentifier("you-recovery")
+            if !devicesOnly {
+                recoverySection
+            }
+        }
+    }
+
+    private var recoverySection: some View {
+        VStack(alignment: .leading, spacing: Space.p8) {
+            SectionHeader("Recovery")
+            SettingsGroup {
+                DataRow(title: "If you lose your devices", subtitle: Self.cover(you), open: recovery) {
+                    EmptyView()
                 }
+                .accessibilityIdentifier("you-recovery")
             }
         }
     }
