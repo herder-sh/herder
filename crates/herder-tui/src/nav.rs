@@ -417,14 +417,13 @@ impl App {
         self.open_key(key);
     }
 
-    /// Opens `key`, and selects its row, unfolding its task; the sidebar may list none, as for
-    /// an archived session.
+    /// Opens `key`, and selects its row, unfolding its task. The sidebar may list none, as for
+    /// an archived task: then its primary's.
     pub(crate) fn open_key(&mut self, key: SessionKey) {
         self.reveal(&key);
-        self.chosen = self
-            .rows()
-            .into_iter()
-            .find(|row| row.session() == Some(&key));
+        let rows = self.rows();
+        let row = |key: &SessionKey| rows.iter().find(|row| row.session() == Some(key)).cloned();
+        self.chosen = row(&key).or_else(|| row(&self.primary(&key)?.0));
         self.show_session(key);
     }
 
@@ -697,6 +696,13 @@ mod tests {
         assert_eq!(app.tasks()[app.task_cursor], key("h1", "s4"));
         press(&mut app, KeyCode::Enter);
         assert_eq!(app.open, Some(key("h1", "s4")));
+        assert_eq!(app.focus, Focus::Transcript, "nothing to write to");
+        // The sidebar stays on its task, not on the first session.
+        let selected = app.selected();
+        assert_eq!(
+            selected.as_ref().and_then(Row::session),
+            Some(&key("h1", "s2"))
+        );
     }
 
     #[test]
