@@ -1,7 +1,7 @@
 //! The session view in the window, fed the screenshots' demo session, with a sender that
 //! records the commands instead of sending them.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::future::Future;
 use std::pin::Pin;
 use std::rc::Rc;
@@ -5046,6 +5046,59 @@ fn a_hubs_page_says_how_current_each_host_is_and_keeps_its_secrets() {
         set: "staging".to_owned(),
         assertion: None,
     }));
+}
+
+#[gtk::test]
+fn a_refused_grant_puts_its_switch_back_each_time() {
+    adw::init().expect("libadwaita initializes");
+    let window = MainWindow::new(None);
+    let refused = Rc::new(Cell::new(0));
+    let count = Rc::clone(&refused);
+    window.set_sender(Rc::new(move |host_id: HostId, command| {
+        let answer = if matches!(command, CommandBody::GrantSecretSet { .. }) {
+            count.set(count.get() + 1);
+            Err("the hub never grants this set".to_owned())
+        } else {
+            hub_answers(&host_id, &command)
+        };
+        Box::pin(async move { answer })
+    }));
+    window.set_ops(Rc::new(RemoteOps(Rc::default())));
+    window.show_machines(&hub_fleet());
+    window.pick_for_test(crate::lists::Section::Hub);
+    window.root().present();
+    settle(Duration::from_millis(50));
+    window
+        .hub_rows()
+        .into_iter()
+        .find(|row| row.title() == "herder-hub-0")
+        .expect("the hub's row")
+        .emit_activate();
+    settle(Duration::from_millis(50));
+    buttons(&window, "Secrets")[0].emit_clicked();
+    until("the secrets", || {
+        settle(Duration::from_millis(10));
+        has(&window.hub_texts(), "STRIPE_KEY")
+    });
+    let switch = || {
+        window
+            .hub_rows()
+            .into_iter()
+            .find_map(|row| {
+                row.downcast::<adw::SwitchRow>()
+                    .ok()
+                    .filter(|row| row.title() == "work-mbp")
+            })
+            .expect("work-mbp's switch")
+    };
+    for time in 1..=3 {
+        switch().set_active(true);
+        settle(Duration::from_millis(50));
+        assert_eq!(refused.get(), time);
+        assert!(has(&window.hub_texts(), "the hub never grants this set"));
+        assert!(!switch().is_active(), "off after refusal {time}");
+        assert!(switch().is_sensitive(), "works after refusal {time}");
+    }
 }
 
 /// The link the fakes share: two machines of Robin's.

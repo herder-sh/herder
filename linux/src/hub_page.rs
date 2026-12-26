@@ -534,7 +534,15 @@ impl HubPage {
         let page = self.clone();
         glib::spawn_future_local(async move {
             let result = sender(hub, command).await;
-            page.state.borrow_mut().error = result.err();
+            {
+                let mut state = page.state.borrow_mut();
+                // The switch pressed shows what was refused: draw it again even when the
+                // error and the lists are as before.
+                if result.is_err() {
+                    state.drawn = None;
+                }
+                state.error = result.err();
+            }
             page.reload();
         });
     }
