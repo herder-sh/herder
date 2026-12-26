@@ -72,7 +72,8 @@ pub enum Action {
     RemoteAccess(crate::remote_access::Input),
     /// An input to the web artifacts screen.
     WebArtifacts(crate::web_artifacts::Input),
-    /// Open the selected session's terminal picker, or close it.
+    /// Open the terminal picker of the open session, or in the session list of the selected
+    /// one, or close it.
     Terminals,
     /// Something in the inbox.
     Inbox(InboxAction),
