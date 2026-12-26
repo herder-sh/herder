@@ -1,5 +1,6 @@
 import Herder
 import SwiftUI
+import WebKit
 
 extension EnvironmentValues {
     /// The ids of the folded blocks a transcript shows open: a turn's work, a run of tool calls.
@@ -30,6 +31,32 @@ extension EnvironmentValues {
 struct PagePicture {
     let image: CGImage
     let width: CGFloat
+
+    /// The picture as a card `card` wide looks it up: by the card's own width, which the page's is
+    /// rounded to pixels from, unless the card has been resized since.
+    func kept(for card: CGFloat?) -> PagePicture {
+        guard let card, abs(card - width) <= 1 else { return self }
+        return PagePicture(image: image, width: card)
+    }
+
+    /// The picture of the page `web` shows, `moment` from now. On a busy machine WebKit fails to
+    /// take one, for a minute at a time as it restarts its GPU process, and nothing else would ask
+    /// again: it is tried again after twice as long, for as long as there is a web view.
+    @MainActor static func taken(after moment: Duration, of web: () -> WKWebView?) async -> PagePicture? {
+        var wait = moment
+        while (try? await Task.sleep(for: wait)) != nil, let web = web(), web.bounds.width > 0 {
+            let width = web.bounds.width
+            if let image = try? await web.takeSnapshot(configuration: nil) {
+                #if os(macOS)
+                return image.cgImage(forProposedRect: nil, context: nil, hints: nil).map { PagePicture(image: $0, width: width) }
+                #else
+                return image.cgImage.map { PagePicture(image: $0, width: width) }
+                #endif
+            }
+            wait *= 2
+        }
+        return nil
+    }
 }
 
 /// One block of a transcript: prose in focus, tool calls as quiet one-line rows.

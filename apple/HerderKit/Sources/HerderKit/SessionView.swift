@@ -638,7 +638,7 @@ private struct FollowsEnd: ViewModifier {
     @State private var moving = Moving()
     /// When the reader's hand last moved the transcript: see `handJustMoved`.
     @State private var handAt: ContinuousClock.Instant?
-    /// When the transcript last moved itself, to the end or back from past it.
+    /// When the transcript last moved itself, to the end or back from past it, or opened there.
     @State private var movedAt: ContinuousClock.Instant?
     /// The last geometry, for `toEnd` to check where it landed. Not observed.
     @State private var latest = LatestScrollState()
@@ -675,7 +675,8 @@ private struct FollowsEnd: ViewModifier {
         // their move, which SwiftUI reports later, and going to its end took back a wheel's
         // first tick up.
         onMainRunLoop(after: 0.15) {
-            guard follows, !scrolling, !wheeled, !handJustMoved, let state = latest.state, !state.fits,
+            guard follows, !scrolling, !wheeled, !wheeledUpSinceMoved, !handJustMoved,
+                  let state = latest.state, !state.fits,
                   state.shortOfEnd else { return }
             clamp(to: state)
         }
@@ -718,6 +719,19 @@ private struct FollowsEnd: ViewModifier {
     private var wheeled: Bool {
         #if os(macOS)
         Fleet.scrolling
+        #else
+        false
+        #endif
+    }
+
+    /// A wheel went up a moment ago, and the transcript has not moved itself since: a move up is
+    /// the reader's, though the wheel's scroll counts as over. On a busy Mac a tick moved the view
+    /// 180 to 400 ms after its event, before its phase said so, and the view went back to the end.
+    private var wheeledUpSinceMoved: Bool {
+        #if os(macOS)
+        guard let movedAt else { return false }
+        let ago = Date.now.timeIntervalSince(Fleet.lastScroll)
+        return Fleet.lastScrollUp && ago < 1 && ContinuousClock.now - movedAt > .seconds(ago)
         #else
         false
         #endif
@@ -826,7 +840,7 @@ private struct FollowsEnd: ViewModifier {
                 guard !scrolling else { return }
                 #if os(macOS)
                 // A lazy stack can report the resize before it reports the upward offset.
-                let readerScrolled = wheeled || handJustMoved
+                let readerScrolled = wheeled || wheeledUpSinceMoved || handJustMoved
                 #else
                 // A tap on the status bar scrolls to the top without a drag.
                 let readerScrolled = handJustMoved || state.endOffset == old.endOffset
@@ -838,7 +852,7 @@ private struct FollowsEnd: ViewModifier {
                 // wheel moved it: its first tick moves the view before its phase says so, and
                 // was undone whenever the view had just gone to the end, as it does while a
                 // session streams.
-                if follows && !next.follows, !wheeled, let movedAt, ContinuousClock.now - movedAt < .milliseconds(500) {
+                if follows && !next.follows, !wheeled, !wheeledUpSinceMoved, let movedAt, ContinuousClock.now - movedAt < .milliseconds(500) {
                     next = TranscriptScrollState.Follow(follows: true, move: .toEnd)
                 }
                 follows = next.follows
@@ -859,6 +873,10 @@ private struct FollowsEnd: ViewModifier {
                 log.atEnd(follows, blocks: blocks.count, key: key)
             }
             .onAppear {
+                #if os(macOS)
+                // A wheel over the list the session was opened from is not the reader leaving its end.
+                movedAt = .now
+                #endif
                 log.appeared(key, blocks: blocks.count)
                 place.rowsMoved = { checkPlaceSoon() }
                 observeTranscriptScroll?({ active in
