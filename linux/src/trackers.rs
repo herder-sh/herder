@@ -1079,8 +1079,18 @@ pub struct ProjectTasks {
 #[derive(Default)]
 struct TasksState {
     settings: Option<Load<ProjectTaskSettings>>,
+    typed: Typed,
+    /// How many changes were sent: only the latest one's answer is the settings as they stand.
+    sent: u32,
     error: Option<String>,
     groups: Vec<adw::PreferencesGroup>,
+}
+
+/// Text typed on the tasks page and not saved yet: a redraw shows it over the hub's.
+#[derive(Default)]
+struct Typed {
+    prompt: Option<String>,
+    model: Option<String>,
 }
 
 impl ProjectTasks {
@@ -1126,6 +1136,7 @@ impl ProjectTasks {
 
     fn reload(&self, project_id: ProjectId) {
         let this = self.clone();
+        let sent = self.state.borrow().sent;
         glib::spawn_future_local(async move {
             let read = match ask(
                 &this.sender,
@@ -1138,15 +1149,45 @@ impl ProjectTasks {
                 Ok(_) => Load::Failed("the hub did not send the project’s tasks".to_owned()),
                 Err(why) => Load::Failed(why),
             };
-            this.state.borrow_mut().settings = Some(read);
+            {
+                let mut state = this.state.borrow_mut();
+                // A change sent since answers with newer settings.
+                if state.sent != sent {
+                    return;
+                }
+                // What is shown, and typed over it, stays when it cannot be read again.
+                if matches!(
+                    (&state.settings, &read),
+                    (Some(Load::Loaded(_)), Load::Failed(_))
+                ) {
+                    return;
+                }
+                state.settings = Some(read);
+            }
             this.redraw();
         });
     }
 
-    /// Sends `settings` to the hub, showing them at once; on a refusal, back to the hub's.
-    fn set(&self, settings: ProjectTaskSettings) {
+    /// Sends the settings with `change` made to them; on a refusal, back to the hub's.
+    fn set(&self, change: impl FnOnce(&mut ProjectTaskSettings)) {
+        self.save(Typed::default(), change);
+    }
+
+    /// [`Self::set`] for a `change` that settles the text `saved`: it is no longer unsaved once
+    /// the hub took the change, unless more was typed since. The change is made to the
+    /// settings last sent, so one made before the hub answers keeps the one ahead of it.
+    fn save(&self, saved: Typed, change: impl FnOnce(&mut ProjectTaskSettings)) {
         let before = self.state.borrow().settings.clone();
-        self.state.borrow_mut().settings = Some(Load::Loaded(settings.clone()));
+        let Some(Load::Loaded(mut settings)) = before.clone() else {
+            return;
+        };
+        change(&mut settings);
+        let sent = {
+            let mut state = self.state.borrow_mut();
+            state.settings = Some(Load::Loaded(settings.clone()));
+            state.sent += 1;
+            state.sent
+        };
         let this = self.clone();
         let project_id = settings.project_id.clone();
         glib::spawn_future_local(async move {
@@ -1160,7 +1201,15 @@ impl ProjectTasks {
                 Ok(CommandResult::TaskSettings { settings }) => {
                     let mut state = this.state.borrow_mut();
                     state.error = None;
-                    state.settings = Some(Load::Loaded(settings));
+                    if state.sent == sent {
+                        state.settings = Some(Load::Loaded(settings));
+                    }
+                    if saved.prompt.is_some() && state.typed.prompt == saved.prompt {
+                        state.typed.prompt = None;
+                    }
+                    if saved.model.is_some() && state.typed.model == saved.model {
+                        state.typed.model = None;
+                    }
                 }
                 Ok(_) => {
                     this.state.borrow_mut().error =
@@ -1169,7 +1218,9 @@ impl ProjectTasks {
                 Err(why) => {
                     let mut state = this.state.borrow_mut();
                     state.error = Some(why);
-                    state.settings = before;
+                    if state.sent == sent {
+                        state.settings = before;
+                    }
                 }
             }
             this.redraw();
@@ -1180,8 +1231,10 @@ impl ProjectTasks {
     }
 
     fn redraw(&self) {
-        for group in std::mem::take(&mut self.state.borrow_mut().groups) {
-            self.page.remove(&group);
+        // Out of the state first: a field may tell of its last change as it goes.
+        let drawn = std::mem::take(&mut self.state.borrow_mut().groups);
+        for group in &drawn {
+            self.page.remove(group);
         }
         let mut groups = Vec::new();
         let read = self.state.borrow().settings.clone();
@@ -1253,15 +1306,13 @@ impl ProjectTasks {
                     .build(),
             );
         }
-        for (index, source) in settings.sources.iter().enumerate() {
+        for source in &settings.sources {
             let (title, narrows) = source_words(source);
             let remove = design::icon_button("user-trash-symbolic", "Remove");
             remove.set_sensitive(self.owned);
-            let (this, current) = (self.clone(), settings.clone());
+            let (this, removed) = (self.clone(), source.clone());
             remove.connect_clicked(move |_| {
-                let mut changed = current.clone();
-                changed.sources.remove(index);
-                this.set(changed);
+                this.set(|settings| settings.sources.retain(|s| *s != removed));
             });
             let row = design::data_row(
                 &title,
@@ -1293,10 +1344,7 @@ impl ProjectTasks {
                 // In range by the row's own bounds.
                 let value = row.value().round().clamp(1.0, f64::from(MOST_AT_ONCE)) as u32;
                 if value != current.at_once {
-                    this.set(ProjectTaskSettings {
-                        at_once: value,
-                        ..current.clone()
-                    });
+                    this.set(|settings| settings.at_once = value);
                 }
             });
         }
@@ -1322,10 +1370,9 @@ impl ProjectTasks {
                     .checked_sub(1)
                     .and_then(|i| PROVIDERS.get(i).cloned());
                 if picked != current.provider {
-                    this.set(ProjectTaskSettings {
-                        provider: picked,
-                        account_id: None,
-                        ..current.clone()
+                    this.set(|settings| {
+                        settings.provider = picked;
+                        settings.account_id = None;
                     });
                 }
             });
@@ -1337,13 +1384,37 @@ impl ProjectTasks {
             .text(settings.model.as_deref().unwrap_or(""))
             .show_apply_button(true)
             .build();
+        if let Some(typed) = &self.state.borrow().typed.model
+            && *typed != model.text()
         {
-            let (this, current) = (self.clone(), settings.clone());
+            // The row offers Apply only for text changed while it has the focus.
+            let focused = gtk::StateFlags::FOCUS_WITHIN;
+            let inner = model.delegate();
+            if let Some(inner) = &inner {
+                inner.set_state_flags(focused, false);
+            }
+            model.set_text(typed);
+            if let Some(inner) = &inner {
+                inner.unset_state_flags(focused);
+            }
+        }
+        {
+            let state = Rc::clone(&self.state);
+            model.connect_changed(move |row| {
+                state.borrow_mut().typed.model = Some(row.text().to_string());
+            });
+        }
+        {
+            let this = self.clone();
             model.connect_apply(move |row| {
-                let typed = row.text().trim().to_owned();
-                this.set(ProjectTaskSettings {
-                    model: (!typed.is_empty()).then_some(typed),
-                    ..current.clone()
+                let typed = row.text().to_string();
+                let name = typed.trim().to_owned();
+                let saved = Typed {
+                    model: Some(typed),
+                    ..Typed::default()
+                };
+                this.save(saved, |settings| {
+                    settings.model = (!name.is_empty()).then_some(name);
                 });
             });
         }
@@ -1372,9 +1443,12 @@ impl ProjectTasks {
                     .and_then(|i| listed.get(i))
                     .map(|(id, _)| id.clone());
                 if picked != current.account_id {
-                    this.set(ProjectTaskSettings {
-                        account_id: picked,
-                        ..current.clone()
+                    this.set(|settings| {
+                        // An account goes with the provider it was listed for.
+                        if picked.is_some() {
+                            settings.provider = current.provider.clone();
+                        }
+                        settings.account_id = picked;
                     });
                 }
             });
@@ -1404,10 +1478,7 @@ impl ProjectTasks {
                     .copied()
                     .unwrap_or(PermissionMode::FullAccess);
                 if picked != current.permission {
-                    this.set(ProjectTaskSettings {
-                        permission: picked,
-                        ..current.clone()
-                    });
+                    this.set(|settings| settings.permission = picked);
                 }
             });
         }
@@ -1435,11 +1506,20 @@ impl ProjectTasks {
             .build();
         text.add_css_class("monospace");
         text.buffer().set_text(
-            settings
-                .template
+            self.state
+                .borrow()
+                .typed
+                .prompt
                 .as_deref()
+                .or(settings.template.as_deref())
                 .unwrap_or(DEFAULT_TASK_TEMPLATE),
         );
+        {
+            let state = Rc::clone(&self.state);
+            text.buffer().connect_changed(move |buffer| {
+                state.borrow_mut().typed.prompt = Some(buffer_text(buffer));
+            });
+        }
         let frame = gtk::Frame::builder()
             .child(
                 &gtk::ScrolledWindow::builder()
@@ -1452,33 +1532,40 @@ impl ProjectTasks {
         frame.add_css_class("view");
         group.add(&frame);
         {
-            let (this, current, text) = (self.clone(), settings.clone(), text.clone());
+            let (this, text) = (self.clone(), text.clone());
             save.connect_clicked(move |_| {
-                let buffer = text.buffer();
-                let typed = buffer
-                    .text(&buffer.start_iter(), &buffer.end_iter(), false)
-                    .to_string();
-                this.set(ProjectTaskSettings {
-                    template: template_of(&typed),
-                    ..current.clone()
-                });
+                let typed = buffer_text(&text.buffer());
+                let template = template_of(&typed);
+                let saved = Typed {
+                    prompt: Some(typed),
+                    ..Typed::default()
+                };
+                this.save(saved, |settings| settings.template = template);
             });
         }
         if settings.template.is_some() && self.owned {
             let reset = design::button("Use the default", Kind::Ghost);
             reset.set_halign(gtk::Align::Start);
             reset.set_margin_top(6);
-            let (this, current) = (self.clone(), settings.clone());
+            let this = self.clone();
             reset.connect_clicked(move |_| {
-                this.set(ProjectTaskSettings {
-                    template: None,
-                    ..current.clone()
-                });
+                let dropped = Typed {
+                    prompt: this.state.borrow().typed.prompt.clone(),
+                    ..Typed::default()
+                };
+                this.save(dropped, |settings| settings.template = None);
             });
             group.add(&reset);
         }
         group
     }
+}
+
+/// All the text of `buffer`.
+fn buffer_text(buffer: &gtk::TextBuffer) -> String {
+    buffer
+        .text(&buffer.start_iter(), &buffer.end_iter(), false)
+        .to_string()
 }
 
 /// Adds a source to the project's: a tracker, one of its projects the project connection sees,
@@ -1629,7 +1716,7 @@ fn source_editor(anchor: &gtk::Button, tasks: &ProjectTasks, settings: &ProjectT
                 .unwrap_or(Tracker::Basecamp),
         );
     });
-    let (tasks, current) = (tasks.clone(), settings.clone());
+    let tasks = tasks.clone();
     dialog.connect_response(Some("add"), move |_, _| {
         let picked = TRACKERS
             .get(tracker.selected() as usize)
@@ -1642,11 +1729,8 @@ fn source_editor(anchor: &gtk::Button, tasks: &ProjectTasks, settings: &ProjectT
         let lists = (list.selected() as usize)
             .checked_sub(1)
             .and_then(|i| chosen.lists.get(i));
-        let mut changed = current.clone();
-        changed
-            .sources
-            .push(source_of(picked, chosen, lists, &jql.text()));
-        tasks.set(changed);
+        let source = source_of(picked, chosen, lists, &jql.text());
+        tasks.set(|settings| settings.sources.push(source));
     });
     dialog.present(Some(anchor));
 }
