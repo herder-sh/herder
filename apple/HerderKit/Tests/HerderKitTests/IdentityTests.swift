@@ -89,13 +89,13 @@ struct ApprovalTests {
 
     @Test func onlyAMachineTooOldToTellIsApprovedWithoutDetails() async throws {
         let refusing = { (code: ErrorCode, message: String) in
-            try await ApprovalRequest.Login.read { throw HerderError.Rejected(info: ErrorInfo(code: code, message: message)) }
+            try await HerderKit.ApprovalRequest.Login.read { throw HerderError.Rejected(info: ErrorInfo(code: code, message: message)) }
         }
         let old = try await refusing(.badRequest, "invalid message: unknown variant `inspect_login`, expected one of `send_prompt`")
         #expect(old == .untold)
         await #expect(throws: HerderError.self) { try await refusing(.notFound, "no device is waiting") }
         await #expect(throws: HerderError.self) { try await refusing(.conflict, "too many codes") }
-        await #expect(throws: HerderError.self) { try await ApprovalRequest.Login.read { .applied } }
+        await #expect(throws: HerderError.self) { try await HerderKit.ApprovalRequest.Login.read { .applied } }
     }
 
     @Test func aLoginNotLookedUpIsNotApproved() async throws {
