@@ -199,7 +199,7 @@ final class ScreenshotTests: XCTestCase {
                 format: "identifier BEGINSWITH 'person-' AND label BEGINSWITH 'kim, '")).firstMatch
             if wait(teammate, "Kim in People") {
                 reveal(teammate)
-                press(teammate)
+                press(teammate, opening: app.buttons["Done"].firstMatch)
                 settle()
                 shoot(platform("person-sheet"))
                 let done = app.buttons["Done"].firstMatch
@@ -323,12 +323,15 @@ final class ScreenshotTests: XCTestCase {
         }
         settle()
         shoot(platform("artifact-card"))
-        press(card)
+        let fit = app.buttons["Fit width"].firstMatch
+        press(card, opening: fit)
+        // No viewer, no more of it to see: the rest of the walk still counts.
+        guard wait(fit, "artifact viewer's Fit width") else { return }
         // Open in Browser shows for a public link, or on the Mac; this mockup has no link.
         #if os(macOS)
-        let labels = ["Fit width", "Zoom out", "Actual size", "Zoom in", "Open in browser"]
+        let labels = ["Zoom out", "Actual size", "Zoom in", "Open in browser"]
         #else
-        let labels = ["Fit width", "Zoom out", "Actual size", "Zoom in"]
+        let labels = ["Zoom out", "Actual size", "Zoom in"]
         #endif
         for label in labels {
             _ = wait(app.buttons[label].firstMatch, "artifact viewer's \(label)")
@@ -1101,9 +1104,9 @@ final class ScreenshotTests: XCTestCase {
         #endif
     }
 
-    /// Presses `element` until `sheet`, a field of the sheet it opens, shows: a simulator can lose
-    /// a tap on a button in plain sight, on a page at rest. Once the sheet covers `element`, it is
-    /// left alone.
+    /// Presses `element` until `sheet`, something in the sheet or viewer it opens, shows: a
+    /// simulator can lose a tap on a button in plain sight, on a page at rest. Once the sheet
+    /// covers `element`, it is left alone.
     private func press(_ element: XCUIElement, opening sheet: XCUIElement) {
         press(element)
         for _ in 0..<2 where !sheet.waitForExistence(timeout: 5) {
