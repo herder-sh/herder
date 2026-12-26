@@ -561,6 +561,8 @@ final class ScreenshotTests: XCTestCase {
         }
         #else
         back()
+        // A simulator can lose the tap: once more, only while the bot's page is still the one open.
+        if !app.descendants(matching: .any)["add-bot"].firstMatch.waitForExistence(timeout: 5), sam.exists { back() }
         #endif
         let add = app.descendants(matching: .any)["add-bot"].firstMatch
         guard wait(add, "Slack's Add") else { return }
@@ -731,7 +733,7 @@ final class ScreenshotTests: XCTestCase {
         // Claude's demo installer takes 90 seconds, so the three end within two minutes;
         // Activity's chip stops counting once they have. A popover open that long drops out of
         // the view tree, though it stays on screen, so the chip, in the window, says when they
-        // are done, and Activity opens afresh to be used. A busy runner took over 2 minutes.
+        // are done, and Activity opens afresh to be used. A busy runner can take twice that.
         guard wait(activityIdle(), "updates done", timeout: 240) else { return closeActivity() }
         let chip = app.descendants(matching: .any)["activity"].firstMatch
         if chip.isSelected {
