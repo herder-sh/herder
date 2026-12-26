@@ -522,14 +522,14 @@ impl App {
         {
             self.compose.set_aside(key.clone());
         }
-        if self.open.is_none() || !self.compose.is_blank() {
+        let shown = self.open.as_ref().is_some_and(|key| self.prompts(key));
+        if !shown || !self.compose.is_blank() {
             return;
         }
         let held = &self.compose.held;
         let back = held
             .iter()
-            // An archived session shows no prompt.
-            .position(|(key, _)| self.open.as_ref() == Some(key) && !self.archived(key))
+            .position(|(key, _)| self.open.as_ref() == Some(key))
             .or_else(|| {
                 held.iter()
                     .position(|(key, _)| !self.sessions.contains_key(key))
@@ -539,6 +539,9 @@ impl App {
             if self.open.as_ref() != Some(&key) {
                 draft.send_loaded = None;
                 self.notice = Some(SESSION_GONE.to_owned());
+            } else if self.open_session().is_some_and(|s| !s.questions.is_empty()) {
+                // In view beside the question, it is the reader's to send as the answer.
+                draft.send_loaded = None;
             }
             self.compose.swap(&mut draft);
         }
@@ -592,7 +595,9 @@ impl App {
         if self.compose.loading == 0
             && let Some(key) = self.compose.send_loaded.take()
         {
-            if held && let Some(why) = self.not_as_sent(&key) {
+            if (held || !self.prompts(&key))
+                && let Some(why) = self.not_as_sent(&key)
+            {
                 self.compose.errors.insert(key, why.to_owned());
                 return Vec::new();
             }
@@ -920,12 +925,17 @@ impl App {
         vec![self.send_about(&key, command, Origin::Prompt(key.clone(), prompt))]
     }
 
+    /// Whether `key`'s session takes prompts, and so shows one when open.
+    fn prompts(&self, key: &SessionKey) -> bool {
+        !self.archived(key) && self.read_only(key).is_none()
+    }
+
     /// Why the prompt, set aside until its images were in, does not go to `key`'s session after
     /// all: it would not do there now what it was sent for.
     fn not_as_sent(&self, key: &SessionKey) -> Option<&'static str> {
         let typed = text(&self.compose.editor);
-        if self.archived(key) {
-            Some("the session is archived")
+        if !self.prompts(key) {
+            Some("the session is read-only")
         } else if !self.sessions.get(key)?.questions.is_empty() {
             // It would be sent as the answer.
             Some("the session asks a question")
@@ -1373,9 +1383,15 @@ mod tests {
     }
 
     #[test]
-    fn a_waiting_prompt_and_its_image_are_kept_when_its_session_is_archived() {
+    fn a_waiting_prompt_and_its_image_are_kept_when_its_session_is_read_only() {
+        for status in [SessionStatus::Archived, SessionStatus::Moved] {
+            kept_while(status);
+        }
+    }
+
+    fn kept_while(status: SessionStatus) {
         let mut app = left_waiting();
-        let archived = fake::status(SessionStatus::Archived);
+        let archived = fake::status(status);
         fake::feed(
             &mut app,
             "h1",
@@ -1385,7 +1401,7 @@ mod tests {
         assert_eq!(loaded(&mut app, 0, Ok(image(1))), []);
         assert_eq!(
             app.notice.as_deref(),
-            Some("prompt to app · api not sent: the session is archived")
+            Some("prompt to app · api not sent: the session is read-only")
         );
         // It shows no prompt to put it back in, so it does not follow the reader out again.
         for id in ["s2", "s1"] {
@@ -1398,6 +1414,19 @@ mod tests {
         fake::feed(&mut app, "h1", "s2", update("s2", 6, vec![idle], vec![]));
         app.open_key(key("h1", "s2"));
         app.update(Msg::Tick(std::time::Instant::now()));
+        assert_eq!(text(&app.compose.editor), "look");
+        assert_eq!(app.compose.images, [image(1)]);
+    }
+
+    #[test]
+    fn a_waiting_prompt_back_beside_a_new_question_is_the_readers_to_send() {
+        let mut app = left_waiting();
+        let asked = fake::question("q1", "Delete it?", &[]);
+        fake::feed(&mut app, "h1", "s2", update("s2", 5, vec![asked], vec![]));
+        app.open_key(key("h1", "s2"));
+        app.update(Msg::Tick(std::time::Instant::now()));
+        assert_eq!(text(&app.compose.editor), "look");
+        assert_eq!(loaded(&mut app, 0, Ok(image(1))), []);
         assert_eq!(text(&app.compose.editor), "look");
         assert_eq!(app.compose.images, [image(1)]);
     }
