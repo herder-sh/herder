@@ -109,8 +109,9 @@ struct State {
     host: Option<HostId>,
     /// Whether the hub connection is up.
     connected: bool,
-    /// Messages for the hub not sent yet, oldest first.
-    unsent: VecDeque<HostMessage>,
+    /// Messages for the hub not sent yet, oldest first; a request with its id, by which its
+    /// caller waits in `commands` or `asks`.
+    unsent: VecDeque<(Option<u64>, HostMessage)>,
     /// Spawns of this host's primaries not answered yet, by child.
     spawns: HashMap<SessionId, Spawning>,
     /// Commands of this host's primaries not answered yet, by request id.
@@ -131,6 +132,16 @@ struct State {
     asks: HashMap<u64, Asked>,
 }
 
+impl State {
+    /// Whether the caller of the request `request_id` still waits for its answer.
+    fn awaited(&self, request_id: u64) -> bool {
+        let command = self.commands.get(&request_id);
+        let ask = self.asks.get(&request_id);
+        command.is_some_and(|command| !command.answer.is_closed())
+            || ask.is_some_and(|ask| !ask.given_up())
+    }
+}
+
 /// An `overview`, `send_session` or answer waiting for the hub.
 pub(super) enum Asked {
     Sessions(oneshot::Sender<HubSessionsOutcome>),
@@ -139,6 +150,17 @@ pub(super) enum Asked {
     Answer(oneshot::Sender<SessionAnswerOutcome>),
     /// A bot's prompt for a personal agent ([`super::bot_agents`]).
     Prompt(oneshot::Sender<AgentPromptOutcome>),
+}
+
+impl Asked {
+    fn given_up(&self) -> bool {
+        match self {
+            Self::Sessions(answer) => answer.is_closed(),
+            Self::Message(answer) => answer.is_closed(),
+            Self::Answer(answer) => answer.is_closed(),
+            Self::Prompt(answer) => answer.is_closed(),
+        }
+    }
 }
 
 /// A spawn sent to the hub and not answered yet.
@@ -221,11 +243,18 @@ impl RemoteChildren {
         Connected(Arc::clone(self))
     }
 
-    /// What to send the hub now, in order: messages not sent yet, spawns this connection did
-    /// not carry, and each child's oldest update not acknowledged, once it is due.
+    /// What to send the hub now, in order: messages not sent yet, without the requests whose
+    /// callers gave up or were told the hub is out of reach, as they may ask again; spawns this
+    /// connection did not carry; and each child's oldest update not acknowledged, once it is
+    /// due.
     pub(crate) fn outbox(&self) -> Vec<HostMessage> {
         let mut state = self.lock();
-        let mut messages: Vec<HostMessage> = state.unsent.drain(..).collect();
+        let unsent = std::mem::take(&mut state.unsent);
+        let mut messages: Vec<HostMessage> = unsent
+            .into_iter()
+            .filter(|(request, _)| request.is_none_or(|request_id| state.awaited(request_id)))
+            .map(|(_, message)| message)
+            .collect();
         for spawning in state.spawns.values_mut() {
             if !std::mem::replace(&mut spawning.sent, true) {
                 messages.push(HostMessage::SpawnChild(spawning.spawn.clone()));
@@ -246,7 +275,7 @@ impl RemoteChildren {
     }
 
     pub(super) fn send(&self, message: HostMessage) {
-        self.lock().unsent.push_back(message);
+        self.lock().unsent.push_back((None, message));
         self.bump();
     }
 
@@ -290,7 +319,9 @@ impl RemoteChildren {
             return false;
         }
         state.asks.insert(request_id, asked);
-        state.unsent.push_back(message(request_id));
+        state
+            .unsent
+            .push_back((Some(request_id), message(request_id)));
         drop(state);
         self.bump();
         true
@@ -721,14 +752,15 @@ impl SessionManager {
             state
                 .commands
                 .insert(request_id, Commanded { answer, sent_by });
+            let command = ChildCommand {
+                request_id,
+                child_session_id: child.clone(),
+                parent_session_id: primary.clone(),
+                body,
+            };
             state
                 .unsent
-                .push_back(HostMessage::ChildCommand(ChildCommand {
-                    request_id,
-                    child_session_id: child.clone(),
-                    parent_session_id: primary.clone(),
-                    body,
-                }));
+                .push_back((Some(request_id), HostMessage::ChildCommand(command)));
         }
         remote.bump();
         match tokio::time::timeout(COMMAND_TIMEOUT, answered).await {
@@ -1080,5 +1112,83 @@ fn task_request_ref(request: ChildRequestRef) -> RequestRef {
     match request {
         ChildRequestRef::Question { question_id } => RequestRef::Question(question_id),
         ChildRequestRef::Approval { approval_id } => RequestRef::Approval(approval_id),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use herder_protocol::{AgentStop, PersonId};
+
+    use super::*;
+
+    fn stop(request_id: u64) -> HostMessage {
+        HostMessage::AgentStop(AgentStop {
+            request_id,
+            person: PersonId::new("alice"),
+            session_id: None,
+        })
+    }
+
+    /// The caller may have asked again meanwhile, and would get it twice.
+    #[test]
+    fn a_request_whose_caller_was_told_it_failed_is_not_sent() {
+        let remote = Arc::new(RemoteChildren::default());
+        let connected = remote.connect();
+        let (answer, mut answered) = oneshot::channel();
+        assert!(remote.ask(stop, Asked::Prompt(answer)));
+        let ack = HostMessage::ChildUpdateAck(Cursor {
+            session_id: SessionId::new("child"),
+            after_seq: 1,
+        });
+        remote.send(ack.clone());
+        // The connection ends before it carried either: the caller hears so.
+        drop(connected);
+        assert_eq!(
+            answered.try_recv(),
+            Err(oneshot::error::TryRecvError::Closed)
+        );
+
+        // The next one carries what no one asked again, and requests still waited for.
+        let _connected = remote.connect();
+        let (gave_up, answered) = oneshot::channel();
+        assert!(remote.ask(stop, Asked::Prompt(gave_up)));
+        drop(answered);
+        let (answer, _waiting) = oneshot::channel();
+        assert!(remote.ask(stop, Asked::Prompt(answer)));
+        assert_eq!(remote.outbox(), [ack, stop(3)]);
+    }
+
+    /// The same for a command to a child on another machine.
+    #[test]
+    fn a_command_whose_caller_was_told_it_failed_is_not_sent() {
+        let remote = Arc::new(RemoteChildren::default());
+        let queue = |request_id| {
+            let (answer, answered) = oneshot::channel();
+            let command = HostMessage::ChildCommand(ChildCommand {
+                request_id,
+                child_session_id: SessionId::new("child"),
+                parent_session_id: SessionId::new("primary"),
+                body: ChildCommandBody::Send {
+                    text: "Continue.".into(),
+                    hop_count: 0,
+                    permission_ceiling: PermissionMode::Ask,
+                },
+            });
+            let mut state = remote.lock();
+            let sent_by = None;
+            state
+                .commands
+                .insert(request_id, Commanded { answer, sent_by });
+            state.unsent.push_back((Some(request_id), command.clone()));
+            (command, answered)
+        };
+        let connected = remote.connect();
+        let _told = queue(1);
+        drop(connected);
+
+        let _connected = remote.connect();
+        drop(queue(2));
+        let (waited_for, _waiting) = queue(3);
+        assert_eq!(remote.outbox(), [waited_for]);
     }
 }
