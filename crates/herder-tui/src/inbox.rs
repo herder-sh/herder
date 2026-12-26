@@ -362,10 +362,16 @@ impl App {
                 let Ask::Question(question_id) = &request.ask else {
                     return Vec::new();
                 };
-                if !self.waiting().iter().any(|w| w.request() == *request) {
+                // The question may be listed from its host now and from a hub before, or the
+                // other way round: it is the same one.
+                let listed = self.waiting().into_iter().find(|waiting| {
+                    waiting.key.session_id == request.key.session_id
+                        && waiting.request().ask == request.ask
+                });
+                let Some(listed) = listed else {
                     self.notice = Some("not sent: that question is no longer waiting".into());
                     return Vec::new();
-                }
+                };
                 let command = CommandBody::AnswerQuestion {
                     session_id: request.key.session_id.clone(),
                     question_id: question_id.clone(),
@@ -373,7 +379,7 @@ impl App {
                     images: Vec::new(),
                     files: Vec::new(),
                 };
-                let effect = send(&request.key, command);
+                let effect = send(listed.key, command);
                 self.inbox.answer = None;
                 return vec![effect];
             }

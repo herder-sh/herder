@@ -309,6 +309,13 @@ fn the_inbox_selects_by_tap_and_wheel_and_answers_on_a_phone() {
         assert_eq!(app.inbox_index(&app.waiting()), 1, "{size:?}");
         tap_last(&mut app, size, "Which port");
         assert_eq!(app.inbox_index(&app.waiting()), 0);
+        // While an answer is typed, a tap elsewhere leaves the pointer on its question.
+        press(&mut app, KeyCode::Char('a'));
+        fake::type_text(&mut app, "9000");
+        tap_last(&mut app, size, "cargo publish");
+        assert_eq!(app.inbox_index(&app.waiting()), 0, "{size:?}");
+        assert!(app.inbox.answer.is_some());
+        press(&mut app, KeyCode::Esc);
         if size.0 < crate::views::NARROW {
             // The bar's button, under the choice the list shows.
             let effects = tap_last(&mut app, size, "1 8080");

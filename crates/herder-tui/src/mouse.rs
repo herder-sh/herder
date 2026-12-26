@@ -321,7 +321,10 @@ impl App {
                 if self.inbox_index(&self.waiting()) == at {
                     return self.act_inbox(InboxAction::OpenSession);
                 }
-                self.select_request(at);
+                // The pointer stays on the question an answer is being typed for.
+                if self.inbox.answer.is_none() {
+                    self.select_request(at);
+                }
             }
             List::Board => {
                 if self.board_index(&self.board()) == at {
