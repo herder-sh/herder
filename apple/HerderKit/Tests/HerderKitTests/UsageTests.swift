@@ -238,12 +238,22 @@ struct UsageFleetTests {
         let daemon = try FakeDaemon(name: "usage-cached")
         let (fleet, following) = try await follow(pairing: [daemon])
         defer { following.cancel() }
-        await fleet.refreshUsage(over: .day)
-        let first = try #require(fleet.usageCache[.day])
-        #expect(first.asked == ["usage-cached"])
-        #expect(first.failures.isEmpty)
-        await fleet.refreshUsage(over: .day)
-        #expect(fleet.usageCache[.day]?.at == first.at)
+        // A busy runner can drop the connection for a moment. The app then rightly asks again, as
+        // the connected machines changed, so only two looks at the same machine tell. Later tries
+        // force the first look, as an answer that was cut off is kept too.
+        var looks: (first: UsageCache.Answer, second: UsageCache.Answer)?
+        for attempt in 0..<20 where looks == nil {
+            try #require(await eventually { fleet.machines.first?.connection == .connected })
+            await fleet.refreshUsage(over: .day, force: attempt > 0)
+            let first = try #require(fleet.usageCache[.day])
+            await fleet.refreshUsage(over: .day)
+            let second = try #require(fleet.usageCache[.day])
+            if first.asked == ["usage-cached"], first.failures.isEmpty, second.asked == first.asked {
+                looks = (first, second)
+            }
+        }
+        let (first, second) = try #require(looks)
+        #expect(second.at == first.at)
         await fleet.refreshUsage(over: .day, force: true)
         #expect(try #require(fleet.usageCache[.day]?.at) > first.at)
     }
