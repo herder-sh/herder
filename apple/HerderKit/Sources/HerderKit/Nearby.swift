@@ -693,6 +693,15 @@ extension NearbyApproval.State {
         }
     }
 
+    /// Whether a new device nearby is in it: found, asking, or how it went. Add › A device of
+    /// yours shows its card over the link then, and under it while it only looks.
+    var says: Bool {
+        switch self {
+        case .connecting, .asking, .approving, .sent, .dropped: true
+        case .off, .listening, .failed: false
+        }
+    }
+
     /// For the log: the state, without its names.
     var kind: String {
         switch self {

@@ -102,7 +102,7 @@ struct SetupTests {
         #expect(AddChoice.thisMac.sheet == .addMachine(.thisMac))
         #expect(AddChoice.device.sheet == .addDevice)
         #expect(AddChoice.machine.sheet == .addMachine())
-        #expect(AddChoice.device.detail.hasPrefix("iPhone, iPad or Mac"))
+        #expect(AddChoice.device.detail.hasPrefix("A phone, computer or browser"))
     }
 
     @Test func aTeammatesDevicesAreTheirsAndNeverThisOne() async throws {

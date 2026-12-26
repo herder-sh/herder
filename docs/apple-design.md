@@ -224,7 +224,7 @@ with how many things need you (`HubCount`). Every element is something you act o
 understand your setup; what only diagnoses a machine is on that machine's page (§8.7).
 
 Its header reads "2 need you" or "Everything is set up", and has one **Add** (`AddMenu`). Add is a native menu that asks one question in plain
-words (`AddChoice`): **A device of yours** ("iPhone, iPad or Mac: signs in as you to every
+words (`AddChoice`): **A device of yours** ("A phone, computer or browser: signs in as you to every
 machine", `AddDeviceSheet`, greyed until a machine knows this device as a person) or **A
 machine** ("A computer or server that runs agents", Add machine). It is the pane header's
 primary button on the Mac and iPad, and the toolbar's + on iPhone. In order, the page has:
@@ -345,18 +345,21 @@ install's terminal, so the machine's versions are current when the job ends.
 **Adding a device** (`AddDevice.swift`, P22.5, P28.15). Two halves of one flow, sharing the
 per-machine rows and their marks. A device with machines offers **Add › A device of yours** in
 Hub's header and on the You page's Devices (§8.9), once a machine knows it as a person
-(`Fleet.canShare`). Its sheet (`AddDeviceSheet`) is one screen: "Waiting for your new device…",
-and what to do there ("On the new device, open herder and choose Set up from my other device").
-A request from a new Mac or iPhone nearby shows right under it (`NearbyRequestCard`): the name
+(`Fleet.canShare`). Its sheet (`AddDeviceSheet`, P40.18) is one screen: "Add a device of yours", and a
+choice of what you add (`NewDevice`): **Phone** ("Scan this code with the herder app on your
+phone"), **Browser** ("Open herder.sh/app in the browser and paste this link", from `WebApp.address`) or **Computer**
+("Open herder there and choose Set up from my other device, or paste this link"). A phone gets
+the `herder://fleet` link of `Client::share()` as a QR code with **Copy link** beside it (under it
+on iPhone, with **Share…**); a browser or computer gets the link as a line of text with Copy link.
+Under them, "Reaches your hub for 14:32" while the link's hub pass lasts (none for a link without one), and
+one line: the link names your machines and how to reach them, and each still asks for your
+passkey. The footer has only **Done**. A request from a new Mac or iPhone nearby shows over the
+link once one is found (`NearbyRequestCard`), and under it while it only looks: the name
 the device gives itself, the six-digit code both screens show, and **Decline** or **Approve with
 Face ID**; until one asks, a spinner says "Looking for new devices nearby…", then "Found ‹name›,
 connecting…" once one is seen. A request that drops before it finishes (the device went away, or
 did not ask within 10 s) shows "Lost ‹name›" with what to do, as a card that pops up too, closed
-with **Done**; a radio that cannot run says why, with **Try again**. Under it, the fallback, **Or scan
-this code**: the `herder://fleet` link of `Client::share()`, which names you and your passkeys as
-your connected machines list them, as a QR code (or why it could not make one), and one line: scan
-it or copy the link, it holds names and addresses, not keys, and each machine still asks for your
-passkey. The footer has **Copy link** and **Done**. Opening it hears again a device Not now
+with **Done**; a radio that cannot run says why, with **Try again**. Opening it hears again a device Not now
 put off. While herder is in the foreground with machines to share, a request also pops up on its
 own (`NearbyPopup`: the same card, a bottom sheet at medium height on iPhone, a sheet over the
 window on the Mac), one at a time, after any other sheet closes; closing it is **Not now**, which

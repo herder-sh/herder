@@ -382,7 +382,7 @@ enum AddChoice: CaseIterable {
 
     var detail: String {
         switch self {
-        case .device: "iPhone, iPad or Mac: signs in as you to every machine"
+        case .device: "A phone, computer or browser: signs in as you to every machine"
         case .machine: "A computer or server that runs agents"
         case .thisMac: "Run agents on this Mac too"
         }
