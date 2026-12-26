@@ -7,7 +7,7 @@ import SwiftUI
 /// herder's daemon as a LaunchAgent of this app (P28.20): only the direct-download Mac app,
 /// which is not sandboxed, bundles the `herder` binary (Contents/Helpers/herder) and the
 /// agent's plist (Contents/Library/LaunchAgents), so "Run agents on this Mac" is one switch
-/// there. The TestFlight build has neither and keeps This Mac's Terminal step.
+/// there. The sandboxed development build has neither and keeps This Mac's Terminal step.
 @MainActor @Observable
 final class ThisMacAgent {
     static let shared = ThisMacAgent()

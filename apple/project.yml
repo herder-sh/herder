@@ -274,8 +274,7 @@ targets:
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: >-
           herder connects to the machines you pair with, which may be on your local network,
           and finds a new device of yours nearby while herder is open.
-        # As for iOS: only standard, exempt encryption (TLS to the daemons), so TestFlight
-        # builds do not wait on the export compliance question.
+        # As for iOS: only standard, exempt encryption (TLS to the daemons).
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
     scheme: {}
   # The direct-download Mac app (P28.20): herder-macOS signed with the Developer ID and

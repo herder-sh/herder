@@ -311,7 +311,7 @@ class Listing:
                               "&include=preReleaseVersion&sort=-uploadedDate&limit=50")
         found = newest_build(builds)
         if found is None:
-            sys.exit("no valid processed build: upload one (upload-testflight.sh ios) "
+            sys.exit("no valid processed build: upload one (upload-testflight.sh) "
                      "and wait for App Store Connect to process it")
         build, number = found
         detail = self.review_detail()

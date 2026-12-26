@@ -2,7 +2,7 @@ name: release
 
 # A `v*` tag builds static musl binaries, an Apple silicon macOS binary and the macOS app, signed
 # with the Developer ID and notarized, and publishes them as a GitHub Release; it also uploads
-# the iOS and macOS apps to TestFlight. For the Linux app it builds the snap (snap.yml) and the
+# the iOS app to TestFlight. For the Linux app it builds the snap (snap.yml) and the
 # x86_64 Flatpak bundle and attaches each to the GitHub Release if it built, uploads the snap to
 # the Snap Store once the SNAPCRAFT_STORE_CREDENTIALS secret exists, and pushes the PKGBUILD to
 # the AUR once the AUR_SSH_PRIVATE_KEY secret exists. It attaches the web app's release build,
@@ -266,7 +266,7 @@ jobs:
           if-no-files-found: error
 
   testflight:
-    name: upload the apps to TestFlight
+    name: upload the iOS app to TestFlight
     # After the release is out: TestFlight takes over an hour on the one free macOS runner,
     # and the Mac app the direct download and Sparkle ship must not wait behind it.
     needs: publish
@@ -286,12 +286,12 @@ jobs:
           xcodebuild -downloadComponent MetalToolchain
           brew install xcodegen
       - name: Build the bindings and the xcframework
-        run: apple/scripts/build-ffi.sh aarch64-apple-ios aarch64-apple-darwin
+        run: apple/scripts/build-ffi.sh aarch64-apple-ios
       - name: Install the watchOS platform (the iOS app embeds the watch app)
         run: apple/scripts/watchos-platform.sh
       - name: Record the demo fleet
         run: apple/scripts/record-demo.sh
-      - name: Archive and upload the iOS and macOS apps
+      - name: Archive and upload the iOS app
         env:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
@@ -301,15 +301,13 @@ jobs:
           BUILD_NUMBER: ${{ github.run_number }}.${{ github.run_attempt }}
           # Diagnostics, sent only once the person turns them on; dSYMs for Sentry.
           SENTRY_DSN_IOS: ${{ secrets.SENTRY_DSN_IOS }}
-          SENTRY_DSN_MACOS: ${{ secrets.SENTRY_DSN_MACOS }}
           POSTHOG_PROJECT_TOKEN: ${{ secrets.POSTHOG_PROJECT_TOKEN }}
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           SENTRY_ORG: ${{ secrets.SENTRY_ORG }}
         run: |
           export ASC_KEY_PATH="$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
           printf '%s' "$ASC_KEY" > "$ASC_KEY_PATH"
-          apple/scripts/upload-testflight.sh ios
-          apple/scripts/upload-testflight.sh macos
+          apple/scripts/upload-testflight.sh
 
   snap:
     uses: ./.github/workflows/snap.yml

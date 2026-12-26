@@ -49,10 +49,10 @@ associated domains: such a copy opens only through **System Settings › Privacy
 Open Anyway** and cannot use your passkey. On a Mac the team's development profile lists,
 `apple/scripts/install-mac.sh` builds and installs a team-signed copy.
 
-Both apps also go out through TestFlight. The `release` workflow's `testflight` job runs
-`apple/scripts/upload-testflight.sh ios`, then `macos`, on each `v*` tag, and on
-workflow_dispatch: it archives each app in Release with the herder version and the run number as
-its build, and uploads it to App Store Connect. Xcode signs them with cloud-managed certificates
+The iPhone app goes out through TestFlight; the Mac app does not. The `release` workflow's
+`testflight` job runs `apple/scripts/upload-testflight.sh` on each `v*` tag, and on
+workflow_dispatch: it archives the app in Release with the herder version and the run number as
+its build, and uploads it to App Store Connect. Xcode signs it with a cloud-managed certificate
 through an App Store Connect API key. The release needs these secrets:
 
 - `APPLE_TEAM_ID`: the Apple Developer team the app belongs to.
@@ -63,16 +63,14 @@ through an App Store Connect API key. The release needs these secrets:
   its private key, as a base64 `.p12`, and its password. Cloud-managed signing cannot make a
   Developer ID certificate for this team.
 
-App Store Connect needs an app record for `sh.herder.Herder`, with both the iOS and the macOS
-platform, before the first upload. Once a build has processed, the testers in the app's internal
-TestFlight group get it in the TestFlight app, on the iPhone or the Mac. The Mac's TestFlight
-build is the same app as a team-signed `install-mac.sh` one, so it keeps its machines
-(`~/.config/herder`) and its container.
+App Store Connect needs an app record for `sh.herder.Herder`, with the iOS platform, before the
+first upload. Once a build has processed, the testers in the app's internal TestFlight group get
+it in the TestFlight app on the iPhone.
 
 ### App Store
 
-The iPhone app ships to the App Store. The Mac app stays on its Developer ID (GitHub Releases)
-and TestFlight, not the Mac App Store: its sandbox reads and writes `~/.config/herder`, the
+The iPhone app ships to the App Store. The Mac app stays on its Developer ID (GitHub Releases),
+not the Mac App Store: its sandbox reads and writes `~/.config/herder`, the
 machines it shares with the CLI, through a `temporary-exception` entitlement, which Mac App
 Store review does not accept.
 
