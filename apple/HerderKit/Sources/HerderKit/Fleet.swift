@@ -57,6 +57,13 @@ public final class Fleet {
     var forkOrigins: [SessionKey: ForkOrigin] = [:]
     /// Sessions being handed off, to the machine they go to; see `handOff`.
     var handoffs: [SessionKey: HostId] = [:]
+    /// The requests for the best machine on their way to the hub, by the id `PromptDrafts` holds
+    /// each by.
+    @ObservationIgnored var placing: [String: Task<Result<Placement, any Error>, Never>] = [:]
+    /// The requests for the best machine being cancelled.
+    @ObservationIgnored var cancellingPlacements: Set<PlacementId> = []
+    /// The requests whose hub is being asked whether it still has them.
+    @ObservationIgnored var askingPlacements: Set<PlacementId> = []
     /// The last command a session refused, until its next command succeeds.
     private(set) var refusals: [SessionKey: String] = [:]
     /// Answers to a batch of questions this device holds, in the order given, until the last of
@@ -150,6 +157,8 @@ public final class Fleet {
     @ObservationIgnored var personalAgentAsked: String?
     /// The rebuild of `lists` waiting to run; see `listsChanged`.
     @ObservationIgnored private var listsRefresh: Task<Void, Never>?
+    /// How long the lists last took to rebuild; see `listsChanged`.
+    @ObservationIgnored private var listsCost: Duration = .zero
     /// The sessions shown on screen now, whose turns ending are seen.
     @ObservationIgnored private var watching: Set<SessionKey> = []
 
@@ -236,13 +245,23 @@ public final class Fleet {
     /// Holds an artifact's rendered page as though fetched, for tests.
     func setPreviewForTesting(_ id: AttachmentId, _ page: Data) { previews[id] = page }
 
-    /// Rebuilds the lists at most ten times a second. Opening the app replays every session's
-    /// events, thousands at once; rebuilding on each kept the main thread busy until the
-    /// system killed the app.
+    /// The wait before the next rebuild of the lists, after one that took `cost`: four times
+    /// that, from a tenth of a second up to two seconds, so that one slow rebuild, as when the
+    /// app opens and replays every session, holds the lists back no longer.
+    nonisolated static func listsWait(after cost: Duration) -> Duration {
+        min(max(.milliseconds(100), cost * 4), .seconds(2))
+    }
+
+    /// Rebuilds the lists at most ten times a second, and with `listsWait` between rebuilds: a
+    /// fifth of the main thread at most, for rebuilds under half a second. Opening the app
+    /// replays every session's events, thousands at once; rebuilding on each kept the main
+    /// thread busy until the system killed the app. A large fleet's rebuild, every tenth of a
+    /// second as sessions streamed, held it for most of every second, and the open transcript
+    /// went blank.
     private func listsChanged() {
         guard listsRefresh == nil else { return }
         listsRefresh = Task {
-            try? await Task.sleep(for: .milliseconds(100))
+            try? await Task.sleep(for: Self.listsWait(after: listsCost))
             await scrollEnded()
             guard !Task.isCancelled else { return }
             refreshLists()
@@ -304,6 +323,9 @@ public final class Fleet {
     private func refreshLists() {
         listsRefresh?.cancel()
         listsRefresh = nil
+        // A clock that stops while the app is suspended: iOS freezing it mid-rebuild is no cost.
+        let started = SuspendingClock.now
+        defer { listsCost = SuspendingClock.now - started }
         // A copy listed since a moment ago shows what was kept of the one it stands for, until
         // its own journal has come as far: a row keeps its title, state and place meanwhile.
         var sessions = self.sessions
@@ -582,6 +604,7 @@ public final class Fleet {
         // burst of machine changes does not rebuild the lists under a scroll.
         if listedNone { refreshLists() }
         settleUpdates()
+        settlePlacements()
         fetchProjectIcons(machines)
         // The connections as they are: the machine's page shows each drop, however short.
         for machine in reported {

@@ -48,7 +48,7 @@ struct SandboxedWebView {
     /// The page's height in points at its scale, as it lays out and on every resize.
     var measured: (CGFloat) -> Void = { _ in }
     /// The page as a picture once it has settled, and again whenever it settles anew.
-    var pictured: ((CGImage) -> Void)?
+    var pictured: ((PagePicture) -> Void)?
 
     /// Lays the page out again whenever its own size changes, so a fitted page stays fitted.
     final class PageView: WKWebView {
@@ -72,7 +72,7 @@ struct SandboxedWebView {
         var declared: PageLayout.Declared?
         var scaled: (CGFloat) -> Void = { _ in }
         var measured: (CGFloat) -> Void = { _ in }
-        var pictured: ((CGImage) -> Void)?
+        var pictured: ((PagePicture) -> Void)?
         var open: (URL) -> Void = { _ in }
         /// The picture to take once the page has held still a moment.
         private var picture: Task<Void, Never>?
@@ -162,14 +162,7 @@ struct SandboxedWebView {
             guard let pictured else { return }
             picture?.cancel()
             picture = Task { [weak self] in
-                guard (try? await Task.sleep(for: .milliseconds(500))) != nil, let web = self?.web,
-                      let image = try? await web.takeSnapshot(configuration: nil) else { return }
-                #if os(macOS)
-                guard let picture = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
-                #else
-                guard let picture = image.cgImage else { return }
-                #endif
-                pictured(picture)
+                if let picture = await PagePicture.taken(after: .milliseconds(500), of: { self?.web }) { pictured(picture) }
             }
         }
 

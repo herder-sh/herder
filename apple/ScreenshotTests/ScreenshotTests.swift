@@ -13,14 +13,55 @@ import UIKit
 /// A screen that cannot be reached is skipped with the view tree attached, so one run shows
 /// every screen that works and why the others did not; the test then fails.
 ///
-/// On an iPad, which shows the sidebar as the Mac does, it takes only the App Store listing's
-/// screens (apple/listing/listing.toml), named `ipad-` where the iPhone's are `ios-`.
+/// The iPhone's walk is two tests, each run on a demo fleet and a simulator of its own: together
+/// they take longer than one CI step may. On an iPad, which shows the sidebar as the Mac does, it
+/// takes only the App Store listing's screens (apple/listing/listing.toml), named `ipad-` where
+/// the iPhone's are `ios-`.
 @MainActor
 final class ScreenshotTests: XCTestCase {
     private let app = XCUIApplication()
     private var missed: [String] = []
 
-    func testScreenshots() throws {
+    #if os(macOS)
+    func testMac() throws {
+        guard try launch() else { return finish() }
+        sessions()
+        pages()
+        archiving()
+        project()
+        finish()
+    }
+    #else
+    /// The Board, the sessions on it, and a project's.
+    func testPhoneSessions() throws {
+        try XCTSkipIf(pad, "for the iPhone")
+        guard try launch() else { return finish() }
+        sessions()
+        archiving()
+        project()
+        // Last: the terminal hides the composer section() goes back by.
+        terminal()
+        finish()
+    }
+
+    /// Hub and what it leads to, Chats and Integrations.
+    func testPhonePages() throws {
+        try XCTSkipIf(pad, "for the iPhone")
+        guard try launch() else { return finish() }
+        pages()
+        finish()
+    }
+
+    func testPad() throws {
+        try XCTSkipUnless(pad, "for the iPad")
+        guard try launch() else { return finish() }
+        padScreenshots()
+        finish()
+    }
+    #endif
+
+    /// Launches the app on the demo fleet; whether its Board came up.
+    private func launch() throws -> Bool {
         let link = try XCTUnwrap(
             ProcessInfo.processInfo.environment["HERDER_PAIR_LINK"], "needs HERDER_PAIR_LINK")
         let passkey = try XCTUnwrap(
@@ -39,16 +80,14 @@ final class ScreenshotTests: XCTestCase {
         #endif
 
         // The Board: every open task by day, the one waiting on you an amber dot.
-        guard wait(row("Upgrade date-fns to v4"), "board") else { return finish() }
+        guard wait(row("Upgrade date-fns to v4"), "board") else { return false }
         settle()
-        #if os(iOS)
-        if pad { return padScreenshots() }
-        #endif
-        #if os(macOS)
-        shoot("mac-home")
-        #else
-        shoot("ios-home")
-        #endif
+        return true
+    }
+
+    /// The Board, then sessions opened from it.
+    private func sessions() {
+        shoot(platform("home"))
 
         // A session whose Claude subagents work in parallel, then one of them.
         if open("Audit webhook retries") {
@@ -136,7 +175,10 @@ final class ScreenshotTests: XCTestCase {
                 shoot(platform("child-session"))
             }
         }
+    }
 
+    /// Every section but the Board and the projects.
+    private func pages() {
         // Hub: what needs you, the hub with its machines under it, your devices, and the people.
         if section("Hub") {
             settle()
@@ -190,13 +232,6 @@ final class ScreenshotTests: XCTestCase {
         skills()
         providers()
         integrations()
-        archiving()
-        project()
-        #if os(iOS)
-        // Last: the terminal hides the composer section() goes back by.
-        terminal()
-        #endif
-        finish()
     }
 
     #if os(iOS)
@@ -245,7 +280,6 @@ final class ScreenshotTests: XCTestCase {
                 }
             }
         }
-        finish()
     }
     #endif
 
@@ -322,6 +356,7 @@ final class ScreenshotTests: XCTestCase {
         reveal(task)
         let fold = app.buttons["Agents of \(title)"].firstMatch
         guard wait(fold, "\(title)'s agents") else { return }
+        reveal(fold)
         press(fold)
         let child = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Open sub-session: '")).firstMatch
         // A tap while the open session's composer holds the focus can be lost: one more, only
@@ -330,6 +365,7 @@ final class ScreenshotTests: XCTestCase {
         settle()
         shoot(platform("task-agents"))
         guard wait(child, "a sub-session row") else { return }
+        reveal(child)
         press(child)
         settle()
         shoot(platform("task-agent-open"))
@@ -523,7 +559,7 @@ final class ScreenshotTests: XCTestCase {
         #endif
         let add = app.descendants(matching: .any)["add-bot"].firstMatch
         guard wait(add, "Slack's Add") else { return }
-        press(add)
+        press(add, opening: app.descendants(matching: .any)["bot-name"].firstMatch)
         // Return would press the sheet's default button on the Mac; on the iPhone it puts the
         // keyboard away.
         #if os(macOS)
@@ -690,8 +726,8 @@ final class ScreenshotTests: XCTestCase {
         // The demo's installers take 30 seconds, so the three end within about a minute;
         // Activity's chip stops counting once they have. A popover open that long drops out of
         // the view tree, though it stays on screen, so the chip, in the window, says when they
-        // are done, and Activity opens afresh to be used.
-        guard wait(activityIdle(), "updates done", timeout: 120) else { return closeActivity() }
+        // are done, and Activity opens afresh to be used. A busy runner took over 2 minutes.
+        guard wait(activityIdle(), "updates done", timeout: 240) else { return closeActivity() }
         let chip = app.descendants(matching: .any)["activity"].firstMatch
         if chip.isSelected {
             press(chip)
@@ -806,7 +842,7 @@ final class ScreenshotTests: XCTestCase {
         shoot(platform("mcp-servers"))
         let add = app.buttons["Add MCP server"].firstMatch
         if wait(add, "Add MCP server") {
-            press(add)
+            press(add, opening: app.descendants(matching: .any)["mcp-name"].firstMatch)
             // Return puts the keyboard away, so the sheet holds still while the transport changes
             // and the URL field takes the next press.
             type("notion\n", into: "mcp-name")
@@ -831,7 +867,7 @@ final class ScreenshotTests: XCTestCase {
         let paste = app.buttons["Paste JSON"].firstMatch
         if wait(paste, "Paste JSON") {
             reveal(paste)
-            press(paste)
+            press(paste, opening: app.descendants(matching: .any)["mcp-json"].firstMatch)
             type(#"{"mcpServers": {"filesystem": {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "/srv/shared"]}, "context7": {"type": "http", "url": "https://mcp.context7.com/mcp"}}}"#,
                  into: "mcp-json")
             settle()
@@ -953,29 +989,57 @@ final class ScreenshotTests: XCTestCase {
         #endif
     }
 
-    /// Scrolls the list on screen until `element` can be pressed: down first, then back up.
+    /// Scrolls until `element` can be pressed: on the iPhone and iPad down first, then back up; on
+    /// the Mac the list that holds it, towards it.
     private func reveal(_ element: XCUIElement) {
         for step in 0..<12 where !shown(element) {
-            let down = step < 4
             #if os(iOS)
-            if down { app.swipeUp(velocity: .slow) } else { app.swipeDown(velocity: .slow) }
+            if step < 4 { app.swipeUp(velocity: .slow) } else { app.swipeDown(velocity: .slow) }
             #else
-            app.scrollViews.firstMatch.scroll(byDeltaX: 0, deltaY: down ? -250 : 250)
+            let list = scrollViews(holding: element).last ?? app.scrollViews.firstMatch
+            let frame = list.frame
+            let down = element.exists ? element.frame.midY > frame.midY : step < 4
+            // No further than half its height, so the element is not scrolled past.
+            let distance = min(250, frame.height / 2)
+            list.scroll(byDeltaX: 0, deltaY: down ? -distance : distance)
             #endif
             Thread.sleep(forTimeInterval: 0.5)
         }
     }
 
-    /// Whether `element` is on screen. On the Mac by its frame in the window's: asked whether a
-    /// row of the MCP servers' table is hittable, XCTest failed to map the point it hit.
+    /// Whether `element` is on screen. On the Mac by its frame: asked whether a row of the MCP
+    /// servers' table is hittable, XCTest failed to map the point it hit. In the window's frame is
+    /// not enough: a row scrolled out of its list still has a frame there, under what is above the
+    /// list, and a click on it goes to that. So its middle, where a click lands, is in its list too.
     private func shown(_ element: XCUIElement) -> Bool {
         #if os(macOS)
-        let window = app.windows.firstMatch.frame
-        return element.exists && window.contains(element.frame)
+        guard element.exists else { return false }
+        let frame = element.frame
+        let middle = CGPoint(x: frame.midX, y: frame.midY)
+        return app.windows.firstMatch.frame.contains(frame)
+            && scrollViews(holding: element).allSatisfy { $0.frame.contains(middle) }
         #else
         return element.isHittable
         #endif
     }
+
+    #if os(macOS)
+    /// The scroll views `element` is in, the innermost last. By its identifier, else its label up
+    /// to the last part, which for a task's row is how long ago it changed.
+    private func scrollViews(holding element: XCUIElement) -> [XCUIElement] {
+        guard element.exists else { return [] }
+        let type = element.elementType.rawValue
+        let same: NSPredicate
+        if element.identifier.isEmpty {
+            let parts = element.label.components(separatedBy: ", ")
+            let label = parts.count > 1 ? parts.dropLast().joined(separator: ", ") : element.label
+            same = NSPredicate(format: "elementType == %lu AND label BEGINSWITH %@", type, label)
+        } else {
+            same = NSPredicate(format: "elementType == %lu AND identifier == %@", type, element.identifier)
+        }
+        return app.scrollViews.containing(same).allElementsBoundByIndex
+    }
+    #endif
 
     /// Switches to the section named `name`: a tab on the iPhone, a sidebar row on the iPad and the Mac, found
     /// by its label: the name in the rail, with a count after it in the sidebar.
@@ -1035,6 +1099,21 @@ final class ScreenshotTests: XCTestCase {
         #else
         element.tap()
         #endif
+    }
+
+    /// Presses `element` until `sheet`, a field of the sheet it opens, shows: a simulator can lose
+    /// a tap on a button in plain sight, on a page at rest. Once the sheet covers `element`, it is
+    /// left alone.
+    private func press(_ element: XCUIElement, opening sheet: XCUIElement) {
+        press(element)
+        for _ in 0..<2 where !sheet.waitForExistence(timeout: 5) {
+            #if os(iOS)
+            guard element.isHittable else { return }
+            #else
+            guard !app.sheets.firstMatch.exists else { return }
+            #endif
+            press(element)
+        }
     }
 
     /// Closes the sheet on screen.

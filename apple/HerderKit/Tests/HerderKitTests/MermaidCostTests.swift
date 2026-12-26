@@ -23,7 +23,8 @@ struct MermaidCostTests {
 
     @Test func diagramsInAThread() async throws {
         let count = 6
-        let sources = (0..<count).map { "flowchart LR\n  A\($0)[Build \($0)] --> B\($0){Pass?}\n  B\($0) -->|yes| C\($0)[Ship]\n  B\($0) -->|no| A\($0)" }
+        // The first is narrower than the thread, and a fraction of a point wide.
+        let sources = ["flowchart TD\n  A[Build] --> B{Pass?}"] + (1..<count).map { "flowchart LR\n  A\($0)[Build \($0)] --> B\($0){Pass?}\n  B\($0) -->|yes| C\($0)[Ship]\n  B\($0) -->|no| A\($0)" }
         for source in sources {
             guard case .diagram = await MermaidRenderer.shared.render(source) else {
                 Issue.record("\(source) did not render")
@@ -38,7 +39,16 @@ struct MermaidCostTests {
             let host = NSHostingView(rootView: diagrams)
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 390, height: 2600), styleMask: [.titled],
                                   backing: .buffered, defer: false)
-            window.contentView = host
+            let made = WebViewCost.webViewsMade {
+                window.contentView = host
+                host.layoutSubtreeIfNeeded()
+            }
+            if round == "first" {
+                #expect(made > 0)
+            } else {
+                // Not even for the first layout, before a diagram knows its width.
+                #expect(made == 0)
+            }
             // WebKit paints only a window on a screen: this one goes behind every other.
             window.setFrameOrigin(NSScreen.main?.visibleFrame.origin ?? .zero)
             window.orderBack(nil)
@@ -93,6 +103,28 @@ enum WebViewCost {
 
     static func ms(_ duration: Duration) -> Int {
         Int(duration.components.seconds * 1000 + duration.components.attoseconds / 1_000_000_000_000_000)
+    }
+
+    /// How many web views `body` makes, kept or not.
+    @MainActor static func webViewsMade(by body: () -> Void) -> Int {
+        let selector = #selector(WKWebView.init(frame:configuration:))
+        typealias Initializer = @convention(c) (Unmanaged<AnyObject>, Selector, CGRect, WKWebViewConfiguration) -> Unmanaged<AnyObject>?
+        guard let method = class_getInstanceMethod(WKWebView.self, selector) else { return -1 }
+        let original = method_getImplementation(method)
+        let initialize = unsafeBitCast(original, to: Initializer.self)
+        var made = 0
+        let counting: @convention(block) (Unmanaged<AnyObject>, CGRect, WKWebViewConfiguration) -> Unmanaged<AnyObject>? = {
+            made += 1
+            return initialize($0, selector, $1, $2)
+        }
+        let replacement = imp_implementationWithBlock(counting)
+        method_setImplementation(method, replacement)
+        defer {
+            method_setImplementation(method, original)
+            imp_removeBlock(replacement)
+        }
+        body()
+        return made
     }
 
     static func webViews(in view: NSView) -> [WKWebView] {

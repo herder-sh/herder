@@ -1814,6 +1814,8 @@ impl Adapter for Scripted {
 /// or a file to write in the worktree.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
+// Boxing the event would clutter every script to save bytes a demo does not miss.
+#[allow(clippy::large_enum_variant)]
 enum Step {
     Emit(AdapterEvent),
     SleepMs(u64),

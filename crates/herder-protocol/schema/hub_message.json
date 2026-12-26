@@ -414,6 +414,20 @@
       ]
     },
     {
+      "description": "A note this host's personal agent was sent is about a request that is resolved: take it\noff the agent's queue. A note already with the agent stays.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "withdraw_note"
+        }
+      },
+      "$ref": "#/$defs/NoteWithdrawal",
+      "required": [
+        "type"
+      ]
+    },
+    {
       "description": "A person's message to a bot on another machine, for their personal agent, whose session\nis on this host; answered with [`HostMessage::AgentPromptResult`].",
       "type": "object",
       "properties": {
@@ -700,6 +714,17 @@
         "message_id": {
           "description": "Caller-chosen stable delivery key, scoped to sender and destination.",
           "type": "string"
+        },
+        "note": {
+          "description": "What a note from herder to a personal agent is about; absent for a message another\nagent wrote.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NoteAbout"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "permission_ceiling": {
           "description": "Maximum permissions this message may exercise, retained while queued.",
@@ -2809,6 +2834,94 @@
         }
       ]
     },
+    "NoteAbout": {
+      "description": "What a note from herder to a personal agent is about, for the apps and the agent's queue.",
+      "type": "object",
+      "properties": {
+        "line": {
+          "description": "What happened in a few plain words, for the person: \"PR 1342 helper finished\".",
+          "type": "string"
+        },
+        "request": {
+          "description": "The question or approval request it asks the agent to answer; absent for a note about\nanything else.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NoteRequest"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "line"
+      ]
+    },
+    "NoteRequest": {
+      "description": "A question or approval request of the session a note is from.",
+      "oneOf": [
+        {
+          "description": "A question.",
+          "type": "object",
+          "properties": {
+            "question_id": {
+              "description": "The question.",
+              "$ref": "#/$defs/QuestionId"
+            },
+            "type": {
+              "type": "string",
+              "const": "question"
+            }
+          },
+          "required": [
+            "type",
+            "question_id"
+          ]
+        },
+        {
+          "description": "An approval request.",
+          "type": "object",
+          "properties": {
+            "approval_id": {
+              "description": "The request.",
+              "$ref": "#/$defs/ApprovalId"
+            },
+            "type": {
+              "type": "string",
+              "const": "approval"
+            }
+          },
+          "required": [
+            "type",
+            "approval_id"
+          ]
+        }
+      ]
+    },
+    "NoteWithdrawal": {
+      "description": "Which queued notes a personal agent no longer needs.",
+      "type": "object",
+      "properties": {
+        "resolved": {
+          "description": "What was resolved there.",
+          "$ref": "#/$defs/ResolvedRequests"
+        },
+        "sender_session_id": {
+          "description": "The session the notes are from.",
+          "$ref": "#/$defs/SessionId"
+        },
+        "session_id": {
+          "description": "The personal agent's session.",
+          "$ref": "#/$defs/SessionId"
+        }
+      },
+      "required": [
+        "session_id",
+        "sender_session_id",
+        "resolved"
+      ]
+    },
     "PermissionMode": {
       "description": "How much the agent may do without asking.",
       "oneOf": [
@@ -3582,6 +3695,49 @@
           "description": "The hub failed.",
           "type": "string",
           "const": "internal"
+        }
+      ]
+    },
+    "ResolvedRequests": {
+      "description": "The requests of a session that need no answer any more.",
+      "oneOf": [
+        {
+          "description": "One was answered.",
+          "type": "object",
+          "properties": {
+            "request": {
+              "description": "The request.",
+              "$ref": "#/$defs/NoteRequest"
+            },
+            "type": {
+              "type": "string",
+              "const": "request"
+            }
+          },
+          "required": [
+            "type",
+            "request"
+          ]
+        },
+        {
+          "description": "A turn ended, and with it every request the session made before; one it makes in a\nlater turn is still open, whichever of the two messages arrives first.",
+          "type": "object",
+          "properties": {
+            "ended_seq": {
+              "description": "The event that ended the turn, in the session's journal.",
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "type": {
+              "type": "string",
+              "const": "turn"
+            }
+          },
+          "required": [
+            "type",
+            "ended_seq"
+          ]
         }
       ]
     },

@@ -40,9 +40,11 @@ final class MermaidRenderer: NSObject, WKNavigationDelegate {
     /// each time a scroll brought it back.
     private var pictures: [String: Picture] = [:]
 
-    func picture(of svg: String, width: CGFloat) -> CGImage? {
-        guard let picture = pictures[svg], abs(picture.width - width) < 0.5 else { return nil }
-        return picture.image
+    /// The picture of `svg` at `width`; the one there is while `width` is not known yet.
+    func picture(of svg: String, width: CGFloat?) -> Picture? {
+        guard let picture = pictures[svg] else { return nil }
+        if let width, abs(picture.width - width) >= 0.5 { return nil }
+        return picture
     }
 
     /// Whether a picture of `svg` is kept, at whatever width.
@@ -205,8 +207,8 @@ struct MermaidBlock: View {
     @State private var showCode = false
     @State private var expanded = false
     @State private var copied = false
-    /// The diagram's width, which its picture is taken at.
-    @State private var width: CGFloat = 0
+    /// The diagram's width, once it is laid out.
+    @State private var width: CGFloat?
 
     init(source: String) {
         self.source = source
@@ -248,14 +250,16 @@ struct MermaidBlock: View {
         switch showCode ? nil : outcome {
         case .diagram(let svg, let size):
             Group {
-                // Drawn again at the width it showed at, it is the picture it was.
+                // Drawn again at the width it showed at, it is the picture it was, from its first
+                // layout, before it knows its width: a web view made for that one layout took the
+                // stall the picture saves, and could stay on a busy main thread.
                 if let picture = MermaidRenderer.shared.picture(of: svg, width: width) {
-                    Image(decorative: picture, scale: CGFloat(picture.width) / max(width, 1))
+                    Image(decorative: picture.image, scale: CGFloat(picture.image.width) / max(picture.width, 1))
                         .resizable()
                         .accessibilityIdentifier("mermaid-picture")
                 } else {
-                    MermaidWebView(svg: svg, interactive: false) { image in
-                        MermaidRenderer.shared.keep(image, of: svg, width: width)
+                    MermaidWebView(svg: svg, interactive: false) { page in
+                        MermaidRenderer.shared.keep(page.image, of: svg, width: page.kept(for: width).width)
                     }
                 }
             }
@@ -323,11 +327,11 @@ struct MermaidWebView {
     let svg: String
     let interactive: Bool
     /// The diagram as a picture, once its page has loaded.
-    var pictured: ((CGImage) -> Void)?
+    var pictured: ((PagePicture) -> Void)?
 
     final class Coordinator: NSObject, WKNavigationDelegate {
         var svg = ""
-        var pictured: ((CGImage) -> Void)?
+        var pictured: ((PagePicture) -> Void)?
 
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
             action.navigationType == .other ? .allow : .cancel
@@ -338,14 +342,7 @@ struct MermaidWebView {
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             guard pictured != nil else { return }
             Task { [weak self, weak webView] in
-                guard (try? await Task.sleep(for: .milliseconds(300))) != nil, let webView, webView.bounds.width > 0,
-                      let image = try? await webView.takeSnapshot(configuration: nil) else { return }
-                #if os(macOS)
-                guard let picture = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
-                #else
-                guard let picture = image.cgImage else { return }
-                #endif
-                self?.pictured?(picture)
+                if let picture = await PagePicture.taken(after: .milliseconds(300), of: { webView }) { self?.pictured?(picture) }
             }
         }
     }
