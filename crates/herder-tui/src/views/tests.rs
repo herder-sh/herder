@@ -625,6 +625,21 @@ fn a_prompts_files_show_by_name_and_images_count_without_them() {
 }
 
 #[test]
+fn a_prompt_that_could_not_go_says_so_from_another_session() {
+    let mut app = open_s2(vec![]);
+    fake::type_text(&mut app, "why is this red? @shot.png");
+    press(&mut app, KeyCode::Enter);
+    app.open_key(fake::key("h1", "s1"));
+    app.update(Msg::Tick(std::time::Instant::now()));
+    app.update(Msg::Attached {
+        prompt: 0,
+        word: Some("@shot.png".into()),
+        result: Err("shot.png: no such file".into()),
+    });
+    insta::assert_snapshot!(render(&mut app, 110, 16).backend());
+}
+
+#[test]
 fn the_prompt_shows_its_images_as_chips() {
     let mut app = open_s2(vec![]);
     app.focus = Focus::Composer;
@@ -633,10 +648,12 @@ fn the_prompt_shows_its_images_as_chips() {
         data: herder_protocol::Bytes(vec![0; bytes]),
     };
     app.update(Msg::Attached {
+        prompt: 0,
         word: None,
         result: Ok(image(340 * 1024)),
     });
     app.update(Msg::Attached {
+        prompt: 0,
         word: None,
         result: Ok(image(1_258_291)),
     });

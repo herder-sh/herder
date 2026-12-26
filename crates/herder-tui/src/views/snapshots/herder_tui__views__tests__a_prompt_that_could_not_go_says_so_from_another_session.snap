@@ -1,0 +1,20 @@
+---
+source: crates/herder-tui/src/views/tests.rs
+expression: "render(&mut app, 110, 16).backend()"
+---
+" herder        inbox 0 « │                                                                                    "
+"                         │                                                                                    "
+"  ◉ box                1 │                                                                                    "
+"    ├ ◉ app · api        │                                                                                    "
+"    │ ├ ● write the tes… │                                                                                    "
+"    │ └ ✗ document it    │                                                                                    "
+"▶   └ ○ app · fix-login  │                                                                                    "
+" ─────────────────────── │                                                                                    "
+" attention      priority │                                                                                    "
+"  ◉ api · app · box      │                                                                                    "
+"  ✗ document it · app    │  ╭─────────────────────────────────────────────────────────────────────────────╮   "
+"  ● write the tests      │  │   Write a prompt…                                                           │   "
+" ─────────────────────── │  ╰─────────────────────────────────────────────────────────────────────────────╯   "
+" + new            ≡ menu │                                        claude · claude-opus · ask  claude-main     "
+"─────────────────────────┴─────────────────────────────────────────────────────────────────────────────────── "
+"  PROMPT   prompt to app · api not sent: shot.png: no such file  enter send  ctrl+x ? help             ● box  "
