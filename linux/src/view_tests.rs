@@ -6998,6 +6998,82 @@ fn a_source_is_picked_from_the_trackers_projects() {
     }));
 }
 
+#[gtk::test]
+fn add_source_takes_only_the_selected_trackers_projects() {
+    use herder_protocol::Tracker;
+    let (window, _, _) = trackers_window();
+    let asked: Rc<RefCell<Vec<(Tracker, DeferredReply)>>> = Rc::default();
+    let log = Rc::clone(&asked);
+    window.set_sender(Rc::new(move |_, command| -> crate::session_view::Reply {
+        let answer = match command {
+            CommandBody::ListTrackerProjects { tracker } => {
+                let reply = DeferredReply::new();
+                log.borrow_mut().push((tracker, reply.clone()));
+                return Box::pin(reply);
+            }
+            CommandBody::GetTaskSettings { project_id } => Ok(CommandResult::TaskSettings {
+                settings: herder_protocol::ProjectTaskSettings::new(project_id),
+            }),
+            _ => Err("unsupported".to_owned()),
+        };
+        Box::pin(async move { answer })
+    }));
+    open_project_tasks(&window);
+    until("the sources", || {
+        settle(Duration::from_millis(10));
+        has(&window.window_texts(), "Add source…")
+    });
+    press_in_tasks(&window, "Add source…");
+    settle(Duration::from_millis(100));
+    let dialog = window.dialog();
+    let combo = |title: &str| {
+        let mut combos: Vec<adw::ComboRow> = Vec::new();
+        crate::window::find_all_for_test(dialog.upcast_ref(), &mut combos);
+        combos
+            .into_iter()
+            .find(|row| row.title() == title)
+            .unwrap_or_else(|| panic!("the {title} row"))
+    };
+    let offered = || combo("Project").model().map_or(0, |model| model.n_items());
+    let answer = |index: usize, reply: Result<Tracker, &str>| {
+        asked.borrow()[index].1.answer(
+            reply
+                .map(|tracker| CommandResult::TrackerProjects {
+                    projects: crate::trackers::fixtures::projects(tracker),
+                })
+                .map_err(str::to_owned),
+        );
+        settle(Duration::from_millis(50));
+    };
+
+    // Jira is picked before Basecamp answers: that answer is not Jira's.
+    combo("Tracker").set_selected(1);
+    until("both asked", || {
+        settle(Duration::from_millis(10));
+        asked.borrow().len() == 2
+    });
+    assert_eq!(asked.borrow()[1].0, Tracker::Jira);
+    answer(0, Ok(Tracker::Basecamp));
+    assert_eq!(offered(), 0);
+    assert!(!dialog.is_response_enabled("add"));
+    // Jira's own listing fails: there is nothing to add.
+    answer(1, Err("Jira did not answer"));
+    assert_eq!(offered(), 0);
+    assert!(!dialog.is_response_enabled("add"));
+
+    // Back on Basecamp, its projects fill the form; on Jira again, a failure leaves none.
+    combo("Tracker").set_selected(0);
+    settle(Duration::from_millis(50));
+    answer(2, Ok(Tracker::Basecamp));
+    assert_eq!(offered(), 2);
+    assert!(dialog.is_response_enabled("add"));
+    combo("Tracker").set_selected(1);
+    settle(Duration::from_millis(50));
+    answer(3, Err("Jira did not answer"));
+    assert_eq!(offered(), 0);
+    assert!(!dialog.is_response_enabled("add"));
+}
+
 /// The window over `jobs_fleet`, home-hub listing a task in every state (`tasks::fixtures`)
 /// and office-hub none. Start queues a task, but is refused on the failed one. Returns the
 /// commands it sent and the addresses it opened.
