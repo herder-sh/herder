@@ -42,7 +42,7 @@ use tracing::{debug, info, warn};
 use super::artifacts::Upload;
 use super::client::{self, LastHeard, Ws};
 use super::host_secrets::{Ask, HostSecrets};
-use super::host_skills::SkillsSync;
+use super::host_skills::{self, FromHub};
 use super::hub_commands::{self, HubCommands};
 use super::pin;
 use super::route::HubRoute;
@@ -262,14 +262,14 @@ impl Replicator {
         let (_attached_commands, mut commands) = self.commands.attach();
         // So do skill library writes, and the hub's library comes back.
         let skills = self.sessions.skills().cloned();
-        let (_attached_skills, mut forwards) = match &skills {
+        let (_attached_skills, forwards) = match &skills {
             Some(skills) => {
                 let (attached, forwards) = skills.attach();
                 (Some(attached), forwards)
             }
             None => (None, tokio::sync::mpsc::unbounded_channel().1),
         };
-        let mut skills_sync = SkillsSync::new(skills.clone());
+        let (skills_heard, mut skills_news) = host_skills::beside(skills.clone(), forwards);
         // A host that publishes artifacts runs its owners' edits too, if it runs any.
         let mut editing = if artifact_publication && self.hub.backup {
             self.sessions.artifact_edits().cloned().map(Editing::new)
@@ -288,14 +288,11 @@ impl Replicator {
         } else {
             tokio::sync::mpsc::channel(1).1
         };
-        // Children on other machines: what waits for the hub goes now, and as it comes.
+        // Children on other machines: what waits for the hub goes first, then what comes.
         let children = Arc::clone(self.sessions.remote_children());
-        let _carrying = children.connect();
+        let mut carrying = None;
         let mut child_news = children.subscribe();
-        child_news.mark_unchanged();
-        for message in children.outbox() {
-            send(&mut ws, message).await?;
-        }
+        child_news.mark_changed();
         let mut keepalive = tokio::time::interval_at(Instant::now() + KEEPALIVE, KEEPALIVE);
 
         let mut heard = Instant::now();
@@ -305,14 +302,24 @@ impl Replicator {
             // `SILENCE`, so a link that died without a word, a write waiting on it included, is
             // noticed and dialled again.
             let mut deadline = heard + SILENCE;
+            // The hub knows whose this host is by its facts, and refuses what only its owners'
+            // may ask before it has them: until then, that waits.
+            let known = working
+                .as_ref()
+                .is_none_or(|working| working.facts.is_some());
+            if known && carrying.is_none() {
+                carrying = Some(children.connect());
+            }
 
             let turn = async {
                 tokio::select! {
                     Some(ask) = asks.recv() => send(&mut ws, link.ask(ask)).await?,
-                    Some(ask) = commands.recv() => send(&mut ws, link.carry(ask)).await?,
-                    Some(forward) = forwards.recv() => {
-                        send(&mut ws, skills_sync.forward(forward)).await?;
+                    Some(ask) = commands.recv(), if known => {
+                        if !ask.given_up() {
+                            send(&mut ws, link.carry(ask)).await?;
+                        }
                     }
+                    Some(message) = skills_news.recv() => send(&mut ws, message).await?,
                     Some(prepared) = uploads.recv() => {
                         let (summary, upload) = prepared?;
                         // The publisher may have given up while the journal was busy, and
@@ -331,7 +338,7 @@ impl Replicator {
                             editing.send_statuses(&mut ws).await?;
                         }
                     }
-                    () = Working::changed(&mut working) => {
+                    () = Working::changed(&mut working), if known => {
                         if let Some(working) = &mut working {
                             working.send_updates(&mut ws).await?;
                         }
@@ -341,15 +348,17 @@ impl Replicator {
                             working.send_facts(facts, &mut ws).await?;
                         }
                     }
-                    Ok(()) = child_news.changed() => {
+                    Ok(()) = child_news.changed(), if known => {
                         for message in children.outbox() {
                             send(&mut ws, message).await?;
                         }
                     }
                     _ = keepalive.tick() => {
                         // Updates no one acknowledged go again.
-                        for message in children.outbox() {
-                            send(&mut ws, message).await?;
+                        if known {
+                            for message in children.outbox() {
+                                send(&mut ws, message).await?;
+                            }
                         }
                         if let Some(editing) = &mut editing {
                             editing.send_editors(&mut ws).await?;
@@ -370,12 +379,12 @@ impl Replicator {
                                     self.secrets.set_provider_logins(logins);
                                 }
                                 HubMessage::Skills { skills } => {
-                                    for upload in skills_sync.library(skills).await {
-                                        send(&mut ws, upload).await?;
-                                    }
+                                    // Taken beside the connection, for as long as it lasts:
+                                    // this cannot fail.
+                                    let _ = skills_heard.send(FromHub::Library(skills));
                                 }
                                 HubMessage::SkillWriteResult(result) => {
-                                    skills_sync.result(result).await;
+                                    let _ = skills_heard.send(FromHub::Written(result));
                                 }
                                 HubMessage::RelayOpen { stream_id, device_id } => {
                                     self.open_relay(connector, stream_id, device_id);
@@ -949,8 +958,10 @@ struct Working {
 
 impl Working {
     fn new(work: Arc<HubWork>) -> Self {
+        // As if just changed: the facts are gathered at once, and the news the last connection
+        // did not carry goes after them.
         let mut changes = work.subscribe();
-        changes.mark_unchanged();
+        changes.mark_changed();
         Self {
             work,
             changes,
@@ -971,19 +982,16 @@ impl Working {
     }
 
     /// On a new connection: first the runs whose leases ran out meanwhile stop, as the hub
-    /// may have handed them to another host; then the facts, every lease this host still
-    /// holds renewed, and the news the last connection did not carry.
+    /// may have handed them to another host; then every lease this host still holds is
+    /// renewed.
     async fn connected(&mut self, sessions: &SessionManager, ws: &mut Ws) -> Result<()> {
         self.work.fence(sessions);
-        let facts = self.work.facts(sessions).await;
-        self.send_facts(facts, ws).await?;
-        self.renew(ws).await?;
-        self.send_updates(ws).await
+        self.renew(ws).await
     }
 
-    /// Gathers the facts on each keepalive and each change, such as an owner's of the
-    /// permission cap, until the receiver drops. Beside the connection, not in its turns: they
-    /// come from the journal, and waiting for a slow disk there would pass for the hub's
+    /// Gathers the facts at once, and on each keepalive and each change, such as an owner's of
+    /// the permission cap, until the receiver drops. Beside the connection, not in its turns:
+    /// they come from the journal, and waiting for a slow disk there would pass for the hub's
     /// silence.
     fn watch_facts(&self, sessions: &SessionManager) -> Receiver<HostFacts> {
         let (found, facts) = tokio::sync::mpsc::channel(1);
@@ -1505,26 +1513,34 @@ mod tests {
         }
     }
 
-    /// A message that takes a slow link longer than the silence that ends a connection to
-    /// bring, as a placed session's images can, comes whole on the same connection.
-    #[tokio::test]
-    async fn a_message_that_comes_slowly_is_no_silence() {
-        use tokio::io::AsyncWriteExt;
-
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path();
+    /// The sessions of a host in `dir`, whose journal is held up while `gate` is locked.
+    async fn sessions(
+        dir: &Path,
+        store: herder_store::Store,
+        gate: &Arc<tokio::sync::Mutex<()>>,
+        shutdown: &CancellationToken,
+    ) -> SessionManager {
         let setup = crate::session::Setup {
-            store: herder_store::Store::open(dir.join("herder.db")).unwrap(),
+            store,
             adapters: crate::session::Adapters::new(),
             accounts: crate::session::Accounts::new(),
-            sink: Arc::new(Gate(Arc::default())),
+            sink: Arc::new(Gate(Arc::clone(gate))),
             turn_ids: crate::session::ulid_turn_ids(),
             worktrees: crate::worktree::Worktrees::new(dir.join("worktrees")),
             attachments: dir.join("attachments"),
             chats: dir.join("chats"),
         };
-        let shutdown = CancellationToken::new();
-        let sessions = SessionManager::open(setup, shutdown.clone()).await.unwrap();
+        SessionManager::open(setup, shutdown.clone()).await.unwrap()
+    }
+
+    /// Links the host with `sessions` to a new hub: the hub's side of its first connection, and
+    /// those it makes after.
+    async fn linked(
+        dir: &Path,
+        sessions: &SessionManager,
+        commands: Arc<HubCommands>,
+        shutdown: &CancellationToken,
+    ) -> (HubSide, Receiver<HubSide>) {
         let (config, mut connections) = hub(dir).await;
         let replicator = Replicator {
             hub: config,
@@ -1533,18 +1549,66 @@ mod tests {
                 id: herder_protocol::HostId::new("devbox"),
                 name: "devbox".into(),
             },
-            sessions,
+            sessions: sessions.clone(),
             changed: Arc::default(),
             secrets: Arc::default(),
-            commands: Arc::default(),
+            commands,
             relayed: Arc::default(),
             route: HubRoute::new(dir.to_owned(), None),
         };
         tokio::spawn(replicator.run(shutdown.clone()));
-        let mut ws = tokio::time::timeout(CONNECT_TIMEOUT, connections.recv())
+        let ws = tokio::time::timeout(CONNECT_TIMEOUT, connections.recv())
             .await
             .unwrap()
             .unwrap();
+        (ws, connections)
+    }
+
+    /// A store in `dir` with one session.
+    fn store_with(dir: &Path, session_id: &SessionId) -> herder_store::Store {
+        use herder_protocol::{AccountId, EventBody, PermissionMode, Provider, Timestamp};
+
+        let mut store = herder_store::Store::open(dir.join("herder.db")).unwrap();
+        let body = EventBody::SessionCreated {
+            repo: dir.display().to_string(),
+            worktree: dir.display().to_string(),
+            branch: None,
+            provider: Provider::Claude,
+            account_id: AccountId::new("fake"),
+            model: "fake".into(),
+            permission_mode: PermissionMode::Ask,
+            parent: None,
+            parent_host: None,
+            task: None,
+            failover_pin: None,
+            chat: false,
+            origin: None,
+            personal_agent: None,
+            schedule_run: None,
+        };
+        store
+            .append(herder_store::NewEvent {
+                session_id: session_id.clone(),
+                at: Timestamp::now(),
+                by: None,
+                body,
+            })
+            .unwrap();
+        store
+    }
+
+    /// A message that takes a slow link longer than the silence that ends a connection to
+    /// bring, as a placed session's images can, comes whole on the same connection.
+    #[tokio::test]
+    async fn a_message_that_comes_slowly_is_no_silence() {
+        use tokio::io::AsyncWriteExt;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let shutdown = CancellationToken::new();
+        let store = herder_store::Store::open(dir.join("herder.db")).unwrap();
+        let sessions = sessions(dir, store, &Arc::default(), &shutdown).await;
+        let (mut ws, mut connections) = linked(dir, &sessions, Arc::default(), &shutdown).await;
 
         // One text frame, a tenth of it every two seconds; the spaces after the JSON are part
         // of it.
@@ -1575,80 +1639,31 @@ mod tests {
     #[tokio::test]
     async fn a_busy_journal_holds_up_childrens_updates_and_uploads_but_not_the_keepalive() {
         use herder_protocol::{
-            AccountId, ArtifactId, ArtifactVersion, ArtifactVersionId, AttachmentId,
-            Bytes as FileBytes, ChildUpdate, ChildUpdateBody, EventBody, FILE_MEDIA_TYPE, HostId,
-            PermissionMode, Provider, Timestamp, TurnId,
+            ArtifactId, ArtifactVersion, ArtifactVersionId, AttachmentId, Bytes as FileBytes,
+            ChildUpdate, ChildUpdateBody, EventBody, FILE_MEDIA_TYPE, HostId, Timestamp, TurnId,
         };
 
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path();
         let (primary, child) = (SessionId::new("primary"), SessionId::new("child"));
-        let mut store = herder_store::Store::open(dir.join("herder.db")).unwrap();
-        let created = EventBody::SessionCreated {
-            repo: dir.display().to_string(),
-            worktree: dir.display().to_string(),
-            branch: None,
-            provider: Provider::Claude,
-            account_id: AccountId::new("fake"),
-            model: "fake".into(),
-            permission_mode: PermissionMode::Ask,
-            parent: None,
-            parent_host: None,
-            task: None,
-            failover_pin: None,
-            chat: false,
-            origin: None,
-            personal_agent: None,
-            schedule_run: None,
-        };
+        let mut store = store_with(dir, &primary);
         let spawned = EventBody::ChildSpawned {
             child_session_id: child.clone(),
             host_id: Some(HostId::new("mac")),
             task: "Build".into(),
         };
-        for body in [created, spawned] {
-            store
-                .append(herder_store::NewEvent {
-                    session_id: primary.clone(),
-                    at: Timestamp::now(),
-                    by: None,
-                    body,
-                })
-                .unwrap();
-        }
-        let gate = Arc::new(tokio::sync::Mutex::new(()));
-        let setup = crate::session::Setup {
-            store,
-            adapters: crate::session::Adapters::new(),
-            accounts: crate::session::Accounts::new(),
-            sink: Arc::new(Gate(Arc::clone(&gate))),
-            turn_ids: crate::session::ulid_turn_ids(),
-            worktrees: crate::worktree::Worktrees::new(dir.join("worktrees")),
-            attachments: dir.join("attachments"),
-            chats: dir.join("chats"),
-        };
-        let shutdown = CancellationToken::new();
-        let sessions = SessionManager::open(setup, shutdown.clone()).await.unwrap();
-        let (config, mut connections) = hub(dir).await;
-        let replicator = Replicator {
-            hub: config,
-            device: Replicator::device_key(dir).unwrap(),
-            host: Host {
-                id: HostId::new("devbox"),
-                name: "devbox".into(),
-            },
-            sessions: sessions.clone(),
-            changed: Arc::default(),
-            secrets: Arc::default(),
-            commands: Arc::default(),
-            relayed: Arc::default(),
-            route: HubRoute::new(dir.to_owned(), None),
-        };
-        tokio::spawn(replicator.run(shutdown.clone()));
-        let mut ws = tokio::time::timeout(CONNECT_TIMEOUT, connections.recv())
-            .await
-            .unwrap()
+        store
+            .append(herder_store::NewEvent {
+                session_id: primary.clone(),
+                at: Timestamp::now(),
+                by: None,
+                body: spawned,
+            })
             .unwrap();
+        let gate = Arc::new(tokio::sync::Mutex::new(()));
+        let shutdown = CancellationToken::new();
+        let sessions = sessions(dir, store, &gate, &shutdown).await;
+        let (mut ws, mut connections) = linked(dir, &sessions, Arc::default(), &shutdown).await;
 
         // Writing the first report to the primary's journal holds the journal up.
         let held = gate.lock().await;
@@ -1734,6 +1749,139 @@ mod tests {
             .iter()
             .filter(|event| matches!(event.body, EventBody::ChildReported { .. }));
         assert_eq!(reports.count(), 2, "each report is journaled once");
+        assert!(connections.try_recv().is_err(), "the host dialled again");
+        shutdown.cancel();
+    }
+
+    /// The hub knows whose the host is by its facts, so what it takes only from its owners'
+    /// hosts comes after them.
+    #[tokio::test]
+    async fn a_busy_journal_holds_up_the_first_facts_but_not_the_keepalive() {
+        use herder_protocol::{PersonId, ScheduleCommandBody, ScheduleCommandResult, UserId};
+
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let session = SessionId::new("session");
+        let shutdown = CancellationToken::new();
+        let gate = Arc::new(tokio::sync::Mutex::new(()));
+        let sessions = sessions(dir, store_with(dir, &session), &gate, &shutdown).await;
+        let auth = Arc::new(crate::auth::Auth::open(dir).unwrap());
+        let work = HubWork::new(
+            auth,
+            dir.join("daemon.toml"),
+            crate::config::HubWorkConfig::default(),
+        );
+        sessions.run_hub_work(Arc::new(work)).unwrap();
+
+        // Writing a title to the journal holds it up before the host connects.
+        let held = gate.lock().await;
+        let renaming = tokio::spawn({
+            let sessions = sessions.clone();
+            async move {
+                let by = UserId::new("alice");
+                sessions.rename(by, session, "Title").await
+            }
+        });
+        let busy = async {
+            let read = || tokio::time::timeout(Duration::from_millis(500), sessions.sessions());
+            while read().await.is_ok() {}
+        };
+        tokio::time::timeout(CONNECT_TIMEOUT, busy)
+            .await
+            .expect("the journal was never held up");
+
+        let commands = Arc::<HubCommands>::default();
+        let (mut ws, mut connections) =
+            linked(dir, &sessions, Arc::clone(&commands), &shutdown).await;
+        only_keepalives(&mut ws).await;
+        // What goes to other machines is refused at once, as without a connection.
+        let stopping = sessions.stop_agent(PersonId::new("alice"));
+        let stopping = tokio::time::timeout(Duration::from_millis(500), stopping).await;
+        assert!(stopping.expect("it waits for the facts").is_err());
+        // The hub would refuse a command now: one waits, unless whoever asked gives up.
+        let given_up = commands.schedule(PersonId::new("bob"), ScheduleCommandBody::ListSchedules);
+        let given_up = tokio::time::timeout(Duration::from_millis(100), given_up).await;
+        assert!(given_up.is_err());
+        let asking = tokio::spawn(async move {
+            let person = PersonId::new("alice");
+            commands
+                .schedule(person, ScheduleCommandBody::ListSchedules)
+                .await
+        });
+        // One keepalive only: the command is given up after two.
+        assert!(hear(&mut ws).await.is_none());
+        drop(held);
+
+        let first = told(&mut ws).await;
+        assert!(matches!(first, HostMessage::HostFacts(_)), "{first:?}");
+        let HostMessage::ScheduleCommand(command) = told(&mut ws).await else {
+            panic!("expected the command");
+        };
+        assert_eq!(command.person, PersonId::new("alice"));
+        let result = ScheduleCommandResult {
+            request_id: command.request_id,
+            outcome: ScheduleCommandOutcome::Schedules {
+                schedules: Vec::new(),
+            },
+        };
+        say(&mut ws, HubMessage::ScheduleCommandResult(result)).await;
+        asking.await.unwrap().unwrap();
+        renaming.await.unwrap().unwrap();
+        assert!(connections.try_recv().is_err(), "the host dialled again");
+        shutdown.cancel();
+    }
+
+    /// Holds up whoever publishes the skill library, too.
+    impl crate::skills::SkillsSink for Gate {
+        fn skills_status(&self, _: herder_protocol::SkillsStatus) {
+            tokio::task::block_in_place(|| drop(self.0.blocking_lock()));
+        }
+        fn session_skills(&self, _: &SessionId, _: Vec<herder_protocol::SessionSkill>) {}
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_slow_skill_library_holds_up_its_writes_but_not_the_keepalive() {
+        use herder_protocol::{CommandBody, SkillWriteBody, SkillWriteOutcome, SkillWriteResult};
+
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let shutdown = CancellationToken::new();
+        let store = herder_store::Store::open(dir.join("herder.db")).unwrap();
+        let sessions = sessions(dir, store, &Arc::default(), &shutdown).await;
+        let gate = Arc::new(tokio::sync::Mutex::new(()));
+        let sink = Arc::new(Gate(Arc::clone(&gate)));
+        let skills = crate::skills::Skills::open(dir, &[], sink).unwrap();
+        let skills = Arc::new(skills);
+        skills.set_linked(true);
+        sessions.deliver_skills(Arc::clone(&skills)).unwrap();
+        let (mut ws, mut connections) = linked(dir, &sessions, Arc::default(), &shutdown).await;
+
+        let held = gate.lock().await;
+        say(&mut ws, HubMessage::Skills { skills: Vec::new() }).await;
+        only_keepalives(&mut ws).await;
+        // A write whose client gives up meanwhile is not sent; another waits.
+        let name = "given-up".to_owned();
+        let given_up = skills.command(CommandBody::DeleteSkill { name });
+        let given_up = tokio::time::timeout(Duration::from_millis(100), given_up).await;
+        assert!(given_up.is_err());
+        let writing = tokio::spawn(async move {
+            let name = "notes".to_owned();
+            skills.command(CommandBody::DeleteSkill { name }).await
+        });
+        only_keepalives(&mut ws).await;
+        drop(held);
+
+        let HostMessage::SkillWrite(write) = told(&mut ws).await else {
+            panic!("expected the write");
+        };
+        let name = "notes".to_owned();
+        assert_eq!(write.write, SkillWriteBody::Delete { name });
+        let result = SkillWriteResult {
+            request_id: write.request_id,
+            outcome: SkillWriteOutcome::Applied,
+        };
+        say(&mut ws, HubMessage::SkillWriteResult(result)).await;
+        writing.await.unwrap().unwrap();
         assert!(connections.try_recv().is_err(), "the host dialled again");
         shutdown.cancel();
     }

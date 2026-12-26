@@ -41,6 +41,16 @@ pub(super) struct Ask {
     pub(super) command: Carried,
 }
 
+impl Ask {
+    /// Whether whoever asked gave up, and was told so: the command must not run any more.
+    pub(super) fn given_up(&self) -> bool {
+        match &self.command {
+            Carried::Schedule { answer, .. } => answer.is_closed(),
+            Carried::PersonalAgent { answer, .. } => answer.is_closed(),
+        }
+    }
+}
+
 /// The command an [`Ask`] carries, and where its answer goes.
 pub(super) enum Carried {
     Schedule {
