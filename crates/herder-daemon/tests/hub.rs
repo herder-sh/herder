@@ -2268,6 +2268,14 @@ async fn a_host_backs_up_and_fetches_secrets_only_as_its_switches_say() {
         m.hosts.iter().any(|h| h.host_id == host_id() && h.online)
     })
     .await;
+    // The hub lists the host before the host has its answer, and can ask it for secrets.
+    tokio::time::timeout(TIMEOUT, async {
+        while host.secrets.list().await.is_err() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
     for command in [
         CommandBody::CreateSecretSet {
             set: "prod".into(),
