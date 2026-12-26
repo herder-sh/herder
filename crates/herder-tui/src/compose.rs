@@ -185,6 +185,9 @@ pub struct Draft {
     popup_hidden: Option<String>,
 }
 
+/// Said when a prompt cannot go as its session is no longer listed.
+const SESSION_GONE: &str = "prompt not sent: its session is gone";
+
 impl Default for Compose {
     fn default() -> Self {
         Self {
@@ -482,7 +485,7 @@ impl App {
         result: Result<Image, String>,
     ) -> Vec<Effect> {
         if prompt == self.compose.prompt {
-            return self.load(self.open.clone(), word, result);
+            return self.load(self.open.clone(), false, word, result);
         }
         let held = &mut self.compose.held;
         let Some(at) = held.iter().position(|(_, draft)| draft.id == prompt) else {
@@ -492,16 +495,18 @@ impl App {
         let waited = draft.send_loaded.is_some();
         // In the composer's place for as long as it takes, then the reader's own is back.
         self.compose.swap(&mut draft);
-        let effects = self.load(Some(key.clone()), word, result);
+        let effects = self.load(Some(key.clone()), true, word, result);
         let unsent = !self.compose.is_blank();
         self.compose.swap(&mut draft);
         if unsent {
             if waited && draft.send_loaded.is_none() {
-                let title = self.sessions.get(&key).map(Session::short_title);
-                let title = title.unwrap_or_else(|| "its session".to_owned());
-                let why = self.compose.errors.get(&key).cloned();
-                let why = why.unwrap_or_else(|| "it is gone".to_owned());
-                self.notice = Some(format!("prompt to {title} not sent: {why}"));
+                self.notice = Some(match self.sessions.get(&key) {
+                    Some(session) => {
+                        let why = self.compose.errors.get(&key).map_or("", String::as_str);
+                        format!("prompt to {} not sent: {why}", session.short_title())
+                    }
+                    None => SESSION_GONE.to_owned(),
+                });
             }
             self.compose.held.insert(at, (key, draft));
         }
@@ -523,7 +528,8 @@ impl App {
         let held = &self.compose.held;
         let back = held
             .iter()
-            .position(|(key, _)| self.open.as_ref() == Some(key))
+            // An archived session shows no prompt.
+            .position(|(key, _)| self.open.as_ref() == Some(key) && !self.archived(key))
             .or_else(|| {
                 held.iter()
                     .position(|(key, _)| !self.sessions.contains_key(key))
@@ -532,7 +538,7 @@ impl App {
             let (key, mut draft) = self.compose.held.remove(at);
             if self.open.as_ref() != Some(&key) {
                 draft.send_loaded = None;
-                self.notice = Some("prompt not sent: its session is gone".to_owned());
+                self.notice = Some(SESSION_GONE.to_owned());
             }
             self.compose.swap(&mut draft);
         }
@@ -544,6 +550,7 @@ impl App {
     fn load(
         &mut self,
         key: Option<SessionKey>,
+        held: bool,
         word: Option<String>,
         result: Result<Image, String>,
     ) -> Vec<Effect> {
@@ -585,6 +592,10 @@ impl App {
         if self.compose.loading == 0
             && let Some(key) = self.compose.send_loaded.take()
         {
+            if held && let Some(why) = self.not_as_sent(&key) {
+                self.compose.errors.insert(key, why.to_owned());
+                return Vec::new();
+            }
             return self.submit_to(key);
         }
         Vec::new()
@@ -810,12 +821,6 @@ impl App {
             return Vec::new();
         }
         let typed = text(&self.compose.editor);
-        if self.open.as_ref() != Some(&key)
-            && let Some(why) = self.unsent_away(&key, &typed)
-        {
-            self.compose.errors.insert(key, why.to_owned());
-            return Vec::new();
-        }
         if typed.trim().is_empty() {
             // Nothing typed sends a multi-select question's picks.
             if let Some(session) = self.sessions.get(&key)
@@ -915,15 +920,19 @@ impl App {
         vec![self.send_about(&key, command, Origin::Prompt(key.clone(), prompt))]
     }
 
-    /// Why `typed`, a prompt that waited for its images, does not go to `key`'s session while
-    /// another one is open: what happened there meanwhile makes it something else.
-    fn unsent_away(&self, key: &SessionKey, typed: &str) -> Option<&'static str> {
+    /// Why the prompt, set aside until its images were in, does not go to `key`'s session after
+    /// all: it would not do there now what it was sent for.
+    fn not_as_sent(&self, key: &SessionKey) -> Option<&'static str> {
+        let typed = text(&self.compose.editor);
         if self.archived(key) {
             Some("the session is archived")
         } else if !self.sessions.get(key)?.questions.is_empty() {
             // It would be sent as the answer.
             Some("the session asks a question")
-        } else if typed.starts_with('/') && !typed.starts_with("//") {
+        } else if self.open.as_ref() != Some(key)
+            && typed.starts_with('/')
+            && !typed.starts_with("//")
+        {
             // Many commands act on the open session.
             Some("a command runs only in its open session")
         } else {
@@ -1378,6 +1387,30 @@ mod tests {
             app.notice.as_deref(),
             Some("prompt to app · api not sent: the session is archived")
         );
+        // It shows no prompt to put it back in, so it does not follow the reader out again.
+        for id in ["s2", "s1"] {
+            app.open_key(key("h1", id));
+            app.update(Msg::Tick(std::time::Instant::now()));
+            assert_eq!(app.compose.held.len(), 1);
+            assert!(app.compose.editor.is_empty());
+        }
+        let idle = fake::status(SessionStatus::Idle);
+        fake::feed(&mut app, "h1", "s2", update("s2", 6, vec![idle], vec![]));
+        app.open_key(key("h1", "s2"));
+        app.update(Msg::Tick(std::time::Instant::now()));
+        assert_eq!(text(&app.compose.editor), "look");
+        assert_eq!(app.compose.images, [image(1)]);
+    }
+
+    #[test]
+    fn a_waiting_prompt_out_of_sight_answers_no_question_in_its_open_session_either() {
+        let mut app = left_waiting();
+        type_text(&mut app, "other");
+        let asked = fake::question("q1", "Delete it?", &[]);
+        fake::feed(&mut app, "h1", "s2", update("s2", 5, vec![asked], vec![]));
+        app.open_key(key("h1", "s2"));
+        assert_eq!(loaded(&mut app, 0, Ok(image(1))), []);
+        assert_eq!(text(&app.compose.editor), "other");
         assert_eq!(app.compose.held.len(), 1);
     }
 
