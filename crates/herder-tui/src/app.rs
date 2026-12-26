@@ -754,7 +754,13 @@ impl App {
         match action {
             Action::Compose(_) => {}
             Action::Chat(act) => return self.chat_act(act),
-            Action::Terminals => self.open_picker(),
+            Action::Terminals => {
+                let session = match self.focus {
+                    Focus::Sessions => self.selected().as_ref().and_then(Row::session).cloned(),
+                    _ => self.open.clone(),
+                };
+                self.open_picker(session);
+            }
             Action::Quit => return vec![Effect::Quit],
             Action::Reconnect => return vec![Effect::Wake],
             Action::Machines(input) => return self.machine_input(input),
@@ -809,20 +815,9 @@ impl App {
             Action::Open => {
                 let selected = self.selected();
                 if let Some(key) = selected.as_ref().and_then(Row::session).cloned() {
-                    if self.open.as_ref() != Some(&key) {
-                        self.scroll = Scroll::default();
-                        self.prs.strip = 0;
-                        self.chat.reset();
-                    }
                     // Pin the row, so new sessions listed above it do not move the selection.
                     self.chosen = selected;
-                    self.done.remove(&key);
-                    self.open = Some(key);
-                    // Into the prompt, as OpenCode does; to the request, if one waits.
-                    self.focus = Focus::Transcript;
-                    if !self.asking() {
-                        self.compose(Act::Write);
-                    }
+                    self.show_session(key);
                 }
             }
             Action::SwitchPane => {
@@ -874,9 +869,9 @@ impl App {
         Vec::new()
     }
 
-    /// Opens the terminal picker for the selected session, or says why it cannot.
-    pub(crate) fn open_picker(&mut self) {
-        let Some(session) = self.selected().as_ref().and_then(Row::session).cloned() else {
+    /// Opens the terminal picker for `session`, or says why it cannot.
+    pub(crate) fn open_picker(&mut self, session: Option<SessionKey>) {
+        let Some(session) = session else {
             return;
         };
         match terminal::refusal(&self.machines, &session.host_id) {
