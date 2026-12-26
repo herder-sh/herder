@@ -813,6 +813,27 @@ async fn the_agent_runs_big_and_small_work_and_moves_to_another_machine() {
         .await;
     assert_eq!(memory["facts"][0]["text"], "Prefers small PRs");
 
+    // A question it asked itself is kept as one of its own session's: every session numbers
+    // its questions from `question-1`.
+    let waiting = json!({
+        "goal": "Pick a name",
+        "status": "blocked",
+        "blocked_on": { "kind": "question", "question_id": "question-1" },
+    });
+    let kept = tools
+        .ok("ledger", json!({ "action": "put", "entry": waiting }))
+        .await;
+    assert_eq!(
+        kept["entries"][0]["blocked_on"]["session_id"],
+        agent.as_str()
+    );
+    tools
+        .ok(
+            "ledger",
+            json!({ "action": "delete", "entry_id": kept["entry_id"] }),
+        )
+        .await;
+
     // Big work: a visible session of alice's, which the agent watches through its ledger.
     let started = tools
         .ok(
@@ -827,7 +848,7 @@ async fn the_agent_runs_big_and_small_work_and_moves_to_another_machine() {
     assert_eq!(head.personal_agent, None);
     let ledger = hub.ledger().await;
     assert_eq!(ledger[0].spec.goal, "Dark mode");
-    assert_eq!(ledger[0].spec.session.as_ref().unwrap().session_id, big);
+    assert_eq!(ledger[0].spec.sessions[0].session_id, big);
 
     // Its question reaches the agent, which answers it.
     let question = daemon
@@ -907,7 +928,7 @@ async fn the_agent_runs_big_and_small_work_and_moves_to_another_machine() {
     let ledger = hub.ledger().await;
     assert!(
         ledger.iter().any(|entry| entry.spec.goal == "Fix the typo"
-            && entry.spec.session.as_ref().unwrap().session_id == helper),
+            && entry.spec.sessions[0].session_id == helper),
         "{ledger:?}"
     );
 
@@ -1679,14 +1700,21 @@ async fn notes_and_bot_threads_survive_restarts_and_prompts_match_by_id() {
         entry_id: None,
         entry: herder_protocol::LedgerEntrySpec {
             goal: "Linux work".into(),
-            session: Some(herder_protocol::LedgerSession {
+            sessions: vec![herder_protocol::LedgerSession {
                 session_id: work.clone(),
                 host_id: HostId::new("linux"),
-            }),
+            }],
             status: herder_protocol::LedgerStatus::Active,
             decisions: Vec::new(),
             prs: Vec::new(),
             open_questions: Vec::new(),
+            from: Vec::new(),
+            refs: Vec::new(),
+            evidence: Vec::new(),
+            blocked_on: None,
+            kind: herder_protocol::LedgerKind::Work,
+            answer: None,
+            tasks: true,
         },
     };
     hub.client.send(HostId::new("hub"), entry).await.unwrap();

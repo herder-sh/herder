@@ -400,8 +400,10 @@ impl Tool {
                  note when its turn ends, when it asks something, and when your person writes \
                  to it. `list` it before you act on work, `put` an entry the moment something \
                  changes (a session started, a decision, a PR, a question answered, done), and \
-                 `delete` old ones to make room: it holds 500. `put` with `entry_id` replaces \
-                 every field, so pass the entry whole. Returns the whole ledger."
+                 `delete` old ones to make room: it holds 2000. `put` with `entry_id` replaces \
+                 every field, so pass the entry whole. A `blocked_on` question names the \
+                 session that asked it; leave out its `session_id` for one you asked, and the \
+                 herder fills in yours. Returns the whole ledger."
             }
             Tool::Memory => {
                 "What you know about your person, kept on the hub: their preferences and how \
@@ -455,7 +457,13 @@ impl Tool {
             Tool::Schedule => tool_schema::<ScheduleInput>(),
             Tool::Remember => tool_schema::<RememberInput>(),
             Tool::Forget => tool_schema::<ForgetInput>(),
-            Tool::Ledger => tool_schema::<LedgerInput>(),
+            Tool::Ledger => {
+                let mut schema = tool_schema::<LedgerInput>();
+                if let Some(wait) = schema.pointer_mut("/properties/entry/properties/blocked_on") {
+                    own_question_optional(wait);
+                }
+                schema
+            }
             Tool::Memory => tool_schema::<MemoryInput>(),
             Tool::SearchHistory => tool_schema::<SearchHistoryInput>(),
             Tool::StartSession => tool_schema::<StartSessionInput>(),
@@ -526,6 +534,26 @@ fn tool_schema<T: JsonSchema>() -> Schema {
     schema.remove("description");
     schema.insert("type".into(), "object".into());
     schema
+}
+
+/// Drops `session_id` from what a `question` wait in `schema` requires: the agent may leave
+/// it out of a question it asked itself, see [`LedgerInput::entry`].
+fn own_question_optional(schema: &mut Value) {
+    match schema {
+        Value::Object(fields) => {
+            let question = fields
+                .get("properties")
+                .and_then(|properties| properties.pointer("/kind/const"))
+                .and_then(Value::as_str)
+                == Some("question");
+            if question && let Some(Value::Array(required)) = fields.get_mut("required") {
+                required.retain(|field| field != "session_id");
+            }
+            fields.values_mut().for_each(own_question_optional);
+        }
+        Value::Array(items) => items.iter_mut().for_each(own_question_optional),
+        _ => {}
+    }
 }
 
 /// Every command `command` takes, by its `type`, with the JSON Schema of its arguments. Listing

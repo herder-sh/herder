@@ -1934,6 +1934,8 @@
                   "list_ledger",
                   "put_ledger_entry",
                   "delete_ledger_entry",
+                  "mark_task_seen",
+                  "reply_to_task",
                   "get_personal_memory",
                   "set_personal_fact",
                   "delete_personal_fact",
@@ -3378,7 +3380,7 @@
     },
     {
       "name": "ledger",
-      "description": "Your ledger, kept on the hub: one entry per piece of your person's work, with its goal, session, status, decisions, PRs and open questions. It is your working state, and you watch every session an active or blocked entry names: you get a note when its turn ends, when it asks something, and when your person writes to it. `list` it before you act on work, `put` an entry the moment something changes (a session started, a decision, a PR, a question answered, done), and `delete` old ones to make room: it holds 500. `put` with `entry_id` replaces every field, so pass the entry whole. Returns the whole ledger.",
+      "description": "Your ledger, kept on the hub: one entry per piece of your person's work, with its goal, session, status, decisions, PRs and open questions. It is your working state, and you watch every session an active or blocked entry names: you get a note when its turn ends, when it asks something, and when your person writes to it. `list` it before you act on work, `put` an entry the moment something changes (a session started, a decision, a PR, a question answered, done), and `delete` old ones to make room: it holds 2000. `put` with `entry_id` replaces every field, so pass the entry whole. A `blocked_on` question names the session that asked it; leave out its `session_id` for one you asked, and the herder fills in yours. Returns the whole ledger.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -3403,9 +3405,147 @@
             ]
           },
           "entry": {
-            "description": "The whole entry `put` keeps: its one-line goal, its session (`session_id` and\n`host_id`, as `overview` lists them), status (`active`, `blocked`, `done`, `dropped`),\nand its decisions, PR URLs and open questions as lists of short lines.",
+            "description": "The whole entry `put` keeps: its one-line goal, its `sessions` (`session_id` and\n`host_id`, as `overview` lists them), status (`open`, `active`, `blocked`, `done`,\n`dropped`), its decisions, PR URLs and open questions as lists of short lines, and the\ntask fields: `from`, `refs`, `evidence`, `blocked_on`, `kind` and `answer`. Leave out\n`session` and `open`, which only older peers read. A `blocked_on` question may leave\nout `session_id` when you asked it yourself; give it for a question another session\nasked.",
             "type": "object",
             "properties": {
+              "answer": {
+                "description": "The agent's answer, on a question task once it answered.",
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "links": {
+                    "description": "The links it gives.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "text": {
+                    "description": "The answer, in short. Never a secret.",
+                    "type": "string"
+                  },
+                  "turn": {
+                    "description": "The agent's turn whose reply holds the full answer, to jump to in its chat; absent\nwhen it is not known.",
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "properties": {
+                      "session_id": {
+                        "description": "The session.",
+                        "type": "string"
+                      },
+                      "turn_id": {
+                        "description": "The turn.",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "session_id",
+                      "turn_id"
+                    ]
+                  }
+                },
+                "required": [
+                  "text"
+                ]
+              },
+              "blocked_on": {
+                "description": "What it waits for: a session to end, the person to answer a question, a PR to move,\nor anything else. Absent when nothing blocks it.",
+                "anyOf": [
+                  {
+                    "description": "What a blocked ledger entry waits for.",
+                    "oneOf": [
+                      {
+                        "description": "A session to end.",
+                        "type": "object",
+                        "properties": {
+                          "host_id": {
+                            "description": "The machine it runs on.",
+                            "type": "string"
+                          },
+                          "kind": {
+                            "type": "string",
+                            "const": "session"
+                          },
+                          "session_id": {
+                            "description": "The session.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "session_id",
+                          "host_id"
+                        ]
+                      },
+                      {
+                        "description": "The person to answer a question the agent asked them.",
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "question"
+                          },
+                          "question_id": {
+                            "description": "The question, in that session.",
+                            "type": "string"
+                          },
+                          "session_id": {
+                            "description": "The session whose journal asked it. Question ids are numbered per CLI process, so\nthe same id comes up in every session: the pair names one question.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "question_id"
+                        ]
+                      },
+                      {
+                        "description": "A pull request to move: its checks, a review, a merge.",
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "pr"
+                          },
+                          "url": {
+                            "description": "The pull request.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "url"
+                        ]
+                      },
+                      {
+                        "description": "Anything else, outside herder.",
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "text"
+                          },
+                          "text": {
+                            "description": "What it is, on one line.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "text"
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "decisions": {
                 "description": "Decisions made along the way, oldest first.",
                 "type": "array",
@@ -3413,9 +3553,118 @@
                   "type": "string"
                 }
               },
+              "evidence": {
+                "description": "What shows it is done: a merged PR, a deploy, an answer given.",
+                "type": "array",
+                "items": {
+                  "description": "What shows a task is done.",
+                  "oneOf": [
+                    {
+                      "description": "A pull request; one the hub tracks must be merged.",
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "pr"
+                        },
+                        "url": {
+                          "description": "The pull request.",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "url"
+                      ]
+                    },
+                    {
+                      "description": "A deploy.",
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "deploy"
+                        },
+                        "url": {
+                          "description": "Where it runs.",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "url"
+                      ]
+                    },
+                    {
+                      "description": "An answer given.",
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "answer"
+                        },
+                        "text": {
+                          "description": "The answer, in short.",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "text"
+                      ]
+                    },
+                    {
+                      "description": "Anything else.",
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "other"
+                        },
+                        "text": {
+                          "description": "What it is.",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "text"
+                      ]
+                    }
+                  ]
+                }
+              },
+              "from": {
+                "description": "The prompt ids of the person's messages it came from.",
+                "type": "array",
+                "items": {
+                  "description": "Identifies a prompt waiting in its session's queue; a ULID string, opaque.",
+                  "type": "string"
+                }
+              },
               "goal": {
                 "description": "What the work is for, on one line.",
                 "type": "string"
+              },
+              "kind": {
+                "description": "What it is; `work` when absent.",
+                "default": "work",
+                "oneOf": [
+                  {
+                    "description": "A question the person asked the agent, done once it is answered.",
+                    "type": "string",
+                    "const": "question"
+                  },
+                  {
+                    "description": "Work to do; also a kind newer than this build.",
+                    "type": "string",
+                    "const": "work"
+                  }
+                ]
+              },
+              "open": {
+                "description": "Set on an open entry, whose `status` says `active` for older peers.",
+                "type": "boolean"
               },
               "open_questions": {
                 "description": "Questions still open, for the agent or its person.",
@@ -3431,8 +3680,98 @@
                   "type": "string"
                 }
               },
+              "refs": {
+                "description": "What it is about elsewhere: a Basecamp to-do or Jira issue it completes or is related\nto, or any URL.\nA ref this build cannot read, such as one to a tracker newer than it, is left out.",
+                "type": "array",
+                "items": {
+                  "description": "What a task is about, elsewhere: a tracker's item or any web page. herder writes to a\ntracker only to finish an item a done task [`completes`](LedgerRefRole::Completes), and\nnothing else.",
+                  "type": "object",
+                  "properties": {
+                    "role": {
+                      "description": "Whether the task finishes it; `related` when absent.",
+                      "default": "related",
+                      "oneOf": [
+                        {
+                          "description": "It finishes it: once the task is done, herder completes the tracker item.",
+                          "type": "string",
+                          "const": "completes"
+                        },
+                        {
+                          "description": "It is only about it; also a role newer than this build, so that one is never\nwritten back.",
+                          "type": "string",
+                          "const": "related"
+                        }
+                      ]
+                    },
+                    "title": {
+                      "description": "Its title, for showing it.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "oneOf": [
+                    {
+                      "description": "A Basecamp to-do or a Jira issue, as P42's runs name it.",
+                      "type": "object",
+                      "properties": {
+                        "task": {
+                          "description": "A task on a tracker: what a run for it carries.",
+                          "type": "object",
+                          "properties": {
+                            "task_id": {
+                              "description": "Its id on the tracker: a Basecamp to-do's id, or a Jira issue's key.",
+                              "type": "string"
+                            },
+                            "tracker": {
+                              "description": "The tracker.",
+                              "oneOf": [
+                                {
+                                  "description": "Basecamp, through its API version 4. A task is a to-do.",
+                                  "type": "string",
+                                  "const": "basecamp"
+                                },
+                                {
+                                  "description": "Jira Cloud. A task is an issue.",
+                                  "type": "string",
+                                  "const": "jira"
+                                }
+                              ]
+                            },
+                            "url": {
+                              "description": "Its web page.",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "tracker",
+                            "task_id",
+                            "url"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "task"
+                      ]
+                    },
+                    {
+                      "description": "Any web page.",
+                      "type": "object",
+                      "properties": {
+                        "url": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "url"
+                      ]
+                    }
+                  ]
+                }
+              },
               "session": {
-                "description": "The session doing it; absent before one starts.",
+                "description": "The first of `sessions`, for older peers, which know only one. Read only when\n`sessions` is absent.",
                 "type": [
                   "object",
                   "null"
@@ -3452,9 +3791,36 @@
                   "host_id"
                 ]
               },
+              "sessions": {
+                "description": "The sessions doing it, first the main one; absent before one starts. One session can\nbe on several entries.",
+                "type": "array",
+                "items": {
+                  "description": "A session a ledger entry's work runs in.",
+                  "type": "object",
+                  "properties": {
+                    "host_id": {
+                      "description": "The machine it runs on.",
+                      "type": "string"
+                    },
+                    "session_id": {
+                      "description": "The session.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "session_id",
+                    "host_id"
+                  ]
+                }
+              },
               "status": {
-                "description": "Where it stands.",
+                "description": "Where it stands. An open entry goes as `active` with `open` set, for older peers.",
                 "oneOf": [
+                  {
+                    "description": "Created, not worked on yet.",
+                    "type": "string",
+                    "const": "open"
+                  },
                   {
                     "description": "Being worked on.",
                     "type": "string",
@@ -3476,6 +3842,11 @@
                     "const": "dropped"
                   }
                 ]
+              },
+              "tasks": {
+                "description": "Always true from a peer that knows tasks. A put without it comes from an older peer,\nand leaves the hub's `sessions` beyond the first, `from`, `refs`, `evidence`,\n`blocked_on`, `kind` and `answer` as they are.",
+                "type": "boolean",
+                "default": false
               }
             },
             "required": [
@@ -3497,12 +3868,159 @@
         "type": "object",
         "properties": {
           "entries": {
-            "description": "Every entry, most recently changed first.",
+            "description": "Every entry, most recently changed first, as the agent writes them: an open one with\nstatus `open`, and without the copies older peers read (`session`, `open`, `tasks`),\nso that one put back unchanged means what it says.",
             "type": "array",
             "items": {
               "description": "One piece of work in a person's ledger.",
               "type": "object",
               "properties": {
+                "answer": {
+                  "description": "The agent's answer, on a question task once it answered.",
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "links": {
+                      "description": "The links it gives.",
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "text": {
+                      "description": "The answer, in short. Never a secret.",
+                      "type": "string"
+                    },
+                    "turn": {
+                      "description": "The agent's turn whose reply holds the full answer, to jump to in its chat; absent\nwhen it is not known.",
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "session_id": {
+                          "description": "The session.",
+                          "type": "string"
+                        },
+                        "turn_id": {
+                          "description": "The turn.",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "session_id",
+                        "turn_id"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "text"
+                  ]
+                },
+                "answered_at": {
+                  "description": "When the agent last answered it, which the hub writes. Its answer is unread while\nthis is later than `seen_at`.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "blocked_on": {
+                  "description": "What it waits for: a session to end, the person to answer a question, a PR to move,\nor anything else. Absent when nothing blocks it.",
+                  "anyOf": [
+                    {
+                      "description": "What a blocked ledger entry waits for.",
+                      "oneOf": [
+                        {
+                          "description": "A session to end.",
+                          "type": "object",
+                          "properties": {
+                            "host_id": {
+                              "description": "The machine it runs on.",
+                              "type": "string"
+                            },
+                            "kind": {
+                              "type": "string",
+                              "const": "session"
+                            },
+                            "session_id": {
+                              "description": "The session.",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "session_id",
+                            "host_id"
+                          ]
+                        },
+                        {
+                          "description": "The person to answer a question the agent asked them.",
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "question"
+                            },
+                            "question_id": {
+                              "description": "The question, in that session.",
+                              "type": "string"
+                            },
+                            "session_id": {
+                              "description": "The session whose journal asked it. Question ids are numbered per CLI process, so\nthe same id comes up in every session: the pair names one question.",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "session_id",
+                            "question_id"
+                          ]
+                        },
+                        {
+                          "description": "A pull request to move: its checks, a review, a merge.",
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "pr"
+                            },
+                            "url": {
+                              "description": "The pull request.",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "url"
+                          ]
+                        },
+                        {
+                          "description": "Anything else, outside herder.",
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "text"
+                            },
+                            "text": {
+                              "description": "What it is, on one line.",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "text"
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "created_at": {
                   "description": "When it was written first.",
                   "type": "string",
@@ -3519,9 +4037,118 @@
                   "description": "The entry.",
                   "type": "string"
                 },
+                "evidence": {
+                  "description": "What shows it is done: a merged PR, a deploy, an answer given.",
+                  "type": "array",
+                  "items": {
+                    "description": "What shows a task is done.",
+                    "oneOf": [
+                      {
+                        "description": "A pull request; one the hub tracks must be merged.",
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "pr"
+                          },
+                          "url": {
+                            "description": "The pull request.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "url"
+                        ]
+                      },
+                      {
+                        "description": "A deploy.",
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "deploy"
+                          },
+                          "url": {
+                            "description": "Where it runs.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "url"
+                        ]
+                      },
+                      {
+                        "description": "An answer given.",
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "answer"
+                          },
+                          "text": {
+                            "description": "The answer, in short.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "text"
+                        ]
+                      },
+                      {
+                        "description": "Anything else.",
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "other"
+                          },
+                          "text": {
+                            "description": "What it is.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "text"
+                        ]
+                      }
+                    ]
+                  }
+                },
+                "from": {
+                  "description": "The prompt ids of the person's messages it came from.",
+                  "type": "array",
+                  "items": {
+                    "description": "Identifies a prompt waiting in its session's queue; a ULID string, opaque.",
+                    "type": "string"
+                  }
+                },
                 "goal": {
                   "description": "What the work is for, on one line.",
                   "type": "string"
+                },
+                "kind": {
+                  "description": "What it is; `work` when absent.",
+                  "default": "work",
+                  "oneOf": [
+                    {
+                      "description": "A question the person asked the agent, done once it is answered.",
+                      "type": "string",
+                      "const": "question"
+                    },
+                    {
+                      "description": "Work to do; also a kind newer than this build.",
+                      "type": "string",
+                      "const": "work"
+                    }
+                  ]
+                },
+                "open": {
+                  "description": "Set on an open entry, whose `status` says `active` for older peers.",
+                  "type": "boolean"
                 },
                 "open_questions": {
                   "description": "Questions still open, for the agent or its person.",
@@ -3537,8 +4164,106 @@
                     "type": "string"
                   }
                 },
+                "refs": {
+                  "description": "What it is about elsewhere: a Basecamp to-do or Jira issue it completes or is related\nto, or any URL.\nA ref this build cannot read, such as one to a tracker newer than it, is left out.",
+                  "type": "array",
+                  "items": {
+                    "description": "What a task is about, elsewhere: a tracker's item or any web page. herder writes to a\ntracker only to finish an item a done task [`completes`](LedgerRefRole::Completes), and\nnothing else.",
+                    "type": "object",
+                    "properties": {
+                      "role": {
+                        "description": "Whether the task finishes it; `related` when absent.",
+                        "default": "related",
+                        "oneOf": [
+                          {
+                            "description": "It finishes it: once the task is done, herder completes the tracker item.",
+                            "type": "string",
+                            "const": "completes"
+                          },
+                          {
+                            "description": "It is only about it; also a role newer than this build, so that one is never\nwritten back.",
+                            "type": "string",
+                            "const": "related"
+                          }
+                        ]
+                      },
+                      "title": {
+                        "description": "Its title, for showing it.",
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "oneOf": [
+                      {
+                        "description": "A Basecamp to-do or a Jira issue, as P42's runs name it.",
+                        "type": "object",
+                        "properties": {
+                          "task": {
+                            "description": "A task on a tracker: what a run for it carries.",
+                            "type": "object",
+                            "properties": {
+                              "task_id": {
+                                "description": "Its id on the tracker: a Basecamp to-do's id, or a Jira issue's key.",
+                                "type": "string"
+                              },
+                              "tracker": {
+                                "description": "The tracker.",
+                                "oneOf": [
+                                  {
+                                    "description": "Basecamp, through its API version 4. A task is a to-do.",
+                                    "type": "string",
+                                    "const": "basecamp"
+                                  },
+                                  {
+                                    "description": "Jira Cloud. A task is an issue.",
+                                    "type": "string",
+                                    "const": "jira"
+                                  }
+                                ]
+                              },
+                              "url": {
+                                "description": "Its web page.",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "tracker",
+                              "task_id",
+                              "url"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "task"
+                        ]
+                      },
+                      {
+                        "description": "Any web page.",
+                        "type": "object",
+                        "properties": {
+                          "url": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "url"
+                        ]
+                      }
+                    ]
+                  }
+                },
+                "seen_at": {
+                  "description": "When its person last saw it, with `mark_task_seen`, which the hub writes.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
                 "session": {
-                  "description": "The session doing it; absent before one starts.",
+                  "description": "The first of `sessions`, for older peers, which know only one. Read only when\n`sessions` is absent.",
                   "type": [
                     "object",
                     "null"
@@ -3558,9 +4283,40 @@
                     "host_id"
                   ]
                 },
+                "sessions": {
+                  "description": "The sessions doing it, first the main one; absent before one starts. One session can\nbe on several entries.",
+                  "type": "array",
+                  "items": {
+                    "description": "A session a ledger entry's work runs in.",
+                    "type": "object",
+                    "properties": {
+                      "host_id": {
+                        "description": "The machine it runs on.",
+                        "type": "string"
+                      },
+                      "session_id": {
+                        "description": "The session.",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "session_id",
+                      "host_id"
+                    ]
+                  }
+                },
+                "stalled": {
+                  "description": "Whether the hub gave up bringing the agent back to it, which the person sees. The hub\nsets it; the agent never writes it.",
+                  "type": "boolean"
+                },
                 "status": {
-                  "description": "Where it stands.",
+                  "description": "Where it stands. An open entry goes as `active` with `open` set, for older peers.",
                   "oneOf": [
+                    {
+                      "description": "Created, not worked on yet.",
+                      "type": "string",
+                      "const": "open"
+                    },
                     {
                       "description": "Being worked on.",
                       "type": "string",
@@ -3583,10 +4339,114 @@
                     }
                   ]
                 },
+                "tasks": {
+                  "description": "Always true from a peer that knows tasks. A put without it comes from an older peer,\nand leaves the hub's `sessions` beyond the first, `from`, `refs`, `evidence`,\n`blocked_on`, `kind` and `answer` as they are.",
+                  "type": "boolean",
+                  "default": false
+                },
                 "updated_at": {
                   "description": "When it was last changed.",
                   "type": "string",
                   "format": "date-time"
+                },
+                "write_backs": {
+                  "description": "What came of finishing the tracker items it completes, which the hub writes: one per\nitem it set out to, none for an item not tried yet.\nA write-back this build cannot read, such as one of a newer state or tracker, is left\nout.",
+                  "type": "array",
+                  "items": {
+                    "description": "What came of finishing a tracker item a done task completes, which the hub writes. A\ncompletes ref with none has not been written back.",
+                    "type": "object",
+                    "properties": {
+                      "task": {
+                        "description": "The item, as the ref names it.",
+                        "type": "object",
+                        "properties": {
+                          "task_id": {
+                            "description": "Its id on the tracker: a Basecamp to-do's id, or a Jira issue's key.",
+                            "type": "string"
+                          },
+                          "tracker": {
+                            "description": "The tracker.",
+                            "oneOf": [
+                              {
+                                "description": "Basecamp, through its API version 4. A task is a to-do.",
+                                "type": "string",
+                                "const": "basecamp"
+                              },
+                              {
+                                "description": "Jira Cloud. A task is an issue.",
+                                "type": "string",
+                                "const": "jira"
+                              }
+                            ]
+                          },
+                          "url": {
+                            "description": "Its web page.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "tracker",
+                          "task_id",
+                          "url"
+                        ]
+                      }
+                    },
+                    "oneOf": [
+                      {
+                        "description": "Begun, and not known yet to be made or failed: under way, being retried, or cut off\nby a restart. It is never begun again.",
+                        "type": "object",
+                        "properties": {
+                          "state": {
+                            "type": "string",
+                            "const": "pending"
+                          }
+                        },
+                        "required": [
+                          "state"
+                        ]
+                      },
+                      {
+                        "description": "Completed, with its comment.",
+                        "type": "object",
+                        "properties": {
+                          "at": {
+                            "description": "When.",
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "state": {
+                            "type": "string",
+                            "const": "made"
+                          }
+                        },
+                        "required": [
+                          "state",
+                          "at"
+                        ]
+                      },
+                      {
+                        "description": "Left alone, for the person to see why: no connection to that tracker, the tracker\nrefused, or Jira has no single done transition.",
+                        "type": "object",
+                        "properties": {
+                          "reason": {
+                            "description": "Why, for the person.",
+                            "type": "string"
+                          },
+                          "state": {
+                            "type": "string",
+                            "const": "failed"
+                          }
+                        },
+                        "required": [
+                          "state",
+                          "reason"
+                        ]
+                      }
+                    ],
+                    "required": [
+                      "task"
+                    ]
+                  }
                 }
               },
               "required": [

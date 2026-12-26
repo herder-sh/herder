@@ -1511,7 +1511,7 @@ pub enum CommandBody {
     /// `entry_id` names; owners and members. The goal is made one line. Answered with
     /// `ledger_entry`, the entry as kept. Refused with `bad_request`, changing nothing, when
     /// the goal is empty, the entry's text is longer than `MAX_LEDGER_ENTRY_BYTES`, or the
-    /// ledger would hold more than `MAX_LEDGER_ENTRIES`; with `not_found` for an entry not in
+    /// ledger would hold more than `MAX_LEDGER_ENTRIES`, or more text than `MAX_LEDGER_BYTES`; with `not_found` for an entry not in
     /// the sender's ledger; and with `unsupported` on a daemon that is not a hub.
     PutLedgerEntry {
         /// The entry to replace; a new entry when absent.
@@ -1526,6 +1526,27 @@ pub enum CommandBody {
     DeleteLedgerEntry {
         /// The entry.
         entry_id: crate::LedgerEntryId,
+    },
+    /// On a hub, note that the sender has seen a task of their own ledger, and its answer:
+    /// its `seen_at` becomes now; owners and members. Answered with `ledger_entry`. Refused
+    /// with `not_found` for an entry not in the sender's ledger, and `unsupported` on a daemon
+    /// that is not a hub.
+    MarkTaskSeen {
+        /// The task.
+        entry_id: crate::LedgerEntryId,
+    },
+    /// On a hub, reply to a task of the sender's own ledger, as the sender's message to their
+    /// agent tied to it; owners and members. It answers the agent's open question when the
+    /// task is blocked on one, and otherwise reaches the agent as a prompt from the sender;
+    /// either way its prompt id joins the task's `from`. Answered with `ledger_entry`.
+    /// Refused with `bad_request` for empty text or text that looks like a secret, `not_found`
+    /// for an entry not in the sender's ledger, and `unsupported` on a daemon that is not a
+    /// hub, and on a hub that does not carry replies yet.
+    ReplyToTask {
+        /// The task.
+        entry_id: crate::LedgerEntryId,
+        /// The reply.
+        text: String,
     },
     /// On a hub, read what the sender's own personal agent remembers about them; owners and
     /// members. Answered with `personal_memory`. It changes nothing, so a resend is answered

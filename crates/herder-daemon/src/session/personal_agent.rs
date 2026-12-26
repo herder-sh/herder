@@ -194,9 +194,12 @@ impl SessionManager {
         let entry_id = match input.action {
             LedgerAction::List => None,
             LedgerAction::Put => {
-                let entry = input.entry.ok_or_else(|| {
-                    invalid("`put` takes the whole `entry`; `list` shows the ledger")
-                })?;
+                let entry = input
+                    .entry(&caller)
+                    .ok_or_else(|| {
+                        invalid("`put` takes the whole `entry`; `list` shows the ledger")
+                    })?
+                    .map_err(|error| invalid(&format!("`entry`: {error}")))?;
                 let kept = run(PersonalAgentCommandBody::PutLedgerEntry {
                     entry_id: input.entry_id,
                     entry,
@@ -530,14 +533,21 @@ impl SessionManager {
     ) -> Result<herder_protocol::LedgerEntryId, ToolError> {
         let entry = LedgerEntrySpec {
             goal,
-            session: Some(LedgerSession {
+            sessions: vec![LedgerSession {
                 session_id: session_id.clone(),
                 host_id: host_id.clone(),
-            }),
+            }],
             status: LedgerStatus::Active,
             decisions: Vec::new(),
             prs: Vec::new(),
             open_questions: Vec::new(),
+            from: Vec::new(),
+            refs: Vec::new(),
+            evidence: Vec::new(),
+            blocked_on: None,
+            kind: herder_protocol::LedgerKind::Work,
+            answer: None,
+            tasks: true,
         };
         let kept = self
             .agent_command(

@@ -201,20 +201,23 @@ impl Fleet {
         user_id: &UserId,
         command: CommandBody,
     ) -> Result<CommandResult, ErrorInfo> {
-        let put = match &command {
+        let put: Vec<SessionId> = match &command {
             CommandBody::PutLedgerEntry { entry, .. } => entry
-                .session
-                .as_ref()
-                .map(|session| session.session_id.clone()),
-            _ => None,
+                .sessions
+                .iter()
+                .map(|session| session.session_id.clone())
+                .collect(),
+            _ => Vec::new(),
         };
         let enabled = match &command {
             CommandBody::SetPersonalAgentEnabled { enabled } => Some(*enabled),
             _ => None,
         };
         let mut result = super::personal_agent::command(&self.store, user_id, command).await;
-        if let (Ok(_), Some(session), Some(person)) = (&result, put, self.auth.person_of(user_id)) {
-            self.agents.ledger_put(&person, &session).await;
+        if let (Ok(_), Some(person)) = (&result, self.auth.person_of(user_id)) {
+            for session in &put {
+                self.agents.ledger_put(&person, session).await;
+            }
         }
         if let (Ok(_), Some(enabled)) = (&result, enabled) {
             self.agents.set_enabled(enabled);
@@ -747,6 +750,8 @@ impl Backend for Fleet {
             | CommandBody::ListLedger
             | CommandBody::PutLedgerEntry { .. }
             | CommandBody::DeleteLedgerEntry { .. }
+            | CommandBody::MarkTaskSeen { .. }
+            | CommandBody::ReplyToTask { .. }
             | CommandBody::GetPersonalMemory
             | CommandBody::SetPersonalFact { .. }
             | CommandBody::DeletePersonalFact { .. } => {
@@ -896,6 +901,8 @@ fn target(command: &CommandBody) -> Option<&SessionId> {
         | CommandBody::ListLedger
         | CommandBody::PutLedgerEntry { .. }
         | CommandBody::DeleteLedgerEntry { .. }
+        | CommandBody::MarkTaskSeen { .. }
+        | CommandBody::ReplyToTask { .. }
         | CommandBody::GetPersonalMemory
         | CommandBody::SetPersonalFact { .. }
         | CommandBody::DeletePersonalFact { .. }
