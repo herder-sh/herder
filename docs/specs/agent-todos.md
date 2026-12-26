@@ -414,9 +414,12 @@ So `LedgerEntrySpec` has a wire form of its own:
   order, in one task, so a turn's start is kept before its end is taken. It keeps how far it
   followed each session (`todo_followed`), and on start follows the agent sessions' events
   after that, so a batch acked just before it stopped is not lost; agent sessions already
-  there when the table came start at their last event. A turn that fails over (`limit_reached`
-  or `unreachable`, which the session retries) has not ended: its retry answers the same
-  message. A turn the person stops (`turn_interrupted`) lets its messages go without a note.
+  there when the table came start at their last event; only agents' sessions are followed
+  for turns (any session's `question_answered` is). A turn that failed as `limit_reached`,
+  `unreachable` or `auth` has not ended: the session fails over, waits for the limit to reset,
+  or puts the prompt back until the account is logged in, and the retry answers the same
+  message. The journal does not say whether it was retried, so one that was not ends with
+  the session's next turn, or is checked a day after it was sent. A turn the person stops (`turn_interrupted`) lets its messages go without a note.
 - **Agents on older hosts.** An agent whose ledger puts come without the `tasks` mark runs on
   a host from before tasks, which fills in no `from`; the hub lets its messages go instead
   of noting them all back. It learns this from the puts, in memory: a hub records no host's
@@ -435,8 +438,9 @@ So `LedgerEntrySpec` has a wire form of its own:
   is forgotten.
 - **When it checks.** Once none of the messages forwarded to the agent waits for its turn to
   start or end, so a burst gives one note: when a turn ends, and every 5 seconds. A message
-  sent to an agent that is no longer the person's (it moved), or whose turn did not start
-  within an hour (`STALE`), counts as ended. Each message checked is forgotten, so it is
+  sent to an agent that is no longer the person's (it moved), whose turn did not start
+  within an hour (`STALE`), or whose turn started but has not ended a day after it was sent
+  (`RUNNING`: a long turn, or one waiting for a limit to reset), counts as ended. Each message checked is forgotten, so it is
   noted at most once; the note is kept (`agent_notes`) before the messages are forgotten, and
   keyed `herder-capture:<first message id>`.
 - **Idle.** A task's session runs while it is `running` or `waiting_for_capacity`, as the
@@ -465,8 +469,9 @@ So `LedgerEntrySpec` has a wire form of its own:
 - **How many notes.** A person's agent gets at most 3 notes about tasks from one look, and at
   most 10 reminders an hour. A note over either limit waits for a later look, with nothing
   about its task changed; tasks noted fewest times, then longest ago, go first, so none waits
-  forever. The hub saves what it told the agent only after the notes are kept. A person
-  removed from the hub gets none.
+  forever. A deferred reminder still records a PR's state as first seen. The hub saves what
+  it told the agent only after the notes are kept. A person removed from the hub gets none,
+  and one person's failing look holds up nobody else's.
 - **A busy machine.** A host whose agent's prompt queue is full refuses a note as `host_busy`
   (retry in 60 s) instead of dropping it; the hub keeps it and sends it again then.
 - **Sessions of open tasks** are watched too: `ledger_watchers` takes open, active and
@@ -510,7 +515,8 @@ So `LedgerEntrySpec` has a wire form of its own:
   question, or one that closed) the host queues the reply as the person's prompt under the
   hub's `prompt_id`, as "(About my task <entry>) <reply>". Only the machine the reply went
   to settles it. The host takes it beside its other messages, as the hub does on its side. Once the host took it, that id joins the
-  task's `from`, without changing `updated_at`: a reply is the person's, not the agent's, so
+  task's `from` (unless that would take the task over its cap: the reply still went), without
+  changing `updated_at`: a reply is the person's, not the agent's, so
   the reminders go on as they were. An agent that is away, or a host that refuses or does
   not answer within 60 s (an older host skips `task_reply`), is answered `unavailable`: the
   agent's machine needs updating or is away.

@@ -567,13 +567,23 @@ impl Tasks {
                 retry_of: None,
                 pr_url: None,
             };
-            info!(tracker = tracker.as_str(), task_id = %task.task_id, run_id = %run.run_id, "a task's run is queued for a machine");
-            blocking(&self.store, move |store| {
+            let task_id = task.task_id.clone();
+            let queued = blocking(&self.store, move |store| {
+                // Started by hand, or handed to a person's agent, while the tracker answered.
+                if !store.task_runs(tracker, &task_id)?.is_empty()
+                    || !store.completing(tracker, &task_id)?.is_empty()
+                {
+                    return Ok(false);
+                }
                 store.put_task_run(&spec)?;
                 store.put_run(&run)?;
-                Ok(())
+                Ok(true)
             })
             .await?;
+            if !queued {
+                continue;
+            }
+            info!(tracker = tracker.as_str(), task_id = %task.task_id, "a task's run is queued for a machine");
             *count += 1;
             started = true;
         }

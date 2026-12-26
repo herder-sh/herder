@@ -68,6 +68,10 @@ pub(crate) const TEXT_WAIT: SignedDuration = SignedDuration::from_hours(24);
 /// How long a forwarded message's turn may take to start before it is checked anyway.
 pub(crate) const STALE: SignedDuration = SignedDuration::from_hours(1);
 
+/// How long a message's turn may run, or wait to be tried again after a limit, before it is
+/// checked anyway.
+pub(crate) const RUNNING: SignedDuration = SignedDuration::from_hours(24);
+
 /// How often the tasks are looked at.
 pub(crate) const SWEEP: Duration = Duration::from_secs(5);
 
@@ -146,9 +150,12 @@ pub(crate) fn capture(
 ) -> Result<Option<AgentNote>> {
     let prompts = store.agent_prompts(person)?;
     let waiting = |prompt: &AgentPrompt| {
-        prompt.session_id == *agent
-            && prompt.state != PromptState::Ended
-            && now.duration_since(prompt.sent_at) < STALE
+        let patience = match prompt.state {
+            PromptState::Sent => STALE,
+            PromptState::Started => RUNNING,
+            PromptState::Ended => return false,
+        };
+        prompt.session_id == *agent && now.duration_since(prompt.sent_at) < patience
     };
     if prompts.iter().any(waiting) {
         return Ok(None);
@@ -277,6 +284,11 @@ pub(crate) fn sweep(
         let deferred = note.is_some() && (full || (reminder && reminded >= REMINDERS_PER_HOUR));
         if !deferred {
             watch = looked;
+        } else if reminder {
+            // A deferred reminder still keeps the PR's state as first seen, so that a move
+            // before the next look wakes the task; a deferred wake-up keeps nothing, and comes
+            // again.
+            watch.pr = looked.pr;
         }
         if let (Some(mut text), false) = (note, deferred) {
             let mut line = match (reminder, entry.spec.blocked_on.as_deref()) {
@@ -472,19 +484,25 @@ pub(crate) fn answered(
         let Some(agent) = agent_of(&person) else {
             continue;
         };
-        let mut watch = store
-            .todo_watch(&user, &entry.entry_id)?
+        // The question it was last found blocked on outlives a change, as in [`sweep`].
+        let kept = store.todo_watch(&user, &entry.entry_id)?;
+        let asked = kept.as_ref().and_then(|watch| watch.asked.clone());
+        let mut watch = kept
             .filter(|watch| watch.changed_at == entry.updated_at)
-            .unwrap_or_else(|| TodoWatch::new(entry.updated_at));
+            .unwrap_or_else(|| TodoWatch {
+                asked,
+                ..TodoWatch::new(entry.updated_at)
+            });
         if watch.woke {
             continue;
         }
         watch.woke = true;
-        store.put_todo_watch(&user, &entry.entry_id, &watch)?;
         let todo = format!("\"{}\" ({})", entry.spec.goal, entry.entry_id);
         let text = answered_text(question, &todo);
         let note = todo_note(&entry, &agent, "wake", "Answered", text);
+        // The note is kept before the wake is: a stop between the two sends it twice, not never.
         store.put_agent_note(&person, &note)?;
+        store.put_todo_watch(&user, &entry.entry_id, &watch)?;
         notes.push((person, note));
     }
     Ok(notes)
@@ -1024,5 +1042,100 @@ pub(crate) mod tests {
                 .is_none()
         );
         assert!(store.agent_prompts(&ada()).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_long_turn_keeps_its_message_for_a_day() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = HubStore::open(dir.path().join("hub.db")).unwrap();
+        let agent = SessionId::new("agent");
+        let t0: Timestamp = "2027-01-15T08:00:00Z".parse().unwrap();
+        let mut prompt = kept_prompt(PromptId::new("p1"), agent.clone(), "Port the app.", t0);
+        prompt.state = PromptState::Started;
+        store.put_agent_prompt(&ada(), &prompt).unwrap();
+        // Its turn runs for hours, or waits for a limit to reset: the agent may still add
+        // the task.
+        let hours = |n| t0.checked_add(SignedDuration::from_hours(n)).unwrap();
+        assert!(
+            capture(&mut store, &ada(), &agent, hours(5))
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(store.agent_prompts(&ada()).unwrap().len(), 1);
+        // A day on, it is checked anyway.
+        let note = capture(&mut store, &ada(), &agent, hours(24))
+            .unwrap()
+            .unwrap();
+        assert!(note.text.contains("p1"), "{}", note.text);
+    }
+
+    #[test]
+    fn a_pr_first_seen_as_its_reminder_waits_still_wakes_its_task() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = HubStore::open(dir.path().join("hub.db")).unwrap();
+        let agent = SessionId::new("agent");
+        let t0: Timestamp = "2027-01-15T08:00:00Z".parse().unwrap();
+        let minutes = |n: i64| t0.checked_add(SignedDuration::from_mins(n)).unwrap();
+        // Three idle tasks fill a look, and come first, being older than the one on a PR no
+        // session tracked until now.
+        for id in ["a", "b", "c"] {
+            task(&mut store, id, LedgerStatus::Open, None, minutes(-1));
+        }
+        blocked_on_pr(&mut store, t0);
+        let open = pr(PrState::Open, CiStatus::Pending, ReviewStatus::Required);
+        tracks(&mut store, vec![open], minutes(24 * 60));
+        let day = 24 * 60 + 1;
+        let first = sweep(&mut store, &ada(), &agent, minutes(day))
+            .unwrap()
+            .notes;
+        assert_eq!(first.len(), NOTES_PER_SWEEP, "{first:?}");
+        assert!(first.iter().all(|note| !note.text.contains("pull request")));
+
+        // The PR moves before the next look: the task wakes.
+        let passed = pr(PrState::Open, CiStatus::Passing, ReviewStatus::Required);
+        tracks(&mut store, vec![passed], minutes(day + 1));
+        let next = sweep(&mut store, &ada(), &agent, minutes(day + 2))
+            .unwrap()
+            .notes;
+        assert!(
+            next.iter()
+                .any(|note| note.text.contains("its checks passing")),
+            "{next:?}"
+        );
+    }
+
+    #[test]
+    fn a_question_answered_after_a_change_is_not_asked_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = HubStore::open(dir.path().join("hub.db")).unwrap();
+        let agent = SessionId::new("agent");
+        let t0: Timestamp = "2027-01-15T08:00:00Z".parse().unwrap();
+        let minutes = |n: i64| t0.checked_add(SignedDuration::from_mins(n)).unwrap();
+        let wait = || LedgerWait::Question {
+            session_id: agent.clone(),
+            question_id: QuestionId::new("q1"),
+        };
+        let asked =
+            |store: &mut HubStore, at| sweep(store, &ada(), &agent, at).unwrap().need_person.len();
+        task(&mut store, "t", LedgerStatus::Blocked, Some(wait()), t0);
+        assert_eq!(asked(&mut store, minutes(1)), 1);
+        // The agent changes the task; then the person answers, before the next look.
+        task(
+            &mut store,
+            "t",
+            LedgerStatus::Blocked,
+            Some(wait()),
+            minutes(2),
+        );
+        let woke = answered(&mut store, &agent, &QuestionId::new("q1"), |_| {
+            Some(agent.clone())
+        })
+        .unwrap();
+        assert_eq!(woke.len(), 1);
+        assert_eq!(
+            asked(&mut store, minutes(3)),
+            0,
+            "the person heard of it once"
+        );
     }
 }

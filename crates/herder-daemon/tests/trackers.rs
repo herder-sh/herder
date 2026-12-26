@@ -99,29 +99,34 @@ struct Request {
 }
 
 /// An HTTP/1.1 server on localhost answering each request with `route`, one per connection.
-fn serve(route: impl Fn(&Request) -> (u16, String) + Send + 'static) -> String {
+fn serve(route: impl Fn(&Request) -> (u16, String) + Send + Sync + 'static) -> String {
     let listener = StdListener::bind("127.0.0.1:0").unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
+    let route = Arc::new(route);
     std::thread::spawn(move || {
         for stream in listener.incoming() {
             let Ok(mut stream) = stream else { continue };
-            let Some(request) = read_request(&mut stream) else {
-                continue;
-            };
-            let (status, body) = route(&request);
-            let reason = match status {
-                200 => "OK",
-                201 => "Created",
-                204 => "No Content",
-                401 => "Unauthorized",
-                _ => "Not Found",
-            };
-            let answer = format!(
-                "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\n\
+            let route = Arc::clone(&route);
+            // Each on its own thread, so that one held answer holds up no other.
+            std::thread::spawn(move || {
+                let Some(request) = read_request(&mut stream) else {
+                    return;
+                };
+                let (status, body) = route(&request);
+                let reason = match status {
+                    200 => "OK",
+                    201 => "Created",
+                    204 => "No Content",
+                    401 => "Unauthorized",
+                    _ => "Not Found",
+                };
+                let answer = format!(
+                    "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\n\
                  Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                body.len()
-            );
-            let _ = stream.write_all(answer.as_bytes());
+                    body.len()
+                );
+                let _ = stream.write_all(answer.as_bytes());
+            });
         }
     });
     base
@@ -215,6 +220,9 @@ struct BasecampState {
     comments: Vec<(u64, String, String)>,
     /// Whether it refuses the token, as when it expired.
     refuse: bool,
+    /// A to-do whose page takes a few seconds, and whether it was asked for.
+    slow: Option<u64>,
+    asked_slow: bool,
 }
 
 /// A fake Basecamp 4 API.
@@ -228,7 +236,20 @@ impl FakeBasecamp {
     fn start() -> Self {
         let state = Arc::new(Mutex::new(BasecampState::default()));
         let shared = Arc::clone(&state);
-        let base = serve(move |request| basecamp_route(&shared, request));
+        let base = serve(move |request| {
+            let slow = {
+                let mut state = shared.lock().unwrap();
+                let slow = state.slow.is_some_and(|id| {
+                    request.method == "GET" && request.target.contains(&format!("/todos/{id}.json"))
+                });
+                state.asked_slow |= slow;
+                slow
+            };
+            if slow {
+                std::thread::sleep(Duration::from_secs(3));
+            }
+            basecamp_route(&shared, request)
+        });
         Self { base, state }
     }
 
@@ -1598,6 +1619,29 @@ async fn an_item_an_agent_works_on_runs_once_and_stays_its_persons() {
     let bobs = tasks_of(&bob_client).await;
     let item = bobs.iter().find(|t| t.task.task_id == "44").unwrap();
     assert_eq!(item.entry_id, native.entry_id);
+
+    // Bob starts an item while the hub reads it to run it: the hub's run never starts.
+    basecamp.state.lock().unwrap().slow = Some(46);
+    basecamp.add_in(BASECAMP_PROJECT, 46, "Fix the logout", vec![HERDER, BOB]);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+    while !basecamp.state.lock().unwrap().asked_slow {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the hub never read it"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    start(&bob_client, Tracker::Basecamp, "46", None)
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    let runs = hub
+        .store
+        .lock()
+        .unwrap()
+        .task_runs(Tracker::Basecamp, "46")
+        .unwrap();
+    assert!(runs.is_empty(), "{runs:#?}");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

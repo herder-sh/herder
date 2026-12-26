@@ -1379,8 +1379,7 @@ impl PersonalAgents {
             let Some(mut entry) = store.ledger_entry(&user, &id)? else {
                 return Ok(None);
             };
-            if !entry.spec.from.contains(&prompt_id) {
-                entry.spec.from.push(prompt_id);
+            if reply_from(&mut entry, prompt_id) {
                 store.put_ledger_entry(&user, &entry)?;
             }
             Ok(Some(entry))
@@ -1554,8 +1553,16 @@ impl PersonalAgents {
         if last <= taken {
             return;
         }
+        // Only an agent's turns are its person's messages; any session's question may be one
+        // a task waits on. One the hub has no summary of yet is taken for an agent.
+        let (of, at) = (host.clone(), session.clone());
+        let agent = blocking(&self.store, move |store| store.summary(&of, &at))
+            .await
+            .map_or(true, |summary| {
+                summary.is_none_or(|summary| summary.personal_agent.is_some())
+            });
         for (seq, seen) in seen {
-            if seq <= taken {
+            if seq <= taken || (!agent && !matches!(seen, Seen::Answered(_))) {
                 continue;
             }
             let result = match seen {
@@ -1574,6 +1581,10 @@ impl PersonalAgents {
             }
         }
         done.insert(key, last);
+        // Only agents' sessions are followed again after a restart.
+        if !agent {
+            return;
+        }
         let saved = blocking(&self.store, move |store| {
             store.set_todo_followed(&host, &session, last)
         })
@@ -1620,6 +1631,8 @@ impl PersonalAgents {
                 let current = agent.current.as_ref()?;
                 Some((person.clone(), current.session_id.clone()))
             })
+            // A person no longer on the hub gets no more notes about tasks.
+            .filter(|(person, _)| self.auth.role(&UserId::new(person.as_str())).is_some())
             .collect();
         let notes = blocking(&self.store, move |store| {
             agent_todos::answered(store, &session, &question, |person| {
@@ -1669,19 +1682,36 @@ impl PersonalAgents {
             if self.auth.role(&UserId::new(person.as_str())).is_none() {
                 continue;
             }
+            // One person's trouble holds up nobody else's tasks.
+            if let Err(err) = self.todos_of(&person, &current, older, now).await {
+                warn!(%person, "cannot keep a personal agent on its tasks: {err:#}");
+            }
+        }
+        Ok(())
+    }
+
+    /// One look at `person`'s tasks, for their agent at `current`.
+    async fn todos_of(
+        &self,
+        person: &PersonId,
+        current: &LedgerSession,
+        older: bool,
+        now: herder_protocol::Timestamp,
+    ) -> anyhow::Result<()> {
+        {
             let resend = {
                 let mut state = self.lock();
                 let due = state
                     .busy
-                    .get(&person)
+                    .get(person)
                     .is_some_and(|at| *at <= Instant::now());
                 if due {
-                    state.busy.remove(&person);
+                    state.busy.remove(person);
                 }
                 due
             };
             if resend && self.schedules.connected(&current.host_id) {
-                self.resend(&person, &current).await?;
+                self.resend(person, current).await?;
             }
             let (owner, agent) = (person.clone(), current.session_id.clone());
             let (swept, captured) = blocking(&self.store, move |store| {
@@ -1691,13 +1721,13 @@ impl PersonalAgents {
             })
             .await?;
             for note in swept.notes.into_iter().chain(captured) {
-                self.send(&person, note).await?;
+                self.send(person, note).await?;
             }
             for entry in &swept.stalled {
-                self.task_stalled(&person, entry);
+                self.task_stalled(person, entry);
             }
             for (entry, question) in &swept.need_person {
-                self.task_needs_person(&person, entry, question);
+                self.task_needs_person(person, entry, question);
             }
         }
         Ok(())
@@ -2250,6 +2280,20 @@ fn seed_text(
     text
 }
 
+/// Adds the reply `prompt_id` to the messages `entry` came from, unless it is there already or
+/// would take the entry over its cap: the reply still went, only unlisted. Whether it was added.
+fn reply_from(entry: &mut LedgerEntry, prompt_id: PromptId) -> bool {
+    if entry.spec.from.contains(&prompt_id) {
+        return false;
+    }
+    entry.spec.from.push(prompt_id);
+    if entry.spec.text_len() > herder_protocol::MAX_LEDGER_ENTRY_BYTES {
+        entry.spec.from.pop();
+        return false;
+    }
+    true
+}
+
 /// What `events` of `session` say about its turns and questions, for the tasks.
 fn seen(session: &SessionId, events: &[JournalRecord]) -> Vec<(u64, Seen)> {
     events
@@ -2309,12 +2353,17 @@ fn capture(
     Ok(None)
 }
 
-/// Whether a turn that failed with `error` is tried again by its session: a spent limit or an
-/// unreachable endpoint fails over to another account, or waits for the limit to reset.
+/// Whether a turn that failed with `error` may be tried again by its session: a spent limit or
+/// an unreachable endpoint fails over to another account, or waits for the limit to reset, and
+/// a refused login puts the prompt back until the account is logged in again. The journal does
+/// not say whether it was, so one that was not stays started until its session's next turn
+/// ends, or a day passes ([`agent_todos::RUNNING`]).
 pub(crate) fn retried(error: &herder_protocol::TurnError) -> bool {
     matches!(
         error.class,
-        herder_protocol::ErrorClass::LimitReached | herder_protocol::ErrorClass::Unreachable
+        herder_protocol::ErrorClass::LimitReached
+            | herder_protocol::ErrorClass::Unreachable
+            | herder_protocol::ErrorClass::Auth
     )
 }
 
@@ -2446,6 +2495,29 @@ mod tests {
         assert_eq!(ids, ["p3"]);
         // Once followed, never again.
         assert!(store.lock().unwrap().todo_unfollowed().unwrap().is_empty());
+
+        // A session that is no agent's: its turns are nobody's messages, and nothing of it is
+        // kept to follow again.
+        let mut work = summary.clone();
+        work.session_id = SessionId::new("work");
+        work.personal_agent = None;
+        store.lock().unwrap().put_summary(&host, &work).unwrap();
+        let events = vec![
+            event(1, typed("w1", "Start.")),
+            event(2, typed("w2", "Go on.")),
+        ];
+        let followed = Followed {
+            host: host.clone(),
+            session: work.session_id.clone(),
+            seen: seen(&work.session_id, &events),
+            last: 2,
+        };
+        agents.take_followed(&mut done, followed).await;
+        let store = store.lock().unwrap();
+        assert_eq!(store.agent_prompts(&ann).unwrap().len(), 1);
+        let kept =
+            store.count_for_test("SELECT COUNT(*) FROM todo_followed WHERE session_id = 'work'");
+        assert_eq!(kept, 0);
     }
 
     #[test]
@@ -2474,6 +2546,162 @@ mod tests {
             .unwrap()
             .unwrap();
         assert!(note.text.contains("p2"), "{}", note.text);
+    }
+
+    #[test]
+    fn a_turn_its_session_may_try_again_has_not_ended() {
+        use herder_protocol::{ErrorClass, JournalRecord, RawEventBody, TurnError, TurnId};
+        let session = SessionId::new("agent");
+        let failed = |class| EventBody::TurnFailed {
+            turn_id: TurnId::new("t1"),
+            error: TurnError {
+                class,
+                message: "no".into(),
+            },
+        };
+        let ends = |body: EventBody| {
+            let record = JournalRecord {
+                seq: 1,
+                at: Timestamp::now(),
+                by: None,
+                body: RawEventBody::encode(&body).unwrap(),
+            };
+            match seen(&session, &[record]).pop() {
+                Some((_, Seen::Ended { stopped })) => Some(stopped),
+                _ => None,
+            }
+        };
+        // Failed over, waiting for a limit to reset, or for its account's login.
+        for class in [
+            ErrorClass::LimitReached,
+            ErrorClass::Unreachable,
+            ErrorClass::Auth,
+        ] {
+            assert_eq!(ends(failed(class)), None, "{class:?}");
+        }
+        for class in [ErrorClass::Transient, ErrorClass::Fatal] {
+            assert_eq!(ends(failed(class)), Some(false), "{class:?}");
+        }
+        let stopped = EventBody::TurnInterrupted {
+            turn_id: TurnId::new("t1"),
+        };
+        assert_eq!(ends(stopped), Some(true));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn one_persons_broken_ledger_holds_up_nobody_elses_reminders() {
+        use crate::auth::authenticator::enroll_known;
+        use herder_protocol::Role;
+        let dir = tempfile::tempdir().unwrap();
+        let auth = Arc::new(Auth::open(dir.path()).unwrap());
+        enroll_known(&auth, "alice", Role::Owner, "fp-alice");
+        enroll_known(&auth, "bob", Role::Member, "fp-bob");
+        let person = |name: &str| {
+            auth.people()
+                .into_iter()
+                .find(|person| person.name == name)
+                .unwrap()
+                .person_id
+        };
+        let (alice, bob) = (person("alice"), person("bob"));
+        let mut store = HubStore::open(dir.path().join("hub.db")).unwrap();
+        store.set_personal_agent_enabled(true).unwrap();
+        // Each has a task nobody worked on for an hour; alice's no longer reads back.
+        let hour_ago = Timestamp::now()
+            .checked_sub(jiff::SignedDuration::from_hours(1))
+            .unwrap();
+        for (who, id) in [(&alice, "e-alice"), (&bob, "e-bob")] {
+            let entry = LedgerEntry {
+                entry_id: LedgerEntryId::new(id),
+                spec: LedgerEntrySpec {
+                    goal: "Write the notes".into(),
+                    sessions: Vec::new(),
+                    status: LedgerStatus::Open,
+                    decisions: Vec::new(),
+                    prs: Vec::new(),
+                    open_questions: Vec::new(),
+                    from: Vec::new(),
+                    refs: Vec::new(),
+                    evidence: Vec::new(),
+                    blocked_on: None,
+                    kind: herder_protocol::LedgerKind::Work,
+                    answer: None,
+                    tasks: true,
+                },
+                created_at: hour_ago,
+                updated_at: hour_ago,
+                stalled: false,
+                write_backs: Vec::new(),
+                answered_at: None,
+                seen_at: None,
+            };
+            let user = UserId::new(who.as_str());
+            assert!(store.put_ledger_entry(&user, &entry).unwrap());
+        }
+        store.execute_for_test(
+            "UPDATE ledger_entries SET decisions = 'not json' WHERE entry_id = 'e-alice'",
+        );
+        let store = Arc::new(Mutex::new(store));
+        let schedules = Arc::new(Schedules::new(
+            Arc::clone(&store),
+            Arc::clone(&auth),
+            Arc::default(),
+        ));
+        let agents = PersonalAgents::new(schedules, auth, Arc::clone(&store));
+        for (who, session) in [(&alice, "agent-alice"), (&bob, "agent-bob")] {
+            let agent = Agent {
+                current: Some(LedgerSession {
+                    session_id: SessionId::new(session),
+                    host_id: HostId::new("mac"),
+                }),
+                ..Agent::default()
+            };
+            agents.lock().agents.insert(who.clone(), agent);
+        }
+
+        agents.todos().await.unwrap();
+        let kept = store.lock().unwrap().agent_notes(&bob).unwrap();
+        assert!(
+            kept.iter().any(|note| note.text.contains("e-bob")),
+            "{kept:?}"
+        );
+    }
+
+    #[test]
+    fn replies_name_a_task_only_while_it_has_room() {
+        let mut entry = LedgerEntry {
+            entry_id: LedgerEntryId::new("e1"),
+            spec: LedgerEntrySpec {
+                goal: "x".repeat(herder_protocol::MAX_LEDGER_ENTRY_BYTES - 60),
+                sessions: Vec::new(),
+                status: LedgerStatus::Open,
+                decisions: Vec::new(),
+                prs: Vec::new(),
+                open_questions: Vec::new(),
+                from: Vec::new(),
+                refs: Vec::new(),
+                evidence: Vec::new(),
+                blocked_on: None,
+                kind: herder_protocol::LedgerKind::Work,
+                answer: None,
+                tasks: true,
+            },
+            created_at: Timestamp::now(),
+            updated_at: Timestamp::now(),
+            stalled: false,
+            write_backs: Vec::new(),
+            answered_at: None,
+            seen_at: None,
+        };
+        let id = |n: u32| PromptId::new(format!("01J9REPLY{n:017}"));
+        assert!(reply_from(&mut entry, id(1)));
+        assert!(!reply_from(&mut entry, id(1)), "named once");
+        // However many more come, the task stays within its cap.
+        for n in 2..20 {
+            reply_from(&mut entry, id(n));
+        }
+        assert!(entry.spec.text_len() <= herder_protocol::MAX_LEDGER_ENTRY_BYTES);
+        assert!(entry.spec.from.len() < 19, "{}", entry.spec.from.len());
     }
 
     #[test]
