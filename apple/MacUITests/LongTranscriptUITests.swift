@@ -130,9 +130,10 @@ final class LongTranscriptUITests: XCTestCase {
         // round comes every 200 ms, faster than they can be asked for one by one.
         XCTAssertTrue(roundsShow(within: 10), "the arrow did not take the reader to the end")
         XCTAssertFalse(pill.exists, "the transcript left its end again")
-        // The next test sends in the same session: not behind this turn.
-        app.buttons["Interrupt"].firstMatch.click()
-        XCTAssertTrue(app.buttons["Interrupt"].firstMatch.waitForNonExistence(timeout: 30), "the turn did not stop")
+        // The next test sends in the same session: not behind this turn. Waits for the turn to end
+        // rather than click Interrupt: on CI that click waited over a minute, while rounds streamed
+        // in, and failed once the turn had ended and taken the button with it.
+        XCTAssertTrue(app.buttons["Interrupt"].firstMatch.waitForNonExistence(timeout: 240), "the turn did not end")
     }
 
     // MARK: Helpers
