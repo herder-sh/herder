@@ -38,11 +38,42 @@ final class LongTranscriptUITests: XCTestCase {
         app.launchEnvironment["HERDER_PROFILE"] = "ui-tests-\(UUID().uuidString)"
         app.launchEnvironment["HERDER_FAKE_FLEET"] = try XCTUnwrap(environment["HERDER_PAIR_LINK"], "needs HERDER_PAIR_LINK")
         app.launchEnvironment["HERDER_FAKE_PASSKEY"] = try XCTUnwrap(environment["HERDER_PASSKEY"], "needs HERDER_PASSKEY")
+        app.launchEnvironment["HERDER_REPRO"] = environment["HERDER_REPRO"] ?? ""
         app.launch()
     }
 
     override func tearDown() async throws {
         app?.terminate()
+    }
+
+    /// #1514: a whole streamed turn, as the runs that froze had before them.
+    func testReproStream() throws {
+        zoom()
+        try open(Self.session)
+        XCTAssertTrue(rounds.firstMatch.waitForExistence(timeout: 30), "no rounds in the long session")
+        send(Self.stream)
+        XCTAssertTrue(app.buttons["Interrupt"].firstMatch.waitForExistence(timeout: 10), "the turn did not start")
+        XCTAssertTrue(app.buttons["Interrupt"].firstMatch.waitForNonExistence(timeout: 300), "the turn did not end")
+    }
+
+    /// #1514: the steps up to the scroll that froze.
+    func testReproFreeze() throws {
+        zoom()
+        try open(Self.session)
+        XCTAssertTrue(rounds.firstMatch.waitForExistence(timeout: 30), "no rounds in the long session")
+        for i in 1...3 {
+            let text = tagged("delivered \(i)")
+            send(text)
+            expectEnd("delivered at the end, send \(i)", inView: { self.shows(self.message(text), within: $0) })
+        }
+        for i in 1...2 {
+            scrollUp()
+            let text = tagged("delivered after scrolling up \(i)")
+            send(text)
+            expectEnd("delivered after scrolling up, send \(i)", inView: { self.shows(self.message(text), within: $0) })
+        }
+        scrollUp()
+        XCTAssertTrue(composer.exists)
     }
 
     func testSendingKeepsTheEndOfALongTranscriptInView() throws {

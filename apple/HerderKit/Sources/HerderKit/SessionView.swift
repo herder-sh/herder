@@ -140,10 +140,12 @@ private struct SessionPane: View {
                             .environment(\.findHighlight, find.highlight(block.id))
                             // In the content's space, which scrolling does not change: only
                             // layout does.
-                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TranscriptPlace.space)) } action: {
-                                place.laid(block.id, $0)
+                            .repro("rowgeo") { row in
+                                row.onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TranscriptPlace.space)) } action: {
+                                    place.laid(block.id, $0)
+                                }
+                                .onDisappear { place.laid(block.id, nil) }
                             }
-                            .onDisappear { place.laid(block.id, nil) }
                     }
                     // A turn waiting for its usage limit to reset says so in its failure's card.
                     if model?.loaded == true && model?.status == .waitingForCapacity && model?.retryAt == nil {
@@ -153,7 +155,7 @@ private struct SessionPane: View {
                     // The bottom margin is the stack's spacing above this row.
                     Color.clear.frame(height: 1).id(TranscriptEnd.id)
                 }
-                .scrollTargetLayout()
+                .repro("target") { $0.scrollTargetLayout() }
                 // In the session's column, so a user's message ends on the composer's right edge.
                 // By padding from the measured width, not `SessionColumnLayout`: a layout that
                 // sizes the lazy stack itself left the end of a long session blank on the Mac.
@@ -852,13 +854,13 @@ private struct FollowsEnd: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .scrollPosition($position)
+            .repro("position") { $0.scrollPosition($position) }
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             .defaultScrollAnchor(.bottom, for: .alignment)
             // Anchored at the bottom, growth anywhere pushes what is read up; unanchored, the
             // view keeps its offset, and a lazy stack keeps the rows in view where they are.
-            .defaultScrollAnchor(follows ? .bottom : nil, for: .sizeChanges)
-            .onScrollTargetVisibilityChange(idType: String.self, threshold: 0.01) { ids in
+            .defaultScrollAnchor(follows && !Repro.off.contains("anchor") ? .bottom : nil, for: .sizeChanges)
+            .repro("target") { $0.onScrollTargetVisibilityChange(idType: String.self, threshold: 0.01) { ids in
                 let ids = ids.filter { $0 != TranscriptEnd.id }
                 top.id = ids.first
                 if let first = ids.first { latest.seen = first }
@@ -874,7 +876,7 @@ private struct FollowsEnd: ViewModifier {
                 } else if latest.blank && !scrolling {
                     mendBlank()
                 }
-            }
+            } }
             // The reader's hand on the transcript lets go of the end at once: anchored at the
             // bottom, each block that came as they dragged up the first points took them back
             // down, and a session that streams never let them leave. They follow it again if
@@ -929,6 +931,7 @@ private struct FollowsEnd: ViewModifier {
                 movedAt = .now
                 #endif
                 log.appeared(key, blocks: blocks.count)
+                _ = Repro.watch
                 place.rowsMoved = { checkPlaceSoon() }
                 observeTranscriptScroll?({ active in
                     scrollPhaseChanged(active ? .interacting : .idle, state: latest.state)

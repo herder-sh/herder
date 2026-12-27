@@ -32,7 +32,7 @@ private struct MessageCopy: ViewModifier {
                 }
             }
         }
-        .onHover { hovering = $0 }
+        .repro("hover") { $0.onHover { hovering = $0 } }
         .contextMenu {
             Button("Copy", systemImage: "doc.on.doc") { Clipboard.string = text }
             Button("Select text", systemImage: "text.cursor") { selecting = true }
