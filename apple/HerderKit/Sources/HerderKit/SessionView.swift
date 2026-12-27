@@ -142,9 +142,15 @@ private struct SessionPane: View {
                             // layout does.
                             .repro("rowgeo") { row in
                                 row.onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TranscriptPlace.space)) } action: {
-                                    place.laid(block.id, $0)
+                                    let frame = $0
+                                    Repro.note("frame \(block.id) y=\(frame.minY) h=\(frame.height) w=\(frame.width)")
+                                    place.laid(block.id, frame)
                                 }
-                                .onDisappear { place.laid(block.id, nil) }
+                                .onAppear { Repro.note("appear \(block.id)") }
+                                .onDisappear {
+                                    Repro.note("disappear \(block.id)")
+                                    place.laid(block.id, nil)
+                                }
                             }
                     }
                     // A turn waiting for its usage limit to reset says so in its failure's card.
@@ -885,6 +891,7 @@ private struct FollowsEnd: ViewModifier {
                 scrollPhaseChanged(phase, state: TranscriptScrollState(context.geometry))
             }
             .onScrollGeometryChange(for: TranscriptScrollState.self, of: { TranscriptScrollState($0) }) { old, state in
+                Repro.note("scroll \(state)")
                 log.geometry(state, blocks: blocks.count, key: key)
                 latest.state = state
                 // A clamp has moved the view: let go of its offset.

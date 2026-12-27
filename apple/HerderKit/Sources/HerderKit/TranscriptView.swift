@@ -71,6 +71,7 @@ struct TranscriptBlockView: View {
     private var hostId: HostId { key.hostId }
 
     var body: some View {
+        let _ = Repro.note("body \(block.id)")
         switch block {
         case .user(let id, let text, _, _, _, .some(let followUp)):
             FollowUpEvent(id: id, followUp: followUp, text: text)

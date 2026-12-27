@@ -501,7 +501,14 @@ private struct SelectableTextView: NSViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
+    private var label: String { "\(text.length):\(text.string.prefix(24).replacingOccurrences(of: "\n", with: " "))" }
+
+    static func dismantleNSView(_ view: NSTextView, coordinator: Coordinator) {
+        Repro.note("dismantle \(view.string.count):\(view.string.prefix(24).replacingOccurrences(of: "\n", with: " "))")
+    }
+
     func makeNSView(context: Context) -> NSTextView {
+        Repro.note("make \(label)")
         // TextKit 1, which lays out all of the text. TextKit 2 lays out only the part of it it
         // takes to be in view, and a transcript opens at its end: a tall reply drew blank.
         let view = CodeCopyTextView(usingTextLayoutManager: false)
@@ -521,6 +528,7 @@ private struct SelectableTextView: NSViewRepresentable {
     }
 
     func updateNSView(_ view: NSTextView, context: Context) {
+        Repro.note("update \(label)")
         (view as? CodeCopyTextView)?.comment = comment
         (view as? CodeCopyTextView)?.comments = context.environment.passageComments
         view.textContainer?.maximumNumberOfLines = lineLimit ?? 0
@@ -536,7 +544,9 @@ private struct SelectableTextView: NSViewRepresentable {
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSTextView, context: Context) -> CGSize? {
-        fit(text, in: proposal, lineLimit: lineLimit)
+        let size = fit(text, in: proposal, lineLimit: lineLimit)
+        Repro.note("fit \(label) in \(String(describing: proposal.width)) is \(size)")
+        return size
     }
 
     @MainActor final class Coordinator: NSObject, NSTextViewDelegate {
