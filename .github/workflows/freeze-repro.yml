@@ -1,10 +1,10 @@
-name: freeze-repro
+name: freeze-compare
 # Throwaway, for #1514. Never merge.
 on:
   push:
-    branches: [p-1514-freeze-repro]
+    branches: [p-1514-fix-compare]
 concurrency:
-  group: freeze-repro
+  group: freeze-compare
   cancel-in-progress: true
 permissions:
   contents: read
@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        copy: [1, 2]
+        copy: [mac, ios-1, ios-2]
     timeout-minutes: 100
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -31,7 +31,10 @@ jobs:
         run: |
           brew install xcodegen
           rm -f target/debug/examples/fake_daemon
-          apple/scripts/freeze-repro.sh
+          case ${{ matrix.copy }} in
+            mac) apple/scripts/freeze-repro.sh ;;
+            *) apple/scripts/watchos-platform.sh; apple/scripts/freeze-repro-ios.sh ;;
+          esac
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
@@ -39,4 +42,6 @@ jobs:
           path: |
             target/mac-ui-tests/case-*.log
             target/mac-ui-tests/run.log
+            target/ios-repro/case-*.log
+            target/ios-repro/run.log
           if-no-files-found: ignore

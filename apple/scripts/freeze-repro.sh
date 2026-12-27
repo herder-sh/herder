@@ -64,7 +64,7 @@ run() { # <suspect switched off>
 }
 began=$SECONDS; froze=0
 for round in $(seq "${ROUNDS:-40}"); do
-  for off in ${VARIANTS:-none}; do
+  for off in ${VARIANTS:-none sync}; do
     started=$(date "+%Y-%m-%d %H:%M:%S"); status=0
     fresh; t=$SECONDS; run "$off" || status=$?
     log show --start "$started" --style compact --predicate 'subsystem == "sh.herder.Herder" AND category == "transcript"' > "$out/case.log" 2>&1 || true
@@ -74,7 +74,7 @@ for round in $(seq "${ROUNDS:-40}"); do
       cp "$out/case.log" "$out/case-$round-$off.log"
       grep -vE "phase=" "$out/case.log" | grep -v "REPRO count\|REPRO seq" | tail -3 | cut -c1-330
       grep "REPRO count" "$out/case.log" | head -60 | sed "s/.*REPRO/REPRO/" | cut -c1-200 || true
-      [ "$r" = FROZE ] && froze=$((froze + 1)); [ "$froze" -lt 4 ] || { echo "enough freezes"; exit 0; }
+      [ "$r" = FROZE ] && froze=$((froze + 1)); [ "$froze" -lt 100 ] || { echo "enough freezes"; exit 0; }
       [ "$r" = FROZE ] || xcrun xcresulttool get test-results summary --path "$out/tests.xcresult" 2>/dev/null | jq -r '.testFailures[]?.failureText' | head -5
     fi
     [ $((SECONDS - began)) -lt "${LIMIT:-4000}" ] || { echo "out of time"; exit 0; }

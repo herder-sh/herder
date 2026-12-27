@@ -921,7 +921,10 @@ private struct FollowsEnd: ViewModifier {
                 let landed = position
                 var asked = TranscriptScrollState.Move.none
                 // Nothing here moves the view: this runs within the layout. See `move`.
-                defer { afterLayout.run { [asked] in move(asked, landed: landed) } }
+                defer {
+                    if Repro.off.contains("sync") { afterLayout.run { [asked] in move(asked, landed: landed) } }
+                    else { move(asked, landed: landed) }
+                }
                 checkPlaceSoon()
                 guard !scrolling else { return }
                 #if os(macOS)
