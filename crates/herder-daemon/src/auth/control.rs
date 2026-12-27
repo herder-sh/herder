@@ -5,14 +5,14 @@
 //! JSON request line and gets one JSON response line back. Both ends are the same binary, so
 //! these types are not part of the wire protocol.
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, ErrorKind, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::os::unix::net::UnixStream as StdUnixStream;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use herder_protocol::{DeviceId, Role, RouteStatus, SecretValue, Timestamp, UserInfo};
 use nix::ifaddrs::getifaddrs;
 use nix::net::if_::InterfaceFlags;
@@ -33,8 +33,11 @@ pub const SOCKET: &str = "control.sock";
 /// Longest request line accepted.
 const MAX_REQUEST: u64 = 64 * 1024;
 
-/// Time a request gets to arrive, and to be answered.
+/// Time a request gets to arrive.
 const TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Time the daemon gets to answer: a loaded machine can take well over a few seconds.
+const ANSWER_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// What `herder pair`, `herder login` and `herder claim` ask the daemon.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -177,7 +180,7 @@ pub fn bind(data_dir: &Path) -> Result<UnixListener> {
     let path = data_dir.join(SOCKET);
     match std::fs::remove_file(&path) {
         Ok(()) => {}
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) if err.kind() == ErrorKind::NotFound => {}
         Err(err) => return Err(err).with_context(|| format!("removing {}", path.display())),
     }
     UnixListener::bind(&path).with_context(|| format!("binding {}", path.display()))
@@ -336,6 +339,11 @@ fn paired(pairing: Pairing, daemon: &Daemon) -> Response {
 
 /// Sends `request` to the daemon running on `data_dir` and waits for its answer.
 pub fn request(data_dir: &Path, request: &Request) -> Result<Response> {
+    request_within(data_dir, request, ANSWER_TIMEOUT)
+}
+
+/// [`request`], waiting `timeout` for the answer.
+fn request_within(data_dir: &Path, request: &Request, timeout: Duration) -> Result<Response> {
     let path = data_dir.join(SOCKET);
     let mut stream = StdUnixStream::connect(&path).with_context(|| {
         format!(
@@ -343,14 +351,22 @@ pub fn request(data_dir: &Path, request: &Request) -> Result<Response> {
             path.display()
         )
     })?;
-    stream.set_read_timeout(Some(TIMEOUT))?;
+    stream.set_read_timeout(Some(timeout))?;
     let mut text = serde_json::to_string(request)?;
     text.push('\n');
     stream.write_all(text.as_bytes())?;
     let mut line = String::new();
-    BufReader::new(stream)
-        .read_line(&mut line)
-        .context("reading the daemon's answer")?;
+    if let Err(err) = BufReader::new(stream).read_line(&mut line) {
+        // What a read that timed out fails with depends on the system.
+        if matches!(err.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) {
+            bail!(
+                "the herder daemon did not answer within {} s: this machine may be busy. The \
+                 daemon may still have done what you asked; check before you try again",
+                timeout.as_secs()
+            );
+        }
+        return Err(err).context("reading the daemon's answer");
+    }
     serde_json::from_str(&line).context("the daemon sent an invalid answer")
 }
 
@@ -597,6 +613,19 @@ mod tests {
         assert!(matches!(ask(revoke).await.unwrap(), Response::Error { .. }));
         shutdown.cancel();
         server.await.unwrap();
+    }
+
+    #[test]
+    fn a_daemon_that_does_not_answer_in_time_is_said_to_be_busy() {
+        let tmp = tempfile::tempdir().unwrap();
+        // It takes the connection, as a loaded daemon's socket does, and never answers.
+        let _listener = std::os::unix::net::UnixListener::bind(tmp.path().join(SOCKET)).unwrap();
+        let timeout = Duration::from_secs(1);
+        let err = request_within(tmp.path(), &Request::Claim, timeout).unwrap_err();
+        let message = format!("{err:#}");
+        assert!(message.contains("did not answer within 1 s"), "{message}");
+        assert!(message.contains("check before you try again"), "{message}");
+        assert!(!message.contains("os error"), "{message}");
     }
 
     #[tokio::test]
