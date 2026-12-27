@@ -285,7 +285,7 @@ enum Transcript {
                 break
             case .userMessage(let text, let attachments):
                 flushCalls(); flushChildren(); flushAgents()
-                append(.user(id: id, text: text, attachments: attachments, outgoing: nil, agentMessage: item.agentMessage,
+                append(.user(id: model.sentAs[id] ?? id, text: text, attachments: attachments, outgoing: nil, agentMessage: item.agentMessage,
                              followUp: item.followUp), turn: item.turnId)
             case .assistantMessage(let text):
                 flushCalls(); flushChildren(); flushAgents()

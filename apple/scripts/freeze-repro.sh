@@ -64,7 +64,7 @@ run() { # <suspect switched off>
 }
 began=$SECONDS; froze=0
 for round in $(seq "${ROUNDS:-40}"); do
-  for off in ${VARIANTS:-none rows sync,rows}; do
+  for off in ${VARIANTS:-none id delivery trans}; do
     started=$(date "+%Y-%m-%d %H:%M:%S"); status=0
     fresh; t=$SECONDS; run "$off" || status=$?
     log show --start "$started" --style compact --predicate 'subsystem == "sh.herder.Herder" AND category == "transcript"' > "$out/case.log" 2>&1 || true
@@ -77,6 +77,6 @@ for round in $(seq "${ROUNDS:-40}"); do
       [ "$r" = FROZE ] && froze=$((froze + 1)); [ "$froze" -lt 100 ] || { echo "enough freezes"; exit 0; }
       [ "$r" = FROZE ] || xcrun xcresulttool get test-results summary --path "$out/tests.xcresult" 2>/dev/null | jq -r '.testFailures[]?.failureText' | head -5
     fi
-    [ $((SECONDS - began)) -lt "${LIMIT:-4000}" ] || { echo "out of time"; exit 0; }
+    [ $((SECONDS - began)) -lt "${LIMIT:-5200}" ] || { echo "out of time"; exit 0; }
   done
 done

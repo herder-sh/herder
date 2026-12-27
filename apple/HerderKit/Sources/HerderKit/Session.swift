@@ -114,6 +114,8 @@ struct SessionModel {
     /// What the user sent from this device, until the session takes it as a user message or
     /// the machine's queue lists it behind a running turn.
     var outbox: [Outgoing] = []
+    /// Throwaway: the id each message this device sent had before it was journaled, by "turn/item".
+    var sentAs: [String: String] = [:]
     /// The prompts journaled, users' and agents', oldest first, with the event each came in;
     /// see `untaken`.
     private var prompts: [(seq: UInt64, id: PromptId)] = []
@@ -224,6 +226,7 @@ struct SessionModel {
     /// prompts it sent that the journal has yet to show, and a failure card closed here.
     mutating func keepLocal(of kept: SessionModel) {
         outbox = kept.outbox
+        sentAs = kept.sentAs
         if !kept.log.contains(where: { $0.openFailure != nil }) { dismissFailure() }
     }
 
@@ -383,6 +386,7 @@ struct SessionModel {
                 // from the start passes the same words sent before.
                 if item.agentMessage == nil, item.followUp == nil,
                    let index = outbox.firstIndex(where: { $0.text == text && event.seq > $0.after }) {
+                    if Repro.off.contains("id") { sentAs["\(item.turnId)/\(item.id)"] = outbox[index].id.uuidString }
                     outbox.remove(at: index)
                 }
             }

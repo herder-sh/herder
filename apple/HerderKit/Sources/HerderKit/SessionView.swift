@@ -138,6 +138,8 @@ private struct SessionPane: View {
                     ForEach(Repro.trimmed(blocks)) { block in
                         TranscriptBlockView(block: block, fleet: fleet, key: key, open: open)
                             .environment(\.findHighlight, find.highlight(block.id))
+                            .environment(\.reproRow, block.id)
+                            .transition(Repro.off.contains("trans") ? .identity : .opacity)
                             // In the content's space, which scrolling does not change: only
                             // layout does.
                             .repro("rowgeo") { row in

@@ -64,3 +64,8 @@ extension View {
         if Repro.off.contains(name) { self } else { apply(self) }
     }
 }
+
+extension EnvironmentValues {
+    /// The transcript row a text is in.
+    @Entry var reproRow = "?"
+}

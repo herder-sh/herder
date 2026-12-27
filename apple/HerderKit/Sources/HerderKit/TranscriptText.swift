@@ -544,7 +544,7 @@ private struct SelectableTextView: NSViewRepresentable {
     }
 
     func updateNSView(_ view: NSTextView, context: Context) {
-        Repro.note("update \(label)")
+        Repro.note("update \(label) of \(context.environment.reproRow)")
         (view as? CodeCopyTextView)?.comment = comment
         (view as? CodeCopyTextView)?.comments = context.environment.passageComments
         view.textContainer?.limit(to: lineLimit)
@@ -560,7 +560,7 @@ private struct SelectableTextView: NSViewRepresentable {
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSTextView, context: Context) -> CGSize? {
         let size = fit(text, in: proposal, lineLimit: lineLimit)
-        Repro.note("fit \(label) in \(String(describing: proposal.width)) is \(size)")
+        Repro.note("fit \(label) of \(context.environment.reproRow) in \(String(describing: proposal.width)) is \(size)")
         return size
     }
 

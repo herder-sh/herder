@@ -110,7 +110,7 @@ struct TranscriptBlockView: View {
                     }
                         .tint(Theme.link)
                         .bubble(dimmed: outgoing != nil)
-                    if let outgoing {
+                    if let outgoing, !Repro.off.contains("delivery") {
                         DeliveryLine(outgoing: outgoing, fleet: fleet, hostId: hostId) {
                             Task { await fleet.resubmit(outgoing, to: key) }
                         }
