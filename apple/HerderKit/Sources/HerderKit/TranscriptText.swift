@@ -363,6 +363,11 @@ extension NSTextContainer {
     func limit(to lineLimit: Int?) {
         let lines = lineLimit ?? 0
         let mode: NSLineBreakMode = lineLimit == nil ? .byWordWrapping : .byTruncatingTail
+        if !Repro.off.contains("rows") {
+            maximumNumberOfLines = lines
+            lineBreakMode = mode
+            return
+        }
         if maximumNumberOfLines != lines { maximumNumberOfLines = lines }
         if lineBreakMode != mode { lineBreakMode = mode }
     }
