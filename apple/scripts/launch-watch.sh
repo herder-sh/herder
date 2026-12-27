@@ -26,19 +26,22 @@ xcodebuild build -quiet -skipPackagePluginValidation -project apple/herder.xcode
 app=$(find "$derived/Build/Products/Release-watchsimulator" -maxdepth 1 -name '*.app' | head -1)
 [ -d "$app" ] || { echo "no watch app built"; exit 1; }
 
+# The app's own crash reports newer than $1, not its widgets' or another process's.
+crashes() { find "$reports" -newer "$1" -name 'herder-[0-9]*.ips' 2>/dev/null || true; }
+
 # Prints why the app with PID $1 may have ended: what the system logged on it, and the crash reports
-# newer than $2, which can take a while to land.
+# newer than $2. The app's own can take a while to land, so waits for that one.
 explain() {
-  local pid=$1 since=$2 found=""
+  local pid=$1 since=$2 found
   echo "--- the system's log on the app"
   xcrun simctl spawn "$watch" log show --last 3m --style compact \
     --predicate "process != \"herder\" AND (eventMessage CONTAINS \"$bundle\" OR eventMessage CONTAINS \"$pid\")" |
     grep -iE 'terminat|exit|kill|crash|jetsam|watchdog|suspend' | tail -60 || true
   for _ in 1 2 3 4 5 6; do
-    found=$(find "$reports" -newer "$since" -name '*.ips' 2>/dev/null || true)
-    [ -z "$found" ] || break
+    [ -z "$(crashes "$since")" ] || break
     sleep 5
   done
+  found=$(find "$reports" -newer "$since" -name '*.ips' 2>/dev/null || true)
   [ -n "$found" ] || { echo "no crash report within 30 seconds"; return 0; }
   while read -r report; do
     echo "--- $report"
@@ -87,7 +90,7 @@ launch() {
   else
     echo "::warning::the watch app ran for ten seconds, then ended while its log was printed ($label)"
     explain "$pid" "$since"
-    if [ -n "$(find "$reports" -newer "$since" -name 'herder*.ips' 2>/dev/null)" ]; then
+    if [ -n "$(crashes "$since")" ]; then
       echo "::error::the watch app crashed ($label)"
       return 1
     fi
