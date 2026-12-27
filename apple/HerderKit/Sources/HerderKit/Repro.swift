@@ -7,6 +7,15 @@ import SwiftUI
 enum Repro {
     static let off = Set((ProcessInfo.processInfo.environment["HERDER_REPRO"] ?? "").split(separator: ",").map(String.init))
 
+    /// "work": a folded turn's row without what it folds.
+    static func trimmed(_ blocks: [TranscriptBlock]) -> [TranscriptBlock] {
+        guard off.contains("work") else { return blocks }
+        return blocks.map { block in
+            guard case .work(let work) = block else { return block }
+            return .work(TurnWork(turnId: work.turnId, duration: work.duration, blocks: [], running: work.running))
+        }
+    }
+
     static let watch: Void = {
         let beat = OSAllocatedUnfairLock(initialState: Date.now)
         let log = Logger(subsystem: "sh.herder.Herder", category: "transcript")

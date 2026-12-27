@@ -135,7 +135,7 @@ private struct SessionPane: View {
                         EmptyState(symbol: "text.bubble", title: "No messages yet",
                                    message: "Send a message below to start.")
                     }
-                    ForEach(blocks) { block in
+                    ForEach(Repro.trimmed(blocks)) { block in
                         TranscriptBlockView(block: block, fleet: fleet, key: key, open: open)
                             .environment(\.findHighlight, find.highlight(block.id))
                             // In the content's space, which scrolling does not change: only

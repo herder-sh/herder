@@ -33,11 +33,13 @@ private struct MessageCopy: ViewModifier {
             }
         }
         .repro("hover") { $0.onHover { hovering = $0 } }
-        .contextMenu {
-            Button("Copy", systemImage: "doc.on.doc") { Clipboard.string = text }
-            Button("Select text", systemImage: "text.cursor") { selecting = true }
+        .repro("menu") { row in
+            row.contextMenu {
+                Button("Copy", systemImage: "doc.on.doc") { Clipboard.string = text }
+                Button("Select text", systemImage: "text.cursor") { selecting = true }
+            }
+            .sheet(isPresented: $selecting) { SelectTextSheet(text: text) }
         }
-        .sheet(isPresented: $selecting) { SelectTextSheet(text: text) }
         .environment(\.messageText, text)
         #else
         // A context menu here would take the long press from the selection, and lift the

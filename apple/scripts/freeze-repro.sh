@@ -63,8 +63,8 @@ run() { # <suspect switched off>
     -only-testing:herder-macOS-UITests/LongTranscriptUITests/testReproFreeze > "$out/run.log" 2>&1
 }
 began=$SECONDS
-for round in $(seq "${ROUNDS:-4}"); do
-  for off in ${VARIANTS:-none rowgeo target position none anchor hover}; do
+for round in $(seq "${ROUNDS:-6}"); do
+  for off in ${VARIANTS:-none hover work menu rowgeo,target,position,anchor,hover,work,menu}; do
     started=$(date "+%Y-%m-%d %H:%M:%S"); status=0
     fresh; t=$SECONDS; run "$off" || status=$?
     log show --start "$started" --style compact --predicate 'subsystem == "sh.herder.Herder" AND category == "transcript"' > "$out/case.log" 2>&1 || true
