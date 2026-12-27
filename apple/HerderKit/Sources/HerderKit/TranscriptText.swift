@@ -356,6 +356,18 @@ private extension Font.TextStyle {
     return CGSize(width: min(width, ceil(fit.width)), height: height)
 }
 
+extension NSTextContainer {
+    /// Shows at most `lineLimit` lines, telling the text view only of a change. Set again to what
+    /// it was, the container still has its view lay out again, which updates the row, which set it
+    /// again: one row out of view did that thousands of times and froze the app.
+    func limit(to lineLimit: Int?) {
+        let lines = lineLimit ?? 0
+        let mode: NSLineBreakMode = lineLimit == nil ? .byWordWrapping : .byTruncatingTail
+        if maximumNumberOfLines != lines { maximumNumberOfLines = lines }
+        if lineBreakMode != mode { lineBreakMode = mode }
+    }
+}
+
 #if os(iOS)
 /// A text view that only selects: sized to its text, laid out by SwiftUI, links opened by the
 /// environment's `openURL`.
@@ -384,8 +396,7 @@ private struct SelectableTextView: UIViewRepresentable {
     }
 
     func updateUIView(_ view: UITextView, context: Context) {
-        view.textContainer.maximumNumberOfLines = lineLimit ?? 0
-        view.textContainer.lineBreakMode = lineLimit == nil ? .byWordWrapping : .byTruncatingTail
+        view.textContainer.limit(to: lineLimit)
         context.coordinator.openURL = context.environment.openURL
         context.coordinator.message = context.environment.messageText
         context.coordinator.comment = comment
@@ -531,8 +542,7 @@ private struct SelectableTextView: NSViewRepresentable {
         Repro.note("update \(label)")
         (view as? CodeCopyTextView)?.comment = comment
         (view as? CodeCopyTextView)?.comments = context.environment.passageComments
-        view.textContainer?.maximumNumberOfLines = lineLimit ?? 0
-        view.textContainer?.lineBreakMode = lineLimit == nil ? .byWordWrapping : .byTruncatingTail
+        view.textContainer?.limit(to: lineLimit)
         context.coordinator.openURL = context.environment.openURL
         context.coordinator.message = context.environment.messageText
         context.coordinator.comment = comment
