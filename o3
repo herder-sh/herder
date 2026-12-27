@@ -1,0 +1,36 @@
+train/pr1387:apple/UITests/SessionKeyboardUITests.swift
+2-
+3-/// On iPhone a session opens on its transcript, not the keyboard, and dragging the transcript
+4-/// puts the keyboard away. Opens the session of `fake-host-1` waiting on an approval, against the
+5-/// fake daemons of `FakeFleetUITests`, pairing first unless an earlier test did.
+6-final class SessionKeyboardUITests: XCTestCase {
+7-    @MainActor
+8:    func testSessionOpensWithoutTheKeyboardAndDraggingTheTranscriptDismissesIt() throws {
+9-        let app = XCUIApplication()
+10-        try app.launchOnFakeFleet()
+11-
+12-        app.openWaitingTask()
+13-        // With the approval pinned, the transcript still shows.
+14-        let transcript = app.descendants(matching: .any)["transcript"].firstMatch
+15-        XCTAssertTrue(transcript.waitForExistence(timeout: 10))
+16-        XCTAssertTrue(app.buttons["Allow"].exists)
+17-        XCTAssertTrue(app.message("Run the tests.").isHittable)
+18-        XCTAssertFalse(app.keyboards.firstMatch.waitForExistence(timeout: 2), "the keyboard opened with the session")
+19-
+20-        app.descendants(matching: .any)["composer"].firstMatch.tap()
+21-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "tapping the prompt shows no keyboard")
+22-        // The keyboard leaves the pinned approval its Allow and Deny.
+23-        XCTAssertTrue(app.buttons["Allow"].isHittable, "the keyboard squeezed the approval to its header")
+24-        // Down through the keyboard, as a thumb would: it follows the drag and goes. The drag
+25-        // starts at the transcript's foot, just above the pinned card: with the keyboard up the
+26-        // rest of what is left of it can fall under the header.
+27-        transcript.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.92))
+28-            .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
+29-        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "dragging the transcript keeps the keyboard")
+30-    }
+31-}
+0a308ef47 2026-10-29 P17.6 · Apps: no more pairing codes (#525)
+e26fcf118 2026-10-26 Fix the iOS UI tests: open tasks from the Board, show empty Chats (#454)
+0fdd3d2ee 2026-10-10 iOS · Fix layout glitches found walking the app (#344)
+9df1ba15e 2026-10-10 Select and copy any part of a transcript message on iOS (#340)
+4ec640b9e 2026-10-05 Make the iOS UI tests reliable in CI (#246)
