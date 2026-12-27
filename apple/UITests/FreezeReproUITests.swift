@@ -24,21 +24,15 @@ final class FreezeReproUITests: XCTestCase {
             app.buttons["Send"].tap()
         }
         send("Stream rounds.")
-        sleep(3)
-        transcript.swipeDown(velocity: .fast)
+        sleep(2)
         let pill = app.buttons["transcript-new"]
-        if pill.waitForExistence(timeout: 5) { pill.tap() }
-        _ = app.buttons["Interrupt"].firstMatch.waitForNonExistence(timeout: 60)
-        for cycle in 1...4 {
-            send("delivered \(cycle)")
-            for _ in 0..<3 { transcript.swipeDown(velocity: .fast) }
-            send("after scrolling up \(cycle)")
-            transcript.swipeDown(velocity: .fast)
-            transcript.swipeUp(velocity: .fast)
-            XCUIDevice.shared.press(.home)
-            sleep(2)
-            app.activate()
-            XCTAssertTrue(composer.waitForExistence(timeout: 20), "gone after the background")
+        // As in the test that froze: up while the turn streams, and back to its end by the arrow.
+        for cycle in 1...8 {
+            for _ in 0..<5 { transcript.swipeDown(velocity: .fast) }
+            XCTAssertTrue(pill.waitForExistence(timeout: 20), "no arrow, cycle \(cycle)")
+            pill.tap()
+            XCTAssertTrue(pill.waitForNonExistence(timeout: 20), "the arrow stayed, cycle \(cycle)")
+            sleep(1)
         }
     }
 }

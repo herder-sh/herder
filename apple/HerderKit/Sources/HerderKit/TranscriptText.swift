@@ -400,7 +400,10 @@ private struct SelectableTextView: UIViewRepresentable {
         return view
     }
 
+    private var label: String { "\(text.length):\(text.string.prefix(24).replacingOccurrences(of: "\n", with: " "))" }
+
     func updateUIView(_ view: UITextView, context: Context) {
+        Repro.note("update \(label) of \(context.environment.reproRow)")
         view.textContainer.limit(to: lineLimit)
         context.coordinator.openURL = context.environment.openURL
         context.coordinator.message = context.environment.messageText
@@ -413,7 +416,9 @@ private struct SelectableTextView: UIViewRepresentable {
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
-        fit(text, in: proposal, lineLimit: lineLimit)
+        let size = fit(text, in: proposal, lineLimit: lineLimit)
+        Repro.note("fit \(label) of \(context.environment.reproRow) in \(String(describing: proposal.width)) is \(size)")
+        return size
     }
 
     @MainActor final class Coordinator: NSObject, UITextViewDelegate {

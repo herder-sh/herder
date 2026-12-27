@@ -2,9 +2,9 @@ name: freeze-compare
 # Throwaway, for #1514. Never merge.
 on:
   push:
-    branches: [p-1514-row-compare]
+    branches: [p-1514-ios-repro]
 concurrency:
-  group: row-compare
+  group: ios-repro
   cancel-in-progress: true
 permissions:
   contents: read
@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        copy: [mac, mac-2]
+        copy: [ios-1, ios-2]
     timeout-minutes: 130
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
