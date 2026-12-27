@@ -180,7 +180,7 @@ jobs:
     # runner took it), and each shard then took a runner to fail on the missing artifact.
     if: ${{ !cancelled() && needs.ios-build.result == 'success' }}
     runs-on: ${{ vars.MAC_RUNNER != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.MAC_RUNNER) || 'macos-latest' }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -218,9 +218,10 @@ jobs:
           # waits: the picker then shows only "Loading...". Opening Photos loads it now.
           xcrun simctl launch "$device" com.apple.mobileslideshow
       - name: Test the iOS app on a simulator against the fake daemons
-        # A UI test that loses its way can leave xcodebuild waiting forever. A healthy shard takes 5
-        # to 8 minutes, writing the result bundle included, so stop at 20.
-        timeout-minutes: 20
+        # A UI test that loses its way can leave xcodebuild waiting forever. A healthy shard takes
+        # 10 to 15 minutes, writing the result bundle included, and up to 20 on a slow runner, so
+        # stop at 35.
+        timeout-minutes: 35
         env:
           ONLY_TESTING: ${{ matrix.only }}
         run: |
