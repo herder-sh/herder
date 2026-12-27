@@ -312,13 +312,24 @@ extension Fleet {
     /// `hostname` when its link names one. Machines that serve no web hostname, or know no
     /// such code, are passed over.
     func browserRequest(code: String, hostname: String? = nil) async throws -> ApprovalRequest {
-        for machine in machines where machine.connection == .connected {
+        let hubs = machines.filter { $0.connection == .connected }.map(\.hostId)
+        return try await Self.browserRequest(code: code, hostname: hostname, on: hubs) { hub in
+            try await client.send(hostId: hub, command: .inspectBrowserLogin(code: code))
+        }
+    }
+
+    /// The same, by what `inspect` hears from each of `hubs` in turn.
+    static func browserRequest(code: String, hostname: String?, on hubs: [HostId],
+                               inspect: (HostId) async throws -> CommandResult) async throws -> ApprovalRequest {
+        var lockedOut: HerderError?
+        for hub in hubs {
             let answer: CommandResult?
             do {
-                answer = try await client.send(hostId: machine.hostId, command: .inspectBrowserLogin(code: code))
+                answer = try await inspect(hub)
             } catch HerderError.Rejected(let info) where info.code == .conflict {
-                // Too many wrong codes: the hub says to wait, and another code would not help.
-                throw HerderError.Rejected(info: info)
+                // Too many wrong codes: the hub says to wait, but another may know this one.
+                lockedOut = lockedOut ?? HerderError.Rejected(info: info)
+                continue
             } catch {
                 answer = nil
             }
@@ -326,10 +337,10 @@ extension Fleet {
                   hostname == nil || hostname == host
             else { continue }
             return ApprovalRequest(kind: .browser, name: host, code: code, fingerprint: "", hosts: [],
-                                   browser: .init(hostId: machine.hostId, client: browser, expiresAt: expiresAt,
+                                   browser: .init(hostId: hub, client: browser, expiresAt: expiresAt,
                                                   startedAt: startedAt))
         }
-        throw HerderError.Local(detail: "No hub of yours has a browser waiting with \(ApprovalRequest.halves(code)). Check the code, or start again in the browser.")
+        throw lockedOut ?? HerderError.Local(detail: "No hub of yours has a browser waiting with \(ApprovalRequest.halves(code)). Check the code, or start again in the browser.")
     }
 
     /// Signs this device in to the machine at `hosts` with `authenticator`'s passkey, as the

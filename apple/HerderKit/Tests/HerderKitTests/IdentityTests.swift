@@ -52,6 +52,23 @@ struct ApprovalTests {
         }
     }
 
+    @Test func aLockedOutHubDoesNotHideTheOneThatKnowsTheCode() async throws {
+        let locked = HerderError.Rejected(info: ErrorInfo(code: .conflict, message: "too many wrong codes; wait"))
+        let find = { (hubs: [HostId]) in
+            try await Fleet.browserRequest(code: "MNPA-QRRW", hostname: nil, on: hubs) { hub in
+                if hub == "locked" { throw locked }
+                guard hub == "knows" else {
+                    throw HerderError.Rejected(info: ErrorInfo(code: .notFound, message: "no browser waits"))
+                }
+                return .browserLoginRequest(hostname: "hub.example.test", client: "Safari on macOS",
+                                            startedAt: nil, expiresAt: "2026-10-29T12:10:00Z")
+            }
+        }
+        #expect(try await find(["locked", "other", "knows"]).browser?.hostId == "knows")
+        // Its word to wait counts only when no other knows the code.
+        await #expect(throws: locked) { _ = try await find(["locked", "other"]) }
+    }
+
     /// A terminal's login as its machine tells of it.
     static func login(_ login: HerderKit.ApprovalRequest.Login?) -> HerderKit.ApprovalRequest {
         HerderKit.ApprovalRequest(kind: .login, name: "trash-can-01", code: "K7Q4PD", fingerprint: fingerprint,

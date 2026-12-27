@@ -1,11 +1,20 @@
 //! What an approval shows of the login it approves: which device waits, from where and since
-//! when, as its machine recorded them, before the passkey signs.
+//! when, as its machine recorded them, before the passkey signs. And finding the hub a browser
+//! waits on.
 
+use std::pin::pin;
+use std::time::Duration;
+
+use futures_util::future::{Either, select};
 use herder_client_core::Error;
-use herder_protocol::{CommandResult, ErrorCode, LoginRoute, Timestamp};
+use herder_protocol::{CommandResult, ErrorCode, HostId, LoginRoute, Timestamp};
 use jiff::tz::TimeZone;
 
 use crate::hub::ago;
+use crate::people;
+
+/// Time a machine gets to say what waits with a code.
+pub const LOOK_UP_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// What every approval of a sign-in advises.
 pub const ADVICE: &str = "Approve only a login you started just now.";
@@ -103,11 +112,145 @@ pub fn started(at: Timestamp, now: Timestamp, tz: &TimeZone) -> String {
     format!("{clock} ({age})")
 }
 
+/// `answer`, or why there is none once `limit` is over.
+pub async fn in_time(
+    answer: impl Future<Output = Result<CommandResult, Error>>,
+    limit: impl Future<Output = ()>,
+) -> Result<CommandResult, Error> {
+    match select(pin!(answer), pin!(limit)).await {
+        Either::Left((answer, _)) => answer,
+        Either::Right(_) => Err(Error::Local {
+            message: "The machine didn't answer in time. Check that it's on and connected, then \
+                      try again."
+                .to_owned(),
+        }),
+    }
+}
+
+/// A browser waiting to sign in to a hub's web hostname, as the hub describes it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BrowserRequest {
+    pub host: HostId,
+    pub hostname: String,
+    /// "Safari on macOS".
+    pub client: String,
+    pub code: String,
+    /// When it asked; none from a hub too old to tell.
+    pub started_at: Option<Timestamp>,
+    pub expires_at: Timestamp,
+}
+
+/// The browser waiting with `code` on one of `hosts`, on `hostname` when given, by what
+/// `inspect` hears from each in turn.
+pub async fn find_browser<F>(
+    hosts: impl IntoIterator<Item = HostId>,
+    code: &str,
+    hostname: Option<&str>,
+    inspect: impl Fn(HostId) -> F,
+) -> Result<BrowserRequest, String>
+where
+    F: Future<Output = Result<CommandResult, Error>>,
+{
+    let mut untold = None;
+    for host in hosts {
+        match inspect(host.clone()).await {
+            Ok(CommandResult::BrowserLoginRequest {
+                hostname: name,
+                client,
+                started_at,
+                expires_at,
+            }) if hostname.is_none_or(|h| h == name) => {
+                return Ok(BrowserRequest {
+                    host,
+                    hostname: name,
+                    client,
+                    code: code.to_owned(),
+                    started_at,
+                    expires_at,
+                });
+            }
+            // It didn't say whether it knows the code: too many wrong ones, so it says to
+            // wait, or no answer in time. Another hub may still know it.
+            Err(Error::Rejected { info }) if info.code == ErrorCode::Conflict => {
+                untold.get_or_insert(info.message);
+            }
+            Err(Error::Local { message }) => {
+                untold.get_or_insert(message);
+            }
+            _ => {}
+        }
+    }
+    Err(untold.unwrap_or_else(|| {
+        format!(
+            "No hub of yours has a browser waiting with {}. Check the code, or start again in \
+             the browser.",
+            people::halves(code)
+        )
+    }))
+}
+
 #[cfg(test)]
 mod tests {
+    use std::future::{pending, ready};
+
+    use futures_util::FutureExt;
     use herder_protocol::ErrorInfo;
 
     use super::*;
+
+    const LOCKED: &str = "too many wrong codes; wait";
+
+    /// Looks `MNPAQRRW` up on hubs that answer as they are called: "locked" that too many
+    /// wrong codes came, "knows" with the browser, any other that nothing waits.
+    fn find(hubs: &[&str], hostname: Option<&str>) -> Result<BrowserRequest, String> {
+        let hubs = hubs.iter().map(|hub| HostId::new(*hub));
+        let refusal = |code, message: &str| {
+            Err(Error::Rejected {
+                info: ErrorInfo {
+                    code,
+                    message: message.into(),
+                },
+            })
+        };
+        find_browser(hubs, "MNPAQRRW", hostname, |host| {
+            ready(match host.as_str() {
+                "locked" => refusal(ErrorCode::Conflict, LOCKED),
+                "knows" => Ok(CommandResult::BrowserLoginRequest {
+                    hostname: "hub.example.test".into(),
+                    client: "Safari on macOS".into(),
+                    started_at: None,
+                    expires_at: at("12:10:00"),
+                }),
+                _ => refusal(ErrorCode::NotFound, "no browser waits"),
+            })
+        })
+        .now_or_never()
+        .unwrap()
+    }
+
+    #[test]
+    fn a_locked_out_hub_does_not_hide_the_one_that_knows_the_code() {
+        let found = find(&["locked", "other", "knows"], None).unwrap();
+        assert_eq!(found.host, HostId::new("knows"));
+        assert_eq!(found.hostname, "hub.example.test");
+        // Its word to wait counts only when no other knows the code.
+        assert_eq!(find(&["locked", "other"], None).unwrap_err(), LOCKED);
+        assert_eq!(
+            find(&["locked", "knows"], Some("else.example.test")).unwrap_err(),
+            LOCKED
+        );
+        let none = find(&["other"], None).unwrap_err();
+        assert!(none.starts_with("No hub of yours"), "{none}");
+    }
+
+    #[test]
+    fn a_look_up_ends_when_the_machine_does_not_answer() {
+        let away = in_time(pending(), ready(())).now_or_never().unwrap();
+        let why = away.unwrap_err().to_string();
+        assert!(why.contains("didn't answer in time"), "{why}");
+        let answered = in_time(ready(Ok(CommandResult::Applied)), pending());
+        assert!(answered.now_or_never().unwrap().is_ok());
+    }
 
     fn at(time: &str) -> Timestamp {
         format!("2026-10-03T{time}Z").parse().unwrap()

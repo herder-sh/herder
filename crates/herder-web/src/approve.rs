@@ -12,11 +12,11 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 
 use crate::app::Ctx;
-use crate::fleet_people::{self, BrowserRequest};
+use crate::fleet_people;
 use crate::people;
 use crate::sheet::{Callout, Sheet, Working};
 use crate::sign_in;
-use crate::waiting::{self, Waiting};
+use crate::waiting::{self, BrowserRequest, Waiting};
 
 /// What an approval approves.
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -8,7 +8,7 @@ use futures_util::future::join_all;
 use herder_client_core::{ConnectionState, Error, Machine};
 use herder_protocol::{
     CommandBody, CommandResult, ErrorCode, HostId, PasskeyAssertion, PasskeyChallenge,
-    PasskeyCreation, PasskeyKey, PersonCard, PersonId, PersonInfo, PersonPasskey, Role, Timestamp,
+    PasskeyCreation, PasskeyKey, PersonCard, PersonId, PersonInfo, PersonPasskey, Role,
 };
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -16,7 +16,7 @@ use leptos::task::spawn_local;
 use crate::app::Ctx;
 use crate::people::{self, Column, Device, Directory, Minted, People, Person};
 use crate::sign_in_words::describe;
-use crate::waiting::Waiting;
+use crate::waiting::{self, BrowserRequest, Waiting};
 
 /// What the machines said of their people, for a page to draw.
 #[derive(Clone, Copy)]
@@ -456,7 +456,7 @@ pub async fn waiting_login(ctx: &Ctx, host: &HostId, code: &str) -> Result<Waiti
     let inspect = CommandBody::InspectLogin {
         code: code.to_owned(),
     };
-    Waiting::read(ctx.client.send(host.clone(), inspect).await).map_err(describe)
+    Waiting::read(look_up(ctx, host.clone(), inspect).await).map_err(describe)
 }
 
 /// Signs in the terminal waiting with `code` on `host` as you.
@@ -469,67 +469,32 @@ pub async fn approve_login(ctx: &Ctx, host: &HostId, code: &str) -> Result<(), S
     .map(drop)
 }
 
-/// A browser waiting to sign in to a hub's web hostname, as the hub describes it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct BrowserRequest {
-    pub host: HostId,
-    pub hostname: String,
-    /// "Safari on macOS".
-    pub client: String,
-    pub code: String,
-    /// When it asked; none from a hub too old to tell.
-    pub started_at: Option<Timestamp>,
-    pub expires_at: Timestamp,
-}
-
 /// The browser waiting with `code` on one of your hubs: on `hostname` when its link names one.
 pub async fn browser_request(
     ctx: &Ctx,
     code: &str,
     hostname: Option<&str>,
 ) -> Result<BrowserRequest, String> {
-    for machine in ctx.client.machines() {
-        if machine.connection != ConnectionState::Connected {
-            continue;
-        }
-        let answer = ctx
-            .client
-            .send(
-                machine.host_id.clone(),
-                CommandBody::InspectBrowserLogin {
-                    code: code.to_owned(),
-                },
-            )
-            .await;
-        if let Ok(CommandResult::BrowserLoginRequest {
-            hostname: name,
-            client,
-            started_at,
-            expires_at,
-        }) = &answer
-            && hostname.is_none_or(|h| h == name)
-        {
-            return Ok(BrowserRequest {
-                host: machine.host_id,
-                hostname: name.clone(),
-                client: client.clone(),
-                code: code.to_owned(),
-                started_at: *started_at,
-                expires_at: *expires_at,
-            });
-        }
-        // Too many wrong codes: the hub says to wait, and another code would not help.
-        if let Err(Error::Rejected { info }) = answer
-            && info.code == ErrorCode::Conflict
-        {
-            return Err(info.message);
-        }
-    }
-    Err(format!(
-        "No hub of yours has a browser waiting with {}. Check the code, or start again in the \
-         browser.",
-        people::halves(code)
-    ))
+    let connected = ctx
+        .client
+        .machines()
+        .into_iter()
+        .filter(|machine| machine.connection == ConnectionState::Connected)
+        .map(|machine| machine.host_id);
+    waiting::find_browser(connected, code, hostname, |host| {
+        let inspect = CommandBody::InspectBrowserLogin {
+            code: code.to_owned(),
+        };
+        look_up(ctx, host, inspect)
+    })
+    .await
+}
+
+/// `host`'s answer to `inspect`, which must come in time: `send` waits for a machine that is
+/// away until it is back.
+async fn look_up(ctx: &Ctx, host: HostId, inspect: CommandBody) -> Result<CommandResult, Error> {
+    let limit = gloo_timers::future::sleep(waiting::LOOK_UP_TIMEOUT);
+    waiting::in_time(ctx.client.send(host, inspect), limit).await
 }
 
 /// Signs the browser of `request` in as you.
