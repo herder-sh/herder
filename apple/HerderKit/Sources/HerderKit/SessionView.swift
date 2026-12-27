@@ -706,6 +706,8 @@ private struct FollowsEnd: ViewModifier {
     /// Set only to take the view back to the content's end from past it, and cleared once the
     /// view has moved: held, the scroll view took the view back to that offset as content came.
     @State private var position = ScrollPosition()
+    /// The move the last layout asked for, made once it is done; see `move(_:landed:)`.
+    @State private var afterLayout = AfterLayout()
 
     /// The reader's hand moved the transcript a moment ago. On the Mac a wheel's scroll phase
     /// can end before the view has moved, or as it moves with a block that comes: the move
@@ -720,6 +722,28 @@ private struct FollowsEnd: ViewModifier {
     private func clamp(to state: TranscriptScrollState) {
         movedAt = .now
         position.scrollTo(y: state.endOffset)
+    }
+
+    /// Makes the move a layout asked for, once that layout is done. Moved from the geometry's
+    /// action, the scroll view lays out again within the same update, the lazy stack measures
+    /// other rows and guesses another height, and the action asks for another move: iOS killed
+    /// the app with its main thread still in there after 10 s.
+    ///
+    /// `landed` is where `position` stood as the view moved: a clamp has moved it, so its offset
+    /// is let go of, unless another move has been asked for since.
+    private func move(_ move: TranscriptScrollState.Move, landed: ScrollPosition) {
+        if landed.y != nil, position == landed { position = ScrollPosition() }
+        // The reader may have taken the transcript, or the layout settled, since.
+        guard !scrolling, let state = latest.state, !state.fits else { return }
+        switch move {
+        case .none: break
+        case .toEnd:
+            if follows && !handJustMoved { toEnd() }
+        case .exact:
+            if follows && !handJustMoved && state.shortOfEnd { clamp(to: state) }
+        case .clamp:
+            if state.pastEnd { clamp(to: state) }
+        }
     }
 
     /// To the end row; and if that lands short of the end, as it can on the stack's guess of
@@ -894,8 +918,10 @@ private struct FollowsEnd: ViewModifier {
                 Repro.note("scroll \(state)")
                 log.geometry(state, blocks: blocks.count, key: key)
                 latest.state = state
-                // A clamp has moved the view: let go of its offset.
-                if position.y != nil { position = ScrollPosition() }
+                let landed = position
+                var asked = TranscriptScrollState.Move.none
+                // Nothing here moves the view: this runs within the layout. See `move`.
+                defer { afterLayout.run { [asked] in move(asked, landed: landed) } }
                 checkPlaceSoon()
                 guard !scrolling else { return }
                 #if os(macOS)
@@ -916,18 +942,16 @@ private struct FollowsEnd: ViewModifier {
                     next = TranscriptScrollState.Follow(follows: true, move: .toEnd)
                 }
                 follows = next.follows
-                switch next.move {
-                case .none: break
-                case .toEnd where handJustMoved:
+                if next.move == .toEnd && handJustMoved {
                     follows = false
-                case .toEnd: toEnd()
-                case .exact: clamp(to: state)
-                case .clamp:
-                    // Past the content's end, blank: what the owner's transcript did. Told, then
-                    // mended.
-                    log.pastEnd(state, shrank: state.shrankFromUnder(old), blocks: blocks.count, key: key)
-                    clamp(to: state)
+                    return
                 }
+                // Past the content's end, blank: what the owner's transcript did. Told, then
+                // mended.
+                if next.move == .clamp {
+                    log.pastEnd(state, shrank: state.shrankFromUnder(old), blocks: blocks.count, key: key)
+                }
+                asked = next.move
             }
             .onChange(of: follows) { _, follows in
                 log.atEnd(follows, blocks: blocks.count, key: key)
@@ -982,6 +1006,24 @@ private struct FollowsEnd: ViewModifier {
 @MainActor private func onMainRunLoop(after delay: TimeInterval, _ body: @escaping @MainActor () -> Void) {
     let timer = Timer(timeInterval: delay, repeats: false) { _ in MainActor.assumeIsolated { body() } }
     RunLoop.main.add(timer, forMode: .common)
+}
+
+/// Runs what a layout asks for once that layout is done, on the main run loop's next turn, and
+/// only the last thing asked for by then: a layout that keeps asking gets one a turn, between
+/// which the app draws and answers.
+@MainActor final class AfterLayout {
+    private var next: (@MainActor () -> Void)?
+
+    func run(_ body: @escaping @MainActor () -> Void) {
+        let waiting = next != nil
+        next = body
+        guard !waiting else { return }
+        onMainRunLoop(after: 0) {
+            let body = self.next
+            self.next = nil
+            body?()
+        }
+    }
 }
 
 /// Whether the transcript's view moves now, kept where setting it redraws nothing.
