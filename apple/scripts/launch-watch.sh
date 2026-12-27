@@ -26,9 +26,29 @@ xcodebuild build -quiet -skipPackagePluginValidation -project apple/herder.xcode
 app=$(find "$derived/Build/Products/Release-watchsimulator" -maxdepth 1 -name '*.app' | head -1)
 [ -d "$app" ] || { echo "no watch app built"; exit 1; }
 
+# Prints why the app with PID $1 may have ended: what the system logged on it, and the crash reports
+# newer than $2, which can take a while to land.
+explain() {
+  local pid=$1 since=$2 found=""
+  echo "--- the system's log on the app"
+  xcrun simctl spawn "$watch" log show --last 3m --style compact \
+    --predicate "process != \"herder\" AND (eventMessage CONTAINS \"$bundle\" OR eventMessage CONTAINS \"$pid\")" |
+    grep -iE 'terminat|exit|kill|crash|jetsam|watchdog|suspend' | tail -60 || true
+  for _ in 1 2 3 4 5 6; do
+    found=$(find "$reports" -newer "$since" -name '*.ips' 2>/dev/null || true)
+    [ -z "$found" ] || break
+    sleep 5
+  done
+  [ -n "$found" ] || { echo "no crash report within 30 seconds"; return 0; }
+  while read -r report; do
+    echo "--- $report"
+    cat "$report"
+  done <<<"$found"
+}
+
 # Launches the app and fails if it is gone after ten seconds.
 launch() {
-  local label=$1 since result attempt pid
+  local label=$1 since result attempt pid alive=""
   since=$(mktemp)
   xcrun simctl bootstatus "$watch" -b >/dev/null || return 1
   for attempt in 1 2 3; do
@@ -52,20 +72,26 @@ launch() {
     return 1
   fi
   sleep 10
+  # Looked at before the log is printed, which takes up to half a minute on a busy runner.
+  if kill -0 "$pid" 2>/dev/null; then alive=1; fi
   echo "--- the app's log ($label)"
   xcrun simctl spawn "$watch" log show --last 1m --style compact --predicate 'process == "herder"' | tail -40 || true
+  if [ -z "$alive" ]; then
+    echo "::error::the watch app died at launch ($label)"
+    explain "$pid" "$since"
+    return 1
+  fi
+  echo "the watch app runs ($label)"
   if kill -0 "$pid" 2>/dev/null; then
     xcrun simctl terminate "$watch" "$bundle" 2>/dev/null || true
-    echo "the watch app runs ($label)"
-    return 0
+  else
+    echo "::warning::the watch app ran for ten seconds, then ended while its log was printed ($label)"
+    explain "$pid" "$since"
+    if [ -n "$(find "$reports" -newer "$since" -name 'herder*.ips' 2>/dev/null)" ]; then
+      echo "::error::the watch app crashed ($label)"
+      return 1
+    fi
   fi
-  echo "::error::the watch app died at launch ($label)"
-  sleep 5 # the crash report lands moments later
-  find "$reports" -newer "$since" -name '*.ips' 2>/dev/null | while read -r report; do
-    echo "--- $report"
-    cat "$report"
-  done
-  return 1
 }
 
 status=0
