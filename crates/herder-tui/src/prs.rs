@@ -12,7 +12,8 @@ use crate::session::SessionKey;
 /// What the PR keys ask for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PrAction {
-    /// Focus the PR strip of the open session, opening the selected session first.
+    /// Focus the PR strip of the open session, opening the selected session, or the selected
+    /// PR's, first.
     FocusStrip,
     /// Show or hide every session's PRs in the main pane.
     ToggleAll,
@@ -117,8 +118,11 @@ impl App {
     /// Carries out one PR action.
     pub fn act_pr(&mut self, action: PrAction) -> Vec<Effect> {
         match action {
+            PrAction::FocusStrip if self.focus == Focus::AllPrs => {
+                return self.act_pr(PrAction::OpenSession);
+            }
             PrAction::FocusStrip => {
-                if self.focus == Focus::Sessions || self.focus == Focus::AllPrs {
+                if self.focus == Focus::Sessions {
                     self.act(Action::Open);
                     // For its PRs, not its prompt.
                     self.focus = Focus::Transcript;
@@ -510,6 +514,17 @@ mod tests {
         press(&mut app, KeyCode::Char('P'));
         press(&mut app, KeyCode::Char('P'));
         assert_eq!(app.focus, Focus::Transcript);
+    }
+
+    #[test]
+    fn p_in_the_cross_session_view_opens_the_selected_prs_session() {
+        let mut app = fake::with_prs();
+        app.open_key(key("h1", "s2"));
+        app.act_pr(PrAction::ToggleAll);
+        press(&mut app, KeyCode::Char('G'));
+        press(&mut app, KeyCode::Char('p'));
+        assert_eq!(app.open, Some(key("h1", "s3")));
+        assert_eq!(app.focus, Focus::Prs);
     }
 
     /// `x` there unlinks from the session just opened, so it must be the PR's own.

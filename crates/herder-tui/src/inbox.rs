@@ -10,8 +10,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use ratatui::style::Style;
 use ratatui_textarea::TextArea;
 
-use crate::action::Action;
-use crate::app::{App, Effect, Focus, Row};
+use crate::app::{App, Effect, Focus};
 use crate::compose::Origin;
 use crate::session::{PendingApproval, PendingQuestion, Session, SessionKey};
 
@@ -411,9 +410,7 @@ impl App {
                     return Vec::new();
                 };
                 self.inbox.answer = None;
-                self.reveal(&key);
-                self.choose_row(Row::Session { key, depth: 0 });
-                return self.act(Action::Open);
+                self.open_key(key);
             }
         }
         Vec::new()
@@ -435,7 +432,7 @@ mod tests {
     use ratatui::crossterm::event::KeyModifiers;
 
     use super::*;
-    use crate::app::Msg;
+    use crate::app::{Msg, Row};
     use crate::fake::{self, at, key, multi_select, question, to_primary, type_text, update};
 
     fn press(app: &mut App, code: KeyCode) -> Vec<Effect> {
@@ -747,6 +744,19 @@ mod tests {
         assert!(app.notice.is_some());
         press(&mut app, KeyCode::Esc);
         assert_eq!(app.focus, Focus::Sessions);
+    }
+
+    /// The sidebar leaves out the helpers of the person's agent.
+    #[test]
+    fn opening_a_request_of_a_session_the_sidebar_leaves_out_opens_it() {
+        let mut app = fake::personal_agent();
+        let asks = vec![fake::approval("r1", "Run the tests")];
+        fake::feed(&mut app, "v", "h1", update("h1", 9, asks, vec![]));
+        press(&mut app, KeyCode::Char('I'));
+        assert_eq!(app.focus, Focus::Inbox);
+        press(&mut app, KeyCode::Char('l'));
+        assert_eq!(app.open, Some(key("v", "h1")));
+        assert_eq!(app.focus, Focus::Transcript);
     }
 
     #[test]
