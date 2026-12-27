@@ -1934,7 +1934,7 @@ fn script(dir: &Path, account: &str, text: &str, turn_id: &TurnId) -> Result<Vec
         NEXT_STEP => return Ok(work(turn_id, BUSY_ROUNDS, 0)),
         KEEP_GOING => return Ok(work(turn_id, 3600, 1000)),
         SLOW_STEP => return Ok(work(turn_id, BUSY_ROUNDS, 1000)),
-        STREAM => return Ok(work(turn_id, 900, 200)),
+        STREAM => return Ok(work(turn_id, 900, 10)),
         AUDIT => return Ok(audit(turn_id)),
         _ => {}
     }

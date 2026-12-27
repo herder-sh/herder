@@ -41,35 +41,40 @@ cp -R "$derived/Build/Products/Debug/herder.app" "$app"
 /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier sh.herder.Herder.UITestsApp" "$app/Contents/Info.plist"
 codesign --force --deep --sign - --entitlements "$entitlements" "$app"
 
-# The daemons run until their stdin closes: when this script exits.
-exec 3> >(env -u GIT_CONFIG_COUNT -u HERDER_SESSION_ID "$daemon" --long > "$out/fake_daemon.out")
-for _ in $(seq 180); do [ "$(wc -l < "$out/fake_daemon.out")" -ge 2 ] && break; sleep 1; done
-[ "$(wc -l < "$out/fake_daemon.out")" -ge 2 ] || { echo "the fake daemons did not start" >&2; exit 1; }
+# A fresh demo session for each case: the freeze needs the long turn near the end.
+fresh() {
+  exec 3>&- || true
+  sleep 1
+  : > "$out/fake_daemon.out"
+  exec 3> >(env -u GIT_CONFIG_COUNT -u HERDER_SESSION_ID "$daemon" --long > "$out/fake_daemon.out")
+  for _ in $(seq 180); do [ "$(wc -l < "$out/fake_daemon.out")" -ge 2 ] && return; sleep 1; done
+  echo "the fake daemons did not start" >&2; exit 1
+}
 
 # One launch per case, the variants taking turns, so a slow spell of the runner hits all alike.
-run() { # <suspect switched off> <test>
+run() { # <suspect switched off>
   rm -rf "$out/tests.xcresult"
   TEST_RUNNER_HERDER_APP=$app TEST_RUNNER_HERDER_REPRO=$1 \
   TEST_RUNNER_HERDER_PAIR_LINK=$(head -1 "$out/fake_daemon.out") \
   TEST_RUNNER_HERDER_PASSKEY=$(sed -n 2p "$out/fake_daemon.out") \
-    perl -e 'alarm shift; exec @ARGV' "${3:-240}" xcodebuild test-without-building -quiet -project apple/herder.xcodeproj \
+    perl -e 'alarm shift; exec @ARGV' 300 xcodebuild test-without-building -quiet -project apple/herder.xcodeproj \
     -scheme herder-macOS-UITests -destination "platform=macOS" -derivedDataPath "$derived" \
-    -resultBundlePath "$out/tests.xcresult" "-only-testing:herder-macOS-UITests/LongTranscriptUITests/$2" > "$out/run.log" 2>&1
+    -resultBundlePath "$out/tests.xcresult" -only-testing:herder-macOS-UITests/LongTranscriptUITests/testReproAStream \
+    -only-testing:herder-macOS-UITests/LongTranscriptUITests/testReproFreeze > "$out/run.log" 2>&1
 }
 began=$SECONDS
-run "" testReproStream 480 && echo "stream: ok" || { echo "stream: failed"; tail -40 "$out/run.log"; }
-for round in $(seq "${ROUNDS:-5}"); do
-  for off in ${VARIANTS:-none rowgeo target position anchor hover}; do
-    started=$(date "+%Y-%m-%d %H:%M:%S"); t=$SECONDS; status=0
-    run "$off" testReproFreeze || status=$?
+for round in $(seq "${ROUNDS:-4}"); do
+  for off in ${VARIANTS:-none rowgeo target position none anchor hover}; do
+    started=$(date "+%Y-%m-%d %H:%M:%S"); status=0
+    fresh; t=$SECONDS; run "$off" || status=$?
     log show --start "$started" --style compact --predicate 'subsystem == "sh.herder.Herder" AND category == "transcript"' > "$out/case.log" 2>&1 || true
     if grep -q "REPRO froze" "$out/case.log"; then r=FROZE; elif [ $status = 0 ]; then r=passed; else r="failed($status)"; fi
     echo "RESULT round=$round off=$off $r $((SECONDS - t))s"
     if [ "$r" != passed ]; then
       cp "$out/case.log" "$out/case-$round-$off.log"
-      grep -vE "phase=" "$out/case.log" | tail -4 | cut -c1-330
+      grep -vE "phase=" "$out/case.log" | tail -3 | cut -c1-330
       [ "$r" = FROZE ] || xcrun xcresulttool get test-results summary --path "$out/tests.xcresult" 2>/dev/null | jq -r '.testFailures[]?.failureText' | head -5
     fi
-    [ $((SECONDS - began)) -lt "${LIMIT:-3000}" ] || { echo "out of time"; exit 0; }
+    [ $((SECONDS - began)) -lt "${LIMIT:-3600}" ] || { echo "out of time"; exit 0; }
   done
 done

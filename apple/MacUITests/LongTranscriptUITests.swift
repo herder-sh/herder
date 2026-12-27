@@ -47,13 +47,14 @@ final class LongTranscriptUITests: XCTestCase {
     }
 
     /// #1514: a whole streamed turn, as the runs that froze had before them.
-    func testReproStream() throws {
+    func testReproAStream() throws {
         zoom()
         try open(Self.session)
         XCTAssertTrue(rounds.firstMatch.waitForExistence(timeout: 30), "no rounds in the long session")
         send(Self.stream)
         XCTAssertTrue(app.buttons["Interrupt"].firstMatch.waitForExistence(timeout: 10), "the turn did not start")
-        XCTAssertTrue(app.buttons["Interrupt"].firstMatch.waitForNonExistence(timeout: 300), "the turn did not end")
+        XCTAssertTrue(app.buttons["Interrupt"].firstMatch.waitForNonExistence(timeout: 120), "the turn did not end")
+        Thread.sleep(forTimeInterval: 2)
     }
 
     /// #1514: the steps up to the scroll that froze.
