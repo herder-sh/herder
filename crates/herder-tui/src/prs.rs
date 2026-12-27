@@ -158,9 +158,7 @@ impl App {
             PrAction::OpenSession => {
                 if let Some((key, _)) = self.selected_pr() {
                     let key = key.clone();
-                    let row = Row::Session { key, depth: 0 };
-                    self.choose_row(row);
-                    self.act(Action::Open);
+                    self.open_key(key);
                     self.prs.strip = 0;
                     self.focus = Focus::Prs;
                 }
@@ -512,6 +510,36 @@ mod tests {
         press(&mut app, KeyCode::Char('P'));
         press(&mut app, KeyCode::Char('P'));
         assert_eq!(app.focus, Focus::Transcript);
+    }
+
+    /// `x` there unlinks from the session just opened, so it must be the PR's own.
+    #[test]
+    fn the_cross_session_view_opens_the_session_of_a_folded_childs_pr() {
+        let mut app = fake::with_prs();
+        app.open_key(key("h1", "s2"));
+        app.folded.insert(key("h1", "s2"));
+        app.act_pr(PrAction::ToggleAll);
+        assert_eq!(app.focus, Focus::AllPrs);
+        press(&mut app, KeyCode::Char('G'));
+        press(&mut app, KeyCode::Char('l'));
+        assert_eq!(app.open, Some(key("h1", "s3")));
+        assert_eq!(app.focus, Focus::Prs);
+        assert_eq!(
+            app.selected().as_ref().and_then(Row::session),
+            Some(&key("h1", "s3")),
+            "its row is listed again"
+        );
+        assert_eq!(
+            press(&mut app, KeyCode::Char('x')),
+            [Effect::Send {
+                host_id: HostId::new("h1"),
+                command: CommandBody::UnlinkPr {
+                    session_id: SessionId::new("s3"),
+                    number: 8,
+                },
+                origin: Origin::Session(key("h1", "s3")),
+            }]
+        );
     }
 
     #[test]
