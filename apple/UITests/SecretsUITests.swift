@@ -11,7 +11,7 @@ final class SecretsUITests: XCTestCase {
         let app = XCUIApplication()
         try app.launchOnFakeFleet([link])
 
-        app.tabBars.buttons["Hub"].tap()
+        app.select(tab: "Hub")
         let open = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'machines.paired.'")).firstMatch
         XCTAssertTrue(open.waitForExistence(timeout: 30), "Hub shows no hub")
         for _ in 0..<5 where !open.isHittable { app.swipeUp() }

@@ -15,7 +15,7 @@ final class TaskRowUITests: XCTestCase {
         app.opens(waiting)
 
         // Its project, a repository with no project yet.
-        app.tabBars.buttons["Projects"].tap()
+        app.select(tab: "Projects")
         let project = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'No project yet, '")).firstMatch
         XCTAssertTrue(project.waitForExistence(timeout: 10))
         project.tap()
@@ -24,7 +24,7 @@ final class TaskRowUITests: XCTestCase {
         app.opens(inProject)
 
         // A chat, started here.
-        app.tabBars.buttons["Chats"].tap()
+        app.select(tab: "Chats")
         app.navigationBars["Chats"].buttons["New chat"].tap()
         let composer = app.textViews["composer"].firstMatch
         XCTAssertTrue(composer.waitForExistence(timeout: 10))

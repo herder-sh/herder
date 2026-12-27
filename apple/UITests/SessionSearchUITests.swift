@@ -7,7 +7,7 @@ final class SessionSearchUITests: XCTestCase {
     func testSearchingTheBoardFiltersItsSessions() throws {
         let app = XCUIApplication()
         try app.launchOnFakeFleet()
-        app.tabBars.buttons["Sessions"].tap()
+        app.select(tab: "Sessions")
 
         // In sight without pulling the Board down.
         let field = app.searchFields.matching(NSPredicate(format: "placeholderValue == %@", "Tasks")).firstMatch

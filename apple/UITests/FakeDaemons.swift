@@ -37,4 +37,16 @@ extension XCUIApplication {
         launch()
         XCTAssertTrue(tabBars.buttons["Sessions"].waitForExistence(timeout: 30), "the app did not show the Board")
     }
+
+    /// Taps a tab and checks that it is the one selected. A busy simulator can drop a tap partway,
+    /// which leaves the tab before it selected: then once more.
+    @MainActor
+    func select(tab name: String, file: StaticString = #filePath, line: UInt = #line) {
+        let tab = tabBars.buttons[name]
+        tab.tap()
+        if tab.wait(for: \.isSelected, toEqual: true, timeout: 5) { return }
+        tab.tap()
+        XCTAssertTrue(tab.wait(for: \.isSelected, toEqual: true, timeout: 5), "the \(name) tab did not open",
+                      file: file, line: line)
+    }
 }

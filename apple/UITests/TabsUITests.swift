@@ -8,7 +8,7 @@ final class TabsUITests: XCTestCase {
         let app = XCUIApplication()
         try app.launchOnFakeFleet()
 
-        app.tabBars.buttons["Chats"].tap()
+        app.select(tab: "Chats")
         let note = app.staticTexts["A chat is a session about no project: ask anything."]
         XCTAssertTrue(note.waitForExistence(timeout: 10))
         // An empty scroll view is as narrow as its content, which wrapped this word by word.

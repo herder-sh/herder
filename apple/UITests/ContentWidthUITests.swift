@@ -20,12 +20,12 @@ final class ContentWidthUITests: XCTestCase {
         XCTAssertTrue(app.buttons["leave-demo"].waitForExistence(timeout: 10), "the demo did not open")
 
         for tab in ["Sessions", "Projects", "Chats", "Hub"] {
-            app.tabBars.buttons[tab].tap()
+            app.select(tab: tab)
             screens.check(tab.lowercased())
         }
 
         // Hub's other sections, each checked.
-        app.tabBars.buttons["Hub"].tap()
+        app.select(tab: "Hub")
         for section in ["Devices", "Machines", "Providers"] {
             hubSection(section, in: app)
             screens.check(section.lowercased())
@@ -40,7 +40,7 @@ final class ContentWidthUITests: XCTestCase {
             ("skills", "Overview", "identifier == 'skills-link'"),
         ]
         for (name, section, predicate) in rows {
-            app.tabBars.buttons["Hub"].tap()
+            app.select(tab: "Hub")
             hubSection(section, in: app)
             let row = app.buttons.matching(NSPredicate(format: predicate)).firstMatch
             guard screens.reveal(row) else {
@@ -54,7 +54,7 @@ final class ContentWidthUITests: XCTestCase {
 
         // Last, a session, the task waiting on you: it is pushed full screen, with no tab bar
         // and no navigation bar to come back by.
-        app.tabBars.buttons["Sessions"].tap()
+        app.select(tab: "Sessions")
         let task = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Waiting for you, '")).firstMatch
         XCTAssertTrue(task.waitForExistence(timeout: 10), "the demo Board has no task waiting on you")
         task.tap()
