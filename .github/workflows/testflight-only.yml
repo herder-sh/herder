@@ -1,0 +1,56 @@
+name: testflight-only
+# Throwaway, for #1514: release.yml's TestFlight upload alone. Never merge.
+on:
+  push:
+    branches: [p-1514-testflight]
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_PROFILE_RELEASE_STRIP: symbols
+  XCODEGEN_VERSION: 2.49.1
+  XCODEGEN_SHA256: 85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b
+jobs:
+  testflight:
+    name: upload the iOS app to TestFlight
+    timeout-minutes: 120
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install the toolchain and the iOS target
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup target add aarch64-apple-ios
+      - name: Install the Metal toolchain (SwiftTerm's renderer needs it) and XcodeGen
+        run: |
+          xcodebuild -downloadComponent MetalToolchain
+          cd "$RUNNER_TEMP"
+          curl -fsSLO "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
+          echo "$XCODEGEN_SHA256  xcodegen.zip" | shasum -a 256 -c
+          unzip -q xcodegen.zip
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+      - name: Build the bindings and the xcframework
+        run: apple/scripts/build-ffi.sh aarch64-apple-ios
+      - name: Install the watchOS platform (the iOS app embeds the watch app)
+        run: apple/scripts/watchos-platform.sh
+      - name: Record the demo fleet
+        run: apple/scripts/record-demo.sh
+      - name: Archive and upload the iOS app
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY: ${{ secrets.ASC_KEY }}
+          # Over 0.33.0's 180.1, and under the next release's.
+          BUILD_NUMBER: ${{ github.run_number }}
+          # Diagnostics, sent only once the person turns them on; dSYMs for Sentry.
+          SENTRY_DSN_IOS: ${{ secrets.SENTRY_DSN_IOS }}
+          POSTHOG_PROJECT_TOKEN: ${{ secrets.POSTHOG_PROJECT_TOKEN }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ secrets.SENTRY_ORG }}
+        run: |
+          export BUILD_NUMBER=180.$((BUILD_NUMBER + 1))
+          export ASC_KEY_PATH="$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
+          printf '%s' "$ASC_KEY" > "$ASC_KEY_PATH"
+          apple/scripts/upload-testflight.sh
+
