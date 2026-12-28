@@ -695,6 +695,13 @@ The Linux app's board (#1605) settles what the v3 mockup left to the apps:
 - **Timeline** shows what the record holds: when the task was made, answered, completed in its
   tracker and last changed. A fuller timeline needs the hub to keep a task's history.
 
+## Decided in P43.7
+
+The web app's board (`crates/herder-web`, `tasks_view.rs`) follows "Decided in P43.6" above:
+no New task, the area picker, lanes, a native task's project, Done today, the Needs you
+wording and the Timeline are the same. One addition: a tracker item whose tracker project feeds
+no herder project asks on its page which project to run it in before Start.
+
 ## Work items
 
 | Item | Scope |
