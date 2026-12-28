@@ -296,17 +296,7 @@ impl Tasks {
         tracker: Tracker,
     ) -> anyhow::Result<Option<(TrackerLink, Conn)>> {
         let clash = blocking(&self.store, move |store| {
-            let Some(link) =
-                store.tracker_link(tracker, ConnectionScope::Project, &PersonId::new(""))?
-            else {
-                return Ok(None);
-            };
-            store.same_account(
-                tracker,
-                ConnectionScope::Project,
-                &link.account_id,
-                &link.site,
-            )
+            store.project_link_owned_by_a_person(tracker)
         })
         .await?;
         if let Some(own) = clash {
@@ -721,13 +711,10 @@ impl Tasks {
         };
         // The agent's retry is a run that starts on its own, so only while its project still
         // picks up automatically.
-        let project = spec.project_id.clone();
+        let (project, tracker) = (spec.project_id.clone(), task.tracker);
         let retry = spec.retry_of.is_none()
             && (spec.by_hand
-                || blocking(&self.store, move |store| {
-                    Ok(store.task_settings(&project)?.auto_pickup)
-                })
-                .await?);
+                || blocking(&self.store, move |store| store.picks_up(tracker, &project)).await?);
         if retry {
             let now = self.schedules.now();
             let retry = ScheduleRun {
