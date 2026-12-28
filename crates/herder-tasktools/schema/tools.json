@@ -727,9 +727,15 @@
     },
     {
       "name": "overview",
-      "description": "Snapshot of the herder daemon you run in, as its apps see it: `you`, your own session's id; every session on this host with its status, title, project and queue; every project; every account with its usage; and, when this host has a hub, `machines`: every other machine of the hub, whether it is online, and its sessions with title, project, status, branch and pull requests, as the person who prompted you may see them. Use it to find the ids the command tool takes. Returns at once.",
+      "description": "Snapshot of the herder daemon you run in, as its apps see it: `you`, your own session's id; every session on this host with its status, title, project and queue; every project; every account with its usage; and, when this host has a hub, `machines`: every other machine of the hub, whether it is online, and its sessions with title, project, status, branch and pull requests, as the person who prompted you may see them. Archived sessions, and the summaries of idle ones, are left out unless you pass `archived`. Use it to find the ids the command tool takes. Returns at once.",
       "inputSchema": {
         "type": "object",
+        "properties": {
+          "archived": {
+            "description": "Also list archived sessions, and every session's summary. The result can then be too\nlarge to read in one go, so ask only to find an archived session. Defaults to false.",
+            "type": "boolean"
+          }
+        },
         "additionalProperties": false
       },
       "outputSchema": {
@@ -864,7 +870,7 @@
             }
           },
           "machines": {
-            "description": "Every other machine of this host's hub with its sessions, as the person who prompted\nyou may see them; reach one with `send_session`. Empty without a hub.",
+            "description": "Every other machine of this host's hub with its sessions, listed as `sessions` are, as\nthe person who prompted you may see them; reach one with `send_session`. Empty without a hub.",
             "type": "array",
             "items": {
               "description": "A machine of the hub with the sessions it has now, as the hub's index holds them.",
@@ -1392,7 +1398,7 @@
             }
           },
           "sessions": {
-            "description": "Every session on this host, archived ones included.",
+            "description": "The sessions on this host: archived ones only when asked for, and else an idle one\nwithout its summary.",
             "type": "array",
             "items": {
               "description": "A session as lists show it, and the seq of its latest event.",
