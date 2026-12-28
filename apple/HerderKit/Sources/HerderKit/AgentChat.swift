@@ -156,6 +156,15 @@ extension SessionModel {
     }
 }
 
+extension SessionModel {
+    /// What the composer of the person's agent, called `name`, asks for: as any session's, but at
+    /// rest a message to it.
+    func agentHint(_ queue: [QueuedPrompt], activity: Bool, name: String) -> String {
+        let rests = questions.isEmpty && status != .needsLogin && !working(queue, activity: activity)
+        return rests ? "Message \(name)" : composerHint(queue, activity: activity)
+    }
+}
+
 /// A note the agent answered, as one quiet line that opens to the note itself.
 struct NoteLine: View {
     let id: String

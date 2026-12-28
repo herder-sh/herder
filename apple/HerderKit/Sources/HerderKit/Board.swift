@@ -344,24 +344,18 @@ struct BoardView: View {
         let sections = BoardSection.sections(lists.board(matching: query), by: sort, now: .now)
         let archived = lists.archivedToday(matching: query)
         let rows = sections.flatMap(\.trees) + (showsArchived ? archived : [])
-        let agent = PersonalAgentRow.shows(fleet, query: query)
         List {
             // Only while a machine is not connected, on every device: the header's status keeps
             // to the tasks.
             ConnectionLine(machines: lists.machines.filter { !$0.hub }).taskListRow()
-            // The person's agent, pinned above everything.
-            if agent {
-                PersonalAgentRow(fleet: fleet, selection: selection).taskListRow()
-            }
             #if os(iOS)
             if selection == nil {
                 // The phone shows no draft cards beside the Board, as the iPad and the Mac do.
                 ForEach(fleet.starting.filter { !$0.draft.isChat }) { StartingCard(start: $0, fleet: fleet).taskListRow() }
             }
             #endif
-            // A search that finds the agent found something.
             let searching = !query.trimmingCharacters(in: .whitespaces).isEmpty
-            if sections.isEmpty && !(searching && agent) {
+            if sections.isEmpty {
                 Group {
                     if !searching {
                         EmptyState(symbol: "square.stack.3d.up", title: "Nothing open",

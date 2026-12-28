@@ -93,6 +93,7 @@ the project header's gear).
 | session | fills the rest | replaces the list, with **Back** | pushed; tab bar hidden |
 | inspector | 300 pt side pane in the session | side pane | sheet (§6) |
 | new session | `ProjectPicker` sheet, draft in the session pane | same | sheet, then the draft full screen (`fullScreenCover`) |
+| the personal agent (§4.8.1) | its line across the window's foot, its chat over the list | same | its line above the tabs, its mark in a session's bar, its chat a sheet |
 | object pages (§8.5) | the main area, under a back button at the top-left; ⌘[ goes back | same | pushed on the tab's stack |
 | sheets | centred, 560 pt wide (`SheetScaffold`) | same | system sheet, full width |
 
@@ -749,6 +750,25 @@ Machine.
   archives it; a legend under the list says so.
 - **Search** keeps a tree when its top or any of its children matches.
 
+#### 4.8.1 The personal agent's line and chat (`AgentLine`, `AgentLineBar`, `AgentPanel`)
+
+The person's agent is in no list. `docs/specs/personal-agent.md` ("Decided in P39.20") has every
+state's words; what is Apple's own:
+
+- **Mac and iPad:** `AgentLineBar` runs across the window's foot, 36 pt (44 for touch): the agent's
+  mark (22 pt, with a badge only when it needs you or failed), its name, one line of text, and at
+  the end the two choices of a simple question, or **Answer** or **Review**, which open the chat. An
+  approval has no Allow here. ⌘J, the line and Escape open and close the chat, `AgentPanel`,
+  356 × 580 pt over the list pane, so the open session stays in view.
+- **iPhone:** `AgentPill`, the mark and the text, sits above the tabs as the system's bottom
+  accessory. In a session, which has no tabs, the mark is in the navigation bar
+  (`AgentBarButton`). Both open the chat as a sheet.
+- **The chat** is the agent's `SessionView` with a header of its own (**Open in full**, **Close**).
+  Over the composer "About: ‹page›" names the page behind it, which a message then says; × takes it
+  off until another page shows. With no agent running it says why and keeps what you write.
+- Screenshots: `agent-line-*.png` (HerderKit's tests, every state in light and dark), and
+  `mac-`, `ios-` and `ipad-agent-chat.png` and `-agent-line.png` (`apple/ScreenshotTests`).
+
 ### 4.9 Activity (`Activity`, `ActivityChip`, `ActivityPanel`)
 
 One place for everything long-running this device started: CLI installs and updates, account
@@ -1168,6 +1188,7 @@ phone), `mac-new-session.png`, `ios-new-session.png`, `mac-machine-settings.png`
   A tooltip ends with the key in brackets, "Dictate, on this device (⇧⌘D)", and drops it when
   the key is cleared.
 - **Defaults** are the keys the app had: ⌘N new session, ⌥⌘N new chat, ⌃⌥⌘D Speak to chat,
+  ⌘J the personal agent’s chat,
   ⌘R reconnect, ⌘/ the cheat sheet, ⇧⌘\ sidebar, ⌘\ session list, ⌥⌘I events, ⌘1–⌘6 the
   sections, ⌘[ back, ⇧⌘D dictate, ⌘↩ send, ⌘F find, ⌘G and ⇧⌘G next and previous match, ⌘\`
   terminal; in the artifact viewer ⌘[ and ⌘] step, ⌘9 fit width, ⌘- ⌘0 ⌘= zoom, ⌘S save.
