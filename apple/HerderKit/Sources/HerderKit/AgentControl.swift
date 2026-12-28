@@ -47,6 +47,8 @@ public final class AgentControl {
     /// How many messages the client has that their machine has not answered for: it holds them
     /// through a lost connection, and nothing takes them back from it.
     private var handed = 0
+    /// iOS's time ended while the last words were being written down.
+    private var cutOff = false
     /// Waits for the machine that runs the agent; whether it is there.
     var reaches: @MainActor (HostId, Fleet) async -> Bool = AgentControl.reaches
     var deliver: @MainActor (Fleet, CommandBody, SessionKey) async throws -> Void = { try await $0.deliver($1, about: $2) }
@@ -61,15 +63,17 @@ public final class AgentControl {
         self.phone = phone
         voice = AgentVoice(dictation: dictation ?? Dictation(capture: { try phone.record($0) }), undoTime: undoTime, outside: true)
         voice.sendsOutside = { Self.sends }
+        voice.ready = { [weak self] fleet, agent in
+            // The app may have slept until now: its connections take a moment.
+            guard await self?.reaches(fleet.origin(of: agent).hostId, fleet) == true else {
+                throw HerderError.Local(detail: "the agent’s machine is out of reach")
+            }
+        }
         voice.post = { [weak self] in try await self?.post($1, about: $2, in: $0) }
         voice.changed = { [weak self] in self?.changed(to: $0) }
     }
 
     private func post(_ command: CommandBody, about key: SessionKey, in fleet: Fleet) async throws {
-        // The app may have slept until now: its connections take a moment.
-        guard await reaches(fleet.origin(of: key).hostId, fleet) else {
-            throw HerderError.Local(detail: "the agent’s machine is out of reach")
-        }
         // Kept in the chat meanwhile, as unsent.
         try Task.checkCancellation()
         handed += 1
@@ -90,10 +94,17 @@ public final class AgentControl {
     public func press() async throws {
         guard !starting else { return }
         if voice.state == .listening { return voice.finish() }
-        if voice.state == .finishing { return }
+        if voice.state == .finishing, !cutOff { return }
         if voice.canUndo { return voice.undo() }
         starting = true
         defer { starting = false }
+        if voice.state == .finishing {
+            // iOS froze herder over the last words, which it now has the time to write down.
+            phone.stayAwake { [weak self] in self?.outOfTime() }
+            let deadline = clock.now + .seconds(8)
+            while voice.state == .finishing, clock.now < deadline { try? await Task.sleep(for: .milliseconds(50)) }
+            guard voice.state != .finishing else { throw NeedsApp.audio }
+        }
         guard let fleet = voice.fleet else { throw NeedsApp.profile }
         guard !Dictation.isActive else { throw NeedsApp.listening }
         guard voice.microphone.status() == .authorized else { throw NeedsApp.microphone }
@@ -157,7 +168,8 @@ public final class AgentControl {
         }
     }
 
-    /// Whether the machine `host` is connected, within the time iOS leaves for it.
+    /// Whether the machine `host` is connected, within the time iOS leaves for it, and what this
+    /// iPhone missed while it slept has come.
     private static func reaches(_ host: HostId, _ fleet: Fleet) async -> Bool {
         func connected() -> Bool { fleet.machines.contains { $0.hostId == host && $0.connection == .connected } }
         if !connected() { fleet.wake() }
@@ -166,6 +178,11 @@ public final class AgentControl {
             // Leaving the app, or a notification's Reply, puts the client to sleep.
             if fleet.asleep { fleet.wake() }
         }
+        guard connected() else { return false }
+        _ = await RequestNotifier.within(.seconds(5)) {
+            try? await fleet.client.synced(hostId: host)
+            return nil
+        } timedOut: { nil }
         return connected()
     }
 
@@ -175,6 +192,7 @@ public final class AgentControl {
         switch state {
         case .listening: break
         case .finishing:
+            cutOff = false
             // The microphone kept herder awake; from here iOS gives it about half a minute.
             phone.stayAwake { [weak self] in self?.outOfTime() }
             phone.update(Self.shown(state, voice: voice, name: name))
@@ -211,13 +229,14 @@ public final class AgentControl {
     private func outOfTime() {
         let last = if voice.state == .finishing {
             Self.unfinished
-        } else if handed > 0 {
+        } else if handed > 0, voice.pending {
             Self.unsure(name: name)
         } else if voice.pending || voice.canUndo {
             Self.shown(.problem(.notSent), voice: voice, name: name)
         } else {
             Self.unanswered(name: name)
         }
+        cutOff = voice.state == .finishing
         voice.keepAll()
         awaits = false
         finish(last)
