@@ -1345,6 +1345,10 @@ fn a_device_away_imports_a_wireguard_config_and_signs_in_through_it() {
         window.window_texts()
     );
     assert_eq!(logins.borrow().len(), 2);
+    // The sign-in is over: the fields can be changed again.
+    let mut entries: Vec<gtk::Entry> = Vec::new();
+    crate::window::find_all_for_test(window.dialog().upcast_ref(), &mut entries);
+    assert!(!entries.is_empty() && entries.iter().all(|entry| entry.is_sensitive()));
 
     window.respond("wireguard");
     settle(Duration::from_millis(50));
