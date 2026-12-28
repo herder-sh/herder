@@ -753,6 +753,7 @@ mod tests {
             path: tmp.join("daemon.toml"),
             listen: vec!["127.0.0.1:0".parse().unwrap()],
             tunnel,
+            bridge: None,
             public_addresses: Vec::new(),
             data_dir: tmp.join("data"),
             profile_dir: None,

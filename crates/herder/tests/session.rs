@@ -156,7 +156,10 @@ async fn log_in(home: &Path, daemon: &Daemon) {
     .await
     .unwrap();
     let code = link.parse::<LoginUri>().unwrap().code;
-    daemon.auth.approve_login(&daemon.owner, &code).unwrap();
+    daemon
+        .auth
+        .approve_login(&daemon.owner, &code, None)
+        .unwrap();
     while lines.next_line().await.unwrap().is_some() {}
     let status = tokio::time::timeout(TIMEOUT, child.wait()).await.unwrap();
     assert!(status.unwrap().success());

@@ -808,7 +808,7 @@ async fn log_in(
 ) {
     let (auth, owner) = (Arc::clone(auth), owner.clone());
     let approve = move |code: &str, _| {
-        auth.approve_login(&owner, code).unwrap();
+        auth.approve_login(&owner, code, None).unwrap();
     };
     terminal
         .log_in(

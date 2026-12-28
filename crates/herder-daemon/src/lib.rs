@@ -353,6 +353,7 @@ pub async fn serve(
     let listeners = listen::bind(&config.listen).await?;
     let listen = listen::local_addrs(&listeners)?;
     let tunnel = listen::bind_tunnel(config.tunnel).await?;
+    let bridge = listen::bind_bridge(config.bridge).await;
     let control = auth::control::bind(data_dir.root())?;
     tokio::spawn(auth::control::serve(
         control,
@@ -371,6 +372,7 @@ pub async fn serve(
         data_dir = %data_dir.root().display(),
         listen = ?listen,
         tunnel = ?config.tunnel,
+        bridge = ?bridge.as_ref().and_then(|bridge| bridge.local_addr().ok()),
         tls_fingerprint = tls.fingerprint(),
         "herder daemon started"
     );
@@ -421,6 +423,9 @@ pub async fn serve(
     server.manage_settings(settings)?;
     server.manage_bots(bots)?;
     sessions.serve_control(server.control())?;
+    if let Some(bridge) = bridge {
+        server.run_bridge(bridge, shutdown.clone())?;
+    }
     server.run_tunneled(listeners, tunnel, shutdown).await;
     terminals.close_all();
     info!("herder daemon stopped");
@@ -457,6 +462,7 @@ mod tests {
             path: tmp.path().join("daemon.toml"),
             listen: vec!["127.0.0.1:0".parse().unwrap()],
             tunnel: Some("127.0.0.1:0".parse().unwrap()),
+            bridge: None,
             public_addresses: Vec::new(),
             data_dir: tmp.path().join("data"),
             profile_dir: None,

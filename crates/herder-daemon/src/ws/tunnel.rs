@@ -109,7 +109,7 @@ impl Gates {
             warn!(peer = %address, "refused a connection: too many from it are not signed in yet");
             anyhow::bail!("too many connections are not signed in yet");
         };
-        pass.origin = LoginOrigin::direct(address);
+        pass.origin = LoginOrigin::direct(peer);
         Ok(pass)
     }
 }
@@ -266,12 +266,12 @@ pub(crate) async fn accept(
 }
 
 /// Where the web app is served (spec: docs/specs/web-app.md).
-const WEB_APP_ORIGIN: &str = "https://herder.sh";
+pub(crate) const WEB_APP_ORIGIN: &str = "https://herder.sh";
 
 /// Whether a browser page at `origin`, as its `Origin` header names it, may open a tunneled
 /// connection: the web app, or a page served over HTTP on loopback, on any port. The match is
 /// exact, so no prefix or suffix of a look-alike passes.
-fn admitted(origin: &str) -> bool {
+pub(crate) fn admitted(origin: &str) -> bool {
     if origin == WEB_APP_ORIGIN {
         return true;
     }

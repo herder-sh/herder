@@ -31,7 +31,7 @@ use crate::fanout::{Outbox, OutboxState};
 use crate::session;
 
 /// Time a client gets for the TLS and WebSocket handshakes, and again for its hello.
-const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+pub(super) const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Time the writer waits to deliver a close frame before dropping the socket.
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(1);

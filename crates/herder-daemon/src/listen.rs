@@ -39,6 +39,20 @@ pub(crate) async fn bind_tunnel(tunnel: Option<SocketAddr>) -> Result<Option<Tcp
     Ok(Some(listener))
 }
 
+/// Binds `bridge`, where the web app on this computer reaches the daemon's hub, if there is
+/// one. A port another program or daemon took leaves the daemon without a bridge, not
+/// stopped.
+pub(crate) async fn bind_bridge(bridge: Option<SocketAddr>) -> Option<TcpListener> {
+    let address = bridge?;
+    match TcpListener::bind(address).await {
+        Ok(listener) => Some(listener),
+        Err(err) => {
+            warn!(%address, "running without the bridge for the web app: {err}");
+            None
+        }
+    }
+}
+
 /// The next connection on the tunnel listener; never ready without one.
 pub(crate) async fn accept_tunneled(
     tunnel: Option<&TcpListener>,
@@ -85,6 +99,17 @@ impl Acceptor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A port another program took leaves the daemon without a bridge, not stopped.
+    #[tokio::test]
+    async fn a_bridge_on_a_taken_port_is_none() {
+        let taken = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = taken.local_addr().unwrap();
+        assert!(bind_bridge(Some(address)).await.is_none());
+        assert!(bind_bridge(None).await.is_none());
+        drop(taken);
+        assert!(bind_bridge(Some(address)).await.is_some());
+    }
 
     #[tokio::test]
     async fn connections_on_every_listener_are_accepted() {

@@ -23,9 +23,18 @@ const MAX_HEADERS: usize = 32;
 /// An upgrade request read off `stream`, not answered yet.
 pub(crate) struct Upgrade<S> {
     stream: S,
+    head: Head,
+}
+
+/// What an upgrade request says.
+struct Head {
     path: String,
     /// The request's `Authorization` header.
     authorization: Option<String>,
+    /// Its `Origin` header: a browser's page, which page code cannot change.
+    origin: Option<String>,
+    /// Its `Host` header.
+    host: Option<String>,
     accept: String,
     /// What came after the request in the same reads: the start of the stream.
     tail: Vec<u8>,
@@ -33,6 +42,22 @@ pub(crate) struct Upgrade<S> {
 
 /// Reads an upgrade request off `stream`: a `GET` asking for a WebSocket.
 pub(crate) async fn read<S: AsyncRead + AsyncWrite + Unpin>(mut stream: S) -> Result<Upgrade<S>> {
+    let head = head(&mut stream).await?;
+    Ok(Upgrade { stream, head })
+}
+
+/// [`read`], handing `stream` back with why when it carries no upgrade request, so that the
+/// caller can answer it.
+pub(crate) async fn read_or_return<S: AsyncRead + AsyncWrite + Unpin>(
+    mut stream: S,
+) -> std::result::Result<Upgrade<S>, (S, anyhow::Error)> {
+    match head(&mut stream).await {
+        Ok(head) => Ok(Upgrade { stream, head }),
+        Err(err) => Err((stream, err)),
+    }
+}
+
+async fn head<S: AsyncRead + Unpin>(stream: &mut S) -> Result<Head> {
     let mut buf = Vec::with_capacity(1024);
     let mut chunk = [0; 2048];
     loop {
@@ -70,11 +95,14 @@ pub(crate) async fn read<S: AsyncRead + AsyncWrite + Unpin>(mut stream: S) -> Re
                 let accept = derive_accept_key(key.trim().as_bytes());
                 let path = request.path.unwrap_or("/").to_owned();
                 let authorization = header("authorization").map(str::to_owned);
+                let origin = header("origin").map(str::to_owned);
+                let host = header("host").map(str::to_owned);
                 let tail = buf.split_off(head);
-                return Ok(Upgrade {
-                    stream,
+                return Ok(Head {
                     path,
                     authorization,
+                    origin,
+                    host,
                     accept,
                     tail,
                 });
@@ -86,12 +114,22 @@ pub(crate) async fn read<S: AsyncRead + AsyncWrite + Unpin>(mut stream: S) -> Re
 impl<S: AsyncRead + AsyncWrite + Unpin> Upgrade<S> {
     /// The request's path, with any query.
     pub(crate) fn path(&self) -> &str {
-        &self.path
+        &self.head.path
     }
 
     /// The request's `Authorization` header.
     pub(crate) fn authorization(&self) -> Option<&str> {
-        self.authorization.as_deref()
+        self.head.authorization.as_deref()
+    }
+
+    /// The request's `Origin` header.
+    pub(crate) fn origin(&self) -> Option<&str> {
+        self.head.origin.as_deref()
+    }
+
+    /// The request's `Host` header.
+    pub(crate) fn host(&self) -> Option<&str> {
+        self.head.host.as_deref()
     }
 
     /// The stream the request came on.
@@ -105,46 +143,54 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Upgrade<S> {
         let answer = format!(
             "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\
              Sec-WebSocket-Accept: {}\r\n\r\n",
-            self.accept
+            self.head.accept
         );
         self.stream.write_all(answer.as_bytes()).await?;
         self.stream.flush().await?;
-        Ok(
-            WebSocketStream::from_partially_read(
-                self.stream,
-                self.tail,
-                Role::Server,
-                Some(config),
-            )
-            .await,
+        Ok(WebSocketStream::from_partially_read(
+            self.stream,
+            self.head.tail,
+            Role::Server,
+            Some(config),
         )
+        .await)
     }
 
     /// Answers with `status` and, with one, `error` as JSON, and closes the connection. The
     /// bytes behind the request are dropped unread.
     pub(crate) async fn refuse(mut self, status: u16, error: Option<&RelayError>) -> Result<()> {
-        let body = match error {
-            Some(error) => serde_json::to_string(error)?,
-            None => String::new(),
-        };
-        let reason = match status {
-            400 => "Bad Request",
-            403 => "Forbidden",
-            404 => "Not Found",
-            429 => "Too Many Requests",
-            502 => "Bad Gateway",
-            503 => "Service Unavailable",
-            _ => "Error",
-        };
-        let answer = format!(
-            "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\n\
-             Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
-            body.len()
-        );
-        self.stream.write_all(answer.as_bytes()).await?;
-        self.stream.shutdown().await?;
-        Ok(())
+        refuse(&mut self.stream, status, error).await
     }
+}
+
+/// Answers whatever request came on `stream` with `status` and, with one, `error` as JSON,
+/// and closes the connection.
+pub(crate) async fn refuse<S: AsyncWrite + Unpin>(
+    stream: &mut S,
+    status: u16,
+    error: Option<&RelayError>,
+) -> Result<()> {
+    let body = match error {
+        Some(error) => serde_json::to_string(error)?,
+        None => String::new(),
+    };
+    let reason = match status {
+        400 => "Bad Request",
+        403 => "Forbidden",
+        404 => "Not Found",
+        429 => "Too Many Requests",
+        502 => "Bad Gateway",
+        503 => "Service Unavailable",
+        _ => "Error",
+    };
+    let answer = format!(
+        "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\n\
+         Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    stream.write_all(answer.as_bytes()).await?;
+    stream.shutdown().await?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -165,9 +211,9 @@ mod tests {
         client.write_all(&sent).await.unwrap();
         let upgrade = read(server).await.unwrap();
         assert_eq!(upgrade.path(), "/machines/h1");
-        assert_eq!(upgrade.tail, b"first frames");
+        assert_eq!(upgrade.head.tail, b"first frames");
         // RFC 6455's example.
-        assert_eq!(upgrade.accept, "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=");
+        assert_eq!(upgrade.head.accept, "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=");
     }
 
     #[tokio::test]
@@ -180,7 +226,7 @@ mod tests {
         }
         let upgrade = reading.await.unwrap().unwrap();
         assert_eq!(upgrade.path(), "/machines/h1");
-        assert!(upgrade.tail.is_empty());
+        assert!(upgrade.head.tail.is_empty());
     }
 
     #[tokio::test]
@@ -266,10 +312,10 @@ mod tests {
             #[test]
             fn fuzz_any_bytes(sent in prop::collection::vec(any::<u8>(), 0..3 * MAX_HEAD), cuts in cuts()) {
                 if let Ok((upgrade, rest)) = read_sent(&sent, &cuts) {
-                    let head = sent.len() - upgrade.tail.len() - rest.len();
+                    let head = sent.len() - upgrade.head.tail.len() - rest.len();
                     prop_assert!(sent[..head].windows(4).any(|word| word == b"GET "));
                     prop_assert!(head <= MAX_HEAD + 2048, "a head of {head} bytes");
-                    prop_assert_eq!([&sent[..head], &upgrade.tail[..], &rest[..]].concat(), sent);
+                    prop_assert_eq!([&sent[..head], &upgrade.head.tail[..], &rest[..]].concat(), sent);
                 }
             }
 
@@ -287,8 +333,8 @@ mod tests {
                 }
                 sent.extend_from_slice(&tail);
                 if let Ok((upgrade, rest)) = read_sent(&sent, &cuts) {
-                    let head = sent.len() - upgrade.tail.len() - rest.len();
-                    prop_assert_eq!([&sent[..head], &upgrade.tail[..], &rest[..]].concat(), sent);
+                    let head = sent.len() - upgrade.head.tail.len() - rest.len();
+                    prop_assert_eq!([&sent[..head], &upgrade.head.tail[..], &rest[..]].concat(), sent);
                 }
             }
 
@@ -311,7 +357,7 @@ mod tests {
                 sent.extend_from_slice(&tail);
                 let (upgrade, rest) = read_sent(&sent, &cuts).unwrap();
                 prop_assert_eq!(RelayRoute::parse(upgrade.path()), Some(route));
-                prop_assert_eq!([&upgrade.tail[..], &rest[..]].concat(), &sent[head..]);
+                prop_assert_eq!([&upgrade.head.tail[..], &rest[..]].concat(), &sent[head..]);
             }
 
             /// Any path: a route or none, never a panic; a route reads back as its own path.

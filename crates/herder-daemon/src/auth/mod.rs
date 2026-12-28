@@ -40,7 +40,7 @@ pub mod passkeys;
 use std::collections::HashMap;
 use std::fs::File;
 use std::io;
-use std::net::IpAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -443,14 +443,27 @@ pub struct LoginOrigin {
     /// Its address, when the route names one.
     pub address: Option<IpAddr>,
     pub route: LoginRoute,
+    /// The socket its connection came in on, as the daemon accepted it: on a listener of its
+    /// own, or inside herder's WireGuard; none through a tunnel or a relay.
+    pub peer: Option<SocketAddr>,
 }
 
 impl LoginOrigin {
-    /// On a listener of the daemon's own, from `address`.
-    pub fn direct(address: IpAddr) -> Self {
+    /// On a listener of the daemon's own, from `peer`.
+    pub fn direct(peer: SocketAddr) -> Self {
         Self {
-            address: Some(address.to_canonical()),
+            address: Some(peer.ip().to_canonical()),
             route: LoginRoute::Direct,
+            peer: Some(canonical(peer)),
+        }
+    }
+
+    /// Inside herder's WireGuard, from `peer`, an address inside the tunnel, which says
+    /// nothing of where the device is.
+    pub fn wireguard(peer: SocketAddr) -> Self {
+        Self {
+            peer: Some(canonical(peer)),
+            ..Self::hub()
         }
     }
 
@@ -461,6 +474,7 @@ impl LoginOrigin {
                 .and_then(|client| client.trim().parse::<IpAddr>().ok())
                 .map(|address| address.to_canonical()),
             route: LoginRoute::Tunnel,
+            peer: None,
         }
     }
 
@@ -469,8 +483,14 @@ impl LoginOrigin {
         Self {
             address: None,
             route: LoginRoute::Hub,
+            peer: None,
         }
     }
+}
+
+/// `peer` with an IPv4-mapped IPv6 address as the IPv4 one, as `waiting_login` names it.
+pub fn canonical(peer: SocketAddr) -> SocketAddr {
+    SocketAddr::new(peer.ip().to_canonical(), peer.port())
 }
 
 /// A login that waits for its approval, for the person to recognize.
@@ -478,6 +498,8 @@ impl LoginOrigin {
 pub struct WaitingLogin {
     /// What the device calls itself, as [`shown_client`] shows it.
     pub client: String,
+    /// Its certificate's fingerprint.
+    pub fingerprint: String,
     pub origin: LoginOrigin,
     pub started_at: Timestamp,
 }
@@ -1533,6 +1555,7 @@ impl Auth {
             .filter(|login| login.waits())
             .map(|login| WaitingLogin {
                 client: shown_client(&login.client),
+                fingerprint: login.fingerprint.clone(),
                 origin: login.origin,
                 started_at: login.started_at,
             })
@@ -1574,11 +1597,14 @@ impl Auth {
         found
     }
 
-    /// Lists the device waiting with `code` under `identity`'s person, and lets it in.
+    /// Lists the device waiting with `code` under `identity`'s person, and lets it in. With
+    /// `device`, the fingerprint the approver looked up, refused with `conflict` when another
+    /// device waits with the code.
     pub fn approve_login(
         &self,
         identity: &Identity,
         code: &str,
+        device: Option<&str>,
     ) -> Result<(DeviceId, String), ErrorInfo> {
         let Some(person_id) = &identity.person_id else {
             return Err(forbidden("only a person signs a device in"));
@@ -1586,6 +1612,18 @@ impl Auth {
         let mut state = self.lock();
         let key = normalize(code);
         let waiting = state.logins.get(&key).is_some_and(PendingLogin::waits);
+        // The approver looked at one device; another now waiting with the code is not it.
+        if let Some(device) = device
+            && waiting
+            && state
+                .logins
+                .get(&key)
+                .is_some_and(|login| login.fingerprint != device)
+        {
+            return Err(conflict(
+                "another device now waits with that code; look it up again",
+            ));
+        }
         let Some(login) = state.logins.remove(&key).filter(|_| waiting) else {
             return Err(no_login());
         };
@@ -3359,7 +3397,7 @@ mod people_tests {
             .unwrap();
         assert!(!auth.is_paired("fp-term"));
 
-        let wrong = auth.approve_login(&tomas, "ZZZ-ZZZ").unwrap_err();
+        let wrong = auth.approve_login(&tomas, "ZZZ-ZZZ", None).unwrap_err();
         assert_eq!(wrong.code, ErrorCode::NotFound);
         auth.verify_assertion(
             tomas.person_id.as_ref().unwrap(),
@@ -3367,7 +3405,12 @@ mod people_tests {
             on(MAC),
         )
         .unwrap();
-        let (device_id, client) = auth.approve_login(&tomas, code).unwrap();
+        // An approval for the device the app looked up approves no other.
+        let other = auth
+            .approve_login(&tomas, code, Some("fp-other"))
+            .unwrap_err();
+        assert_eq!(other.code, ErrorCode::Conflict);
+        let (device_id, client) = auth.approve_login(&tomas, code, Some("fp-term")).unwrap();
         assert_eq!(client, "herder-tui/0.7.0");
         request.approved.await.unwrap();
         let terminal = auth
@@ -3384,7 +3427,7 @@ mod people_tests {
             (device_id, tomas.user_id.clone())
         );
         // A code works once.
-        assert!(auth.approve_login(&tomas, code).is_err());
+        assert!(auth.approve_login(&tomas, code, None).is_err());
 
         // A per-daemon user, who has no passkey, approves nothing.
         let bob = auth.legacy_user("bob", Role::Member, "fp-bob");
@@ -3396,7 +3439,7 @@ mod people_tests {
                 "ABC-DEF",
             )
             .unwrap();
-        assert!(auth.approve_login(&bob, "ABC-DEF").is_err());
+        assert!(auth.approve_login(&bob, "ABC-DEF", None).is_err());
 
         // People and their devices survive a restart.
         drop(auth);
@@ -3450,8 +3493,23 @@ mod people_tests {
     #[test]
     fn a_login_names_an_address_only_when_its_route_does() {
         let at = |origin: LoginOrigin| origin.address.map(|address| address.to_string());
-        let mapped = "::ffff:192.0.2.4".parse().unwrap();
+        let mapped = "[::ffff:192.0.2.4]:52114".parse().unwrap();
         assert_eq!(at(LoginOrigin::direct(mapped)).unwrap(), "192.0.2.4");
+        // The socket, port and all, on the daemon's own port or inside its WireGuard only.
+        let socket = |origin: LoginOrigin| origin.peer.map(|peer| peer.to_string());
+        assert_eq!(
+            socket(LoginOrigin::direct(mapped)).unwrap(),
+            "192.0.2.4:52114"
+        );
+        let inside = "10.247.0.3:40000".parse().unwrap();
+        let wireguard = LoginOrigin::wireguard(inside);
+        assert_eq!(socket(wireguard).unwrap(), "10.247.0.3:40000");
+        assert_eq!(
+            (at(wireguard), wireguard.route),
+            (None, herder_protocol::LoginRoute::Hub)
+        );
+        assert_eq!(socket(LoginOrigin::tunnel(Some("192.0.2.4"))), None);
+        assert_eq!(socket(LoginOrigin::hub()), None);
         assert_eq!(
             at(LoginOrigin::tunnel(Some("2001:db8::7"))).unwrap(),
             "2001:db8::7"

@@ -479,6 +479,13 @@ pub struct TcpStream {
 }
 
 impl TcpStream {
+    /// The connection's own address inside the tunnel, port included: smoltcp keeps it end to
+    /// end, so it is the peer address the far end sees. `None` once the connection closed.
+    pub fn local_addr(&self) -> Option<SocketAddr> {
+        self.socket(|socket| socket.local_endpoint())
+            .map(|local| SocketAddr::new(IpAddr::from(local.addr), local.port))
+    }
+
     fn socket<R>(&self, f: impl FnOnce(&mut tcp::Socket<'static>) -> R) -> R {
         self.socket_heard(|socket, _| f(socket))
     }

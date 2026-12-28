@@ -6,6 +6,7 @@
 //! client's cursor, then streams live events from the [`Fanout`] without gaps or duplicates.
 
 mod approvals;
+mod bridge;
 mod commands;
 mod conn;
 mod gateway;
@@ -271,6 +272,8 @@ struct Shared<B> {
     /// The machine's WireGuard tunnels, through which it is the gateway of the clients on it;
     /// a hub has none.
     gateway: OnceLock<Arc<herder_client_core::wireguard::Tunnels>>,
+    /// The bridge of the web app on this computer, once it listens; a hub has none.
+    bridge: OnceLock<Arc<bridge::Bridge>>,
 }
 
 /// The sign-in challenges of the hosts a hub relays, for the device with the certificate of
@@ -454,23 +457,33 @@ impl<B: Backend> Shared<B> {
                     address: login.origin.address.map(|address| address.to_string()),
                     route: login.origin.route,
                     started_at: login.started_at,
-                    device: None,
-                    peer: None,
+                    device: Some(login.fingerprint),
+                    peer: login.origin.peer.map(|peer| peer.to_string()),
                 });
             }
-            CommandBody::InspectBridge { .. } => {
-                // This daemon runs no bridge yet, so it carries no stream to vouch for.
+            CommandBody::InspectBridge { target, peer } => {
                 self.caller(identity)?;
-                return Err(ErrorInfo {
-                    code: ErrorCode::NotFound,
-                    message: "no such stream through this computer's bridge".to_owned(),
-                });
+                let open = self
+                    .bridge
+                    .get()
+                    .and_then(|bridge| bridge.vouch(&target, &peer));
+                let Some((origin, opened_at)) = open else {
+                    return Err(ErrorInfo {
+                        code: ErrorCode::NotFound,
+                        message: "no such stream through this computer's bridge".to_owned(),
+                    });
+                };
+                return Ok(CommandResult::BridgeStream { origin, opened_at });
             }
             CommandBody::ApproveLogin {
-                code, assertion, ..
+                code,
+                assertion,
+                device,
             } => {
                 self.assert(identity, &assertion)?;
-                let (device_id, client) = self.auth.approve_login(identity, &code)?;
+                let (device_id, client) =
+                    self.auth
+                        .approve_login(identity, &code, device.as_deref())?;
                 return Ok(CommandResult::LoginApproved { device_id, client });
             }
             CommandBody::TrustDevice { device, assertion } => {
@@ -1263,6 +1276,7 @@ impl<B: Backend> Server<B> {
                 host_challenges: OnceLock::new(),
                 browsers: OnceLock::new(),
                 gateway: OnceLock::new(),
+                bridge: OnceLock::new(),
                 providers: OnceLock::new(),
                 approvals: Approvals::new(APPROVAL_TTL),
                 gates: tunnel::Gates::new(),
@@ -1400,6 +1414,28 @@ impl<B: Backend> Server<B> {
     ) {
         let shared = Arc::clone(&self.shared);
         conn::serve(ws, device, Some(first), pass, peer, shared, cancel).await;
+    }
+
+    /// Takes the web app's streams on this computer on `listener`, the bridge, until
+    /// `shutdown`; once.
+    pub fn run_bridge(
+        &self,
+        listener: TcpListener,
+        shutdown: CancellationToken,
+    ) -> anyhow::Result<()> {
+        let port = listener.local_addr()?.port();
+        let bridge = bridge::Bridge::new(port);
+        self.shared
+            .bridge
+            .set(Arc::clone(&bridge))
+            .map_err(|_| anyhow::anyhow!("the bridge runs already"))?;
+        tokio::spawn(bridge::run(
+            listener,
+            bridge,
+            Arc::clone(&self.shared),
+            shutdown,
+        ));
+        Ok(())
     }
 
     /// Accepts connections on every one of `listeners` until `shutdown`, which also closes

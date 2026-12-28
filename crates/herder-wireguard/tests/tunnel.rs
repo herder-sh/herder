@@ -92,6 +92,27 @@ async fn a_peer_connects_through_the_endpoint_and_bytes_go_both_ways() {
     assert!(refused.is_err());
 }
 
+/// A connection's own address inside the tunnel, port and all, is the peer address the
+/// endpoint takes it from: what a hub names as a login's socket.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_connection_knows_the_address_the_endpoint_sees() {
+    let endpoint = endpoint().await;
+    let key = Key::generate().unwrap();
+    endpoint.set_peers(vec![Peer {
+        public_key: key.public(),
+        address: DEVICE.into(),
+    }]);
+    let tunnel = tunnel(&endpoint, key).await;
+    let stream = tunnel
+        .connect(SocketAddr::new(HUB.into(), 7447))
+        .await
+        .unwrap();
+    let accepted = endpoint.accept().await.unwrap();
+    let local = stream.local_addr().unwrap();
+    assert_eq!(local.ip(), IpAddr::V4(DEVICE));
+    assert_eq!(local, accepted.from);
+}
+
 /// Connections a peer opens at once, as a race to several of a machine's routes through one
 /// tunnel, or sign-ins to several machines, all reach the endpoint: the SYNs that come in
 /// together each get a connection, not a reset.

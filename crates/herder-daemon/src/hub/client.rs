@@ -177,6 +177,61 @@ async fn dial_with(
     }
 }
 
+/// A byte stream to the hub for the bridge of the web app on this computer
+/// (`docs/specs/web-local-bridge.md`), whose own TLS runs inside it: by the routes of
+/// [`dial_with`] and in their order, stopping before TLS. Also the stream's own socket, as the
+/// hub sees its peer when nothing on the way translates it, none through a tunnel URL; and
+/// the route it took, for the log.
+pub(super) async fn bridge(
+    hub: &HubConfig,
+    route: &HubRoute,
+) -> Result<(Box<dyn Io>, Option<SocketAddr>, String)> {
+    if route.prefers_tunnel()
+        && let Ok(Some(opened)) = bridge_through_wireguard(hub, route).await
+    {
+        return Ok(opened);
+    }
+    let direct = async {
+        if hub.address.contains("://") {
+            let (ws, _) = outer(&hub.address, &[]).await?;
+            return Ok::<_, anyhow::Error>((Box::new(Frames::new(ws)) as Box<dyn Io>, None));
+        }
+        let tcp = TcpStream::connect(&hub.address)
+            .await
+            .context("connecting")?;
+        tcp.set_nodelay(true)?;
+        let local = tcp.local_addr()?;
+        Ok((Box::new(tcp) as Box<dyn Io>, Some(local)))
+    };
+    let failed = match tokio::time::timeout(DIRECT_TIMEOUT, direct).await {
+        Ok(Ok((stream, local))) => {
+            route.reached_directly();
+            return Ok((stream, local, "address".to_owned()));
+        }
+        Ok(Err(err)) => err,
+        Err(_) => anyhow!("no answer in {DIRECT_TIMEOUT:?}"),
+    };
+    route.direct_failed();
+    match bridge_through_wireguard(hub, route).await {
+        Ok(Some(opened)) => Ok(opened),
+        Ok(None) => Err(failed.context(format!("at {}", hub.address))),
+        Err(err) => Err(failed.context(format!("{err:#}; at {}", hub.address))),
+    }
+}
+
+/// [`bridge`] through the hub's WireGuard or an imported config; `None` when there is
+/// neither.
+async fn bridge_through_wireguard(
+    hub: &HubConfig,
+    route: &HubRoute,
+) -> Result<Option<(Box<dyn Io>, Option<SocketAddr>, String)>> {
+    let Some((stream, _)) = route.connect(&hub.fingerprint, &hub.address).await? else {
+        return Ok(None);
+    };
+    let local = stream.local_addr();
+    Ok(Some((Box::new(stream), local, route.used())))
+}
+
 /// [`dial_with`] through the hub's WireGuard, or a WireGuard config imported on this machine
 /// that covers the hub's address; `None` when there is neither.
 async fn through_wireguard(

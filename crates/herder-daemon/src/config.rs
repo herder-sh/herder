@@ -26,6 +26,14 @@
 //! tunnel = "127.0.0.1:7448"
 //! ```
 //!
+//! `bridge` is where the web app on this computer reaches the daemon's hub, or the daemon
+//! itself, through the daemon (`docs/specs/web-local-bridge.md`): `127.0.0.1:7450`, the port
+//! the web app dials, unless set. It must be a loopback address, or `"off"`. A hub runs none.
+//!
+//! ```toml
+//! bridge = "off"
+//! ```
+//!
 //! `public_addresses` is where other devices reach the daemon from outside its networks,
 //! which it cannot tell from `listen`: the `host:port` of a port forward on the router, of a
 //! TCP proxy or of a VPN, or the URL of a tunnel that unwraps HTTPS, such as a Cloudflare
@@ -423,6 +431,9 @@ pub struct Config {
     pub listen: Vec<SocketAddr>,
     /// The loopback address `cloudflared` delivers tunneled clients to, if any.
     pub tunnel: Option<SocketAddr>,
+    /// The loopback address of the bridge for the web app on this computer; `None` when it is
+    /// off, and on a hub.
+    pub bridge: Option<SocketAddr>,
     /// Where other devices reach the daemon from outside its networks, normalized: `host:port`,
     /// or a tunnel's `wss://` or `ws://` URL.
     pub public_addresses: Vec<String>,
@@ -907,6 +918,7 @@ struct ConfigFile {
     migrated: Vec<String>,
     listen: Listen,
     tunnel: Option<SocketAddr>,
+    bridge: Option<String>,
     public_addresses: Vec<String>,
     data_dir: Option<PathBuf>,
     profile_dir: Option<PathBuf>,
@@ -935,6 +947,7 @@ impl Default for ConfigFile {
                 DEFAULT_PORT,
             ))),
             tunnel: None,
+            bridge: None,
             public_addresses: Vec::new(),
             migrated: Vec::new(),
             data_dir: None,
@@ -990,6 +1003,53 @@ fn resolve_tunnel(
         "`tunnel` and `listen` both name {tunnel}"
     );
     Ok(Some(tunnel))
+}
+
+/// Where the bridge listens unless `bridge` says otherwise: the port the web app dials
+/// ([`herder_protocol::BRIDGE_PORT`]); none in tests, whose daemons must not take a port of
+/// this computer's.
+const DEFAULT_BRIDGE: Option<SocketAddr> = if cfg!(feature = "test-offline") {
+    None
+} else {
+    Some(SocketAddr::V4(SocketAddrV4::new(
+        Ipv4Addr::LOCALHOST,
+        herder_protocol::BRIDGE_PORT,
+    )))
+};
+
+/// `bridge`, checked: `"off"`, or a loopback address no other listener takes; `default` when
+/// unset. A hub runs none.
+fn resolve_bridge(
+    bridge: Option<String>,
+    (listen, tunnel): (&[SocketAddr], Option<SocketAddr>),
+    mode: Mode,
+    default: Option<SocketAddr>,
+) -> Result<Option<SocketAddr>> {
+    if mode == Mode::Hub {
+        return Ok(None);
+    }
+    let address = match bridge.as_deref() {
+        Some("off") => return Ok(None),
+        Some(address) => address.parse::<SocketAddr>().map_err(|_| {
+            anyhow::anyhow!(
+                "`bridge` must be \"off\" or an address such as 127.0.0.1:7450, not {address}"
+            )
+        })?,
+        None => match default {
+            Some(address) => address,
+            None => return Ok(None),
+        },
+    };
+    ensure!(
+        address.ip().is_loopback(),
+        "`bridge` must be a loopback address such as 127.0.0.1:7450, not {address}: it is for \
+         the web app on this computer"
+    );
+    ensure!(
+        !listen.contains(&address) && tunnel != Some(address),
+        "`bridge` names {address}, which another listener takes"
+    );
+    Ok(Some(address))
 }
 
 /// `public_addresses`, each normalized ([`remote_address`]): none twice, and none loopback.
@@ -1269,6 +1329,7 @@ fn resolve(
     });
     let listen = resolve_listen(file.listen)?;
     let tunnel = resolve_tunnel(file.tunnel, &listen, file.mode)?;
+    let bridge = resolve_bridge(file.bridge, (&listen, tunnel), file.mode, DEFAULT_BRIDGE)?;
     let public_addresses = resolve_public_addresses(file.public_addresses)?;
     file.resources.validate()?;
     let accounts = resolve_accounts(file.accounts, env)?;
@@ -1289,6 +1350,7 @@ fn resolve(
         path,
         listen,
         tunnel,
+        bridge,
         public_addresses,
         data_dir,
         profile_dir,
@@ -3339,6 +3401,43 @@ mod tests {
     }
 
     #[test]
+    fn the_bridge_is_on_at_the_web_apps_port_unless_off_and_only_on_loopback() {
+        let listen = ["127.0.0.1:7447".parse().unwrap()];
+        let default = Some("127.0.0.1:7450".parse().unwrap());
+        let resolve = |bridge: Option<&str>, mode: Mode| {
+            resolve_bridge(bridge.map(str::to_owned), (&listen, None), mode, default)
+        };
+        assert_eq!(resolve(None, Mode::Host).unwrap(), default);
+        assert_eq!(
+            default.map(|d| d.port()),
+            Some(herder_protocol::BRIDGE_PORT)
+        );
+        assert_eq!(resolve(Some("off"), Mode::Host).unwrap(), None);
+        assert_eq!(
+            resolve(Some("127.0.0.1:7460"), Mode::Host).unwrap(),
+            Some("127.0.0.1:7460".parse().unwrap())
+        );
+        assert_eq!(resolve(None, Mode::Hub).unwrap(), None, "a hub runs none");
+        for (bridge, error) in [
+            ("0.0.0.0:7450", "must be a loopback address"),
+            ("192.168.1.5:7450", "must be a loopback address"),
+            ("127.0.0.1:7447", "another listener takes"),
+            ("on", "must be \"off\" or an address"),
+        ] {
+            let err = resolve(Some(bridge), Mode::Host).unwrap_err();
+            assert!(format!("{err:#}").contains(error), "{bridge}: {err:#}");
+        }
+        // Written in the file.
+        let tmp = tempfile::tempdir().unwrap();
+        let path = write(tmp.path(), "bridge = \"off\"\n");
+        let config = Config::load_with_env(Some(&path), env(&[("HOME", "/h")])).unwrap();
+        assert_eq!(config.bridge, None);
+        let path = write(tmp.path(), "bridge = \"127.0.0.1:7460\"\n");
+        let config = Config::load_with_env(Some(&path), env(&[("HOME", "/h")])).unwrap();
+        assert_eq!(config.bridge, Some("127.0.0.1:7460".parse().unwrap()));
+    }
+
+    #[test]
     fn tunnel_is_a_loopback_address_listen_does_not_name() {
         let tmp = tempfile::tempdir().unwrap();
         let path = write(
@@ -3430,6 +3529,7 @@ mod tests {
                 path: path.clone(),
                 listen: vec!["[::1]:8000".parse().unwrap()],
                 tunnel: None,
+                bridge: None,
                 public_addresses: Vec::new(),
                 data_dir: PathBuf::from("/var/lib/herder"),
                 profile_dir: Some(PathBuf::from("/etc/herder-profile")),

@@ -137,6 +137,19 @@ impl Link {
         Ok(stream)
     }
 
+    /// A byte stream to the hub for the bridge of the web app on this computer, by the link's
+    /// routes, with its own socket and the route it took ([`super::client::bridge`]).
+    pub(crate) async fn bridge(
+        &self,
+    ) -> Result<(
+        Box<dyn crate::ws::tunnel::Io>,
+        Option<std::net::SocketAddr>,
+        String,
+    )> {
+        let hub = self.hub().context("this machine is linked to no hub")?;
+        super::client::bridge(&hub, &self.route).await
+    }
+
     /// Runs the schedule command `command` on the hub for `person`, an owner or member there
     /// as here, whom this host authorized for it: an agent's `schedule` tool.
     pub async fn schedule(

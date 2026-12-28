@@ -86,7 +86,7 @@ async fn log_in(home: &Path, hub: &Hub) {
     .await
     .unwrap();
     let code = link.parse::<LoginUri>().unwrap().code;
-    hub.auth.approve_login(&hub.owner, &code).unwrap();
+    hub.auth.approve_login(&hub.owner, &code, None).unwrap();
     while lines.next_line().await.unwrap().is_some() {}
     let status = tokio::time::timeout(TIMEOUT, child.wait()).await.unwrap();
     assert!(status.unwrap().success());
@@ -255,7 +255,7 @@ async fn a_terminal_away_from_home_logs_in_with_a_fleet_link_through_the_hubs_pa
     })
     .await
     .unwrap();
-    hub.auth.approve_login(&hub.owner, &code).unwrap();
+    hub.auth.approve_login(&hub.owner, &code, None).unwrap();
     while let Some(line) = lines.next_line().await.unwrap() {
         shown.push(line);
     }

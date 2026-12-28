@@ -164,7 +164,7 @@ async fn open(
         Incoming::WireGuard(stream) => {
             let mut pass = shared.gates.direct(peer)?;
             // The peer is an address inside the tunnel, which says nothing of where it is.
-            pass.origin = LoginOrigin::hub();
+            pass.origin = LoginOrigin::wireguard(peer);
             (Transport::Relay(Box::new(stream)), pass)
         }
     };
