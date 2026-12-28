@@ -16,7 +16,7 @@ jobs:
       fail-fast: false
       matrix:
         part: [hosted]
-    timeout-minutes: 75
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -42,13 +42,13 @@ jobs:
         env:
           HERDER_FAKE_DAEMON: ${{ github.workspace }}/target/debug/examples/fake_daemon
         run: |
-          for tree in . target/pr1534; do
-            python3 apple/scripts/hosted-blank-test.py $tree
+          for tree in .; do
+            python3 apple/scripts/hosted-blank-probe.py $tree
             swift build --disable-index-store --package-path $tree/apple/HerderKit --build-tests
           done
-          for i in 1 2 3; do for tree in . target/pr1534; do
+          for i in 1 2; do for tree in .; do
             log=target/blank/hosted-$i-$(basename "$(cd $tree && pwd)").log
-            swift test --disable-index-store --skip-build --package-path $tree/apple/HerderKit --filter theEndStaysDrawnAsTheComposerGrows > $log 2>&1 || true
+            swift test --disable-index-store --skip-build --package-path $tree/apple/HerderKit --filter probeBlankAsTheViewShrinks > $log 2>&1 || true
             echo "RESULT $log"; grep -E "HOSTED|Test run|error:" $log | cut -c1-600 || tail -20 $log
           done; done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
