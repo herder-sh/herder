@@ -441,7 +441,7 @@ id = "tasks"
 name = "Tasks: the board of native tasks and new tracker items in Needs you, To do, Working, Checking and Done today, with the project switcher, lanes, search and the area bar"
 apple = "TasksView"
 linux = "linux/src/tasks.rs:TasksPage"
-web = { todo = "P40.9" }
+web = "crates/herder-web/src/tasks_view.rs:TasksPage"
 
 [[screen]]
 id = "task-card"
@@ -476,7 +476,7 @@ id = "task-start"
 name = "Start on a task; on one of an unlinked tracker project, the herder projects to run it in"
 apple = "StartTaskButton"
 linux = "linux/src/tasks.rs:start_button"
-web = { todo = "P40.9" }
+web = "crates/herder-web/src/tasks_view.rs:StartButton"
 
 [[screen]]
 id = "project-task-count"
