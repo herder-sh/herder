@@ -27,6 +27,7 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use tracing::warn;
 
+use super::aside::{self, Aside};
 use super::attachments;
 use super::journal::Journal;
 use super::merge;
@@ -238,6 +239,19 @@ struct Prompt {
     retry_at: Option<Timestamp>,
 }
 
+impl Prompt {
+    /// Whether a person wrote it, rather than another session, the hub or herder itself.
+    fn is_persons(&self) -> bool {
+        self.by.is_some() && self.agent_message.is_none() && self.follow_up.is_none()
+    }
+
+    /// Whether it has a personal agent go on with what it was set aside from ([`aside`]).
+    fn resumes(&self) -> bool {
+        let message = self.agent_message.as_ref();
+        message.is_some_and(|message| aside::resumed(message).is_some())
+    }
+}
+
 /// The setup command running in the worktree, as the tool call `call_id` of the turn `turn_id`.
 struct SetUp {
     turn_id: TurnId,
@@ -312,7 +326,14 @@ pub(super) struct Actor {
     waiting: Option<oneshot::Receiver<Permit>>,
     /// The running turn's prompt, for a failover retry.
     prompt: Option<Prompt>,
-    /// Prompts waiting for the running turn to end, oldest first.
+    /// The running turn, once it is to give way to a message of a personal agent's person.
+    aside: Option<Aside>,
+    /// Whether the running turn produced an item yet.
+    produced: bool,
+    /// How many turns in a row were set aside before they produced anything.
+    cut_short: u32,
+    /// Prompts waiting for the running turn to end, oldest first; a personal agent's person's
+    /// go ahead of its notes.
     queue: VecDeque<Prompt>,
     /// Prompts that left the queue to start a turn since the actor started: editing one is a
     /// conflict, not an unknown prompt.
@@ -357,6 +378,8 @@ enum Next {
     /// A request routed to the primary session ran out of time.
     Overdue,
     LimitReset,
+    /// The running turn had its time to give way, or to stop.
+    GivesWay,
     /// The session's account no longer needs logging in.
     LoggedIn,
     Stop,
@@ -376,6 +399,9 @@ impl Actor {
             permit: None,
             waiting: None,
             prompt: None,
+            aside: None,
+            produced: false,
+            cut_short: 0,
             queue: VecDeque::new(),
             started: HashSet::new(),
             command_trace: None,
@@ -474,7 +500,15 @@ impl Actor {
     ) {
         self.restore().await;
         loop {
+            self.look_aside();
             let next = {
+                let aside = self.aside.as_ref().map(|aside| aside.due);
+                let gives_way = async {
+                    match aside {
+                        Some(due) => tokio::time::sleep_until(due).await,
+                        None => std::future::pending().await,
+                    }
+                };
                 let reset = self.retry_deadline;
                 let limit_reset = async {
                     match reset {
@@ -533,6 +567,7 @@ impl Actor {
                     outcome = set_up => Next::SetUp(outcome),
                     () = overdue => Next::Overdue,
                     () = limit_reset => Next::LimitReset,
+                    () = gives_way => Next::GivesWay,
                     () = logged_in => Next::LoggedIn,
                 }
             };
@@ -561,17 +596,10 @@ impl Actor {
                     }
                 }
                 Next::Overdue => self.escalate_overdue().await,
+                Next::GivesWay => self.give_way().await,
                 Next::LimitReset => {
                     self.retry_deadline = None;
-                    if let Some(prompt) = self.queue.front_mut() {
-                        prompt.retry_at = None;
-                        // Its turn started before, so the transcript shows it already.
-                        if prompt.retry {
-                            self.started.insert(prompt.prompt_id.clone());
-                        }
-                        // A reset is a fresh opportunity, including reactive failover.
-                        prompt.retry = false;
-                    }
+                    self.retry_afresh();
                     self.save_queue().await;
                     self.log(EventBody::SessionStatusChanged {
                         status: SessionStatus::WaitingForCapacity,
@@ -780,7 +808,12 @@ impl Actor {
                 if let Some(trace) = self.command_trace.take() {
                     self.traces.insert(prompt_id.clone(), trace);
                 }
-                self.queue.push_back(Prompt {
+                // A personal agent's person goes ahead of its notes.
+                let at = match self.session.personal_agent {
+                    Some(_) => self.behind(Prompt::is_persons),
+                    None => self.queue.len(),
+                };
+                let prompt = Prompt {
                     prompt_id,
                     agent_message: None,
                     follow_up: None,
@@ -789,7 +822,8 @@ impl Actor {
                     attachments,
                     retry: false,
                     retry_at: None,
-                });
+                };
+                self.queue.insert(at, prompt);
                 if let Some(queued) = queued {
                     let _ = queued.send(busy);
                 }
@@ -797,9 +831,7 @@ impl Actor {
             Request::Interrupt if self.retry_deadline.is_some() => self.cancel_retry(true).await,
             Request::Interrupt => match (&self.turn, &self.adapter, &self.setup) {
                 (_, _, Some(setup)) => setup.cancel.cancel(),
-                (Some(_), Some(adapter), _) => {
-                    let _ = adapter.commands.send(AdapterCommand::Interrupt);
-                }
+                (Some(_), Some(_), _) => self.interrupt(false),
                 _ => return Err(error(ErrorCode::Conflict, "no turn is running")),
             },
             Request::RemoveQueued { prompt_id } => {
@@ -826,12 +858,12 @@ impl Actor {
                 // A retry waiting for a usage limit to reset gives way, as on an interrupt.
                 self.cancel_retry(false).await;
                 let index = self.queued(&prompt_id)?;
+                let mut from_person = false;
                 if let Some(prompt) = self.queue.remove(index) {
+                    from_person = prompt.is_persons();
                     self.queue.push_front(prompt);
                 }
-                if let (Some(_), Some(adapter)) = (&self.turn, &self.adapter) {
-                    let _ = adapter.commands.send(AdapterCommand::Interrupt);
-                }
+                self.interrupt(from_person);
             }
             Request::MergeQueued { prompt_ids } => self.merge_queued(&prompt_ids)?,
             Request::SetModel { model } => {
@@ -963,6 +995,210 @@ impl Actor {
             Request::FromPrimary { .. } | Request::Unarchive | Request::RemoveWorktree => {}
         }
         Ok(CommandResult::Applied)
+    }
+
+    /// Interrupts the running turn, if one runs. A personal agent goes on with it later when it
+    /// `resumes`; its CLI is stopped should it not end the turn.
+    fn interrupt(&mut self, resumes: bool) {
+        let (Some(turn), Some(adapter)) = (&self.turn, &self.adapter) else {
+            return;
+        };
+        let _ = adapter.commands.send(AdapterCommand::Interrupt);
+        if self.session.personal_agent.is_some() {
+            let before = self.aside.as_ref();
+            let before = before.filter(|aside| aside.turn == *turn && aside.interrupted);
+            self.aside = Some(Aside {
+                turn: turn.clone(),
+                due: before.map_or_else(|| Instant::now() + aside::STOPS_WITHIN, |aside| aside.due),
+                interrupted: true,
+                // What the person stopped stays stopped.
+                resumes: resumes && before.is_none_or(|aside| aside.resumes),
+            });
+        }
+    }
+
+    /// Gives a personal agent's running turn its time to end once a message of its person's
+    /// waits next, and forgets the time given to a turn that ended or that nothing waits for
+    /// any more.
+    fn look_aside(&mut self) {
+        let waits = self.session.personal_agent.is_some()
+            && self.queue.front().is_some_and(Prompt::is_persons);
+        let aside = self.aside.take();
+        let Some(turn) = &self.turn else { return };
+        self.aside = match aside {
+            Some(aside) if aside.turn == *turn && (aside.interrupted || waits) => Some(aside),
+            _ => waits.then(|| {
+                let answers = self.prompt.as_ref().is_some_and(Prompt::is_persons);
+                Aside {
+                    turn: turn.clone(),
+                    due: Instant::now() + aside::patience(answers, self.cut_short),
+                    interrupted: false,
+                    resumes: true,
+                }
+            }),
+        };
+    }
+
+    /// The running turn's time is up: interrupts it to answer the message that waits, or, when
+    /// its CLI did not stop, stops the CLI. The next one starts with the transcript.
+    async fn give_way(&mut self) {
+        let Some(aside) = &self.aside else { return };
+        if !aside.interrupted {
+            return self.interrupt(true);
+        }
+        let turn_id = aside.turn.clone();
+        // What it said last may be that the turn ended.
+        let mut said = Vec::new();
+        while let Some(Ok(event)) = self.adapter.as_mut().map(|a| a.events.try_recv()) {
+            said.push(event);
+        }
+        for event in said {
+            Box::pin(self.adapter_event(Some(event))).await;
+        }
+        if self.turn.as_ref() != Some(&turn_id) {
+            return;
+        }
+        warn!(session_id = %self.session.session_id, "the CLI did not stop its turn; stopping it");
+        if let Some(adapter) = self.adapter.take() {
+            tokio::spawn(stop(adapter));
+        }
+        self.background = 0;
+        if let Some(turn_id) = self.cli_turn.clone() {
+            self.cli_turn_ended(EventBody::TurnInterrupted { turn_id })
+                .await;
+        }
+        self.interrupted(turn_id).await;
+    }
+
+    /// The running turn was interrupted.
+    async fn interrupted(&mut self, turn_id: TurnId) {
+        self.resume_later(&turn_id).await;
+        let body = EventBody::TurnInterrupted {
+            turn_id: turn_id.clone(),
+        };
+        let summary = "The turn was interrupted.".to_owned();
+        self.turn_ended(turn_id, body, SessionStatus::Idle, summary)
+            .await;
+    }
+
+    /// Has the agent go on later with `turn_id`, when it ends because it was set aside: whether
+    /// it does.
+    async fn resume_later(&mut self, turn_id: &TurnId) -> bool {
+        let set_aside = self.aside.take().is_some_and(|aside| {
+            aside.interrupted && aside.resumes && self.turn.as_ref() == Some(&aside.turn)
+        });
+        if !set_aside {
+            return false;
+        }
+        self.cut_short = match self.produced {
+            true => 0,
+            false => self.cut_short + 1,
+        };
+        let prompt = self.prompt.take();
+        self.set_aside(turn_id, prompt, 0).await;
+        true
+    }
+
+    /// Queues the message that has the agent go on with `turn_id`, which `prompt` started,
+    /// behind its person's messages and the first `ahead` prompts, and says so in the turn.
+    async fn set_aside(&mut self, turn_id: &TurnId, prompt: Option<Prompt>, ahead: usize) {
+        let session_id = &self.session.session_id;
+        let (message, text) = match &prompt {
+            // Set aside again: it still goes on with the same work.
+            Some(Prompt {
+                agent_message: Some(message),
+                text,
+                ..
+            }) if aside::resumed(message).is_some() => (message.clone(), text.clone()),
+            Some(prompt) => aside::resume(
+                session_id,
+                prompt.prompt_id.as_str(),
+                Some(&prompt.text),
+                prompt.is_persons(),
+                prompt.agent_message.as_ref(),
+            ),
+            None => {
+                // The CLI went on by itself, with the authority of what it was sent last.
+                let last = self.last(|body| match body {
+                    EventBody::ItemAdded { item }
+                        if matches!(item.body, ItemBody::UserMessage { .. }) =>
+                    {
+                        Some(item.agent_message.clone())
+                    }
+                    _ => None,
+                });
+                let last = last.await.flatten();
+                aside::resume(session_id, turn_id.as_str(), None, false, last.as_ref())
+            }
+        };
+        let (input, says) = aside::marker(aside::resumed(&message).unwrap_or_default());
+        let at = self
+            .behind(|prompt| prompt.is_persons() || prompt.resumes())
+            .max(ahead);
+        let resume = Prompt {
+            prompt_id: new_prompt_id(),
+            agent_message: Some(message),
+            follow_up: None,
+            by: None,
+            text,
+            attachments: prompt.map(|prompt| prompt.attachments).unwrap_or_default(),
+            retry: false,
+            retry_at: None,
+        };
+        self.queue.insert(at, resume);
+        // Before the journal says so: a restart in between loses nothing.
+        self.save_queue().await;
+        self.herder_call(turn_id, aside::TOOL, input, says.to_owned(), false)
+            .await;
+    }
+
+    /// Where in the queue a prompt goes that comes behind every one that is `ahead`.
+    fn behind(&self, ahead: impl Fn(&Prompt) -> bool) -> usize {
+        self.queue.iter().rposition(ahead).map_or(0, |at| at + 1)
+    }
+
+    /// Whether a message of a personal agent's person waits that goes ahead of `prompt`.
+    fn overtaken(&self, prompt: &Prompt) -> bool {
+        self.session.personal_agent.is_some()
+            && !prompt.is_persons()
+            && self.queue.iter().any(Prompt::is_persons)
+    }
+
+    /// Sets aside the work of a personal agent that waits to be tried again, after a limit or
+    /// for a login, once something else runs before it. A prompt tried again is not shown
+    /// again, so its turn would be taken for one of what ran before it.
+    async fn make_way(&mut self) {
+        if self.session.personal_agent.is_none() || self.turn.is_some() {
+            return;
+        }
+        while let Some(at) = self.queue.iter().enumerate().position(|(at, prompt)| {
+            (prompt.retry || self.started.contains(&prompt.prompt_id))
+                && (at > 0 || self.overtaken(prompt))
+        }) {
+            let turn = self.last(|body| match body {
+                EventBody::TurnStarted { turn_id } => Some(turn_id.clone()),
+                _ => None,
+            });
+            let Some(turn_id) = turn.await else { return };
+            let prompt = self.queue.remove(at);
+            self.set_aside(&turn_id, prompt, at).await;
+        }
+    }
+
+    /// What `find` finds in the latest of the session's events that has it.
+    async fn last<T>(&self, find: impl Fn(&EventBody) -> Option<T>) -> Option<T> {
+        match self
+            .inner
+            .journal
+            .all(self.session.session_id.clone())
+            .await
+        {
+            Ok(events) => events.iter().rev().find_map(|event| find(&event.body)),
+            Err(err) => {
+                warn!(session_id = %self.session.session_id, "cannot read the journal: {err:#}");
+                None
+            }
+        }
     }
 
     /// Applies the first answer to an open approval: journals it, then lets the agent go on.
@@ -2068,6 +2304,7 @@ impl Actor {
     /// `needs_login`, holding them, while the session's account needs logging in again.
     async fn start_next(&mut self) {
         let dropped = self.drop_stale_note().await;
+        self.make_way().await;
         // Nothing is left to start, so the session waits for no room and works on nothing.
         if self.turn.is_none()
             && self.setup.is_none()
@@ -2253,6 +2490,7 @@ impl Actor {
                 retry_at,
             });
             self.last_reply = None;
+            self.produced = false;
         }
     }
 
@@ -2603,19 +2841,8 @@ impl Actor {
         if left_out.is_empty() {
             return;
         }
-        let item = |body| Item {
-            agent_message: None,
-            follow_up: None,
-            parent_call_id: None,
-            id: ItemId::new(ulid::Ulid::generate().to_string()),
-            turn_id: turn_id.clone(),
-            body,
-        };
         let servers: Vec<&str> = left_out.iter().map(|out| out.server.as_str()).collect();
-        let call = item(ItemBody::ToolCall {
-            name: MCP_TOOL.to_owned(),
-            input: serde_json::json!({ "left_out": servers }),
-        });
+        let input = serde_json::json!({ "left_out": servers });
         let output = left_out
             .iter()
             .map(|out| {
@@ -2627,10 +2854,35 @@ impl Actor {
             })
             .collect::<Vec<_>>()
             .join("\n");
+        self.herder_call(turn_id, MCP_TOOL, input, output, true)
+            .await;
+    }
+
+    /// Journals, in `turn_id`, a tool call herder makes itself, and its result.
+    async fn herder_call(
+        &self,
+        turn_id: &TurnId,
+        name: &str,
+        input: Value,
+        output: String,
+        is_error: bool,
+    ) {
+        let item = |body| Item {
+            agent_message: None,
+            follow_up: None,
+            parent_call_id: None,
+            id: ItemId::new(ulid::Ulid::generate().to_string()),
+            turn_id: turn_id.clone(),
+            body,
+        };
+        let call = item(ItemBody::ToolCall {
+            name: name.to_owned(),
+            input,
+        });
         let result = item(ItemBody::ToolResult {
             call_id: call.id.clone(),
             output,
-            is_error: true,
+            is_error,
         });
         self.log(EventBody::ItemAdded { item: call }).await;
         self.log(EventBody::ItemAdded { item: result }).await;
@@ -2757,6 +3009,7 @@ impl Actor {
                         self.turn = Some(turn_id.clone());
                         self.prompt = None;
                         self.last_reply = None;
+                        self.produced = false;
                         self.set_status(SessionStatus::Running).await;
                         self.sync_working();
                     }
@@ -2777,20 +3030,21 @@ impl Actor {
                 self.turn_ended(turn_id, body, SessionStatus::Idle, summary)
                     .await;
             }
-            AdapterEvent::TurnInterrupted { turn_id } => {
-                let body = EventBody::TurnInterrupted {
-                    turn_id: turn_id.clone(),
-                };
-                let summary = "The turn was interrupted.".to_owned();
-                self.turn_ended(turn_id, body, SessionStatus::Idle, summary)
-                    .await;
-            }
+            AdapterEvent::TurnInterrupted { turn_id } => self.interrupted(turn_id).await,
             AdapterEvent::TurnFailed { turn_id, error } => {
                 if matches!(
                     error.class,
                     ErrorClass::LimitReached | ErrorClass::Unreachable
                 ) {
                     return self.limit_reached(turn_id, error).await;
+                }
+                // A CLI that fails or exits on the interrupt that set its turn aside.
+                if self.resume_later(&turn_id).await
+                    && let Some(adapter) = self.adapter.take()
+                {
+                    // The message that waits must not go to a CLI on its way out.
+                    tokio::spawn(stop(adapter));
+                    self.background = 0;
                 }
                 let account = self.inner.account(&self.session.account_id);
                 let label = account.as_ref().map(|account| account.label.clone());
@@ -2872,6 +3126,7 @@ impl Actor {
             }
             AdapterEvent::ItemCompleted { mut item } => {
                 item.agent_message = None;
+                self.produced |= self.turn.as_ref() == Some(&item.turn_id);
                 match &item.body {
                     ItemBody::AssistantMessage { text }
                         if self.turn.as_ref() == Some(&item.turn_id)
@@ -3049,6 +3304,9 @@ impl Actor {
         summary: String,
     ) {
         let completed = matches!(body, EventBody::TurnCompleted { .. });
+        if completed {
+            self.cut_short = 0;
+        }
         self.inner.turn_ended_on(&self.session.account_id, &body);
         self.void_requests().await;
         self.log(body).await;
@@ -3127,10 +3385,35 @@ impl Actor {
         self.session.status = SessionStatus::WaitingForCapacity;
     }
 
-    /// A new user action replaces the scheduled retry, preserving other queued prompts.
+    /// Has the prompt that waited for a limit to reset run as if for the first time.
+    fn retry_afresh(&mut self) {
+        if let Some(prompt) = self.queue.front_mut() {
+            prompt.retry_at = None;
+            // Its turn started before, so the transcript shows it already.
+            if prompt.retry {
+                self.started.insert(prompt.prompt_id.clone());
+            }
+            // A fresh opportunity, including reactive failover.
+            prompt.retry = false;
+        }
+    }
+
+    /// A new user action replaces the scheduled retry, preserving other queued prompts. A
+    /// message to a personal agent only goes ahead of it: what the agent was on is not lost.
     async fn cancel_retry(&mut self, settle: bool) {
         if self.retry_deadline.take().is_some() {
-            self.queue.pop_front();
+            match self.queue.front_mut() {
+                Some(prompt) if self.session.personal_agent.is_some() && !settle => {
+                    // What is not its person's gives way first ([`Self::make_way`]).
+                    prompt.retry_at = None;
+                    if prompt.is_persons() {
+                        self.retry_afresh();
+                    }
+                }
+                _ => {
+                    self.queue.pop_front();
+                }
+            }
             self.save_queue().await;
             if settle {
                 self.set_status(SessionStatus::Idle).await;
@@ -3189,6 +3472,12 @@ impl Actor {
                 let _ = tokio::time::timeout(EXIT_GRACE, stop(adapter)).await;
             }
             self.background = 0;
+            // A message that waits is tried at once, and is what waits for the reset if it
+            // hits the limit too.
+            if self.overtaken(&prompt) {
+                self.set_aside(&turn_id, Some(prompt), 0).await;
+                return Box::pin(self.start_next()).await;
+            }
             self.queue.push_front(Prompt {
                 retry: true,
                 retry_at: Some(at),
@@ -3256,6 +3545,10 @@ impl Actor {
             Some(error) => self.out_of_memory(error).await,
             None => None,
         };
+        // A CLI that exits on the interrupt that set its turn aside loses no work either.
+        if let Some(turn_id) = self.turn.clone() {
+            self.resume_later(&turn_id).await;
+        }
         self.prompt = None;
         self.cli_turn = None;
         let mut open = self.turn.take();
@@ -3554,17 +3847,33 @@ pub(super) async fn close_abandoned_turn(
     let mut resumable = false;
     // The latest turn a resume ran: its prompt is journaled before the turn starts.
     let mut resumed = None;
+    // What the queue goes on with already: a turn set aside just before the daemon stopped.
+    let queued = journal.queued_prompts(session.session_id.clone()).await?;
+    let queued: Vec<&str> = queued
+        .iter()
+        .filter_map(|prompt| aside::resumed(prompt.agent_message.as_ref()?))
+        .collect();
+    let mut goes_on = false;
+    // What the next turn is about, by the id a message that goes on with it names.
+    let mut about = None;
     let mut approvals = Vec::new();
     for event in journal.all(session.session_id.clone()).await? {
         match event.body {
             EventBody::TurnStarted { turn_id } => {
-                resumable = resume && resumed.as_ref() != Some(&turn_id);
+                let about = about.take().unwrap_or_else(|| turn_id.to_string());
+                goes_on = resume && queued.contains(&about.as_str());
+                resumable = resume && !goes_on && resumed.as_ref() != Some(&turn_id);
                 open = Some(turn_id);
             }
             EventBody::ItemAdded { item } => match item.body {
                 ItemBody::ToolCall { name, .. } if name == SETUP_TOOL => resumable = false,
-                ItemBody::UserMessage { text, .. } if event.by.is_none() && text == RESUMED => {
-                    resumed = Some(item.turn_id);
+                ItemBody::UserMessage { text, .. } => {
+                    let message = item.agent_message.as_ref();
+                    let of = message.and_then(aside::resumed);
+                    about = Some(of.unwrap_or(item.id.as_str()).to_owned());
+                    if event.by.is_none() && text == RESUMED {
+                        resumed = Some(item.turn_id);
+                    }
                 }
                 _ => {}
             },
@@ -3611,6 +3920,8 @@ pub(super) async fn close_abandoned_turn(
                     },
                 );
                 journal.set_queued_prompts(id.clone(), queue).await?;
+                SessionStatus::Running
+            } else if goes_on {
                 SessionStatus::Running
             } else {
                 then

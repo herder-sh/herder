@@ -764,6 +764,49 @@ No contract changes: the apps have `list_ledger`, `send_prompt` and `answer_ques
 - *Rejected:* refusing `wait_for` to agents, as a report that waits already is worth having at
   once; and a shorter limit, which only has the agent call it again.
 
+### Decided in #1552
+
+- **The person's message comes first.** It goes ahead of every note in the agent's queue. A turn
+  still running 5 seconds after the message came is *set aside*: herder interrupts it, the agent
+  answers the message, and then goes on with the work in a turn that herder starts with a note
+  naming it. The notes follow. A person's own messages keep their order.
+- **How long a turn gets.** Three in four of an agent's turns end within 5 seconds, and so lose
+  nothing. A turn that answers an earlier message gets 10, so that messages sent in a row do not
+  each cut off the answer before. Each turn in a row that was set aside before it produced
+  anything doubles the time, up to 160 seconds: a CLI compacting its context takes 52 seconds in
+  the median and 90 at most, starts over when interrupted, and would never finish while its
+  person keeps writing.
+- **On every provider.** Every adapter can interrupt a turn, so Claude, Codex and the ACP agents
+  (Cursor, OpenCode and others) all get this. A CLI that does not stop within 10 seconds is
+  stopped itself, and the next one starts with the conversation so far.
+- **Nothing is lost or answered twice.** The note that goes on with the work is saved before the
+  turn ends, so a restart keeps it, and says to check a cut off tool call before repeating it. A
+  turn that ends by itself in time is not gone on with, nor is one the person stopped. A
+  question the turn had open closes with it, and the note says to ask it again. A message sent
+  while work waits for a usage limit to reset no longer drops that work: it is set aside the
+  same way. The note has no more authority than what it goes on with.
+- **Where answers go.** The journal marks a turn set aside with a `herder_set_aside` tool call.
+  The Slack or Telegram thread that started it gets its answer from the later turn, not
+  "Stopped."; the message counts as answered, and can come up in "No task came from", only then;
+  and a note's turn that was set aside stays hidden in the apps.
+- **Limits.** A hub that restarts while a turn is set aside no longer knows its thread, and then
+  posts that answer in no thread. An ACP agent's adapter cannot tell a turn that ended by itself
+  as it was interrupted from one cut off, so that one is gone on with too. A
+  message sent just as the CLI starts a turn of its own can wait for that turn. A limit with no
+  known reset and no other account ends a note's turn, as before. A daemon killed in the moment
+  between saving the note that goes on with a turn and ending it may run a retried one twice.
+- Older hubs and apps still work: the thread hears "Stopped." and the turn shows as interrupted.
+- Any other session keeps its queue as it was: there the person may want the turn to end first.
+- *Rejected:*
+  - Only the wording of the agent's rules, as nothing then guarantees that a message gets through.
+  - Only moving the message ahead of notes, as it still waits for the running turn.
+  - Handing the message to the CLI in the running turn. Claude Code reads it at the next step and
+    Codex can be steered, but neither does so during a tool call, which is the long part, and
+    the ACP agents cannot at all.
+  - Answering from a second session while the first works on: two agents that do not know what
+    the other says or does, and one ledger.
+  - Interrupting at once, which cuts off short turns for nothing.
+
 ## Contract changes
 
 | Contract | Change |

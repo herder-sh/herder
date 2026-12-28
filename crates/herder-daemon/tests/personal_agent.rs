@@ -62,9 +62,29 @@ static LIMITED: AtomicBool = AtomicBool::new(false);
 
 /// A provider whose agent asks "A or B?" on a prompt of `Ask.`, then answers with the pull
 /// request it opened; asks for approval on `Approve.`; works on a prompt of `Hang.` until stopped,
-/// and on `Chatter.` too, after 600 lines of output; and answers any other prompt
-/// `Done: <prompt>`.
+/// and on `Chatter.` too, after 600 lines of output; runs a tool call that never returns on
+/// `Long tool.`, and one that takes a second on `Short tool.` and [`CROSSES`] on `Crosses.`,
+/// hearing nothing meanwhile; ignores being stopped on `Stubborn.`, and exits then on
+/// `Fragile.`; hits its account's limit after half a second on `Spent.`, whichever account; and
+/// answers any other prompt `Done: <prompt>`.
 struct Scripted;
+
+/// A turn that ends by itself just after herder set it aside: the two cross.
+const CROSSES: Duration = Duration::from_millis(10_300);
+
+fn tool_call(turn_id: &TurnId, name: &str, input: Value) -> Item {
+    Item {
+        agent_message: None,
+        follow_up: None,
+        parent_call_id: None,
+        id: ItemId::new(format!("call-{turn_id}")),
+        turn_id: turn_id.clone(),
+        body: ItemBody::ToolCall {
+            name: name.into(),
+            input,
+        },
+    }
+}
 
 fn reply(turn_id: TurnId, text: String) -> Vec<AdapterEvent> {
     let item = Item {
@@ -91,6 +111,7 @@ impl Adapter for Scripted {
             let (events, rx) = mpsc::channel(64);
             tokio::spawn(async move {
                 let mut blocked = None;
+                let (mut stubborn, mut fragile) = (false, false);
                 while let Some(command) = received.recv().await {
                     let mut out = Vec::new();
                     match command {
@@ -108,17 +129,8 @@ impl Adapter for Scripted {
                                 });
                                 blocked = Some(turn_id);
                             } else if text == "Approve." {
-                                let item = Item {
-                                    agent_message: None,
-                                    follow_up: None,
-                                    parent_call_id: None,
-                                    id: ItemId::new(format!("call-{turn_id}")),
-                                    turn_id: turn_id.clone(),
-                                    body: ItemBody::ToolCall {
-                                        name: "Bash".into(),
-                                        input: json!({ "command": "gh pr checks 7" }),
-                                    },
-                                };
+                                let command = json!({ "command": "gh pr checks 7" });
+                                let item = tool_call(&turn_id, "Bash", command);
                                 out.push(AdapterEvent::ApprovalRequested {
                                     approval_id: ApprovalId::new(format!("a-{turn_id}")),
                                     turn_id: turn_id.clone(),
@@ -127,6 +139,23 @@ impl Adapter for Scripted {
                                 });
                                 out.insert(1, AdapterEvent::ItemCompleted { item });
                                 blocked = Some(turn_id);
+                            } else if ["Long tool.", "Stubborn.", "Fragile."].contains(&&*text) {
+                                let input = json!({ "query": "padding" });
+                                let item = tool_call(&turn_id, "WebSearch", input);
+                                out.push(AdapterEvent::ItemCompleted { item });
+                                stubborn = text == "Stubborn.";
+                                fragile = text == "Fragile.";
+                                blocked = Some(turn_id);
+                            } else if text == "Short tool." || text == "Crosses." {
+                                for event in std::mem::take(&mut out) {
+                                    let _ = events.send(event).await;
+                                }
+                                tokio::time::sleep(match text == "Crosses." {
+                                    true => CROSSES,
+                                    false => Duration::from_secs(1),
+                                })
+                                .await;
+                                out.extend(reply(turn_id, format!("Done: {text}")));
                             } else if text == "Hang." {
                                 blocked = Some(turn_id);
                             } else if text == "Chatter." {
@@ -144,6 +173,28 @@ impl Adapter for Scripted {
                                     out.push(AdapterEvent::ItemCompleted { item });
                                 }
                                 blocked = Some(turn_id);
+                            } else if text == "Spent." {
+                                for event in std::mem::take(&mut out) {
+                                    let _ = events.send(event).await;
+                                }
+                                tokio::time::sleep(Duration::from_millis(500)).await;
+                                out.push(AdapterEvent::UsageReported {
+                                    windows: vec![herder_protocol::UsageWindow {
+                                        window: "five_hour".into(),
+                                        used_percent: 100.0,
+                                        resets_at: Some(
+                                            herder_protocol::Timestamp::now()
+                                                + Duration::from_secs(3600),
+                                        ),
+                                    }],
+                                });
+                                out.push(AdapterEvent::TurnFailed {
+                                    turn_id,
+                                    error: TurnError {
+                                        class: ErrorClass::LimitReached,
+                                        message: "You've hit your limit".into(),
+                                    },
+                                });
                             } else if text == "Limit." {
                                 // The first account's limit is spent; the next one works on.
                                 if LIMITED.swap(true, Ordering::SeqCst) {
@@ -179,6 +230,19 @@ impl Adapter for Scripted {
                             if let Some(turn_id) = blocked.take() {
                                 out.extend(reply(turn_id, "Approved.".into()));
                             }
+                        }
+                        AdapterCommand::Interrupt if stubborn => {}
+                        AdapterCommand::Interrupt if fragile => {
+                            // As the vendor adapters do for a CLI that exits in a turn.
+                            if let Some(turn_id) = blocked.take() {
+                                let error = TurnError {
+                                    class: ErrorClass::Transient,
+                                    message: "the CLI exited".into(),
+                                };
+                                let failed = AdapterEvent::TurnFailed { turn_id, error };
+                                let _ = events.send(failed).await;
+                            }
+                            break;
                         }
                         AdapterCommand::Interrupt => {
                             if let Some(turn_id) = blocked.take() {
@@ -3184,6 +3248,363 @@ async fn a_turn_that_fails_over_still_answers_its_message() {
     noted(&mac, &agent, &[capture, &later]).await;
     let all = notes(&mac, &agent, capture).await;
     assert!(!all.iter().any(|note| note.contains(&limited)), "{all:#?}");
+}
+
+/// A `send_session` of `text` to `agent`.
+fn sends(agent: &SessionId, text: &str) -> Value {
+    let id = ulid::Ulid::generate().to_string();
+    json!({ "session_id": agent, "text": text, "message_id": id })
+}
+
+/// What happened in the agent's chat, one line per prompt, reply and end of a turn; without
+/// the hub's note about messages no task came from, which comes when it does.
+async fn chat(daemon: &Daemon, agent: &SessionId) -> Vec<String> {
+    let journal = daemon.journal(agent).await;
+    let lines = journal.iter().filter_map(|event| match &event.body {
+        EventBody::ItemAdded { item } => match &item.body {
+            ItemBody::UserMessage { text, .. } if text.contains("No task came from") => None,
+            ItemBody::AssistantMessage { text } if text == "(quiet)" => None,
+            ItemBody::UserMessage { text, .. } => {
+                let who = match &item.agent_message {
+                    None => "person",
+                    Some(message) if message.message_id.starts_with("herder-resume:") => "resume",
+                    Some(_) => "note",
+                };
+                let last = text.lines().last().unwrap_or_default();
+                Some(format!("{who}: {last}"))
+            }
+            ItemBody::AssistantMessage { text } => Some(format!(
+                "agent: {}",
+                text.lines().next().unwrap_or_default()
+            )),
+            ItemBody::ToolCall { name, .. } => Some(format!("tool: {name}")),
+            _ => None,
+        },
+        EventBody::TurnInterrupted { .. } => Some("interrupted".into()),
+        EventBody::TurnFailed { .. } => Some("failed".into()),
+        _ => None,
+    });
+    lines.collect()
+}
+
+/// Waits until the agent's chat, past its first `skip` lines, is `wanted`; how long it took
+/// until it said `answer`.
+async fn chat_until(
+    daemon: &Daemon,
+    agent: &SessionId,
+    skip: usize,
+    answer: &str,
+    wanted: &[&str],
+) -> Duration {
+    let asked = tokio::time::Instant::now();
+    let mut answered = None;
+    loop {
+        let lines = chat(daemon, agent).await.split_off(skip);
+        if answered.is_none() && lines.iter().any(|line| line == answer) {
+            answered = Some(asked.elapsed());
+        }
+        if lines == wanted {
+            // Nothing comes twice later either.
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            assert_eq!(chat(daemon, agent).await.split_off(skip), wanted);
+            return answered.expect("an answer among what was wanted");
+        }
+        assert!(asked.elapsed() < Duration::from_secs(60), "{lines:#?}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+const BACK: &str = "agent: Done: [herder] Your person wrote while you were on something else, \
+                    so herder set that aside and let you answer them first. Go on with it now \
+                    from where you left off. A tool call that was cut off may have go";
+
+/// A hub, a machine and alice's agent on it.
+async fn with_agent(dir: &Path) -> (Hub, PersonId, Daemon, SessionId) {
+    let hub = Hub::start(&dir.join("hub"), &[]).await;
+    let alice = hub.person("alice");
+    let mac = Daemon::start(&dir.join("mac"), "mac", &[], hub.host_config("mac")).await;
+    hub.agents(true).await;
+    let agent = mac.agent(&alice).await;
+    (hub, alice, mac, agent)
+}
+
+async fn runs(daemon: &Daemon, session: &SessionId, text: &str) {
+    message_id(daemon, session, text).await;
+    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    while daemon.head(session).await.status != SessionStatus::Running {
+        assert!(tokio::time::Instant::now() < deadline, "{text} never ran");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_is_answered_during_a_long_tool_call_and_the_work_goes_on() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (_hub, alice, mac, agent) = with_agent(tmp.path()).await;
+    let skip = chat(&mac, &agent).await.len();
+    // Any other session keeps its queue: the message waits for the turn.
+    let other = mac.create(&alice).await;
+    for session in [&agent, &other] {
+        write(&mac, &alice, session, "Long tool.").await;
+        runs(&mac, session, "Long tool.").await;
+        write(&mac, &alice, session, "How is it going?").await;
+    }
+
+    let wanted = [
+        "person: Long tool.",
+        "tool: WebSearch",
+        "tool: herder_set_aside",
+        "interrupted",
+        "person: How is it going?",
+        "agent: Done: How is it going?",
+        "resume: You were on this, which your person wrote: Long tool.",
+        BACK,
+    ];
+    let waited = chat_until(&mac, &agent, skip, "agent: Done: How is it going?", &wanted).await;
+    assert!(waited < Duration::from_secs(15), "{waited:?}");
+    assert_eq!(
+        chat(&mac, &other).await,
+        ["person: Long tool.", "tool: WebSearch"]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_goes_ahead_of_every_queued_note_and_none_is_lost() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (_hub, alice, mac, agent) = with_agent(tmp.path()).await;
+    let skip = chat(&mac, &agent).await.len();
+    let other = mac.create(&alice).await;
+    write(&mac, &alice, &other, "Hello.").await;
+    finished(&mac, &other, 1).await;
+    let mut tools = mac.connect(&other);
+    // The agent is on one note, with two more behind it, when its person writes twice.
+    tools.ok("send_session", sends(&agent, "Hang.")).await;
+    noted(&mac, &agent, &["Hang."]).await;
+    for text in ["First.", "Second."] {
+        tools.ok("send_session", sends(&agent, text)).await;
+    }
+    for text in ["Status?", "And the other?"] {
+        write(&mac, &alice, &agent, text).await;
+    }
+
+    let wanted = [
+        "note: Hang.",
+        "tool: herder_set_aside",
+        "interrupted",
+        "person: Status?",
+        "agent: Done: Status?",
+        "person: And the other?",
+        "agent: Done: And the other?",
+        "resume: You were on this, which was not from your person: Hang.",
+        BACK,
+        "note: First.",
+        "agent: Done: First.",
+        "note: Second.",
+        "agent: Done: Second.",
+    ];
+    let waited = chat_until(&mac, &agent, skip, "agent: Done: Status?", &wanted).await;
+    assert!(waited < Duration::from_secs(10), "{waited:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_that_ends_in_time_or_as_it_is_stopped_is_not_gone_on_with() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (_hub, alice, mac, agent) = with_agent(tmp.path()).await;
+    for text in ["Short tool.", "Crosses."] {
+        let skip = chat(&mac, &agent).await.len();
+        write(&mac, &alice, &agent, text).await;
+        runs(&mac, &agent, text).await;
+        write(&mac, &alice, &agent, "Status?").await;
+        let (asked, done) = (format!("person: {text}"), format!("agent: Done: {text}"));
+        let wanted = [&asked, &done, "person: Status?", "agent: Done: Status?"];
+        chat_until(&mac, &agent, skip, "agent: Done: Status?", &wanted).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cli_that_does_not_stop_is_stopped_and_what_its_person_stops_stays_stopped() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (_hub, alice, mac, agent) = with_agent(tmp.path()).await;
+    let skip = chat(&mac, &agent).await.len();
+    write(&mac, &alice, &agent, "Hang.").await;
+    runs(&mac, &agent, "Hang.").await;
+    let stop = CommandBody::Interrupt {
+        session_id: agent.clone(),
+    };
+    let by = UserId::new(alice.as_str());
+    mac.sessions.handle(by, stop).await.unwrap();
+    write(&mac, &alice, &agent, "Stubborn.").await;
+    runs(&mac, &agent, "Stubborn.").await;
+    write(&mac, &alice, &agent, "Status?").await;
+    let wanted = [
+        "person: Hang.",
+        "interrupted",
+        "person: Stubborn.",
+        "tool: WebSearch",
+        "tool: herder_set_aside",
+        "interrupted",
+        "person: Status?",
+        "agent: Done: Status?",
+        "resume: You were on this, which your person wrote: Stubborn.",
+        BACK,
+    ];
+    let waited = chat_until(&mac, &agent, skip, "agent: Done: Status?", &wanted).await;
+    assert!(waited < Duration::from_secs(25), "{waited:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn work_goes_on_after_its_cli_exits_or_hits_a_limit_and_messages_keep_their_order() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (_hub, alice, mac, agent) = with_agent(tmp.path()).await;
+    let skip = chat(&mac, &agent).await.len();
+    write(&mac, &alice, &agent, "Fragile.").await;
+    runs(&mac, &agent, "Fragile.").await;
+    write(&mac, &alice, &agent, "Status?").await;
+    let wanted = [
+        "person: Fragile.",
+        "tool: WebSearch",
+        "tool: herder_set_aside",
+        "failed",
+        "person: Status?",
+        "agent: Done: Status?",
+        "resume: You were on this, which your person wrote: Fragile.",
+        BACK,
+    ];
+    chat_until(&mac, &agent, skip, "agent: Done: Status?", &wanted).await;
+
+    // A note hits the limit of both accounts and waits for a reset. The person's messages go
+    // first, in their order, and what the note asked for is not lost.
+    let skip = chat(&mac, &agent).await.len();
+    let other = mac.create(&alice).await;
+    write(&mac, &alice, &other, "Hello.").await;
+    finished(&mac, &other, 1).await;
+    let mut tools = mac.connect(&other);
+    tools.ok("send_session", sends(&agent, "Spent.")).await;
+    waits_for_reset(&mac, &agent).await;
+    write(&mac, &alice, &agent, "Short tool.").await;
+    runs(&mac, &agent, "Short tool.").await;
+    write(&mac, &alice, &agent, "And the other?").await;
+    let wanted = [
+        "note: Spent.",
+        "failed",
+        "failed",
+        "tool: herder_set_aside",
+        "person: Short tool.",
+        "agent: Done: Short tool.",
+        "person: And the other?",
+        "agent: Done: And the other?",
+        "resume: You were on this, which was not from your person: Spent.",
+        BACK,
+    ];
+    chat_until(&mac, &agent, skip, "agent: Done: And the other?", &wanted).await;
+
+    // A message that waits already as the limit is hit does not wait for the reset.
+    let skip = chat(&mac, &agent).await.len();
+    tools.ok("send_session", sends(&agent, "Spent.")).await;
+    runs_note(&mac, &agent, skip).await;
+    write(&mac, &alice, &agent, "Still there?").await;
+    let wanted = [
+        "note: Spent.",
+        "failed",
+        "tool: herder_set_aside",
+        "person: Still there?",
+        "agent: Done: Still there?",
+        "resume: You were on this, which was not from your person: Spent.",
+        BACK,
+    ];
+    chat_until(&mac, &agent, skip, "agent: Done: Still there?", &wanted).await;
+
+    // The person sends a queued note now: it does not wait behind the one tried again.
+    let skip = chat(&mac, &agent).await.len();
+    tools.ok("send_session", sends(&agent, "Spent.")).await;
+    waits_for_reset(&mac, &agent).await;
+    tools.ok("send_session", sends(&agent, "First.")).await;
+    let queue = mac.head(&agent).await.queue;
+    let first = queue.iter().find(|queued| queued.text == "First.");
+    let now = CommandBody::SendQueuedNow {
+        session_id: agent.clone(),
+        prompt_id: first.unwrap().prompt_id.clone(),
+    };
+    let by = UserId::new(alice.as_str());
+    mac.sessions.handle(by, now).await.unwrap();
+    let wanted = [
+        "note: Spent.",
+        "failed",
+        "tool: herder_set_aside",
+        "note: First.",
+        "agent: Done: First.",
+        "resume: You were on this, which was not from your person: Spent.",
+        BACK,
+    ];
+    chat_until(&mac, &agent, skip, "agent: Done: First.", &wanted).await;
+}
+
+/// Waits until `session` waits for its account's limit to reset.
+async fn waits_for_reset(daemon: &Daemon, session: &SessionId) {
+    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    while daemon.head(session).await.status != SessionStatus::WaitingForCapacity {
+        assert!(tokio::time::Instant::now() < deadline, "it never waited");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+/// Waits until the agent's chat has more than `skip` lines.
+async fn runs_note(daemon: &Daemon, agent: &SessionId, skip: usize) {
+    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    while chat(daemon, agent).await.len() <= skip {
+        assert!(tokio::time::Instant::now() < deadline, "no note came");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_thread_whose_turn_was_set_aside_gets_its_answer_later() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (_hub, alice, mac, agent) = with_agent(tmp.path()).await;
+    let allowed = vec![sender("U1", "Ada", Some(&alice))];
+    let slack = bot("slack", BotKind::Slack, allowed);
+    let slack = ChatBot::start(&mac, "mac", tmp.path(), slack);
+    slack.say("C1", "1.1", "U1", false, "Hang.").await;
+    runs(&mac, &agent, "Hang.").await;
+    let first = message_id(&mac, &agent, "Hang.").await;
+    slack.say("C1", "2.1", "U1", false, "Status?").await;
+    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    let answer = "agent: Done: Status?";
+    while !chat(&mac, &agent).await.iter().any(|line| line == answer) {
+        assert!(tokio::time::Instant::now() < deadline, "no answer");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    slack.posted("C1", "2.1", "For Ada: Done: Status?").await;
+    // The first thread hears from the turn that goes on, and never that its own was stopped.
+    let at = place("C1", "1.1");
+    let sent = slack
+        .bridge
+        .until(|sent| {
+            sent.iter().any(|sent| {
+                matches!(sent, Sent::Post { place, post: Post::Text(_), .. } if *place == at)
+            })
+        })
+        .await;
+    let posts: Vec<&String> = sent
+        .iter()
+        .filter_map(|sent| match sent {
+            Sent::Post {
+                place,
+                post: Post::Text(text),
+                ..
+            } if *place == at => Some(text),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(posts.len(), 1, "{posts:?}");
+    assert!(
+        posts[0].contains("Done: [herder] Your person wrote"),
+        "{posts:?}"
+    );
+    // Both messages are looked at once their turns ended, the first with the later turn.
+    let note = noted(&mac, &agent, &["No task came from", &first]).await;
+    let second = message_id(&mac, &agent, "Status?").await;
+    assert!(note.contains(&second), "{note}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

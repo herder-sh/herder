@@ -230,6 +230,29 @@ impl HubStore {
         Ok(people)
     }
 
+    /// Notes that the turn the agent session `session` runs is set aside: its messages wait
+    /// again, for the turn that goes on with them.
+    pub fn agent_prompts_aside(&mut self, session: &SessionId) -> Result<()> {
+        self.conn
+            .prepare_cached(
+                "UPDATE agent_prompts SET state = 'sent'
+                 WHERE session_id = ?1 AND state = 'started'",
+            )?
+            .execute([session.as_str()])?;
+        Ok(())
+    }
+
+    /// Notes that a turn of the agent session `session` goes on with the message `prompt`.
+    pub fn agent_prompt_resumed(&mut self, session: &SessionId, prompt: &PromptId) -> Result<()> {
+        self.conn
+            .prepare_cached(
+                "UPDATE agent_prompts SET state = 'started'
+                 WHERE prompt_id = ?1 AND session_id = ?2 AND state = 'sent'",
+            )?
+            .execute([prompt.as_str(), session.as_str()])?;
+        Ok(())
+    }
+
     /// The messages forwarded to `person`'s agent not checked yet, oldest first.
     pub fn agent_prompts(&self, person: &PersonId) -> Result<Vec<AgentPrompt>> {
         Ok(self

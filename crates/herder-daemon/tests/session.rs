@@ -32,7 +32,7 @@ use herder_protocol::{
     PromptFile, PromptId, Provider, QuestionId, SessionHead, SessionId, SessionStatus, Timestamp,
     TitleSource, TurnError, TurnId, TurnUsage, UsagePeriod, UsageWindow, UserId,
 };
-use herder_store::{NativeSession, Store};
+use herder_store::{NativeSession, QueuedPrompt, Store};
 use jiff::SignedDuration;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
@@ -742,6 +742,59 @@ async fn restart_fails_a_turn_the_previous_daemon_left_open_and_resumes_it_once(
             .unwrap()
             .is_empty()
     );
+    daemon.stop().await;
+}
+
+#[tokio::test]
+async fn restart_goes_on_once_with_a_turn_that_was_being_set_aside() {
+    let dir = tempfile::tempdir().unwrap();
+    let turns = Arc::new(AtomicU64::new(0));
+    let mut daemon = Daemon::open(dir.path(), "interrupt.jsonl", turns.clone()).await;
+    let session = daemon.create().await;
+    daemon.prompt(alice(), &session, "Work forever.").await;
+    daemon
+        .events_until(|body| matches!(body, EventBody::TurnStarted { .. }))
+        .await;
+    let journal = daemon.journal(&session).await;
+    daemon.stop().await;
+
+    // It stopped after a personal agent's turn was set aside, before the turn ended: the queue
+    // has the message that goes on with it.
+    let prompt = journal.iter().find_map(|event| match &event.body {
+        EventBody::ItemAdded { item } => Some(item.id.clone()),
+        _ => None,
+    });
+    let mut store = Store::open(dir.path().join("herder.db")).unwrap();
+    let queued = QueuedPrompt {
+        prompt_id: PromptId::new("resume"),
+        agent_message: Some(herder_protocol::AgentMessage {
+            sender_session_id: SessionId::new("agent"),
+            message_id: format!("herder-resume:{}", prompt.unwrap()),
+            hop_count: 1,
+            permission_ceiling: PermissionMode::FullAccess,
+            note: None,
+        }),
+        by: None,
+        text: "Go on with it.".into(),
+        attachments: Vec::new(),
+        retry: false,
+        retry_at: None,
+    };
+    store.set_queued_prompts(&session, &[queued]).unwrap();
+    drop(store);
+
+    let mut daemon = Daemon::open(dir.path(), "set_aside_hold.jsonl", turns).await;
+    daemon.manager.resume().await.unwrap();
+    daemon
+        .events_until(|body| matches!(body, EventBody::TurnStarted { .. }))
+        .await;
+    let journal = describe(&daemon.journal(&session).await);
+    let prompts: Vec<_> = journal
+        .iter()
+        .filter(|line| line.contains(": user "))
+        .collect();
+    assert_eq!(prompts.len(), 2, "{journal:#?}");
+    assert!(prompts[1].contains("Go on with it."), "{journal:#?}");
     daemon.stop().await;
 }
 

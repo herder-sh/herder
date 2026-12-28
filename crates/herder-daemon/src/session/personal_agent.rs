@@ -23,6 +23,7 @@ use herder_tasktools::{
     StartSessionOutput, ToolError,
 };
 
+use super::aside;
 use super::hub_work::HubWork;
 use super::tasks::tool_error;
 use super::{CreateRequest, SessionManager};
@@ -99,6 +100,8 @@ the session doing the work, not in your memory.
 - Message your person on your own only when work finishes (merged, deployed), is blocked, or \
 needs their decision. Everything else goes into the ledger quietly. Scheduled jobs you create \
 report their runs to you.
+- Your person's message always comes first: when they write while you work, herder sets your \
+work aside, has you answer them, then sends you a note to go on with what you were doing.
 - Your person also writes to you from Slack or Telegram: the same conversation. What you answer \
 a note from herder with is posted to the chat thread the work was started from, so when your \
 person need hear nothing of a note, answer it with only `(quiet)`. That goes for herder's \
@@ -620,31 +623,56 @@ impl SessionManager {
     }
 
     /// The id of the person's message the agent `caller`'s turn answers: the last message
-    /// whose turn has not ended. None while no turn runs, or one a note started does.
+    /// whose turn has not ended, or the one the turn goes on with after it was set aside. None
+    /// while no turn runs, or one a note started does.
     async fn answering(&self, caller: &SessionId) -> Option<PromptId> {
-        self.latest(caller, |event| match event.body {
+        /// What a turn answers.
+        enum Answers {
+            Message(PromptId),
+            /// The prompt or turn of this id, set aside before.
+            Again(String),
+            Nothing,
+        }
+        let written = |event: &herder_protocol::Event, item: &herder_protocol::Item| {
+            event.by.is_some() && item.agent_message.is_none()
+        };
+        let answers = self.latest(caller, |event| match &event.body {
             // Its retry, on another account or once the limit resets, answers the same
             // message.
-            EventBody::TurnFailed { ref error, .. }
-                if crate::hub::personal_agents::retried(error) =>
-            {
+            EventBody::TurnFailed { error, .. } if crate::hub::personal_agents::retried(error) => {
                 None
             }
             EventBody::TurnCompleted { .. }
             | EventBody::TurnFailed { .. }
-            | EventBody::TurnInterrupted { .. } => Some(None),
+            | EventBody::TurnInterrupted { .. } => Some(Answers::Nothing),
             EventBody::ItemAdded { item }
                 if item.parent_call_id.is_none()
                     && matches!(item.body, ItemBody::UserMessage { .. }) =>
             {
-                Some(
-                    (event.by.is_some() && item.agent_message.is_none())
-                        .then(|| PromptId::new(item.id.as_str())),
-                )
+                let again = item.agent_message.as_ref().and_then(aside::resumed);
+                Some(match again {
+                    Some(of) => Answers::Again(of.to_owned()),
+                    None if written(&event, item) => {
+                        Answers::Message(PromptId::new(item.id.as_str()))
+                    }
+                    None => Answers::Nothing,
+                })
             }
             _ => None,
-        })
-        .await?
+        });
+        match answers.await? {
+            Answers::Message(prompt) => Some(prompt),
+            Answers::Nothing => None,
+            Answers::Again(of) => {
+                let prompt = self.latest(caller, |event| match &event.body {
+                    EventBody::ItemAdded { item } if item.id.as_str() == of => {
+                        Some(written(&event, item).then(|| PromptId::new(of.as_str())))
+                    }
+                    _ => None,
+                });
+                prompt.await?
+            }
+        }
     }
 
     /// The turn of the agent `caller` that runs now; None while none does.

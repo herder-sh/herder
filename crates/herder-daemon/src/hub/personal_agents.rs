@@ -53,6 +53,9 @@
 //! nothing. The hub keeps each work's thread and each person's last thread in its database, so
 //! they hold across its restarts; prompts not answered yet are kept in its memory only.
 //!
+//! A turn set aside for a newer message of the person's ([`crate::session::aside`]) answers
+//! nothing as it ends: the turn that goes on with it answers in its place, in the same thread.
+//!
 //! A question the agent asks its person goes to the thread its turn answers in, with its
 //! choices; the next prompt from that thread while it is open is forwarded as its answer
 //! (`question_id`), and once the agent's machine took it as one, the turn answers in that
@@ -86,6 +89,7 @@ use super::store::agent_chats::AgentNote;
 use super::store::agent_todos::AgentPrompt as KeptPrompt;
 use super::{HubStore, blocking};
 use crate::auth::Auth;
+use crate::session::aside;
 
 /// How often each person's agent is looked at besides when something changed.
 const TICK: Duration = Duration::from_secs(1);
@@ -140,6 +144,10 @@ enum Seen {
     Started(KeptPrompt, Option<String>),
     /// A turn ended; `stopped` when someone stopped it.
     Ended { stopped: bool },
+    /// The turn that runs is set aside: its messages wait for the turn that goes on with it.
+    Aside,
+    /// A turn started that goes on with the message of this id, if it is one.
+    Resumed(PromptId),
     /// A question was answered.
     Answered(QuestionId),
 }
@@ -242,6 +250,11 @@ struct Chat {
     message: Option<String>,
     /// The question the agent asked its person that is open, and the thread it went to.
     question: Option<(QuestionId, Thread)>,
+    /// What started each turn set aside for a message of its person's, by what the turn that
+    /// goes on with it names ([`aside::resumed`]), and what it said last.
+    aside: HashMap<String, (Source, Option<String>)>,
+    /// Whether its thread heard that what runs failed: it is tried again, maybe many times.
+    failed: bool,
 }
 
 /// What started an agent's turn.
@@ -1574,6 +1587,20 @@ impl PersonalAgents {
                     .await
                 }
                 Seen::Ended { stopped } => self.ended(&session, stopped).await,
+                Seen::Aside => {
+                    let session = session.clone();
+                    blocking(&self.store, move |store| {
+                        store.agent_prompts_aside(&session)
+                    })
+                    .await
+                }
+                Seen::Resumed(prompt) => {
+                    let session = session.clone();
+                    blocking(&self.store, move |store| {
+                        store.agent_prompt_resumed(&session, &prompt)
+                    })
+                    .await
+                }
                 Seen::Answered(question) => self.question_answered(session.clone(), question).await,
             };
             if let Err(err) = result {
@@ -1742,6 +1769,7 @@ impl Chats {
             return;
         };
         chat.question = None;
+        chat.failed = false;
         chat.source = Source::Thread(thread.clone());
     }
 
@@ -1772,9 +1800,24 @@ impl Chats {
     ) -> Option<(Thread, String, bool)> {
         let chat = self.agents.entry(session.clone()).or_default();
         match body {
+            // The turn answers once the agent went on with it, so its end posts nothing.
+            EventBody::ItemAdded { item } if aside::set_aside(&item).is_some() => {
+                let of = aside::set_aside(&item).unwrap_or_default().to_owned();
+                let source = std::mem::take(&mut chat.source);
+                chat.aside.insert(of, (source, chat.message.take()));
+                None
+            }
             EventBody::ItemAdded { item } if item.parent_call_id.is_none() => match item.body {
                 ItemBody::UserMessage { .. } => {
                     chat.message = None;
+                    chat.failed = false;
+                    let of = item.agent_message.as_ref().and_then(aside::resumed);
+                    if let Some(of) = of {
+                        // Not known after a restart of the hub: it posts nothing then, rather
+                        // than in a thread that did not ask.
+                        (chat.source, chat.message) = chat.aside.remove(of).unwrap_or_default();
+                        return None;
+                    }
                     chat.source = match item.agent_message {
                         Some(message) => Source::Note(message.sender_session_id),
                         None => match chat.sent.remove(item.id.as_str()) {
@@ -1788,7 +1831,11 @@ impl Chats {
                     None
                 }
                 ItemBody::AssistantMessage { text } => {
-                    chat.message = Some(text);
+                    // A thread that waits for an answer gets what was said before it.
+                    let quiet = text.trim() == QUIET;
+                    if !(quiet && matches!(chat.source, Source::Thread(_))) {
+                        chat.message = Some(text);
+                    }
                     None
                 }
                 _ => None,
@@ -1825,6 +1872,7 @@ impl Chats {
             EventBody::TurnCompleted { .. } => {
                 chat.question = None;
                 let message = chat.message.take();
+                let message = message.filter(|message| message.trim() != QUIET);
                 match std::mem::take(&mut chat.source) {
                     Source::Thread(thread) => {
                         Some((thread, message.unwrap_or_else(|| "Done.".into()), true))
@@ -1834,8 +1882,7 @@ impl Chats {
                             .work
                             .get(&about)
                             .or_else(|| self.last_thread.get(person))?;
-                        let message = message.filter(|message| message.trim() != QUIET)?;
-                        Some((thread.clone(), message, false))
+                        Some((thread.clone(), message?, false))
                     }
                     Source::Person => None,
                 }
@@ -1843,9 +1890,18 @@ impl Chats {
             EventBody::TurnFailed { error, .. } => {
                 chat.message = None;
                 chat.question = None;
-                let Source::Thread(thread) = std::mem::take(&mut chat.source) else {
+                // One tried again, or set aside until it is, still answers whom it did.
+                let source = match retried(&error) {
+                    true => chat.source.clone(),
+                    false => std::mem::take(&mut chat.source),
+                };
+                let told = std::mem::replace(&mut chat.failed, true);
+                let Source::Thread(thread) = source else {
                     return None;
                 };
+                if told && retried(&error) {
+                    return None;
+                }
                 let text = format!(
                     "Your personal agent stopped on an error: {}",
                     quote(&error.message)
@@ -2300,6 +2356,16 @@ fn seen(session: &SessionId, events: &[JournalRecord]) -> Vec<(u64, Seen)> {
         .iter()
         .filter_map(|record| {
             let seen = match record.body.decode() {
+                EventBody::ItemAdded { item } if aside::set_aside(&item).is_some() => Seen::Aside,
+                EventBody::ItemAdded { item }
+                    if item
+                        .agent_message
+                        .as_ref()
+                        .is_some_and(|message| aside::resumed(message).is_some()) =>
+                {
+                    let of = item.agent_message.as_ref().and_then(aside::resumed);
+                    Seen::Resumed(PromptId::new(of.unwrap_or_default()))
+                }
                 EventBody::ItemAdded { item }
                     if item.parent_call_id.is_none()
                         && item.agent_message.is_none()
@@ -3021,6 +3087,98 @@ mod tests {
             routed_to: Route::User,
             reason: None,
         }
+    }
+
+    #[test]
+    fn a_turn_set_aside_answers_in_its_thread_once_it_was_gone_on_with() {
+        let (alice, agent) = (PersonId::new("alice"), SessionId::new("agent"));
+        let mut chats = Chats::default();
+        let follow = |chats: &mut Chats, body| chats.follow(&alice, &agent, body);
+        let entry = chats.agents.entry(agent.clone()).or_default();
+        entry.sent.insert("p1".into(), thread("t1"));
+        entry.sent.insert("p2".into(), thread("t2"));
+        let marker = || {
+            let call = ItemBody::ToolCall {
+                name: aside::TOOL.into(),
+                input: aside::marker("p1").0,
+            };
+            item("m", call, None)
+        };
+        let resume = || {
+            let (message, text) = aside::resume(&agent, "p1", Some("Fix it"), true, None);
+            let body = ItemBody::UserMessage {
+                text,
+                attachments: Vec::new(),
+            };
+            item("r", body, Some(message))
+        };
+        let stopped = || EventBody::TurnInterrupted {
+            turn_id: herder_protocol::TurnId::new("t"),
+        };
+
+        follow(&mut chats, prompt("p1", "Fix it"));
+        follow(&mut chats, says("Looking."));
+        // Set aside twice before it is done, each time without a word in its thread.
+        follow(&mut chats, marker());
+        assert_eq!(follow(&mut chats, stopped()), None);
+        follow(&mut chats, prompt("p2", "Status?"));
+        assert_eq!(
+            follow(&mut chats, done()),
+            Some((thread("t2"), "Done.".into(), true))
+        );
+        follow(&mut chats, resume());
+        follow(&mut chats, marker());
+        assert_eq!(follow(&mut chats, stopped()), None);
+        follow(&mut chats, prompt("app", "Hi"));
+        assert_eq!(follow(&mut chats, done()), None);
+        follow(&mut chats, resume());
+        follow(&mut chats, says("Fixed."));
+        assert_eq!(
+            follow(&mut chats, done()),
+            Some((thread("t1"), "Fixed.".into(), true))
+        );
+
+        // It was done as it was set aside: the thread gets what it said then.
+        let entry = chats.agents.entry(agent.clone()).or_default();
+        entry.sent.insert("p1".into(), thread("t1"));
+        follow(&mut chats, prompt("p1", "Fix it"));
+        follow(&mut chats, says("All fixed."));
+        follow(&mut chats, marker());
+        follow(&mut chats, stopped());
+        follow(&mut chats, resume());
+        follow(&mut chats, says(QUIET));
+        assert_eq!(
+            follow(&mut chats, done()),
+            Some((thread("t1"), "All fixed.".into(), true))
+        );
+
+        // It hit a limit, and was set aside only once its person wrote again.
+        let entry = chats.agents.entry(agent.clone()).or_default();
+        entry.sent.insert("p1".into(), thread("t1"));
+        follow(&mut chats, prompt("p1", "Fix it"));
+        let failed = || EventBody::TurnFailed {
+            turn_id: herder_protocol::TurnId::new("t"),
+            error: herder_protocol::TurnError {
+                class: herder_protocol::ErrorClass::LimitReached,
+                message: "limit".into(),
+            },
+        };
+        assert!(follow(&mut chats, failed()).is_some());
+        assert_eq!(follow(&mut chats, failed()), None, "said once");
+        follow(&mut chats, marker());
+        follow(&mut chats, prompt("app", "Hi"));
+        assert_eq!(follow(&mut chats, done()), None);
+        follow(&mut chats, resume());
+        follow(&mut chats, says("Fixed."));
+        assert_eq!(
+            follow(&mut chats, done()),
+            Some((thread("t1"), "Fixed.".into(), true))
+        );
+
+        // The hub restarted in between: no other thread gets the answer.
+        follow(&mut chats, resume());
+        follow(&mut chats, says("Fixed."));
+        assert_eq!(follow(&mut chats, done()), None);
     }
 
     #[test]

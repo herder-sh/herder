@@ -40,6 +40,7 @@ use tracing::{debug, info, warn};
 
 use super::{HubStore, blocking};
 use crate::auth::Auth;
+use crate::session::aside;
 
 /// The APNs auth key, the `.p8` file's text.
 pub const KEY_ENV: &str = "HERDER_APNS_KEY";
@@ -362,10 +363,19 @@ pub(crate) fn notification(
             };
             let mut reply = None;
             let mut by_user = false;
+            // The prompt an agent's turn goes on with, once it was set aside.
+            let mut again = None;
             for (by, body) in before {
                 let EventBody::ItemAdded { item } = body else {
                     continue;
                 };
+                if let Some(of) = &again {
+                    if item.id.as_str() == *of {
+                        by_user = by && item.agent_message.is_none();
+                        break;
+                    }
+                    continue;
+                }
                 if item.turn_id != turn_id {
                     continue;
                 }
@@ -374,13 +384,20 @@ pub(crate) fn notification(
                         reply = Some(plain(&text));
                     }
                     ItemBody::UserMessage { .. } => {
+                        let message = item.agent_message.as_ref();
+                        again = message.and_then(aside::resumed).map(str::to_owned);
+                        if again.is_some() {
+                            continue;
+                        }
                         by_user = by && item.agent_message.is_none() && item.follow_up.is_none();
                         break;
                     }
                     _ => {}
                 }
             }
-            if !by_user {
+            // Nothing was left to do: the person heard it already.
+            let quiet = reply.as_deref() == Some(herder_protocol::QUIET_REPLY);
+            if !by_user || quiet {
                 return None;
             }
             reply
@@ -678,6 +695,44 @@ mod tests {
         );
         let later = Timestamp::now() + MAX_AGE + Duration::from_secs(1);
         assert!(triggers(&fresh, later).is_empty());
+    }
+
+    #[test]
+    fn an_agents_answer_is_pushed_when_its_turn_goes_on_with_the_persons_prompt() {
+        let host = HostId::new("h1");
+        let window = |by: Option<&str>, reply: &str| {
+            // The prompt's turn, then the one that goes on with it.
+            let mut window = answered_turn(1, "t1", by, "Looking.");
+            let mut prompt = window[0].body.decode();
+            if let EventBody::ItemAdded { item } = &mut prompt {
+                item.id = ItemId::new("p1");
+            }
+            window[0] = record(1, by, prompt);
+            let mut later = answered_turn(5, "t2", None, reply);
+            let (message, text) = aside::resume(
+                &SessionId::new("s1"),
+                "p1",
+                Some("Why?"),
+                by.is_some(),
+                None,
+            );
+            let mut body = item(
+                "t2",
+                ItemBody::UserMessage {
+                    text,
+                    attachments: Vec::new(),
+                },
+            );
+            if let EventBody::ItemAdded { item } = &mut body {
+                item.agent_message = Some(message);
+            }
+            later[0] = record(5, None, body);
+            window.extend(later);
+            notification(&host, &summary(), &window, Trigger::Answered(8)).map(|push| push.body)
+        };
+        assert_eq!(window(Some("u1"), "Fixed."), Some("Fixed.".into()));
+        assert_eq!(window(Some("u1"), "(quiet)"), None);
+        assert_eq!(window(None, "Fixed."), None, "it goes on with a note");
     }
 
     #[test]
