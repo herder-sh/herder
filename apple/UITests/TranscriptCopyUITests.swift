@@ -51,6 +51,41 @@ final class TranscriptCopyUITests: XCTestCase {
         composer.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "Run the tests.".count))
     }
 
+    /// Comment, in the edit menu over a selection in what the agent wrote, opens a field for it at
+    /// the selection; the comment then waits in the composer.
+    @MainActor
+    func testCommentingOnAPassageOfAMessage() throws {
+        let app = XCUIApplication()
+        try app.launchOnFakeFleet()
+
+        app.select(tab: "Chats")
+        app.navigationBars["Chats"].buttons["New chat"].tap()
+        let composer = app.textViews["composer"].firstMatch
+        XCTAssertTrue(composer.waitForExistence(timeout: 10))
+        composer.tap()
+        composer.typeText("Say hello.")
+        app.buttons["Send"].tap()
+        let message = app.message("Hello, world.")
+        XCTAssertTrue(message.waitForExistence(timeout: 15), "the agent did not answer")
+
+        let comment = app.menuItems["Comment"]
+        XCTAssertTrue(longPress(message, until: comment), "the edit menu has no Comment")
+        comment.tap()
+        let field = app.descendants(matching: .any)["passage-comment-field"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "no field to comment in")
+        field.tap()
+        field.typeText("Say it louder")
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "Comment on a passage"
+        shot.lifetime = .keepAlways
+        add(shot)
+        app.buttons["add-passage-comment"].tap()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5), "the field stayed open")
+        XCTAssertTrue(app.staticTexts["Say it louder"].waitForExistence(timeout: 5), "the comment is not in the composer")
+        // Taken out, so no draft is left for the next test.
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Remove comment'")).firstMatch.tap()
+    }
+
     /// Long-presses `message` until the edit menu shows `item`: once the session has slid in
     /// from the Board, which it is still doing when the message first exists, and up to three
     /// times, as a person presses again. On a loaded CI runner the simulator can stall for

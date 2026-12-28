@@ -54,20 +54,20 @@ struct TranscriptText: View {
             selectionRect = rect
             commenting = true
         } : nil)
-        Group {
-            if message != nil && comments != nil {
-                selectable.popover(isPresented: $commenting, attachmentAnchor: .rect(.rect(selectionRect))) {
-                    if let selection {
-                        PassageCommentField(quote: selection.preview) { value in
-                            var item = selection
-                            item.comment = value
-                            comments?.items.append(item)
-                            commenting = false
-                        } cancel: { commenting = false }
-                        .presentationCompactAdaptation(.popover)
-                    }
+        // Built once there is a passage to comment on: one on every text of the transcript slowed
+        // its scrolling.
+        selectable.background {
+            if let selection {
+                Color.clear.popover(isPresented: $commenting, attachmentAnchor: .rect(.rect(selectionRect))) {
+                    PassageCommentField(quote: selection.preview) { value in
+                        var item = selection
+                        item.comment = value
+                        comments?.items.append(item)
+                        commenting = false
+                    } cancel: { commenting = false }
+                    .presentationCompactAdaptation(.popover)
                 }
-            } else { selectable }
+            }
         }
             .alignmentGuide(.firstTextBaseline) { _ in font?.ascender ?? 0 }
         #else
