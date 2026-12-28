@@ -124,7 +124,7 @@ private struct SessionPane: View {
                 // rows around the reader.
                 // Its jumps (the rail, Find, the arrow to the end) go unanimated: rows can still
                 // resize while an animated one is on its way, and it lands where they were.
-                VStack(alignment: .leading, spacing: Space.p16) {
+                TranscriptColumn(place: place) {
                     if fleet.loadingEarlier(key) {
                         HStack(spacing: Space.p8) {
                             ProgressView().controlSize(.small).tint(Theme.secondary)
@@ -148,12 +148,7 @@ private struct SessionPane: View {
                         TranscriptBlockView(block: block, fleet: fleet, key: key, open: open)
                             .equatable()
                             .environment(\.findHighlight, find.highlight(block.id))
-                            // In the content's space, which scrolling does not change: only
-                            // layout does.
-                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TranscriptPlace.space)) } action: {
-                                place.laid(block.id, $0)
-                            }
-                            .onDisappear { place.laid(block.id, nil) }
+                            .layoutValue(key: TranscriptColumn.Row.self, value: block.id)
                     }
                     // A turn waiting for its usage limit to reset says so in its failure's card.
                     if model?.loaded == true && model?.status == .waitingForCapacity && model?.retryAt == nil {
@@ -171,7 +166,6 @@ private struct SessionPane: View {
                 .padding(.leading, SessionColumn.insets(in: transcriptWidth).leading)
                 .padding(.trailing, SessionColumn.insets(in: transcriptWidth).trailing)
                 .padding(.top, SessionColumn.transcriptMargin)
-                .coordinateSpace(.named(TranscriptPlace.space))
             }
             .scrollDismissesKeyboard(.interactively)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { transcriptWidth = $0 }
