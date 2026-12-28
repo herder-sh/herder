@@ -11,7 +11,8 @@
 //! ([`markdown`]), what starting a session picks ([`starting`]), the Tasks board ([`tasks`]), the terminal emulator
 //! ([`term`]), integrations and bots ([`integrations`]), skills ([`skills`]), keyboard
 //! shortcuts ([`shortcuts`]) and the fleet's people, devices and passkeys ([`people`]) and
-//! the login an approval shows ([`waiting`]),
+//! the login an approval shows ([`waiting`]), and reaching a hub through herder on this
+//! computer ([`bridge`]),
 //! which unit tests cover.
 
 /// The web app's address. Moving the app changes only this line; [`WEB_APP`] follows it.
@@ -35,6 +36,7 @@ pub mod accounts;
 pub mod activity;
 pub mod agent_line;
 pub mod bots;
+pub mod bridge;
 pub mod fleet;
 pub mod hub;
 pub mod integrations;
