@@ -3,7 +3,7 @@
 Status: **approved** by the owner on 2026-12-28, with every open question below decided.
 
 A browser can't sign in to a hub that is reachable only on the home network or over a VPN.
-The web app at `https://herder.sh/app/` can open only a WebSocket, and over https only to a
+The web app at `https://app.herder.sh` can open only a WebSocket, and over https only to a
 `wss://` address with a web-PKI certificate. A hub at `172.20.40.200:7447` with herder's own
 self-signed, pinned certificate offers neither. Today the fix is to expose the hub through a
 tunnel or a reverse proxy ([public-access.md](../public-access.md)). Some owners won't expose
@@ -471,7 +471,7 @@ elsewhere can't borrow a local record.
 | T7 | Anyone | Use the bridge as an open proxy | It dials only the linked hub or itself, at addresses it holds. Nothing in the request is dialed. |
 | T8 | Anyone local | Exhaust the daemon or the hub | Each bridge allows at most 16 streams to the hub, and 8 unauthenticated streams to this daemon behind a gate of their own. An upgrade request gets 5 s and 8 KiB, and frames are at most 256 KiB. **Residual:** each computer with a bridge can still take up to 16 of the hub's 64 unauthenticated passes (open question 5). |
 | T10 | Anyone who gets a person to open a `herder://login` link for a login of theirs | Get the "through herder on this computer" sheet | It shows only if the hub's `peer` for that code is the upstream socket of a bridge stream this computer's daemon is carrying right now, to the link's `fp`. The device's own word plays no part, and no record outlives its stream, so a login made elsewhere never qualifies. A login run through the bridge by a local process (T4) does, and it's labelled for what it is: "on this computer", the origin it *says*, and the code to compare. The approver's passkey is still required (see [One-tap sign-in](#one-tap-sign-in-from-the-herder-app-on-the-same-computer)). |
-| T9 | `herder.sh`, if compromised | Abuse the loopback grant | That's already a full compromise of the web app, which holds device keys in IndexedDB. **New:** the loopback grant covers every service on the computer's loopback, not only herder's bridge. The marketing site shares the origin, as [web-app.md](web-app.md) notes. This argues for moving the app to its own origin later; it doesn't block this design. |
+| T9 | `app.herder.sh`, if compromised | Abuse the loopback grant | That's already a full compromise of the web app, which holds device keys in IndexedDB. **New:** the loopback grant covers every service on the computer's loopback, not only herder's bridge. Since 2026-12-28 the app has its own origin, apart from the marketing site at `herder.sh` ([web-app.md](web-app.md)), and the bridge admits only `https://app.herder.sh`. |
 
 The brief missed four things:
 
@@ -536,7 +536,7 @@ Considered and rejected:
 ## Done when
 
 - [ ] In Chrome (147+) and Firefox (153+), on a computer whose daemon is linked to a hub
-      reachable only on the LAN or VPN, a person opens `https://herder.sh/app/` and pastes a
+      reachable only on the LAN or VPN, a person opens `https://app.herder.sh` and pastes a
       link with no `wss://` address. They press Sign in, allow the prompt once, sign in with a
       passkey, and see every machine of the fleet through the hub. A reload reconnects with
       no prompt.

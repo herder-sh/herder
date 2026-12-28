@@ -1,7 +1,7 @@
 """Adds the release build's Content-Security-Policy to the page trunk staged.
 
 trunk runs this after each build (Trunk.toml). A release build gets the policy as a <meta> tag,
-because herder.sh is GitHub Pages, which sets no headers. trunk's loader is the page's only
+which travels with the page whoever serves it (app.herder.sh, .github/workflows/web.yml). trunk's loader is the page's only
 inline script, so the policy allows it by its hash and no other inline script. A debug build
 stays without one: `trunk serve` injects its own live-reload script.
 """

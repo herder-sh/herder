@@ -266,7 +266,7 @@ pub(crate) async fn accept(
 }
 
 /// Where the web app is served (spec: docs/specs/web-app.md).
-pub(crate) const WEB_APP_ORIGIN: &str = "https://herder.sh";
+pub(crate) const WEB_APP_ORIGIN: &str = "https://app.herder.sh";
 
 /// Whether a browser page at `origin`, as its `Origin` header names it, may open a tunneled
 /// connection: the web app, or a page served over HTTP on loopback, on any port. The match is
@@ -545,7 +545,7 @@ mod tests {
     #[test]
     fn only_the_web_app_and_loopback_origins_are_admitted() {
         for origin in [
-            "https://herder.sh",
+            "https://app.herder.sh",
             "http://localhost",
             "http://localhost:8080",
             "http://127.0.0.1:1",
@@ -559,6 +559,12 @@ mod tests {
             "null",
             "",
             "https://evil.example",
+            // The marketing site, which no longer serves the app.
+            "https://herder.sh",
+            "https://evil.herder.sh",
+            "https://app.herder.sh.evil.com",
+            "https://app.herder.sh:443",
+            "http://app.herder.sh",
             "https://herder.sh.evil.com",
             "https://herder.sh:443",
             "https://herder.sh/",
@@ -615,8 +621,9 @@ mod tests {
     #[tokio::test]
     async fn the_listener_upgrades_the_web_app_and_refuses_other_origins() {
         assert_eq!(upgrade(None).await, 101, "no origin");
-        assert_eq!(upgrade(Some("https://herder.sh")).await, 101);
+        assert_eq!(upgrade(Some("https://app.herder.sh")).await, 101);
         assert_eq!(upgrade(Some("http://localhost:8080")).await, 101);
+        assert_eq!(upgrade(Some("https://herder.sh")).await, 403);
         assert_eq!(upgrade(Some("https://evil.example")).await, 403);
         assert_eq!(upgrade(Some("null")).await, 403);
         assert_eq!(upgrade(Some("https://herder.sh.evil.com")).await, 403);

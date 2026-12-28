@@ -184,7 +184,7 @@ fn failure(err: JsValue) -> String {
         "NotAllowedError" => "The passkey prompt was closed, or timed out. Try again.".to_owned(),
         "SecurityError" => {
             format!(
-                "Passkeys for herder.sh work only on herder.sh: open {}.",
+                "Passkeys for herder.sh work only on its pages: open {}.",
                 crate::WEB_APP_URL
             )
         }

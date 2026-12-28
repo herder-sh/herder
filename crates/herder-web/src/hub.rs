@@ -208,7 +208,7 @@ pub fn is_newer(a: &str, b: &str) -> bool {
     numbers(a) > numbers(b)
 }
 
-/// The herder release this web app is. herder.sh serves the latest release's build, so it is
+/// The herder release this web app is. app.herder.sh serves the latest release's build, so it is
 /// the newest herder out, unless a machine runs a newer one.
 pub const RELEASE: &str = env!("CARGO_PKG_VERSION");
 

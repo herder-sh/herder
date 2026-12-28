@@ -7,7 +7,7 @@
 //! The hub and the host are `herder_daemon::hub::serve` and `herder_daemon::serve`, in this
 //! process. The browser is a client-core client whose address for the hub is the bridge, through
 //! [`Page`]: a forwarder that names the web app's origin on the upgrade, as a browser does for
-//! a page of `https://herder.sh`.
+//! a page of `https://app.herder.sh`.
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
@@ -30,7 +30,7 @@ use tokio_util::sync::CancellationToken;
 const TIMEOUT: Duration = Duration::from_secs(30);
 
 /// The web app's origin, as a browser names it.
-const WEB_APP: &str = "https://herder.sh";
+const WEB_APP: &str = "https://app.herder.sh";
 
 /// A daemon's data dir and the task serving it.
 struct Daemon {

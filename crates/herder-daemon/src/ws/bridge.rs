@@ -1,7 +1,7 @@
 //! The bridge: how the web app in a browser on this computer reaches this daemon's hub, or
 //! this daemon, when the browser can't (`docs/specs/web-local-bridge.md`).
 //!
-//! A page at `https://herder.sh` can open only a `wss://` WebSocket with a web-PKI
+//! A page at `https://app.herder.sh` can open only a `wss://` WebSocket with a web-PKI
 //! certificate, or a `ws://` one to loopback. A hub reachable only on the home network, with
 //! herder's own pinned certificate, offers neither. So the daemon listens on loopback
 //! ([`herder_protocol::BRIDGE_PORT`]) for WebSocket upgrades from the web app, each naming by
@@ -431,7 +431,7 @@ mod tests {
 
     #[test]
     fn only_the_web_app_at_this_bridge_reaches_the_hub_or_this_daemon() {
-        let web = Some("https://herder.sh");
+        let web = Some("https://app.herder.sh");
         let host = Some("127.0.0.1:7450");
         let to_hub = format!("/bridge/{}", hub());
         let to_own = format!("/bridge/{}", own());
@@ -444,8 +444,9 @@ mod tests {
         for origin in [
             None,
             Some("https://evil.example"),
-            Some("https://herder.sh.evil.example"),
-            Some("http://herder.sh"),
+            Some("https://herder.sh"),
+            Some("https://app.herder.sh.evil.example"),
+            Some("http://app.herder.sh"),
             Some("null"),
         ] {
             assert_eq!(admits(origin, host, &to_hub), Err(403), "{origin:?}");

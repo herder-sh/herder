@@ -23,7 +23,7 @@
 //! start: run it first and build this test with the `HERDER_BROWSER_*` lines it writes in the
 //! environment, as `ci` does. Built without them, the test passes without connecting anywhere.
 //! The passkey is the daemon's recorded test passkey, signed here as a platform authenticator on
-//! `herder.sh` would, since WebAuthn for `herder.sh` works only on a `herder.sh` page.
+//! `app.herder.sh` would, since WebAuthn for `herder.sh` works only on a `herder.sh` page.
 
 #![cfg(target_arch = "wasm32")]
 
@@ -79,7 +79,7 @@ fn daemon() -> Option<Daemon> {
 }
 
 /// Signs `challenge` with the passkey `exported` (`<credential id>.<PKCS#8 key>.<user
-/// handle>`, each base64url), as a platform authenticator on `herder.sh` would.
+/// handle>`, each base64url), as a platform authenticator on `app.herder.sh` would.
 fn assert(exported: &str, challenge: &PasskeyChallenge) -> PasskeyAssertion {
     let parts: Vec<Vec<u8>> = exported
         .split('.')
@@ -93,7 +93,7 @@ fn assert(exported: &str, challenge: &PasskeyChallenge) -> PasskeyAssertion {
     let client_data = serde_json::to_vec(&serde_json::json!({
         "type": "webauthn.get",
         "challenge": challenge.challenge,
-        "origin": "https://herder.sh",
+        "origin": "https://app.herder.sh",
         "crossOrigin": false,
     }))
     .unwrap();
@@ -1874,7 +1874,7 @@ fn cbor_text(value: &str) -> Vec<u8> {
     encoded
 }
 
-/// Creates a passkey from `creation`, as a platform authenticator on `herder.sh` would: its
+/// Creates a passkey from `creation`, as a platform authenticator on `app.herder.sh` would: its
 /// registration, and the passkey exported as [`assert`] signs with it.
 fn create(creation: &PasskeyCreation) -> (PasskeyRegistration, String) {
     let rng = SystemRandom::new();
@@ -1886,7 +1886,7 @@ fn create(creation: &PasskeyCreation) -> (PasskeyRegistration, String) {
     let client_data = serde_json::to_vec(&serde_json::json!({
         "type": "webauthn.create",
         "challenge": creation.challenge,
-        "origin": "https://herder.sh",
+        "origin": "https://app.herder.sh",
         "crossOrigin": false,
     }))
     .unwrap();

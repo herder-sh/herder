@@ -15,7 +15,7 @@
 //! which unit tests cover.
 
 /// The web app's address. Moving the app changes only this line; [`WEB_APP`] follows it.
-pub const WEB_APP_URL: &str = "https://herder.sh/app/";
+pub const WEB_APP_URL: &str = "https://app.herder.sh/";
 
 /// The web app's address as texts name it: [`WEB_APP_URL`] without its scheme and its last
 /// slash.

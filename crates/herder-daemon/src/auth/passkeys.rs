@@ -54,6 +54,10 @@ const TTL: Duration = Duration::from_secs(PASSKEY_CHALLENGE_SECS);
 /// The origin the platform's passkey API reports for an app associated with [`PASSKEY_RP_ID`].
 const ORIGIN: &str = "https://herder.sh";
 
+/// The web app's origin, a subdomain of [`PASSKEY_RP_ID`], whose browser signs with the same
+/// passkeys (spec: docs/specs/web-app.md). No other subdomain is accepted.
+const WEB_APP_ORIGIN: &str = "https://app.herder.sh";
+
 /// Backup eligible, in the authenticator data's flags.
 const BACKUP_ELIGIBLE: u8 = 0x08;
 
@@ -308,8 +312,14 @@ impl Passkeys {
     /// Ceremonies whose challenges stay valid for `ttl`.
     pub fn with_ttl(ttl: Duration) -> Result<Self> {
         let origin = Url::parse(ORIGIN).context("parsing the passkey origin")?;
+        let web_app = Url::parse(WEB_APP_ORIGIN).context("parsing the web app's origin")?;
         let webauthn = webauthn_rs::WebauthnBuilder::new(PASSKEY_RP_ID, &origin)
-            .and_then(|builder| builder.rp_name("herder").build())
+            .and_then(|builder| {
+                builder
+                    .append_allowed_origin(&web_app)
+                    .rp_name("herder")
+                    .build()
+            })
             .context("setting up passkeys")?;
         Ok(Self {
             webauthn,
@@ -793,6 +803,41 @@ mod tests {
             hub.verify(&signed, victim, keys).unwrap().person_id,
             person_id
         );
+    }
+
+    /// The apps sign as `herder.sh` and the web app's browser as `app.herder.sh`; a page of
+    /// any other origin, even another subdomain of the relying party, is refused.
+    #[test]
+    fn only_the_apps_and_the_web_apps_origin_may_sign() {
+        let hub = Passkeys::new().unwrap();
+        let (passkey, registration) = Authenticator::register("tomas", &hub.creation().unwrap());
+        let (person_id, key) = hub.register(&registration).unwrap();
+        let keys = |_: &PersonId| vec![key.clone()];
+        let device = Binding {
+            daemon: "fp-hub",
+            device: "fp-browser",
+        };
+        let sign = |origin| {
+            let challenge = hub.challenge(device).unwrap().challenge;
+            passkey.assert_raw(&device.bind(&challenge), origin)
+        };
+        for origin in ["https://herder.sh", "https://app.herder.sh"] {
+            let signed = sign(origin);
+            assert_eq!(
+                hub.verify(&signed, device, keys).unwrap().person_id,
+                person_id,
+                "{origin}"
+            );
+        }
+        for origin in [
+            "https://evil.herder.sh",
+            "https://www.herder.sh",
+            "http://app.herder.sh",
+            "https://app.herder.sh.evil.com",
+            "https://evil.example",
+        ] {
+            assert!(hub.verify(&sign(origin), device, keys).is_err(), "{origin}");
+        }
     }
 
     #[test]

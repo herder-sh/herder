@@ -6,7 +6,7 @@ name: release
 # x86_64 Flatpak bundle and attaches each to the GitHub Release if it built, uploads the snap to
 # the Snap Store once the SNAPCRAFT_STORE_CREDENTIALS secret exists, and pushes the PKGBUILD to
 # the AUR once the AUR_SSH_PRIVATE_KEY secret exists. It attaches the web app's release build,
-# which pages serves at herder.sh/app/. packages.yml builds the deb, rpm and
+# which web.yml serves at app.herder.sh. packages.yml builds the deb, rpm and
 # pacman packages and herder's signed repos, installs from them in each distro's container, and
 # pages serves the checked repo tree at herder.sh/pkgs as soon as they pass, without waiting for
 # the Mac app; the tree also goes into the GitHub Release. Once the release is out, pages
@@ -375,8 +375,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main -f pkgs-run="$GITHUB_RUN_ID"
 
-  # The web app (crates/herder-web) that herder.sh serves at /app/: pages.yml takes it from the
-  # newest release, so the app there is always that release's.
+  # The web app (crates/herder-web) that app.herder.sh serves: web.yml takes it from the newest
+  # release, so the app there is always that release's.
   web:
     name: build the web app
     runs-on: ubuntu-24.04
@@ -403,7 +403,7 @@ jobs:
           tool: wasm-bindgen@${{ steps.version.outputs.wasm-bindgen }},trunk@0.22.3
       # Optimized with wasm-opt (index.html's data-wasm-opt), and given its Content-Security-Policy
       # (scripts/csp.py).
-      - run: trunk build --release --locked --public-url /app/
+      - run: trunk build --release --locked --public-url /
         working-directory: crates/herder-web
       - name: Package
         env:
@@ -456,8 +456,8 @@ jobs:
             $prerelease
 
   # Points the site's Mac download and version at the new release, and serves its repos (or
-  # the previous release's, if this one's failed), whether or not the AUR or the Snap Store
-  # jobs pass.
+  # the previous release's, if this one's failed), and app.herder.sh its web app, whether or
+  # not the AUR or the Snap Store jobs pass.
   pages:
     name: redeploy herder.sh
     needs: publish
@@ -470,6 +470,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main
+      - name: Deploy the web app to app.herder.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run web.yml --repo "$GITHUB_REPOSITORY" --ref main
 
   aur:
     name: update the AUR package

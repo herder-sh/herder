@@ -56,19 +56,31 @@ neither the hub nor anything in between sees inside or gains new authority.
   credential (`largeBlob`, which browsers support unevenly), or trust on first use of the
   hub's certificate. Each is a protocol or client-core contract change, so the link stays.
 
-### Where it's served: `https://herder.sh/app/`
+### Where it's served: `https://app.herder.sh`
 
 - herder's passkeys belong to the relying party `herder.sh` (`PASSKEY_RP_ID`). A browser can
-  use them only on a `herder.sh` origin. Serving the app from `herder.sh` lets a person
+  use them on `herder.sh` and its subdomains. Serving the app from `app.herder.sh` lets a person
   **sign in, claim a machine and accept an invite with a passkey in the browser alone**.
   That is what "without apps" requires. Synced passkeys (iCloud Keychain, Google Password
   Manager) are the same ones the apps use.
-- `herder.sh` serves only static files: the WASM bundle and its HTML shell, published by the
-  Pages workflow from each release. It never sees traffic to machines. The browser
-  connects directly to the person's machines and hub.
-- The app shares its origin with the marketing site, which comes from the same repository
-  and release, so they are equally trusted. If the app later moves to its own origin, its
-  browsers sign in again.
+- Decided by the owner on 2026-12-28: the app has its own origin, `https://app.herder.sh`, on
+  Cloudflare Pages (`.github/workflows/web.yml`, project `herder-web`), apart from the
+  marketing site on GitHub Pages at `herder.sh`. The app keeps device keys in IndexedDB, and a
+  page that could open the machines' WebSockets could use them. Before the move it shared
+  `https://herder.sh` with the marketing site, so a flaw in any page of the site reached the
+  app. Now a machine admits a browser's connection only from `https://app.herder.sh`, both
+  through a tunnel and through the local bridge (`ws/tunnel.rs` `WEB_APP_ORIGIN`). It
+  verifies a passkey signed on `https://herder.sh` (the apps) or `https://app.herder.sh`
+  (the web app), and on no other subdomain (`auth/passkeys.rs`).
+- Browsers that signed in at `herder.sh/app/` must sign in again: IndexedDB is per origin.
+  `herder.sh/app/` redirects to `app.herder.sh`, keeping the link's query and fragment.
+- Cloudflare Pages serves real headers (`_headers`, written by `web.yml`): `frame-ancestors
+  'none'`, `nosniff` and no referrer for every file, `index.html` fetched fresh and the
+  hashed files cached for good. The Content-Security-Policy stays a `<meta>` tag
+  (`scripts/csp.py`), which holds the loader script's hash.
+- `app.herder.sh` serves only static files: the WASM bundle and its HTML shell, published from
+  each release. It never sees traffic to machines. The browser connects directly to the
+  person's machines and hub.
 - A hub does not serve the web app in this phase.
 
 ### Built in Rust with Leptos
@@ -90,7 +102,7 @@ The web app aims for everything the Mac app does. Each layer lands on a web app 
 end to end:
 
 1. Foundation: client-core on WASM, the `herder-web` shell, signing in, publishing to
-   `herder.sh/app/`, and the `web` column in `screens.toml`.
+   `app.herder.sh`, and the `web` column in `screens.toml`.
 2. The window and its lists, starting a session, a session (transcript, composer,
    approvals, questions, children, artifacts, checkpoints, pull requests).
 3. Terminals, for owners only (xterm.js-equivalent rendering of the existing terminal
@@ -150,7 +162,7 @@ anyway.
 
 ## Done when
 
-- [ ] A person with no app opens `https://herder.sh/app/`, signs in with a passkey, and sees
+- [ ] A person with no app opens `https://app.herder.sh`, signs in with a passkey, and sees
       every machine of their fleet through their hub.
 - [ ] A person with only a browser claims a fresh hub, and an invited member joins one.
 - [ ] They start a session, follow its transcript live, answer its approvals and questions,

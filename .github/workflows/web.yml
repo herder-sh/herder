@@ -1,0 +1,91 @@
+name: web
+
+# Deploys the web app to Cloudflare Pages, project herder-web, which serves it at
+# https://app.herder.sh: its own origin, apart from the marketing site on GitHub Pages at
+# herder.sh (docs/specs/web-app.md, "Where it's served"). It serves the release build of
+# crates/herder-web attached to the latest release (herder-web-VERSION.tar.gz), so its version
+# is that release's. The release workflow dispatches it once the GitHub Release is out.
+#
+# scripts/release-asset.py verifies the file before it is unpacked: this repository's
+# release.yml built it on that release's tag. A release without it is a warning; one that does
+# not verify fails the deploy, and the app stays as it was. A build made for herder.sh/app/,
+# before the move, would load its files from /app/, so it is not deployed either.
+#
+# Cloudflare Pages takes per-file headers from _headers, written here: index.html, which names
+# the hashed files, is fetched fresh, and those files are cached for good. The
+# Content-Security-Policy stays the <meta> tag scripts/csp.py writes, which holds the hash of
+# trunk's loader script; frame-ancestors, which a <meta> policy can't set, is a header.
+#
+# Needs the secrets CLOUDFLARE_API_TOKEN (Account > Cloudflare Pages > Edit) and
+# CLOUDFLARE_ACCOUNT_ID. Without them it warns and deploys nothing.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+  attestations: read
+
+concurrency:
+  group: web
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check for the Cloudflare secrets
+        id: secrets
+        env:
+          TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -n "$TOKEN" ] && [ -n "$ACCOUNT" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is not set, so app.herder.sh is not deployed"
+          fi
+      - if: steps.secrets.outputs.ready == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Unpack the latest release's web app
+        if: steps.secrets.outputs.ready == 'true'
+        id: app
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName)
+          file=$(scripts/release-asset.py asset "$tag" "herder-web-${tag#v}.tar.gz" "$RUNNER_TEMP/web")
+          if [ -z "$file" ]; then
+            echo "::warning::$tag has no herder-web-${tag#v}.tar.gz, so app.herder.sh is not deployed"
+            exit 0
+          fi
+          mkdir _app
+          tar -xzf "$file" -C _app
+          grep -q 'http-equiv="Content-Security-Policy"' _app/index.html
+          if grep -q '"/app/' _app/index.html; then
+            echo "::warning::$tag's web app was built for herder.sh/app/, so app.herder.sh is not deployed"
+            exit 0
+          fi
+          cat > _app/_headers <<'EOF'
+          /*
+            Content-Security-Policy: frame-ancestors 'none'
+            X-Frame-Options: DENY
+            X-Content-Type-Options: nosniff
+            Referrer-Policy: no-referrer
+            Cache-Control: public, max-age=31536000, immutable
+          /
+            ! Cache-Control
+            Cache-Control: no-cache
+          /index.html
+            ! Cache-Control
+            Cache-Control: no-cache
+          EOF
+          echo "deploy=true" >> "$GITHUB_OUTPUT"
+          echo "serving the web app of $tag at app.herder.sh"
+      - if: steps.app.outputs.deploy == 'true'
+        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy _app --project-name herder-web --branch main
