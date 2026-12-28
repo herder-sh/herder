@@ -45,8 +45,9 @@ struct PageHeader<Actions: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // Measures the width the header is given. Its own, while its labels run over, is
-            // wider, and kept a narrow one from ever dropping them.
+            // Measures the width the header is given, or its own while its labels run over. So
+            // nothing in the row may hold `titleRoom` open: the width would then always have
+            // room for the labels, and a narrow header would never drop them.
             Color.clear.frame(height: 0)
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             HStack(alignment: .titleLine, spacing: 8) {
@@ -59,7 +60,6 @@ struct PageHeader<Actions: View>: View {
                         HStack(alignment: .firstTextBaseline, spacing: 10) { titleView; statusView(status) }.fixedSize()
                         VStack(alignment: .leading, spacing: 2) { titleView; statusLine }
                     }
-                    .frame(minWidth: compact ? 0 : Self.titleRoom, alignment: .leading)
                 }
                 Spacer(minLength: 8)
                 // The actions take their room before the title, so a label never wraps. One copy
@@ -144,8 +144,7 @@ struct PageHeader<Actions: View>: View {
 }
 
 extension EnvironmentValues {
-    /// Whether a page header's actions show as icons alone, where their labels don't fit (`PaneButton`,
-    /// `BoardSortMenu`, `ActivityChip`).
+    /// Whether a page header's actions show as icons alone, where their labels don't fit.
     @Entry var compactActions = false
 }
 
