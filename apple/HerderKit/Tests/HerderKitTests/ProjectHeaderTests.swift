@@ -41,7 +41,9 @@ import Testing
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 200), styleMask: [.borderless],
                               backing: .buffered, defer: false)
         window.contentView = controller.view
-        for width in stride(from: CGFloat(380), through: 900, by: 20) {
+        // Wider, then narrower again, as a window's edge is dragged.
+        let widths = Array(stride(from: CGFloat(380), through: 900, by: 20))
+        for width in widths + widths.reversed() {
             window.setContentSize(NSSize(width: width, height: 200))
             // The header learns its width and its labels' from a layout, then lays out again.
             for _ in 0..<5 {
