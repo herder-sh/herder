@@ -3724,9 +3724,30 @@ fn agent_line_shots(scheme: adw::ColorScheme, mode: &str) {
     window.apply(&key, &chat);
     window.present();
     window.set_size(1200, 740);
+    // A display without a client holds frames back: ask for them until the window has its size
+    // and the chat shows its latest message.
+    let drawn = |width: i32| {
+        let start = Instant::now();
+        let view = window.agent_chat().view();
+        let at_end = || {
+            let shows = window.agent_chat().is_open() && view.page().is_mapped();
+            !shows || view.below_end().is_none_or(|below| below == 0.0)
+        };
+        while window.root().width() != width || !at_end() {
+            assert!(
+                start.elapsed() < Duration::from_secs(20),
+                "not drawn at {width}"
+            );
+            window.root().queue_draw();
+            window.agent_chat().widget().queue_draw();
+            settle(Duration::from_millis(50));
+        }
+    };
+    let width = std::cell::Cell::new(1200);
     let shot = |name: &str| {
         window.flush();
         settle(Duration::from_millis(900));
+        drawn(width.get());
         capture(
             &window.root(),
             &dir.join(format!("linux-{name}-{mode}.png")),
@@ -3763,11 +3784,13 @@ fn agent_line_shots(scheme: adw::ColorScheme, mode: &str) {
     // In a narrow window, the mark and the text, and the chat as a sheet.
     window.act("win.agent-chat");
     window.set_size(460, 760);
+    width.set(460);
     shot("narrow");
     window.act("win.agent-chat");
     shot("narrow-chat");
     window.set_size(1200, 740);
-    settle(Duration::from_millis(700));
+    width.set(1200);
+    drawn(1200);
     // No agent runs.
     window.act("win.agent-chat");
     let mut without = fleet.clone();
