@@ -1392,6 +1392,10 @@ fn a_fleet_link_signs_in_to_its_hub_through_the_pass_it_carries() {
         window.window_texts()
     );
     assert!(!closed.get());
+    // Another can't start over it.
+    let mut entries: Vec<gtk::Entry> = Vec::new();
+    crate::window::find_all_for_test(window.dialog().upcast_ref(), &mut entries);
+    assert!(!entries.is_empty() && entries.iter().all(|entry| !entry.is_sensitive()));
     window.respond("close");
     until("the dialog closed", || closed.get());
 }

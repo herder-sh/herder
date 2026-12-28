@@ -502,11 +502,25 @@ impl Machines {
                 "Connecting…"
             };
             show(&message, connecting, false);
+            // One sign-in at a time, as each shows its code here.
+            let inputs: [gtk::Widget; 2] = [link.clone().upcast(), expander.clone().upcast()];
+            let once = {
+                let dialog = dialog.clone();
+                move |on: bool| {
+                    for input in &inputs {
+                        input.set_sensitive(on);
+                    }
+                    if dialog.has_response("wireguard") {
+                        dialog.set_response_enabled("wireguard", on);
+                    }
+                }
+            };
+            once(false);
             let tries = Tries {
                 total: machines.len(),
                 failed: Vec::new(),
                 left: Rc::clone(&left),
-                after: None,
+                after: Some(Rc::new(move || once(true))),
                 through_hub: false,
             };
             page.sign_in(&ops, dialog, &message, machines, tries);
