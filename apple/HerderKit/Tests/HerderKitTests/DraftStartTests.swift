@@ -11,6 +11,35 @@ struct DraftStartTests {
     let drafts = PromptDrafts(directory: FileManager.default.temporaryDirectory
         .appendingPathComponent("drafts-\(UUID().uuidString)", isDirectory: true))
 
+    /// A first prompt its machine refused stays on disk, also refused again, until the session's
+    /// journal shows it arrived.
+    @Test func aRefusedFirstPromptIsKeptUntilTheMachineHasIt() async throws {
+        guard case .opened(let fleet) = Profile.open(at: temporaryProfile(), client: "test") else {
+            throw CancellationError()
+        }
+        fleet.setMachinesForTesting([machine("studio", name: "studio", sessions: ["01A"])])
+        var script = Script("01A", host: "studio")
+        fleet.applyForTesting(SessionUpdate(events: [script.event(created())], streaming: []), to: script.key)
+        let held = drafts.hold(.init(text: "Say hello.", images: []), from: Draft(hostId: "studio"), for: "studio")
+        // No profile knows this machine, so the client refuses to send to it.
+        await fleet.submit("Say hello.", to: script.key)
+        fleet.started(script.key, from: held, in: drafts)
+        #expect(drafts.sent.isEmpty)
+        func onDisk() -> [String] { PromptDrafts(directory: drafts.directory).sent.map(\.text) }
+        #expect(onDisk() == ["Say hello."])
+        let refused = try #require(fleet.session(script.key)?.outbox.first)
+        #expect(!refused.pending)
+        await fleet.resubmit(refused, to: script.key)
+        #expect(onDisk() == ["Say hello."])
+        let sent = try #require(fleet.session(script.key)?.outbox.first)
+        var arrived = script.event(.itemAdded(item: Item(agentMessage: nil, parentCallId: nil, id: "u", turnId: "t1",
+                                                         body: .userMessage(text: "Say hello.", attachments: []))))
+        arrived.seq = max(arrived.seq, sent.after + 1)
+        fleet.applyForTesting(SessionUpdate(events: [arrived], streaming: []), to: script.key)
+        #expect(fleet.session(script.key)?.outbox.isEmpty == true)
+        #expect(onDisk().isEmpty)
+    }
+
     @Test(.enabled(if: FakeDaemon.path != nil, "needs HERDER_FAKE_DAEMON"))
     func aSentDraftStartsInTheBackground() async throws {
         let daemon = try FakeDaemon()
