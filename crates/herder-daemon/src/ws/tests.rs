@@ -4645,6 +4645,66 @@ async fn a_person_looks_up_a_waiting_login_by_its_code() {
     .unwrap();
 }
 
+/// Logins parked waiting for approval hold no pass at the gate, so they can't keep a known
+/// device, as a host's link to its hub, from connecting; they are capped per peer instead.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn waiting_logins_leave_the_gate_to_known_devices() {
+    let daemon = Daemon::start().await;
+    let mut parked = Vec::new();
+    for n in 0..crate::auth::PENDING_LOGINS_PER_CLIENT {
+        let key = DeviceKey::generate().unwrap();
+        let mut client = daemon.client_on(&key, None).await;
+        waiting(&mut client, &key, &daemon, &format!("stranger-{n}")).await;
+        parked.push(client);
+    }
+
+    // One more from the same peer is refused at its login.
+    let key = DeviceKey::generate().unwrap();
+    let mut over = daemon.client_on(&key, None).await;
+    over.send(&ClientMessage::Hello(ClientHello {
+        protocol_version: PROTOCOL_VERSION,
+        client: "one too many".into(),
+        resume: Vec::new(),
+        pairing_code: None,
+        sign_in: true,
+        passkey: false,
+        deflate: false,
+    }))
+    .await;
+    assert!(matches!(
+        over.recv().await,
+        ServerMessage::SignInChallenge { .. }
+    ));
+    over.send(&ClientMessage::SignIn(SignIn::StartLogin {
+        commitment: herder_protocol::login_commitment("nonce"),
+    }))
+    .await;
+    assert!(matches!(over.recv().await, ServerMessage::LoginSeed { .. }));
+    over.send(&ClientMessage::SignIn(SignIn::RevealLogin {
+        nonce: "nonce".into(),
+    }))
+    .await;
+    let ServerMessage::Error { error, .. } = over.recv().await else {
+        panic!("a login past the cap was taken");
+    };
+    assert_eq!(error.code, ErrorCode::Unavailable);
+    drop(over);
+
+    // Every other pass the peer has is taken by strangers who haven't signed in yet; were
+    // the parked logins still counted, the gate would be full.
+    let mut strangers = Vec::new();
+    while strangers.len() + 1 < crate::ws::tunnel::UNAUTHENTICATED_PER_PEER {
+        strangers.push(
+            daemon
+                .client_on(&DeviceKey::generate().unwrap(), None)
+                .await,
+        );
+    }
+    let mut owner = daemon.client().await;
+    owner.hello(Vec::new()).await;
+    drop((parked, strangers));
+}
+
 /// Only a person looks a login up, and only so many wrong codes, over logins and browsers.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn wrong_codes_end_a_persons_lookups_for_a_while() {

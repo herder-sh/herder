@@ -153,7 +153,20 @@ impl Gate {
             origin: LoginOrigin::tunnel(name),
             client,
             budget: Budget(Arc::new(AtomicUsize::new(UNAUTHENTICATED_BYTES))),
+            in_gate: true,
         })
+    }
+
+    /// One connection from `client` no longer counts.
+    fn leave(&self, client: &str) {
+        let mut open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
+        open.total -= 1;
+        if let Some(count) = open.by_client.get_mut(client) {
+            *count -= 1;
+            if *count == 0 {
+                open.by_client.remove(client);
+            }
+        }
     }
 }
 
@@ -166,9 +179,27 @@ pub(crate) struct Pass {
     /// unless what took the connection knows better.
     pub(crate) origin: LoginOrigin,
     budget: Budget,
+    /// Whether it still counts at its gate ([`Pass::leave_gate`]).
+    in_gate: bool,
 }
 
 impl Pass {
+    /// Who the gate counts it against: its peer address, the address a tunnel names, or the
+    /// hub device it was relayed for.
+    pub(crate) fn from(&self) -> &str {
+        &self.client
+    }
+
+    /// Stops counting the connection at its gate, its reads still limited: it waits for its
+    /// login, which the daemon caps on its own ([`crate::auth::PENDING_LOGINS_PER_CLIENT`]).
+    /// A login waits for minutes, and a gate's passes are what every connection, a host's
+    /// link to its hub among them, needs to start.
+    pub(crate) fn leave_gate(&mut self) {
+        if std::mem::take(&mut self.in_gate) {
+            self.gate.leave(&self.client);
+        }
+    }
+
     /// `transport`, reading at most [`UNAUTHENTICATED_BYTES`] until this pass is dropped.
     pub(crate) fn meter(&self, transport: Transport) -> Metered {
         Metered {
@@ -181,18 +212,7 @@ impl Pass {
 impl Drop for Pass {
     fn drop(&mut self) {
         self.budget.lift();
-        let mut open = self
-            .gate
-            .open
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        open.total -= 1;
-        if let Some(count) = open.by_client.get_mut(&self.client) {
-            *count -= 1;
-            if *count == 0 {
-                open.by_client.remove(&self.client);
-            }
-        }
+        self.leave_gate();
     }
 }
 
@@ -489,6 +509,25 @@ mod tests {
         let unknown = gate.enter(None).unwrap();
         drop(unknown);
         assert!(!gate.open.lock().unwrap().by_client.contains_key("unknown"));
+    }
+
+    #[test]
+    fn a_pass_that_left_its_gate_frees_its_place_once_and_still_limits_reads() {
+        let gate = Gate::new(1, 1);
+        let mut waiting = gate.enter(Some("a")).unwrap();
+        assert!(gate.enter(Some("b")).is_none());
+        waiting.leave_gate();
+        waiting.leave_gate();
+        let other = gate.enter(Some("b")).unwrap();
+        assert!(
+            !waiting.budget.spend(UNAUTHENTICATED_BYTES + 1),
+            "reads unlimited"
+        );
+        // Dropped, it doesn't free the place twice.
+        drop(waiting);
+        assert!(gate.enter(Some("c")).is_none());
+        drop(other);
+        assert!(gate.enter(Some("c")).is_some());
     }
 
     #[test]

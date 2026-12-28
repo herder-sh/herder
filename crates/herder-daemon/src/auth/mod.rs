@@ -89,6 +89,15 @@ const LOGIN_SEED_LEN: usize = 22;
 /// stranger guess for ten minutes. The owner runs `herder claim` again for a new code.
 const CLAIM_ATTEMPTS: u32 = 5;
 
+/// Logins that may wait for their approval from one client: as the gates count them, its peer
+/// address, or the address a tunnel names. A waiting login holds no gate pass, so that
+/// strangers parked at a login cannot keep a host's own link out of its hub; this cap bounds
+/// them instead, with room for a household's devices signing in at once.
+pub const PENDING_LOGINS_PER_CLIENT: usize = 8;
+
+/// Logins that may wait for their approval in all.
+pub const PENDING_LOGINS: usize = 64;
+
 /// Wrong codes a person may look up within [`PAIRING_TTL`]: room for typing one wrong a few
 /// times.
 const LOOKUP_ATTEMPTS: u32 = 10;
@@ -414,6 +423,8 @@ struct PendingLogin {
     fingerprint: String,
     client: String,
     origin: LoginOrigin,
+    /// Who it is counted against for [`PENDING_LOGINS_PER_CLIENT`].
+    from: String,
     started_at: Timestamp,
     expires: Instant,
     approved: oneshot::Sender<()>,
@@ -1468,12 +1479,14 @@ impl Auth {
     /// shows `code` ([`herder_protocol::login_code`]), for up to [`PAIRING_TTL`]. Refused with
     /// `conflict` while another device waits with the same code: a stranger asking for
     /// logins over and over would otherwise, now and then, take a waiting device's place, and
-    /// the person approving their own device would let the stranger's in.
+    /// the person approving their own device would let the stranger's in. Refused with
+    /// `unavailable` once [`PENDING_LOGINS_PER_CLIENT`] logins wait `from` the same client, as
+    /// the gates name it, or [`PENDING_LOGINS`] in all.
     pub fn start_login(
         &self,
         fingerprint: &str,
         client: &str,
-        origin: LoginOrigin,
+        (origin, from): (LoginOrigin, &str),
         code: &str,
     ) -> Result<LoginRequest, ErrorInfo> {
         let (approve, approved) = oneshot::channel();
@@ -1488,12 +1501,21 @@ impl Auth {
                 "another device is waiting with the same code; sign in again",
             ));
         }
+        let waiting_from = state.logins.values().filter(|login| login.from == from);
+        if state.logins.len() >= PENDING_LOGINS || waiting_from.count() >= PENDING_LOGINS_PER_CLIENT
+        {
+            return Err(ErrorInfo {
+                code: ErrorCode::Unavailable,
+                message: "too many logins wait for approval; try again later".to_owned(),
+            });
+        }
         state.logins.insert(
             key,
             PendingLogin {
                 fingerprint: fingerprint.to_owned(),
                 client: client.to_owned(),
                 origin,
+                from: from.to_owned(),
                 started_at: Timestamp::now(),
                 expires: now + PAIRING_TTL,
                 approved: approve,
@@ -3285,13 +3307,55 @@ mod people_tests {
         );
     }
 
+    #[test]
+    fn waiting_logins_are_capped_per_client_and_in_all() {
+        let (_tmp, auth) = open();
+        let origin = LoginOrigin::hub();
+        let start = |n: usize, from: &str| {
+            auth.start_login(
+                &format!("fp-{from}-{n}"),
+                "t",
+                (origin, from),
+                &format!("{from}-{n}"),
+            )
+        };
+        let held: Vec<_> = (0..super::PENDING_LOGINS_PER_CLIENT)
+            .map(|n| start(n, "a").unwrap())
+            .collect();
+        let Err(over) = start(super::PENDING_LOGINS_PER_CLIENT, "a") else {
+            panic!("a login past the cap was taken");
+        };
+        assert_eq!(over.code, ErrorCode::Unavailable);
+        // Another client is not held up, until every login there is waits.
+        let mut others = Vec::new();
+        for client in 0.. {
+            let from = format!("c{client}");
+            match start(0, &from) {
+                Ok(request) => others.push(request),
+                Err(err) => {
+                    assert_eq!(err.code, ErrorCode::Unavailable);
+                    break;
+                }
+            }
+        }
+        assert_eq!(held.len() + others.len(), super::PENDING_LOGINS);
+        // A login that stopped waiting frees its place.
+        drop(held);
+        assert!(start(super::PENDING_LOGINS_PER_CLIENT + 1, "a").is_ok());
+    }
+
     #[tokio::test]
     async fn an_app_approves_a_terminal_login() {
         let (tmp, auth) = open();
         let (tomas, passkey) = claim(&auth);
         let code = "K7Q-4PD";
         let request = auth
-            .start_login("fp-term", "herder-tui/0.7.0", LoginOrigin::hub(), code)
+            .start_login(
+                "fp-term",
+                "herder-tui/0.7.0",
+                (LoginOrigin::hub(), "hub device"),
+                code,
+            )
             .unwrap();
         assert!(!auth.is_paired("fp-term"));
 
@@ -3325,7 +3389,12 @@ mod people_tests {
         // A per-daemon user, who has no passkey, approves nothing.
         let bob = auth.legacy_user("bob", Role::Member, "fp-bob");
         let _request = auth
-            .start_login("fp-term-2", "test", LoginOrigin::hub(), "ABC-DEF")
+            .start_login(
+                "fp-term-2",
+                "test",
+                (LoginOrigin::hub(), "hub device"),
+                "ABC-DEF",
+            )
             .unwrap();
         assert!(auth.approve_login(&bob, "ABC-DEF").is_err());
 
@@ -3397,12 +3466,20 @@ mod people_tests {
     fn a_new_login_never_takes_the_code_of_one_waiting() {
         let (_tmp, auth) = open();
         let _waiting = auth
-            .start_login("fp-mine", "herder-tui", LoginOrigin::hub(), "K7Q-4PD")
+            .start_login(
+                "fp-mine",
+                "herder-tui",
+                (LoginOrigin::hub(), "hub device"),
+                "K7Q-4PD",
+            )
             .unwrap();
         // A stranger's login that comes to the waiting one's code, written another way.
-        let Err(taken) =
-            auth.start_login("fp-stranger", "herder-tui", LoginOrigin::hub(), "k7q4pd")
-        else {
+        let Err(taken) = auth.start_login(
+            "fp-stranger",
+            "herder-tui",
+            (LoginOrigin::hub(), "hub device"),
+            "k7q4pd",
+        ) else {
             panic!("the stranger took the waiting code");
         };
         assert_eq!(taken.code, ErrorCode::Conflict);

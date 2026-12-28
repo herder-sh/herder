@@ -356,7 +356,7 @@ pub(crate) fn ws_config() -> WebSocketConfig {
 /// closes the connection.
 async fn read<B: Backend>(
     mut stream: SplitStream<Ws>,
-    (first, pass): (Option<String>, tunnel::Pass),
+    (first, mut pass): (Option<String>, tunnel::Pass),
     shared: &Arc<Shared<B>>,
     (outbox, deflate): (&Arc<Outbox>, &AtomicBool),
     (peer, device): (SocketAddr, &str),
@@ -389,7 +389,7 @@ async fn read<B: Backend>(
             &mut stream,
             shared,
             outbox,
-            (device, pass.origin),
+            (device, &mut pass),
             &hello.client,
             cancel,
         )
@@ -995,7 +995,7 @@ async fn sign_in<B: Backend>(
     stream: &mut SplitStream<Ws>,
     shared: &Arc<Shared<B>>,
     outbox: &Arc<Outbox>,
-    (device, origin): (&str, auth::LoginOrigin),
+    (device, pass): (&str, &mut tunnel::Pass),
     client: &str,
     cancel: &CancellationToken,
 ) -> Result<Identity, auth::SignInRefused> {
@@ -1060,7 +1060,11 @@ async fn sign_in<B: Backend>(
         return Err(refused("the nonce is not the one start_login committed to"));
     }
     let code = login_code(&seed, &nonce, shared.tls.fingerprint(), device);
-    let request = shared.auth.start_login(device, client, origin, &code)?;
+    let request = shared
+        .auth
+        .start_login(device, client, (pass.origin, pass.from()), &code)?;
+    // It may wait minutes: the login cap counts it from now on, not the gate.
+    pass.leave_gate();
     let expires_at = Timestamp::now()
         .checked_add(auth::PAIRING_TTL)
         .map_err(|err| refused(&err.to_string()))?;
