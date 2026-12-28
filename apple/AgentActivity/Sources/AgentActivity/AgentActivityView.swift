@@ -20,7 +20,7 @@ public struct AgentActivityView<Buttons: View>: View {
             AgentActivityMark(name: name, size: 28)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
-                    Text(state.title).font(.headline).foregroundStyle(state.kind == .failed ? Color.orange : .white)
+                    Text(state.title).font(.headline).foregroundStyle(state.kind == .failed ? ActivityPalette.attention : .white)
                     Spacer(minLength: 8)
                     AgentActivitySymbol(kind: state.kind)
                 }
@@ -76,10 +76,10 @@ public struct AgentActivitySymbol: View {
 
     public var body: some View {
         let (symbol, colour, label): (String, Color, String) = switch kind {
-        case .listening: ("mic.fill", .red, "Listening")
+        case .listening: ("mic.fill", ActivityPalette.recording, "Listening")
         case .working: ("ellipsis", .white.opacity(0.6), "Working")
         case .ended: ("checkmark", .white.opacity(0.6), "Done")
-        case .failed: ("exclamationmark.triangle.fill", .orange, "Needs a look")
+        case .failed: ("exclamationmark.triangle.fill", ActivityPalette.attention, "Needs a look")
         }
         Image(systemName: symbol).foregroundStyle(colour).accessibilityLabel(label)
     }
