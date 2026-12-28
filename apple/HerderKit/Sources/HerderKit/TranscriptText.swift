@@ -342,6 +342,29 @@ private extension Font.TextStyle {
     }
 }
 
+/// The sizes a text was measured at, by width: a stack asks for each row's several times over
+/// each time it lays out.
+@MainActor final class TextSizes {
+    private var text: NSAttributedString?
+    private var lineLimit: Int?
+    private var sizes: [CGFloat?: CGSize] = [:]
+    /// How many times a text was laid out.
+    private(set) var measured = 0
+
+    func fit(_ text: NSAttributedString, in proposal: ProposedViewSize, lineLimit: Int?) -> CGSize {
+        if self.text != text || self.lineLimit != lineLimit {
+            (self.text, self.lineLimit, sizes) = (text, lineLimit, [:])
+        }
+        if let size = sizes[proposal.width] { return size }
+        // A window dragged wider asks for a new width at every step.
+        if sizes.count > 20 { sizes = [:] }
+        let size = HerderKit.fit(text, in: proposal, lineLimit: lineLimit)
+        measured += 1
+        sizes[proposal.width] = size
+        return size
+    }
+}
+
 /// The size of `text` laid out in `proposal`'s width, in at most `lineLimit` lines.
 @MainActor private func fit(_ text: NSAttributedString, in proposal: ProposedViewSize, lineLimit: Int?) -> CGSize {
     let width = proposal.width.map { $0.isFinite ? $0 : .greatestFiniteMagnitude } ?? .greatestFiniteMagnitude
@@ -397,11 +420,12 @@ private struct SelectableTextView: UIViewRepresentable {
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
-        fit(text, in: proposal, lineLimit: lineLimit)
+        context.coordinator.sizes.fit(text, in: proposal, lineLimit: lineLimit)
     }
 
     @MainActor final class Coordinator: NSObject, UITextViewDelegate {
         var text: NSAttributedString?
+        let sizes = TextSizes()
         var message: String?
         var comment: ((NSRange, CGRect) -> Void)?
         var openURL: OpenURLAction?
@@ -536,11 +560,12 @@ private struct SelectableTextView: NSViewRepresentable {
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSTextView, context: Context) -> CGSize? {
-        fit(text, in: proposal, lineLimit: lineLimit)
+        context.coordinator.sizes.fit(text, in: proposal, lineLimit: lineLimit)
     }
 
     @MainActor final class Coordinator: NSObject, NSTextViewDelegate {
         var text: NSAttributedString?
+        let sizes = TextSizes()
         var message: String?
         var comment: ((NSRange) -> PassageComment?)?
         var openURL: OpenURLAction?

@@ -75,6 +75,7 @@ private struct SessionPane: View {
     @State private var expanded: Set<String> = []
     /// Each artifact's page height as last measured, kept for the same reason.
     @State private var pageHeights = PageHeights()
+    @State private var actions = TranscriptActions()
     /// The transcript's width, for its column's insets.
     @State private var transcriptWidth: CGFloat = 0
 
@@ -139,6 +140,7 @@ private struct SessionPane: View {
                     }
                     ForEach(blocks[window.range(in: blocks)]) { block in
                         TranscriptBlockView(block: block, fleet: fleet, key: key, open: open)
+                            .equatable()
                             .environment(\.findHighlight, find.highlight(block.id))
                             // In the content's space, which scrolling does not change: only
                             // layout does.
@@ -170,8 +172,10 @@ private struct SessionPane: View {
             .accessibilityIdentifier("transcript")
             .modifier(FollowsEnd(key: opened, blocks: blocks, top: top, place: place, proxy: proxy, follows: $followsEnd,
                                  window: $window))
+            .onChange(of: blocks.count, initial: true) {
+                actions.scroll = { id, anchor in jump(to: id, anchor: anchor, blocks, proxy) }
+            }
             .id(opened)
-            .environment(\.transcriptScroll) { id, anchor in jump(to: id, anchor: anchor, blocks, proxy) }
             .onChange(of: find.current) {
                 guard let id = find.current else { return }
                 // A match in a turn's folded work opens it.
@@ -223,12 +227,15 @@ private struct SessionPane: View {
         }
         .environment(\.prLinks, PRLinks(linkablePRs))
         .environment(\.transcriptExpanded, $expanded)
-        .environment(\.showAgents) { child in
-            inspectedAgent = child
-            inspectorTab = InspectorTab.agents
-            switch inspector {
-            case .pane: inspectorShown = true
-            case .sheet: inspectorSheet = true
+        .environment(\.transcriptActions, actions)
+        .onChange(of: compact, initial: true) {
+            actions.showAgents = { child in
+                inspectedAgent = child
+                inspectorTab = InspectorTab.agents
+                switch inspector {
+                case .pane: inspectorShown = true
+                case .sheet: inspectorSheet = true
+                }
             }
         }
         .environment(\.pageHeights, pageHeights)
