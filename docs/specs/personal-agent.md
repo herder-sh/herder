@@ -760,7 +760,9 @@ decided: its words are sent without Face ID or the passcode.
 - **The setting**, "Send without opening herder", is beside the agent's name on the hub's page, on
   this iPhone only, and nothing else turns it on or off. On, which is how it starts
   (`AgentControl.sendsByDefault`), words are sent. Off, they are recorded all the same and wait in
-  the agent's chat, for the person to read and send.
+  the agent's chat, for the person to read and send. *Decided:* it starts on, for a control that
+  works at once, though whoever holds the locked iPhone can then give the agent orders. *Rejected:*
+  starting off, and sending only after Face ID with no setting.
 - **It ends** with a second press of the control, or by itself: two seconds after speech, or eight
   with none, counted from when herder hears the microphone. After two minutes it stops and keeps
   the words unsent, as noise never pauses. So it does when a call or another app takes the
