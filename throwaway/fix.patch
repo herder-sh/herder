@@ -1,21 +1,30 @@
-diff --git i/apple/HerderKit/Sources/HerderKit/AgentLine.swift w/apple/HerderKit/Sources/HerderKit/AgentLine.swift
-index 48c7f522d..fc48d8169 100644
---- i/apple/HerderKit/Sources/HerderKit/AgentLine.swift
-+++ w/apple/HerderKit/Sources/HerderKit/AgentLine.swift
-@@ -454,24 +454,30 @@ struct AgentPill: View {
+diff --git a/apple/HerderKit/Sources/HerderKit/AgentLine.swift b/apple/HerderKit/Sources/HerderKit/AgentLine.swift
+index 48c7f522d..a883491ff 100644
+--- a/apple/HerderKit/Sources/HerderKit/AgentLine.swift
++++ b/apple/HerderKit/Sources/HerderKit/AgentLine.swift
+@@ -443,7 +443,8 @@ struct AgentPill: View {
+                     Spacer(minLength: 0)
+                 }
+                 .padding(.horizontal, Space.p12)
+-                .frame(maxHeight: .infinity)
++                .padding(.vertical, Space.p6)
++                .frame(minHeight: 48)
+                 .contentShape(.rect)
+             }
+             .buttonStyle(.plain)
+@@ -454,24 +455,27 @@ struct AgentPill: View {
  }
  
  #if os(iOS)
 -/// Puts the agent's line above the tab bar while there is one to show.
 -struct AgentAccessory: ViewModifier {
-+/// Puts the agent's line above the tab bar, over what a tab shows, while there is one to show.
++/// Puts the agent's line above the tab bar, over the page on show, while there is one to show.
 +/// Not as the tab bar's own accessory: SwiftUI hands that to the bar anew each time the tabs
 +/// update, which takes its view out and puts it back while the person types in a sheet.
 +struct AgentPillBar: ViewModifier {
      let fleet: Fleet
 -    /// Whether a session is open, which has no tabs: the mark in its bar opens the chat there.
-+    /// Whether the tab has a session open, which has no tabs: the mark in its bar opens the chat.
-     let inSession: Bool
+-    let inSession: Bool
      let open: () -> Void
 +    /// The keyboard covers the tab bar, and would lift the line over what is typed in.
 +    @State private var typing = false
@@ -33,9 +42,8 @@ index 48c7f522d..fc48d8169 100644
 -        }
 +        content
 +            .safeAreaInset(edge: .bottom, spacing: 0) {
-+                if !inSession, !typing, AgentLine.shows(fleet) {
++                if !typing, AgentLine.shows(fleet) {
 +                    AgentPill(fleet: fleet, open: open)
-+                        .frame(height: 48)
 +                        .glassEffect(.regular.interactive(), in: .capsule)
 +                        .padding(.horizontal, Space.p20)
 +                        .padding(.bottom, Space.p8)
@@ -46,19 +54,11 @@ index 48c7f522d..fc48d8169 100644
      }
  }
  
-diff --git i/apple/HerderKit/Sources/HerderKit/FleetView.swift w/apple/HerderKit/Sources/HerderKit/FleetView.swift
-index 28118f541..5f5fc3924 100644
---- i/apple/HerderKit/Sources/HerderKit/FleetView.swift
-+++ w/apple/HerderKit/Sources/HerderKit/FleetView.swift
-@@ -757,6 +757,7 @@ struct FleetView: View {
-         TabView(selection: tabSelection) {
-             ForEach(CompactTab.shown(fleet), id: \.self) { tab in
-                 self.tab(tab)
-+                    .modifier(AgentPillBar(fleet: fleet, inSession: inSession(tab)) { agentOpen = true })
-                     .tabItem { Label(tab.title, systemImage: tab.symbol) }
-                     .modifier(TabBadge(fleet: fleet, people: people, tab: tab))
-                     .tag(tab)
-@@ -766,7 +767,6 @@ struct FleetView: View {
+diff --git a/apple/HerderKit/Sources/HerderKit/FleetView.swift b/apple/HerderKit/Sources/HerderKit/FleetView.swift
+index 28118f541..976f58eac 100644
+--- a/apple/HerderKit/Sources/HerderKit/FleetView.swift
++++ b/apple/HerderKit/Sources/HerderKit/FleetView.swift
+@@ -766,7 +766,6 @@ struct FleetView: View {
                                                           close: { _ = path(tab).wrappedValue.popLast() }))
              }
          }
@@ -66,14 +66,67 @@ index 28118f541..5f5fc3924 100644
          .sheet(isPresented: $agentOpen) {
              AgentPanel(fleet: fleet, access: compactAgentAccess)
                  .presentationDetents([.large])
-@@ -782,8 +782,8 @@ struct FleetView: View {
+@@ -782,9 +781,10 @@ struct FleetView: View {
          return access
      }
  
 -    /// Whether the tab on show has a session open, which hides the tab bar.
 -    private var inSession: Bool {
-+    /// Whether `tab` has a session open, which hides the tab bar.
-+    private func inSession(_ tab: CompactTab) -> Bool {
-         if case .session? = path(tab).wrappedValue.last { true } else { false }
+-        if case .session? = path(tab).wrappedValue.last { true } else { false }
++    /// The agent's line, on every page but a session, which has no tabs: the mark in its bar opens
++    /// the chat there.
++    private var agentPill: AgentPillBar {
++        AgentPillBar(fleet: fleet) { agentOpen = true }
      }
  
+     private func path(_ tab: CompactTab) -> Binding<[NavRoute]> {
+@@ -802,6 +802,7 @@ struct FleetView: View {
+         case .projects:
+             NavigationStack(path: projectsStack) {
+                 ProjectsTab(fleet: fleet)
++                    .modifier(agentPill)
+                     .toolbar {
+                         ActivityToolbarButton(fleet: fleet) { sheet = .activity }
+                         Button("Tasks", systemImage: TaskWords.symbol) { projectsPath.append(.page(.tasks(projectId: nil))) }
+@@ -813,6 +814,7 @@ struct FleetView: View {
+         case .chats:
+             NavigationStack(path: $chatsPath) {
+                 ChatsView(fleet: fleet)
++                    .modifier(agentPill)
+                     .toolbar {
+                         ActivityToolbarButton(fleet: fleet) { sheet = .activity }
+                         BoardSortMenu(BoardSort.sessions, key: BoardSort.sessionsKey)
+@@ -837,6 +839,7 @@ struct FleetView: View {
+                             }
+                         }
+                     }
++                    .modifier(agentPill)
+                     .toolbar {
+                         ActivityToolbarButton(fleet: fleet) { sheet = .activity }
+                         BoardSortMenu()
+@@ -848,12 +851,14 @@ struct FleetView: View {
+         case .hub:
+             NavigationStack(path: $hubPath) {
+                 HubArea(fleet: fleet, people: people, sheet: $sheet, section: $hubSection)
++                    .modifier(agentPill)
+                     .navigationDestination(for: NavRoute.self, destination: destination)
+             }
+             .environment(\.sessionPath, $hubPath)
+         case .integrations:
+             NavigationStack(path: $integrationsPath) {
+                 IntegrationsView(fleet: fleet, sheet: $sheet)
++                    .modifier(agentPill)
+                     .navigationDestination(for: NavRoute.self, destination: destination)
+             }
+             .environment(\.sessionPath, $integrationsPath)
+@@ -863,8 +868,8 @@ struct FleetView: View {
+     @ViewBuilder private func destination(_ route: NavRoute) -> some View {
+         switch route {
+         case .session(let key): SessionView(fleet: fleet, key: key)
+-        case .project(let id): ProjectView(fleet: fleet, id: id, draft: $draft)
+-        case .page(let page): page.view(fleet: fleet, sheet: $sheet)
++        case .project(let id): ProjectView(fleet: fleet, id: id, draft: $draft).modifier(agentPill)
++        case .page(let page): page.view(fleet: fleet, sheet: $sheet).modifier(agentPill)
+         }
+     }
+     #endif
