@@ -19,11 +19,11 @@ Parent spec: [web-app.md](web-app.md) (P40, #1296).
 
 ## Open questions for the owner
 
-1. **Safari.** Safari blocks `ws://127.0.0.1` from an https page, so the bridge can't work in
-   Safari today. Options and costs are under [Safari](#safari-the-choice-to-make).
-   **Recommended: option 1.** Chrome, Edge and Firefox use the bridge. Safari shows "Safari
-   can't reach herder on this computer. Open the herder app, or this page in Chrome, Edge or
-   Firefox." On a Mac, the herder app is already installed wherever the bridge could run.
+Decided: Safari (1) and one-tap sign-in ([below](#one-tap-sign-in-from-the-herder-app-on-the-same-computer)).
+Still open: 2 to 5.
+
+1. ~~Safari~~ **Decided 2026-12-28:** Chrome, Edge and Firefox only. Safari shows "Open this
+   page in Chrome or Firefox, or use the herder app." See [Safari](#safari-decided-chrome-edge-and-firefox-only).
 2. **On by default?** Any process on the computer, including other OS accounts and sandboxed
    apps, can reach the bridge. What it gets is ciphertext to the hub's sign-in surface, through
    the daemon's routes, including herder's WireGuard on the hub (see
@@ -276,11 +276,100 @@ the inner connection, as it does to every connection. The bridge adds limits of 
     allows loopback.
 - **When nothing reaches the hub.** The web app says "Open this page on a computer running
   herder, or set up remote access.", linking to remote access setup. In Safari it shows
-  instead "Safari can't reach herder on this computer. Open the herder app, or this page in
-  Chrome, Edge or Firefox." The words are coordinated with P40.30 (#1576), which owns the
+  instead "Open this page in Chrome or Firefox, or use the herder app." The words are
+  coordinated with P40.30 (#1576), which owns the
   no-`wss://` message. The bridge PR extends that message rather than adding another.
 - No native app screen changes: the native apps use the gateway. The web app's welcome screen
   changes only its messages, so `docs/screens.toml` gains no entry.
+
+### One-tap sign-in from the herder app on the same computer
+
+Decided by the owner on 2026-12-28. A browser that reached the hub through this computer's bridge
+can be approved in the herder app on the same computer with one tap (and the passkey prompt
+every approval already needs), instead of the person typing its code.
+
+**Which flow it's built on.** The web app is a herder device, so without a passkey it signs in
+as a terminal does:
+- the browser calls `start_login` and `reveal_login`, and shows a code made by `login_code`;
+- a person's app looks the code up with `inspect_login` (P40.22), which answers
+  `waiting_login`;
+- the app approves with `approve_login`, signed by the approver's passkey.
+
+The approval sheets of P40.23 already show `waiting_login`. `inspect_browser_login` and
+`approve_browser_login` are a different flow: the hub's web hostname, which signs a browser in
+with a cookie rather than as a device. One-tap leaves that flow alone, but its sheet shows the
+same "which browser, from where" details.
+
+**What changes for the person.**
+
+1. In the browser, they press Sign in with no passkey on this browser. The web app shows the
+   code as it does today. If the connection went through the bridge, it also offers **Approve
+   in the herder app**, which opens the existing `herder://login?host=…&fp=…&code=…` link.
+   Chrome asks once whether to open herder.
+2. The link opens the herder app on this computer at the approval sheet it already has for
+   `herder://login` links. That's `Approval.swift` and `ApprovalSheet.swift` on the Mac, the
+   approval sheet on Linux (whose desktop file handles `herder://`), and `approve.rs` in the
+   web app. The sheet runs `inspect_login` as it does today.
+3. The app also asks the daemon on its own computer whether that waiting device came through
+   its bridge (see below). If it did, the sheet's headline is "A browser on this computer
+   wants to sign in as you". It shows the page's origin (`https://herder.sh`), what the device
+   calls itself and when it asked, and "Check that the browser shows K7Q-4PD". One button,
+   Approve, takes the passkey prompt as every approval does, then sends `approve_login` with
+   the code from the link.
+4. If it didn't come through the bridge, or the app can't tell, the sheet is the ordinary one,
+   unchanged: the address and route, and "approve only a login you just started".
+
+The TUI has no link handler, so its approval still takes the typed code. Once the code is
+typed, it shows the same "on this computer" line when the check passes.
+
+**What tells "came through my own bridge" apart from a remote browser.** Two facts, each from
+the only party that can know it:
+- **The hub vouches for the device.** `waiting_login` gains the waiting device's certificate
+  fingerprint, `device`. The device proved it holds that key in its TLS handshake with the
+  hub. Nothing on the path can change it, the bridge included.
+- **The local daemon vouches for the loopback connection.** When the browser opens a bridge
+  URL, client-core appends that machine's device fingerprint: `/bridge/<hub fp>?device=<device
+  fp>`. The bridge keeps, for each open stream to the hub, the `Origin` and the device
+  fingerprint it was given, until 10 minutes after the stream ends.
+- A new local command, `inspect_bridge { hub, device }`, answers whether such a stream existed
+  (`bridge_stream { origin, opened_at }`) or `not_found`. Any person signed in to that daemon
+  may call it. It reveals only what that computer's own loopback saw.
+
+The sheet says "on this computer" only when both agree: the hub's `device` for that code
+matches a bridge record for that hub.
+
+**Why another page or process can't fake it, and what the bridge may honestly vouch for.**
+
+- **The bridge can't see inside.** The inner TLS is end to end, so the bridge can't tell
+  which device, person or login is inside a stream, and it doesn't claim to. It vouches only
+  for what it saw: a loopback connection whose `Origin` was this, which said it is device
+  `D`, bound for this hub. The hub supplies the half the bridge can't see: device `D` is the
+  one waiting with this code.
+- **A remote browser or attacker** can't make a record in my daemon. It would need to open a
+  loopback connection on my computer with `Origin: https://herder.sh`.
+  - Pages from other origins are refused (403), and browsers set `Origin` themselves.
+  - The herder.sh web app in my browser only ever names its own device key.
+  - Sending me an attacker's `herder://login` link (link phishing) therefore gets the ordinary
+    sheet, not the "on this computer" one. The attacker's device has no bridge record here.
+  - Naming *my* browser's fingerprint in their own login doesn't work either: the hub only
+    reports a device that proved its key.
+- **Another process on this computer** (T3, T4) can open the bridge with any `Origin`, name its
+  own device, start its own login and open a `herder://login` link. The record is honest about
+  what that is: something on this computer, not "the browser in front of you". So the sheet
+  keeps the code for the person to compare. "Check that the browser shows K7Q-4PD" is the
+  check typing used to do. The headline says "on this computer", never "your browser".
+- **No password-free path.** The approver's passkey assertion is required, as today, so no
+  existing rule is weakened:
+  - The code must still be one the hub is waiting with.
+  - `inspect_login` keeps its limit of ten wrong codes in ten minutes.
+  - The request still expires after ten minutes.
+  - The approved device is still listed under the approver.
+- **Through herder's WireGuard or a NAT** (a Kubernetes LoadBalancer that rewrites source
+  addresses, say), the hub can't match the browser by address. That's why the match is by
+  device key and not by socket.
+- **The browser keeps its own identity.** It gets its own device key, held in its IndexedDB,
+  and uses its own passkey where it has one. The approval only replaces typing the code.
+  Commands that need a fresh passkey assertion still need one in the browser.
 
 ### Contracts
 
@@ -291,9 +380,18 @@ the inner connection, as it does to every connection. The bridge adds limits of 
   listener, never on a connection to the hub. No `PROTOCOL_VERSION` or `REPLICATION_VERSION`
   change. A daemon from before simply isn't listening, and the web app falls back as it does
   when no daemon runs.
-- **Store schema:** no change.
+- **`herder-protocol`, for one-tap sign-in: additive, in the same `[CONTRACT]` item.**
+  - `waiting_login` gains `device`, the waiting device's certificate fingerprint, with
+    `#[serde(default)]`. An older hub leaves it out, and the app shows the ordinary sheet.
+  - The bridge path takes `?device=<fingerprint>`.
+  - A new command, `inspect_bridge`, is answered with `bridge_stream` or `not_found`. An
+    older daemon answers it as an unknown command, and the app shows the ordinary sheet.
+  - No version bump.
+- **Store schema:** no change. Bridge records live in memory only.
 - **Adapter trait:** no change.
-- **`herder-client-core` public API: one additive `[CONTRACT]` item.**
+- **`herder-client-core` public API: one additive `[CONTRACT]` item**, which also adds
+  the call the approval sheets make for `inspect_bridge`, and its `herder-ffi` binding for the
+  apps. Appending `?device=` when the client opens a bridge URL is internal to client-core.
   - It adds a way to open the client with loopback addresses held back, and to allow them
     later from a click.
   - Signing in needs nothing new. It uses `FleetMachine::hosts` and the existing `ws://`
@@ -315,6 +413,7 @@ the inner connection, as it does to every connection. The bridge adds limits of 
 | T6 | A compromised daemon on the browser's computer | Read or change the traffic | It can't, because the TLS is end to end. It can drop or delay traffic and see metadata, like any network on the path. |
 | T7 | Anyone | Use the bridge as an open proxy | It dials only the linked hub or itself, at addresses it holds. Nothing in the request is dialed. |
 | T8 | Anyone local | Exhaust the daemon or the hub | Each bridge allows at most 16 streams to the hub, and 8 unauthenticated streams to this daemon behind a gate of their own. An upgrade request gets 5 s and 8 KiB, and frames are at most 256 KiB. **Residual:** each computer with a bridge can still take up to 16 of the hub's 64 unauthenticated passes (open question 5). |
+| T10 | Anyone who gets a person to open a `herder://login` link for a login of theirs | Get one-tap approval | The ordinary sheet shows unless the local daemon holds a bridge record for the very device the hub says is waiting. A remote device has none. A local one does, and is labelled "on this computer", with the code to compare and the approver's passkey required (see [One-tap sign-in](#one-tap-sign-in-from-the-herder-app-on-the-same-computer)). |
 | T9 | `herder.sh`, if compromised | Abuse the loopback grant | That's already a full compromise of the web app, which holds device keys in IndexedDB. **New:** the loopback grant covers every service on the computer's loopback, not only herder's bridge. The marketing site shares the origin, as [web-app.md](web-app.md) notes. This argues for moving the app to its own origin later; it doesn't block this design. |
 
 The brief missed four things:
@@ -338,89 +437,34 @@ An independent security review of a first draft found more:
 
 The design above answers each of them, or names it as a residual risk.
 
-## Safari: the choice to make
+## Safari (decided: Chrome, Edge and Firefox only)
 
-### Option 1: Chrome, Edge and Firefox only (recommended)
+The owner chose this on 2026-12-28. Chrome, Edge and Firefox use the bridge. Safari shows "Open
+this page in Chrome or Firefox, or use the herder app." The bridge needs a herder daemon on the
+same computer, and on a Mac that's almost always the Mac app's, so a Safari user there has the
+app already. iPhone and iPad run no daemon. When WebKit ships Local Network Access with the
+loopback exemption (bug 171934, PR 72974), Safari works with no change on herder's side beyond
+dropping the message.
 
-Safari shows "Safari can't reach herder on this computer. Open the herder app, or this page in
-Chrome, Edge or Firefox."
+Considered and rejected:
 
-- **Cost.** Safari users on a Mac with herder can't use the web app against a LAN-only hub.
-  But the bridge needs a herder daemon on that computer, and on a Mac that's almost always
-  the Mac app's own, so the person already has the full native app in hand. Linux has no
-  Safari. iPhone and iPad run no daemon, so no browser there could use a bridge anyway.
-- **Security.** Nothing beyond the threats above.
-- **Later.** When WebKit ships Local Network Access with the loopback exemption (bug 171934,
-  PR 72974), Safari works with no change on herder's side beyond dropping the message.
-
-### Option 2: the daemon serves the web app at `http://localhost:7450/app/`
-
-A top-level `http://localhost` page isn't mixed content, and its WebSocket to
-`ws://localhost:7450` is same-origin, so Safari allows it. Safari also treats it as a secure
-context, though not consistently (WebKit 281149).
-
-- **Passkeys can't work.** herder's passkeys belong to the relying party `herder.sh`, and
-  WebAuthn won't use them on a `localhost` origin. Related Origin Requests can't fix that
-  safely. Listing `http://localhost:7450` in `herder.sh/.well-known/webauthn` would mean
-  that any local process that binds 7450 first (T5) could serve a page that gets
-  herder.sh passkey assertions for challenges it relays from the hub. That would let it sign
-  in as the person. Rejected.
-- **What else fails without a passkey.** Signing in to a new hub, claiming, and accepting an
-  invite by passkey. Also every command that needs a fresh passkey assertion: keeping a
-  secret on a hub, and opening a terminal.
-- **Sign-in by login code.** The page asks the hub for a login, shows the code, and the person
-  approves it in a herder app, which on a Mac is on the same computer. The code is bound to
-  the connection, so a relay gets nothing. It's as safe as `herder login`, with one weakness
-  that's worse here. A squatter on 7450 (T5) can show a page that looks like the web app and
-  a code for *its own* login, and the approver sees this computer's address either way. The
-  person's only protection is approving only a login they just started.
-- **Sign-in by the local daemon vouching for the browser.** Rejected. The daemon can't tell
-  which person, or which program, sits behind a loopback connection. Vouching would grant
-  authority by being on the computer, which breaks "a device proves itself with its own key".
-  It would also need a new `herder-protocol` sign-in method.
-- **Other costs.**
-  - The daemon gains a web server and a copy of the WASM bundle, several MB, embedded per
-    release.
-  - It's a second origin, so it's a second device per browser, with a second IndexedDB.
-  - It reverses "a daemon has no web UI" ([public-access.md](../public-access.md)).
-  - It's a second sign-in flow to maintain.
-
-### Option 3: per-computer web-PKI certificates for a name that resolves to 127.0.0.1
-
-This is the plex.direct approach. Each daemon gets a certificate for a name like
-`<id>.local.herder.sh`, which resolves to 127.0.0.1. The page then opens
-`wss://<id>.local.herder.sh:7450`, and Safari allows it.
-
-- **What it needs.**
-  - herder runs an issuing service: a DNS zone, ACME DNS-01 automation, and authenticating
-    machines to it.
-  - That ends "herder.sh serves only static files".
-  - Every machine renews within the CA's lifetime limit, which is falling toward 47 days.
-  - Rate limits: Let's Encrypt allows 50 certificates per registered domain per week, so
-    this needs a Public Suffix List entry or a commercial CA arrangement.
-  - Every machine's name appears in Certificate Transparency logs, which publishes how many
-    machines there are and their ids.
-  - Routers with DNS-rebinding protection (dnsmasq's `stop-dns-rebind`, many home routers)
-    refuse names that resolve to 127.0.0.1, so it fails for some owners with no clear error.
-  - Chrome and Firefox still ask for `loopback-network` on such a name, so it adds nothing for
-    them.
-- **Why not one shared key in every daemon.** Anyone who downloads herder could extract it.
-  - The CA/Browser Forum Baseline Requirements oblige the CA to revoke a certificate within
-    24 hours of a reported key compromise. The feature would then break for every user at
-    once, on a date someone else picks.
-  - Until it's revoked, anyone holding the key can use DNS spoofing on any network to answer
-    for that name with a valid certificate.
-  - It breaks the CA's subscriber agreement.
-  - It isn't acceptable even though herder's inner TLS would still hold.
-- **Cost overall.** By far the most to build and run, for one browser.
-
-### Recommendation
-
-**Option 1.** It costs nothing to build. It loses almost no one, because a Safari user next to
-a herder daemon has the herder app. It keeps every passkey feature. And it turns into full
-Safari support for free once WebKit ships Local Network Access. Option 2 gives up passkeys,
-terminals and secrets in Safari and adds a web server to every daemon. Option 3 needs an
-internet service run by herder that this design exists to avoid.
+- **The daemon serves the web app at `http://localhost:7450/app/`.** Safari would allow it,
+  because a top-level localhost page isn't mixed content.
+  - herder.sh passkeys can't work on a localhost origin, so passkey sign-in goes, and so do
+    terminals and keeping secrets.
+  - Allowing the localhost origin through Related Origin Requests would let a port squatter
+    (T5) collect herder.sh passkey assertions.
+  - Having the daemon vouch for the browser instead would grant access just for being on the
+    computer.
+  - It would also add a web server and the WASM bundle to every daemon.
+- **Per-computer web-PKI certificates** for a name that resolves to 127.0.0.1, as plex.direct
+  does.
+  - It needs a herder-run issuing service, Certificate Transparency would publish every
+    machine's name, and routers that guard against DNS rebinding break it.
+  - Chrome and Firefox would still prompt for it.
+  - One shared private key in every daemon is not acceptable. Anyone can extract it, and the
+    CA must then revoke it within 24 hours of a report, which breaks it for everyone at once.
+    Until then, anyone holding the key can answer for the name on any network.
 
 ## Done when
 
@@ -441,20 +485,40 @@ internet service run by herder that this design exists to avoid.
 - [ ] A loopback `http://` origin is refused in a release build.
 - [ ] Safari shows the Safari message. `bridge = "off"` and a taken port leave the daemon
       running without a bridge.
+- [ ] One-tap: in Chrome on a Mac through the bridge, with no passkey in that browser, the
+      person presses Approve in the herder app, which opens the Mac app's sheet. It reads "A
+      browser on this computer…" with the code to compare. One tap and Touch ID sign the
+      browser in with its own device key.
+- [ ] Opening a `herder://login` link for a device that didn't come through this computer's
+      bridge shows the ordinary sheet. A test checks this, and another checks that an older
+      hub with no `device` field gets the ordinary sheet too.
 - [ ] Tests use the fake adapter and a test hub. No real provider is called.
 
 ## Implementation issues (filed once the owner approves)
 
-1. `[CONTRACT]` P40 · The bridge's port and path in `herder-protocol`. Additive, no version
-   bump.
+1. `[CONTRACT]` P40 · The bridge's port and path (with `?device=`), `waiting_login.device`,
+   and `inspect_bridge` in `herder-protocol`. Additive, no version bump.
 2. `[CONTRACT]` P40 · Open the client with loopback addresses held back
    (`herder-client-core`).
 3. P40 · The hub caps pending logins per peer address, so a parked login doesn't hold a gate
    pass (open question 5).
 4. P40 · The daemon's bridge listener (`herder-daemon`): config, admission, dialing by the hub
-   link's routes, limits, logs, tests.
+   link's routes, limits, logs, bridge records and `inspect_bridge`, the hub filling
+   `waiting_login.device`, and tests.
 5. P40 · The web app tries herder on its own computer (`herder-web`): the permission flow, the
    bridge URL, the messages with P40.30, and the wasm tests.
+6. P40 · One-tap sign-in: the "on this computer" approval in the Mac, Linux and web apps'
+   sheets and the TUI, built on P40.22/23.
+
+### Dependencies
+
+- Issues 1 and 2 (the contracts) come before 4, 5 and 6, and the hub item (3) comes before the
+  bridge is on by default.
+- **One-tap (6) changes `crates/herder-web/src/approve.rs` and the apps' login approval
+  sheets**, which another session's child owns for P40.22 and P40.23 (orchestrating session
+  `01MAJ2BJ7738AF6DPFWJ1BBW5F`). Its build must coordinate with that session, landing after
+  or alongside their work rather than editing the same files in parallel.
+- The no-`wss://` message is P40.30's (#1576). Issue 5 extends it.
 
 One issue per branch and PR, as in [web-app.md](web-app.md). This spec changes nothing in the
 Cloudflare tunnel or the managed tunnel.
