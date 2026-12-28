@@ -2121,8 +2121,7 @@ impl IntegrationsPage {
                     }
                 }
             });
-            // Cancelled, it sends nothing more.
-            closing.connect_closed(move |_| saving.abort());
+            crate::answer_dialog::stop_on_close(&closing, saving);
         });
         dialog.present(Some(anchor));
     }
