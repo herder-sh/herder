@@ -40,13 +40,31 @@ struct TranscriptWindowTests {
         #expect(window.range(in: all) == first - TranscriptWindow.page..<1000)
         for _ in 0..<50 { window.extendUp(in: all) }
         #expect(window.range(in: all) == 0..<1000)
-        window.trimEnd()
+        window.trimEnd(below: "b20", in: all)
         #expect(window.range(in: all) == 0..<TranscriptWindow.most)
         // And back down.
         window.extendDown(in: all)
         #expect(window.range(in: all) == 0..<TranscriptWindow.most + TranscriptWindow.page)
         for _ in 0..<50 { window.extendDown(in: all) }
         #expect(window.reachesEnd(in: all))
+    }
+
+    /// Read down from the session's start, and up again a little, the reader is past `most` rows.
+    @Test func whatTheReaderIsAtNeverGoes() {
+        let all = blocks(0..<1000)
+        var window = TranscriptWindow()
+        let start = window.show("b2", in: all)
+        #expect(start)
+        while window.range(in: all).upperBound < 700 { window.extendDown(in: all) }
+        window.trimEnd(below: "b450", in: all)
+        #expect(window.range(in: all) == 0..<540)
+        // Trimmed again, or for a row that is not laid out, nothing more goes.
+        window.trimEnd(below: "b450", in: all)
+        window.trimEnd(below: "b800", in: all)
+        window.trimEnd(below: "gone", in: all)
+        #expect(window.range(in: all) == 0..<540)
+        window.trimEnd(below: "b539", in: all)
+        #expect(window.range(in: all) == 0..<540)
     }
 
     @Test func aJumpLaysOutWhatItGoesTo() {

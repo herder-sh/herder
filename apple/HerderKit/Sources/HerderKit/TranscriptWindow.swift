@@ -42,8 +42,14 @@ struct TranscriptWindow: Equatable {
         take(max(0, range.lowerBound - Self.page)..<range.upperBound, of: blocks)
     }
 
-    /// Past `most`, lets the last blocks go, far below the reader.
-    mutating func trimEnd() { rows = min(rows, Self.most) }
+    /// Past `most`, lets the last blocks go, but none within three pages below `id`, the last
+    /// one the reader sees: read down to, it can be past `most` itself.
+    mutating func trimEnd(below id: String, in blocks: [TranscriptBlock]) {
+        let range = range(in: blocks)
+        guard let read = blocks.firstIndex(where: { $0.id == id }), range.contains(read) else { return }
+        let end = max(range.lowerBound + Self.most, read + 3 * Self.page)
+        take(range.lowerBound..<min(range.upperBound, end), of: blocks)
+    }
 
     /// Lays out a page more below.
     mutating func extendDown(in blocks: [TranscriptBlock]) {
