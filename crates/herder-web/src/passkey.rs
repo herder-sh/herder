@@ -16,6 +16,8 @@ use send_wrapper::SendWrapper;
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
 
+use crate::step_up::Recent;
+
 /// What signing or creating a passkey gives, once the person confirms.
 pub type Pending<T> = Pin<Box<dyn Future<Output = Result<T, String>>>>;
 
@@ -28,6 +30,8 @@ type Create = dyn Fn(PasskeyCreation, String) -> Pending<PasskeyRegistration> + 
 pub struct Passkeys {
     sign: Arc<Sign>,
     create: Arc<Create>,
+    /// When one was last used, for the check before a risky action.
+    recent: Recent,
 }
 
 impl Passkeys {
@@ -48,12 +52,28 @@ impl Passkeys {
         Self {
             sign: Arc::new(sign),
             create: Arc::new(create),
+            recent: Recent::default(),
         }
     }
 
     /// Signs `challenge` with one of the person's passkeys.
     pub async fn sign(&self, challenge: PasskeyChallenge) -> Result<PasskeyAssertion, String> {
-        (self.sign)(challenge).await
+        let assertion = (self.sign)(challenge).await?;
+        self.recent.signed(js_sys::Date::now());
+        Ok(assertion)
+    }
+
+    /// Lets a risky action go ahead: at once if a passkey was used in the last 15 minutes,
+    /// otherwise once the person signs the challenge `challenge` gets (`step_up`).
+    pub async fn confirm<F>(&self, challenge: impl FnOnce() -> F) -> Result<(), String>
+    where
+        F: Future<Output = Result<PasskeyChallenge, String>>,
+    {
+        self.recent
+            .confirm(js_sys::Date::now, || async {
+                self.sign(challenge().await?).await.map(drop)
+            })
+            .await
     }
 
     /// Creates a new passkey for `name` from a machine's `creation`.

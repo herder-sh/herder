@@ -703,11 +703,16 @@ fn HubLogins(ctx: Ctx, host_id: HostId) -> impl IntoView {
     let deleting = RwSignal::new(None::<String>);
     let client = ctx.client.clone();
     let send = {
-        let (client, host_id) = (client.clone(), host_id.clone());
+        let (client, host_id, passkeys) = (client.clone(), host_id.clone(), ctx.passkeys.clone());
         Callback::new(move |command: CommandBody| {
-            let (client, host_id) = (client.clone(), host_id.clone());
+            let (client, host_id, passkeys) = (client.clone(), host_id.clone(), passkeys.clone());
             let listing = matches!(command, CommandBody::ListProviderLogins);
             spawn_local(async move {
+                if let Err(err) =
+                    crate::fleet_people::check(&client, &passkeys, &host_id, &command).await
+                {
+                    return error.set(Some(err));
+                }
                 match ask(&client, host_id.clone(), command).await {
                     Ok(CommandResult::ProviderLogins { logins: listed }) => {
                         logins.set(Load::Loaded(listed));
@@ -922,21 +927,23 @@ fn AddLogin(
     let client = ctx.client.clone();
     let again_name = again.as_ref().map(|l| l.name.clone());
     let start = {
-        let (client, host_id) = (client.clone(), host_id.clone());
+        let (client, host_id, passkeys) = (client.clone(), host_id.clone(), ctx.passkeys.clone());
         move || {
             let (client, host_id, name) = (client.clone(), host_id.clone(), again_name.clone());
+            let passkeys = passkeys.clone();
             sending.set(true);
             error.set(None);
             spawn_local(async move {
-                let started = ask(
-                    &client,
-                    host_id,
-                    CommandBody::StartProviderLogin {
-                        provider: provider.get_untracked(),
-                        name,
-                    },
-                )
-                .await;
+                let command = CommandBody::StartProviderLogin {
+                    provider: provider.get_untracked(),
+                    name,
+                };
+                let checked =
+                    crate::fleet_people::check(&client, &passkeys, &host_id, &command).await;
+                let started = match checked {
+                    Ok(()) => ask(&client, host_id, command).await,
+                    Err(err) => Err(err),
+                };
                 sending.set(false);
                 match started {
                     Ok(CommandResult::ProviderLoginStarted { login_id, url }) => {

@@ -91,7 +91,7 @@ pub fn start() {
 /// What every screen works with, over `client`, its machines following the client's.
 fn ctx(client: Client, passkeys: Passkeys) -> Ctx {
     let machines = RwSignal::new(client.machines());
-    let updates = HerderUpdates::new(client.clone());
+    let updates = HerderUpdates::new(client.clone(), passkeys.clone());
     let watched = client.clone();
     spawn_local(async move {
         let changes = watched.changes();
@@ -105,7 +105,7 @@ fn ctx(client: Client, passkeys: Passkeys) -> Ctx {
         }
     });
     Ctx {
-        runs: Runs::new(client.clone()),
+        runs: Runs::new(client.clone(), passkeys.clone()),
         updates,
         client,
         passkeys,

@@ -51,6 +51,7 @@ pub mod shortcuts;
 pub mod sign_in_words;
 pub mod skills;
 pub mod starting;
+pub mod step_up;
 pub mod term;
 pub mod transcript;
 pub mod waiting;

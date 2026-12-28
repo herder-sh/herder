@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 
 use futures_util::future::join_all;
-use herder_client_core::{ConnectionState, Error, Machine};
+use herder_client_core::{Client, ConnectionState, Error, Machine};
 use herder_protocol::{
     CommandBody, CommandResult, ErrorCode, HostId, PasskeyAssertion, PasskeyChallenge,
     PasskeyCreation, PasskeyKey, PersonCard, PersonId, PersonInfo, PersonPasskey, Role,
@@ -14,8 +14,10 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 
 use crate::app::Ctx;
+use crate::passkey::Passkeys;
 use crate::people::{self, Column, Device, Directory, Minted, People, Person};
 use crate::sign_in_words::describe;
+use crate::step_up;
 use crate::waiting::{self, BrowserRequest, Waiting};
 
 /// What the machines said of their people, for a page to draw.
@@ -148,6 +150,38 @@ pub async fn challenge(
             registration,
         } => Ok((challenge, registration)),
         _ => Err("The machine did not send a challenge.".to_owned()),
+    }
+}
+
+/// Lets a risky action on `host` go ahead once you have used a passkey in the last 15 minutes,
+/// asking for one over a fresh challenge of `host`'s if you haven't (`step_up`).
+pub async fn confirm(client: &Client, passkeys: &Passkeys, host: &HostId) -> Result<(), String> {
+    passkeys
+        .confirm(|| async {
+            match client
+                .send(host.clone(), CommandBody::PasskeyChallenge)
+                .await
+                .map_err(describe)?
+            {
+                CommandResult::PasskeyChallenge { challenge, .. } => Ok(challenge),
+                _ => Err("The machine did not send a challenge.".to_owned()),
+            }
+        })
+        .await
+}
+
+/// Lets `command` go to `host`: at once unless it is risky ([`step_up::risky`]), otherwise as
+/// [`confirm`] does.
+pub async fn check(
+    client: &Client,
+    passkeys: &Passkeys,
+    host: &HostId,
+    command: &CommandBody,
+) -> Result<(), String> {
+    if step_up::risky(command) {
+        confirm(client, passkeys, host).await
+    } else {
+        Ok(())
     }
 }
 

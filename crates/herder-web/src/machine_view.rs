@@ -15,6 +15,7 @@ use leptos::task::spawn_local;
 
 use crate::app::Ctx;
 use crate::machine::{self, Answer, MODES, UpdateJob, UpdateProgress};
+use crate::passkey::Passkeys;
 
 /// What a machine said when asked, or why it did not.
 #[derive(Clone, Debug, PartialEq)]
@@ -33,36 +34,47 @@ const TRIPS: usize = 40;
 pub struct HerderUpdates {
     jobs: RwSignal<HashMap<HostId, UpdateJob>>,
     client: StoredValue<Client, LocalStorage>,
+    /// What confirms an update with a passkey first.
+    passkeys: StoredValue<Passkeys, LocalStorage>,
 }
 
 impl HerderUpdates {
-    pub fn new(client: Client) -> Self {
+    pub fn new(client: Client, passkeys: Passkeys) -> Self {
         Self {
             jobs: RwSignal::new(HashMap::new()),
             client: StoredValue::new_local(client),
+            passkeys: StoredValue::new_local(passkeys),
         }
     }
 
-    /// Asks `machine` to update its herder, restarting `when` asked.
+    /// Asks `machine` to update its herder, restarting `when` asked, once a passkey confirms it.
     pub fn start(&self, machine: &Machine, when: UpdateWhen) {
         let host_id = machine.host_id.clone();
         self.jobs
             .update(|jobs| drop(jobs.insert(host_id.clone(), UpdateJob::new(machine))));
-        let (jobs, client) = (self.jobs, self.client.get_value());
+        let (jobs, client, passkeys) = (
+            self.jobs,
+            self.client.get_value(),
+            self.passkeys.get_value(),
+        );
         spawn_local(async move {
-            let answer = match client
-                .send(host_id.clone(), CommandBody::UpdateDaemon { when })
-                .await
-            {
-                Ok(_) => Answer::Accepted,
-                // Refused, or never sent: nothing changed.
-                Err(
-                    err @ (Error::Rejected { .. }
-                    | Error::Demo
-                    | Error::Local { .. }
-                    | Error::UnknownMachine { .. }),
-                ) => Answer::Refused(err.to_string()),
-                Err(err) => Answer::Unanswered(err.to_string()),
+            let confirmed = crate::fleet_people::confirm(&client, &passkeys, &host_id).await;
+            let answer = match confirmed {
+                Err(message) => Answer::Refused(message),
+                Ok(()) => match client
+                    .send(host_id.clone(), CommandBody::UpdateDaemon { when })
+                    .await
+                {
+                    Ok(_) => Answer::Accepted,
+                    // Refused, or never sent: nothing changed.
+                    Err(
+                        err @ (Error::Rejected { .. }
+                        | Error::Demo
+                        | Error::Local { .. }
+                        | Error::UnknownMachine { .. }),
+                    ) => Answer::Refused(err.to_string()),
+                    Err(err) => Answer::Unanswered(err.to_string()),
+                },
             };
             jobs.try_update(|jobs| {
                 if let Some(job) = jobs.get_mut(&host_id) {

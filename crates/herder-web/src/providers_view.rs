@@ -18,6 +18,7 @@ use crate::accounts::{self, Draft, Gap, Kind, Login};
 use crate::activity::{self, Job, Phase, Standing};
 use crate::app::Ctx;
 use crate::composer::provider_name;
+use crate::passkey::Passkeys;
 
 /// The size of a login terminal: wide enough that a CLI never wraps its URL.
 const COLS: u16 = 200;
@@ -105,17 +106,20 @@ pub struct Runs {
     pub list: RwSignal<Vec<Run>>,
     next: RwSignal<u64>,
     client: StoredValue<Client, LocalStorage>,
+    /// What confirms a provider login with a passkey first.
+    passkeys: StoredValue<Passkeys, LocalStorage>,
     /// The app's, which owns each run's signals: a run outlives the page or sheet that
     /// started it.
     owner: StoredValue<Owner, LocalStorage>,
 }
 
 impl Runs {
-    pub fn new(client: Client) -> Self {
+    pub fn new(client: Client, passkeys: Passkeys) -> Self {
         Self {
             list: RwSignal::new(Vec::new()),
             next: RwSignal::new(0),
             client: StoredValue::new_local(client),
+            passkeys: StoredValue::new_local(passkeys),
             owner: StoredValue::new_local(Owner::current().unwrap_or_default()),
         }
     }
@@ -135,9 +139,15 @@ impl Runs {
             stream: StoredValue::new_local(None),
         });
         self.list.update(|list| list.push(run.clone()));
-        let client = self.client.get_value();
+        let (client, passkeys) = (self.client.get_value(), self.passkeys.get_value());
         spawn_local(async move {
             let (host_id, output, phase) = (run.host_id.clone(), run.output, run.phase);
+            // Signing a provider account in, unlike installing its CLI, is a risky action.
+            if !matches!(run.what, What::Install(_))
+                && let Err(err) = crate::fleet_people::confirm(&client, &passkeys, &host_id).await
+            {
+                return phase.set(Phase::Failed(err));
+            }
             let stream = match run.what.clone() {
                 What::Add(account) => client.add_account(host_id, account, COLS, ROWS).await,
                 What::Again { account_id, .. } => {
@@ -605,7 +615,7 @@ pub fn AddAccount(
                 .collect::<Vec<_>>()
         })
     };
-    let client = ctx.client.clone();
+    let (client, passkeys) = (ctx.client.clone(), ctx.passkeys.clone());
     let add = move || {
         let chosen = chosen();
         let d = draft.get_untracked();
@@ -629,7 +639,7 @@ pub fn AddAccount(
             return;
         }
         sending.set(true);
-        let client = client.clone();
+        let (client, passkeys) = (client.clone(), passkeys.clone());
         let commands: Vec<(HostId, Option<CommandBody>)> = chosen
             .into_iter()
             .map(|(host_id, _)| {
@@ -641,6 +651,12 @@ pub fn AddAccount(
             let mut failed = Vec::new();
             for (host_id, command) in commands {
                 let Some(command) = command else { continue };
+                let checked =
+                    crate::fleet_people::check(&client, &passkeys, &host_id, &command).await;
+                if let Err(err) = checked {
+                    failed.push((host_id, err));
+                    continue;
+                }
                 if let Err(err) = client.send(host_id.clone(), command).await {
                     failed.push((host_id, err.to_string()));
                 }
@@ -920,11 +936,16 @@ pub fn AccountPage(
     let confirming = RwSignal::new(false);
     let client = ctx.client.clone();
     let send = {
-        let host_id = host_id.clone();
+        let (host_id, passkeys) = (host_id.clone(), ctx.passkeys.clone());
         Callback::new(move |(command, done): (CommandBody, bool)| {
-            let (client, host_id) = (client.clone(), host_id.clone());
+            let (client, host_id, passkeys) = (client.clone(), host_id.clone(), passkeys.clone());
             error.set(None);
             spawn_local(async move {
+                if let Err(err) =
+                    crate::fleet_people::check(&client, &passkeys, &host_id, &command).await
+                {
+                    return error.set(Some(err));
+                }
                 match client.send(host_id, command).await {
                     Ok(_) if done => back.run(()),
                     Ok(_) => label.set(None),

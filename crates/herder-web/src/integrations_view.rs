@@ -144,6 +144,7 @@ pub(crate) async fn send(
     host_id: &HostId,
     command: CommandBody,
 ) -> Result<CommandResult, String> {
+    crate::fleet_people::check(&ctx.client, &ctx.passkeys, host_id, &command).await?;
     ctx.client
         .send(host_id.clone(), command)
         .await

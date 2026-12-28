@@ -32,6 +32,7 @@ async fn write(ctx: &Ctx, writers: Vec<HostId>, command: CommandBody) -> Result<
         return Err("No machine you own is connected.".to_owned());
     }
     for host_id in writers {
+        crate::fleet_people::check(&ctx.client, &ctx.passkeys, &host_id, &command).await?;
         ctx.client
             .send(host_id, command.clone())
             .await

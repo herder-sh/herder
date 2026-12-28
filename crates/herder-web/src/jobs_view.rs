@@ -429,12 +429,17 @@ pub fn JobPage(
     let client = jobs.ctx.client.clone();
     let hub = jobs.hub.clone();
     let send = {
-        let (client, hub) = (client.clone(), hub.clone());
+        let (client, hub, passkeys) = (client.clone(), hub.clone(), jobs.ctx.passkeys.clone());
         Callback::new(move |command: CommandBody| {
-            let (client, hub) = (client.clone(), hub.clone());
+            let (client, hub, passkeys) = (client.clone(), hub.clone(), passkeys.clone());
             let deletes = matches!(command, CommandBody::DeleteSchedule { .. });
             let reading = matches!(command, CommandBody::GetSchedule { .. });
             spawn_local(async move {
+                if let Err(err) =
+                    crate::fleet_people::check(&client, &passkeys, &hub, &command).await
+                {
+                    return error.set(Some(err));
+                }
                 match ask(&client, hub, command).await {
                     Ok(CommandResult::Schedule { schedule, runs }) => {
                         job.set(Load::Loaded((*schedule, runs)));

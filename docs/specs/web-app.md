@@ -143,6 +143,31 @@ Native-only screens (the iPhone tab bar, the pairing QR scanner, nearby-device p
 `web = { na = "<why>" }` with a browser equivalent where one exists: a pasted link in
 place of a scanned QR code, for example.
 
+### A passkey before risky actions (P40.34)
+
+Decided by the owner on 2026-12-28: in the web app, a risky action needs a passkey used in the
+last 15 minutes (`step_up::WINDOW_MS`). Without one, the browser asks first, over a fresh
+challenge from the machine the action is for. A cancelled or failed prompt stops the action and
+says why. Every passkey signature counts and restarts the 15 minutes, including the ones a
+machine asks for itself. The time is kept in memory only, so a reload asks again. Actions
+started together wait for one prompt.
+
+- **The machine checks a fresh assertion every time:** approving a device, a browser or a
+  terminal's login, approving a request, inviting, changing a person's role or removing them,
+  signing a device out, removing a passkey, and keeping, deleting or granting secrets and
+  their sets (`CommandBody::sign`, `ApproveLogin`, `ApproveBrowserLogin`, `ApproveAction`).
+  The browser prompts for each one, as before.
+- **The browser checks, the 15-minute way** (`step_up::risky`): updating a machine's herder,
+  signing a provider account in (a machine's account, again or new, a hub login, an API server
+  account), and deleting a provider account, a hub login, a bot, a bot's memory or one of its
+  facts, a scheduled job, a skill or a project.
+
+The second list is a check in the browser alone. It stops someone at an unlocked, signed-in
+browser, but not someone who has taken this browser's device key out of its storage: the
+machine runs those commands for the device's key alone. Having machines require a recent
+assertion for them would mean changing herder-protocol, which needs its own `[CONTRACT]` work
+item.
+
 ### Approving a sign-in
 
 Before the passkey prompt, an approval shows what the daemon recorded of the waiting login
