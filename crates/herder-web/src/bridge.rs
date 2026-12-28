@@ -13,6 +13,10 @@ use herder_protocol::{BRIDGE_PORT, bridge_path};
 
 use crate::sign_in_words::UNREACHABLE;
 
+/// What the page says when the person closed the browser's question without answering it.
+pub const UNANSWERED: &str = "Allow this page to reach apps on this device when your browser \
+     asks, then try again.";
+
 /// What the page says when the browser blocks it from reaching herder on this computer.
 pub const DENIED: &str = "Your browser blocks this page from reaching herder on this \
      computer. Allow access to apps on this device in this site's settings, then try again.";
@@ -24,12 +28,14 @@ pub const SAFARI: &str = "Open this page in Chrome or Firefox, or use the herder
 pub const ASKING: &str = "Allow this page to reach herder on this computer…";
 
 /// The bridge's address for the machine with `fingerprint`: the hub this computer's daemon
-/// links to, or the daemon itself.
-pub fn url(fingerprint: &str) -> String {
-    format!(
+/// links to, or the daemon itself. `None` for what is no fingerprint (64 hex digits), so a
+/// pasted link can't shape the path.
+pub fn url(fingerprint: &str) -> Option<String> {
+    let fingerprint = crate::paste::fingerprint(fingerprint).ok()?;
+    Some(format!(
         "ws://127.0.0.1:{BRIDGE_PORT}{}",
-        bridge_path(&fingerprint.to_ascii_lowercase())
-    )
+        bridge_path(&fingerprint)
+    ))
 }
 
 /// The bridge's address with no machine, which it refuses without dialling anything: what the
@@ -53,8 +59,8 @@ pub fn through(targets: Vec<FleetMachine>) -> Vec<FleetMachine> {
                 .hosts
                 .iter()
                 .any(|host| crate::paste::browser_opens(host) || host.starts_with("hub://"));
-            if !reached {
-                machine.hosts.insert(0, url(&machine.fingerprint));
+            if let Some(url) = url(&machine.fingerprint).filter(|_| !reached) {
+                machine.hosts.insert(0, url);
             }
             machine
         })
@@ -122,7 +128,7 @@ mod browser {
     use wasm_bindgen::prelude::*;
     use wasm_bindgen_futures::JsFuture;
 
-    use super::{DENIED, Permission, SAFARI, local_page, probe_url};
+    use super::{DENIED, Permission, SAFARI, UNANSWERED, local_page, probe_url};
 
     /// The page's `loopback-network` permission, read so that an unknown name counts as
     /// [`Permission::Unknown`] rather than failing. Never the legacy `local-network-access`
@@ -190,10 +196,13 @@ mod browser {
         let _ = wait.await;
         probe.set_onclose(None);
         drop(on_close);
-        if permission().await == Permission::Denied {
-            return Err(DENIED.to_owned());
+        // Allowed only once the browser asks nothing more: a question closed unanswered would
+        // come back with the client's next dial, outside any click.
+        match permission().await {
+            Permission::Denied => Err(DENIED.to_owned()),
+            Permission::Prompt => Err(UNANSWERED.to_owned()),
+            Permission::Granted | Permission::Unknown => Ok(()),
         }
-        Ok(())
     }
 }
 
@@ -205,11 +214,15 @@ mod tests {
 
     #[test]
     fn the_bridge_names_its_machine_by_fingerprint_on_its_port() {
+        let bridge = url(HUB).unwrap();
         assert_eq!(
-            url(HUB),
+            bridge,
             format!("ws://127.0.0.1:7450/bridge/{}", HUB.to_ascii_lowercase())
         );
-        assert!(is_bridge(&url(HUB)));
+        assert!(is_bridge(&bridge));
+        // Nothing but a fingerprint goes in the path.
+        assert_eq!(url("../hub"), None);
+        assert_eq!(url(&format!("{}?x", &HUB[..63])), None);
         assert!(is_bridge(&probe_url()));
         assert!(!is_bridge("ws://127.0.0.1:7447"));
     }
@@ -219,10 +232,15 @@ mod tests {
         let hub = FleetMachine::at(vec!["10.0.0.2:7447".into()], HUB.into());
         let behind = FleetMachine::at(vec!["hub://hub-1".into()], "cd".repeat(32));
         let tunneled = FleetMachine::at(vec!["wss://box.example.com".into()], "ef".repeat(32));
-        let through = through(vec![hub, behind.clone(), tunneled.clone()]);
-        assert_eq!(through[0].hosts, [url(HUB), "10.0.0.2:7447".to_owned()]);
+        let bogus = FleetMachine::at(vec!["10.0.0.3:7447".into()], "../x".into());
+        let through = through(vec![hub, behind.clone(), tunneled.clone(), bogus.clone()]);
+        assert_eq!(
+            through[0].hosts,
+            [url(HUB).unwrap(), "10.0.0.2:7447".to_owned()]
+        );
         assert_eq!(through[1], behind);
         assert_eq!(through[2], tunneled);
+        assert_eq!(through[3], bogus, "no bridge for what is no fingerprint");
     }
 
     #[test]
