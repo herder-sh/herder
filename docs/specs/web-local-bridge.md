@@ -1,7 +1,6 @@
 # P40.31 · The web app through herder on the same computer
 
-Status: **proposed**, waiting for the owner. This is a security design, so nothing here is
-built until the owner answers the open questions below.
+Status: **approved** by the owner on 2026-12-28, with every open question below decided.
 
 A browser can't sign in to a hub that is reachable only on the home network or over a VPN.
 The web app at `https://herder.sh/app/` can open only a WebSocket, and over https only to a
@@ -19,29 +18,32 @@ Parent spec: [web-app.md](web-app.md) (P40, #1296).
 
 ## Open questions for the owner
 
-Decided: Safari (1) and one-tap sign-in ([below](#one-tap-sign-in-from-the-herder-app-on-the-same-computer)).
-Still open: 2 to 5.
+All decided by the owner on 2026-12-28, as were one-tap sign-in
+([below](#one-tap-sign-in-from-the-herder-app-on-the-same-computer)).
 
 1. ~~Safari~~ **Decided 2026-12-28:** Chrome, Edge and Firefox only. Safari shows "Open this
    page in Chrome or Firefox, or use the herder app." See [Safari](#safari-decided-chrome-edge-and-firefox-only).
-2. **On by default?** Any process on the computer, including other OS accounts and sandboxed
+2. **Decided: on by default**, with `bridge = "off"` in `daemon.toml`, once the hub's cap on
+   pending logins (question 5) has landed. **On by default?** Any process on the computer, including other OS accounts and sandboxed
    apps, can reach the bridge. What it gets is ciphertext to the hub's sign-in surface, through
    the daemon's routes, including herder's WireGuard on the hub (see
    [threat T4](#threats)). **Recommended: on by default** for `herder daemon` and the Mac app's
    daemon, with `bridge = "off"` in `daemon.toml`, once the hub change in question 5 has
    landed. The alternative is off by default, which
    means each owner turns it on before the web app can use it.
-3. **A bridge key?** Optional hardening for T4. A herder app on the computer opens the web app
+3. **Decided: no bridge key in v1.** **A bridge key?** Optional hardening for T4. A herder app on the computer opens the web app
    with a one-time key in the URL fragment. The page keeps the key and sends it in
    `Sec-WebSocket-Protocol`, the one header a page can set on a WebSocket. Only a page with
    the key gets through. That shrinks T4 from "any local account" to "the person who opened
    the link", at the cost of one more step per browser. **Recommended: not in the first
    layer.** T4 gains a knock on the hub's door, not a way in. Revisit if owners run multi-user
    machines.
-4. **The daemon itself as a target.** The bridge could also forward to the daemon on the same
+4. **Decided: yes, the daemon itself is a target.** **The daemon itself as a target.** The bridge could also forward to the daemon on the same
    computer, so a browser there reaches its own machine with no hub. That's cheap, and it
    works on a machine that isn't linked to any hub. **Recommended: yes.**
-5. **A hub change to keep room for the host's own link.** Today a host's link to its hub takes
+5. **Decided: the hub caps pending logins per peer address, in its own item.** A parked login
+   leaves the gate; waiting logins are capped at 8 per peer address and 64 in all, refused
+   with `unavailable`. **A hub change to keep room for the host's own link.** Today a host's link to its hub takes
    a pass from the hub's direct gate, the same gate a bridged stream from that computer takes.
    That gate allows 32 unauthenticated connections per peer address and 64 in all. A
    stranger's connection parked in a login holds its pass for up to 10 minutes. The bridge's
@@ -270,8 +272,10 @@ the inner connection, as it does to every connection. The bridge adds limits of 
     `hub://` would too, through the hub's addresses.
   - Client-core therefore needs a way to open with loopback addresses held back. That is a
     client-core public API change (see Contracts).
-  - The web app reads the permission before it opens the client. If it's `granted`, the web
-    app opens the client with loopback allowed. Otherwise it holds loopback back and shows
+  - The web app reads the permission before it opens the client. If it's `granted`, or the
+    browser doesn't know the name (and so doesn't gate a WebSocket to loopback), or the page
+    itself is on loopback (`trunk serve`), the web app opens the client with loopback
+    allowed. Otherwise it holds loopback back and shows
     "Connect to herder on this computer" on the machine. A click runs the steps above, then
     allows loopback.
 - **When nothing reaches the hub.** The web app shows P40.30's message (#1576, PR #1580),
@@ -296,7 +300,7 @@ the inner connection, as it does to every connection. The bridge adds limits of 
   The bridge is tried only after Sign in is pressed, so issue 5 changes that. On Chrome, Edge
   and Firefox, a link that is out of reach keeps its Sign in button. The message shows only
   once the bridge has also failed, or the permission is denied. On Safari, the Safari message
-  shows before any sign-in, as P40.30's does. `reachable` doesn't count a bridge it hasn't
+  shows once Sign in is pressed: the probe inside the click is what tells Safari apart. `reachable` doesn't count a bridge it hasn't
   tried, because a loopback address in the link means a different thing.
 - No native app screen changes: the native apps use the gateway. The web app's welcome screen
   changes only its messages, so `docs/screens.toml` gains no entry.
@@ -543,8 +547,8 @@ Considered and rejected:
       dial. Tests check this.
 - [ ] With the hub's address unreachable, the bridge reaches the hub through the daemon's
       herder WireGuard enrollment. A test checks this.
-- [ ] The stream caps hold. A test parks 16 bridged logins on a test hub and shows the
-      host's hub link still reconnects.
+- [ ] The stream caps hold. A test parks the most bridged logins the hub lets one address
+      park (8, question 5) on a test hub and shows the host's hub link still reconnects.
 - [ ] A loopback `http://` origin is refused in a release build.
 - [ ] Safari shows the Safari message. `bridge = "off"` and a taken port leave the daemon
       running without a bridge.
@@ -556,6 +560,8 @@ Considered and rejected:
 - [ ] A `herder://login` link for a login that didn't come through this computer's bridge
       shows the ordinary sheet. So does a login whose bridge stream has closed. Tests check
       both, and that an older hub with no `peer` field gets the ordinary sheet too.
+- [ ] When the daemon on this computer restarts, as after an update, a browser connected
+      through its bridge reconnects by itself. A test checks this.
 - [ ] Tests use the fake adapter and a test hub. No real provider is called.
 
 ## Implementation issues (filed once the owner approves)
