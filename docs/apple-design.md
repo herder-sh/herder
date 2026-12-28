@@ -792,6 +792,8 @@ The words and rules are in `docs/specs/personal-agent.md` ("Voice on the Mac" of
 - The microphone (`AgentTalkButton`) ends the line and the chat's header; the iPad's line has it too.
 - **Talk to your agent** is an App Intent for the Action button, the Shortcuts app and Siri. It opens
   herder listening, so a locked iPhone asks for Face ID or the passcode first.
+- The same action is a control (`apple/Controls`), for Control Centre and the Lock Screen. It is an app
+  extension of its own with no entitlements, and only opens the app, which listens.
 - `AgentVoiceCard` is the capsule over the page, above the tabs, or in the chat's sheet, with
   **Cancel** and **Send** in place of the Mac's keys.
 - Leaving the app keeps what is being said in the chat's draft and sends at once what was sent.
