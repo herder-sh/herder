@@ -3,7 +3,9 @@
 //! addresses and its hub work. What an owner changes is the owner's alone: a member sees it
 //! read-only, and the machine refuses it anyway.
 
-use herder_client_core::{ConnectionState, Machine};
+use std::collections::HashMap;
+
+use herder_client_core::{Client, ConnectionState, Machine};
 use herder_protocol::{
     CommandBody, CommandResult, HostId, HubWorkSettings, MAX_TURNS_LIMIT, Role, Timestamp,
     UpdateWhen,
@@ -12,7 +14,7 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 
 use crate::app::Ctx;
-use crate::machine::{self, MODES};
+use crate::machine::{self, Answer, MODES, UpdateJob, UpdateProgress};
 
 /// What a machine said when asked, or why it did not.
 #[derive(Clone, Debug, PartialEq)]
@@ -24,6 +26,64 @@ enum Asked<T> {
 
 /// How many round trips the bars show.
 const TRIPS: usize = 40;
+
+/// The herder updates this browser started, by machine: kept by the app, so that one outlives
+/// the page that started it and the restart it ends with, which redraws that page.
+#[derive(Clone, Copy)]
+pub struct HerderUpdates {
+    jobs: RwSignal<HashMap<HostId, UpdateJob>>,
+    client: StoredValue<Client, LocalStorage>,
+}
+
+impl HerderUpdates {
+    pub fn new(client: Client) -> Self {
+        Self {
+            jobs: RwSignal::new(HashMap::new()),
+            client: StoredValue::new_local(client),
+        }
+    }
+
+    /// Asks `machine` to update its herder, restarting `when` asked.
+    pub fn start(&self, machine: &Machine, when: UpdateWhen) {
+        let host_id = machine.host_id.clone();
+        self.jobs
+            .update(|jobs| drop(jobs.insert(host_id.clone(), UpdateJob::new(machine))));
+        let (jobs, client) = (self.jobs, self.client.get_value());
+        spawn_local(async move {
+            let answer = match client
+                .send(host_id.clone(), CommandBody::UpdateDaemon { when })
+                .await
+            {
+                Ok(_) => Answer::Accepted,
+                Err(err) => Answer::Refused(err.to_string()),
+            };
+            jobs.try_update(|jobs| {
+                if let Some(job) = jobs.get_mut(&host_id) {
+                    job.answer = answer;
+                }
+            });
+        });
+    }
+
+    /// Keeps the stage each machine of `machines` reports, which it forgets as it restarts.
+    pub fn record(&self, machines: &[Machine]) {
+        self.jobs.try_update(|jobs| {
+            for machine in machines {
+                if let Some(job) = jobs.get_mut(&machine.host_id) {
+                    job.record(machine);
+                }
+            }
+        });
+    }
+
+    /// Where the update this browser started on `machine` stands; `None` before one.
+    pub fn progress(&self, machine: &Machine) -> Option<UpdateProgress> {
+        self.jobs.with(|jobs| {
+            jobs.get(&machine.host_id)
+                .map(|job| machine::update_progress(job, machine))
+        })
+    }
+}
 
 /// The machine `host_id` as the client last listed it, while this browser is signed in to it.
 pub fn watch(ctx: &Ctx, host_id: HostId) -> Memo<Option<Machine>> {
@@ -97,65 +157,62 @@ fn Section(
     }
 }
 
-/// The machine's herder version, and Update for owners: the latest release, then a restart.
-/// With turns running it asks first: when idle, or now, which ends them. A machine too old to
-/// update from here gets the command to run there once.
+/// The machine's herder version; for its owners, whether a newer one is out and Update: the
+/// latest release, then a restart, which the card follows until the machine is back on the new
+/// version. With turns running it asks first: when idle, or now, which ends them. A machine
+/// too old to update from here gets the command to run there once. A member sees the version
+/// alone.
 // screen: herder-update
 #[component]
 fn HerderUpdate(ctx: Ctx, machine: Memo<Option<Machine>>) -> impl IntoView {
-    let error = RwSignal::new(None::<String>);
     let asking = RwSignal::new(false);
-    let started = RwSignal::new(false);
+    let updates = ctx.updates;
     let update = Callback::new(move |when: UpdateWhen| {
-        let Some(host_id) = machine.with_untracked(|m| m.as_ref().map(|m| m.host_id.clone()))
-        else {
-            return;
-        };
-        let client = ctx.client.clone();
         asking.set(false);
-        error.set(None);
-        started.set(true);
-        spawn_local(async move {
-            if let Err(err) = client
-                .send(host_id, CommandBody::UpdateDaemon { when })
-                .await
-            {
-                started.set(false);
-                error.set(Some(err.to_string()));
+        machine.with_untracked(|m| {
+            if let Some(m) = m {
+                updates.start(m, when);
             }
         });
     });
+    let machines = ctx.machines;
     let shown = Memo::new(move |_| {
+        let newest = machines.with(|all| crate::hub::newest_herder(all, Some(crate::hub::RELEASE)));
         machine.with(|m| {
             m.as_ref().map(|m| {
+                let owner = m.role == Some(Role::Owner);
                 (
                     m.name.clone(),
                     m.herder_version.clone(),
-                    m.update.clone(),
+                    newest,
+                    owner.then(|| updates.progress(m)).flatten(),
                     m.resources.as_ref().map_or(0, |r| r.running_turns),
-                    m.role == Some(Role::Owner) && m.connection == ConnectionState::Connected,
+                    owner,
+                    m.connection == ConnectionState::Connected,
                 )
             })
         })
     });
     let body = move || {
-        let (name, version, update_stage, running, can) = shown.get()?;
-        let stage = machine::update_text(update_stage.as_ref());
-        let underway =
-            machine::updating(update_stage.as_ref()) || (started.get() && update_stage.is_none());
+        let (name, version, newest, progress, running, owner, connected) = shown.get()?;
+        let underway = progress.as_ref().is_some_and(|p| !p.finished());
+        let behind = match (&version, &newest) {
+            (Some(version), Some(newest)) => crate::hub::is_newer(newest, version),
+            _ => false,
+        };
         let action = match &version {
+            _ if !owner => ().into_any(),
             None => view! {
                 <p class="secondary-text">
                     "Run " <code>"herder update"</code> {format!(" on {name} once to update herder there; after that it updates from here.")}
                 </p>
             }
             .into_any(),
-            Some(_) if !can => ().into_any(),
             Some(_) => view! {
                 <button
-                    class="secondary"
+                    class=if behind && !underway { "primary" } else { "secondary" }
                     data-action="update"
-                    disabled=underway
+                    disabled=underway || !connected
                     on:click=move |_| if running == 0 { update.run(UpdateWhen::Idle) } else { asking.set(true) }
                 >
                     {if underway { "Updating…" } else { "Update" }}
@@ -163,6 +220,9 @@ fn HerderUpdate(ctx: Ctx, machine: Memo<Option<Machine>>) -> impl IntoView {
             }
             .into_any(),
         };
+        let available = (owner && behind && !underway)
+            .then(|| newest.map(|newest| view! { <p class="secondary-text" data-update-available="">{format!("herder {newest} is out")}</p> }))
+            .flatten();
         let ask = move || {
             asking.get().then(|| {
                 let turns = if running == 1 {
@@ -182,13 +242,23 @@ fn HerderUpdate(ctx: Ctx, machine: Memo<Option<Machine>>) -> impl IntoView {
                 }
             })
         };
+        let stage = progress.map(|progress| {
+            let failed = matches!(progress, UpdateProgress::Failed(_));
+            let text = progress.text(&name);
+            if failed {
+                view! { <p class="error" role="alert" data-update-stage="">{text}</p> }.into_any()
+            } else {
+                view! { <p class="status" role="status" data-update-stage="">{text}</p> }.into_any()
+            }
+        });
         Some(view! {
             <div class="kv-row">
                 <span class="kv-label secondary-text">"herder"</span>
                 <span class="kv-value mono">{version.unwrap_or_else(|| "Unknown".to_owned())}</span>
                 {action}
             </div>
-            {stage.map(|stage| view! { <p class="status">{stage}</p> })}
+            {available}
+            {stage}
             {ask}
         }
         .into_any())
@@ -196,7 +266,6 @@ fn HerderUpdate(ctx: Ctx, machine: Memo<Option<Machine>>) -> impl IntoView {
     view! {
         <Section title="herder" class="herder-update">
             {body}
-            {move || error.get().map(|e| view! { <p class="error" role="alert">{e}</p> })}
         </Section>
     }
 }

@@ -2531,3 +2531,99 @@ async fn adding_a_device_says_what_to_do_on_each_kind_and_copies_its_link() {
     drop(handle);
     root.remove();
 }
+
+/// The demo's machine `host` in `demo`.
+fn demo_machine<'a>(demo: &'a mut serde_json::Value, host: &str) -> &'a mut serde_json::Value {
+    let machines = demo["machines"].as_array_mut().unwrap();
+    machines
+        .iter_mut()
+        .find(|machine| machine["machine"]["host_id"] == host)
+        .unwrap()
+}
+
+#[wasm_bindgen_test]
+async fn an_owner_sees_a_newer_herder_and_updates_while_a_member_sees_only_the_version() {
+    let demo = include_str!("../../../apple/HerderKit/Sources/HerderKit/Resources/demo.json");
+    let mut demo: serde_json::Value = serde_json::from_str(demo).unwrap();
+    // Every machine runs an older herder than this app's release; devbox, which runs turns,
+    // takes the update, and studio refuses it.
+    for host in ["devbox", "studio", "laptop"] {
+        demo_machine(&mut demo, host)["machine"]["herder_version"] = "0.1.0".into();
+    }
+    demo_machine(&mut demo, "devbox")["answers"]
+        .as_array_mut()
+        .unwrap()
+        .push(serde_json::json!({
+            "command": { "type": "update_daemon", "when": "idle" },
+            "result": { "type": "applied" },
+        }));
+    let (root, handle) = mount_demo(Client::open_demo(serde_json::from_value(demo).unwrap()));
+    let out = format!("herder {} is out", herder_web::hub::RELEASE);
+
+    // The owner sees the version, that a newer one is out, and Update, which asks first while
+    // turns run; then the update is underway.
+    click(&root, "nav.sidebar .machines button[data-host=devbox]").await;
+    find_text(&root, ".herder-update .kv-value", "0.1.0").await;
+    find_text(&root, ".herder-update [data-update-available]", &out).await;
+    click(&root, ".herder-update button[data-action=update]:enabled").await;
+    find_text(
+        &root,
+        ".herder-update .confirm",
+        "Now ends the 6 running turns",
+    )
+    .await;
+    click(&root, ".herder-update .confirm button.primary").await;
+    find_text(
+        &root,
+        ".herder-update [data-update-stage]",
+        "Starting the update",
+    )
+    .await;
+    find_text(
+        &root,
+        ".herder-update button[data-action=update]:disabled",
+        "Updating…",
+    )
+    .await;
+    assert!(
+        root.query_selector(".herder-update [data-update-available]")
+            .unwrap()
+            .is_none()
+    );
+
+    // A machine that refuses it says why, and Update is offered again.
+    click(&root, "nav.sidebar .machines button[data-host=studio]").await;
+    find(&root, ".machine-page[data-host=studio]").await;
+    click(&root, ".herder-update button[data-action=update]:enabled").await;
+    find_text(
+        &root,
+        ".herder-update [data-update-stage][role=alert]",
+        "Update failed",
+    )
+    .await;
+    find(&root, ".herder-update button[data-action=update]:enabled").await;
+
+    // Back on devbox, its update is still underway.
+    click(&root, "nav.sidebar .machines button[data-host=devbox]").await;
+    find(&root, ".machine-page[data-host=devbox]").await;
+    find_text(
+        &root,
+        ".herder-update [data-update-stage]",
+        "Starting the update",
+    )
+    .await;
+
+    // A member sees the version alone: no newer one, no Update.
+    click(&root, "nav.sidebar .machines button[data-host=laptop]").await;
+    find(&root, ".machine-page[data-host=laptop]").await;
+    find_text(&root, ".herder-update .kv-value", "0.1.0").await;
+    for none in [
+        ".herder-update button[data-action=update]",
+        ".herder-update [data-update-available]",
+        ".herder-update [data-update-stage]",
+    ] {
+        assert!(root.query_selector(none).unwrap().is_none(), "{none}");
+    }
+    drop(handle);
+    root.remove();
+}

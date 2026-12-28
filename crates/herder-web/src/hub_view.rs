@@ -66,7 +66,9 @@ pub fn Hub(ctx: Ctx, links: HubLinks) -> impl IntoView {
     });
     let devices =
         Memo::new(move |_| people.with(|people| machines.with(|m| hub::devices(m, people))));
-    let problems = Memo::new(move |_| devices.with(|d| machines.with(|m| hub::found(m, d))));
+    let problems = Memo::new(move |_| {
+        devices.with(|d| machines.with(|m| hub::found(m, d, Some(hub::RELEASE))))
+    });
     let status = move || problems.with(|p| hub::status(p));
     let card_ctx = ctx.clone();
     let hubs = move || {
@@ -119,17 +121,14 @@ fn fix(ctx: &Ctx, links: HubLinks, fix: &Fix, error: RwSignal<Option<String>>) {
             vec![(host_id.clone(), CommandBody::InstallDeveloperTools)]
         }
         Fix::UseHubAccounts { host_id } => vec![(host_id.clone(), CommandBody::UseHubAccounts)],
-        Fix::UpdateHerder(hosts) => hosts
-            .iter()
-            .map(|host| {
-                (
-                    host.clone(),
-                    CommandBody::UpdateDaemon {
-                        when: UpdateWhen::Idle,
-                    },
-                )
-            })
-            .collect(),
+        Fix::UpdateHerder(hosts) => {
+            ctx.machines.with_untracked(|machines| {
+                for machine in machines.iter().filter(|m| hosts.contains(&m.host_id)) {
+                    ctx.updates.start(machine, UpdateWhen::Idle);
+                }
+            });
+            return;
+        }
     };
     let client = ctx.client.clone();
     error.set(None);
@@ -324,7 +323,7 @@ fn UnsignedLine(ctx: Ctx, target: FleetMachine) -> impl IntoView {
 #[component]
 fn Updates(ctx: Ctx, problems: Memo<Vec<Problem>>, links: HubLinks) -> impl IntoView {
     let error = RwSignal::new(None::<String>);
-    let started = RwSignal::new(Vec::<String>::new());
+    let (machines, updates) = (ctx.machines, ctx.updates);
     let rows = move || {
         problems
             .get()
@@ -333,13 +332,20 @@ fn Updates(ctx: Ctx, problems: Memo<Vec<Problem>>, links: HubLinks) -> impl Into
             .map(|update| {
                 let ctx = ctx.clone();
                 let wanted = update.fix.clone();
-                let id = update.id.clone();
-                let done = {
-                    let id = id.clone();
-                    move || started.with(|s| s.contains(&id))
+                let attr = update.id.clone();
+                // A herder update is underway while one of its machines' is.
+                let hosts = match &wanted {
+                    Fix::UpdateHerder(hosts) => hosts.clone(),
+                    _ => Vec::new(),
+                };
+                let done = move || {
+                    machines.with(|all| {
+                        all.iter().filter(|m| hosts.contains(&m.host_id)).any(|m| {
+                            updates.progress(m).is_some_and(|p| !p.finished())
+                        })
+                    })
                 };
                 let disabled = done.clone();
-                let attr = id.clone();
                 view! {
                     <li class="session" data-update=attr>
                         <span class="task-text">
@@ -347,9 +353,6 @@ fn Updates(ctx: Ctx, problems: Memo<Vec<Problem>>, links: HubLinks) -> impl Into
                             <span class="task-line secondary-text">{update.detail.clone()}</span>
                         </span>
                         <button class="secondary small" disabled=disabled on:click=move |_| {
-                            if matches!(wanted, Fix::UpdateHerder(_)) {
-                                started.update(|s| s.push(id.clone()));
-                            }
                             fix(&ctx, links, &wanted, error);
                         }>
                             {move || if done() { "Updating…".to_owned() } else { update.action.clone() }}

@@ -136,6 +136,16 @@ the lookup gives no details: the approval says so and to update herder there.
 A hub's `browser_login_request` tells when the browser asked. It has no address: the hub's web
 listener is always behind a proxy, and the hub cannot tell whose word an address would be.
 
+### Updating machines (P40.32, #1591)
+
+An owner updates a machine's herder from its page or the Hub's Updates with `update_daemon`,
+as the apps do. The newest herder known is the web app's own version, since herder.sh serves
+the latest release's build, or a machine's when newer: the browser asks no third party. The
+app keeps each update it started past the restart that clears the daemon's stage, so the page
+shows it in progress, then reconnecting, then done on the new version, whether the machine is
+reached directly or through its hub. Members see the version alone; the daemon refuses them
+anyway.
+
 ## Done when
 
 - [ ] A person with no app opens `https://herder.sh/app/`, signs in with a passkey, and sees

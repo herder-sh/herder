@@ -7,6 +7,7 @@ use herder_client_core::{Client, Demo, Machine};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 
+use crate::machine_view::HerderUpdates;
 use crate::passkey::Passkeys;
 use crate::providers_view::Runs;
 use crate::session_view::Opened;
@@ -31,6 +32,8 @@ pub struct Ctx {
     pub machines: RwSignal<Vec<Machine>>,
     /// The logins and installs this browser started, which Activity lists.
     pub runs: Runs,
+    /// The herder updates this browser started, by machine.
+    pub updates: HerderUpdates,
     /// The sessions open now: beside the sidebar, and in the personal agent's chat.
     shown: StoredValue<Vec<Opened>>,
 }
@@ -88,18 +91,22 @@ pub fn start() {
 /// What every screen works with, over `client`, its machines following the client's.
 fn ctx(client: Client, passkeys: Passkeys) -> Ctx {
     let machines = RwSignal::new(client.machines());
+    let updates = HerderUpdates::new(client.clone());
     let watched = client.clone();
     spawn_local(async move {
         let changes = watched.changes();
         // Until the screens that read them are gone, as the demo's are once it is left.
         while changes.next().await {
-            if machines.try_set(watched.machines()).is_some() {
+            let now = watched.machines();
+            updates.record(&now);
+            if machines.try_set(now).is_some() {
                 break;
             }
         }
     });
     Ctx {
         runs: Runs::new(client.clone()),
+        updates,
         client,
         passkeys,
         machines,

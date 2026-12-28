@@ -208,10 +208,28 @@ pub fn is_newer(a: &str, b: &str) -> bool {
     numbers(a) > numbers(b)
 }
 
+/// The herder release this web app is. herder.sh serves the latest release's build, so it is
+/// the newest herder out, unless a machine runs a newer one.
+pub const RELEASE: &str = env!("CARGO_PKG_VERSION");
+
+/// The newest herder of `machines` and the release `latest`.
+pub fn newest_herder<'a>(
+    machines: impl IntoIterator<Item = &'a Machine>,
+    latest: Option<&str>,
+) -> Option<String> {
+    machines
+        .into_iter()
+        .filter_map(|m| m.herder_version.as_deref())
+        .chain(latest)
+        .reduce(|a, b| if is_newer(b, a) { b } else { a })
+        .map(str::to_owned)
+}
+
 /// Everything to deal with across `machines`, problems first, then updates: a device of
 /// yours missing from a machine you own, what a machine lacks to get projects, a signed-out
-/// account, accounts its hub provides already, then herder and CLI updates.
-pub fn found(machines: &[Machine], devices: &[Device]) -> Vec<Problem> {
+/// account, accounts its hub provides already, then herder and CLI updates, a herder older
+/// than the release `latest` among them.
+pub fn found(machines: &[Machine], devices: &[Device], latest: Option<&str>) -> Vec<Problem> {
     let mut found = missing_devices(machines, devices);
     for machine in machines.iter().filter(|m| m.role == Some(Role::Owner)) {
         // A hub runs no sessions, so gets no projects.
@@ -263,14 +281,14 @@ pub fn found(machines: &[Machine], devices: &[Device]) -> Vec<Problem> {
             });
         }
     }
-    found.extend(herder_update(machines));
+    found.extend(herder_update(machines, latest));
     found.extend(cli_updates(machines));
     found
 }
 
 /// The connected machines you own that run sessions on a herder older than the newest of
-/// theirs, as one update.
-fn herder_update(machines: &[Machine]) -> Option<Problem> {
+/// theirs and the release `latest`, as one update.
+fn herder_update(machines: &[Machine], latest: Option<&str>) -> Option<Problem> {
     let owned: Vec<&Machine> = machines
         .iter()
         .filter(|m| {
@@ -280,10 +298,10 @@ fn herder_update(machines: &[Machine]) -> Option<Problem> {
                 && m.herder_version.is_some()
         })
         .collect();
-    let newest = owned
-        .iter()
-        .filter_map(|m| m.herder_version.clone())
-        .reduce(|a, b| if is_newer(&b, &a) { b } else { a })?;
+    if owned.is_empty() {
+        return None;
+    }
+    let newest = newest_herder(owned.iter().copied(), latest)?;
     let behind: Vec<&&Machine> = owned
         .iter()
         .filter(|m| {
@@ -873,7 +891,7 @@ mod tests {
             }),
         );
         let b = machine("b", "work-mbp", json!({ "herder_version": "0.21.0" }));
-        let problems = found(&[a, b], &[]);
+        let problems = found(&[a, b], &[], None);
         let said: Vec<(&str, &str, bool)> = problems
             .iter()
             .map(|p| (p.title.as_str(), p.action.as_str(), p.suggestion))
@@ -893,6 +911,37 @@ mod tests {
         assert_eq!(problems[2].detail, "trash-can runs 0.20.0.");
         assert_eq!(status(&problems), "2 need you");
         assert_eq!(status(&[]), "Everything is set up");
+    }
+
+    #[test]
+    fn a_release_newer_than_every_machine_is_an_update_for_its_owners_only() {
+        let a = machine("a", "trash-can", json!({ "herder_version": "0.31.1" }));
+        let b = machine("b", "work-mbp", json!({ "herder_version": "0.31.1" }));
+        let theirs = machine(
+            "c",
+            "laptop",
+            json!({ "herder_version": "0.20.0", "role": "member" }),
+        );
+        let machines = [a, b, theirs];
+        // The same herder everywhere needs nothing, until a newer one is out.
+        assert!(found(&machines, &[], None).is_empty());
+        let problems = found(&machines, &[], Some("0.33.1"));
+        let [update] = &problems[..] else {
+            panic!("one update: {problems:?}");
+        };
+        assert_eq!(update.title, "herder 0.33.1 is out");
+        assert_eq!(update.detail, "trash-can and work-mbp run 0.31.1.");
+        assert_eq!(update.action, "Update all (2)");
+        assert_eq!(
+            update.fix,
+            Fix::UpdateHerder(vec![HostId::new("a"), HostId::new("b")])
+        );
+        // An older release than theirs changes nothing.
+        assert!(found(&machines, &[], Some("0.30.0")).is_empty());
+        assert_eq!(
+            newest_herder(&machines, Some("0.30.0")).as_deref(),
+            Some("0.31.1")
+        );
     }
 
     #[test]
@@ -936,7 +985,7 @@ mod tests {
                 ("Terminal", "Signed in with herder login".to_owned(), false),
             ]
         );
-        let problems = found(&machines, &devices);
+        let problems = found(&machines, &devices, None);
         assert_eq!(problems[0].title, "Your iPhone isn’t on trash-can yet");
     }
 

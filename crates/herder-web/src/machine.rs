@@ -253,30 +253,163 @@ pub fn fit_hint(cores: u32, memory_bytes: u64) -> String {
     )
 }
 
-/// Where an update of the machine's herder stands, in words; `None` before one started.
-pub fn update_text(update: Option<&UpdateStage>) -> Option<String> {
-    Some(match update? {
-        UpdateStage::WaitingForIdle { running_turns } => match running_turns {
-            1 => "Waiting for 1 turn to finish".to_owned(),
-            n => format!("Waiting for {n} turns to finish"),
-        },
-        UpdateStage::Downloading { from, to } => format!("Downloading {to} (from {from})"),
-        UpdateStage::Restarting { to, .. } => format!("Restarting on {to}"),
-        UpdateStage::UpToDate { version } => format!("Up to date: {version}"),
-        UpdateStage::Failed { reason } => format!("Update failed: {reason}"),
-    })
+/// What a machine said to this browser's `update_daemon`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Answer {
+    Pending,
+    Accepted,
+    Refused(String),
 }
 
-/// Whether an update is underway: started, and not yet ended up to date or failed.
-pub fn updating(update: Option<&UpdateStage>) -> bool {
-    matches!(
-        update,
-        Some(
-            UpdateStage::WaitingForIdle { .. }
-                | UpdateStage::Downloading { .. }
-                | UpdateStage::Restarting { .. }
+/// An update of a machine's herder as this browser started it, kept past the restart that
+/// clears the machine's own stage: which version it ran, how often this browser had
+/// reconnected to it then, and the last stage it reported.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UpdateJob {
+    pub answer: Answer,
+    pub from: Option<String>,
+    pub reconnects: u32,
+    pub stage: Option<UpdateStage>,
+}
+
+impl UpdateJob {
+    /// One about to be asked of `machine`.
+    pub fn new(machine: &Machine) -> Self {
+        Self {
+            answer: Answer::Pending,
+            from: machine.herder_version.clone(),
+            reconnects: machine.quality.reconnects,
+            stage: None,
+        }
+    }
+
+    /// Keeps the stage `machine` reports now, which it forgets as it restarts.
+    pub fn record(&mut self, machine: &Machine) {
+        if machine.connection == ConnectionState::Connected
+            && self.answer == Answer::Accepted
+            && let Some(stage) = &machine.update
+        {
+            self.stage = Some(stage.clone());
+        }
+    }
+}
+
+/// Where an update of a machine's herder stands, as the page says it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum UpdateProgress {
+    Starting,
+    WaitingForTurns(u32),
+    Downloading(String),
+    Restarting(String),
+    /// Restarted, or restarting, and this browser is not back yet; on the version it restarts
+    /// on, when it said.
+    Reconnecting(Option<String>),
+    Updated {
+        from: Option<String>,
+        to: String,
+    },
+    UpToDate(String),
+    Failed(String),
+}
+
+impl UpdateProgress {
+    /// Whether it ended: updated, up to date, or failed.
+    pub fn finished(&self) -> bool {
+        matches!(
+            self,
+            UpdateProgress::Updated { .. }
+                | UpdateProgress::UpToDate(_)
+                | UpdateProgress::Failed(_)
         )
-    )
+    }
+
+    /// In words, on the machine `name`.
+    pub fn text(&self, name: &str) -> String {
+        match self {
+            UpdateProgress::Starting => "Starting the update".to_owned(),
+            UpdateProgress::WaitingForTurns(1) => "Waiting for 1 turn to finish".to_owned(),
+            UpdateProgress::WaitingForTurns(n) => format!("Waiting for {n} turns to finish"),
+            UpdateProgress::Downloading(to) => format!("Downloading herder {to}"),
+            UpdateProgress::Restarting(to) => format!("Restarting on {to}"),
+            UpdateProgress::Reconnecting(Some(to)) => {
+                format!("Restarting on {to}: reconnecting to {name}…")
+            }
+            UpdateProgress::Reconnecting(None) => format!("Restarting: reconnecting to {name}…"),
+            UpdateProgress::Updated {
+                from: Some(from),
+                to,
+            } => {
+                format!("Updated from {from} to {to}")
+            }
+            UpdateProgress::Updated { from: None, to } => format!("Updated to {to}"),
+            UpdateProgress::UpToDate(version) => format!("Up to date: {version}"),
+            UpdateProgress::Failed(reason) => format!("Update failed: {reason}"),
+        }
+    }
+}
+
+/// What `stage` says on its own.
+fn stage_progress(stage: &UpdateStage) -> UpdateProgress {
+    match stage {
+        UpdateStage::WaitingForIdle { running_turns } => {
+            UpdateProgress::WaitingForTurns(*running_turns)
+        }
+        UpdateStage::Downloading { to, .. } => UpdateProgress::Downloading(to.clone()),
+        UpdateStage::Restarting { to, .. } => UpdateProgress::Restarting(to.clone()),
+        UpdateStage::UpToDate { version } => UpdateProgress::UpToDate(version.clone()),
+        UpdateStage::Failed { reason } => UpdateProgress::Failed(reason.clone()),
+    }
+}
+
+/// Where `job` stands, as `machine` is listed now. While the machine restarts it is
+/// reconnecting, not offline; it is done once the machine is back on another version, and
+/// failed when it is back on the same one after it said it restarts. The stage a machine
+/// reports is gone once it restarted, so what `job` kept says where it was.
+pub fn update_progress(job: &UpdateJob, machine: &Machine) -> UpdateProgress {
+    match &job.answer {
+        Answer::Pending => return UpdateProgress::Starting,
+        Answer::Refused(reason) => return UpdateProgress::Failed(reason.clone()),
+        Answer::Accepted => {}
+    }
+    let restarting_to = match &job.stage {
+        Some(UpdateStage::Restarting { to, .. } | UpdateStage::Downloading { to, .. }) => {
+            Some(to.clone())
+        }
+        _ => None,
+    };
+    if machine.connection != ConnectionState::Connected {
+        return match &job.stage {
+            Some(stage @ (UpdateStage::UpToDate { .. } | UpdateStage::Failed { .. })) => {
+                stage_progress(stage)
+            }
+            _ => UpdateProgress::Reconnecting(restarting_to),
+        };
+    }
+    if let Some(stage) = &machine.update {
+        return stage_progress(stage);
+    }
+    // Connected, and the machine says no stage: before the first, or after it restarted.
+    if let Some(version) = &machine.herder_version
+        && job.from.as_ref() != Some(version)
+    {
+        return UpdateProgress::Updated {
+            from: job.from.clone(),
+            to: version.clone(),
+        };
+    }
+    let back = machine.quality.reconnects > job.reconnects;
+    match &job.stage {
+        Some(UpdateStage::Restarting { to, .. }) if back => UpdateProgress::Failed(format!(
+            "{} came back on {}, not {to}",
+            machine.name,
+            machine
+                .herder_version
+                .as_deref()
+                .unwrap_or("its old herder")
+        )),
+        Some(stage) => stage_progress(stage),
+        None => UpdateProgress::Starting,
+    }
 }
 
 /// The permission modes, least first, as the apps list them.
@@ -375,22 +508,142 @@ mod tests {
         assert_eq!(duration(65), "1m 5s");
     }
 
+    fn machine(version: &str, connection: ConnectionState, reconnects: u32) -> Machine {
+        let mut machine: Machine = serde_json::from_value(serde_json::json!({
+            "host_id": "a", "name": "trash-can", "addresses": [], "address": null,
+            "fingerprint": "fp", "connection": "Connected",
+            "quality": ConnectionQuality::default(), "role": "owner", "user_id": null,
+            "person_id": "me", "herder_version": version, "sessions": [], "hosts": [],
+            "projects": [], "accounts": [], "failover": {"pin": false}, "providers": [],
+            "terminals": [], "resources": null, "session_usage": {}, "hub": null,
+            "skills": null, "session_skills": {}, "update": null, "approvals": []
+        }))
+        .unwrap_or_else(|err| panic!("a machine: {err}"));
+        machine.connection = connection;
+        machine.quality.reconnects = reconnects;
+        machine
+    }
+
+    fn offline() -> ConnectionState {
+        ConnectionState::Disconnected {
+            error: "connection reset".into(),
+        }
+    }
+
     #[test]
-    fn an_update_says_where_it_stands() {
-        assert_eq!(update_text(None), None);
-        let waiting = UpdateStage::WaitingForIdle { running_turns: 2 };
+    fn an_update_goes_from_its_stages_through_reconnecting_to_the_new_version() {
+        let mut m = machine("0.31.1", ConnectionState::Connected, 2);
+        let mut job = UpdateJob::new(&m);
+        assert_eq!(update_progress(&job, &m), UpdateProgress::Starting);
+        // A stage the machine still reports from an update before is not this one's.
+        m.update = Some(UpdateStage::UpToDate {
+            version: "0.31.1".into(),
+        });
+        job.record(&m);
+        assert_eq!(job.stage, None);
+        assert_eq!(update_progress(&job, &m), UpdateProgress::Starting);
+        job.answer = Answer::Accepted;
+        m.update = Some(UpdateStage::WaitingForIdle { running_turns: 2 });
+        job.record(&m);
+        let said = update_progress(&job, &m);
+        assert_eq!(said.text("trash-can"), "Waiting for 2 turns to finish");
+        assert!(!said.finished());
+        m.update = Some(UpdateStage::Restarting {
+            from: "0.31.1".into(),
+            to: "0.33.1".into(),
+        });
+        job.record(&m);
         assert_eq!(
-            update_text(Some(&waiting)).as_deref(),
-            Some("Waiting for 2 turns to finish")
+            update_progress(&job, &m),
+            UpdateProgress::Restarting("0.33.1".into())
         );
-        assert!(updating(Some(&waiting)));
-        let done = UpdateStage::UpToDate {
-            version: "0.9.0".into(),
-        };
+
+        // It restarts: the browser loses it, and the stage with it.
+        let mut m = machine("0.31.1", offline(), 2);
+        job.record(&m);
+        let said = update_progress(&job, &m);
+        assert_eq!(said, UpdateProgress::Reconnecting(Some("0.33.1".into())));
         assert_eq!(
-            update_text(Some(&done)).as_deref(),
-            Some("Up to date: 0.9.0")
+            said.text("trash-can"),
+            "Restarting on 0.33.1: reconnecting to trash-can…"
         );
-        assert!(!updating(Some(&done)));
+        assert!(!said.finished());
+        m.connection = ConnectionState::Connecting;
+        assert!(!update_progress(&job, &m).finished());
+
+        // Back, on the new version.
+        let m = machine("0.33.1", ConnectionState::Connected, 3);
+        job.record(&m);
+        let said = update_progress(&job, &m);
+        assert_eq!(said.text("trash-can"), "Updated from 0.31.1 to 0.33.1");
+        assert!(said.finished());
+    }
+
+    #[test]
+    fn an_update_whose_stages_were_missed_is_done_on_the_new_version() {
+        let m = machine("0.31.1", ConnectionState::Connected, 0);
+        let mut job = UpdateJob::new(&m);
+        job.answer = Answer::Accepted;
+        // The browser saw no stage before the machine went.
+        let gone = machine("0.31.1", offline(), 0);
+        assert_eq!(
+            update_progress(&job, &gone),
+            UpdateProgress::Reconnecting(None)
+        );
+        let back = machine("0.33.1", ConnectionState::Connected, 1);
+        assert_eq!(
+            update_progress(&job, &back),
+            UpdateProgress::Updated {
+                from: Some("0.31.1".into()),
+                to: "0.33.1".into()
+            }
+        );
+    }
+
+    #[test]
+    fn an_update_back_on_the_old_version_or_refused_failed() {
+        let mut m = machine("0.31.1", ConnectionState::Connected, 0);
+        let mut job = UpdateJob::new(&m);
+        job.answer = Answer::Accepted;
+        m.update = Some(UpdateStage::Restarting {
+            from: "0.31.1".into(),
+            to: "0.33.1".into(),
+        });
+        job.record(&m);
+        // Before it went, the same version is no failure.
+        let still = machine("0.31.1", ConnectionState::Connected, 0);
+        assert_eq!(
+            update_progress(&job, &still),
+            UpdateProgress::Restarting("0.33.1".into())
+        );
+        let back = machine("0.31.1", ConnectionState::Connected, 1);
+        let said = update_progress(&job, &back);
+        assert_eq!(
+            said.text("trash-can"),
+            "Update failed: trash-can came back on 0.31.1, not 0.33.1"
+        );
+        assert!(said.finished());
+
+        let mut refused = UpdateJob::new(&back);
+        refused.answer = Answer::Refused("an update is underway already".into());
+        assert!(update_progress(&refused, &back).finished());
+
+        // Up to date ends it, and stays said while the browser reconnects.
+        let mut m = machine("0.33.1", ConnectionState::Connected, 0);
+        let mut job = UpdateJob::new(&m);
+        job.answer = Answer::Accepted;
+        m.update = Some(UpdateStage::UpToDate {
+            version: "0.33.1".into(),
+        });
+        job.record(&m);
+        assert_eq!(
+            update_progress(&job, &m).text("trash-can"),
+            "Up to date: 0.33.1"
+        );
+        let gone = machine("0.33.1", offline(), 0);
+        assert_eq!(
+            update_progress(&job, &gone),
+            UpdateProgress::UpToDate("0.33.1".into())
+        );
     }
 }
