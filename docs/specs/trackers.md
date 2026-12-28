@@ -388,7 +388,9 @@ in a source became a run.
   stays queued and starts only once it is on again. An agent's run already waiting for a
   machine, such as one made before the upgrade or one being taken over, is not offered to
   any machine while its project is off or its project connection is a person's own account
-  (below); it waits, and runs once both are right. The agent's retry of a failed run is a run
+  (below); it waits, and runs once both are right. Start by hand, or handing the task to a
+  person's agent, skips such a waiting run rather than refusing the task as under way. The
+  agent's retry of a failed run is a run
   that starts on its own too, so it is made only while both are right; otherwise the failure
   is reported and the task handed back, as after a failed retry. Start by hand
   (P42.6) is unchanged and needs no opt-in.
