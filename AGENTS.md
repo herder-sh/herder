@@ -43,6 +43,7 @@ repo in parallel; these rules keep that safe. Follow them exactly.
 | `herder-tasktools`   | MCP tool definitions agents use to run multi-agent tasks     |
 | `herder-telemetry`   | Opt-in diagnostics: Sentry traces, PostHog measurements      |
 | `herder-client-core` | Shared client core for the TUI and native apps               |
+| `herder-agent-line`  | What the personal agent's line says, for the Linux and web apps |
 | `herder-tui`         | ratatui client                                               |
 | `herder`             | The single binary: `herder daemon`, bare `herder` = TUI      |
 
