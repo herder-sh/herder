@@ -765,6 +765,17 @@ impl Trackers {
             .refreshing
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
+        let clash = self
+            .with_store(|store| {
+                store.same_account(tracker, scope, &signed.account_id, &signed.site)
+            })
+            .map_err(internal)?;
+        if let Some(other) = clash {
+            return Err(error(
+                ErrorCode::BadRequest,
+                same_account_refusal(scope, &other),
+            ));
+        }
         let secret = SecretRef {
             set: Some(SECRET_SET.into()),
             name: tokens_name(tracker, scope, person),
@@ -1054,6 +1065,26 @@ fn credential_of(tracker: Tracker, stored: Stored) -> Result<Credential, Error> 
 fn delete_secret(store: &mut HubStore, secret: &SecretRef) -> crate::hub::StoreResult<()> {
     store.delete_secret(secret.set.as_deref().unwrap_or(SECRET_SET), &secret.name)?;
     Ok(())
+}
+
+/// Why a connection of `scope` is refused when `other`, of the other scope, is signed in as
+/// the same account: the project connection runs tasks on its own, so it must never be a
+/// person's own account.
+fn same_account_refusal(scope: ConnectionScope, other: &TrackerLink) -> String {
+    let tracker = name(other.tracker);
+    match scope {
+        ConnectionScope::Project => format!(
+            "{} on {} is a person's own {tracker} connection, and the project connection \
+             must not be anyone's own account: connect a separate bot account",
+            other.account_name, other.site
+        ),
+        ConnectionScope::Yours => format!(
+            "{} on {} is the {tracker} project connection, which runs tasks on its own: \
+             connect your own account, or have the project connection moved to a separate \
+             bot account first",
+            other.account_name, other.site
+        ),
+    }
 }
 
 fn connection(link: TrackerLink) -> TrackerConnection {
