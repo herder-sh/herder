@@ -28,7 +28,8 @@ Parent spec: [web-app.md](web-app.md) (P40, #1296).
    apps, can reach the bridge. What it gets is ciphertext to the hub's sign-in surface, through
    the daemon's routes, including herder's WireGuard on the hub (see
    [threat T4](#threats)). **Recommended: on by default** for `herder daemon` and the Mac app's
-   daemon, with `bridge = "off"` in `daemon.toml`. The alternative is off by default, which
+   daemon, with `bridge = "off"` in `daemon.toml`, once the hub change in question 5 has
+   landed. The alternative is off by default, which
    means each owner turns it on before the web app can use it.
 3. **A bridge key?** Optional hardening for T4. A herder app on the computer opens the web app
    with a one-time key in the URL fragment. The page keeps the key and sends it in
@@ -40,6 +41,14 @@ Parent spec: [web-app.md](web-app.md) (P40, #1296).
 4. **The daemon itself as a target.** The bridge could also forward to the daemon on the same
    computer, so a browser there reaches its own machine with no hub. That's cheap, and it
    works on a machine that isn't linked to any hub. **Recommended: yes.**
+5. **A hub change to keep room for the host's own link.** Today a host's link to its hub takes
+   a pass from the hub's direct gate, the same gate a bridged stream from that computer takes.
+   That gate allows 32 unauthenticated connections per peer address and 64 in all. A
+   stranger's connection parked in a login holds its pass for up to 10 minutes. The bridge's
+   own cap (16 streams to the hub) keeps a local flood from filling the per-peer gate. It
+   doesn't stop the flood taking half of it, or a quarter of the hub's whole gate.
+   **Recommended:** a separate hub item that caps pending logins per peer address, so a parked
+   login stops holding a gate pass. Land it before the bridge is on by default.
 
 ## Browser facts (checked 2026-12-28)
 
@@ -129,7 +138,7 @@ since 153, so the permission check applies to Firefox as well as Chrome.
 - **Why a fixed port.** A page can't discover a port. It can't read a file on the computer,
   can't use mDNS, and scanning ports would mean one permission-gated request per guess. So
   the web app knows one port. 7450 is the first one herder doesn't already use: 7447 is the
-  daemon's, 7448 the hub's and the tunnel examples', and 7449 appears in the tunnel examples
+  daemon's listener, 7448 the tunnel listener's default and a hub's listener, and 7449 appears in the tunnel examples
   in `deploy/README.md` and the hub's Cloudflare messages.
 - **`daemon.toml`:** `bridge = "127.0.0.1:7450"` is the default. `bridge = "off"` turns it
   off. Any other value must be a loopback address, or the daemon refuses to start, as with
@@ -142,9 +151,14 @@ since 153, so the permission check applies to Firefox as well as Chrome.
   - It's a WebSocket upgrade (`GET` with `Upgrade: websocket`). Anything else gets 400.
   - The `Host` is exactly `127.0.0.1:<port>` or `localhost:<port>`, the port being the one
     the bridge listens on. Otherwise 403.
-  - It has an `Origin`, and the tunnel listener's `admitted` accepts it:
-    `https://herder.sh`, or a loopback `http://` origin for `trunk serve`. Otherwise 403. A
-    request with no `Origin` is refused too: native clients use the gateway, not the bridge.
+  - Its `Origin` is exactly `https://herder.sh`. Otherwise 403. A request with no `Origin`
+    is refused too: native clients use the gateway, not the bridge.
+  - Unlike the tunnel listener, the bridge doesn't admit loopback `http://` origins in a
+    release build. Any local dev server, notebook or preview tool serves pages on such an
+    origin. A remote attacker who gets script into one of them (an XSS, say) would then have
+    T4's reach without running a local process. A loopback page reaching loopback raises no
+    Local Network Access prompt either. Debug builds also admit loopback origins, for
+    `trunk serve`.
   - The path is `/bridge/<fingerprint>`, and the fingerprint (lowercase hex SHA-256) is
     either the linked hub's `[hub] fingerprint` or, if the owner agrees (open question 4),
     this daemon's own certificate's. Otherwise 404, with no body.
@@ -186,10 +200,13 @@ since 153, so the permission check applies to Firefox as well as Chrome.
   (Someone with such an address will normally reach the hub without the bridge anyway.) The
   bridge dials whenever `[hub]` exists, even with backup and secrets both off, because it's
   only a route.
-- **To this daemon:** no socket. The stream goes straight to the daemon's `serve` path, as a
-  tunnel listener's frames do. Since the daemon is the endpoint here, its tunnel `Gate` and
-  `UNAUTHENTICATED_BYTES` apply as they do on the tunnel listener. Its login origin is "this
-  computer".
+- **To this daemon:** no socket. The stream takes the tunnel listener's path into `serve`,
+  which serves no `RelayRoute::Gateway` upgrade (`ws/conn.rs`).
+  - It never takes the direct path. There a loopback peer passes the gateway's first check, and
+    only the 0600 key would stand between a browser and the gateway.
+  - It gets a gate of its own (see Limits), and `UNAUTHENTICATED_BYTES`.
+  - Its login origin is the existing `Direct` route with the loopback address, so `LoginRoute`
+    in `herder-protocol` gains no variant.
 - Dials get the gateway's 10 s timeout. A failed dial ends the upgrade with the gateway's
   `RelayError` (`unreachable`). The browser can't read the status, so it's for the logs and
   for the tests.
@@ -201,15 +218,26 @@ streams. That isn't possible: the daemon sees only ciphertext, so it can't tell 
 inner connection has signed in. The hub applies its own gate and `UNAUTHENTICATED_BYTES` to
 the inner connection, as it does to every connection. The bridge adds limits of its own:
 
-- At most **64 open streams** in all. A browser holds one to the hub and one for each
-  relayed machine.
-- At most **8 streams in their first 10 s**, which is the hub's hello timeout and so the
-  window in which an inner connection can still be unauthenticated. A flood from this
-  computer then stays below the hub's 32 unauthenticated connections per peer address (all
-  bridged streams reach the hub from this machine's address). That way the flood can't lock
-  the host's own replication link out of the hub.
-- The upgrade request has 5 s to arrive, with headers of at most 8 KiB. Frames, and messages,
-  are at most 256 KiB, as on the tunnel listener.
+- At most **16 open streams to the hub**, whatever their age.
+  - A browser holds one stream to the hub and one for each relayed machine. So through the
+    bridge, a browser reaches at most 15 machines behind the hub at once.
+  - A cap on young streams wouldn't hold, because a stranger's inner connection stays
+    unauthenticated on the hub far longer than 10 s:
+    - 10 s each for TLS, the upgrade and the hello (`hub/conn.rs`);
+    - then 60 s for a passkey challenge;
+    - up to 10 minutes parked at a login, waiting for approval (`ws/conn.rs`, `auth/mod.rs`).
+  - All that time, the connection holds a pass from the hub's direct gate. The host's own link
+    takes passes from the same gate (`hub/conn.rs`, `open`), and over herder's WireGuard it
+    shares the peer address too.
+  - At 16, a local flood can't fill the hub's 32 per peer, so the host's link and its relay
+    streams keep room. It can still take a quarter of the hub's 64 in all. Open question 5
+    asks for the hub change that fixes this.
+- At most **8 unauthenticated streams to this daemon**, behind a gate of their own. They don't
+  share the tunnel listener's gate, so a local flood can't starve the clients Cloudflare
+  delivers.
+- The upgrade request has 5 s to arrive, with headers of at most 8 KiB. The tunnel listener
+  has neither limit (it relies on the 10 s handshake timeout), so these are new code with
+  their own tests. Frames, and messages, are at most 256 KiB, as on the tunnel listener.
 - Each stream is logged when it opens and ends: origin, target fingerprint, route used, bytes
   each way. Contents are never logged.
 
@@ -234,11 +262,18 @@ the inner connection, as it does to every connection. The bridge adds limits of 
   4. Unless the probe threw, it adds `ws://127.0.0.1:7450/bridge/<fingerprint>` to the
      machine's `FleetMachine::hosts`, ahead of any other tunnel URL, and signs in as today.
 - **Later page loads.** The bridge URL is saved with the machine, like any address the person
-  added. Before the client connects, the web app reads the permission:
-  - `granted`: it connects as usual.
-  - Anything else: it removes the bridge URL with `set_addresses`, so nothing fires on load,
-    and shows "Connect to herder on this computer" on the machine. A click on it re-runs the
-    steps above.
+  added. Links shared to other devices leave loopback addresses out (`lib.rs`, `address.rs`),
+  so the URL never spreads to them.
+  - The web app can't strip the URL before it's dialed. Opening the client starts every saved
+    machine at once (`Client::open_with_passkey`), and `set_addresses` needs a client that is
+    already open. So the client would reach for loopback on page load. Machines saved as
+    `hub://` would too, through the hub's addresses.
+  - Client-core therefore needs a way to open with loopback addresses held back. That is a
+    client-core public API change (see Contracts).
+  - The web app reads the permission before it opens the client. If it's `granted`, the web
+    app opens the client with loopback allowed. Otherwise it holds loopback back and shows
+    "Connect to herder on this computer" on the machine. A click runs the steps above, then
+    allows loopback.
 - **When nothing reaches the hub.** The web app says "Open this page on a computer running
   herder, or set up remote access.", linking to remote access setup. In Safari it shows
   instead "Safari can't reach herder on this computer. Open the herder app, or this page in
@@ -258,25 +293,28 @@ the inner connection, as it does to every connection. The bridge adds limits of 
   when no daemon runs.
 - **Store schema:** no change.
 - **Adapter trait:** no change.
-- **`herder-client-core` public API:** no change. The web app uses `FleetMachine::hosts`,
-  `Client::set_addresses` and the existing `ws://` tunnel URLs. Client-core needs no new code
-  either, unless implementation shows that the supervisor sorts a `ws://127.0.0.1` URL
-  somewhere other than where the web app put it. If so, that sorting is internal to
-  client-core.
+- **`herder-client-core` public API: one additive `[CONTRACT]` item.**
+  - It adds a way to open the client with loopback addresses held back, and to allow them
+    later from a click.
+  - Signing in needs nothing new. It uses `FleetMachine::hosts` and the existing `ws://`
+    tunnel URLs.
+  - A bridge URL sorts as a tunnel, after the LAN addresses. That order is harmless, because a
+    browser can't dial LAN addresses anyway.
+  - The brief expected no client-core change. The review found that page load needs one.
 - **`daemon.toml`** gains `bridge`. Configuration isn't a listed contract.
 
 ## Threats
 
 | # | Who | What they could try | What stops it |
 | --- | --- | --- | --- |
-| T1 | Another website | Open the bridge from its page (cross-site WebSocket hijacking) | `Origin` must be `herder.sh` or loopback (403). In Chrome and Firefox, the loopback permission is per origin too. |
+| T1 | Another website | Open the bridge from its page (cross-site WebSocket hijacking) | `Origin` must be exactly `https://herder.sh` (403). Loopback origins are admitted only in debug builds, so a local web page, or an XSS in one, can't use the bridge. In Chrome and Firefox, the loopback permission is per origin too. |
 | T2 | A website using DNS rebinding | Make its name resolve to 127.0.0.1 | Its `Origin` is still its own (403). `Host` must be exactly `127.0.0.1:<port>` or `localhost:<port>`. |
 | T3 | A process of the same OS user | Use the bridge directly, forging `Origin` | It gains nothing: it can already read that user's herder device keys, the gateway key and the WireGuard keys. |
-| T4 | Another OS account, a sandboxed app with network access, a container on the host network | Use the bridge, forging `Origin` | It gets a ciphertext pipe to the hub's sign-in surface, **through the daemon's routes, including herder's WireGuard enrollment it otherwise lacks**. Past that it needs what any stranger needs: a paired device key, a passkey, a fresh invite, a claim code, or a login a person approves. The hub's gate, byte cap and code limits apply as to any stranger. The bridge's own caps stop it locking out the host's link. **Residual:** the hub's knock surface widens from "on the LAN or VPN" to "any account on a computer whose daemon is linked". It can send login requests that show this computer's address to the approver, and probe the hub's pre-auth parsing. Open questions 2 and 3. |
-| T5 | A process squatting on port 7450 (no daemon running, or it bound first) | Pose as the bridge | It gets ciphertext. It can't pass the hub's pin or read a passkey challenge: the challenge comes from the hub inside the pinned TLS, and the assertion is for `herder.sh`. A login code is bound to its connection (`login_code`). It can deny service and see timing, sizes and the target fingerprint. |
+| T4 | Another OS account, a sandboxed app with network access, a container on the host network | Use the bridge, forging `Origin` | It gets a ciphertext pipe to the hub's sign-in surface, **through the daemon's routes, including herder's WireGuard enrollment it otherwise lacks**. Past that it needs what any stranger needs: a paired device key, a passkey, a fresh invite, a claim code, or a login a person approves. A login code is bound to both certificates, and the approver has to type it (`ws/conn.rs`). The hub's gate, byte cap and code limits apply as to any stranger. The bridge's cap of 16 keeps the host's link from being locked out. **Residuals:** (a) The hub's knock surface widens from "on the LAN or VPN" to "any account on a computer whose daemon is linked". (b) A login request sent over `[hub] address` shows the approver this computer's own LAN address as `Direct`, which makes it look more trustworthy. Over herder's WireGuard it shows `Hub`, with no address. (c) While an owner has a `herder claim` window open, 5 wrong codes close it (`auth/mod.rs`, `CLAIM_ATTEMPTS`), so a local account can keep the owner from claiming. (d) It can hold 16 of the hub's 64 unauthenticated passes (open question 5). (e) It can probe the hub's pre-auth parsing. These weigh toward off by default on computers with more than one account: open questions 2, 3 and 5. |
+| T5 | A process squatting on port 7450 (no daemon running, or it bound first, possibly on purpose and for good) | Pose as the bridge | The daemon only logs that the port was taken and runs without a bridge. Nothing tells the person, and the web app can't tell a squatter from a daemon. With a bridge key (open question 3), a squatter would receive the key and could replay it, which gets it no more than T4. Otherwise it gets ciphertext. It can't pass the hub's pin or read a passkey challenge: the challenge comes from the hub inside the pinned TLS, and the assertion is for `herder.sh`. A login code is bound to its connection (`login_code`). It can deny service and see timing, sizes and the target fingerprint. |
 | T6 | A compromised daemon on the browser's computer | Read or change the traffic | It can't, because the TLS is end to end. It can drop or delay traffic and see metadata, like any network on the path. |
 | T7 | Anyone | Use the bridge as an open proxy | It dials only the linked hub or itself, at addresses it holds. Nothing in the request is dialed. |
-| T8 | Anyone local | Exhaust the daemon | 64 streams, 8 young streams, 5 s and 8 KiB upgrade limits, 256 KiB frames. |
+| T8 | Anyone local | Exhaust the daemon or the hub | Each bridge allows at most 16 streams to the hub, and 8 unauthenticated streams to this daemon behind a gate of their own. An upgrade request gets 5 s and 8 KiB, and frames are at most 256 KiB. **Residual:** each computer with a bridge can still take up to 16 of the hub's 64 unauthenticated passes (open question 5). |
 | T9 | `herder.sh`, if compromised | Abuse the loopback grant | That's already a full compromise of the web app, which holds device keys in IndexedDB. **New:** the loopback grant covers every service on the computer's loopback, not only herder's bridge. The marketing site shares the origin, as [web-app.md](web-app.md) notes. This argues for moving the app to its own origin later; it doesn't block this design. |
 
 The brief missed four things:
@@ -285,6 +323,18 @@ The brief missed four things:
 2. The daemon can't apply `UNAUTHENTICATED_BYTES` to hub-bound ciphertext.
 3. A local flood could lock the host's own link out of the hub.
 4. The browser's permission grant covers more than the bridge.
+
+An independent security review of a first draft found more:
+
+- A cap on young streams didn't protect the host's link, because a parked login stays
+  unauthenticated for minutes. The fix is a flat cap of 16, plus open question 5.
+- Saved machines dial on page load, so client-core needs an option to hold loopback back.
+- Any local web page, and any XSS in one, could use the bridge. The bridge now admits only
+  `https://herder.sh`.
+- A local account can close an open claim window.
+- A stream to this daemon must not take the direct path, where only the 0600 key would stand
+  between it and the gateway. It also needs a gate apart from the tunnel listener's.
+- The upgrade limits are new code, not reuse.
 
 The design above answers each of them, or names it as a residual risk.
 
@@ -386,8 +436,9 @@ internet service run by herder that this design exists to avoid.
       dial. Tests check this.
 - [ ] With the hub's address unreachable, the bridge reaches the hub through the daemon's
       herder WireGuard enrollment. A test checks this.
-- [ ] The stream caps hold, and a test shows a flood of bridge streams never takes the host's
-      hub link down.
+- [ ] The stream caps hold. A test parks 16 bridged logins on a test hub and shows the
+      host's hub link still reconnects.
+- [ ] A loopback `http://` origin is refused in a release build.
 - [ ] Safari shows the Safari message. `bridge = "off"` and a taken port leave the daemon
       running without a bridge.
 - [ ] Tests use the fake adapter and a test hub. No real provider is called.
@@ -396,9 +447,13 @@ internet service run by herder that this design exists to avoid.
 
 1. `[CONTRACT]` P40 · The bridge's port and path in `herder-protocol`. Additive, no version
    bump.
-2. P40 · The daemon's bridge listener (`herder-daemon`): config, admission, dialing by the hub
+2. `[CONTRACT]` P40 · Open the client with loopback addresses held back
+   (`herder-client-core`).
+3. P40 · The hub caps pending logins per peer address, so a parked login doesn't hold a gate
+   pass (open question 5).
+4. P40 · The daemon's bridge listener (`herder-daemon`): config, admission, dialing by the hub
    link's routes, limits, logs, tests.
-3. P40 · The web app tries herder on its own computer (`herder-web`): the permission flow, the
+5. P40 · The web app tries herder on its own computer (`herder-web`): the permission flow, the
    bridge URL, the messages with P40.30, and the wasm tests.
 
 One issue per branch and PR, as in [web-app.md](web-app.md). This spec changes nothing in the
