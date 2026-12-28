@@ -398,8 +398,51 @@ fn ConnectionCard(ctx: Ctx, machine: Memo<Option<Machine>>) -> impl IntoView {
         }
         .into_any())
     };
+    // A machine reached through herder on this computer waits, after a page load, until the
+    // person lets the page reach it: the browser asks them on a click.
+    let held = ctx.loopback_held;
+    let reaching = RwSignal::new(None::<&'static str>);
+    let reach_ctx = ctx.clone();
+    let connect = move || {
+        let waits = held.get()
+            && machine.with(|m| {
+                m.as_ref().is_some_and(|m| {
+                    m.connection != ConnectionState::Connected
+                        && m.addresses.iter().any(|a| crate::bridge::is_bridge(a))
+                })
+            });
+        waits.then(|| {
+            let ctx = reach_ctx.clone();
+            let reach = move |_| {
+                if reaching.get_untracked().is_some() {
+                    return;
+                }
+                reaching.set(Some("Connecting…"));
+                let ctx = ctx.clone();
+                spawn_local(async move {
+                    let asking = || {
+                        reaching.try_set(Some(crate::bridge::ASKING));
+                    };
+                    let reached = ctx.reach_this_computer(asking).await;
+                    reaching.try_set(None);
+                    if let Err(err) = reached {
+                        error.try_set(Some(err));
+                    }
+                });
+            };
+            view! {
+                <div class="actions">
+                    <button class="primary" data-action="reach-this-computer" on:click=reach>
+                        "Connect to herder on this computer"
+                    </button>
+                </div>
+                {move || reaching.get().map(|doing| view! { <p class="secondary-text">{doing}</p> })}
+            }
+        })
+    };
     view! {
         <Section title="Connection" class="connection-card">
+            {connect}
             <div class="kv">{rows}</div>
             {addresses}
             {move || error.get().map(|e| view! { <p class="error" role="alert">{e}</p> })}

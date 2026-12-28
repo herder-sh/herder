@@ -1,0 +1,261 @@
+//! Reaching a hub that has no `wss://` address through herder on this computer: the daemon's
+//! bridge on `ws://127.0.0.1:7450`, which carries the browser's stream to the hub it links to
+//! (docs/specs/web-local-bridge.md).
+//!
+//! The browser asks the person before a page reaches a service on their computer (the
+//! `loopback-network` permission, in Chrome and Firefox), so the web app tries the bridge only
+//! from a click, and opens the client with loopback addresses held back until the permission
+//! is granted. Safari blocks the bridge as mixed content, which the web app learns from the
+//! `WebSocket` constructor throwing.
+
+use herder_client_core::FleetMachine;
+use herder_protocol::{BRIDGE_PORT, bridge_path};
+
+use crate::sign_in_words::UNREACHABLE;
+
+/// What the page says when the browser blocks it from reaching herder on this computer.
+pub const DENIED: &str = "Your browser blocks this page from reaching herder on this \
+     computer. Allow access to apps on this device in this site's settings, then try again.";
+
+/// What Safari, which never lets the page reach herder on this computer, says.
+pub const SAFARI: &str = "Open this page in Chrome or Firefox, or use the herder app.";
+
+/// What the page says when herder on this computer didn't carry it to the hub either.
+pub const NOTHING_REACHES: &str =
+    "Open this page on a computer running herder, or set up remote access.";
+
+/// What the sign-in form shows while the browser asks the person.
+pub const ASKING: &str = "Allow this page to reach herder on this computer…";
+
+/// The bridge's address for the machine with `fingerprint`: the hub this computer's daemon
+/// links to, or the daemon itself.
+pub fn url(fingerprint: &str) -> String {
+    format!(
+        "ws://127.0.0.1:{BRIDGE_PORT}{}",
+        bridge_path(&fingerprint.to_ascii_lowercase())
+    )
+}
+
+/// The bridge's address with no machine, which it refuses without dialling anything: what the
+/// page opens first, inside the click, so the browser asks the person, or Safari throws.
+pub fn probe_url() -> String {
+    format!("ws://127.0.0.1:{BRIDGE_PORT}/bridge/")
+}
+
+/// Whether `address` is a bridge's.
+pub fn is_bridge(address: &str) -> bool {
+    address.starts_with(&format!("ws://127.0.0.1:{BRIDGE_PORT}/bridge/"))
+}
+
+/// `targets`, with the bridge's address first for each one a browser can't open and doesn't
+/// reach through a hub: in practice the hub of a pasted link.
+pub fn through(targets: Vec<FleetMachine>) -> Vec<FleetMachine> {
+    targets
+        .into_iter()
+        .map(|mut machine| {
+            let reached = machine
+                .hosts
+                .iter()
+                .any(|host| crate::paste::browser_opens(host) || host.starts_with("hub://"));
+            if !reached {
+                machine.hosts.insert(0, url(&machine.fingerprint));
+            }
+            machine
+        })
+        .collect()
+}
+
+/// What a sign-in through the bridge says when it failed: reaching nothing means herder on
+/// this computer didn't carry it either.
+pub fn after(err: String) -> String {
+    if err == UNREACHABLE {
+        NOTHING_REACHES.to_owned()
+    } else {
+        err
+    }
+}
+
+/// Where the browser's `loopback-network` permission stands for this page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Permission {
+    /// The person allowed it.
+    Granted,
+    /// The browser will ask.
+    Prompt,
+    /// The person or a policy refused it.
+    Denied,
+    /// The browser doesn't know the permission (Chrome before 145, Firefox before 153,
+    /// Safari): it doesn't gate a WebSocket to loopback.
+    Unknown,
+}
+
+impl Permission {
+    /// The permission as `navigator.permissions.query` names its state, or `None` when the
+    /// query failed.
+    pub fn read(state: Option<&str>) -> Self {
+        match state {
+            Some("granted") => Self::Granted,
+            Some("prompt") => Self::Prompt,
+            Some("denied") => Self::Denied,
+            _ => Self::Unknown,
+        }
+    }
+
+    /// Whether the client may dial loopback addresses as the page loads, with no click: the
+    /// browser asks nothing for them. Not while it would ask, or refuses.
+    pub fn allows_on_load(self) -> bool {
+        matches!(self, Self::Granted | Self::Unknown)
+    }
+}
+
+/// Whether a page at `hostname` is on this computer itself (`trunk serve`), where reaching
+/// loopback asks nothing.
+pub fn local_page(hostname: &str) -> bool {
+    hostname == "localhost"
+        || hostname
+            .trim_matches(['[', ']'])
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback())
+}
+
+#[cfg(target_arch = "wasm32")]
+pub use browser::{allowed_on_load, prepare};
+
+#[cfg(target_arch = "wasm32")]
+mod browser {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use js_sys::{Function, Object, Promise, Reflect};
+    use wasm_bindgen::prelude::*;
+    use wasm_bindgen_futures::JsFuture;
+
+    use super::{DENIED, Permission, SAFARI, local_page, probe_url};
+
+    /// The page's `loopback-network` permission, read so that an unknown name counts as
+    /// [`Permission::Unknown`] rather than failing. Never the legacy `local-network-access`
+    /// name, which crashes older Chrome renderers.
+    async fn permission() -> Permission {
+        let state = async {
+            let navigator = web_sys::window()?.navigator();
+            let permissions = Reflect::get(&navigator, &"permissions".into()).ok()?;
+            let query: Function = Reflect::get(&permissions, &"query".into())
+                .ok()?
+                .dyn_into()
+                .ok()?;
+            let descriptor = Object::new();
+            Reflect::set(&descriptor, &"name".into(), &"loopback-network".into()).ok()?;
+            let promise: Promise = query
+                .call1(&permissions, &descriptor)
+                .ok()?
+                .dyn_into()
+                .ok()?;
+            let status = JsFuture::from(promise).await.ok()?;
+            Reflect::get(&status, &"state".into()).ok()?.as_string()
+        }
+        .await;
+        Permission::read(state.as_deref())
+    }
+
+    /// Whether the page itself is on this computer.
+    fn on_this_computer() -> bool {
+        web_sys::window()
+            .and_then(|window| window.location().hostname().ok())
+            .is_some_and(|hostname| local_page(&hostname))
+    }
+
+    /// Whether the client may dial loopback addresses as the page loads: never while the
+    /// browser would ask the person (docs/specs/web-local-bridge.md).
+    pub async fn allowed_on_load() -> bool {
+        on_this_computer() || permission().await.allows_on_load()
+    }
+
+    /// Readies the page to reach herder on this computer, from a click: reads the permission,
+    /// then opens the bridge with no machine so the browser asks the person (`asking` runs
+    /// first), and waits until it closes. Fails, saying what to do, when the browser refuses
+    /// or is Safari.
+    pub async fn prepare(asking: impl FnOnce()) -> Result<(), String> {
+        if on_this_computer() {
+            return Ok(());
+        }
+        let before = permission().await;
+        if before == Permission::Denied {
+            return Err(DENIED.to_owned());
+        }
+        // Safari throws a SecurityError here: loopback from an https page is mixed content.
+        let probe = web_sys::WebSocket::new(&probe_url()).map_err(|_| SAFARI.to_owned())?;
+        if before == Permission::Prompt {
+            asking();
+        }
+        let (closed, wait) = futures_channel::oneshot::channel::<()>();
+        let closed = Rc::new(RefCell::new(Some(closed)));
+        let on_close = Closure::<dyn FnMut()>::new(move || {
+            if let Some(closed) = closed.borrow_mut().take() {
+                let _ = closed.send(());
+            }
+        });
+        probe.set_onclose(Some(on_close.as_ref().unchecked_ref()));
+        let _ = wait.await;
+        probe.set_onclose(None);
+        drop(on_close);
+        if permission().await == Permission::Denied {
+            return Err(DENIED.to_owned());
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const HUB: &str = "AB12000000000000000000000000000000000000000000000000000000000000";
+
+    #[test]
+    fn the_bridge_names_its_machine_by_fingerprint_on_its_port() {
+        assert_eq!(
+            url(HUB),
+            format!("ws://127.0.0.1:7450/bridge/{}", HUB.to_ascii_lowercase())
+        );
+        assert!(is_bridge(&url(HUB)));
+        assert!(is_bridge(&probe_url()));
+        assert!(!is_bridge("ws://127.0.0.1:7447"));
+    }
+
+    #[test]
+    fn only_machines_a_browser_cant_reach_go_through_the_bridge_first() {
+        let hub = FleetMachine::at(vec!["10.0.0.2:7447".into()], HUB.into());
+        let behind = FleetMachine::at(vec!["hub://hub-1".into()], "cd".repeat(32));
+        let tunneled = FleetMachine::at(vec!["wss://box.example.com".into()], "ef".repeat(32));
+        let through = through(vec![hub, behind.clone(), tunneled.clone()]);
+        assert_eq!(through[0].hosts, [url(HUB), "10.0.0.2:7447".to_owned()]);
+        assert_eq!(through[1], behind);
+        assert_eq!(through[2], tunneled);
+    }
+
+    #[test]
+    fn reaching_nothing_through_the_bridge_says_where_to_open_the_page() {
+        assert_eq!(after(UNREACHABLE.to_owned()), NOTHING_REACHES);
+        assert_eq!(after("No passkey.".to_owned()), "No passkey.");
+    }
+
+    #[test]
+    fn loopback_waits_for_a_click_while_the_browser_would_ask() {
+        assert_eq!(Permission::read(Some("granted")), Permission::Granted);
+        assert_eq!(Permission::read(Some("prompt")), Permission::Prompt);
+        assert_eq!(Permission::read(Some("denied")), Permission::Denied);
+        assert_eq!(Permission::read(None), Permission::Unknown);
+        assert!(Permission::Granted.allows_on_load());
+        assert!(Permission::Unknown.allows_on_load());
+        assert!(!Permission::Prompt.allows_on_load());
+        assert!(!Permission::Denied.allows_on_load());
+    }
+
+    #[test]
+    fn a_page_served_from_this_computer_is_local() {
+        assert!(local_page("localhost"));
+        assert!(local_page("127.0.0.1"));
+        assert!(local_page("[::1]"));
+        assert!(!local_page("herder.sh"));
+    }
+}
