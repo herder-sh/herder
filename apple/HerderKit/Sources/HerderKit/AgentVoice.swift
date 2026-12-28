@@ -117,6 +117,8 @@ final class AgentVoice {
         }
         try await fleet.deliver(command, about: key)
     }
+    /// Waits until the agent's session can be sent to, and is known up to now.
+    @ObservationIgnored var ready: @MainActor (Fleet, SessionKey) async throws -> Void = { _, _ in }
     /// Started from outside herder, by whoever holds the iPhone, locked or not (`AgentControl`):
     /// what is said never answers a question, and says where it was spoken.
     @ObservationIgnored let outside: Bool
@@ -386,6 +388,7 @@ final class AgentVoice {
         let session = fleet.session(agent)
         let before = session?.loaded == true ? session?.agent?.answers ?? 0 : nil
         do {
+            try await ready(fleet, agent)
             if let question = said.question, Self.asks(question, in: fleet) {
                 do {
                     let answer = HeldAnswer(questionId: question.id, answer: Self.answer(said.words, to: question))

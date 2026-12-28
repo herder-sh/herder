@@ -138,13 +138,17 @@ struct RequestAlerts {
     /// waits, from a locked iPhone too.
     func answered(_ answer: String, from name: String, of agent: SessionKey) async {
         guard enabled else { return }
+        try? await UNUserNotificationCenter.current().add(UNNotificationRequest(
+            identifier: agent.sessionId, content: Self.content(of: answer, from: name, in: agent), trigger: nil))
+    }
+
+    static func content(of answer: String, from name: String, in agent: SessionKey) -> UNNotificationContent {
         let content = UNMutableNotificationContent()
         content.title = name
         content.body = answer
         content.sound = .default
         content.threadIdentifier = "\(agent.hostId)/\(agent.sessionId)"
-        try? await UNUserNotificationCenter.current().add(
-            UNNotificationRequest(identifier: agent.sessionId, content: content, trigger: nil))
+        return content
     }
 
     nonisolated func userNotificationCenter(
