@@ -1026,10 +1026,10 @@ private struct FollowsEnd: ViewModifier {
                 log.atEnd(follows, blocks: blocks.count, key: key)
             }
             .onAppear {
-                #if os(macOS)
-                // A wheel over the list the session was opened from is not the reader leaving its end.
+                // Neither is the reader leaving its end: a wheel over the list the session was
+                // opened from, nor, on the iPhone, the view at the top for a moment as it opens,
+                // which looks like a tap on the status bar.
                 movedAt = .now
-                #endif
                 log.appeared(key, blocks: blocks.count)
                 latest.blocks = blocks
                 place.rowsMoved = { checkPlaceSoon() }
