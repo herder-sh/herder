@@ -610,6 +610,7 @@ never holds a text field.
 | An approval waits | `Needs your approval` | Amber text, amber badge on the mark | `Review`, which opens the chat |
 | A question waits | The question | The same | The choices, as buttons, for one single-choice question with two choices of at most 20 characters each; otherwise `Answer`, which opens the chat |
 | Its account is signed out | `Needs sign-in` | The same | |
+| It needs the person, with no request known here | `Needs you` | The same | |
 | It stopped on an error | `Error` | Red text, the error badge | |
 | It finished a turn this device has not shown (`(quiet)` and hidden turns do not count, P39.15) | The first line of its last message | Primary text | |
 | It waits for a usage limit | `Waiting for capacity` | Tertiary text | |

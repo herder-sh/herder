@@ -6,9 +6,10 @@ import Herder
 import SwiftUI
 import Testing
 
-/// Draws the session list beside the personal agent's open chat at the Mac's width, at rest and
-/// waiting for the person, in light and dark: the agent under its own mark and name, apart from
-/// the sessions. Not the whole window, whose sidebar lists the unsent drafts of whoever runs it. Attaches each; with `HERDER_SCREENSHOT_DIR` set, also writes them there as
+/// Draws the session list beside the personal agent's session open in full at the Mac's width, at
+/// rest and waiting for the person, in light and dark: the agent under its own mark and name, apart
+/// from the sessions. Not the whole window, whose sidebar lists the unsent drafts of whoever runs
+/// it. Attaches each; with `HERDER_SCREENSHOT_DIR` set, also writes them there as
 /// `agent-identity-<what>-<appearance>.png`. Everything in it is made up.
 @MainActor @Suite(.serialized) struct AgentIdentityScreenshotTests {
     private typealias Chat = AgentScript

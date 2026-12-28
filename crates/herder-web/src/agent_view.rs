@@ -579,6 +579,7 @@ pub fn AgentLine(agent: MyAgent) -> impl IntoView {
 /// anywhere else under a header of its own; while none runs, why, and a box that keeps what is
 /// written. `about` names the page behind it, which `about_off` takes off; `open` opens a
 /// session in full.
+// screen: personal-agent-chat
 #[component]
 pub fn AgentChat(
     ctx: Ctx,

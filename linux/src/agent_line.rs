@@ -180,6 +180,7 @@ fn tone_class(tone: Tone) -> &'static str {
 /// The agent's chat, over the page at the window's foot: its session's view, or while no agent
 /// runs what the line says and a composer that keeps the words. Cheap to clone.
 #[derive(Clone)]
+// screen: personal-agent-chat
 pub struct AgentChat {
     root: gtk::Stack,
     view: SessionView,

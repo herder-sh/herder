@@ -1,0 +1,4 @@
+# The personal agent's answer about the work it follows.
+{"emit": {"type": "turn_started", "turn_id": "$turn"}}
+{"emit": {"type": "item_completed", "item": {"id": "$turn-1", "turn_id": "$turn", "body": {"type": "assistant_message", "text": "The invoice migration is ready for your review.\n\nThe 30-day log retention is still rolling out: Terraform is planned, and the runbook is being written."}}}}
+{"emit": {"type": "turn_completed", "turn_id": "$turn", "usage": {"input": 2400, "output": 90, "cache_read": 18000, "cache_write": 600, "cost_usd": 0.05, "cost_estimated": false}}}
