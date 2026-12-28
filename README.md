@@ -86,8 +86,8 @@ the daemon as the app's LaunchAgent (allow it in System Settings › Login Items
 its owner with your passkey. It updates itself with Sparkle from `herder.sh/appcast.xml`, on
 launch, daily and from **herder › Check for Updates…**, and an update restarts the daemon on
 the new binary. `herder update` in Terminal updates the app the same way, with Sparkle's own
-command-line updater the app bundles. The daemon's `PATH` is launchd's plus `~/.local/bin`, `~/.cargo/bin` and
-Homebrew's; it logs to `~/Library/Logs/herder/daemon.log`.
+command-line updater the app bundles. The daemon's `PATH` is launchd's plus `~/.local/bin`,
+`~/.cargo/bin` and Homebrew's; it logs to `~/Library/Logs/herder/daemon.log`.
 
 Use either the switch or `herder service install` on a Mac, not both.
 

@@ -155,7 +155,7 @@ PLIST
   fi
   sparkle="$app/Contents/Helpers/sparkle.app/Contents/Frameworks/Sparkle.framework/Versions/B"
   for code in "$app/Contents/Helpers/herder" "$app/Contents/Helpers/sparkle.app" \
-    "$sparkle/Autoupdate" "$sparkle/Updater.app"; do
+    "$sparkle/Autoupdate" "$sparkle/Updater.app" "$sparkle/../.."; do
     codesign -dv "$code" 2>&1 | tee "$work/helper-signature"
     if ! grep -qx "TeamIdentifier=$APPLE_TEAM_ID" "$work/helper-signature" ||
       ! grep -q "flags=.*runtime" "$work/helper-signature"; then
