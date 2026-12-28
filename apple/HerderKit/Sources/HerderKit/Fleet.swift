@@ -90,8 +90,8 @@ public final class Fleet {
     private(set) var starting: [StartingSession] = []
     /// The starts whose machine has not taken the prompt yet, by the id `PromptDrafts` holds each by.
     private(set) var sending: Set<String> = []
-    /// Lets go of the first prompt a session's machine refused, once it is sent again or taken back
-    /// to the composer; `PromptDrafts` has it on disk until then.
+    /// Lets go of the first prompt a session's machine refused, once the machine has it after all;
+    /// `PromptDrafts` has it on disk until then. By the key its session was created under.
     @ObservationIgnored private var refusedStarts: [SessionKey: () -> Void] = [:]
     /// A session started away from its list, as Fix with AI starts one, for the window to show.
     var revealed: SessionKey?
@@ -238,6 +238,7 @@ public final class Fleet {
     func applyForTesting(_ update: SessionUpdate, to key: SessionKey) {
         track(key)
         change(key) { $0.apply(update) }
+        releaseStart(key)
     }
 
     /// Sets the messages this device has on their way to a session, for tests.
@@ -723,6 +724,7 @@ public final class Fleet {
         observe(key, before: before.status, wasLoaded: before.loaded, answers: before.answers)
         // A fold that caught up with its machine hands what it queued over to the tray.
         settle(key)
+        releaseStart(key)
         // The request lists show it at once too.
         if urgent { refreshLists() }
         return true
@@ -1023,12 +1025,7 @@ public final class Fleet {
                     chat: draft.isChat, accountId: accountId, model: model, mode: mode, prompt: prompt,
                     images: images, files: files, created: { starting.removeAll { $0.id == pending.id } })
                 // Only now: the session is there before its prompt is.
-                if session(key)?.outbox.contains(where: { !$0.pending }) == true {
-                    drafts.shelve(held)
-                    refusedStarts[key] = { drafts.placed(held) }
-                } else {
-                    drafts.placed(held)
-                }
+                started(key, from: held, in: drafts)
                 return .success(key)
             } catch {
                 drafts.putBack(held)
@@ -1095,6 +1092,7 @@ public final class Fleet {
         }
         // The queue may have listed it before the machine answered.
         settle(key)
+        releaseStart(key)
     }
 
     /// Sends a reply typed or dictated in a notification to `key`'s session, as `submit`
@@ -1126,8 +1124,22 @@ public final class Fleet {
             change(copy) { body(&$0.outbox) }
             if let shown = latest[copy] { body(&shown.model.outbox) }
         }
-        if let release = refusedStarts[key], session(key)?.outbox.contains(where: { !$0.pending }) != true {
-            refusedStarts[key] = nil
+    }
+
+    /// Lets go of what `drafts` holds as `held` for `key`'s start, once its machine has the prompt:
+    /// one refused stays on disk, as its session shows it only while the app runs.
+    func started(_ key: SessionKey, from held: String, in drafts: PromptDrafts) {
+        drafts.shelve(held)
+        refusedStarts[key] = { drafts.placed(held) }
+        releaseStart(key)
+    }
+
+    /// Lets go of a refused first prompt once nothing sent to its session is refused or on its way.
+    private func releaseStart(_ key: SessionKey) {
+        for copy in allCopies(of: key) {
+            guard let release = refusedStarts[copy],
+                  session(key)?.outbox.allSatisfy({ $0.state == .delivered }) != false else { continue }
+            refusedStarts[copy] = nil
             release()
         }
     }
