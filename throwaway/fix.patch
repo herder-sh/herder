@@ -1,0 +1,79 @@
+diff --git i/apple/HerderKit/Sources/HerderKit/AgentLine.swift w/apple/HerderKit/Sources/HerderKit/AgentLine.swift
+index 48c7f522d..fc48d8169 100644
+--- i/apple/HerderKit/Sources/HerderKit/AgentLine.swift
++++ w/apple/HerderKit/Sources/HerderKit/AgentLine.swift
+@@ -454,24 +454,30 @@ struct AgentPill: View {
+ }
+ 
+ #if os(iOS)
+-/// Puts the agent's line above the tab bar while there is one to show.
+-struct AgentAccessory: ViewModifier {
++/// Puts the agent's line above the tab bar, over what a tab shows, while there is one to show.
++/// Not as the tab bar's own accessory: SwiftUI hands that to the bar anew each time the tabs
++/// update, which takes its view out and puts it back while the person types in a sheet.
++struct AgentPillBar: ViewModifier {
+     let fleet: Fleet
+-    /// Whether a session is open, which has no tabs: the mark in its bar opens the chat there.
++    /// Whether the tab has a session open, which has no tabs: the mark in its bar opens the chat.
+     let inSession: Bool
+     let open: () -> Void
++    /// The keyboard covers the tab bar, and would lift the line over what is typed in.
++    @State private var typing = false
+ 
+     func body(content: Content) -> some View {
+-        let shown = AgentLine.shows(fleet)
+-        if #available(iOS 26.1, *) {
+-            content.tabViewBottomAccessory(isEnabled: shown && !inSession) { AgentPill(fleet: fleet, open: open) }
+-        } else if shown {
+-            // Without the switch an empty accessory still draws its glass, and one that came and
+-            // went with the open session would make every tab anew.
+-            content.tabViewBottomAccessory { AgentPill(fleet: fleet, open: open) }
+-        } else {
+-            content
+-        }
++        content
++            .safeAreaInset(edge: .bottom, spacing: 0) {
++                if !inSession, !typing, AgentLine.shows(fleet) {
++                    AgentPill(fleet: fleet, open: open)
++                        .frame(height: 48)
++                        .glassEffect(.regular.interactive(), in: .capsule)
++                        .padding(.horizontal, Space.p20)
++                        .padding(.bottom, Space.p8)
++                }
++            }
++            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in typing = true }
++            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in typing = false }
+     }
+ }
+ 
+diff --git i/apple/HerderKit/Sources/HerderKit/FleetView.swift w/apple/HerderKit/Sources/HerderKit/FleetView.swift
+index 28118f541..5f5fc3924 100644
+--- i/apple/HerderKit/Sources/HerderKit/FleetView.swift
++++ w/apple/HerderKit/Sources/HerderKit/FleetView.swift
+@@ -757,6 +757,7 @@ struct FleetView: View {
+         TabView(selection: tabSelection) {
+             ForEach(CompactTab.shown(fleet), id: \.self) { tab in
+                 self.tab(tab)
++                    .modifier(AgentPillBar(fleet: fleet, inSession: inSession(tab)) { agentOpen = true })
+                     .tabItem { Label(tab.title, systemImage: tab.symbol) }
+                     .modifier(TabBadge(fleet: fleet, people: people, tab: tab))
+                     .tag(tab)
+@@ -766,7 +767,6 @@ struct FleetView: View {
+                                                          close: { _ = path(tab).wrappedValue.popLast() }))
+             }
+         }
+-        .modifier(AgentAccessory(fleet: fleet, inSession: inSession) { agentOpen = true })
+         .sheet(isPresented: $agentOpen) {
+             AgentPanel(fleet: fleet, access: compactAgentAccess)
+                 .presentationDetents([.large])
+@@ -782,8 +782,8 @@ struct FleetView: View {
+         return access
+     }
+ 
+-    /// Whether the tab on show has a session open, which hides the tab bar.
+-    private var inSession: Bool {
++    /// Whether `tab` has a session open, which hides the tab bar.
++    private func inSession(_ tab: CompactTab) -> Bool {
+         if case .session? = path(tab).wrappedValue.last { true } else { false }
+     }
+ 

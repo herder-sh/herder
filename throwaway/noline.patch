@@ -1,0 +1,12 @@
+diff --git i/apple/HerderKit/Sources/HerderKit/FleetView.swift w/apple/HerderKit/Sources/HerderKit/FleetView.swift
+index 28118f541..fad8aa694 100644
+--- i/apple/HerderKit/Sources/HerderKit/FleetView.swift
++++ w/apple/HerderKit/Sources/HerderKit/FleetView.swift
+@@ -766,7 +766,6 @@ struct FleetView: View {
+                                                          close: { _ = path(tab).wrappedValue.popLast() }))
+             }
+         }
+-        .modifier(AgentAccessory(fleet: fleet, inSession: inSession) { agentOpen = true })
+         .sheet(isPresented: $agentOpen) {
+             AgentPanel(fleet: fleet, access: compactAgentAccess)
+                 .presentationDetents([.large])
