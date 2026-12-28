@@ -29,15 +29,6 @@ struct PushNotificationTests {
         #expect(SessionPush.session(userInfo: ["host_id": "devbox"], thread: "") == nil)
     }
 
-    /// Its Reply would answer the agent's waiting question from a locked iPhone.
-    @MainActor @Test func theControlsAnswerHasNoReply() {
-        let agent = SessionKey(hostId: "studio", sessionId: "01JABC")
-        let content = RequestNotifier.content(of: "It is merged.", from: "Juniper", in: agent)
-        #expect(content.title == "Juniper" && content.body == "It is merged.")
-        #expect(content.categoryIdentifier.isEmpty)
-        #expect(SessionPush.session(userInfo: content.userInfo, thread: content.threadIdentifier) == agent)
-    }
-
     @Test func aReplyIsItsTextAsAPrompt() {
         #expect(SessionPush.prompt("  Ship it.\n") == "Ship it.")
         #expect(SessionPush.prompt(" \n ") == nil)

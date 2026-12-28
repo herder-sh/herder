@@ -9,7 +9,7 @@ import Herder
 /// of its own, which leaving the app does not end.
 ///
 /// Whoever holds the iPhone can use it. So it only ever sends a message: it answers no question
-/// and no approval, opens nothing, and shows the answer only where notifications show theirs.
+/// and no approval, opens nothing, and shows nothing of the chat, the answer neither.
 @MainActor
 public final class AgentControl {
     public static let shared = AgentControl()
@@ -41,8 +41,6 @@ public final class AgentControl {
     private let phone: any AgentControlPhone
     private let clock = ContinuousClock()
     private var starting = false
-    /// The words were sent, and their answer has not come.
-    private(set) var awaits = false
     private var following: Task<Void, Never>?
     /// How many messages the client has that their machine has not answered for: it holds them
     /// through a lost connection, and nothing takes them back from it.
@@ -63,17 +61,16 @@ public final class AgentControl {
         self.phone = phone
         voice = AgentVoice(dictation: dictation ?? Dictation(capture: { try phone.record($0) }), undoTime: undoTime, outside: true)
         voice.sendsOutside = { Self.sends }
-        voice.ready = { [weak self] fleet, agent in
-            // The app may have slept until now: its connections take a moment.
-            guard await self?.reaches(fleet.origin(of: agent).hostId, fleet) == true else {
-                throw HerderError.Local(detail: "the agent’s machine is out of reach")
-            }
-        }
+        voice.arrived = { [weak self] in self?.arrived() }
         voice.post = { [weak self] in try await self?.post($1, about: $2, in: $0) }
         voice.changed = { [weak self] in self?.changed(to: $0) }
     }
 
     private func post(_ command: CommandBody, about key: SessionKey, in fleet: Fleet) async throws {
+        // The app may have slept until now: its connections take a moment.
+        guard await reaches(fleet.origin(of: key).hostId, fleet) else {
+            throw HerderError.Local(detail: "the agent’s machine is out of reach")
+        }
         // Kept in the chat meanwhile, as unsent.
         try Task.checkCancellation()
         handed += 1
@@ -112,7 +109,6 @@ public final class AgentControl {
         // With no window herder follows nothing, and its client sleeps in the background.
         fleet.keepFollowing()
         fleet.wake()
-        awaits = false
         // The session first, which records nothing yet: iOS refuses it to an app in the background
         // once a Live Activity has begun. The microphone last: it may open only while one shows.
         do { try phone.openSession() } catch { throw NeedsApp.audio }
@@ -168,8 +164,7 @@ public final class AgentControl {
         }
     }
 
-    /// Whether the machine `host` is connected, within the time iOS leaves for it, and what this
-    /// iPhone missed while it slept has come.
+    /// Whether the machine `host` is connected, within the time iOS leaves for it.
     private static func reaches(_ host: HostId, _ fleet: Fleet) async -> Bool {
         func connected() -> Bool { fleet.machines.contains { $0.hostId == host && $0.connection == .connected } }
         if !connected() { fleet.wake() }
@@ -178,11 +173,6 @@ public final class AgentControl {
             // Leaving the app, or a notification's Reply, puts the client to sleep.
             if fleet.asleep { fleet.wake() }
         }
-        guard connected() else { return false }
-        _ = await RequestNotifier.within(.seconds(5)) {
-            try? await fleet.client.synced(hostId: host)
-            return nil
-        } timedOut: { nil }
         return connected()
     }
 
@@ -196,27 +186,17 @@ public final class AgentControl {
             // The microphone kept herder awake; from here iOS gives it about half a minute.
             phone.stayAwake { [weak self] in self?.outOfTime() }
             phone.update(Self.shown(state, voice: voice, name: name))
-        case .sent:
-            awaits = true
-            phone.update(Self.shown(state, voice: voice, name: name))
-        case .idle:
-            // Sent for good, the answer to come; or what showed has had its time.
-            if awaits { phone.update(Self.shown(state, voice: voice, name: name)) }
-        case .answer(let answer):
-            awaits = false
-            let brief = AgentVoice.brief(answer), name = name, agent = voice.fleet?.lists.agent?.key
-            Task {
-                let open = await phone.showsPreviews()
-                // Said anew meanwhile, which shows instead.
-                guard voice.state != .listening, voice.state != .finishing, !voice.canUndo else { return }
-                // The notification, which iOS hides and shows by the person's own setting.
-                if !open, let agent { await phone.notify(brief, from: name, of: agent) }
-                finish(Self.answered(brief, name: name, previews: open))
-            }
-        case .takenBack, .cancelled, .silent, .problem, .askLogin:
-            awaits = false
+        // Idle, they are on their way, or what showed has had its time and is gone.
+        case .sent, .idle: phone.update(Self.shown(state, voice: voice, name: name))
+        case .takenBack, .cancelled, .silent, .problem, .askLogin, .answer:
             finish(Self.shown(state, voice: voice, name: name))
         }
+    }
+
+    /// The agent's machine has the message, whose answer is the hub's to tell of.
+    private func arrived() {
+        // Unless the person talks again, which shows instead.
+        if voice.state == .idle { finish(Self.arrived(name: name)) }
     }
 
     private func finish(_ last: AgentActivityState) {
@@ -224,8 +204,7 @@ public final class AgentControl {
         phone.sleep(voice.fleet)
     }
 
-    /// iOS puts herder to sleep now: words not on their machine are kept, and an answer still to
-    /// come is the hub's to tell, by its own notification.
+    /// iOS puts herder to sleep now: words not on their machine are kept.
     private func outOfTime() {
         let last = if voice.state == .finishing {
             Self.unfinished
@@ -234,11 +213,10 @@ public final class AgentControl {
         } else if voice.pending || voice.canUndo {
             Self.shown(.problem(.notSent), voice: voice, name: name)
         } else {
-            Self.unanswered(name: name)
+            Self.arrived(name: name)
         }
         cutOff = voice.state == .finishing
         voice.keepAll()
-        awaits = false
         finish(last)
     }
 
@@ -252,22 +230,14 @@ public final class AgentControl {
         case .finishing: return AgentActivityState(.working, "Finishing…")
         case .sent:
             return AgentActivityState(.working, "Sent to \(name)", hint: "Press the control again to take it back.", action: .undo)
-        case .idle: return AgentActivityState(.working, "Sent to \(name)", hint: "The answer shows here.")
+        case .idle: return AgentActivityState(.working, "On its way to \(name)")
         case .takenBack: return AgentActivityState(.ended, "Taken back. Nothing was sent.")
-        case .cancelled, .askLogin: return AgentActivityState(.ended, "Cancelled. Nothing was sent.")
+        case .cancelled, .askLogin, .answer: return AgentActivityState(.ended, "Cancelled. Nothing was sent.")
         case .silent: return AgentActivityState(.ended, "No speech heard. Nothing was sent.")
-        case .answer(let answer): return answered(AgentVoice.brief(answer), name: name, previews: false)
         case .problem(let problem):
             let text = problem.text(name: name, inApp: true)
             return AgentActivityState(problem == .kept ? .ended : .failed, text.title, hint: text.detail)
         }
-    }
-
-    /// The agent's answer: its words only where the person lets notifications show theirs on a
-    /// locked iPhone.
-    static func answered(_ brief: String, name: String, previews: Bool) -> AgentActivityState {
-        previews ? AgentActivityState(.answer, name, text: brief)
-            : AgentActivityState(.answer, "\(name) answered", hint: "Unlock to read it.")
     }
 
     /// iOS ended herder's time before the last words were written down.
@@ -278,9 +248,9 @@ public final class AgentControl {
         AgentActivityState(.failed, "\(name) may not have your words", hint: "The connection was lost. They are kept in the chat too.")
     }
 
-    /// iOS ended herder's time before the answer came.
-    static func unanswered(name: String) -> AgentActivityState {
-        AgentActivityState(.ended, "Sent to \(name)", hint: "Its answer comes as a notification, and is in the chat.")
+    /// The agent's machine has the message.
+    static func arrived(name: String) -> AgentActivityState {
+        AgentActivityState(.ended, "Sent to \(name)", hint: "Its answer will be in the chat.")
     }
 }
 
@@ -305,10 +275,6 @@ protocol AgentControlPhone: AnyObject {
     /// Ends it with `state`, which stays on the Lock Screen a while.
     func end(_ state: AgentActivityState)
 
-    /// Whether notifications show their words while the iPhone is locked.
-    func showsPreviews() async -> Bool
-    func notify(_ answer: String, from name: String, of agent: SessionKey) async
-
     /// Keeps herder awake in the background for as long as iOS gives it, then calls `over`.
     func stayAwake(_ over: @escaping @MainActor () -> Void)
     /// Lets it sleep, with the client of `fleet`, unless it is on the screen.
@@ -328,8 +294,6 @@ private final class NoPhone: AgentControlPhone {
     func show(_ state: AgentActivityState, name: String, link: URL?) throws { throw Missing() }
     func update(_ state: AgentActivityState) {}
     func end(_ state: AgentActivityState) {}
-    func showsPreviews() async -> Bool { false }
-    func notify(_ answer: String, from name: String, of agent: SessionKey) async {}
     func stayAwake(_ over: @escaping @MainActor () -> Void) {}
     func sleep(_ fleet: Fleet?) {}
 }

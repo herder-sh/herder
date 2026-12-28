@@ -132,25 +132,6 @@ struct RequestAlerts {
         }
     }
 
-    /// Tells of the `answer` of the person's agent, `name`. iOS shows its words on a locked iPhone
-    /// only where the person lets it. A hub's push of the same answer takes its place: both go by
-    /// the session's id. This one has no Reply, which would answer a question of the agent's that
-    /// waits, from a locked iPhone too.
-    func answered(_ answer: String, from name: String, of agent: SessionKey) async {
-        guard enabled else { return }
-        try? await UNUserNotificationCenter.current().add(UNNotificationRequest(
-            identifier: agent.sessionId, content: Self.content(of: answer, from: name, in: agent), trigger: nil))
-    }
-
-    static func content(of answer: String, from name: String, in agent: SessionKey) -> UNNotificationContent {
-        let content = UNMutableNotificationContent()
-        content.title = name
-        content.body = answer
-        content.sound = .default
-        content.threadIdentifier = "\(agent.hostId)/\(agent.sessionId)"
-        return content
-    }
-
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter, willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {

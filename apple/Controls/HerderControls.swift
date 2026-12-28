@@ -40,7 +40,7 @@ struct TalkToAgentControl: ControlWidget {
     }
 }
 
-/// What goes on while you talk to your agent from the control, and its answer.
+/// What goes on while you talk to your agent from the control.
 struct AgentLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: AgentActivityAttributes.self) { context in
