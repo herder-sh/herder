@@ -171,15 +171,8 @@ fn reachable(machines: &[FleetMachine], held: &[String]) -> bool {
 
 /// What the sign-in form says when a browser can reach none of `machines` (see
 /// [`reachable`]), naming the link's hub, the machine with a sign-in pass, when it has a name.
-/// A link that signs in ([`Pasted::through_this_computer`]) may still reach them through
-/// herder on this computer, so it says so.
-fn out_of_reach_words(machines: &[FleetMachine], bridge: bool) -> String {
-    let then = if bridge {
-        "Sign in to reach it through herder on this computer, or give it a wss:// address \
-         (remote access)."
-    } else {
-        "Give it a wss:// address (remote access), or sign in from the herder app."
-    };
+fn out_of_reach_words(machines: &[FleetMachine]) -> String {
+    let then = "Give it a wss:// address (remote access), or sign in from the herder app.";
     let hub = machines.iter().find(|machine| machine.pass.is_some());
     match (hub, machines) {
         (Some(hub), _) => match &hub.name {
@@ -190,10 +183,6 @@ fn out_of_reach_words(machines: &[FleetMachine], bridge: bool) -> String {
             Some(name) => format!("{name} has no address a browser can reach. {then}"),
             None => format!("This machine has no address a browser can reach. {then}"),
         },
-        (None, _) if bridge => "None of these machines has an address a browser can reach. \
-             Sign in to reach them through herder on this computer, or give one a wss:// \
-             address (remote access)."
-            .to_owned(),
         (None, _) => "None of these machines has an address a browser can reach. Give one a \
              wss:// address (remote access), or sign in from the herder app."
             .to_owned(),
@@ -286,8 +275,7 @@ impl Pasted {
                 .map(|machine| named(&machine.hosts, &machine.fingerprint, &machine.name))
                 .collect(),
         };
-        (!reachable(&machines, held))
-            .then(|| out_of_reach_words(&machines, self.through_this_computer()))
+        (!reachable(&machines, held)).then(|| out_of_reach_words(&machines))
     }
 
     /// Whether signing in with what was pasted may reach its machines through herder on this
@@ -576,8 +564,8 @@ mod tests {
             .expect("no address a browser can reach");
         assert_eq!(
             said,
-            "Your hub, vault, has no address a browser can reach. Sign in to reach it through \
-             herder on this computer, or give it a wss:// address (remote access)."
+            "Your hub, vault, has no address a browser can reach. Give it a wss:// address \
+             (remote access), or sign in from the herder app."
         );
         assert!(pasted.through_this_computer());
         // A plain ws:// address away from this computer is no better.

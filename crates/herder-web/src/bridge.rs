@@ -20,10 +20,6 @@ pub const DENIED: &str = "Your browser blocks this page from reaching herder on 
 /// What Safari, which never lets the page reach herder on this computer, says.
 pub const SAFARI: &str = "Open this page in Chrome or Firefox, or use the herder app.";
 
-/// What the page says when herder on this computer didn't carry it to the hub either.
-pub const NOTHING_REACHES: &str =
-    "Open this page on a computer running herder, or set up remote access.";
-
 /// What the sign-in form shows while the browser asks the person.
 pub const ASKING: &str = "Allow this page to reach herder on this computer…";
 
@@ -65,14 +61,10 @@ pub fn through(targets: Vec<FleetMachine>) -> Vec<FleetMachine> {
         .collect()
 }
 
-/// What a sign-in through the bridge says when it failed: reaching nothing means herder on
-/// this computer didn't carry it either.
-pub fn after(err: String) -> String {
-    if err == UNREACHABLE {
-        NOTHING_REACHES.to_owned()
-    } else {
-        err
-    }
+/// Whether a sign-in through the bridge that failed with `err` reached nothing: herder on this
+/// computer didn't carry it either, so the page says the link is out of reach, as P40.30 does.
+pub fn reached_nothing(err: &str) -> bool {
+    err == UNREACHABLE
 }
 
 /// Where the browser's `loopback-network` permission stands for this page.
@@ -234,9 +226,9 @@ mod tests {
     }
 
     #[test]
-    fn reaching_nothing_through_the_bridge_says_where_to_open_the_page() {
-        assert_eq!(after(UNREACHABLE.to_owned()), NOTHING_REACHES);
-        assert_eq!(after("No passkey.".to_owned()), "No passkey.");
+    fn only_reaching_nothing_through_the_bridge_counts_as_out_of_reach() {
+        assert!(reached_nothing(UNREACHABLE));
+        assert!(!reached_nothing("No passkey."));
     }
 
     #[test]
