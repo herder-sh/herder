@@ -2453,6 +2453,37 @@ async fn the_hub_area_holds_devices_machines_and_providers_and_old_places_open_i
     root.remove();
 }
 
+/// The page as `index.html` starts it: it reads the browser's permission for loopback before
+/// it opens the client, then shows the welcome page (or the window, for a profile with
+/// machines).
+#[wasm_bindgen_test]
+async fn the_page_starts() {
+    let body = web_sys::window()
+        .unwrap()
+        .document()
+        .unwrap()
+        .body()
+        .unwrap();
+    let before = body.child_element_count();
+    herder_web::start();
+    let started = js_sys::Date::now();
+    while body
+        .query_selector("textarea#paste, nav.sidebar")
+        .unwrap()
+        .is_none()
+    {
+        assert!(
+            js_sys::Date::now() - started < TIMEOUT.as_millis() as f64,
+            "the page never started"
+        );
+        gloo_timers::future::TimeoutFuture::new(50).await;
+    }
+    // What it mounted goes, so it answers no other test's keys.
+    while body.child_element_count() > before {
+        body.last_element_child().unwrap().remove();
+    }
+}
+
 #[wasm_bindgen_test]
 async fn a_broken_link_says_what_is_wrong_and_where_to_get_a_good_one() {
     // No machine needed: the page reads the link before it reaches anything.
