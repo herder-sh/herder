@@ -1,5 +1,5 @@
 name: blank-repro
-# Throwaway, transcript text disappearing. Never merge.
+# Throwaway, for #1595. Never merge.
 on:
   push:
     branches: [tmp-transcript-blank-repro]
@@ -10,18 +10,18 @@ permissions:
   contents: read
   actions: read
 jobs:
-  repro:
+  hosted:
     runs-on: macos-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [hosted]
-    timeout-minutes: 60
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ github.token }}
+      NEW: d87b35e37795445910791f39e801089a0d565a0a
+      NEW_RUN: 52403219483
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: 94f1808296b0843f7d7ec5153ee015ff262d22bc
+          ref: d87b35e37795445910791f39e801089a0d565a0a
           path: target/pr1534
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -29,33 +29,36 @@ jobs:
           path: ${{ runner.temp }}
           run-id: 52262991985
           github-token: ${{ github.token }}
-      - run: |
+      - name: Bindings for each tree
+        run: |
           tar -xf "$RUNNER_TEMP/bindings.tar"
-          tar -xf "$RUNNER_TEMP/bindings.tar" -C target/pr1534
-          xcodebuild -downloadComponent MetalToolchain
-          mkdir -p target/blank
-      - if: matrix.part == 'ui'
+          mkdir -p target/blank "$RUNNER_TEMP/new"
+          if gh run download "$NEW_RUN" --repo "$GITHUB_REPOSITORY" -n bindings -D "$RUNNER_TEMP/new"; then
+            tar -xf "$RUNNER_TEMP/new/bindings.tar" -C target/pr1534
+          else
+            cd target/pr1534
+            rustup show active-toolchain || rustup toolchain install
+            rustup target add aarch64-apple-ios aarch64-apple-ios-sim aarch64-apple-darwin
+            apple/scripts/build-ffi.sh
+          fi
+      - run: xcodebuild -downloadComponent MetalToolchain
+      - name: The final test on old main and on the new head
         run: |
-          brew install xcodegen
-          apple/scripts/blank-repro.sh "$PWD/target/pr1534"
-      - if: matrix.part == 'hosted'
-        env:
-          HERDER_FAKE_DAEMON: ${{ github.workspace }}/target/debug/examples/fake_daemon
-        run: |
-          for tree in .; do
-            python3 apple/scripts/hosted-blank-probe.py $tree
+          for tree in . target/pr1534; do
+            python3 apple/scripts/insert-new-test.py $tree
             swift build --disable-index-store --package-path $tree/apple/HerderKit --build-tests
           done
-          for i in 1 2; do for tree in .; do
-            log=target/blank/hosted-$i-$(basename "$(cd $tree && pwd)").log
-            swift test --disable-index-store --skip-build --package-path $tree/apple/HerderKit --filter probeBlankAsTheViewShrinks > $log 2>&1 || true
-            echo "RESULT $log"; grep -E "HOSTED|Test run|error:" $log | cut -c1-600 || tail -20 $log
+          echo "trees: $(git rev-parse HEAD) $(git -C target/pr1534 rev-parse HEAD)"
+          for i in 1 2 3; do for tree in . target/pr1534; do
+            log=target/blank/final-$i-$(basename "$(cd $tree && pwd)").log
+            status=0
+            HERDER_FAKE_DAEMON=$(cd $tree && pwd)/target/debug/examples/fake_daemon swift test --disable-index-store --skip-build \
+              --package-path $tree/apple/HerderKit --filter aShorterViewKeepsItsRowsOnScreen > $log 2>&1 || status=$?
+            echo "RESULT $log exit=$status"; grep -E "^STEP|Test run|error:" $log | cut -c1-300 || tail -20 $log
           done; done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
-          name: blank-repro-${{ matrix.part }}-${{ github.run_attempt }}
-          path: |
-            target/blank/*.log
-            target/blank/*-attachments
+          name: final-${{ github.run_attempt }}
+          path: target/blank/*.log
           if-no-files-found: ignore
