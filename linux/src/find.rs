@@ -85,7 +85,7 @@ impl FindBar {
         let entry = gtk::Text::builder()
             .placeholder_text("Find in transcript")
             .hexpand(false)
-            .width_chars(18)
+            .width_chars(10)
             .max_width_chars(26)
             .build();
         let position = gtk::Label::builder()

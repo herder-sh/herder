@@ -512,9 +512,9 @@ fn holding_sender() -> (crate::session_view::Sender, Rc<RefCell<Vec<HeldPrompt>>
     let log = Rc::clone(&held);
     let sender: crate::session_view::Sender =
         Rc::new(move |host_id, command| -> crate::session_view::Reply {
-            assert_eq!(host_id, HostId::new("h1"));
             match command {
                 CommandBody::SendPrompt { text, images, .. } => {
+                    assert_eq!(host_id, HostId::new("h1"));
                     let reply = DeferredReply::new();
                     log.borrow_mut().push(HeldPrompt {
                         text,
@@ -4501,7 +4501,10 @@ fn a_draft_on_the_best_machine_waits_with_why_cancels_and_opens_once_placed() {
     let log = Rc::clone(&sent);
     window.set_sender(Rc::new(move |host, command| {
         // The hub's personal agent is asked for on its own; this test follows the placement.
-        if !matches!(command, CommandBody::GetPersonalAgent) {
+        if !matches!(
+            command,
+            CommandBody::GetPersonalAgent | CommandBody::ListLedger
+        ) {
             log.borrow_mut().push((host, command.clone()));
         }
         Box::pin(async move {
@@ -6184,13 +6187,17 @@ const AGENT_OFF: &str = "the personal agent is off on this hub: an owner turns i
 /// The window over [`crate::screenshots::agent_fleet`], the hub answering
 /// `get_personal_agent` with Juniper, and every command it sends.
 fn agent_window(owner: bool) -> (MainWindow, Sent) {
+    agent_window_with(owner, false)
+}
+
+/// The same, with the integration `on` or not; the agent then follows two sessions.
+fn agent_window_with(owner: bool, on: bool) -> (MainWindow, Sent) {
     use herder_protocol::{PersonalAgent, Role};
     adw::init().expect("libadwaita initializes");
     let window = MainWindow::new(None);
     let sent: Sent = Rc::default();
     let log = Rc::clone(&sent);
-    // Off until an owner turns it on, as on a new hub.
-    let enabled = Rc::new(std::cell::Cell::new(false));
+    let enabled = Rc::new(std::cell::Cell::new(on));
     window.set_sender(Rc::new(move |host_id: HostId, command| {
         log.borrow_mut().push((host_id.clone(), command.clone()));
         if let CommandBody::SetPersonalAgentEnabled { enabled: on } = command {
@@ -6212,6 +6219,9 @@ fn agent_window(owner: bool) -> (MainWindow, Sent) {
                         session: None,
                         waiting: (!on).then(|| AGENT_OFF.to_owned()),
                     },
+                },
+                CommandBody::ListLedger => CommandResult::Ledger {
+                    entries: crate::screenshots::agent_ledger(),
                 },
                 // box is marked 24/7.
                 CommandBody::GetHubWork => CommandResult::HubWork {
@@ -6240,35 +6250,752 @@ fn agent_window(owner: bool) -> (MainWindow, Sent) {
     (window, sent)
 }
 
+fn agent_key() -> SessionKey {
+    SessionKey {
+        host_id: HostId::new("h1"),
+        session_id: SessionId::new("s-agent"),
+    }
+}
+
+/// Folds `bodies` into the session `id` of box, after what [`agent_chat`] recorded.
+fn agent_events(window: &MainWindow, id: &str, seq: u64, bodies: Vec<EventBody>) {
+    let mut update = crate::lists::tests::update(id, bodies);
+    for event in &mut update.events {
+        event.seq += seq;
+    }
+    let key = SessionKey {
+        session_id: SessionId::new(id),
+        ..agent_key()
+    };
+    window.apply(&key, &update);
+    window.flush();
+}
+
+fn agent_question(id: &str, choices: &[&str]) -> EventBody {
+    EventBody::QuestionAsked {
+        question_id: QuestionId::new(id),
+        turn_id: herder_protocol::TurnId::new("t9"),
+        text: "Publish the notes **now**?".into(),
+        choices: choices.iter().map(|c| (*c).to_owned()).collect(),
+        multi_select: false,
+        routed_to: herder_protocol::Route::User,
+        reason: None,
+    }
+}
+
+/// An approval that waits, or a request for a secret.
+fn agent_approval(secret: bool) -> EventBody {
+    let mut body = serde_json::json!({
+        "type": "approval_requested", "approval_id": "a1", "turn_id": "t9",
+        "tool_call_id": "c9", "summary": "Run the tests", "routed_to": "user",
+    });
+    if secret {
+        body["approval_id"] = "a2".into();
+        body["secret_request"] = serde_json::json!({
+            "set": "app", "name": "API_TOKEN", "description": "", "replaces": false,
+        });
+    }
+    serde_json::from_value(body).expect("an approval")
+}
+
+/// The agent's window with the integration on and its recorded chat, not seen yet.
+fn agent_line_window() -> (MainWindow, Sent) {
+    let (window, sent) = agent_window_with(true, true);
+    let (_, key, chat) = agent_chat(true);
+    window.apply(&key, &chat);
+    window.flush();
+    (window, sent)
+}
+
 #[gtk::test]
-fn the_personal_agent_is_pinned_by_name_and_its_helper_is_left_out() {
-    let (window, sent) = agent_window(true);
+fn the_agents_line_is_on_every_page_and_its_row_is_gone() {
+    use crate::lists::Section;
+    use herder_agent_line::Tone;
+    let (window, sent) = agent_line_window();
     assert!(
         sent.borrow()
             .contains(&(HostId::new("hub"), CommandBody::GetPersonalAgent))
     );
-    window.pick_for_test(crate::lists::Section::Chats);
+    let news = [
+        "J",
+        "Juniper",
+        "Yes. Its checklist passed a minute ago, so it can go out as planned.",
+    ];
+    for section in [
+        Section::Board,
+        Section::Chats,
+        Section::Hub,
+        Section::Tasks,
+        Section::Skills,
+        Section::Integrations,
+        Section::Bots(None),
+        Section::Project(herder_protocol::ProjectId::new("github.com/acme/app")),
+    ] {
+        window.pick_for_test(section.clone());
+        window.flush();
+        assert_eq!(window.agent_line().texts(), news, "{section:?}");
+        assert!(window.agent_line().widget().is_mapped(), "{section:?}");
+        assert!(!has(&window.list_texts(), "Juniper"), "{section:?}");
+    }
+    assert_eq!(window.agent_line().looks(), Some((Tone::Primary, None)));
+    // The helper is in no list; the person's own session is.
+    window.pick_for_test(Section::Board);
     window.flush();
     let texts = window.list_texts();
-    assert_eq!(texts.first().map(String::as_str), Some("J"), "{texts:?}");
-    assert_eq!(texts[1], "Juniper");
-    assert!(has(&texts, "Runs your work"), "{texts:?}");
-    window.pick_for_test(crate::lists::Section::Board);
-    window.flush();
-    let texts = window.list_texts();
-    assert_eq!(texts.first().map(String::as_str), Some("J"), "{texts:?}");
-    assert_eq!(texts[1], "Juniper");
-    assert!(has(&texts, "Dark theme for settings"), "{texts:?}");
-    // The session's summary, under its title.
-    assert!(has(&texts, "Adds a dark theme"), "{texts:?}");
     assert!(!has(&texts, "Fix the settings padding"), "{texts:?}");
-    // It keeps its place while the hub is away.
+    assert!(has(&texts, "Dark theme for settings"), "{texts:?}");
+    // The line keeps what it last knew while the hub is away.
     let (mut fleet, _) = crate::screenshots::agent_fleet();
-    fleet.retain(|machine| machine.hosts.is_empty());
+    fleet[1].connection = herder_client_core::ConnectionState::Connecting;
     window.show_machines(&fleet);
     window.flush();
-    let texts = window.list_texts();
-    assert_eq!(texts[..2], ["J".to_owned(), "Juniper".to_owned()]);
+    assert_eq!(window.agent_line().texts(), news);
+}
+
+#[gtk::test]
+fn the_line_follows_the_integration_alone() {
+    let (window, _) = agent_window(true);
+    // Off, an agent that still runs keeps its line: its requests stay in reach.
+    assert_eq!(window.agent_line().texts()[..2], ["J", "Juniper"]);
+    let (mut fleet, _) = crate::screenshots::agent_fleet();
+    for machine in &mut fleet {
+        machine
+            .sessions
+            .retain(|head| head.session_id.as_str() == "s-theme");
+    }
+    window.show_machines(&fleet);
+    window.flush();
+    assert!(window.agent_line().texts().is_empty());
+    window.act("win.agent-chat");
+    assert!(!window.agent_chat().is_open(), "nothing opens without it");
+    let agent = |enabled, waiting: Option<&str>| herder_protocol::PersonalAgent {
+        enabled,
+        name: "Juniper".into(),
+        named: true,
+        default_name: "Collie".into(),
+        prompt: String::new(),
+        session: None,
+        waiting: waiting.map(Into::into),
+    };
+    window.took_agent(Some(agent(true, None)));
+    window.flush();
+    window.act("win.agent-chat");
+    assert!(window.agent_chat().is_open());
+    // Turned off again, both go.
+    window.took_agent(Some(agent(false, None)));
+    window.flush();
+    assert!(window.agent_line().texts().is_empty());
+    assert!(!window.agent_chat().is_open());
+}
+
+#[gtk::test]
+fn the_line_says_what_the_agent_follows_and_asks_again_as_its_turn_ends() {
+    let (window, sent) = agent_line_window();
+    let asks = || {
+        let sent = sent.borrow();
+        let asked = sent
+            .iter()
+            .filter(|(_, command)| matches!(command, CommandBody::ListLedger));
+        asked.count()
+    };
+    settle(Duration::from_millis(100));
+    let before = asks();
+    window.flush();
+    assert_eq!(asks(), before, "no turn ended");
+    let turn_id = herder_protocol::TurnId::new("t9");
+    agent_events(
+        &window,
+        "s-agent",
+        30,
+        vec![
+            EventBody::TurnStarted {
+                turn_id: turn_id.clone(),
+            },
+            EventBody::TurnCompleted {
+                turn_id,
+                usage: None,
+            },
+        ],
+    );
+    until("one more ask", || asks() == before + 1);
+    // Opened and closed, the chat is seen: no news stands before it.
+    window.act("win.agent-chat");
+    window.act("win.agent-chat");
+    settle(Duration::from_millis(50));
+    assert_eq!(
+        window.agent_line().texts(),
+        ["J", "Juniper", "Following 2 sessions"]
+    );
+}
+
+#[gtk::test]
+fn a_question_is_answered_in_the_line() {
+    use herder_agent_line::{Badge, Tone};
+    let (window, sent) = agent_line_window();
+    // A helper's that reached the person, which goes back to the helper.
+    agent_events(
+        &window,
+        "s-helper",
+        1,
+        vec![agent_question("q1", &["Publish", "Wait"])],
+    );
+    assert_eq!(
+        window.agent_line().texts(),
+        [
+            "J",
+            "!",
+            "Juniper",
+            "Publish the notes now?",
+            "Publish",
+            "Wait"
+        ]
+    );
+    assert_eq!(
+        window.agent_line().looks(),
+        Some((Tone::Attention, Some(Badge::NeedsYou)))
+    );
+    // The badge sits on the mark's corner, and leaves the mark to be seen.
+    crate::theme::load();
+    settle(Duration::from_millis(100));
+    let mut labels: Vec<gtk::Label> = Vec::new();
+    crate::window::find_all_for_test(window.agent_line().widget().upcast_ref(), &mut labels);
+    let badge = labels
+        .iter()
+        .find(|label| label.text() == "!")
+        .expect("the badge");
+    let least = badge.measure(gtk::Orientation::Horizontal, -1).0;
+    assert!(least <= 14, "the badge is {least} wide");
+    window.agent_line().click(Some("Wait"));
+    assert!(!window.agent_chat().is_open());
+    let answer = CommandBody::AnswerQuestion {
+        session_id: SessionId::new("s-helper"),
+        question_id: QuestionId::new("q1"),
+        answer: Answer::Choice { index: 1 },
+        images: Vec::new(),
+        files: Vec::new(),
+    };
+    assert!(sent.borrow().contains(&(HostId::new("h1"), answer)));
+    // Its own goes first, and opens the chat when it takes more than a choice of two.
+    agent_events(
+        &window,
+        "s-agent",
+        30,
+        vec![agent_question("q2", &["Yes", "No", "Later"])],
+    );
+    assert_eq!(
+        window.agent_line().texts().last().map(String::as_str),
+        Some("Answer")
+    );
+    window.agent_line().click(Some("Answer"));
+    assert!(window.agent_chat().is_open());
+    assert_eq!(
+        window.agent_chat().view().bottom_child().as_deref(),
+        Some("request")
+    );
+}
+
+#[gtk::test]
+fn the_chat_opens_and_closes_with_the_line_the_shortcut_and_escape() {
+    let (window, _) = agent_line_window();
+    let chat = window.agent_chat();
+    window.agent_line().click(None);
+    settle(Duration::from_millis(200));
+    assert!(chat.is_open() && chat.has_focus());
+    assert!(has(
+        &chat.view().transcript_texts(),
+        "The padding fix is merged"
+    ));
+    let (texts, agent) = chat.view().header_for_test();
+    assert!(agent);
+    assert_eq!(
+        texts[..3],
+        ["J", "Juniper", "Your agent · All machines"].map(str::to_owned)
+    );
+    // Over the session list, at its size.
+    let root = window.root();
+    let place = || chat.widget().compute_bounds(&root).expect("its place");
+    until("the chat's place", || {
+        chat.widget().queue_draw();
+        place().width() > 2.0
+    });
+    let bounds = place();
+    assert_eq!((bounds.width(), bounds.x()), (356.0, 8.0));
+    assert!(bounds.height() <= 580.0 && bounds.y() >= 0.0, "{bounds:?}");
+    window.agent_line().click(None);
+    assert!(!chat.is_open());
+    window.act("win.agent-chat");
+    assert!(chat.is_open());
+    window.press_escape();
+    assert!(!chat.is_open());
+    window.act("win.agent-chat");
+    chat.click("Close");
+    assert!(!chat.is_open());
+    // Unsent words are the session's own, in full and back.
+    window.act("win.agent-chat");
+    chat.view().type_prompt("Is it");
+    chat.click("Open in full");
+    assert!(!chat.is_open() && window.shows_session());
+    assert_eq!(window.session_view().key(), Some(agent_key()));
+    assert_eq!(window.session_view().composer_for_test().0, "Is it");
+    window.act("win.agent-chat");
+    window.agent_line().click(None);
+    assert!(!chat.is_open(), "it is open in full already");
+    window.pick_for_test(crate::lists::Section::Hub);
+    window.act("win.agent-chat");
+    assert_eq!(chat.view().composer_for_test().0, "Is it");
+    assert_eq!(window.session_view().composer_for_test().0, "");
+    window.press_escape();
+    assert_eq!(window.session_view().composer_for_test().0, "Is it");
+}
+
+#[gtk::test]
+fn the_chat_opens_at_its_latest_message() {
+    let (window, _) = agent_line_window();
+    window.set_size(1200, 440);
+    window.pick_for_test(crate::lists::Section::Hub);
+    settle(Duration::from_millis(300));
+    for time in ["first", "second"] {
+        window.act("win.agent-chat");
+        let chat = window.agent_chat();
+        until(&format!("the chat's end, the {time} time"), || {
+            chat.widget().queue_draw();
+            chat.view().below_end() == Some(0.0)
+        });
+        window.act("win.agent-chat");
+    }
+}
+
+#[gtk::test]
+fn in_a_narrow_window_the_line_is_the_mark_and_text_and_the_chat_a_sheet() {
+    let (window, _) = agent_line_window();
+    agent_events(
+        &window,
+        "s-agent",
+        30,
+        vec![agent_question("q1", &["Publish", "Wait"])],
+    );
+    let wide = window.agent_line().texts();
+    assert_eq!(wide[4..], ["Publish", "Wait"]);
+    window.set_size(700, 760);
+    let narrow = ["J", "!", "Publish the notes now?"];
+    until("the narrow line", || {
+        window.agent_line().widget().queue_draw();
+        window.agent_line().texts() == narrow
+    });
+    window.agent_line().click(None);
+    let chat = window.agent_chat();
+    let root = window.root();
+    // Nearly the full height, and wider than over a list.
+    until("the sheet", || {
+        chat.widget().queue_draw();
+        let place = chat.widget().compute_bounds(&root).expect("its place");
+        place.height() > 640.0 && place.width() > 500.0 && place.x() >= 8.0
+    });
+    // Neither keeps the window from being as narrow as it may be.
+    let parts: [&gtk::Widget; 2] = [
+        window.agent_line().widget().upcast_ref(),
+        chat.widget().upcast_ref(),
+    ];
+    for part in parts {
+        let least = part.measure(gtk::Orientation::Horizontal, -1).0;
+        assert!(least <= 360, "{} needs {least}", part.type_());
+    }
+    window.set_size(1200, 760);
+    until("the wide line", || {
+        window.agent_line().widget().queue_draw();
+        window.agent_line().texts() == wide
+    });
+}
+
+/// The widgets under `widget` that need more than `width`, to name what does not fit.
+fn too_wide(widget: &gtk::Widget, width: i32, out: &mut Vec<String>) {
+    let mut child = widget.first_child();
+    while let Some(widget) = child {
+        let least = widget.measure(gtk::Orientation::Horizontal, -1).0;
+        if widget.get_visible() && least > width {
+            let classes = widget.css_classes();
+            out.push(format!("{} {classes:?} {least}", widget.type_()));
+            too_wide(&widget, width, out);
+        }
+        child = widget.next_sibling();
+    }
+}
+
+#[gtk::test]
+fn the_chat_fits_its_width_whatever_it_shows() {
+    let (window, _) = agent_line_window();
+    crate::theme::load();
+    window.act("win.agent-chat");
+    settle(Duration::from_millis(100));
+    let fits = |what: &str| {
+        let mut wide = Vec::new();
+        too_wide(window.agent_chat().widget().upcast_ref(), 354, &mut wide);
+        assert!(wide.is_empty(), "{what}: {wide:#?}");
+    };
+    fits("the composer");
+    agent_events(
+        &window,
+        "s-agent",
+        30,
+        vec![agent_question("q", &["Publish", "Wait"])],
+    );
+    fits("a question");
+}
+
+#[gtk::test]
+fn the_chat_tells_the_agent_of_the_page_behind_it() {
+    use crate::lists::Section;
+    let (window, sent) = agent_line_window();
+    let (mut fleet, _) = crate::screenshots::agent_fleet();
+    let project = crate::lists::tests::project("github.com/acme/app", "app");
+    fleet[0].projects.push(project);
+    window.show_machines(&fleet);
+    let view = window.agent_chat().view().clone();
+    let about = || view.composer_for_test().2;
+    window.act("win.agent-chat");
+    assert_eq!(view.composer_for_test().1, "Message Juniper");
+    assert_eq!(about(), None, "on the Board");
+    window.pick_for_test(Section::Chats);
+    assert_eq!(about(), None, "on Chats");
+    window.pick_for_test(Section::Hub);
+    assert_eq!(about().as_deref(), Some("About: Hub"));
+    window.open_machine(&HostId::new("h1"));
+    settle(Duration::from_millis(400));
+    assert_eq!(about().as_deref(), Some("About: box"));
+    window.pick_for_test(Section::Project(herder_protocol::ProjectId::new(
+        "github.com/acme/app",
+    )));
+    assert_eq!(about().as_deref(), Some("About: app"));
+    let theme = SessionKey {
+        session_id: SessionId::new("s-theme"),
+        ..agent_key()
+    };
+    window.open(&theme);
+    window.show_session_for_test();
+    let session = Some("About: Dark theme for settings".to_owned());
+    assert_eq!(about(), session);
+    let prompts = || -> Vec<String> {
+        let sent = sent.borrow();
+        let texts = sent.iter().filter_map(|(_, command)| match command {
+            CommandBody::SendPrompt { text, .. } => Some(text.clone()),
+            _ => None,
+        });
+        texts.collect()
+    };
+    view.submit("Is it nearly done?");
+    assert_eq!(
+        prompts(),
+        ["Is it nearly done?\n\n(On screen in herder: Dark theme for settings)"]
+    );
+    // Taken off, it stays off until another page shows.
+    view.remove_about();
+    assert_eq!(about(), None);
+    window.flush();
+    assert_eq!(about(), None);
+    // Neither is it back when the page is renamed.
+    for head in fleet.iter_mut().flat_map(|machine| &mut machine.sessions) {
+        if head.session_id == theme.session_id {
+            head.title = Some("Dark theme".into());
+        }
+    }
+    window.show_machines(&fleet);
+    window.flush();
+    assert_eq!(about(), None);
+    view.submit("And then?");
+    assert_eq!(prompts()[1], "And then?");
+    window.pick_for_test(Section::Hub);
+    assert_eq!(about().as_deref(), Some("About: Hub"));
+    window.open(&theme);
+    assert_eq!(about().as_deref(), Some("About: Dark theme"));
+    // A command goes as it is.
+    view.submit("/compact");
+    assert_eq!(prompts()[2], "/compact");
+    // Not over the agent's own session.
+    window.open(&agent_key());
+    assert_eq!(about(), None);
+}
+
+#[gtk::test]
+fn words_written_while_no_agent_runs_wait_in_the_next_ones_composer() {
+    let (window, sent) = agent_window_with(true, true);
+    let (fleet, _) = crate::screenshots::agent_fleet();
+    let without = |waiting: Option<&str>| {
+        let mut fleet = fleet.clone();
+        for machine in &mut fleet {
+            machine
+                .sessions
+                .retain(|head| head.session_id.as_str() == "s-theme");
+        }
+        window.show_machines(&fleet);
+        settle(Duration::from_millis(200));
+        window.took_agent(Some(herder_protocol::PersonalAgent {
+            enabled: true,
+            name: "Juniper".into(),
+            named: true,
+            default_name: "Collie".into(),
+            prompt: String::new(),
+            session: None,
+            waiting: waiting.map(Into::into),
+        }));
+        window.flush();
+    };
+    window.act("win.agent-chat");
+    window.agent_chat().view().type_prompt("First,");
+    // Its session goes while the chat is open: the words stay before the person.
+    without(None);
+    assert_eq!(window.agent_line().texts(), ["J", "Juniper", "Starting…"]);
+    without(Some("no machine marked 24/7 is online"));
+    let chat = window.agent_chat();
+    assert!(chat.is_open());
+    let texts = chat.texts();
+    assert!(
+        has(&texts, "Waiting: no machine marked 24/7 is online"),
+        "{texts:?}"
+    );
+    assert!(
+        has(&texts, "What you write is kept until Juniper runs."),
+        "{texts:?}"
+    );
+    assert_eq!(chat.words(), "First,");
+    chat.set_words("First, look at the tests.");
+    let prompts = sent.borrow().len();
+    window.show_machines(&fleet);
+    window.flush();
+    assert_eq!(
+        chat.view().composer_for_test().0,
+        "First, look at the tests."
+    );
+    assert_eq!(chat.words(), "");
+    settle(Duration::from_millis(50));
+    assert_eq!(window.kept_words(), "First, look at the tests.");
+    // The same with the session open in full, whose page closes; an image waits too.
+    window.act("win.agent-chat");
+    window.open(&agent_key());
+    let view = window.session_view();
+    view.attach_image(crate::images::tests::png(8, 8, 0xff00_00ff));
+    until("the image", || view.attached().len() == 1);
+    without(None);
+    assert!(!chat.is_open());
+    assert_eq!(chat.words(), "First, look at the tests.");
+    window.show_machines(&fleet);
+    window.flush();
+    window.open(&agent_key());
+    assert_eq!(view.composer_for_test().0, "First, look at the tests.");
+    assert_eq!(view.attached().len(), 1);
+    let sent = sent.borrow();
+    assert!(
+        !sent[prompts..]
+            .iter()
+            .any(|(_, command)| matches!(command, CommandBody::SendPrompt { .. })),
+        "the person sends them"
+    );
+}
+
+/// Shows the agent's chat over the session `s-theme` open in full.
+fn chat_over_another_session() -> (MainWindow, Sent, SessionKey) {
+    let (window, sent) = agent_line_window();
+    let theme = SessionKey {
+        session_id: SessionId::new("s-theme"),
+        ..agent_key()
+    };
+    window.open(&theme);
+    window.show_session_for_test();
+    window.act("win.agent-chat");
+    settle(Duration::from_millis(200));
+    (window, sent, theme)
+}
+
+#[gtk::test]
+fn a_request_takes_no_keyboard_across_the_agents_chat() {
+    let (window, _, _) = chat_over_another_session();
+    let chat = window.agent_chat();
+    chat.focus();
+    assert!(chat.has_focus());
+    // The session behind asks: the next letters still go to the agent.
+    for (id, body) in [
+        ("s-theme", agent_approval(false)),
+        ("s-theme", agent_approval(true)),
+        ("s-theme", agent_question("q1", &["Yes", "No"])),
+    ] {
+        agent_events(&window, id, 60, vec![body]);
+        settle(Duration::from_millis(100));
+        assert!(chat.has_focus(), "{id}");
+    }
+    // The other way, the agent's does not take it from a session written to.
+    let (window, _, _) = chat_over_another_session();
+    window.session_view().focus();
+    agent_events(&window, "s-agent", 30, vec![agent_approval(true)]);
+    settle(Duration::from_millis(100));
+    let chat = window.agent_chat();
+    assert_eq!(chat.view().bottom_child().as_deref(), Some("request"));
+    assert!(!chat.has_focus());
+}
+
+#[gtk::test]
+fn an_approval_is_reviewed_in_the_chat() {
+    let (window, _) = agent_line_window();
+    agent_events(&window, "s-agent", 30, vec![agent_approval(false)]);
+    assert_eq!(
+        window.agent_line().texts(),
+        ["J", "!", "Juniper", "Needs your approval", "Review"]
+    );
+    window.agent_line().click(Some("Review"));
+    assert!(window.agent_chat().is_open());
+    let view = window.agent_chat().view();
+    assert_eq!(view.bottom_child().as_deref(), Some("request"));
+}
+
+#[gtk::test]
+fn an_answer_refused_in_the_line_can_be_given_again() {
+    let (window, _) = agent_line_window();
+    let answers = Rc::new(std::cell::Cell::new(0));
+    let count = Rc::clone(&answers);
+    window.set_sender(Rc::new(move |_, command| {
+        let answer = matches!(command, CommandBody::AnswerQuestion { .. });
+        if answer {
+            count.set(count.get() + 1);
+        }
+        Box::pin(async move {
+            match answer {
+                true => Err("the machine is away".to_owned()),
+                false => Ok(CommandResult::Applied),
+            }
+        })
+    }));
+    agent_events(
+        &window,
+        "s-agent",
+        30,
+        vec![agent_question("q1", &["Publish", "Wait"])],
+    );
+    window.agent_line().click(Some("Publish"));
+    settle(Duration::from_millis(100));
+    assert!(has(&window.window_texts(), "the machine is away"));
+    window.agent_line().click(Some("Publish"));
+    settle(Duration::from_millis(50));
+    assert_eq!(answers.get(), 2);
+}
+
+#[gtk::test]
+fn a_prompt_to_the_agent_goes_with_the_person_from_its_chat_to_full() {
+    let (window, _) = agent_line_window();
+    window.pick_for_test(crate::lists::Section::Hub);
+    window.act("win.agent-chat");
+    let chat = window.agent_chat();
+    let full = window.session_view();
+    // An image that still loads arrives where the words went, and is waited for there.
+    let arrives = Rc::new(std::cell::Cell::new(false));
+    let arrived = Rc::clone(&arrives);
+    chat.view().type_prompt("Look");
+    chat.view().attach_loading(async move {
+        while !arrived.get() {
+            glib::timeout_future(Duration::from_millis(5)).await;
+        }
+        crate::images::tests::png(8, 8, 0xff00_00ff)
+    });
+    let (sender, held) = holding_sender();
+    window.set_sender(sender);
+    chat.click("Open in full");
+    assert_eq!(full.prompt(), "Look");
+    full.press_in_prompt(gdk::Key::Return);
+    assert!(held.borrow().is_empty(), "it waits for its image");
+    arrives.set(true);
+    until("the prompt with its image", || held.borrow().len() == 1);
+    assert_eq!(held.borrow()[0].images.len(), 1);
+    assert!(chat.view().attached().is_empty());
+
+    // Two sent from the chat and refused once it is closed come back in full, as typed.
+    window.pick_for_test(crate::lists::Section::Hub);
+    window.act("win.agent-chat");
+    chat.view().submit("One.");
+    chat.view().submit("Two.");
+    until("both sent", || held.borrow().len() == 3);
+    assert_eq!(held.borrow()[1].text, "One.\n\n(On screen in herder: Hub)");
+    chat.click("Open in full");
+    full.type_prompt("Since.");
+    // The later one first: they still come back as they were sent, before what is new.
+    for at in [2, 1] {
+        let refusal = Err("the session is archived".to_owned());
+        held.borrow()[at].reply.answer(refusal);
+    }
+    until("both back", || full.prompt() == "One.\n\nTwo.\n\nSince.");
+    assert!(has(&window.window_texts(), "the session is archived"));
+}
+
+#[gtk::test]
+fn a_prompt_goes_after_its_image_loaded_for_an_agent_that_moved() {
+    let (window, _) = agent_line_window();
+    window.act("win.agent-chat");
+    let view = window.agent_chat().view().clone();
+    view.type_prompt("Look");
+    view.attach_loading(std::future::pending());
+    // The agent carries on in another session: that image does not come there.
+    let (mut fleet, _) = crate::screenshots::agent_fleet();
+    for head in fleet.iter_mut().flat_map(|machine| &mut machine.sessions) {
+        if head.personal_agent.is_some() {
+            head.session_id = SessionId::new("s-agent-2");
+        }
+    }
+    window.show_machines(&fleet);
+    window.flush();
+    let key = view.key().expect("the new session");
+    assert_eq!(key.session_id.as_str(), "s-agent-2");
+    assert_eq!(view.prompt(), "Look");
+    let (sender, held) = holding_sender();
+    window.set_sender(sender);
+    view.press_in_prompt(gdk::Key::Return);
+    until("the prompt sent", || held.borrow().len() == 1);
+}
+
+#[gtk::test]
+fn the_next_request_in_the_chat_takes_the_keyboard_from_the_one_answered() {
+    let (window, _, _) = chat_over_another_session();
+    let both = ["q1", "q2"].map(|id| agent_question(id, &["Yes", "No"]));
+    agent_events(&window, "s-agent", 30, both.to_vec());
+    let chat = window.agent_chat();
+    chat.focus();
+    settle(Duration::from_millis(100));
+    assert!(chat.has_focus());
+    let answered = EventBody::QuestionAnswered {
+        question_id: QuestionId::new("q1"),
+        answer: Answer::Choice { index: 0 },
+        answered_by: herder_protocol::Answerer::User,
+    };
+    agent_events(&window, "s-agent", 32, vec![answered]);
+    settle(Duration::from_millis(100));
+    assert_eq!(chat.view().bottom_child().as_deref(), Some("request"));
+    assert!(chat.has_focus());
+}
+
+#[gtk::test]
+fn the_agents_unsent_words_are_kept_until_they_go() {
+    let (window, _) = agent_line_window();
+    window.act("win.agent-chat");
+    let chat = window.agent_chat();
+    chat.view().type_prompt("Not yet");
+    settle(Duration::from_millis(50));
+    assert_eq!(window.kept_words(), "Not yet");
+    window.press_escape();
+    settle(Duration::from_millis(50));
+    assert_eq!(window.kept_words(), "Not yet", "the chat closed");
+    window.open(&agent_key());
+    window.session_view().submit("Now");
+    settle(Duration::from_millis(50));
+    assert_eq!(window.kept_words(), "");
+}
+
+#[gtk::test]
+fn what_the_device_keeps_of_the_agent_survives_a_launch() {
+    use crate::agent_line::Kept;
+    let dir = tempfile::tempdir().expect("a directory");
+    let file = dir.path().join("herder-gtk").join("agent.ini");
+    let mut kept = Kept::load(file.clone());
+    assert!(kept.seen.is_none() && kept.words.is_empty());
+    kept.seen = Some(herder_agent_line::Seen::met(SessionId::new("s"), 7));
+    kept.words = "Two\nlines; = and signs".into();
+    kept.save();
+    let again = Kept::load(file);
+    assert_eq!((again.seen, again.words), (kept.seen, kept.words));
 }
 
 #[gtk::test]
@@ -6335,33 +7062,6 @@ fn a_rename_on_another_device_asks_the_hub_again() {
     head.expect("the agent").title = Some("Heron".into());
     window.show_machines(&fleet);
     assert_eq!(asks(), before + 1);
-}
-
-#[gtk::test]
-fn a_search_finds_the_agent_by_its_name_whatever_its_session_is_titled() {
-    let (window, _) = agent_window(true);
-    let (mut fleet, key, _) = crate::screenshots::agent_chat(true);
-    let head = fleet[0]
-        .sessions
-        .iter_mut()
-        .find(|head| head.session_id == key.session_id);
-    head.expect("the agent").title = Some("Merge two PRs".into());
-    window.show_machines(&fleet);
-    settle(Duration::from_millis(200));
-    window.search_for("junip");
-    window.flush();
-    assert!(
-        has(&window.list_texts(), "Juniper"),
-        "{:?}",
-        window.list_texts()
-    );
-    window.search_for("no such words");
-    window.flush();
-    assert!(
-        !has(&window.list_texts(), "Juniper"),
-        "{:?}",
-        window.list_texts()
-    );
 }
 
 #[gtk::test]

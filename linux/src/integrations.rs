@@ -842,7 +842,7 @@ struct State {
     /// The person's agent on the hub it lives on, as that hub last answered; `None` while
     /// asking.
     agent: Option<(HostId, Option<Result<PersonalAgent, String>>)>,
-    /// Told each answer about the person's agent, so the pinned row follows.
+    /// Told each answer about the person's agent, so its line follows.
     on_agent: Option<Rc<dyn Fn(PersonalAgent)>>,
     /// Opens a machine's page, from the 24/7 machines.
     open_machine: Option<crate::always_on::OpenMachine>,
@@ -1164,7 +1164,7 @@ impl IntegrationsPage {
         self.redraw();
     }
 
-    /// What is told each answer about the person's agent: the window, for its pinned row.
+    /// What is told each answer about the person's agent: the window, for its line.
     pub fn set_on_agent(&self, on_agent: Rc<dyn Fn(PersonalAgent)>) {
         self.state.borrow_mut().on_agent = Some(on_agent);
     }

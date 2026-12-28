@@ -1,8 +1,7 @@
 //! The signed-in person's personal agent (`docs/specs/personal-agent.md`), as the Mac's
-//! `PersonalAgentRow`, `HelperCard`, `PersonalAgentSection` and `PersonalAgentPage`: pinned at
-//! the top of the Board and the chats under its name, its hidden helpers as cards in its
-//! transcript that open and promote, on a hub's page the agent's name, and the Personal agent
-//! integration's page: on or off, for owners the hub's default name and agent prompt, and
+//! `HelperCard`, `PersonalAgentSection` and `PersonalAgentPage`: its mark, its hidden helpers as
+//! cards in its transcript that open and promote, on a hub's page the agent's name, and the
+//! Personal agent integration's page: on or off, for owners the hub's default name and agent prompt, and
 //! the hub's 24/7 machines.
 //!
 //! The agent's session is the newest live one a machine lists as the person's agent
@@ -17,11 +16,10 @@ use adw::prelude::*;
 use gtk::glib;
 use herder_client_core::{ConnectionState, Machine};
 use herder_protocol::{
-    CommandBody, CommandResult, HostId, PersonalAgent, Role, SessionHead, SessionId, SessionStatus,
+    CommandBody, CommandResult, HostId, PersonalAgent, Role, SessionHead, SessionId,
 };
 
 use crate::children::Progress;
-use crate::lists::Task;
 use crate::session_view::Sender;
 use crate::transcript::{hbox, vbox};
 
@@ -36,20 +34,6 @@ pub fn hub(machines: &[Machine]) -> Option<&Machine> {
             && machine.person_id.is_some()
             && machine.connection == ConnectionState::Connected
     })
-}
-
-/// The pinned row's second line: why no agent runs, else what it is about, else what it is
-/// doing.
-pub fn line(task: Option<&Task>, waiting: Option<&str>) -> String {
-    match (task, waiting) {
-        (None, Some(waiting)) => format!("Waiting: {waiting}"),
-        (Some(task), _) => task
-            .summary
-            .clone()
-            .filter(|summary| !summary.is_empty())
-            .unwrap_or_else(|| task.activity.clone()),
-        (None, None) => "Starting…".to_owned(),
-    }
 }
 
 /// The agent's mark, wherever it is named: a filled round letter in the accent, where an
@@ -87,64 +71,6 @@ pub fn mark(name: &str, size: i32, state: Option<(&str, &str, &str)>) -> gtk::Ov
         mark.add_overlay(&state);
     }
     mark
-}
-
-/// The agent pinned at the top of the list, as a card of one row: its name, and
-/// [`line`]. The caller opens its session when the row is activated.
-// screen: personal-agent-row
-pub fn row(name: &str, task: Option<&Task>, waiting: Option<&str>, open: bool) -> gtk::ListBox {
-    let card = gtk::ListBox::builder()
-        .selection_mode(gtk::SelectionMode::None)
-        .css_classes(["task-card", "personal-agent"])
-        .build();
-    let row = hbox(10);
-    row.add_css_class("task-row");
-    // Only what its person should see to: that it works on its own is not news.
-    let state = task.and_then(|task| match task.status {
-        _ if task.waiting => Some(("◉", "Needs you", "state-attention")),
-        SessionStatus::NeedsYou => Some(("◉", "Needs you", "state-attention")),
-        SessionStatus::NeedsLogin => Some(("⚿", "Needs sign-in", "state-error")),
-        SessionStatus::Error => Some(("✗", "Error", "state-error")),
-        _ => None,
-    });
-    row.append(&mark(name, 32, state));
-    let text = vbox(2);
-    text.set_hexpand(true);
-    let top = hbox(8);
-    let title = gtk::Label::builder()
-        .label(name)
-        .xalign(0.0)
-        .hexpand(true)
-        .ellipsize(gtk::pango::EllipsizeMode::End)
-        .css_classes(["row-title"])
-        .build();
-    top.append(&title);
-    let tag = gtk::Label::new(Some("Your agent"));
-    tag.add_css_class("meta");
-    top.append(&tag);
-    text.append(&top);
-    let second = gtk::Label::builder()
-        .label(line(task, waiting))
-        .xalign(0.0)
-        .ellipsize(gtk::pango::EllipsizeMode::End)
-        .single_line_mode(true)
-        .css_classes(["activity"])
-        .build();
-    if task.is_none() {
-        second.add_css_class("attention");
-    }
-    text.append(&second);
-    row.append(&text);
-    let item = gtk::ListBoxRow::builder()
-        .child(&row)
-        .activatable(task.is_some())
-        .tooltip_text(name)
-        .build();
-    if open {
-        item.add_css_class("open");
-    }
-    card.append(&item);
-    card
 }
 
 /// What a helper's card is drawn from beyond its entry: its status, title and summary.
@@ -196,10 +122,17 @@ pub fn helper_card(
     );
     let line = hbox(5);
     line.add_css_class("caption");
-    line.append(&gtk::Label::new(Some("Helper")));
+    line.append(
+        &gtk::Label::builder()
+            .label("Helper")
+            .ellipsize(gtk::pango::EllipsizeMode::End)
+            .build(),
+    );
     line.append(&gtk::Label::new(Some("·")));
     let label = gtk::Label::new(Some(state.label()));
     label.add_css_class(state.class());
+    // Between its buttons in the agent's chat there is little room.
+    label.set_ellipsize(gtk::pango::EllipsizeMode::End);
     line.append(&label);
     texts.append(&line);
     if let Some(summary) = head.and_then(|head| head.summary.as_ref()) {
@@ -243,7 +176,7 @@ pub struct Settings {
 struct SettingsState {
     hub: HostId,
     sender: Option<Sender>,
-    /// Told each answer of the hub, so the pinned row says the new name.
+    /// Told each answer of the hub, so the line says the new name.
     on_agent: Option<Rc<dyn Fn(PersonalAgent)>>,
 }
 
@@ -360,8 +293,8 @@ fn show_error(label: &gtk::Label, error: &str) {
 }
 
 /// What the Personal agent integration's page says it is.
-pub const ABOUT: &str = "Each person on the hub gets one chat, their personal agent, pinned at the top of \
-                         their sessions. It starts and follows their work in herder, and answers \
+pub const ABOUT: &str = "Each person on the hub gets one chat, their personal agent, on the line at the \
+                         foot of every page. It starts and follows their work in herder, and answers \
                          them in Slack and Telegram.";
 /// What its 24/7 machines are for.
 pub const MACHINES_CAPTION: &str =

@@ -3591,6 +3591,27 @@ pub fn agent_fleet() -> (Vec<Machine>, Vec<(SessionKey, SessionUpdate)>) {
     (vec![paired, hub], updates)
 }
 
+/// The agent's ledger: two sessions on work that goes on, one on work that is done.
+pub fn agent_ledger() -> Vec<herder_protocol::LedgerEntry> {
+    [
+        ("The settings padding", "active", "s-helper"),
+        ("A dark theme", "blocked", "s-theme"),
+        ("The release notes", "done", "s-notes"),
+    ]
+    .map(|(goal, status, session)| {
+        serde_json::from_value(serde_json::json!({
+            "entry_id": session,
+            "goal": goal,
+            "status": status,
+            "sessions": [{ "session_id": session, "host_id": "h1" }],
+            "created_at": "2026-12-01T09:00:00Z",
+            "updated_at": "2026-12-01T09:00:00Z",
+        }))
+        .expect("an entry")
+    })
+    .to_vec()
+}
+
 /// The fleet with a longer chat between ann and the agent, among notes to the agent (P39.15).
 /// Without `personal`, its chat shows everything, as any session's does.
 pub fn agent_chat(personal: bool) -> (Vec<Machine>, SessionKey, SessionUpdate) {
@@ -3644,6 +3665,153 @@ fn agent_chat_screenshots() {
         settle(Duration::from_millis(1000));
         capture(&window.root(), &dir.join(format!("linux-{name}.png")));
     }
+}
+
+/// The agent's line and chat (P39.24), dark and light:
+/// `cargo test -p herder-gtk agent_line_screenshots -- --ignored` writes them to
+/// `docs/screenshots/p39-24/`.
+#[gtk::test]
+#[ignore = "writes the PR's screenshots; needs a display"]
+fn agent_line_screenshots_dark() {
+    agent_line_shots(adw::ColorScheme::ForceDark, "dark");
+}
+
+#[gtk::test]
+#[ignore = "writes the PR's screenshots; needs a display"]
+fn agent_line_screenshots_light() {
+    agent_line_shots(adw::ColorScheme::ForceLight, "light");
+}
+
+fn agent_line_shots(scheme: adw::ColorScheme, mode: &str) {
+    use herder_protocol::{CommandBody, CommandResult, PersonalAgent, QuestionId, Route, TurnId};
+    let dir = out_dir("p39-24");
+    adw::init().expect("libadwaita initializes");
+    crate::theme::load();
+    if let Some(settings) = gtk::Settings::default() {
+        settings.set_gtk_enable_animations(false);
+    }
+    let agent = |waiting: Option<&str>| PersonalAgent {
+        enabled: true,
+        name: "Juniper".into(),
+        named: true,
+        default_name: "Collie".into(),
+        prompt: String::new(),
+        session: None,
+        waiting: waiting.map(Into::into),
+    };
+    let (fleet, updates) = agent_fleet();
+    let (_, key, chat) = agent_chat(true);
+    let style = adw::StyleManager::default();
+    style.set_color_scheme(scheme);
+    let window = MainWindow::new(None);
+    let answer = agent(None);
+    window.set_sender(std::rc::Rc::new(move |_, command| {
+        let agent = answer.clone();
+        Box::pin(async move {
+            Ok(match command {
+                CommandBody::GetPersonalAgent => CommandResult::PersonalAgent { agent },
+                CommandBody::ListLedger => CommandResult::Ledger {
+                    entries: agent_ledger(),
+                },
+                _ => CommandResult::Applied,
+            })
+        })
+    }));
+    window.show_machines(&fleet);
+    for (key, update) in &updates[1..] {
+        window.apply(key, update);
+    }
+    window.apply(&key, &chat);
+    window.present();
+    window.set_size(1200, 740);
+    // A display without a client holds frames back: ask for them until the window has its size
+    // and the chat shows its latest message.
+    let drawn = |narrow: bool| {
+        let start = Instant::now();
+        let view = window.agent_chat().view();
+        let at_end = || {
+            let shows = window.agent_chat().is_open() && view.page().is_mapped();
+            !shows || view.below_end().is_none_or(|below| below == 0.0)
+        };
+        while (window.root().width() < 600) != narrow || !at_end() {
+            assert!(
+                start.elapsed() < Duration::from_secs(20),
+                "narrow {narrow}: {:?}",
+                view.below_end()
+            );
+            window.root().queue_draw();
+            window.agent_chat().widget().queue_draw();
+            settle(Duration::from_millis(50));
+        }
+    };
+    let narrow = std::cell::Cell::new(false);
+    let shot = |name: &str| {
+        window.flush();
+        settle(Duration::from_millis(900));
+        drawn(narrow.get());
+        capture(
+            &window.root(),
+            &dir.join(format!("linux-{name}-{mode}.png")),
+        );
+    };
+    shot("news");
+    window.open(&updates[2].0);
+    window.act("win.agent-chat");
+    shot("chat");
+    window.pick_for_test(crate::lists::Section::Hub);
+    window.act("win.agent-chat");
+    shot("hub-following");
+    let asks = |id: &str, seq: u64| {
+        let mut update = crate::lists::tests::update(
+            "s-agent",
+            vec![EventBody::QuestionAsked {
+                question_id: QuestionId::new(id),
+                turn_id: TurnId::new("t9"),
+                text: "The release notes are ready. Publish them now?".into(),
+                choices: vec!["Publish".into(), "Wait".into()],
+                multi_select: false,
+                routed_to: Route::User,
+                reason: None,
+            }],
+        );
+        update.events[0].seq = seq;
+        update.events[0].at = Timestamp::now();
+        update
+    };
+    window.apply(&key, &asks("q1", 31));
+    shot("question");
+    window.act("win.agent-chat");
+    shot("question-chat");
+    // In a narrow window, the mark and the text, and the chat as a sheet.
+    window.act("win.agent-chat");
+    window.set_size(460, 760);
+    narrow.set(true);
+    shot("narrow");
+    window.act("win.agent-chat");
+    shot("narrow-chat");
+    window.set_size(1200, 740);
+    narrow.set(false);
+    drawn(false);
+    // No agent runs.
+    window.act("win.agent-chat");
+    let mut without = fleet.clone();
+    for machine in &mut without {
+        machine
+            .sessions
+            .retain(|head| head.personal_agent.is_none());
+    }
+    window.pick_for_test(crate::lists::Section::Board);
+    window.show_machines(&without);
+    settle(Duration::from_millis(300));
+    window.took_agent(Some(agent(Some("no machine marked 24/7 is online"))));
+    window.flush();
+    window.act("win.agent-chat");
+    window
+        .agent_chat()
+        .set_words("Start with the failing tests.");
+    shot("waiting-chat");
+    window.root().close();
+    style.set_color_scheme(adw::ColorScheme::ForceDark);
 }
 
 /// The agent's identity (P39.17): its row above the sessions and its chat's header, dark and
