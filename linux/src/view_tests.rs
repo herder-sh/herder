@@ -7869,9 +7869,35 @@ fn a_projects_tasks_show_its_sources_and_send_each_change() {
         "labels = agent",
         "At once",
         "Permission",
+        "Start tasks on their own",
+        "opens a pull request, for every task",
     ] {
         assert!(has(&texts, wanted), "{wanted} in {texts:?}");
     }
+    // Automatic pickup starts off, and turning it on is sent.
+    let mut switches: Vec<adw::SwitchRow> = Vec::new();
+    crate::window::find_all_for_test(window.root().upcast_ref(), &mut switches);
+    let pickup = switches
+        .iter()
+        .find(|row| row.title() == "Start tasks on their own")
+        .expect("the automatic pickup switch");
+    assert!(!pickup.is_active());
+    pickup.set_active(true);
+    until("pickup turned on", || {
+        settle(Duration::from_millis(10));
+        commands(&sent)
+            .iter()
+            .any(|c| matches!(c, CommandBody::SetTaskSettings { settings } if settings.auto_pickup))
+    });
+    // The page is drawn again from the hub's answer.
+    until("the page drawn again", || {
+        settle(Duration::from_millis(10));
+        let mut switches: Vec<adw::SwitchRow> = Vec::new();
+        crate::window::find_all_for_test(window.root().upcast_ref(), &mut switches);
+        switches
+            .iter()
+            .any(|row| row.title() == "Start tasks on their own" && row.is_active())
+    });
     // The prompt starts as the hub's default.
     let mut views: Vec<gtk::TextView> = Vec::new();
     crate::window::find_all_for_test(window.root().upcast_ref(), &mut views);

@@ -417,7 +417,7 @@ web = { todo = "P40.15" }
 
 [[screen]]
 id = "project-tasks"
-name = "A project's tasks on a hub: sources, prompt, At once, provider, model, account and permission"
+name = "A project's tasks on a hub: sources, automatic pickup, prompt, At once, provider, model, account and permission"
 apple = "ProjectTasksPage"
 linux = "linux/src/trackers.rs:ProjectTasks"
 web = { todo = "P40.15" }

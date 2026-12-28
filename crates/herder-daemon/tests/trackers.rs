@@ -724,10 +724,12 @@ impl Hub {
         (person, client)
     }
 
-    /// Links `source` to the project, running `at_once` of its tasks at once with `template`.
+    /// Links `source` to the project, picking up its tasks on their own, running `at_once` of
+    /// them at once with `template`.
     async fn link(&self, source: TaskSource, at_once: u32, template: &str) {
         let settings = ProjectTaskSettings {
             sources: vec![source],
+            auto_pickup: true,
             template: Some(template.into()),
             at_once,
             provider: Some(fake()),
@@ -1159,6 +1161,7 @@ async fn a_project_runs_no_more_agent_tasks_at_once_than_it_allows() {
     // Room for a third, it starts.
     let settings = ProjectTaskSettings {
         sources: vec![jira_source()],
+        auto_pickup: true,
         template: Some("Hold the machine.".into()),
         at_once: 3,
         provider: Some(fake()),
@@ -2047,4 +2050,107 @@ async fn an_owner_lists_the_tracker_projects_to_pick_sources_from() {
             },
         ]
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_source_picks_up_nothing_until_its_project_turns_auto_pickup_on() {
+    let tmp = tempfile::tempdir().unwrap();
+    let basecamp = FakeBasecamp::start();
+    basecamp.add(11, "Fix the login redirect");
+    let hub = Hub::start(&tmp.path().join("hub"), &basecamp.base).await;
+    let devbox = HostDaemon::start(
+        &tmp.path().join("devbox"),
+        "devbox",
+        &["alice"],
+        "task_pr.jsonl",
+        hub.host_config("devbox"),
+    )
+    .await;
+    hub.online("devbox").await;
+    hub.connect(
+        Tracker::Basecamp,
+        ConnectionMethod::Oauth,
+        &basecamp_secret(),
+        basecamp_link(),
+    )
+    .await;
+
+    // Linked as a source, saved as an app that knows no `auto_pickup` sends it: off.
+    let settings = ProjectTaskSettings {
+        sources: vec![basecamp_source()],
+        template: Some("{tracker}: {title}".into()),
+        provider: Some(fake()),
+        ..ProjectTaskSettings::new(project())
+    };
+    let mut older = serde_json::to_value(&settings).unwrap();
+    older.as_object_mut().unwrap().remove("auto_pickup");
+    let older: ProjectTaskSettings = serde_json::from_value(older).unwrap();
+    let set = hub
+        .send(CommandBody::SetTaskSettings { settings: older })
+        .await;
+    let CommandResult::TaskSettings { settings: saved } = set else {
+        panic!("not task settings: {set:?}");
+    };
+    assert!(!saved.auto_pickup);
+    assert_eq!(saved.sources, [basecamp_source()]);
+
+    // Several polls later, nothing is picked up, queued or run.
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert!(hub.tasks().await.is_empty());
+    {
+        let store = hub.store.lock().unwrap();
+        assert!(store.picked_tasks().unwrap().is_empty());
+        assert!(store.task_runs(Tracker::Basecamp, "11").unwrap().is_empty());
+    }
+    assert!(basecamp.comments(11).is_empty());
+    assert_eq!(hub.integration(Tracker::Basecamp).await.error, None);
+
+    // Turned on, the task runs as before.
+    hub.link(basecamp_source(), 2, "{tracker}: {title}").await;
+    hub.tasks_when(|tasks| state_of(tasks, "11") == Some(TaskState::PrOpen))
+        .await;
+    drop(devbox);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_project_connection_on_a_persons_own_account_picks_up_nothing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let basecamp = FakeBasecamp::start();
+    basecamp.add_in(BASECAMP_PROJECT, 11, "Bob's own to-do", vec![BOB]);
+    let hub = Hub::start(&tmp.path().join("hub"), &basecamp.base).await;
+    let (bob, _) = hub.member(tmp.path(), "bob").await;
+    // As a hub made before P42.9 may have it: Bob's own account is also the project
+    // connection.
+    hub.connect_yours(
+        &bob,
+        Tracker::Basecamp,
+        &basecamp_secret_with("bob-token"),
+        bob_link(),
+    );
+    hub.connect(
+        Tracker::Basecamp,
+        ConnectionMethod::Oauth,
+        &basecamp_secret_with("bob-token"),
+        bob_link(),
+    )
+    .await;
+    hub.link(basecamp_source(), 2, "Do the task.").await;
+
+    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    let error = loop {
+        if let Some(error) = hub.integration(Tracker::Basecamp).await.error {
+            break error;
+        }
+        assert!(tokio::time::Instant::now() < deadline, "no error shown");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    };
+    assert!(
+        error.contains("the project connection uses Bob Example's own Basecamp account"),
+        "{error}"
+    );
+    assert!(error.contains("separate bot account"), "{error}");
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let store = hub.store.lock().unwrap();
+    assert!(store.picked_tasks().unwrap().is_empty());
+    assert!(store.task_runs(Tracker::Basecamp, "11").unwrap().is_empty());
 }
