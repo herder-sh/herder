@@ -165,6 +165,21 @@ pub fn AddMachine(ctx: Ctx, done: Callback<()>) -> impl IntoView {
     let invite_ctx = ctx.clone();
     let actions = move || {
         let pasted = kind()?;
+        // Signing in to machines a browser can't reach would only time out, as if they were off.
+        if let Some(why) = pasted.out_of_reach() {
+            return Some(
+                view! {
+                    <p class="error" role="alert" data-help="out-of-reach">
+                        {why}
+                        " "
+                        <a href=paste::REMOTE_ACCESS target="_blank" rel="noopener">
+                            "Set up remote access"
+                        </a>
+                    </p>
+                }
+                .into_any(),
+            );
+        }
         let view = match pasted {
             Pasted::Own(own) => {
                 let target = FleetMachine::at(own.hosts.clone(), own.fingerprint.clone());
