@@ -195,7 +195,16 @@ fn run(sparkle: &Path, app: &Path, mode: Mode, terminal: bool) -> Result<Outcome
     if let Some(stderr) = child.stderr.take() {
         let mut stderr = BufReader::new(stderr);
         let mut line = Vec::new();
-        while stderr.read_until(b'\n', &mut line).unwrap_or(0) > 0 {
+        loop {
+            match stderr.read_until(b'\n', &mut line) {
+                Ok(0) => break,
+                Ok(_) => {}
+                Err(_) => {
+                    // Keep it a reader to the end, showing no more.
+                    let _ = std::io::copy(&mut stderr, &mut std::io::sink());
+                    break;
+                }
+            }
             let text = String::from_utf8_lossy(&line);
             let text = text.trim_end();
             if shown(text) {
