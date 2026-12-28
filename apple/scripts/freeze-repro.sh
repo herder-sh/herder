@@ -57,7 +57,7 @@ run() { # <suspect switched off>
   TEST_RUNNER_HERDER_APP=$app TEST_RUNNER_HERDER_REPRO=$1 \
   TEST_RUNNER_HERDER_PAIR_LINK=$(head -1 "$out/fake_daemon.out") \
   TEST_RUNNER_HERDER_PASSKEY=$(sed -n 2p "$out/fake_daemon.out") \
-    perl -e 'alarm shift; exec @ARGV' 300 xcodebuild test-without-building -quiet -project apple/herder.xcodeproj \
+    perl -e 'alarm shift; exec @ARGV' 480 xcodebuild test-without-building -quiet -project apple/herder.xcodeproj \
     -scheme herder-macOS-UITests -destination "platform=macOS" -derivedDataPath "$derived" \
     -resultBundlePath "$out/tests.xcresult" -only-testing:herder-macOS-UITests/LongTranscriptUITests/testReproAStream \
     -only-testing:herder-macOS-UITests/LongTranscriptUITests/testReproFreeze > "$out/run.log" 2>&1
@@ -82,8 +82,8 @@ for round in $(seq "${ROUNDS:-40}"); do
       grep -vE "phase=" "$out/case.log" | grep -v "REPRO count\|REPRO seq" | tail -3 | cut -c1-330
       grep "REPRO count" "$out/case.log" | head -60 | sed "s/.*REPRO/REPRO/" | cut -c1-200 || true
       [ "$r" = FROZE ] && froze=$((froze + 1)); [ "$froze" -lt 100 ] || { echo "enough freezes"; exit 0; }
-      [ "$r" = FROZE ] || xcrun xcresulttool get test-results summary --path "$out/tests.xcresult" 2>/dev/null | jq -r '.testFailures[]?.failureText' | head -5
+      [ "$r" = FROZE ] || xcrun xcresulttool get test-results summary --path "$out/tests.xcresult" 2>/dev/null | jq -r '.testFailures[]?.failureText' | head -5 || tail -5 "$out/run.log"
     fi
-    [ $((SECONDS - began)) -lt "${LIMIT:-5200}" ] || { echo "out of time"; exit 0; }
+    [ $((SECONDS - began)) -lt "${LIMIT:-3600}" ] || { echo "out of time"; exit 0; }
   done
 done

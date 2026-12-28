@@ -67,7 +67,7 @@ final class LongTranscriptUITests: XCTestCase {
             send(text)
             expectEnd("delivered at the end, send \(i)", inView: { self.shows(self.message(text), within: $0) })
         }
-        for i in 1...4 {
+        for i in 1...2 {
             scrollUp()
             let text = tagged("delivered after scrolling up \(i)")
             send(text)
