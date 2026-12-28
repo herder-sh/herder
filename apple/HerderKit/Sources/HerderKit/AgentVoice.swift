@@ -125,6 +125,8 @@ final class AgentVoice {
     @ObservationIgnored private var heard = ""
     /// The recording under way ran for `longest`: what it heard is kept, not sent.
     @ObservationIgnored private var tooLong = false
+    /// What `keepAll` kept of the recording under way, before all of it was written down.
+    @ObservationIgnored private var early: String?
     /// What the person was at when herder left the screen, with the recording under way.
     private enum Left { case talking, sending }
     @ObservationIgnored private var left: Left?
@@ -230,6 +232,7 @@ final class AgentVoice {
         state = .listening
         let choice = Speech.chosen()
         heard = ""
+        early = nil
         let job = dictation.start(language: choice.language, engine: choice.engine, preferred: choice.preferred,
                                   whisperModel: choice.model, opensFirst: true) { [weak self] in self?.heard = $0 }
         Task { [weak self] in
@@ -270,10 +273,10 @@ final class AgentVoice {
         switch dictation.failure {
         case .access: show(.problem(.microphoneRefused))
         case .microphone:
-            keep(words)
+            keepHeard(words)
             show(.problem(.microphone(dictation.error ?? "")))
         case .recognition:
-            keep(words)
+            keepHeard(words)
             show(.problem(.recognition(dictation.error ?? "")))
         case .silence where words.isEmpty: show(.silent)
         case .silence, nil:
@@ -284,7 +287,7 @@ final class AgentVoice {
             } else {
                 // The recording ended while the person still talked, as when headphones come or go
                 // or another dictation starts; or its words came to nothing at the end.
-                keep(words)
+                keepHeard(words)
                 show(.problem(.notSent))
             }
         }
@@ -373,13 +376,25 @@ final class AgentVoice {
         if !words.isEmpty { drafts.append(words, to: PromptDrafts.agentKey) }
     }
 
-    /// herder quits: what is not with the agent's machine goes to the draft.
+    /// Keeps the `words` of the recording that ended, in place of what was kept of it before.
+    private func keepHeard(_ words: String) {
+        defer { early = nil }
+        if words.isEmpty || words == early { return }
+        drafts.append(words, to: PromptDrafts.agentKey, instead: early ?? "")
+    }
+
+    /// herder quits, or iOS puts it to sleep: what is not with the agent's machine goes to the
+    /// draft. A recording still being written down is kept as far as it is, and whole, but not
+    /// sent, if herder lives on to finish it.
     func keepAll() {
         if let said = takeWaiting() { keep(said.words) }
         for said in underway.values { keep(said.words) }
         underway = [:]
-        if recording != nil { keep(dictation.partial) }
-        recording = nil
+        if recording != nil, early == nil {
+            left = .talking
+            early = dictation.partial
+            keep(dictation.partial)
+        }
     }
 
     /// herder leaves the screen. What is being said ends there and is kept, not sent; what was sent

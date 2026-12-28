@@ -164,11 +164,14 @@ final class PromptDrafts {
         if let add { open.append((id, key, add)) }
     }
 
-    /// Puts `words` at the end of the draft kept by `key`.
-    func append(_ words: String, to key: String) {
+    /// Puts `words` at the end of the draft kept by `key`; `instead` of what was put there before
+    /// them, unless a composer shows the draft or its person changed that.
+    func append(_ words: String, to key: String, instead: String = "") {
+        let shown = open.contains { $0.key == key }
         if let composer = open.last(where: { $0.key == key }) { composer.add(words) }
         // Kept in any case: herder may quit before the composer keeps what it shows.
         var content = load(key) ?? Content(text: "", images: [])
+        if !shown, content.text.hasSuffix(instead) { content.text.removeLast(instead.count) }
         content.text = Dictation.appending(words, to: content.text)
         save(content, for: key)
     }
