@@ -15,6 +15,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use herder_client_core::{Client, ConnectionState, Error, FleetMachine, Machine};
+use herder_daemon::auth::PENDING_LOGINS_PER_CLIENT;
 use herder_daemon::auth::authenticator::{Authenticator, Join};
 use herder_daemon::auth::control::{self, Request, Response};
 use herder_protocol::{
@@ -701,9 +702,10 @@ async fn the_bridge_reaches_the_hub_through_its_wireguard_when_its_address_fails
     fleet.stop().await;
 }
 
-/// Sixteen logins parked through the bridge, waiting for approval, take as many streams as the
-/// bridge carries to the hub: a seventeenth is refused, and the host's own link to the hub
-/// still reconnects beside them.
+/// Logins parked through the bridge, waiting for approval: the hub takes as many from one
+/// address as it lets wait ([`PENDING_LOGINS_PER_CLIENT`]) and refuses the next; the bridge
+/// carries at most sixteen streams to the hub and refuses a seventeenth; and the host's own link
+/// to the hub still reconnects beside them all.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn logins_parked_through_the_bridge_leave_the_hosts_link_room() {
     let fleet = Fleet::start(false, true).await;
@@ -713,17 +715,43 @@ async fn logins_parked_through_the_bridge_leave_the_hosts_link_room() {
     let linked = fleet.hub_at.accepted();
     let mut parked = Vec::new();
     let mut browsers = Vec::new();
-    for n in 0..16 {
+    for n in 0..PENDING_LOGINS_PER_CLIENT {
         let browser = fleet.browser(&format!("browser-{n}"));
         parked.push(fleet.log_in(&browser, vec![url.clone()]).await);
         browsers.push(browser);
     }
+    // The bridge's other places, taken by streams that never sign in.
+    let mut held = Vec::new();
+    for _ in PENDING_LOGINS_PER_CLIENT..16 {
+        let (status, stream) = open_stream(fleet.bridge, &fleet.hub_fingerprint).await;
+        assert_eq!(status, 101);
+        held.push(stream);
+    }
+    let (status, _) = open_stream(fleet.bridge, &fleet.hub_fingerprint).await;
+    assert_ne!(status, 101, "a seventeenth stream was carried");
+    // With a place free again, the hub refuses one login more from the same address.
+    drop(held.pop());
     let over = fleet.browser("one-too-many");
     let machine = FleetMachine::at(vec![url.clone()], fleet.hub_fingerprint.clone());
-    let refused = tokio::time::timeout(TIMEOUT, over.log_in(machine, |_, _| {}))
-        .await
-        .unwrap();
-    assert!(refused.is_err(), "a seventeenth stream was carried");
+    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    let refused = loop {
+        let tried = tokio::time::timeout(TIMEOUT, over.log_in(machine.clone(), |_, _| {}))
+            .await
+            .unwrap();
+        match tried {
+            Err(Error::Rejected { info }) => break info.code,
+            // The dropped stream's place may not be free yet.
+            Err(_) if tokio::time::Instant::now() < deadline => {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            other => panic!("{other:?}"),
+        }
+    };
+    assert_eq!(
+        refused,
+        ErrorCode::Unavailable,
+        "a login past the hub's cap"
+    );
 
     // The link drops; it reconnects with every parked login still waiting.
     let before = fleet.hub_at.accepted();
@@ -741,8 +769,33 @@ async fn logins_parked_through_the_bridge_leave_the_hosts_link_room() {
         fleet.waiting(code).await;
     }
 
-    drop((parked, browsers, over));
+    drop((parked, browsers, over, held));
     fleet.stop().await;
+}
+
+/// Opens a stream to `target` through the bridge on `port`, as the web app does: the status it
+/// is answered with, and the stream, which holds its place while it stays open.
+async fn open_stream(port: u16, target: &str) -> (u16, TcpStream) {
+    let request = format!(
+        "GET {} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: {WEB_APP}\r\n\
+         Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\n\
+         Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n",
+        bridge_path(target)
+    );
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    stream.write_all(request.as_bytes()).await.unwrap();
+    let mut answer = Vec::new();
+    let mut byte = [0; 1];
+    while !answer.ends_with(b"\r\n\r\n") {
+        let read = tokio::time::timeout(TIMEOUT, stream.read(&mut byte))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_ne!(read, 0, "no answer");
+        answer.push(byte[0]);
+    }
+    let answer = String::from_utf8(answer).unwrap();
+    (answer.split(' ').nth(1).unwrap().parse().unwrap(), stream)
 }
 
 /// The bridge also reaches the daemon it belongs to: a browser on the computer signs in to it,
