@@ -117,7 +117,7 @@ private struct SessionPane: View {
                 // Its jumps (the rail, Find, the arrow to the end) go unanimated: an animated one lands by
                 // estimated heights, and with a row resizing as it lands, on rows the stack never
                 // draws, blank until the reader scrolls.
-                VStack(alignment: .leading, spacing: Space.p16) {
+                reproStack {
                     if fleet.loadingEarlier(key) {
                         HStack(spacing: Space.p8) {
                             ProgressView().controlSize(.small).tint(Theme.secondary)
@@ -289,6 +289,14 @@ private struct SessionPane: View {
     /// Scrolls the transcript to the block `id`. The reader no longer follows the end, unless
     /// the block is at it: the rows the jump lays out, resizing the content as it lands, would
     /// take them back there.
+    @ViewBuilder private func reproStack<C: View>(@ViewBuilder _ content: () -> C) -> some View {
+        if Repro.off.contains("old") {
+            LazyVStack(alignment: .leading, spacing: Space.p16) { content() }
+        } else {
+            VStack(alignment: .leading, spacing: Space.p16) { content() }
+        }
+    }
+
     private func jump(to id: String, anchor: UnitPoint, _ blocks: [TranscriptBlock], _ proxy: ScrollViewProxy) {
         followsEnd = false
         place.letGo()
@@ -974,6 +982,7 @@ private struct FollowsEnd: ViewModifier {
                 #endif
                 log.appeared(key, blocks: blocks.count)
                 latest.blocks = blocks
+                _ = Repro.watch
                 place.rowsMoved = { checkPlaceSoon() }
                 observeTranscriptScroll?({ active in
                     scrollPhaseChanged(active ? .interacting : .idle, state: latest.state)

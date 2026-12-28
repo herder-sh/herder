@@ -1,0 +1,71 @@
+import Foundation
+import os
+import SwiftUI
+
+/// Throwaway, for #1514: switches one suspect off per launch, and ends the app when its main
+/// thread has not answered for 40 s.
+enum Repro {
+    static let off = Set((ProcessInfo.processInfo.environment["HERDER_REPRO"] ?? "").split(separator: ",").map(String.init))
+
+    /// "work": a folded turn's row without what it folds.
+    static func trimmed(_ blocks: [TranscriptBlock]) -> [TranscriptBlock] {
+        guard off.contains("work") else { return blocks }
+        return blocks.map { block in
+            guard case .work(let work) = block else { return block }
+            return .work(TurnWork(turnId: work.turnId, duration: work.duration, blocks: [], running: work.running))
+        }
+    }
+
+    private static let beat = OSAllocatedUnfairLock(initialState: Date.now)
+
+    private struct Notes {
+        var counts: [String: Int] = [:]
+        var first: [String] = []
+    }
+    private static let notes = OSAllocatedUnfairLock(initialState: Notes())
+
+    /// What the main thread does once it has not answered for 5 s; nothing before, so that
+    /// telling does not change how it gets there.
+    static func note(_ line: @autoclosure () -> String) {
+        guard Date.now.timeIntervalSince(beat.withLock { $0 }) > 5 else { return }
+        let line = line()
+        notes.withLock {
+            $0.counts[line, default: 0] += 1
+            if $0.first.count < 400 { $0.first.append(line) }
+        }
+    }
+
+    static let watch: Void = {
+        let log = Logger(subsystem: "sh.herder.Herder", category: "transcript")
+        Thread.detachNewThread {
+            while true {
+                DispatchQueue.main.async { beat.withLock { $0 = Date.now } }
+                Thread.sleep(forTimeInterval: 1)
+                if Date.now.timeIntervalSince(beat.withLock { $0 }) > 40 {
+                    let (counts, first) = notes.withLock { ($0.counts, $0.first) }
+                    for (line, count) in counts.sorted(by: { $0.value > $1.value }).prefix(150) {
+                        log.error("REPRO count \(count, privacy: .public) \(line, privacy: .public)")
+                    }
+                    for (index, line) in first.enumerated() {
+                        log.error("REPRO seq \(index, privacy: .public) \(line, privacy: .public)")
+                        if index % 50 == 49 { Thread.sleep(forTimeInterval: 0.1) }
+                    }
+                    log.error("REPRO froze")
+                    Thread.sleep(forTimeInterval: 1)
+                    exit(99)
+                }
+            }
+        }
+    }()
+}
+
+extension View {
+    @ViewBuilder func repro<V: View>(_ name: String, @ViewBuilder _ apply: (Self) -> V) -> some View {
+        if Repro.off.contains(name) { self } else { apply(self) }
+    }
+}
+
+extension EnvironmentValues {
+    /// The transcript row a text is in.
+    @Entry var reproRow = "?"
+}
