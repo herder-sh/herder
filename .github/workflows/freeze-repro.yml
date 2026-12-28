@@ -12,7 +12,7 @@ permissions:
 jobs:
   stay:
     runs-on: macos-latest
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -29,11 +29,14 @@ jobs:
       - env:
           HERDER_FAKE_DAEMON: ${{ github.workspace }}/target/debug/examples/fake_daemon
         run: |
-          for i in 1 2; do
-            log=target/stay/stay-$i.log
-            swift test --disable-index-store --skip-build --package-path apple/HerderKit --filter whoMovesTheView > $log 2>&1 || true
-            grep -E "HOSTED|Test run|error:" $log | cut -c1-300 | sed "s/^/RESULT $i /"
-          done
+          run() { # <name> <switch> <filter>
+            HERDER_REPRO=$2 swift test --disable-index-store --skip-build --package-path apple/HerderKit --filter "$3" > target/stay/$1.log 2>&1 || true
+            grep -E "HOSTED|Test run|✘ Test.*(failed|recorded)" target/stay/$1.log | cut -c1-260 | sed "s/^/RESULT $1 /"
+          }
+          run who "" whoMovesTheView
+          run fixrow fixrow TranscriptScrollTests
+          run fixoffset fixoffset theViewStaysAtTheEnd
+          run nofix "" theViewStaysAtTheEnd
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:

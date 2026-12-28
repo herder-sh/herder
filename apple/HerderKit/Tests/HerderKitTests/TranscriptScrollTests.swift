@@ -146,10 +146,27 @@ final class TranscriptScrollTests {
         self.fleet = fleet
     }
 
-    @Test(arguments: ["base", "noreset", "latereset", "noposition", "noanchor", "norowgeo", "notarget", "noframe", "lazy"])
+    /// The composer growing a line, or the queue over it, takes that much off the transcript's
+    /// view. AppKit took it back to where it was, short of the end by as much, while SwiftUI
+    /// had it at the end.
+    @Test(arguments: ["long", "sent", "coordinator"])
+    func theViewStaysAtTheEndAsTheComposerGrows(_ shape: String) async throws {
+        if shape == "coordinator" { loadCoordinator() } else { load() }
+        let scroll = try await open()
+        if shape == "sent" { for i in 0..<4 { await reply(turn: "s\(i)", words: 5 + i * 9) } }
+        for line in Array(1...6) + [12, 0, 1] {
+            window.setContentSize(NSSize(width: 900, height: 700 - 16 * line))
+            await Self.wait { scroll.contentView.bounds.height < 700 }
+            await Self.settle(scroll)
+            await Self.spin(0.3)
+            #expect(drawn(scroll) && scroll.atEnd, "line \(line): \(scroll.position)\n\(transcriptLog())")
+        }
+    }
+
+    @Test(arguments: ["base", "fixrow", "fixoffset"])
     func whoMovesTheView(_ off: String) async throws {
         Repro.off = off
-        defer { Repro.off = "" }
+        defer { Repro.off = Repro.first }
         load()
         let scroll = try await open()
         scroll.contentView.postsBoundsChangedNotifications = true

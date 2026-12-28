@@ -1029,6 +1029,14 @@ private struct FollowsEnd: ViewModifier {
                 if !follows && !window.reachesEnd(in: blocks) { next.follows = false }
                 follows = next.follows
                 Repro.note("next \(next.move) follows=\(next.follows)")
+                #if os(macOS)
+                if Repro.off.hasPrefix("fix"), follows, next.move == .none, !state.fits, state.container.height < old.container.height {
+                    onMainRunLoop(after: 0) {
+                        guard follows, !scrolling, !wheeled, !wheeledUpSinceMoved, !handJustMoved, let state = latest.state else { return }
+                        if Repro.off == "fixoffset" { clamp(to: state) } else { toEnd() }
+                    }
+                }
+                #endif
                 switch next.move {
                 case .none: break
                 case .toEnd where handJustMoved:
