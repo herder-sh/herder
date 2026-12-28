@@ -404,16 +404,35 @@ struct StartTaskButton: View {
 struct ProjectTaskCount: View {
     let fleet: Fleet
     let projectId: ProjectId
+    /// In a pane's header, as its button; else an iPhone's toolbar. The toolbar, and a narrow
+    /// header, have room for the number alone.
+    var inHeader = false
     @Environment(\.pages) private var pages
+    @Environment(\.compactActions) private var compact
 
     var body: some View {
         let count = TaskWords.openAgentTasks(fleet.trackerTasks, projectId: projectId)
         if count > 0 {
-            PaneButton(title: TaskWords.count(count), symbol: TaskWords.symbol) {
-                pages.open(.tasks(projectId: projectId))
+            Group {
+                if inHeader && compact {
+                    HeaderButton(symbol: TaskWords.symbol, title: "\(count)", action: open)
+                        .accessibilityLabel(TaskWords.count(count))
+                } else if inHeader {
+                    PaneButton(title: TaskWords.count(count), symbol: TaskWords.symbol, action: open)
+                } else {
+                    Button(action: open) {
+                        HStack(spacing: Space.p4) {
+                            Image(systemName: TaskWords.symbol)
+                            Text("\(count)").font(Theme.title).monospacedDigit()
+                        }
+                    }
+                    .accessibilityLabel(TaskWords.count(count))
+                }
             }
             .help("Show the project’s tasks")
             .accessibilityIdentifier("project-task-count")
         }
     }
+
+    private func open() { pages.open(.tasks(projectId: projectId)) }
 }

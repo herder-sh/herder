@@ -3499,6 +3499,29 @@ fn tasks_screenshots() {
     }
 }
 
+/// A project's list header with a long name and a task count, at the widest list and the
+/// narrowest: `cargo test -p herder-gtk project_header_screenshots -- --ignored` writes them to
+/// `docs/screenshots/linux-tasks/`.
+#[gtk::test]
+#[ignore = "writes the PR's screenshots; needs a display"]
+fn project_header_screenshots() {
+    crate::theme::load();
+    let dir = out_dir("linux-tasks");
+    adw::StyleManager::default().set_color_scheme(adw::ColorScheme::ForceDark);
+    let window = crate::view_tests::long_project_window();
+    for (width, name) in [(1010, "wide"), (720, "narrow"), (360, "phone")] {
+        window.set_size(width, 420);
+        while window.root().width() != width {
+            settle(Duration::from_millis(50));
+        }
+        settle(Duration::from_millis(1000));
+        capture(
+            &window.root(),
+            &dir.join(format!("project-header-{name}.png")),
+        );
+    }
+}
+
 /// The person `p1`'s personal agent, Juniper (P39.7): on `box` (h1), paired here and backing
 /// up to the hub `hub`, the agent `s-agent`, a chat, with its helper `s-helper`, and the
 /// person's own session `s-theme`; each with a summary. Returns the machines and each
