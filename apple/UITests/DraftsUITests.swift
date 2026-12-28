@@ -4,7 +4,7 @@ import XCTest
 /// written and closed each keep a row that opens its own text, also once the app has restarted.
 final class DraftsUITests: XCTestCase {
     private let first = "Why is the sky blue?"
-    private let second = "What is a monad?"
+    private let second = "What is a good name?"
 
     @MainActor
     func testSeveralDraftsAreKeptOverARestartAndDroppedOneByOne() throws {

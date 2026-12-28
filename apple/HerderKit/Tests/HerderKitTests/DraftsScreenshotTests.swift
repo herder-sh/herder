@@ -45,9 +45,9 @@ import Testing
         for (draft, text) in [(first, "Cache the rate limits"), (second, "Write a changelog")] {
             window.draft = draft
             #expect(await eventually { prompt(in: host) == "" })
-            let editor = try #require(editor(in: host))
-            shown.makeFirstResponder(editor)
-            editor.insertText(text, replacementRange: editor.selectedRange())
+            let field = try #require(editor(in: host))
+            shown.makeFirstResponder(field)
+            field.insertText(text, replacementRange: field.selectedRange())
             #expect(await eventually { drafts.load(draft.key)?.text == text })
         }
         window.draft = first
@@ -61,6 +61,32 @@ import Testing
         #expect(await eventually { editor(in: host) == nil })
         #expect(drafts.unsent.map(\.text) == ["Write a changelog", "Cache the rate limits"])
         #expect(PromptDrafts(directory: directory).unsent.map(\.draft) == [second, first])
+    }
+
+    /// The machine and permissions picked in a draft come back with it, though it is opened by
+    /// where it first started, as when a page covered it.
+    @Test func aCoveredDraftKeepsTheMachinePicked() async throws {
+        let fleet = try sampleFleet()
+        var other = try #require(fleet.machines.first)
+        other.hostId = "devbox"
+        other.name = "devbox"
+        other.sessions = []
+        fleet.setMachinesForTesting(fleet.machines + [other])
+        let drafts = PromptDrafts(directory: directory)
+        let draft = Draft(hostId: "studio", projectId: api)
+        var picked = draft
+        picked.hostId = "devbox"
+        let choices = PromptDrafts.Content.Choices(best: false, provider: "claude", model: "opus", accountId: "main", mode: "ask")
+        drafts.save(.init(text: "Cache the rate limits", images: [], draft: picked, choices: choices), for: draft.key)
+        let (host, shown) = show(DraftSessionView(fleet: fleet, draft: draft, created: { _ in }, moved: { _ in },
+                                                  drafts: drafts), size: CGSize(width: 900, height: 640))
+        #expect(await eventually { prompt(in: host) == "Cache the rate limits" })
+        let field = try #require(editor(in: host))
+        field.insertText("!", replacementRange: NSRange(location: field.string.utf16.count, length: 0))
+        #expect(await eventually { drafts.load(draft.key)?.text == "Cache the rate limits!" })
+        close(shown)
+        #expect(drafts.load(draft.key)?.draft == picked)
+        #expect(drafts.load(draft.key)?.choices == choices)
     }
 
     @Test(arguments: ["light", "dark"])

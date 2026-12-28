@@ -159,6 +159,9 @@ struct PromptDraftsTests {
         #expect(cards(open: empty) { $0.projectId == "web" } == ["two"])
         #expect(cards(open: empty, sent: [empty.key]) { $0.projectId == "app" } == ["one"])
         #expect(cards(open: nil) { $0.projectId == "app" } == ["one"])
+        // A search keeps those whose prompt has it.
+        #expect(DraftRows.cards(open: nil, typed: TypedPrompt(), unsent: drafts.unsent, sent: [], query: "TW") { _ in true }
+            .map(\.text) == ["two"])
     }
 
     @Test func newSessionDraftsStayListedTheNewestFirstUntilEmptied() {

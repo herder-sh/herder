@@ -16,9 +16,13 @@ struct DraftRows: View {
     @Binding var draft: Draft?
     var typed = TypedPrompt()
     var drafts: PromptDrafts = .shared
+    /// The list's search, which a row's prompt has to match.
+    var query = ""
     /// Whether they are rows of a `List`, as on iPhone, rather than above one.
     var listed = false
     let shows: (Draft) -> Bool
+    /// How tall the rows are together, above a list.
+    @State private var height: CGFloat = 0
 
     /// A draft's row.
     struct Card: Identifiable, Equatable {
@@ -32,7 +36,8 @@ struct DraftRows: View {
     /// was first written, whichever is open. The open one shows before anything is written in it,
     /// at the top, though not once it is among those `sent`, whose own rows stand for it.
     nonisolated static func cards(
-        open: Draft?, typed: TypedPrompt, unsent: [PromptDrafts.Content], sent: Set<String>, shows: (Draft) -> Bool
+        open: Draft?, typed: TypedPrompt, unsent: [PromptDrafts.Content], sent: Set<String>, query: String = "",
+        shows: (Draft) -> Bool
     ) -> [Card] {
         var cards = unsent.compactMap { kept -> Card? in
             guard let draft = kept.draft, shows(draft) else { return nil }
@@ -42,20 +47,41 @@ struct DraftRows: View {
         if let open, shows(open), !sent.contains(open.key), !cards.contains(where: { $0.id == open.key }) {
             cards.insert(Card(draft: open, text: open.key == typed.key ? typed.text : ""), at: 0)
         }
-        return cards
+        return cards.filter { matches($0.text, query) }
+    }
+
+    nonisolated private static func matches(_ prompt: String, _ query: String) -> Bool {
+        let query = query.trimmingCharacters(in: .whitespaces)
+        return query.isEmpty || prompt.localizedCaseInsensitiveContains(query)
     }
 
     /// Whether there is no row to show, with no draft open.
-    static func isEmpty(in fleet: Fleet, drafts: PromptDrafts = .shared, shows: (Draft) -> Bool) -> Bool {
-        !fleet.starting.contains { shows($0.draft) } && !fleet.awaited(in: drafts).contains { shows($0.draft) }
-            && !drafts.unsent.contains { $0.draft.map(shows) == true }
+    static func isEmpty(in fleet: Fleet, drafts: PromptDrafts = .shared, query: String = "",
+                        shows: (Draft) -> Bool) -> Bool {
+        !fleet.starting.contains { shows($0.draft) && matches($0.prompt, query) }
+            && !fleet.awaited(in: drafts).contains { shows($0.draft) && matches($0.prompt, query) }
+            && cards(open: nil, typed: TypedPrompt(), unsent: drafts.unsent, sent: [], query: query, shows: shows).isEmpty
     }
 
     var body: some View {
-        let starting = fleet.starting.filter { shows($0.draft) }
-        let awaited = fleet.awaited(in: drafts).filter { shows($0.draft) }
+        if listed {
+            rows
+        } else {
+            // Above the list, so many scroll on their own and leave its sessions room below.
+            ScrollView {
+                VStack(spacing: 0) { rows }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+            }
+            .frame(height: min(height, 260))
+            .scrollBounceBehavior(.basedOnSize)
+        }
+    }
+
+    @ViewBuilder private var rows: some View {
+        let starting = fleet.starting.filter { shows($0.draft) && Self.matches($0.prompt, query) }
+        let awaited = fleet.awaited(in: drafts).filter { shows($0.draft) && Self.matches($0.prompt, query) }
         let cards = Self.cards(open: draft, typed: typed, unsent: drafts.unsent,
-                               sent: Set(starting.map(\.draft.key) + awaited.map(\.draft.key)), shows: shows)
+                               sent: Set(drafts.sent.compactMap { $0.request?.draftKey }), query: query, shows: shows)
         ForEach(starting) { start in
             row { StartingCard(start: start, fleet: fleet) }
         }

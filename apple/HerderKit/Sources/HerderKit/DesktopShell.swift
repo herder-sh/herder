@@ -233,7 +233,7 @@ struct DesktopShell: View {
         _ shows: @escaping (Draft) -> Bool = { !$0.isChat }, @ViewBuilder _ list: () -> List
     ) -> some View {
         VStack(spacing: 0) {
-            DraftRows(fleet: fleet, draft: $draft, typed: typed, drafts: drafts, shows: shows)
+            DraftRows(fleet: fleet, draft: $draft, typed: typed, drafts: drafts, query: query, shows: shows)
             list()
         }
     }
@@ -795,14 +795,15 @@ struct ProjectSessions: View {
         let rows = sections.flatMap(\.trees) + (showsArchived ? archived : [])
         let machines = Self.spansMachines(live + self.archived)
         let agent = chats && PersonalAgentRow.shows(fleet, query: query)
-        let undrafted = drafting.map { DraftRows.isEmpty(in: fleet, drafts: drafts, shows: $0.shows) } ?? true
+        let undrafted = drafting.map { DraftRows.isEmpty(in: fleet, drafts: drafts, query: query, shows: $0.shows) } ?? true
         List {
             // The person's agent, a chat, pinned above the chats.
             if agent {
                 PersonalAgentRow(fleet: fleet, selection: selection).taskListRow()
             }
             if let drafting {
-                DraftRows(fleet: fleet, draft: drafting.draft, drafts: drafts, listed: true, shows: drafting.shows)
+                DraftRows(fleet: fleet, draft: drafting.draft, drafts: drafts, query: query, listed: true,
+                          shows: drafting.shows)
             }
             if open.isEmpty && archived.isEmpty && undrafted && !agent {
                 Group {
