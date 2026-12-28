@@ -6839,9 +6839,13 @@ fn add_bot_stays_open_until_the_bot_is_saved() {
     let is_linked = Rc::clone(&linked);
     let stuck = Rc::new(std::cell::Cell::new(true));
     let is_stuck = Rc::clone(&stuck);
+    // One more for each command still waiting for its answer.
+    let waiting = Rc::new(());
+    let waits = Rc::clone(&waiting);
     window.set_sender(Rc::new(move |host_id: HostId, command: CommandBody| {
         log.borrow_mut().push((host_id, command.clone()));
         let (linked, stuck) = (is_linked.get(), Rc::clone(&is_stuck));
+        let wait = Rc::clone(&waits);
         Box::pin(async move {
             Ok(match command {
                 CommandBody::ListBots => CommandResult::Bots { bots: Vec::new() },
@@ -6863,6 +6867,7 @@ fn add_bot_stays_open_until_the_bot_is_saved() {
                 },
                 // The hub went away: its answer comes whenever it is back.
                 CommandBody::GrantSecretSet { .. } => {
+                    let _wait = wait;
                     while stuck.get() {
                         glib::timeout_future(Duration::from_millis(5)).await;
                     }
@@ -6919,6 +6924,9 @@ fn add_bot_stays_open_until_the_bot_is_saved() {
     click_response(&dialog, "Cancel");
     until("the dialog closed", || closed.get());
 
+    until("the command waiting dropped", || {
+        Rc::strong_count(&waiting) == 2
+    });
     stuck.set(false);
     settle(Duration::from_millis(100));
     let put = |(host, command): &(HostId, CommandBody)| {
