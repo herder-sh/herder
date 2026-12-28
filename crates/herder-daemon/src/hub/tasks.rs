@@ -146,6 +146,36 @@ fn native_entry(task: &TaskRef, title: &str, now: herder_protocol::Timestamp) ->
     }
 }
 
+/// Skips the agent's run of `tracker`'s item `item` that waits, unoffered, because its
+/// project does not pick up on its own (P42.9), so that a person may start the item: such a
+/// run would otherwise hold it as under way for good.
+fn skip_held_run(
+    store: &mut HubStore,
+    tracker: Tracker,
+    item: &str,
+    now: herder_protocol::Timestamp,
+) -> super::store::Result<()> {
+    let Some(mut run) = store.task_runs(tracker, item)?.into_iter().next() else {
+        return Ok(());
+    };
+    if run.state != RunState::Pending {
+        return Ok(());
+    }
+    let Some(spec) = store.task_run(&run.run_id)? else {
+        return Ok(());
+    };
+    if spec.by_hand || store.picks_up(tracker, &spec.project_id)? {
+        return Ok(());
+    }
+    run.state = RunState::Skipped;
+    run.ended_at = Some(now);
+    run.lease_until = None;
+    run.message = Some("its project does not start tasks on their own; started by hand".into());
+    info!(tracker = tracker.as_str(), task_id = %item, run_id = %run.run_id, "skipped the agent's held run for a start by hand");
+    store.put_run(&run)?;
+    Ok(())
+}
+
 /// Keeps `entry`, a native task of `user`'s that completes `tracker`'s item `item`, unless
 /// the item is under way already (`conflict`: a task that is not dropped completes it, or a
 /// run of it goes on) or the ledger is full (`unavailable`). Checked and kept in one call on
@@ -157,6 +187,7 @@ fn keep_native_task(
     tracker: Tracker,
     item: &str,
 ) -> super::store::Result<Option<ErrorCode>> {
+    skip_held_run(store, tracker, item, entry.created_at)?;
     let runs = store.task_runs(tracker, item)?;
     if !store.completing(tracker, item)?.is_empty()
         || runs.first().is_some_and(|run| !run.state.is_final())
@@ -1235,6 +1266,7 @@ impl Tasks {
         let started_id = task.task_id.clone();
         let started = self
             .store_call(move |store| {
+                skip_held_run(store, tracker, &started_id, now)?;
                 let runs = store.task_runs(tracker, &started_id)?;
                 if runs.first().is_some_and(|run| !run.state.is_final())
                     || !store.completing(tracker, &started_id)?.is_empty()
