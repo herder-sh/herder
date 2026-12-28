@@ -7,6 +7,52 @@ import XCTest
 /// its own joins: pass them to `xcodebuild test` as `TEST_RUNNER_HERDER_LONG_LINK` and
 /// `TEST_RUNNER_HERDER_LONG_PASSKEY`. Skipped without them.
 final class TranscriptScrollUITests: XCTestCase {
+    /// Comment, in the edit menu over a selection in what the agent wrote, opens a field for it at
+    /// the selection; the comment then waits in the composer. Named to run before the tests that
+    /// leave the session streaming.
+    @MainActor
+    func testACommentOnAPassageWaitsInTheComposer() throws {
+        let environment = ProcessInfo.processInfo.environment
+        guard let link = environment["HERDER_LONG_LINK"], let passkey = environment["HERDER_LONG_PASSKEY"],
+              !link.isEmpty, !passkey.isEmpty else {
+            throw XCTSkip("needs HERDER_LONG_LINK and HERDER_LONG_PASSKEY")
+        }
+        let app = XCUIApplication()
+        app.launchEnvironment["HERDER_PROFILE"] = "transcript-comment-\(UUID().uuidString)"
+        app.launchEnvironment["HERDER_FAKE_FLEET"] = link
+        app.launchEnvironment["HERDER_FAKE_PASSKEY"] = passkey
+        app.launch()
+        XCTAssertTrue(app.tabBars.buttons["Sessions"].waitForExistence(timeout: 30))
+        let session = app.buttons.matching(NSPredicate(format: "label CONTAINS 'A long transcript,'")).firstMatch
+        XCTAssertTrue(session.waitForExistence(timeout: 30))
+        session.tap()
+        let rounds = app.textViews.matching(NSPredicate(format: "value BEGINSWITH 'Round '"))
+        XCTAssertTrue(rounds.firstMatch.waitForExistence(timeout: 10))
+        // Once the session has slid in.
+        sleep(2)
+        let message = try XCTUnwrap(rounds.allElementsBoundByIndex.last(where: \.isHittable), "no message in view")
+
+        // On its first word. Up to three times, as in `TranscriptCopyUITests`.
+        let comment = app.menuItems["Comment"]
+        for _ in 0..<3 where !comment.exists {
+            message.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 20, dy: 10)).press(forDuration: 1)
+            _ = comment.waitForExistence(timeout: 3)
+        }
+        XCTAssertTrue(comment.exists, "the edit menu has no Comment")
+        comment.tap()
+        let field = app.descendants(matching: .any)["passage-comment-field"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "no field to comment in")
+        field.tap()
+        field.typeText("Say it louder")
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "Comment on a passage"
+        shot.lifetime = .keepAlways
+        add(shot)
+        app.buttons["add-passage-comment"].tap()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 10), "the field stayed open")
+        XCTAssertTrue(app.staticTexts["Say it louder"].waitForExistence(timeout: 10), "the comment is not in the composer")
+    }
+
     @MainActor
     func testALongSessionOpensAtItsEndAndKeepsTheReadersPlace() throws {
         let environment = ProcessInfo.processInfo.environment
