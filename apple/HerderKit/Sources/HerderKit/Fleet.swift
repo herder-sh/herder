@@ -133,7 +133,7 @@ public final class Fleet {
     /// When the client last told of a change, or the app last woke it; see `checkHeard`.
     @ObservationIgnored private var heard = ContinuousClock.now
     /// Whether the app is in the background, where iOS freezes it and nothing is heard.
-    @ObservationIgnored private var asleep = false
+    @ObservationIgnored private(set) var asleep = false
     /// Whether the client pings its machines, so that silence means it reaches none of them;
     /// the demo pings nothing.
     @ObservationIgnored var hearsPings = true

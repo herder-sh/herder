@@ -25,6 +25,7 @@ struct TalkToAgentIntent: AppIntent {
     }
 }
 
+#if os(iOS)
 /// Talks to your personal agent without opening herder, on a locked iPhone too: it records while
 /// its Live Activity shows, and sends what you said (`AgentControl`). Run again, it ends the
 /// recording, or takes back what it just sent. Where it cannot record it opens herder, listening.
@@ -86,3 +87,4 @@ struct TakeBackFromAgentIntent: LiveActivityIntent {
         return .result()
     }
 }
+#endif

@@ -25,6 +25,8 @@ import Testing
     private(set) var over: (@MainActor () -> Void)?
     private(set) var asleep = false
     private(set) var link: URL?
+    /// A call takes the microphone.
+    private(set) var interrupts: () -> Void = {}
     /// How loud each tenth of a second is: speech, or 0 for none.
     var level: Float = 0.1
 
@@ -47,6 +49,10 @@ import Testing
                 try? await Task.sleep(for: .milliseconds(100))
             }
         }
+        interrupts = {
+            feeding.cancel()
+            audio.finish()
+        }
         return { feeding.cancel() }
     }
     func show(_ state: AgentActivityState, name: String, link: URL?) throws {
@@ -67,27 +73,50 @@ import Testing
     func sleep(_ fleet: Fleet?) { asleep = true }
 }
 
+/// A speech model that takes its time while the test says so: to load, or to write down words.
+@MainActor private final class Model {
+    var loading = false, writing = false
+    func loads() async { while loading { try? await Task.sleep(for: .milliseconds(20)) } }
+    func writes(_ words: String) async -> String {
+        while writing { await Task.detached { try? await Task.sleep(for: .milliseconds(20)) }.value }
+        return words
+    }
+}
+
 /// The person's made-up agent, and the control that talks to it.
 @MainActor private final class Control {
     let fleet: Fleet
     let phone = LockedPhone()
     let control: AgentControl
+    let model = Model()
     let drafts = PromptDrafts(directory: temporaryProfile())
     private(set) var sent: [CommandBody] = []
     var refusal: (any Error)?
+    /// Its machine is out of reach, or the connection goes before it has answered.
+    var offline = false, stalls = false
+
+    private func connects() async -> Bool {
+        while offline, (try? await Task.sleep(for: .milliseconds(20))) != nil {}
+        return !offline
+    }
+    /// As the client does, it holds the message whatever becomes of who sent it.
+    private func held() async { while stalls { await Task.detached { try? await Task.sleep(for: .milliseconds(20)) }.value } }
 
     init(_ words: String, fleet: Fleet, undo: Duration = .milliseconds(300), sends: Bool = true,
          access: AVAuthorizationStatus = .authorized) {
         self.fleet = fleet
-        let phone = phone
+        let phone = phone, model = model
         control = AgentControl(phone: phone, dictation: Dictation(
-            prepare: {}, capture: { try phone.record($0) }, decode: { _, _ in words }, authorize: { .granted }), undoTime: undo)
+            prepare: { await model.loads() }, capture: { try phone.record($0) },
+            decode: { _, _ in await model.writes(words) }, authorize: { .granted }), undoTime: undo)
         control.voice.fleet = fleet
         control.voice.drafts = drafts
         control.voice.microphone = AgentVoice.Microphone(status: { access }, ask: {})
         control.voice.stopComposer = { false }
         control.voice.sendsOutside = { sends }
-        control.voice.post = { [weak self] _, command, _ in
+        control.reaches = { [weak self] _, _ in await self?.connects() ?? false }
+        control.deliver = { [weak self] _, command, _ in
+            await self?.held()
             if let refusal = self?.refusal { throw refusal }
             self?.sent.append(command)
         }
@@ -98,11 +127,17 @@ import Testing
         sent.compactMap { if case .sendPrompt(_, let text, _, _) = $0 { text } else { nil } }
     }
 
-    /// The agent's turn ends with `AgentSample.answered`'s words, after all it did before.
-    func agentAnswers() {
+    private var script = {
         var script = Script(AgentSample.agent.sessionId, host: AgentSample.agent.hostId)
+        // After all it did before.
         for _ in 0..<20 { _ = script.event(AgentScript.created) }
-        fleet.applyForTesting(SessionUpdate(events: AgentSample.answered.map { script.event($0) }, streaming: []), to: AgentSample.agent)
+        return script
+    }()
+    /// The agent's turn `turn` ends with `answer` to `prompt`.
+    func agentAnswers(_ prompt: String, turn: String = "t9",
+                      _ answer: String = "It is merged.\n\nThe button works on every screen now.") {
+        let bodies = AgentScript.turn(turn, [AgentScript.asks(turn, prompt)], [AgentScript.says(turn, answer)])
+        fleet.applyForTesting(SessionUpdate(events: bodies.map { script.event($0) }, streaming: []), to: AgentSample.agent)
     }
 
     func reaches(_ state: AgentVoice.State) async -> Bool { await eventually(within: 20) { control.voice.state == state } }
@@ -239,6 +274,72 @@ extension DictationTests {
             #expect(test.sent.isEmpty)
         }
 
+        /// iOS puts herder to sleep while it still waits for the machine: a connection that comes
+        /// back later sends nothing that the Lock Screen called unsent.
+        @Test func sendsNothingLaterThatItCalledUnsent() async throws {
+            let test = Control("Merge it.", fleet: try AgentSample.fleet())
+            test.offline = true
+            try await test.control.press()
+            try await test.control.press()
+            #expect(await eventually(within: 20) { test.control.voice.pending && test.control.voice.state == .idle })
+            test.phone.over?()
+            #expect(test.phone.ended == AgentActivityState(.failed, "Not sent. Your words are kept in the chat."))
+            #expect(test.kept == "Merge it.")
+            test.offline = false
+            try await Task.sleep(for: .milliseconds(500))
+            #expect(test.sent.isEmpty)
+        }
+
+        /// Handed to the client, which holds them through a lost connection, they may still go: it
+        /// says so, and does not call them unsent.
+        @Test func saysWhenItCannotTellWhetherItWasSent() async throws {
+            let test = Control("Merge it.", fleet: try AgentSample.fleet())
+            test.stalls = true
+            try await test.control.press()
+            try await test.control.press()
+            #expect(await eventually(within: 20) { test.control.voice.pending && test.control.voice.state == .idle })
+            try await Task.sleep(for: .milliseconds(200))
+            test.phone.over?()
+            #expect(test.phone.ended == AgentControl.unsure(name: "Juniper"))
+            #expect(test.kept == "Merge it.")
+            test.stalls = false
+        }
+
+        /// iOS puts herder to sleep before the last words are written down: they are kept unsent
+        /// once it wakes, and the control works again.
+        @Test func keepsWordsWrittenDownTooLate() async throws {
+            let test = Control("Merge it.", fleet: try AgentSample.fleet())
+            test.model.writing = true
+            try await test.control.press()
+            try await test.control.press()
+            #expect(test.control.voice.state == .finishing)
+            test.phone.over?()
+            #expect(test.phone.ended == AgentControl.unfinished)
+            test.model.writing = false
+            #expect(await eventually(within: 20) { test.kept == "Merge it." })
+            #expect(await test.reaches(.problem(.notSent)))
+            #expect(test.sent.isEmpty)
+            try await test.control.press()
+            #expect(test.control.voice.state == .listening)
+            test.control.voice.cancel()
+        }
+
+        /// A call takes the microphone while the person talks: half a sentence is never sent.
+        @Test func keepsWordsThatWereCutOff() async throws {
+            let test = Control("Delete the branch unless", fleet: try AgentSample.fleet())
+            test.model.writing = true
+            try await test.control.press()
+            try await Task.sleep(for: .milliseconds(400))
+            test.phone.interrupts()
+            // Kept awake at once, not only when the silence would have ended it.
+            #expect(await eventually(within: 1) { test.phone.over != nil })
+            try await Task.sleep(for: .seconds(3))
+            test.model.writing = false
+            #expect(await test.ends()?.kind == .failed)
+            #expect(test.kept == "Delete the branch unless")
+            #expect(test.sent.isEmpty)
+        }
+
         /// With no agent running the words are kept.
         @Test func keepsWordsForAnAgentThatIsAway() async throws {
             let test = Control("Merge it.", fleet: try AgentSample.empty())
@@ -257,7 +358,11 @@ extension DictationTests {
             try await test.control.press()
             #expect(await eventually(within: 20) { !test.sent.isEmpty })
             #expect(await eventually(within: 20) { test.phone.shown.last?.hint == "The answer shows here." })
-            test.agentAnswers()
+            // First what it missed while it slept, which is no answer to this.
+            test.agentAnswers("And yesterday’s?", turn: "t8", "An older answer.")
+            try await Task.sleep(for: .milliseconds(1_200))
+            #expect(test.phone.ended == nil)
+            test.agentAnswers(try #require(test.prompts.first))
             let last = await test.ends()
             if previews {
                 #expect(last == AgentActivityState(.answer, "Juniper", text: "It is merged.\nThe button works on every screen now."))
@@ -329,6 +434,22 @@ extension DictationTests {
 
     @Test func givesTheirTimeToStart() {
         #expect(listens({ _ in 0 }) .1 >= SpeechEnd.start)
+    }
+
+    /// What the microphone's levels start with, before any sound, says nothing of the place.
+    @Test func aSilentStartDoesNotHideTheNoise() {
+        for noise in [Float(0.05), 0.1, 0.2] {
+            let talk = speech(12, over: noise)
+            let (end, at) = listens({ $0 < 0.2 ? 0 : talk($0) })
+            #expect(end == .stopped && abs(at - 14) < 0.5, "over \(noise) at \(at)")
+        }
+    }
+
+    /// Time that the speech model takes to load is not the person's.
+    @Test func waitsForTheMicrophonesLevels() {
+        let talk = speech(3, over: 0.01)
+        let (end, at) = listens({ $0 < 15 ? nil : talk($0 - 15) })
+        #expect(end == .stopped && abs(at - 20) < 0.5)
     }
 
     /// Noise that never ends is not sent.
