@@ -1040,10 +1040,11 @@ fn resolve_bridge(
             None => return Ok(None),
         },
     };
+    // The web app names the bridge by 127.0.0.1 (or localhost), the only Host it admits.
     ensure!(
-        address.ip().is_loopback(),
-        "`bridge` must be a loopback address such as 127.0.0.1:7450, not {address}: it is for \
-         the web app on this computer"
+        address.ip() == std::net::Ipv4Addr::LOCALHOST,
+        "`bridge` must be on 127.0.0.1, such as 127.0.0.1:7450, not {address}: it is for the web \
+         app on this computer"
     );
     ensure!(
         !listen.contains(&address) && tunnel != Some(address),
@@ -3401,7 +3402,7 @@ mod tests {
     }
 
     #[test]
-    fn the_bridge_is_on_at_the_web_apps_port_unless_off_and_only_on_loopback() {
+    fn the_bridge_is_on_at_the_web_apps_port_unless_off_and_only_on_127_0_0_1() {
         let listen = ["127.0.0.1:7447".parse().unwrap()];
         let default = Some("127.0.0.1:7450".parse().unwrap());
         let resolve = |bridge: Option<&str>, mode: Mode| {
@@ -3419,8 +3420,11 @@ mod tests {
         );
         assert_eq!(resolve(None, Mode::Hub).unwrap(), None, "a hub runs none");
         for (bridge, error) in [
-            ("0.0.0.0:7450", "must be a loopback address"),
-            ("192.168.1.5:7450", "must be a loopback address"),
+            ("0.0.0.0:7450", "must be on 127.0.0.1"),
+            ("192.168.1.5:7450", "must be on 127.0.0.1"),
+            // The web app's Host is never [::1] or another 127/8 address, so neither works.
+            ("[::1]:7450", "must be on 127.0.0.1"),
+            ("127.0.0.2:7450", "must be on 127.0.0.1"),
             ("127.0.0.1:7447", "another listener takes"),
             ("on", "must be \"off\" or an address"),
         ] {

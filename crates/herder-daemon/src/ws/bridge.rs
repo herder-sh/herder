@@ -338,7 +338,11 @@ async fn to_hub<B: Backend>(
                 origin,
                 target, "a bridge stream found no way to the hub: {err:#}"
             );
-            let refusal = refuse(RelayErrorCode::Unreachable, format!("the hub: {err:#}"));
+            // Why stays in this daemon's log: the page learns nothing of the hub's addresses.
+            let refusal = refuse(
+                RelayErrorCode::Unreachable,
+                "herder on this computer cannot reach the hub".to_owned(),
+            );
             let _ = upgrade.refuse(refusal.code.status(), Some(&refusal)).await;
             return;
         }

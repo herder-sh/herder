@@ -836,3 +836,40 @@ async fn a_browser_reconnects_through_the_bridge_when_its_daemon_restarts() {
     drop(browser);
     fleet.stop().await;
 }
+
+/// The hub doesn't answer, and the host has no other way to it: the page hears that herder on
+/// this computer can't reach the hub, and nothing of where the hub is.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_hub_the_bridge_cannot_reach_is_named_to_the_page_by_nothing_but_that() {
+    let fleet = Fleet::start(false, true).await;
+    fleet.hub_at.close();
+    let request = format!(
+        "GET {} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nOrigin: {WEB_APP}\r\nConnection: Upgrade\r\n\
+         Upgrade: websocket\r\nSec-WebSocket-Version: 13\r\n\
+         Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n",
+        bridge_path(&fleet.hub_fingerprint),
+        fleet.bridge
+    );
+    let mut stream = TcpStream::connect(("127.0.0.1", fleet.bridge))
+        .await
+        .unwrap();
+    stream.write_all(request.as_bytes()).await.unwrap();
+    let mut answer = Vec::new();
+    tokio::time::timeout(TIMEOUT, stream.read_to_end(&mut answer))
+        .await
+        .unwrap()
+        .unwrap();
+    let answer = String::from_utf8_lossy(&answer);
+    assert!(
+        answer.starts_with("HTTP/1.1 5"),
+        "refused as unreachable: {answer}"
+    );
+    assert!(answer.contains("cannot reach the hub"), "{answer}");
+    let door = fleet.hub_at.addr.to_string();
+    let (door_ip, door_port) = door.rsplit_once(':').unwrap();
+    assert!(
+        !answer.contains(&door) && !answer.contains(&format!(":{door_port}")),
+        "the page learns where the hub is: {answer} ({door_ip})"
+    );
+    fleet.stop().await;
+}
