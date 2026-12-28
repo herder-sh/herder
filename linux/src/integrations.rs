@@ -2081,9 +2081,9 @@ impl IntegrationsPage {
             .build();
         dialog.add_responses(&[("cancel", "Cancel"), ("add", "Add bot")]);
         dialog.set_response_appearance("add", adw::ResponseAppearance::Suggested);
+        crate::answer_dialog::stays_open(&dialog);
         let page = self.clone();
         dialog.connect_response(Some("add"), move |dialog, _| {
-            dialog.set_can_close(false);
             let target = targets.get(machine.selected() as usize).cloned();
             let setup = BotSetup {
                 kind: kind_of(&chat),
@@ -2092,34 +2092,33 @@ impl IntegrationsPage {
                 token: token.text().trim().to_owned(),
                 app_token: app_token.text().trim().to_owned(),
             };
-            // The tokens leave the form before anything is sent.
-            token.set_text("");
-            app_token.set_text("");
             let (Some((host_id, _)), Ok(bot)) = (target, setup.bot()) else {
                 let why = setup
                     .bot()
                     .err()
                     .unwrap_or_else(|| "Pick the machine that runs the bot.".to_owned());
                 show(&message, &why, true);
-                dialog.set_can_close(true);
                 return;
             };
+            // The tokens leave the form before anything is sent.
+            token.set_text("");
+            app_token.set_text("");
             show(&message, "Saving the tokens on the hub…", false);
             dialog.set_response_enabled("add", false);
+            dialog.set_response_enabled("cancel", false);
             let page = page.clone();
             let dialog = dialog.clone();
             let message = message.clone();
             glib::spawn_future_local(async move {
                 match page.save_bot(&host_id, bot, &setup).await {
                     Ok(()) => {
-                        dialog.set_can_close(true);
                         dialog.force_close();
                         page.ask_bots(&host_id);
                     }
                     Err(err) => {
                         show(&message, &err, true);
-                        dialog.set_can_close(true);
                         dialog.set_response_enabled("add", true);
+                        dialog.set_response_enabled("cancel", true);
                     }
                 }
             });
@@ -2907,6 +2906,7 @@ impl IntegrationsPage {
             .build();
         dialog.add_responses(&[("cancel", "Cancel"), ("add", "Add")]);
         dialog.set_response_appearance("add", adw::ResponseAppearance::Suggested);
+        crate::answer_dialog::stays_open(&dialog);
         let page = self.clone();
         let (host, id) = (host_id.clone(), bot_id.clone());
         dialog.connect_response(Some("add"), move |dialog, _| {
@@ -2915,13 +2915,11 @@ impl IntegrationsPage {
                 .map(|bot| bot.allow)
                 .unwrap_or_default();
             match person(&member.text(), &name.text(), &people) {
-                Ok(user) => page.change(&host, &id, |bot| bot.allow.push(user)),
-                Err(why) => {
-                    dialog.set_can_close(false);
-                    show(&message, &why, true);
-                    let dialog = dialog.clone();
-                    glib::idle_add_local_once(move || dialog.set_can_close(true));
+                Ok(user) => {
+                    dialog.force_close();
+                    page.change(&host, &id, |bot| bot.allow.push(user));
                 }
+                Err(why) => show(&message, &why, true),
             }
         });
         dialog.present(Some(anchor));

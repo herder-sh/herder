@@ -55,6 +55,8 @@ mod agents;
 #[cfg(target_os = "linux")]
 mod always_on;
 #[cfg(target_os = "linux")]
+mod answer_dialog;
+#[cfg(target_os = "linux")]
 mod app;
 #[cfg(target_os = "linux")]
 mod artifacts;
