@@ -1,5 +1,8 @@
 //! `herder update`: replace this binary with a release from GitHub
-//! ([`herder_daemon::update::release`]).
+//! ([`herder_daemon::update::release`]), or update the Mac app this binary comes with
+//! ([`app`]).
+
+mod app;
 
 use std::io::{IsTerminal, Write};
 use std::path::Path;
@@ -20,7 +23,10 @@ pub fn run(args: Args) -> Result<()> {
     let exe = std::env::current_exe().context("finding the herder binary")?;
     refuse_package_managed(&exe)?;
     // Run through the Mac app's /usr/local/bin/herder symlink, macOS reports the link.
-    refuse_app_bundle(&std::fs::canonicalize(&exe).context("finding the herder binary")?)?;
+    let real = std::fs::canonicalize(&exe).context("finding the herder binary")?;
+    if let Some(bundle) = app::bundle(&real) {
+        return app::update(bundle, &args);
+    }
     let current = release::current()?;
     let target = release::this_target()?;
     let base = release::download_base();
@@ -41,8 +47,14 @@ pub fn run(args: Args) -> Result<()> {
     release::replace_exe(&exe, &binary)?;
     println!("updated {} from {current} to {wanted}", exe.display());
 
-    let hub = crate::hub::installed_service();
-    let services = to_restart(service::is_active(), hub);
+    restart(
+        to_restart(service::is_active(), crate::hub::installed_service()),
+        args.yes,
+    )
+}
+
+/// Restarts `services` onto the new binary, asking first unless `yes`.
+fn restart(services: Vec<Service>, yes: bool) -> Result<()> {
     if services.is_empty() {
         return Ok(());
     }
@@ -54,7 +66,7 @@ pub fn run(args: Args) -> Result<()> {
             names.join(" and the ")
         ),
     };
-    if args.yes || confirm(&question)? {
+    if yes || confirm(&question)? {
         for service in &services {
             service::restart(service)?;
         }
@@ -74,19 +86,6 @@ pub fn run(args: Args) -> Result<()> {
 fn refuse_package_managed(exe: &Path) -> Result<()> {
     if release::package_managed(exe) {
         bail!(release::PACKAGE_MANAGED);
-    }
-    Ok(())
-}
-
-/// The Mac app's own message for `herder update` run on the binary it bundles.
-const APP_MANAGED: &str =
-    "this herder comes with the herder app and updates with it; use herder › Check for Updates…";
-
-/// Fails for the binary the direct-download Mac app bundles: Sparkle updates it with the app,
-/// and replacing it would break the app's signature.
-fn refuse_app_bundle(exe: &Path) -> Result<()> {
-    if service::in_app_bundle(exe) {
-        bail!(APP_MANAGED);
     }
     Ok(())
 }
@@ -140,20 +139,6 @@ mod tests {
             "herder was installed by your package manager; update it with it (e.g. `yay -Syu`, `sudo apt upgrade` or `sudo dnf upgrade`)"
         );
         refuse_package_managed(Path::new("/home/me/.local/bin/herder")).unwrap();
-    }
-
-    #[test]
-    fn the_mac_apps_binary_is_not_updated() {
-        let bundled = Path::new("/Applications/herder.app/Contents/Helpers/herder");
-        if cfg!(target_os = "macos") {
-            assert_eq!(
-                refuse_app_bundle(bundled).unwrap_err().to_string(),
-                APP_MANAGED
-            );
-        } else {
-            refuse_app_bundle(bundled).unwrap();
-        }
-        refuse_app_bundle(Path::new("/usr/local/bin/herder")).unwrap();
     }
 
     fn v(text: &str) -> Version {
