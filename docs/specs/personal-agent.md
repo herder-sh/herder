@@ -734,7 +734,8 @@ herder** and **Speak to chat** stay as they are.
   states, words, two seconds of `Undo`, answers and kept words are the capsule's; `Open System
   Settings` is `Open Settings`, and there is no `Open herder`.
 - **Leaving herder** while it listens sends nothing: the words so far go to the draft in the agent's
-  chat. Words already sent go at once, without the rest of the two seconds.
+  chat. Words already sent go at once, without the rest of the two seconds. A sheet over the card
+  does the same. Why nothing was sent, or the answer, then waits until the person is back.
 - **Locked.** An action that opens herder makes the iPhone ask for Face ID or the passcode first,
   so nothing is recorded or sent before. A control for Control Centre and the Lock Screen needs an
   app extension and its signing, so it comes in a PR of its own. Recording while locked or without

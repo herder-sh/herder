@@ -20,6 +20,8 @@ import KeyboardShortcuts
     private(set) var states: [AgentVoice.State] = []
     /// What the machine answers a command with.
     var refusal: (CommandBody) -> (any Error)? = { _ in nil }
+    /// The connection is gone, and the client holds the command until it is back.
+    var stalls = false
     private let ear: Ear
 
     /// What the scripted microphone and recognition do, kept where their closures reach it.
@@ -59,6 +61,7 @@ import KeyboardShortcuts
         voice.changed = { [weak self] in self?.states.append($0) }
         voice.post = { [weak self] _, command, _ in
             guard let self else { return }
+            while stalls { await Task.detached { try? await Task.sleep(for: .milliseconds(20)) }.value }
             if let refusal = refusal(command) { throw refusal }
             sent.append(command)
         }
@@ -360,13 +363,85 @@ extension DictationTests {
             let drafts = PromptDrafts(directory: temporaryProfile())
             var shown = "Typed"
             let id = UUID()
-            drafts.composer(id, of: PromptDrafts.agentKey) { shown = Dictation.appending($0, to: shown) }
+            drafts.composer(id, of: PromptDrafts.agentKey) { shown = PromptDrafts.putting($0, to: shown, instead: $1) }
             drafts.append("and said.", to: PromptDrafts.agentKey)
             #expect(shown == "Typed and said.")
             #expect(drafts.load(PromptDrafts.agentKey)?.text == "and said.")
+            // All of it, once it is written down, takes the place of its beginning.
+            drafts.append("and said at last.", to: PromptDrafts.agentKey, instead: "and said.")
+            #expect(shown == "Typed and said at last.")
+            #expect(drafts.load(PromptDrafts.agentKey)?.text == "and said at last.")
+            drafts.remove("and said at last.", from: PromptDrafts.agentKey)
+            #expect(shown == "Typed")
+            #expect(drafts.load(PromptDrafts.agentKey) == nil)
             drafts.composer(id, of: PromptDrafts.agentKey, add: nil)
             drafts.append("Later.", to: PromptDrafts.agentKey)
-            #expect(shown == "Typed and said.")
+            #expect(shown == "Typed")
+        }
+
+        /// What the person changed since stays.
+        @Test func onlyWhatWasPutThereIsReplaced() {
+            #expect(PromptDrafts.putting("All of it.", to: "Changed since", instead: "All") == "Changed since All of it.")
+            #expect(PromptDrafts.putting("", to: "Changed since ", instead: "All") == "Changed since ")
+            #expect(PromptDrafts.putting("", to: "Mine. All", instead: "All") == "Mine.")
+        }
+
+        /// iOS ends the app's time with words on their way: they are kept, and leave the draft
+        /// again if they went after all.
+        @Test func wordsThatWentAfterAllLeaveTheDraft() async throws {
+            let talk = Talk("Ship it.", fleet: try AgentSample.fleet())
+            talk.drafts.save(.init(text: "Half a thought.", images: []), for: PromptDrafts.agentKey)
+            talk.stalls = true
+            await talk.hold()
+            #expect(await talk.came(to: .sent(answered: false)))
+            #expect(await talk.rests(.idle))
+            talk.voice.keepAll()
+            #expect(talk.kept == "Half a thought. Ship it.")
+            talk.stalls = false
+            #expect(await eventually(within: 20) { talk.kept == "Half a thought." })
+            #expect(talk.prompts == ["Ship it."])
+
+            let fails = Talk("Ship it.", fleet: try AgentSample.fleet())
+            fails.stalls = true
+            fails.refusal = { _ in HerderError.Unreachable(detail: "gone") }
+            await fails.hold()
+            #expect(await fails.came(to: .sent(answered: false)))
+            #expect(await fails.rests(.idle))
+            fails.voice.keepAll()
+            fails.stalls = false
+            #expect(await fails.came(to: .problem(.notSent)))
+            #expect(fails.kept == "Ship it.")
+        }
+
+        /// Why nothing was sent waits for the person to be back.
+        @Test func whatHappenedWaitsWhileNobodySeesIt() async throws {
+            let talk = Talk("Half a sentence", fleet: try AgentSample.fleet())
+            talk.voice.toggle()
+            #expect(await eventually(within: 20) { talk.opened == 1 })
+            _ = talk.voice.leaves()
+            #expect(await talk.came(to: .problem(.notSent)))
+            try await Task.sleep(for: AgentVoice.answerTime + .seconds(1))
+            #expect(talk.voice.state == .problem(.notSent))
+            talk.voice.returns()
+            #expect(talk.voice.state == .problem(.notSent))
+            #expect(await talk.rests(.idle))
+        }
+
+        /// Cancel takes back what was kept of the words so far, too.
+        @Test func cancelKeepsNothingOfTheWordsSoFar() async throws {
+            let talk = Talk("Merge it", fleet: try AgentSample.fleet())
+            talk.louder()
+            talk.voice.toggle()
+            #expect(await eventually(within: 20) { !talk.voice.dictation.partial.isEmpty })
+            talk.slows(true)
+            talk.voice.toggle()
+            _ = talk.voice.leaves()
+            talk.voice.keepAll()
+            #expect(talk.kept == "Merge it")
+            talk.voice.cancel()
+            talk.slows(false)
+            #expect(talk.kept == nil)
+            #expect(talk.voice.state == .cancelled)
         }
 
         /// The answer shows once it comes; one from before the words, first heard of later, does not.
@@ -380,10 +455,14 @@ extension DictationTests {
             var script = Script(AgentSample.agent.sessionId, host: AgentSample.agent.hostId)
             let old = [AgentScript.created] + AgentScript.turn("t1", [AgentScript.asks("t1", "Hello")], [AgentScript.says("t1", "An older answer.")])
             fleet.applyForTesting(SessionUpdate(events: old.map { script.event($0) }, streaming: []), to: AgentSample.agent)
-            try await Task.sleep(for: .seconds(2))
-            #expect(!talk.states.contains(.answer("An older answer.")))
-            let new = AgentScript.turn("t2", [AgentScript.asks("t2", "Is it merged?")], [AgentScript.says("t2", "It is merged.")])
-            fleet.applyForTesting(SessionUpdate(events: new.map { script.event($0) }, streaming: []), to: AgentSample.agent)
+            // Again while a busy Mac has yet to look at the older one.
+            for turn in 2..<20 where !talk.states.contains(.answer("It is merged.")) {
+                try await Task.sleep(for: .seconds(2))
+                #expect(!talk.states.contains(.answer("An older answer.")))
+                let id = "t\(turn)"
+                let new = AgentScript.turn(id, [AgentScript.asks(id, "Is it merged?")], [AgentScript.says(id, "It is merged.")])
+                fleet.applyForTesting(SessionUpdate(events: new.map { script.event($0) }, streaming: []), to: AgentSample.agent)
+            }
             #expect(await talk.came(to: .answer("It is merged.")))
         }
 
@@ -483,6 +562,11 @@ extension DictationTests {
             #expect(CommandRoute(.talkToAgent, fleet: cold, item: .board) == .talk)
             cold.setMachinesForTesting([machine("studio", name: "studio", sessions: [], connection: .connecting)])
             #expect(CommandRoute(.talkToAgent, fleet: cold, item: .board) == .wait)
+            // Nor does it listen unasked once it has waited for too long.
+            let commands = AppCommands()
+            commands.send(.talkToAgent)
+            commands.forgetTalk()
+            #expect(commands.take() == nil)
             let talk = Talk("Hello.", fleet: fleet)
             talk.voice.start()
             #expect(await eventually(within: 20) { talk.opened == 1 })

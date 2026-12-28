@@ -107,7 +107,8 @@ final class AppCommands {
     /// Opens a window that shows the fleet; the menu bar, there without any window, gives it.
     @ObservationIgnored var openWindow: (() -> Void)?
 
-    /// The app left the screen with Talk to your agent still waiting: it would listen unasked later.
+    /// Talk to your agent still waits as the app leaves the screen, or for too long: it would
+    /// listen unasked later.
     func forgetTalk() {
         if pending == .talkToAgent { pending = nil }
     }

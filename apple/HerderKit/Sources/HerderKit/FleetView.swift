@@ -342,6 +342,13 @@ struct FleetView: View {
             }
             // The iPhone shows one sheet at a time, and what opens under the chat is not seen.
             .onChange(of: sheet != nil || actionRequest != nil || draft != nil) { _, over in if over { leaveAgentSheet() } }
+            #if os(iOS)
+            // Nor is the card that shows what is being said: that ends there and is kept.
+            .onChange(of: sheet != nil || actionRequest != nil || compact && draft != nil) { _, over in
+                guard AgentVoice.shared.fleet === fleet else { return }
+                if over { _ = AgentVoice.shared.leaves() } else { AgentVoice.shared.returns() }
+            }
+            #endif
             // What is said to the agent names the page on screen, while herder is in front, unless
             // the person took it off the agent's messages.
             .onChange(observing: { agentAccess.page() == agentPageDropped ? nil : agentAccess.page() }, initial: true) { _, page in

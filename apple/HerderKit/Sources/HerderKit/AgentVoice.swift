@@ -130,6 +130,8 @@ final class AgentVoice {
     /// What the person was at when herder left the screen, with the recording under way.
     private enum Left { case talking, sending }
     @ObservationIgnored private var left: Left?
+    /// Nobody sees what shows: herder is off the screen, or a sheet is over it.
+    @ObservationIgnored private var away = false
     @ObservationIgnored private var withKey = false
     /// Sent once the two seconds are over.
     @ObservationIgnored private var waiting: Said?
@@ -258,6 +260,8 @@ final class AgentVoice {
     func cancel() {
         guard state == .listening || state == .finishing else { return }
         recording = nil
+        if let early { drafts.remove(early, from: PromptDrafts.agentKey) }
+        early = nil
         dictation.cancel()
         show(.cancelled)
     }
@@ -334,9 +338,12 @@ final class AgentVoice {
         Task { [weak self] in
             guard let self else { return }
             let sent = await arrives(said)
-            guard underway.removeValue(forKey: said.id) != nil else { return }
-            if !sent {
-                keep(said.words)
+            // `keepAll` put them in the draft meanwhile: there they stay only if they did not go.
+            let kept = underway.removeValue(forKey: said.id) == nil
+            if sent, kept {
+                drafts.remove(said.words, from: PromptDrafts.agentKey)
+            } else if !sent {
+                if !kept { keep(said.words) }
                 let away = fleet?.lists.agent == nil
                 // Listening anew by then: the chat has the words, and says so on its own.
                 if recording == nil, waiting == nil { show(.problem(away ? .away : .notSent)) }
@@ -400,6 +407,7 @@ final class AgentVoice {
     /// herder leaves the screen. What is being said ends there and is kept, not sent; what was sent
     /// goes at once, with nobody there to take it back. Whether any of it is still on its way.
     func leaves() -> Bool {
+        away = true
         if recording != nil, left == nil {
             left = state == .finishing ? .sending : .talking
             finish()
@@ -411,9 +419,19 @@ final class AgentVoice {
         return pending
     }
 
-    /// herder is on the screen again: why nothing was sent shows for its whole time.
+    /// herder is on the screen again: what came meanwhile shows for its whole time.
     func returns() {
-        if case .problem = state { show(state) }
+        guard away else { return }
+        away = false
+        if Self.tells(state) { show(state) }
+    }
+
+    /// Whether `state` says what the person has to know, and so waits for them.
+    private static func tells(_ state: State) -> Bool {
+        switch state {
+        case .problem, .answer: true
+        default: false
+        }
     }
 
     /// Whether words are still being written down or on their way.
@@ -429,15 +447,20 @@ final class AgentVoice {
             // iOS calls it on the main thread, and ends the app unless the task ends now.
             MainActor.assumeIsolated {
                 self?.keepAll()
-                if UIApplication.shared.applicationState != .active { suspend() }
+                if UIApplication.shared.applicationState == .background { suspend() }
                 self?.endBackground()
             }
+        }
+        guard awake != .invalid else {
+            // iOS gives no time.
+            keepAll()
+            return suspend()
         }
         Task {
             while pending, (try? await Task.sleep(for: .milliseconds(100))) != nil {}
             // Unless iOS ended the wait, and with it this.
             guard awake != .invalid else { return }
-            if UIApplication.shared.applicationState != .active { suspend() }
+            if UIApplication.shared.applicationState == .background { suspend() }
             endBackground()
         }
     }
@@ -498,7 +521,7 @@ final class AgentVoice {
         }
     }
 
-    /// Shows `next` for its time, longer while the pointer is on it.
+    /// Shows `next` for its time, longer while the pointer is on it or nobody sees it.
     private func show(_ next: State) {
         state = next
         leaving?.cancel()
@@ -509,13 +532,15 @@ final class AgentVoice {
         }
         leaving = Task { [weak self] in
             guard (try? await Task.sleep(for: time)) != nil else { return }
-            while self?.hovered == true {
+            while self?.stays(next) == true {
                 guard (try? await Task.sleep(for: .milliseconds(500))) != nil else { return }
             }
             guard let self, self.state == next else { return }
             self.state = .idle
         }
     }
+
+    private func stays(_ state: State) -> Bool { hovered || away && Self.tells(state) }
 
     /// A button of what shows was used, or the question answered.
     func dismiss() {
