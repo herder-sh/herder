@@ -39,7 +39,8 @@ struct Daemon {
 }
 
 impl Daemon {
-    /// Starts a hub on `dir`, or a host whose bridge listens on `bridge`.
+    /// Starts a hub on `dir`, or a host whose bridge listens on `bridge`; again on the config
+    /// it left, when it ran there before.
     async fn start(dir: &Path, bridge: Option<u16>) -> Self {
         let hub = bridge.is_none();
         let data_dir = dir.join("data");
@@ -49,16 +50,19 @@ impl Daemon {
             format!("bridge = \"127.0.0.1:{port}\"\n")
         });
         std::fs::create_dir_all(dir).unwrap();
-        std::fs::write(
-            &config,
+        // Started again, it keeps the config it changed, its hub link among it.
+        if !config.exists() {
+            std::fs::write(
+                &config,
             format!(
                 "listen = \"127.0.0.1:0\"\n{bridge}data_dir = {:?}\nprofile_dir = {:?}\n{mode}\n[projects]\ndir = {:?}\n",
                 data_dir.to_str().unwrap(),
                 dir.join("profile").to_str().unwrap(),
                 dir.join("Projects").to_str().unwrap()
             ),
-        )
-        .unwrap();
+            )
+            .unwrap();
+        }
         let loaded = herder_daemon::Config::load(Some(&config)).unwrap();
         let shutdown = CancellationToken::new();
         let task = tokio::spawn({
@@ -479,6 +483,16 @@ impl Fleet {
         }
     }
 
+    /// Stops the host and starts it again on its data dir and bridge port, as an update
+    /// restarts it.
+    async fn restart_host(self) -> Self {
+        let dir = self.host.data_dir.parent().unwrap().to_owned();
+        let Self { host, .. } = self;
+        host.stop().await;
+        let host = Daemon::start(&dir, Some(self.bridge)).await;
+        Self { host, ..self }
+    }
+
     async fn stop(self) {
         drop(self.owner);
         self.host.stop().await;
@@ -784,6 +798,41 @@ async fn a_browser_signs_in_to_this_daemon_through_its_own_bridge() {
         .unwrap()
         .unwrap();
     assert_eq!(machine.host_id, fleet.host_id);
+    drop(browser);
+    fleet.stop().await;
+}
+
+/// The daemon on the browser's computer restarts, as an update restarts it: the browser's
+/// connection to the hub through its bridge drops with it, and comes back by itself once the
+/// bridge listens again, with nothing for the person to do.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_browser_reconnects_through_the_bridge_when_its_daemon_restarts() {
+    let fleet = Fleet::start(false, false).await;
+    let page = Page::at(WEB_APP, fleet.bridge).await;
+    let browser = fleet.browser("browser");
+    let (code, login) = fleet
+        .log_in(&browser, vec![page.url(&fleet.hub_fingerprint)])
+        .await;
+    fleet.approve(&code, None).await.unwrap();
+    tokio::time::timeout(TIMEOUT, login)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let hub_id = fleet.hub_id.clone();
+    let before = machine_when(&browser, |m| {
+        m.host_id == hub_id && m.connection == ConnectionState::Connected
+    })
+    .await;
+
+    let fleet = fleet.restart_host().await;
+    let after = machine_when(&browser, |m| {
+        m.host_id == hub_id
+            && m.connection == ConnectionState::Connected
+            && m.quality.reconnects > before.quality.reconnects
+    })
+    .await;
+    assert_eq!(after.address, Some(page.url(&fleet.hub_fingerprint)));
     drop(browser);
     fleet.stop().await;
 }
