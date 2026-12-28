@@ -36,8 +36,19 @@ struct TranscriptText: View {
     #endif
     @Environment(\.colorScheme) private var scheme
     @Environment(\.displayScale) private var scale
+    @Environment(\.reproRow) private var reproRow
+
+    /// Throwaway: with "size", the row's size comes from the text alone, and the text view fills it.
+    @ViewBuilder private func sized(_ text: NSAttributedString, _ view: SelectableTextView) -> some View {
+        if Repro.off.contains("size") {
+            TextSize(text: text, lineLimit: lineLimit) { Color.clear }.overlay { view }
+        } else {
+            view
+        }
+    }
 
     var body: some View {
+        let _ = Repro.note("text body \(string.characters.count) of \(reproRow)")
         let text = Self.attributed(string, style: style, weight: weight, monospaced: monospaced, italic: italic,
                                    lineSpacing: lineSpacing, color: PlatformColor(color), alignment: alignment,
                                    dark: scheme == .dark, scale: scale)
@@ -45,7 +56,7 @@ struct TranscriptText: View {
         let anchor = segment + "/" + (monospaced ? "code" : "text")
         let marked = highlighted(text, anchor: anchor)
         #if os(iOS)
-        let selectable = SelectableTextView(text: marked, lineLimit: lineLimit, comment: message != nil && comments != nil ? { range, rect in
+        let selectable = sized(marked, SelectableTextView(text: marked, lineLimit: lineLimit, comment: message != nil && comments != nil ? { range, rect in
             guard let message, range.length > 0, NSMaxRange(range) <= text.length else { return }
             let quote = text.passageQuote(range)
             guard !quote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
@@ -53,7 +64,7 @@ struct TranscriptText: View {
                                        quote: quote, comment: "", isCode: monospaced)
             selectionRect = rect
             commenting = true
-        } : nil)
+        } : nil))
         Group {
             if message != nil && comments != nil {
                 selectable.popover(isPresented: $commenting, attachmentAnchor: .rect(.rect(selectionRect))) {
@@ -71,14 +82,14 @@ struct TranscriptText: View {
         }
             .alignmentGuide(.firstTextBaseline) { _ in font?.ascender ?? 0 }
         #else
-        SelectableTextView(text: marked, lineLimit: lineLimit, comment: message.flatMap { id in
+        sized(marked, SelectableTextView(text: marked, lineLimit: lineLimit, comment: message.flatMap { id in
             guard comments != nil else { return nil }
             return { range in
                 let quote = text.passageQuote(range)
                 guard !quote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
                 return PassageComment(message: id, segment: anchor, range: range, quote: quote, comment: "", isCode: monospaced)
             }
-        })
+        }))
             .alignmentGuide(.firstTextBaseline) { _ in font?.ascender ?? 0 }
         #endif
     }
@@ -343,7 +354,7 @@ private extension Font.TextStyle {
 }
 
 /// The size of `text` laid out in `proposal`'s width, in at most `lineLimit` lines.
-@MainActor private func fit(_ text: NSAttributedString, in proposal: ProposedViewSize, lineLimit: Int?) -> CGSize {
+private func fit(_ text: NSAttributedString, in proposal: ProposedViewSize, lineLimit: Int?) -> CGSize {
     let width = proposal.width.map { $0.isFinite ? $0 : .greatestFiniteMagnitude } ?? .greatestFiniteMagnitude
     let fit = text.boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude),
                                 options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
@@ -354,6 +365,20 @@ private extension Font.TextStyle {
         height = min(height, ceil(CGFloat(lineLimit) * line + CGFloat(lineLimit - 1) * spacing))
     }
     return CGSize(width: min(width, ceil(fit.width)), height: height)
+}
+
+/// As large as `text` laid out, whatever the text view over it does.
+private struct TextSize: Layout {
+    let text: NSAttributedString
+    let lineLimit: Int?
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        fit(text, in: proposal, lineLimit: lineLimit)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for view in subviews { view.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size)) }
+    }
 }
 
 extension NSTextContainer {
@@ -416,7 +441,7 @@ private struct SelectableTextView: UIViewRepresentable {
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
-        let size = fit(text, in: proposal, lineLimit: lineLimit)
+        let size = Repro.off.contains("size") ? proposal.replacingUnspecifiedDimensions(by: .zero) : fit(text, in: proposal, lineLimit: lineLimit)
         Repro.note("fit \(label) of \(context.environment.reproRow) in \(String(describing: proposal.width)) is \(size)")
         return size
     }
@@ -564,7 +589,7 @@ private struct SelectableTextView: NSViewRepresentable {
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSTextView, context: Context) -> CGSize? {
-        let size = fit(text, in: proposal, lineLimit: lineLimit)
+        let size = Repro.off.contains("size") ? proposal.replacingUnspecifiedDimensions(by: .zero) : fit(text, in: proposal, lineLimit: lineLimit)
         Repro.note("fit \(label) of \(context.environment.reproRow) in \(String(describing: proposal.width)) is \(size)")
         return size
     }
