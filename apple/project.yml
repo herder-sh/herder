@@ -21,12 +21,14 @@ settings:
     ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
     ENABLE_USER_SCRIPT_SANDBOXING: YES
-    INFOPLIST_KEY_NSMicrophoneUsageDescription: herder listens while you dictate a prompt.
+    INFOPLIST_KEY_NSMicrophoneUsageDescription: herder listens while you dictate a prompt or talk to your agent.
 packages:
   HerderKit:
     path: HerderKit
   WatchLink:
     path: WatchLink
+  AgentActivity:
+    path: AgentActivity
   # Updates the direct-download Mac app (herder-macOS-direct) only.
   Sparkle:
     url: https://github.com/sparkle-project/Sparkle
@@ -74,8 +76,10 @@ targets:
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
     scheme:
       testTargets: [herder-iOS-UITests]
-  # The iPhone's controls, embedded in the iOS app: one that opens herder listening for your agent,
-  # for Control Centre and the Lock Screen. It links none of HerderKit.
+  # The iPhone's controls, for Control Centre, the Lock Screen and the Action button, embedded in
+  # the iOS app: one records for your agent without opening herder, one opens herder listening.
+  # And the Live Activity of the first. It links none of HerderKit, has no entitlements and shares
+  # nothing with the app: iOS performs both in the app, and hands it the Live Activity's words.
   herder-iOS-Controls:
     type: app-extension
     platform: iOS
@@ -85,6 +89,7 @@ targets:
       # iOS performs a control's action in the app only when both have it.
       - path: App/TalkToAgentIntent.swift
     dependencies:
+      - package: AgentActivity
       - sdk: WidgetKit.framework
       - sdk: SwiftUI.framework
     settings:
