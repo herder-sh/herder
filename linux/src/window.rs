@@ -4,19 +4,21 @@
 //! and the open session ([`crate::session_view`]) beside it. Narrower, the sidebar slides over
 //! and then the list and the session take turns.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::Duration;
 
 use adw::prelude::*;
 use gtk::{gio, glib};
+use herder_agent_line::Seen;
 use herder_client_core::{ConnectionState, Machine, SessionUpdate};
 use herder_protocol::{
     Answer, ApprovalDecision, BotId, BotKind, CommandBody, CommandResult, Event, HostId, ProjectId,
-    SessionId, SessionStatus, Timestamp,
+    Seq, SessionId, SessionStatus, Timestamp,
 };
 
+use crate::agent_line::{Act, AgentChat, AgentLine, Kept};
 use crate::draft::{Draft, DraftPage};
 use crate::hub::HubPage;
 use crate::integrations::{self, IntegrationsPage};
@@ -24,7 +26,7 @@ use crate::lists::{self, Lists, Request, RequestKind, Section, SessionKey, Sort,
 use crate::machines::MachineOps;
 use crate::project_settings::{self, ProjectSettings};
 use crate::session::Session;
-use crate::session_view::{Sender, SessionView};
+use crate::session_view::{PromptDraft, Sender, SessionView};
 use crate::shortcuts::{self, Keymap};
 use crate::skills::SkillsPage;
 use crate::splash::Splash;
@@ -39,6 +41,8 @@ const REDRAW: Duration = Duration::from_millis(120);
 pub struct MainWindow {
     window: adw::ApplicationWindow,
     toasts: adw::ToastOverlay,
+    /// Whether the agent's unsent words changed since they were kept.
+    words_change: Rc<Cell<bool>>,
     /// `shell`, or `welcome` on a device with no machines.
     outer: gtk::Stack,
     splash: Splash,
@@ -86,6 +90,9 @@ pub struct MainWindow {
     project_settings: gtk::Button,
     /// The shown project's count of open agent tasks, opening Tasks filtered to it.
     project_tasks: gtk::Button,
+    /// The personal agent's line at the window's foot, and the chat it opens.
+    agent_line: AgentLine,
+    agent_chat: AgentChat,
     state: Rc<RefCell<State>>,
 }
 
@@ -117,16 +124,40 @@ struct State {
     /// The latest events asked for of sessions opened before their journal had replayed that
     /// far; see [`MainWindow::ask_latest`].
     latest: HashMap<SessionKey, Latest>,
-    /// The session open, which the client was told the window shows.
-    shown: Option<SessionKey>,
+    /// The sessions open, which the client was told the window shows: the one beside the list,
+    /// and the agent's while its chat is open.
+    shown: Vec<SessionKey>,
     /// Tells the client which sessions of a machine the window shows.
     show: Option<Show>,
     /// The project settings open over the window.
     project_settings: Option<ProjectSettings>,
-    /// What the hub last said of the person's agent.
+    /// What the hub last said of the person's agent, also while that hub is away.
     agent: Option<herder_protocol::PersonalAgent>,
     /// The hub asked for the agent, and the agent session listed then: a change asks again.
     agent_asked: Option<(HostId, Option<(SessionKey, String)>)>,
+    /// Whether that hub went away since it was asked.
+    agent_away: bool,
+    /// How many sessions the agent follows, the hub asked, and how many of its turns' events
+    /// had ended then: the next turn's end asks again.
+    following: usize,
+    ledger_asked: Option<(HostId, SessionKey, Seq)>,
+    /// Whether that hub has not answered yet: one request at a time, as a journal replays.
+    ledger_waits: bool,
+    /// The agent's session as last listed; its unsent words move when it changes.
+    agent_key: Option<SessionKey>,
+    /// What this device keeps of the agent.
+    agent_kept: Kept,
+    /// The agent's unsent prompt between two of its sessions, whose words the chat keeps.
+    agent_left: PromptDraft,
+    /// The page whose label was taken off the chat, by its id, until another shows.
+    about_off: Option<String>,
+}
+
+/// A page the agent can be told is on screen: what tells it from another, and its name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct OnScreen {
+    id: String,
+    name: String,
 }
 
 /// Tells the client which sessions of a machine the window shows: after a reconnect they
@@ -400,6 +431,26 @@ impl MainWindow {
         let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
         content.append(&demo_banner);
         content.append(&splashed);
+        // What the line and the chat ask of the window, which is built after them.
+        let asks: Rc<RefCell<Option<Self>>> = Rc::default();
+        let asked = Rc::clone(&asks);
+        let act: Rc<dyn Fn(Act)> = Rc::new(move |act| {
+            let window = asked.borrow().clone();
+            if let Some(window) = window {
+                window.agent_act(act);
+            }
+        });
+        let agent_line = AgentLine::new(Rc::clone(&act));
+        let asked = Rc::clone(&asks);
+        let full: Rc<dyn Fn()> = Rc::new(move || {
+            let window = asked.borrow().clone();
+            if let Some(window) = window {
+                window.open_agent_in_full();
+            }
+        });
+        let close: Rc<dyn Fn()> = Rc::new(move || act(Act::Toggle));
+        let agent_chat = AgentChat::new(&splashed, &full, &close);
+        content.append(agent_line.widget());
         toasts.set_child(Some(&content));
 
         let window = adw::ApplicationWindow::builder()
@@ -431,6 +482,7 @@ impl MainWindow {
         let this = Self {
             window,
             toasts,
+            words_change: Rc::default(),
             outer,
             splash,
             demo_banner,
@@ -468,8 +520,11 @@ impl MainWindow {
             tasks,
             project_settings,
             project_tasks,
+            agent_line,
+            agent_chat,
             state: Rc::default(),
         };
+        asks.replace(Some(this.clone()));
         if let Some(app) = app {
             this.keymap.borrow().apply(app.upcast_ref(), false);
         }
@@ -551,6 +606,7 @@ impl MainWindow {
         narrow.connect_apply(move |_| compact.session_view.set_compact(true));
         let wide = this.clone();
         narrow.connect_unapply(move |_| wide.session_view.set_compact(false));
+        this.wire_agent(app.is_some());
         if app.is_some() {
             let file = glib::user_config_dir().join("herder-gtk").join("lists.ini");
             let (board, sessions) = load_sorts(&file);
@@ -675,6 +731,7 @@ impl MainWindow {
             "toggle-sidebar",
             Box::new(|this| this.shell.set_show_sidebar(!this.shell.shows_sidebar())),
         );
+        add("agent-chat", Box::new(|this| this.agent_act(Act::Toggle)));
         add("go-board", Box::new(|this| this.pick(Section::Board)));
         add("go-chats", Box::new(|this| this.pick(Section::Chats)));
         add("go-hub", Box::new(|this| this.pick(Section::Hub)));
@@ -805,6 +862,7 @@ impl MainWindow {
         self.skills.set_sender(Rc::clone(&sender));
         self.tasks.set_sender(Rc::clone(&sender));
         self.draft.set_sender(Rc::clone(&sender));
+        self.agent_chat.view().set_sender(Rc::clone(&sender));
         self.session_view.set_sender(sender);
     }
 
@@ -929,8 +987,13 @@ impl MainWindow {
         if !self.show_session(key) {
             return;
         }
-        self.shown(key);
+        self.tell_shown();
         self.ask_latest(key);
+        if !self.agent_chat.is_open() {
+            // What the agent's chat still held of it, as a message its machine refused.
+            let left = self.agent_chat.view().take_draft(key);
+            self.session_view.add_draft(key, left);
+        }
         if self.main.visible_child_name().as_deref() != Some("tasks") {
             let section = self.state.borrow().section.clone();
             if matches!(
@@ -972,6 +1035,11 @@ impl MainWindow {
 
     /// Shows `key`'s session in the session view as it stands; whether it is listed.
     fn show_session(&self, key: &SessionKey) -> bool {
+        self.show_session_in(&self.session_view, key)
+    }
+
+    /// Shows it so in `view`, the window's or the agent's chat.
+    fn show_session_in(&self, view: &SessionView, key: &SessionKey) -> bool {
         let state = self.state.borrow();
         let Some(machine) = state.machines.iter().find(|m| m.host_id == key.host_id) else {
             return false;
@@ -1014,29 +1082,58 @@ impl MainWindow {
         } else {
             session.acts_for.clone()
         };
-        self.session_view.set_acts_for(acts_for);
-        self.session_view
-            .show(key, session, machine, &state.machines, recent, latest);
+        view.set_acts_for(acts_for);
+        view.show(key, session, machine, &state.machines, recent, latest);
         true
     }
 
-    /// Tells the client that `key` is the session open, and that the machine of the one open
-    /// before, if another, shows none now.
-    fn shown(&self, key: &SessionKey) {
-        let (before, show) = {
+    /// Redraws `key`'s session where it is open: beside the list, and in the agent's chat.
+    fn redraw_session(&self, key: &SessionKey) {
+        if self.session_view.key().as_ref() == Some(key) {
+            self.show_session(key);
+        }
+        let chat = &self.agent_chat;
+        if chat.is_open() && chat.view().key().as_ref() == Some(key) {
+            self.show_session_in(chat.view(), key);
+        }
+    }
+
+    /// Tells the client which sessions are open, and that a machine whose were shows none now.
+    fn tell_shown(&self) {
+        let (before, now, show) = {
             let mut state = self.state.borrow_mut();
-            if state.shown.as_ref() == Some(key) {
+            let mut now: Vec<SessionKey> = self.session_view.key().into_iter().collect();
+            if self.agent_chat.is_open()
+                && let Some(agent) = state.agent_key.clone()
+                && !now.contains(&agent)
+            {
+                now.push(agent);
+            }
+            if state.shown == now {
                 return;
             }
-            (state.shown.replace(key.clone()), state.show.clone())
+            let before = std::mem::replace(&mut state.shown, now.clone());
+            (before, now, state.show.clone())
         };
         let Some(show) = show else {
             return;
         };
-        if let Some(before) = before.filter(|before| before.host_id != key.host_id) {
-            show(before.host_id, Vec::new());
+        let on = |keys: &[SessionKey], host_id: &HostId| -> Vec<SessionId> {
+            let of_host = keys.iter().filter(|key| key.host_id == *host_id);
+            of_host.map(|key| key.session_id.clone()).collect()
+        };
+        let mut hosts: Vec<&HostId> = Vec::new();
+        for key in before.iter().chain(&now) {
+            if !hosts.contains(&&key.host_id) {
+                hosts.push(&key.host_id);
+            }
         }
-        show(key.host_id.clone(), vec![key.session_id.clone()]);
+        for host_id in hosts {
+            let sessions = on(&now, host_id);
+            if sessions != on(&before, host_id) {
+                show(host_id.clone(), sessions);
+            }
+        }
     }
 
     /// Asks once for the latest events of `key` while its journal is still on its way. A
@@ -1104,13 +1201,12 @@ impl MainWindow {
                 .latest
                 .insert(key.clone(), Latest::Shown(Box::new(latest)));
         }
-        if self.session_view.key().as_ref() == Some(key) {
-            self.show_session(key);
-        }
+        self.redraw_session(key);
     }
 
     /// Asks the person's hub for their agent when the hub connects and whenever the listed
-    /// agent session or its title changes, as it does on a rename; forgets it while no hub is connected.
+    /// agent session or its title changes, as it does on a rename; keeps what it last said while
+    /// the hub is away.
     fn ask_agent(&self) {
         let (hub, listed, sender) = {
             let state = self.state.borrow();
@@ -1126,36 +1222,452 @@ impl MainWindow {
         };
         let Some(hub) = hub else {
             let mut state = self.state.borrow_mut();
-            state.agent = None;
-            state.agent_asked = None;
+            // Asked again once it is back; forgotten with the hub.
+            let of = state.agent_asked.as_ref().map(|(hub, _)| hub);
+            if !of.is_some_and(|of| state.machines.iter().any(|m| m.host_id == *of)) {
+                state.agent = None;
+            }
+            state.agent_away = true;
+            state.ledger_asked = None;
+            let gone = state.agent.is_none();
             drop(state);
-            self.session_view.set_agent_name(None);
+            if gone {
+                self.name_agent(None);
+            }
             return;
         };
         let asked = Some((hub.clone(), listed));
-        if self.state.borrow().agent_asked == asked {
-            return;
+        {
+            let mut state = self.state.borrow_mut();
+            let back = std::mem::take(&mut state.agent_away);
+            if !back && state.agent_asked == asked {
+                return;
+            }
+            // Another hub's agent is another agent.
+            if state.agent_asked.as_ref().is_some_and(|(of, _)| *of != hub) {
+                state.agent = None;
+                state.following = 0;
+            }
+            state.agent_asked = asked;
+            if back {
+                state.ledger_asked = None;
+            }
         }
-        self.state.borrow_mut().agent_asked = asked;
         let Some(sender) = sender else {
             return;
         };
-        let reply = sender(hub, CommandBody::GetPersonalAgent);
+        let reply = sender(hub.clone(), CommandBody::GetPersonalAgent);
         let window = self.clone();
         glib::spawn_future_local(async move {
-            // When it fails, the row goes by the name the session is listed with.
+            // When it fails, the line goes by the name the session is listed with.
             if let Ok(CommandResult::PersonalAgent { agent }) = reply.await {
-                window.took_agent(Some(agent));
+                let of = window.state.borrow().agent_asked.clone();
+                if of.is_some_and(|(of, _)| of == hub) {
+                    window.took_agent(Some(agent));
+                }
             }
         });
     }
 
     /// Takes what the hub said of the person's agent.
     pub fn took_agent(&self, agent: Option<herder_protocol::PersonalAgent>) {
-        self.session_view
-            .set_agent_name(agent.as_ref().map(|agent| agent.name.clone()));
+        self.name_agent(agent.as_ref().map(|agent| agent.name.clone()));
         self.state.borrow_mut().agent = agent;
         self.queue_lists();
+    }
+
+    fn name_agent(&self, name: Option<String>) {
+        self.session_view.set_agent_name(name.clone());
+        self.agent_chat.view().set_agent_name(name);
+    }
+
+    /// Wires the agent's line and chat; with `kept`, what they keep across launches.
+    fn wire_agent(&self, kept: bool) {
+        if kept {
+            self.state.borrow_mut().agent_kept = Kept::load(Kept::path());
+            self.agent_chat
+                .set_words(&self.state.borrow().agent_kept.words);
+        }
+        let window = self.clone();
+        self.agent_chat.connect_words(move || window.keep_words());
+        // Its unsent prompt goes with the person between its chat and its session in full.
+        let views = [self.agent_chat.view(), &self.session_view];
+        for (view, other, in_chat) in [(views[0], views[1], true), (views[1], views[0], false)] {
+            let window = self.clone();
+            view.connect_typed(move || window.keep_words());
+            let (window, other) = (self.clone(), other.clone());
+            view.set_elsewhere(Rc::new(move |key| {
+                let agents = window.state.borrow().agent_key.as_ref() == Some(key);
+                let away = agents && window.agent_chat.is_open() != in_chat;
+                away.then(|| (other.clone(), window.toasts.clone()))
+            }));
+        }
+        let view = self.agent_chat.view();
+        let window = self.clone();
+        view.set_opener(Rc::new(move |key| {
+            // Where the chat covers the session, it makes way.
+            if window.split.is_collapsed() {
+                window.set_agent_chat(false);
+            }
+            window.open(&key);
+        }));
+        let window = self.clone();
+        view.connect_about_off(move || {
+            let page = window.on_screen();
+            window.state.borrow_mut().about_off = page.map(|page| page.id);
+            window.show_agent();
+        });
+        // Escape closes it, unless something open over the window takes it first.
+        let keys = gtk::EventControllerKey::new();
+        let window = self.clone();
+        keys.connect_key_pressed(move |_, key, _, _| {
+            if key == gtk::gdk::Key::Escape && window.close_agent_chat() {
+                return glib::Propagation::Stop;
+            }
+            glib::Propagation::Proceed
+        });
+        self.window.add_controller(keys);
+        // The page behind it also changes without the lists: inside Hub and Integrations, and
+        // between the list and the session of a narrow window.
+        for nav in [self.hub.widget(), self.integrations.widget()] {
+            let window = self.clone();
+            nav.connect_visible_page_notify(move |_| window.show_agent());
+        }
+        let window = self.clone();
+        self.split
+            .connect_show_content_notify(move |_| window.show_agent());
+        let window = self.clone();
+        self.split
+            .connect_content_notify(move |_| window.show_agent());
+        let window = self.clone();
+        self.split
+            .connect_collapsed_notify(move |_| window.show_agent());
+        let window = self.clone();
+        self.shell
+            .connect_collapsed_notify(move |_| window.show_agent());
+    }
+
+    /// Closes the agent's chat if it is open; whether it was.
+    fn close_agent_chat(&self) -> bool {
+        let open = self.agent_chat.is_open();
+        if open {
+            self.set_agent_chat(false);
+        }
+        open
+    }
+
+    fn agent_act(&self, act: Act) {
+        if !matches!(act, Act::Choose(..)) && !self.agent_chat.is_open() && self.agent_in_full() {
+            return;
+        }
+        match act {
+            Act::Toggle => self.set_agent_chat(!self.agent_chat.is_open()),
+            Act::Open if self.agent_chat.is_open() => self.agent_chat.focus(),
+            Act::Open => self.set_agent_chat(true),
+            Act::Choose(ask, index) => {
+                let Some(sender) = self.state.borrow().sender.clone() else {
+                    return;
+                };
+                let reply = sender(
+                    ask.host_id,
+                    CommandBody::AnswerQuestion {
+                        session_id: ask.session_id,
+                        question_id: ask.question_id,
+                        answer: Answer::Choice { index },
+                        images: Vec::new(),
+                        files: Vec::new(),
+                    },
+                );
+                let window = self.clone();
+                glib::spawn_future_local(async move {
+                    if let Err(message) = reply.await {
+                        window.agent_line.refused();
+                        window.toast(&message);
+                    }
+                });
+            }
+        }
+    }
+
+    /// Opens the agent's session in full, in place of its chat.
+    fn open_agent_in_full(&self) {
+        let key = self.state.borrow().agent_key.clone();
+        self.set_agent_chat(false);
+        if let Some(key) = key {
+            self.open(&key);
+        }
+    }
+
+    /// Opens the agent's chat, where there is a line to open it from, or closes it. Its unsent
+    /// words are the session's own: they are in the chat while it is open, else in the session
+    /// view.
+    fn set_agent_chat(&self, open: bool) {
+        let chat = &self.agent_chat;
+        if open == chat.is_open() || open && !self.agent_line.widget().get_visible() {
+            return;
+        }
+        let key = self.state.borrow().agent_key.clone();
+        let focused = chat.has_focus();
+        chat.set_open(open);
+        if let Some(key) = &key {
+            if open {
+                self.show_session_in(chat.view(), key);
+                chat.view()
+                    .add_draft(key, self.session_view.take_draft(key));
+                self.ask_latest(key);
+            } else {
+                self.session_view
+                    .add_draft(key, chat.view().take_draft(key));
+            }
+        }
+        self.tell_shown();
+        self.show_agent();
+        if open {
+            chat.focus();
+        } else if focused {
+            self.agent_line.grab_focus();
+        }
+    }
+
+    /// The page on screen behind the agent's chat, as the agent is told of it: a session, a
+    /// project or a page of herder's; none on the Board, on Chats and over the agent's own
+    /// session.
+    fn on_screen(&self) -> Option<OnScreen> {
+        let page = |id: &str, name: String| {
+            Some(OnScreen {
+                id: id.to_owned(),
+                name,
+            })
+        };
+        let of_nav = |nav: &adw::NavigationView| {
+            let title = nav.visible_page()?.title().to_string();
+            page(&title, title.clone())
+        };
+        let state = self.state.borrow();
+        let lists = Lists {
+            machines: &state.machines,
+            sessions: &state.sessions,
+        };
+        match &state.section {
+            Section::Hub => return of_nav(self.hub.widget()),
+            Section::Integrations => return of_nav(self.integrations.widget()),
+            Section::Skills => return page("Skills", "Skills".into()),
+            Section::Tasks => return page("Tasks", "Tasks".into()),
+            _ => {}
+        }
+        if !self.split.is_collapsed() || self.split.shows_content() {
+            let content = self.split.content();
+            if content.as_ref() == Some(self.session_view.page()) {
+                let key = self.session_view.key()?;
+                if state.agent_key.as_ref() == Some(&key) {
+                    return None;
+                }
+                return page(key.session_id.as_str(), lists.title_of(&key)?);
+            }
+            if content.as_ref() == Some(self.draft.page()) {
+                return page("New session", "New session".into());
+            }
+        }
+        match &state.section {
+            Section::Project(id) => {
+                let project = lists.projects().into_iter().find(|p| p.project_id == *id)?;
+                page(id.as_str(), project.name)
+            }
+            Section::Bots(None) => page("Bots", "Bots".into()),
+            Section::Bots(Some((host_id, bot_id))) => {
+                page(bot_id.as_str(), self.bot_name(host_id, bot_id))
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether the agent's own session is open in full.
+    fn agent_in_full(&self) -> bool {
+        self.main.visible_child_name().as_deref() == Some("tasks")
+            && self.split.content().as_ref() == Some(self.session_view.page())
+            && (!self.split.is_collapsed() || self.split.shows_content())
+            && self.session_view.key().is_some()
+            && self.session_view.key() == self.state.borrow().agent_key
+    }
+
+    /// Redraws the agent's line and its chat from the state.
+    fn show_agent(&self) {
+        // The page behind the chat, whose label stays off only until another shows.
+        let page = self.on_screen();
+        let sees = self.agent_chat.is_open() || self.agent_in_full();
+        let (name, line, key, before) = {
+            let mut state = self.state.borrow_mut();
+            let state = &mut *state;
+            let shown = page.as_ref().map(|page| &page.id);
+            if state.about_off.as_ref() != shown {
+                state.about_off = None;
+            }
+            let lists = Lists {
+                machines: &state.machines,
+                sessions: &state.sessions,
+            };
+            let agent = lists.agent();
+            let key = agent.as_ref().map(|task| task.key.clone());
+            if let Some(key) = &key {
+                let turns = state.sessions.get(key).map(|session| &session.turns);
+                let mut seen = state.agent_kept.seen.take();
+                let mut changed = false;
+                if !seen.as_ref().is_some_and(|s| s.is_of(&key.session_id)) {
+                    let head = state
+                        .machines
+                        .iter()
+                        .filter(|machine| machine.host_id == key.host_id)
+                        .flat_map(|machine| &machine.sessions)
+                        .find(|head| head.session_id == key.session_id);
+                    let head_seq = head.map_or(0, |head| head.head_seq);
+                    seen = Some(Seen::met(key.session_id.clone(), head_seq));
+                    changed = true;
+                }
+                if sees && let (Some(seen), Some(turns)) = (&mut seen, turns) {
+                    changed |= seen.see(turns);
+                }
+                state.agent_kept.seen = seen;
+                if changed {
+                    state.agent_kept.save();
+                }
+            }
+            let facts = agent
+                .as_ref()
+                .map(|task| lists.agent_facts(task, state.agent_kept.seen.as_ref()));
+            let line = herder_agent_line::line(
+                state.agent.as_ref(),
+                crate::personal_agent::hub(&state.machines).is_some(),
+                facts.as_ref(),
+                state.following,
+            );
+            // While its hub does not say, it goes by the name its machine lists it with.
+            let name = state
+                .agent
+                .as_ref()
+                .map(|agent| agent.name.clone())
+                .or_else(|| agent.map(|task| task.title))
+                .unwrap_or_default();
+            let before = std::mem::replace(&mut state.agent_key, key.clone());
+            (name, line, key, before)
+        };
+        if before != key {
+            self.move_agent_words(before.as_ref(), key.as_ref());
+        }
+        let narrow = self.shell.is_collapsed();
+        self.agent_line.show(&name, line.as_ref(), narrow);
+        self.agent_chat.set_sheet(narrow);
+        self.ask_ledger();
+        let Some(line) = line else {
+            self.set_agent_chat(false);
+            return;
+        };
+        match &key {
+            Some(_) => self.agent_chat.show_session(),
+            None => self.agent_chat.show_none(&name, &line),
+        }
+        let off = self.state.borrow().about_off.is_some();
+        self.agent_chat
+            .view()
+            .set_about(page.filter(|_| !off).map(|page| page.name));
+        self.tell_shown();
+    }
+
+    /// Keeps the agent's unsent words on this device once what changed them is done, whichever
+    /// view holds them.
+    fn keep_words(&self) {
+        // Words also change while the state is read, as when a session shows.
+        if self.words_change.replace(true) {
+            return;
+        }
+        let window = self.clone();
+        glib::idle_add_local_once(move || {
+            window.words_change.set(false);
+            let key = window.state.borrow().agent_key.clone();
+            let words = match &key {
+                Some(key) if window.agent_chat.is_open() => {
+                    window.agent_chat.view().draft_text(key)
+                }
+                Some(key) => window.session_view.draft_text(key),
+                None => Some(window.agent_chat.words()),
+            }
+            .unwrap_or_default();
+            let kept = &mut window.state.borrow_mut().agent_kept;
+            if kept.words != words {
+                kept.words = words;
+                kept.save();
+            }
+        });
+    }
+
+    /// Carries the agent's unsent words over as its session goes from `before` to `now`: they
+    /// are kept in the chat while none runs, and join the composer of the next.
+    fn move_agent_words(&self, before: Option<&SessionKey>, now: Option<&SessionKey>) {
+        let chat = &self.agent_chat;
+        let left = std::mem::take(&mut self.state.borrow_mut().agent_left);
+        let mut words = PromptDraft::new(chat.words()).and(left);
+        if let Some(before) = before {
+            words = words
+                .and(self.session_view.take_draft(before))
+                .and(chat.view().take_draft(before));
+        }
+        let Some(now) = now else {
+            chat.set_words(&words.take_text());
+            self.state.borrow_mut().agent_left = words;
+            return;
+        };
+        if chat.is_open() {
+            self.show_session_in(chat.view(), now);
+            chat.view().add_draft(now, words);
+            self.ask_latest(now);
+        } else {
+            self.session_view.add_draft(now, words);
+        }
+        if !chat.words().is_empty() {
+            chat.set_words("");
+        }
+    }
+
+    /// Asks the hub what the agent follows once it is listed, and each time its turn ends.
+    fn ask_ledger(&self) {
+        let (hub, sender) = {
+            let mut state = self.state.borrow_mut();
+            let Some(hub) = crate::personal_agent::hub(&state.machines) else {
+                return;
+            };
+            let hub = hub.host_id.clone();
+            let Some(key) = state.agent_key.clone() else {
+                return;
+            };
+            let session = state.sessions.get(&key);
+            let ended = session.map_or(0, |session| session.turns.ended());
+            let asked = Some((hub.clone(), key, ended));
+            if state.ledger_waits || state.ledger_asked == asked {
+                return;
+            }
+            let Some(sender) = state.sender.clone() else {
+                return;
+            };
+            state.ledger_asked = asked;
+            state.ledger_waits = true;
+            (hub, sender)
+        };
+        let reply = sender(hub.clone(), CommandBody::ListLedger);
+        let window = self.clone();
+        glib::spawn_future_local(async move {
+            let reply = reply.await;
+            {
+                let mut state = window.state.borrow_mut();
+                state.ledger_waits = false;
+                let of = state.agent_asked.as_ref().map(|(of, _)| of);
+                // When it fails, as on an older hub, the line keeps what it last said.
+                if let Ok(CommandResult::Ledger { entries }) = reply
+                    && of == Some(&hub)
+                {
+                    state.following = herder_agent_line::following(&entries);
+                }
+            }
+            window.show_agent();
+        });
     }
 
     /// Takes the client's machines, keeping what is open, and drops what the subscriptions
@@ -1171,8 +1683,16 @@ impl MainWindow {
         if let Some(key) = self.session_view.key()
             && !self.show_session(&key)
         {
+            if self.state.borrow().agent_key.as_ref() == Some(&key) {
+                let left = self.session_view.take_draft(&key);
+                self.state.borrow_mut().agent_left = left;
+            }
             self.session_view.close();
             self.split.set_content(Some(&self.empty_page));
+        }
+        let agent = self.agent_chat.view().key();
+        if let Some(key) = agent.filter(|_| self.agent_chat.is_open()) {
+            self.show_session_in(self.agent_chat.view(), &key);
         }
         let opening = self.state.borrow().opening.clone();
         if let Some(key) = opening
@@ -1238,9 +1758,7 @@ impl MainWindow {
                 state.latest.insert(key.clone(), Latest::Asked);
             }
         }
-        if self.session_view.key().as_ref() == Some(key) {
-            self.show_session(key);
-        }
+        self.redraw_session(key);
         self.queue_lists();
     }
 
@@ -1260,10 +1778,16 @@ impl MainWindow {
         glib::timeout_add_local_once(REDRAW, move || window.show_lists());
     }
 
-    /// Redraws the sidebar and the list pane from the state.
+    /// Redraws the sidebar, the list pane and the agent's line from the state.
     // screen: board
     // screen: project-sessions
     fn show_lists(&self) {
+        self.draw_lists();
+        self.show_agent();
+    }
+
+    /// Redraws the sidebar and the list pane from the state.
+    fn draw_lists(&self) {
         self.state.borrow_mut().queued = false;
         self.show_sidebar();
         let state = self.state.borrow();
@@ -1333,30 +1857,12 @@ impl MainWindow {
         let unfolded = state.unfolded.clone();
         let archived_open = state.archived_open;
         let no_machines = state.machines.is_empty();
-        // The person's agent, pinned on the Board and the chats: running, or why it waits.
-        let pinned = matches!(section, Section::Board | Section::Chats);
-        // While its hub does not say, it goes by the name its machine lists it with.
-        let agent_name = state
-            .agent
-            .as_ref()
-            .map(|agent| agent.name.clone())
-            .or_else(|| view.agent.as_ref().map(|task| task.title.clone()))
-            .unwrap_or_default();
-        let waiting = state.agent.as_ref().and_then(|agent| agent.waiting.clone());
-        // A search finds it by that name too.
-        let query = self.search.text().trim().to_lowercase();
-        let named = agent_name.to_lowercase().contains(&query);
-        let agent = view
-            .agent
-            .clone()
-            .or_else(|| named.then(|| lists.agent()).flatten());
-        let pinned = pinned && (agent.is_some() || named && waiting.is_some());
         drop(state);
 
         while let Some(child) = self.list.first_child() {
             self.list.remove(&child);
         }
-        if view.requests.is_empty() && view.days.is_empty() && view.archived.is_empty() && !pinned {
+        if view.requests.is_empty() && view.days.is_empty() && view.archived.is_empty() {
             if no_machines {
                 self.empty.set_title("No machines yet");
                 self.empty.set_description(Some(
@@ -1400,19 +1906,6 @@ impl MainWindow {
             return;
         }
         self.list_stack.set_visible_child_name("list");
-        if pinned {
-            let card = crate::personal_agent::row(
-                &agent_name,
-                agent.as_ref(),
-                waiting.as_deref(),
-                agent.as_ref().map(|task| &task.key) == open.as_ref(),
-            );
-            if let Some(key) = agent.map(|task| task.key) {
-                let window = self.clone();
-                card.connect_row_activated(move |_, _| window.open(&key));
-            }
-            self.list.append(&card);
-        }
         if !view.requests.is_empty() {
             let heading = heading(&format!("Requests  {}", view.requests.len()));
             heading.add_css_class("attention");
@@ -2232,6 +2725,38 @@ impl MainWindow {
     /// Picks `section`, as its sidebar row does.
     pub fn pick_for_test(&self, section: Section) {
         self.pick(section);
+    }
+
+    /// Presses Escape with the keyboard on the window itself.
+    pub fn press_escape(&self) {
+        let controllers = self.window.observe_controllers();
+        for at in 0..controllers.n_items() {
+            if let Some(keys) = controllers
+                .item(at)
+                .and_downcast::<gtk::EventControllerKey>()
+            {
+                let none = gtk::gdk::ModifierType::empty();
+                keys.emit_by_name::<bool>("key-pressed", &[&0xff1b_u32, &0_u32, &none]);
+            }
+        }
+    }
+
+    /// Shows the session rather than the list, on a narrow window.
+    pub fn show_session_for_test(&self) {
+        self.split.set_show_content(true);
+    }
+
+    /// The agent's unsent words as this device keeps them.
+    pub fn kept_words(&self) -> String {
+        self.state.borrow().agent_kept.words.clone()
+    }
+
+    pub fn agent_line(&self) -> &AgentLine {
+        &self.agent_line
+    }
+
+    pub fn agent_chat(&self) -> &AgentChat {
+        &self.agent_chat
     }
 
     pub fn session_view(&self) -> &SessionView {

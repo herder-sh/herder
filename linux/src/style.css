@@ -768,14 +768,55 @@ button.request-session {
   opacity: 0.6;
 }
 
-/* The person's agent, pinned above the day's cards. */
-.task-card.personal-agent {
-  margin-bottom: 14px;
-  border: 1px solid alpha(@herder_primary, 0.35);
+/* The personal agent's line, at the window's foot. */
+.agent-line {
+  min-height: 36px;
+  padding-right: 8px;
+  border-top: 1px solid @borders;
+  background-color: @headerbar_bg_color;
 }
 
-.task-card.personal-agent > row {
-  border-radius: 11px;
+.agent-line-open {
+  min-height: 0;
+  padding: 0 12px;
+  border-radius: 0;
+  font-weight: 400;
+}
+
+.agent-line-name { font-weight: 700; }
+.agent-line-attention { color: @herder_attention; }
+.agent-line-error { color: @error_color; }
+.agent-line-tertiary { color: @herder_text_muted; }
+
+.agent-line-answer {
+  min-height: 24px;
+  padding: 0 10px;
+}
+
+/* The chat that rises from it. */
+.agent-chat {
+  border-radius: 12px;
+  border: 1px solid @borders;
+  background-color: @window_bg_color;
+  box-shadow: 0 8px 28px alpha(black, 0.35);
+}
+
+.agent-chat .transcript { padding: 12px 14px; }
+.agent-chat .bottom { padding: 6px 10px 10px; }
+
+/* The page on screen, which the next message tells the agent of. */
+.agent-about {
+  margin: 4px 6px 0;
+  padding-left: 8px;
+  border-radius: 6px;
+  background-color: alpha(@herder_primary, 0.14);
+  font-size: 0.9em;
+}
+
+.agent-about button {
+  min-width: 22px;
+  min-height: 22px;
+  padding: 0;
 }
 
 /* Its mark: filled, where a session's own state is an outline. */
@@ -791,13 +832,30 @@ button.request-session {
   font-size: 1.1em;
 }
 
+/* An overlay names its children by their corner, and `.bottom` is a session's foot. */
+.agent-state.bottom {
+  padding: 0;
+}
+
 .agent-state {
   min-width: 13px;
   min-height: 13px;
-  margin: 0 -3px -3px 0;
+  transform: translate(3px, 3px);
   border-radius: 9999px;
   background-color: @herder_card;
   font-size: 0.72em;
+}
+
+.agent-state.agent-needs {
+  background-color: @herder_attention;
+  color: black;
+  font-weight: 800;
+}
+
+.agent-state.agent-failed {
+  background-color: @error_bg_color;
+  color: @error_fg_color;
+  font-weight: 800;
 }
 
 /* Its chat's header, apart from a session's. */

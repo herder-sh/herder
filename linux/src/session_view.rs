@@ -82,6 +82,11 @@ pub struct SessionView {
     /// The personal agent's mark, beside its name; empty for any other session.
     mark: gtk::Box,
     status: gtk::Label,
+    /// The header's buttons at its end: the menu, and the inspector's.
+    menu_button: gtk::MenuButton,
+    inspect: gtk::ToggleButton,
+    /// The keys that find in the transcript.
+    find_keys: gtk::ShortcutController,
     /// The session's menu, with the agent's activity last in a personal agent's chat.
     menu: gio::Menu,
     /// The session's actions: `link-pr`.
@@ -89,6 +94,8 @@ pub struct SessionView {
     /// The session's PRs, over the transcript.
     prs: gtk::Box,
     toasts: adw::ToastOverlay,
+    /// Whether the personal agent's unsent prompt is in its other view now.
+    elsewhere: Rc<RefCell<Option<Elsewhere>>>,
     scroller: gtk::ScrolledWindow,
     /// Says the earlier messages load, over the latest ones shown meanwhile.
     earlier: gtk::Box,
@@ -130,6 +137,10 @@ struct Composer {
     frame: gtk::Box,
     text: gtk::TextView,
     placeholder: gtk::Label,
+    /// The page the next message is about, over the rest; only in the personal agent's chat.
+    about: gtk::Box,
+    about_label: gtk::Label,
+    about_off: gtk::Button,
     /// The images attached, over the editor.
     images: gtk::Box,
     images_row: gtk::ScrolledWindow,
@@ -153,11 +164,65 @@ type PeopleKey = (herder_protocol::HostId, bool, herder_protocol::UserId);
 
 /// The unsent composer contents of a session that is no longer displayed.
 #[derive(Default)]
-struct PromptDraft {
+pub struct PromptDraft {
     text: String,
     cursor: i32,
     anchor: i32,
     images: Vec<Attached>,
+    /// How many of its images are still loading, which join it where it goes.
+    loading: usize,
+}
+
+impl PromptDraft {
+    pub fn new(text: String) -> Self {
+        let cursor = i32::try_from(text.chars().count()).unwrap_or(i32::MAX);
+        Self {
+            text,
+            cursor,
+            anchor: cursor,
+            ..Self::default()
+        }
+    }
+
+    /// Its text, which it is without then.
+    pub fn take_text(&mut self) -> String {
+        (self.cursor, self.anchor) = (0, 0);
+        std::mem::take(&mut self.text)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.text.trim().is_empty() && self.images.is_empty()
+    }
+
+    /// The two in one, `other` after it.
+    pub fn and(self, other: Self) -> Self {
+        if self.is_empty() {
+            return other;
+        }
+        if other.is_empty() {
+            return self;
+        }
+        let texts: Vec<&str> = [self.text.as_str(), other.text.as_str()]
+            .into_iter()
+            .filter(|text| !text.is_empty())
+            .collect();
+        let mut both = Self::new(texts.join("\n\n"));
+        both.images = self.images;
+        both.images.extend(other.images);
+        both
+    }
+}
+
+/// Which other view holds a session's unsent prompt, and where its toasts show.
+pub type Elsewhere = Rc<dyn Fn(&SessionKey) -> Option<(SessionView, adw::ToastOverlay)>>;
+
+fn toast_on(toasts: &adw::ToastOverlay, message: &str) {
+    toasts.add_toast(
+        adw::Toast::builder()
+            .title(glib::markup_escape_text(message))
+            .timeout(10)
+            .build(),
+    );
 }
 
 /// A prompt sent from here, waiting to join the transcript, with its images.
@@ -165,6 +230,8 @@ struct Pending {
     /// Which one it is, in the order sent, as two may say the same.
     id: u64,
     text: String,
+    /// The text as typed, without the page it was sent with.
+    typed: String,
     images: Vec<Attached>,
 }
 
@@ -306,6 +373,10 @@ struct State {
     /// The request card's age label, and when the request was put.
     ages: Vec<(gtk::Label, Timestamp)>,
     compact: bool,
+    /// Whether it is the personal agent's chat over another page.
+    in_chat: bool,
+    /// The page the next message is about.
+    about: Option<String>,
     sender: Option<Sender>,
     opener: Option<Rc<dyn Fn(SessionKey)>>,
     /// Whether `session` is only the latest events, the earlier ones on their way.
@@ -352,13 +423,12 @@ impl SessionView {
         let menu = gio::Menu::new();
         menu.append(Some("Find in transcript"), Some("session.find"));
         menu.append(Some("Link pull request…"), Some("session.link-pr"));
-        header.pack_end(
-            &gtk::MenuButton::builder()
-                .icon_name("view-more-symbolic")
-                .menu_model(&menu)
-                .tooltip_text("Session")
-                .build(),
-        );
+        let menu_button = gtk::MenuButton::builder()
+            .icon_name("view-more-symbolic")
+            .menu_model(&menu)
+            .tooltip_text("Session")
+            .build();
+        header.pack_end(&menu_button);
         header.pack_end(&status);
         let actions = gio::SimpleActionGroup::new();
         let prs = vbox(0);
@@ -486,6 +556,8 @@ impl SessionView {
                 taken_back: None,
                 ages: Vec::new(),
                 compact: false,
+                in_chat: false,
+                about: None,
                 sender: None,
                 opener: None,
             })
@@ -611,10 +683,14 @@ impl SessionView {
             header,
             mark,
             status,
+            menu_button,
+            inspect,
+            find_keys: gtk::ShortcutController::new(),
             menu,
             actions,
             prs,
             toasts,
+            elsewhere: Rc::default(),
             scroller,
             earlier,
             transcript,
@@ -671,6 +747,159 @@ impl SessionView {
         self.redraw_prs();
     }
 
+    /// Makes it the personal agent's chat over another page: narrow, headed by `buttons`, from
+    /// the end, and its menu.
+    pub fn set_in_chat(&self, buttons: &[gtk::Button]) {
+        self.state.borrow_mut().in_chat = true;
+        // Outside the chat they are the open session's.
+        self.find_keys.set_scope(gtk::ShortcutScope::Local);
+        self.header.set_show_start_title_buttons(false);
+        self.header.set_show_end_title_buttons(false);
+        self.header.remove(&self.inspect);
+        // Even hidden, it asks for more width than the chat has.
+        self.inspector_pane.set_sidebar(None::<&gtk::Widget>);
+        self.header.remove(&self.menu_button);
+        for button in buttons {
+            self.header.pack_end(button);
+        }
+        self.header.pack_end(&self.menu_button);
+        self.set_compact(true);
+    }
+
+    /// Says over the composer that the next message is about `page`, and sends it so.
+    pub fn set_about(&self, page: Option<String>) {
+        let c = &self.composer;
+        c.about.set_visible(page.is_some());
+        if let Some(page) = &page {
+            c.about_label.set_label(&herder_agent_line::about(page));
+        }
+        self.state.borrow_mut().about = page;
+    }
+
+    /// Has `removed` told that the page was taken off.
+    pub fn connect_about_off(&self, removed: impl Fn() + 'static) {
+        self.composer.about_off.connect_clicked(move |_| removed());
+    }
+
+    /// Takes the keyboard: in the composer, or on the request that waits in its place.
+    pub fn focus(&self) {
+        if self.bottom.visible_child_name().as_deref() == Some("composer") {
+            self.composer.text.grab_focus();
+        } else {
+            self.bottom.child_focus(gtk::DirectionType::TabForward);
+        }
+    }
+
+    /// Gives `widget`, a new request's, the keyboard; not to or from the agent's chat, where
+    /// the person may be writing to another session: the next letter would answer this one.
+    fn focus_request(&self, widget: gtk::Widget) {
+        let view = self.clone();
+        glib::idle_add_local_once(move || {
+            let focus = view.page.root().and_then(|root| root.focus());
+            let inside = |focus: &gtk::Widget| focus.is_ancestor(&view.page);
+            let in_a_chat = |focus: &gtk::Widget| {
+                std::iter::successors(Some(focus.clone()), gtk::Widget::parent)
+                    .any(|widget| widget.has_css_class("agent-chat"))
+            };
+            let mine = match &focus {
+                Some(focus) => inside(focus) || !in_a_chat(focus) && !view.state.borrow().in_chat,
+                None => !view.state.borrow().in_chat,
+            };
+            if mine {
+                widget.grab_focus();
+            }
+        });
+    }
+
+    /// Takes the unsent prompt of `key` out of this view, shown or not.
+    pub fn take_draft(&self, key: &SessionKey) -> PromptDraft {
+        if self.key().as_ref() != Some(key) {
+            let draft = self.state.borrow_mut().drafts.remove(key);
+            return draft.unwrap_or_default();
+        }
+        let mut draft = self.composed();
+        {
+            let mut state = self.state.borrow_mut();
+            draft.loading = std::mem::take(&mut state.loading);
+            state.sends_when_loaded = false;
+        }
+        self.restore_prompt(PromptDraft::default());
+        draft
+    }
+
+    /// The unsent text of `key`, shown or not, if this view has any.
+    pub fn draft_text(&self, key: &SessionKey) -> Option<String> {
+        if self.key().as_ref() == Some(key) {
+            return Some(self.composed().text);
+        }
+        let state = self.state.borrow();
+        state.drafts.get(key).map(|draft| draft.text.clone())
+    }
+
+    /// Has `changed` told each change of the words in the composer.
+    pub fn connect_typed(&self, changed: impl Fn() + 'static) {
+        let buffer = self.composer.text.buffer();
+        buffer.connect_changed(move |_| changed());
+    }
+
+    /// Has `elsewhere` say which other view holds a session's unsent prompt now, if one does,
+    /// and where to say what went wrong with it.
+    pub fn set_elsewhere(&self, elsewhere: Elsewhere) {
+        *self.elsewhere.borrow_mut() = Some(elsewhere);
+    }
+
+    fn elsewhere(&self, key: &SessionKey) -> Option<(SessionView, adw::ToastOverlay)> {
+        let elsewhere = self.elsewhere.borrow().clone();
+        elsewhere.and_then(|elsewhere| elsewhere(key))
+    }
+
+    /// The view that holds the unsent prompt of `key`, which was in this one.
+    fn holder(&self, key: Option<&SessionKey>) -> SessionView {
+        let elsewhere = key.and_then(|key| self.elsewhere(key));
+        elsewhere.map_or_else(|| self.clone(), |(view, _)| view)
+    }
+
+    /// Adds `image` to the unsent prompt of `key`, which is not shown, if that waits for one;
+    /// `None` when the image failed.
+    fn load_draft(&self, key: &SessionKey, image: Option<Attached>) {
+        let mut state = self.state.borrow_mut();
+        let draft = state.drafts.get_mut(key).filter(|draft| draft.loading > 0);
+        if let Some(draft) = draft {
+            draft.loading -= 1;
+            draft.images.extend(image);
+        }
+    }
+
+    /// Adds `draft` to the unsent prompt of `key`, shown or not.
+    pub fn add_draft(&self, key: &SessionKey, draft: PromptDraft) {
+        if draft.is_empty() && draft.loading == 0 {
+            return;
+        }
+        let own = self.take_draft(key);
+        let loading = own.loading + draft.loading;
+        let mut both = own.and(draft);
+        both.loading = loading;
+        if self.key().as_ref() == Some(key) {
+            self.restore_prompt(both);
+        } else {
+            self.state.borrow_mut().drafts.insert(key.clone(), both);
+        }
+    }
+
+    /// What the composer holds.
+    fn composed(&self) -> PromptDraft {
+        let buffer = self.composer.text.buffer();
+        PromptDraft {
+            text: buffer
+                .text(&buffer.start_iter(), &buffer.end_iter(), true)
+                .into(),
+            cursor: buffer.cursor_position(),
+            anchor: buffer.iter_at_mark(&buffer.selection_bound()).offset(),
+            images: self.state.borrow().attached.clone(),
+            loading: 0,
+        }
+    }
+
     /// Forgets the session shown, which is gone.
     pub fn close(&self) {
         let mut state = self.state.borrow_mut();
@@ -691,7 +920,11 @@ impl SessionView {
             &buffer.iter_at_offset(draft.cursor),
             &buffer.iter_at_offset(draft.anchor),
         );
-        self.state.borrow_mut().attached = draft.images;
+        {
+            let mut state = self.state.borrow_mut();
+            state.attached = draft.images;
+            state.loading = draft.loading;
+        }
         self.redraw_attached();
     }
 
@@ -722,6 +955,7 @@ impl SessionView {
                         cursor: buffer.cursor_position(),
                         anchor: buffer.iter_at_mark(&buffer.selection_bound()).offset(),
                         images: std::mem::take(&mut state.attached),
+                        loading: 0,
                     };
                     state.drafts.insert(previous, draft);
                 }
@@ -1041,19 +1275,20 @@ impl SessionView {
     /// Sends `prompt` again, as the composer sends one.
     fn resend(&self, prompt: String) {
         let Some(key) = self.key() else { return };
-        let pending = self.add_pending(&prompt, Vec::new());
+        let pending = self.add_pending(&prompt, prompt.clone(), Vec::new());
         self.redraw_streaming();
         self.deliver_prompt(key, pending);
     }
 
     /// Shows a prompt as sent until it joins the transcript, or is refused.
-    fn add_pending(&self, text: &str, images: Vec<Attached>) -> Rc<Pending> {
+    fn add_pending(&self, typed: &str, text: String, images: Vec<Attached>) -> Rc<Pending> {
         let mut state = self.state.borrow_mut();
         let id = state.sent;
         state.sent += 1;
         let pending = Rc::new(Pending {
             id,
-            text: text.to_owned(),
+            text,
+            typed: typed.to_owned(),
             images,
         });
         state.pending.push(Rc::clone(&pending));
@@ -1435,10 +1670,7 @@ impl SessionView {
         card.add_controller(keys);
         allow.connect_clicked(move |_| on_allow());
         deny.connect_clicked(move |_| on_deny());
-        let focus = allow.clone();
-        glib::idle_add_local_once(move || {
-            focus.grab_focus();
-        });
+        self.focus_request(allow.upcast());
         card
     }
 
@@ -1487,7 +1719,10 @@ impl SessionView {
             approval.reason,
             approval.note.as_deref(),
         );
-        crate::secrets::request_card(asked, secret, &age, decline, &context)
+        let view = self.clone();
+        crate::secrets::request_card(asked, secret, &age, decline, &context, move |field| {
+            view.focus_request(field);
+        })
     }
 
     // screen: request-card
@@ -1629,9 +1864,7 @@ impl SessionView {
             card.clone().upcast()
         };
         focus.set_focusable(true);
-        glib::idle_add_local_once(move || {
-            focus.grab_focus();
-        });
+        self.focus_request(focus);
         card
     }
 
@@ -1861,8 +2094,10 @@ impl SessionView {
         // Narrow, the header has no room for the state beside the title: the subtitle says
         // it, with the model, which the composer then shows only as an icon.
         let subtitle = if state.own_agent {
-            // It works on every machine; the one it runs on is in the inspector.
-            if state.compact {
+            // It works on every machine; the one it runs on is in the inspector. Over another
+            // page it says its state only when that is for the person to see to.
+            let calm = matches!(status, SessionStatus::Idle | SessionStatus::Running);
+            if state.compact && !(state.in_chat && calm) {
                 format!("{glyph} {word} · {}", crate::personal_agent::SCOPE)
             } else {
                 format!("Your agent · {}", crate::personal_agent::SCOPE)
@@ -1908,10 +2143,12 @@ impl SessionView {
         }
         let running = session.running() && !unseen;
         c.stop.set_visible(running);
-        c.placeholder.set_label(if running {
-            "Queue a prompt for after this turn"
+        c.placeholder.set_label(&if running {
+            "Queue a prompt for after this turn".to_owned()
+        } else if state.own_agent {
+            herder_agent_line::placeholder(&title)
         } else {
-            "Write a prompt"
+            "Write a prompt".to_owned()
         });
         self.fill_pickers(&state);
 
@@ -2244,7 +2481,11 @@ impl SessionView {
             state.returned.remove(&key);
             std::mem::take(&mut state.attached)
         };
-        let pending = self.add_pending(text, attached);
+        let sent = match &self.state.borrow().about {
+            Some(page) => herder_agent_line::with_page(text, page),
+            None => text.to_owned(),
+        };
+        let pending = self.add_pending(text, sent, attached);
         buffer.set_text("");
         self.follow.set(true);
         self.redraw_streaming();
@@ -2281,7 +2522,12 @@ impl SessionView {
         self.begin_load();
         glib::spawn_future_local(async move {
             let loaded = loading.await;
+            // The prompt may have moved between the agent's chat and its session in full.
+            let view = view.holder(key.as_ref());
             if view.key() != key {
+                if let Some(key) = &key {
+                    view.load_draft(key, loaded.ok());
+                }
                 return;
             }
             let result = loaded.and_then(|attached| {
@@ -2335,7 +2581,11 @@ impl SessionView {
                     .await
                     .ok()
                     .and_then(|value| value.get::<gdk::FileList>().ok());
+                let view = view.holder(key.as_ref());
                 if view.key() != key {
+                    if let Some(key) = &key {
+                        view.load_draft(key, None);
+                    }
                     return;
                 }
                 let read = files.is_some();
@@ -2351,7 +2601,11 @@ impl SessionView {
             self.begin_load();
             glib::spawn_future_local(async move {
                 let texture = clipboard.read_texture_future().await;
+                let view = view.holder(key.as_ref());
                 if view.key() != key {
+                    if let Some(key) = &key {
+                        view.load_draft(key, None);
+                    }
                     return;
                 }
                 let read = matches!(texture, Ok(Some(_)));
@@ -2444,12 +2698,7 @@ impl SessionView {
     }
 
     fn toast(&self, message: &str) {
-        self.toasts.add_toast(
-            adw::Toast::builder()
-                .title(glib::markup_escape_text(message))
-                .timeout(10)
-                .build(),
-        );
+        toast_on(&self.toasts, message);
     }
 
     fn interrupt(&self) {
@@ -2496,7 +2745,13 @@ impl SessionView {
         glib::spawn_future_local(async move {
             if let Err(message) = reply.await {
                 view.restore_refused(&key, &pending);
-                view.toast(&message);
+                // What the person writes to it now is in another view: this one is not seen.
+                if let Some((holder, toasts)) = view.elsewhere(&key) {
+                    holder.add_draft(&key, view.take_draft(&key));
+                    toast_on(&toasts, &message);
+                } else {
+                    view.toast(&message);
+                }
             }
         });
     }
@@ -2519,7 +2774,7 @@ impl SessionView {
                 state.sends_when_loaded = false;
                 Some(returned.add(
                     pending.id,
-                    &pending.text,
+                    &pending.typed,
                     pending.images.clone(),
                     &typed,
                     &mut state.attached,
@@ -2528,7 +2783,7 @@ impl SessionView {
                 let draft = state.drafts.entry(key.clone()).or_default();
                 let (at, added) = returned.add(
                     pending.id,
-                    &pending.text,
+                    &pending.typed,
                     pending.images.clone(),
                     &draft.text,
                     &mut draft.images,
@@ -2603,7 +2858,7 @@ impl SessionView {
         });
         self.actions.add_action(&activity);
         // Ctrl+F finds, Ctrl+G and Shift+Ctrl+G step through the matches.
-        let keys = gtk::ShortcutController::new();
+        let keys = self.find_keys.clone();
         keys.set_scope(gtk::ShortcutScope::Managed);
         let bar = self.find.clone();
         keys.add_shortcut(gtk::Shortcut::new(
@@ -2626,7 +2881,7 @@ impl SessionView {
         self.page.add_controller(keys);
 
         let c = &self.composer;
-        // Enter sends, Shift+Enter (or Ctrl+J) adds a line.
+        // Enter sends, Shift+Enter adds a line.
         let keys = gtk::EventControllerKey::new();
         keys.set_propagation_phase(gtk::PropagationPhase::Capture);
         let view = self.clone();
@@ -2734,10 +2989,20 @@ impl SessionView {
         });
         let resized = {
             let follow = Rc::clone(&self.follow);
+            let content = self.scroller.child();
             move |adj: &gtk::Adjustment| {
                 size.set((adj.upper(), adj.page_size()));
-                if follow.get() {
-                    adj.set_value(adj.upper() - adj.page_size());
+                let end = adj.upper() - adj.page_size();
+                if follow.get() && adj.value() < end {
+                    adj.set_value(end);
+                    // The viewport tells its new size after it placed its content, and drops
+                    // the layout the new value asks for while it still lays out.
+                    let content = content.clone();
+                    glib::idle_add_local_once(move || {
+                        if let Some(content) = content {
+                            content.queue_allocate();
+                        }
+                    });
                 }
             }
         };
@@ -2752,6 +3017,15 @@ impl SessionView {
             }
             glib::ControlFlow::Continue
         });
+    }
+
+    /// How far below the view the transcript's end is drawn, once it is taller than the view.
+    #[cfg(test)]
+    pub fn below_end(&self) -> Option<f64> {
+        let adj = self.scroller.vadjustment();
+        let drawn = self.transcript.compute_bounds(&self.scroller)?;
+        (adj.upper() > adj.page_size())
+            .then(|| f64::from(drawn.y() + drawn.height()) - adj.page_size())
     }
 
     #[cfg(test)]
@@ -2776,6 +3050,12 @@ impl SessionView {
     #[cfg(test)]
     pub fn finish_image_loading(&self) {
         self.end_load(false);
+    }
+
+    /// Attaches the image `loading` gives once it does.
+    #[cfg(test)]
+    pub fn attach_loading(&self, loading: impl Future<Output = Vec<u8>> + 'static) {
+        self.attach(async move { images::load(loading.await).await });
     }
 
     /// Attaches the image file at `path`, as the file picker does.
@@ -2848,6 +3128,23 @@ impl SessionView {
         find(self.transcript.upcast_ref())
             .expect("a thumbnail")
             .emit_clicked();
+    }
+
+    /// What the composer holds, its hint, and the page over it.
+    #[cfg(test)]
+    pub fn composer_for_test(&self) -> (String, String, Option<String>) {
+        let about = self.composer.about.get_visible();
+        (
+            self.composed().text,
+            self.composer.placeholder.label().to_string(),
+            about.then(|| self.composer.about_label.label().to_string()),
+        )
+    }
+
+    /// Takes the page over the composer off, as its button does.
+    #[cfg(test)]
+    pub fn remove_about(&self) {
+        self.composer.about_off.emit_clicked();
     }
 
     /// Types `text` into the composer, without sending it.
@@ -3262,16 +3559,6 @@ impl SessionView {
         self.composer.text.buffer()
     }
 
-    /// The text kept as unsent for `key` while another session is shown, if any.
-    #[cfg(test)]
-    pub fn draft_text(&self, key: &SessionKey) -> Option<String> {
-        self.state
-            .borrow()
-            .drafts
-            .get(key)
-            .map(|draft| draft.text.clone())
-    }
-
     /// The prompt as typed.
     #[cfg(test)]
     pub fn prompt(&self) -> String {
@@ -3372,6 +3659,21 @@ impl Composer {
             .css_classes(["flat", "control"])
             .valign(gtk::Align::Center)
             .build();
+        let about = hbox(4);
+        about.add_css_class("agent-about");
+        about.set_halign(gtk::Align::Start);
+        about.set_visible(false);
+        let about_label = gtk::Label::builder()
+            .xalign(0.0)
+            .ellipsize(pango::EllipsizeMode::End)
+            .build();
+        let about_off = gtk::Button::builder()
+            .icon_name("window-close-symbolic")
+            .tooltip_text("Remove")
+            .css_classes(["flat", "circular"])
+            .build();
+        about.append(&about_label);
+        about.append(&about_off);
         let images = hbox(6);
         let images_row = gtk::ScrolledWindow::builder()
             .hscrollbar_policy(gtk::PolicyType::Automatic)
@@ -3457,6 +3759,9 @@ impl Composer {
             frame: vbox(4),
             text,
             placeholder,
+            about,
+            about_label,
+            about_off,
             images,
             images_row,
             attach,
@@ -3482,6 +3787,7 @@ impl Composer {
         frame.add_css_class("card");
         frame.add_css_class("ds-composer");
         frame.add_css_class("composer");
+        frame.append(&self.about);
         frame.append(&self.images_row);
         let scroller = gtk::ScrolledWindow::builder()
             .hscrollbar_policy(gtk::PolicyType::Never)

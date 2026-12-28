@@ -18,6 +18,7 @@ pub enum Shortcut {
     Reconnect,
     CheatSheet,
     Sidebar,
+    Agent,
     Board,
     Chats,
     Hub,
@@ -51,11 +52,12 @@ impl Group {
 }
 
 impl Shortcut {
-    pub const ALL: [Shortcut; 8] = [
+    pub const ALL: [Shortcut; 9] = [
         Shortcut::NewSession,
         Shortcut::Reconnect,
         Shortcut::CheatSheet,
         Shortcut::Sidebar,
+        Shortcut::Agent,
         Shortcut::Board,
         Shortcut::Chats,
         Shortcut::Hub,
@@ -65,7 +67,7 @@ impl Shortcut {
     pub fn group(self) -> Group {
         match self {
             Shortcut::NewSession | Shortcut::Reconnect | Shortcut::CheatSheet => Group::General,
-            Shortcut::Sidebar => Group::View,
+            Shortcut::Sidebar | Shortcut::Agent => Group::View,
             Shortcut::Board | Shortcut::Chats | Shortcut::Hub | Shortcut::Integrations => Group::Go,
         }
     }
@@ -76,6 +78,7 @@ impl Shortcut {
             Shortcut::Reconnect => "Reconnect",
             Shortcut::CheatSheet => "Keyboard shortcuts",
             Shortcut::Sidebar => "Collapse or expand the sidebar",
+            Shortcut::Agent => "Your agent’s chat",
             Shortcut::Board => "Sessions",
             Shortcut::Chats => "Chats",
             Shortcut::Hub => "Hub",
@@ -90,6 +93,7 @@ impl Shortcut {
             Shortcut::Reconnect => "reconnect",
             Shortcut::CheatSheet => "cheatSheet",
             Shortcut::Sidebar => "sidebar",
+            Shortcut::Agent => "agentChat",
             Shortcut::Board => "board",
             Shortcut::Chats => "chats",
             Shortcut::Hub => "hub",
@@ -104,6 +108,7 @@ impl Shortcut {
             Shortcut::Reconnect => "app.reconnect",
             Shortcut::CheatSheet => "win.cheat-sheet",
             Shortcut::Sidebar => "win.toggle-sidebar",
+            Shortcut::Agent => "win.agent-chat",
             Shortcut::Board => "win.go-board",
             Shortcut::Chats => "win.go-chats",
             Shortcut::Hub => "win.go-hub",
@@ -118,6 +123,7 @@ impl Shortcut {
             Shortcut::Reconnect => "<Control>r",
             Shortcut::CheatSheet => "<Control>slash",
             Shortcut::Sidebar => "<Shift><Control>backslash",
+            Shortcut::Agent => "<Control>j",
             Shortcut::Board => "<Control>1",
             Shortcut::Chats => "<Control>2",
             Shortcut::Hub => "<Control>3",
