@@ -18,6 +18,7 @@ struct TranscriptWindow: Equatable {
     /// The blocks laid out. At the end, the last two pages and what comes until the next is full,
     /// so that a block that comes does not take one away above it.
     func range(in blocks: [TranscriptBlock]) -> Range<Int> {
+        if Repro.off.contains("old") { return 0..<blocks.count }
         guard let start = start(in: blocks) else {
             return max(0, (blocks.count / Self.page - 2) * Self.page)..<blocks.count
         }

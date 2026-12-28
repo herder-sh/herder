@@ -126,7 +126,7 @@ private struct SessionPane: View {
                 // rows around the reader.
                 // Its jumps (the rail, Find, the arrow to the end) go unanimated: rows can still
                 // resize while an animated one is on its way, and it lands where they were.
-                TranscriptColumn(place: place) {
+                reproStack {
                     if fleet.loadingEarlier(key) {
                         HStack(spacing: Space.p8) {
                             ProgressView().controlSize(.small).tint(Theme.secondary)
@@ -152,6 +152,7 @@ private struct SessionPane: View {
                             .environment(\.findHighlight, find.highlight(block.id))
                             // The last ones, and one that comes at the end, are in view at once.
                             .near(near.row(block.id, near: blocks.suffix(8).contains { $0.id == block.id }))
+                            .modifier(ReproPlace(id: block.id, place: place))
                             .layoutValue(key: TranscriptColumn.Row.self, value: block.id)
                     }
                     // A turn waiting for its usage limit to reset says so in its failure's card.
@@ -162,7 +163,6 @@ private struct SessionPane: View {
                     // The bottom margin is the stack's spacing above this row.
                     Color.clear.frame(height: 1).id(TranscriptEnd.id)
                 }
-                .scrollTargetLayout()
                 .frame(maxWidth: .infinity, alignment: .leading)
                 // In the session's column, so a user's message ends on the composer's right edge.
                 // By padding from the measured width, not `SessionColumnLayout`: a layout that
@@ -170,6 +170,7 @@ private struct SessionPane: View {
                 .padding(.leading, SessionColumn.insets(in: transcriptWidth).leading)
                 .padding(.trailing, SessionColumn.insets(in: transcriptWidth).trailing)
                 .padding(.top, SessionColumn.transcriptMargin)
+                .coordinateSpace(.named("repro"))
             }
             .scrollDismissesKeyboard(.interactively)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { transcriptWidth = $0 }
@@ -295,6 +296,14 @@ private struct SessionPane: View {
             }
         }
         #endif
+        }
+    }
+
+    @ViewBuilder private func reproStack<C: View>(@ViewBuilder _ content: () -> C) -> some View {
+        if Repro.off.contains("old") {
+            LazyVStack(alignment: .leading, spacing: Space.p16) { content() }.scrollTargetLayout()
+        } else {
+            TranscriptColumn(place: place) { content() }.scrollTargetLayout()
         }
     }
 
@@ -1045,6 +1054,9 @@ private struct FollowsEnd: ViewModifier {
             .onScrollGeometryChange(for: TranscriptScrollState.self, of: { TranscriptScrollState($0) }) { old, state in
                 log.geometry(state, blocks: blocks.count, key: key)
                 latest.state = state
+                #if os(iOS)
+                if follows, state.container.height != old.container.height { Repro.tellEnd() }
+                #endif
                 // A clamp has moved the view: let go of its offset.
                 if position.y != nil { position = ScrollPosition() }
                 checkPlaceSoon()
@@ -1097,6 +1109,8 @@ private struct FollowsEnd: ViewModifier {
                 latest.shown = true
                 log.appeared(key, blocks: blocks.count)
                 latest.blocks = blocks
+                _ = Repro.watch
+                Repro.measure()
                 place.rowsMoved = { checkPlaceSoon() }
                 observeTranscriptScroll?({ active in
                     scrollPhaseChanged(active ? .interacting : .idle, state: latest.state)
@@ -2013,5 +2027,18 @@ private struct ChildRequests: View {
                     .accessibilityIdentifier("child-request")
             }
         }
+    }
+}
+
+/// "old": each row tells where it is, as it did with the lazy stack.
+private struct ReproPlace: ViewModifier {
+    let id: String
+    let place: TranscriptPlace
+    func body(content: Content) -> some View {
+        if Repro.off.contains("old") {
+            content
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("repro")) } action: { place.laid(place.frames.merging([id: $0]) { $1 }) }
+                .onDisappear { place.laid(place.frames.filter { $0.key != id }) }
+        } else { content }
     }
 }
