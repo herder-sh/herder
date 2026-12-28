@@ -880,7 +880,7 @@ right edge on the composer's, at every width; in a narrow pane the transcript ke
 `Theme.paneMargin`. The header is at least `Theme.headerHeight`, its title on the line of the
 list pane's title and the sidebar's top bar.
 
-- **Left, stacked:** the title (`Theme.page`, as a `PageHeader`'s, two lines at most), the
+- **Left, stacked:** the title (`Theme.page`, as a `PageHeader`'s; two lines at most), the
   status line (`StatusGlyph` + state label + `· project · machine`, in `Theme.body`; while
   the machine's signal is not good, its mark and word after its name, and a tap opens its
   connection card, §5.9), the

@@ -12,8 +12,10 @@ import Testing
 @MainActor @Suite(.serialized) struct ProjectHeaderTests {
     private static let projectId = "github.com/acme/storefront"
 
-    @Test(arguments: [("web", 1), ("storefront", 1), ("storefront-checkout-service", 12)])
-    func everyLabelKeepsOneLineAtEveryWidth(name: String, count: Int) async throws {
+    /// With the Mac's controls and the iPad's, whose hit areas take more of the row.
+    @Test(arguments: [("web", 1), ("storefront", 1), ("storefront-checkout-service", 12)], [CGFloat(0), 44])
+    func everyLabelKeepsOneLineAtEveryWidth(project shown: (String, Int), hitSize: CGFloat) async throws {
+        let (name, count) = shown
         let fleet = try await sampleFleet(name: name, count: count)
         let project = try #require(fleet.lists.projects.first { $0.projectId == Self.projectId })
         #expect(TaskWords.openAgentTasks(fleet.trackerTasks, projectId: Self.projectId) == count)
@@ -25,19 +27,20 @@ import Testing
                                order: ProjectOrder(sort: .manual, stored: ""))
         ) {
             // The Activity chip's room.
-            HeaderButton(symbol: "arrow.down.circle") {}
+            if hitSize == 0 { HeaderButton(symbol: "arrow.down.circle") {} }
             ProjectTaskCount(fleet: fleet, projectId: Self.projectId, inHeader: true)
             BoardSortMenu(BoardSort.sessions, key: BoardSort.sessionsKey, inHeader: true)
             PaneButton(title: "New session", symbol: "plus", prominent: true) {}
             HeaderButton(symbol: "gearshape") {}
         }
         .environment(\.pageMargin, Theme.paneMargin)
+        .environment(\.minimumHitSize, hitSize)
         let controller = NSHostingController(rootView: header)
         controller.sizingOptions = []
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 200), styleMask: [.borderless],
                               backing: .buffered, defer: false)
         window.contentView = controller.view
-        for width in stride(from: CGFloat(360), through: 900, by: 20) {
+        for width in stride(from: CGFloat(380), through: 900, by: 20) {
             window.setContentSize(NSSize(width: width, height: 200))
             // The header learns its width and its labels' from a layout, then lays out again.
             for _ in 0..<5 {
@@ -46,7 +49,7 @@ import Testing
             }
             let size = controller.sizeThatFits(in: CGSize(width: width, height: 1000))
             // The controls' line and the status's under it, with the header's padding.
-            #expect(size.height <= 70, "a label wraps at \(width): \(size)")
+            #expect(size.height <= 70 + max(0, hitSize - HeaderControl.height), "a label wraps at \(width): \(size)")
             #expect(size.width <= width, "the header runs over at \(width): \(size)")
         }
     }

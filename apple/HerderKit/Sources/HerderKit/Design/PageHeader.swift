@@ -35,9 +35,9 @@ struct PageHeader<Actions: View>: View {
     /// The icon's tile and the gap after it.
     private var iconRoom: CGFloat { icon.map { $0.size + 12 } ?? 0 }
     /// Whether the actions are icons: always in a narrow header, and in a wider one where their
-    /// labels would leave the title less than `titleRoom`. 32 is the row's gaps.
+    /// labels would leave the title less than `titleRoom`. 24 is the row's gaps.
     private var compact: Bool {
-        narrow || (width > 0 && labelled > width - iconRoom - 32 - Self.titleRoom)
+        narrow || (width > 0 && labelled > width - iconRoom - 24 - Self.titleRoom)
     }
 
     var body: some View {
@@ -56,7 +56,7 @@ struct PageHeader<Actions: View>: View {
                         HStack(alignment: .firstTextBaseline, spacing: 10) { titleView; statusView(status) }.fixedSize()
                         VStack(alignment: .leading, spacing: 2) { titleView; statusLine }
                     }
-                    .frame(minWidth: Self.titleRoom, alignment: .leading)
+                    .frame(minWidth: compact ? 0 : Self.titleRoom, alignment: .leading)
                 }
                 Spacer(minLength: 8)
                 // The actions take their room before the title, so a label never wraps. One copy
