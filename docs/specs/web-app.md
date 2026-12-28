@@ -159,8 +159,9 @@ started together wait for one prompt.
   The browser prompts for each one, as before.
 - **The browser checks, the 15-minute way** (`step_up::risky`): updating a machine's herder,
   signing a provider account in (a machine's account, again or new, a hub login, an API server
-  account), and deleting a provider account, a hub login, a bot, a bot's memory or one of its
-  facts, a scheduled job, a skill or a project.
+  account), moving a machine to its hub's accounts (which removes its own), and deleting a
+  provider account, a hub login, a bot, a bot's memory or one of its facts, a scheduled job,
+  a skill or a project.
 
 The second list is a check in the browser alone. It stops someone at an unlocked, signed-in
 browser, but not someone who has taken this browser's device key out of its storage: the

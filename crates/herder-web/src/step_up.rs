@@ -27,6 +27,7 @@ pub fn risky(command: &CommandBody) -> bool {
             | CommandBody::AddEndpointAccount { .. }
             | CommandBody::RemoveProviderLogin { .. }
             | CommandBody::RemoveAccount { .. }
+            | CommandBody::UseHubAccounts
             | CommandBody::RemoveBot { .. }
             | CommandBody::DeleteBotFact { .. }
             | CommandBody::ClearBotMemory { .. }
@@ -36,10 +37,20 @@ pub fn risky(command: &CommandBody) -> bool {
     )
 }
 
+/// When this browser last used a passkey, and how its latest check went.
+#[derive(Debug, Default)]
+struct State {
+    last: Option<f64>,
+    /// How many checks have asked.
+    checks: u64,
+    /// Why the latest check failed, if it did.
+    failed: Option<String>,
+}
+
 /// When this browser last used a passkey, shared by every copy.
 #[derive(Clone, Debug, Default)]
 pub struct Recent {
-    last: Arc<Mutex<Option<f64>>>,
+    state: Arc<Mutex<State>>,
     /// Held while a check asks for a passkey: a browser shows one prompt at a time, so
     /// actions started together wait for the first one's check.
     checking: Arc<futures_util::lock::Mutex<()>>,
@@ -48,25 +59,42 @@ pub struct Recent {
 impl Recent {
     /// Notes a passkey used at `now`, in milliseconds since the epoch.
     pub fn signed(&self, now: f64) {
-        if let Ok(mut last) = self.last.lock() {
-            *last = Some(now);
+        if let Ok(mut state) = self.state.lock() {
+            state.last = Some(now);
+        }
+    }
+
+    /// How many checks have asked, and why the latest failed, if it did.
+    fn checks(&self) -> (u64, Option<String>) {
+        self.state
+            .lock()
+            .map(|state| (state.checks, state.failed.clone()))
+            .unwrap_or_default()
+    }
+
+    /// Notes a check that asked, and why it failed, if it did.
+    fn checked(&self, failed: Option<String>) {
+        if let Ok(mut state) = self.state.lock() {
+            state.checks += 1;
+            state.failed = failed;
         }
     }
 
     /// Whether a passkey was used within [`WINDOW_MS`] before `now`. A clock set back past
     /// the last use doesn't count as recent.
     pub fn fresh(&self, now: f64) -> bool {
-        self.last
+        self.state
             .lock()
             .ok()
-            .and_then(|last| *last)
+            .and_then(|state| state.last)
             .is_some_and(|last| last <= now && now - last < WINDOW_MS)
     }
 
     /// Lets a risky action go ahead: at once while a passkey was used recently, as `now`
     /// tells the time, and otherwise once `check`, which asks for one, succeeds. A check that
     /// fails or is cancelled stops the action with its message. While another action's check
-    /// asks, this one waits for it, and goes ahead without asking if that one passed.
+    /// asks, this one waits for it, and goes ahead without asking if that one passed, or
+    /// stops with its message if it failed: a cancelled prompt doesn't come back for each.
     pub async fn confirm<F>(
         &self,
         now: impl Fn() -> f64,
@@ -78,13 +106,27 @@ impl Recent {
         if self.fresh(now()) {
             return Ok(());
         }
+        let (before, _) = self.checks();
         let _turn = self.checking.lock().await;
         if self.fresh(now()) {
             return Ok(());
         }
-        check().await?;
-        self.signed(now());
-        Ok(())
+        if let (after, Some(failed)) = self.checks()
+            && after != before
+        {
+            return Err(failed);
+        }
+        match check().await {
+            Ok(()) => {
+                self.checked(None);
+                self.signed(now());
+                Ok(())
+            }
+            Err(err) => {
+                self.checked(Some(err.clone()));
+                Err(err)
+            }
+        }
     }
 }
 
@@ -168,6 +210,26 @@ mod tests {
         );
         assert_eq!(run(both), (Ok(()), Ok(())));
         assert_eq!(asked.get(), 1);
+    }
+
+    #[test]
+    fn actions_waiting_on_a_cancelled_prompt_stop_with_it() {
+        let (recent, asked) = (Recent::default(), Cell::new(0));
+        let check = || async {
+            asked.set(asked.get() + 1);
+            later().await;
+            Err("cancelled".to_owned())
+        };
+        let both = futures_util::future::join(
+            recent.confirm(|| MINUTE, check),
+            recent.confirm(|| MINUTE, check),
+        );
+        let cancelled = Err("cancelled".to_owned());
+        assert_eq!(run(both), (cancelled.clone(), cancelled));
+        assert_eq!(asked.get(), 1);
+        // The next action, started after, asks again.
+        assert!(run(recent.confirm(|| MINUTE, check)).is_err());
+        assert_eq!(asked.get(), 2);
     }
 
     #[test]

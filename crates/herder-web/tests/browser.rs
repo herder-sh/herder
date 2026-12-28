@@ -27,6 +27,7 @@
 
 #![cfg(target_arch = "wasm32")]
 
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -1409,6 +1410,39 @@ fn mount_demo_with(
     client: Client,
     draft: Option<&str>,
 ) -> (Element, leptos::mount::UnmountHandle<impl Mountable>) {
+    mount_demo_signing(client, draft, Arc::default())
+}
+
+/// Passkeys for a demo, which verifies nothing: each prompt is counted in `prompts` and
+/// signs a placeholder.
+fn demo_passkeys(prompts: Arc<AtomicU32>) -> Passkeys {
+    Passkeys::new(
+        move |challenge| {
+            prompts.fetch_add(1, Ordering::SeqCst);
+            Box::pin(async move {
+                Ok(PasskeyAssertion {
+                    id: "demo".to_owned(),
+                    raw_id: "demo".to_owned(),
+                    response: AssertionResponse {
+                        client_data_json: challenge.challenge,
+                        authenticator_data: String::new(),
+                        signature: String::new(),
+                        user_handle: None,
+                    },
+                    kind: "public-key".to_owned(),
+                })
+            })
+        },
+        |_, _| Box::pin(async { Err("this test makes no passkey".to_owned()) }),
+    )
+}
+
+/// [`mount_demo_with`], counting the passkey prompts in `prompts`.
+fn mount_demo_signing(
+    client: Client,
+    draft: Option<&str>,
+    prompts: Arc<AtomicU32>,
+) -> (Element, leptos::mount::UnmountHandle<impl Mountable>) {
     let document = web_sys::window().unwrap().document().unwrap();
     // What another test's agent left in this browser.
     let storage = web_sys::window().unwrap().local_storage().unwrap().unwrap();
@@ -1429,7 +1463,7 @@ fn mount_demo_with(
     root.set_attribute("data-test-root", "").unwrap();
     document.body().unwrap().append_child(&root).unwrap();
     let handle = leptos::mount::mount_to(root.clone().unchecked_into::<HtmlElement>(), move || {
-        view! { <App client=client passkeys=passkeys("unused") /> }
+        view! { <App client=client passkeys=demo_passkeys(prompts) /> }
     });
     (root, handle)
 }
@@ -2557,7 +2591,32 @@ async fn an_owner_sees_a_newer_herder_and_updates_while_a_member_sees_only_the_v
             "command": { "type": "update_daemon", "when": "idle" },
             "result": { "type": "applied" },
         }));
-    let (root, handle) = mount_demo(Client::open_demo(serde_json::from_value(demo).unwrap()));
+    // Each machine gives a challenge, which an update is confirmed with first.
+    let challenge = serde_json::to_value(CommandResult::PasskeyChallenge {
+        challenge: PasskeyChallenge {
+            rp_id: PASSKEY_RP_ID.to_owned(),
+            challenge: "Y2hhbGxlbmdl".to_owned(),
+            expires_at: herder_protocol::Timestamp::now(),
+            allow_credentials: Vec::new(),
+        },
+        registration: None,
+    })
+    .unwrap();
+    for host in ["devbox", "studio"] {
+        demo_machine(&mut demo, host)["answers"]
+            .as_array_mut()
+            .unwrap()
+            .push(serde_json::json!({
+                "command": { "type": "passkey_challenge" },
+                "result": challenge,
+            }));
+    }
+    let prompts = Arc::new(AtomicU32::new(0));
+    let (root, handle) = mount_demo_signing(
+        Client::open_demo(serde_json::from_value(demo).unwrap()),
+        None,
+        prompts.clone(),
+    );
     let out = format!("herder {} is out", herder_web::hub::RELEASE);
 
     // The owner sees the version, that a newer one is out, and Update, which asks first while
@@ -2590,6 +2649,11 @@ async fn an_owner_sees_a_newer_herder_and_updates_while_a_member_sees_only_the_v
             .unwrap()
             .is_none()
     );
+    assert_eq!(
+        prompts.load(Ordering::SeqCst),
+        1,
+        "an update asks for a passkey"
+    );
 
     // A machine that refuses it says why, and Update is offered again.
     click(&root, "nav.sidebar .machines button[data-host=studio]").await;
@@ -2602,6 +2666,11 @@ async fn an_owner_sees_a_newer_herder_and_updates_while_a_member_sees_only_the_v
     )
     .await;
     find(&root, ".herder-update button[data-action=update]:enabled").await;
+    assert_eq!(
+        prompts.load(Ordering::SeqCst),
+        1,
+        "within 15 minutes of a passkey, another update doesn't ask"
+    );
 
     // Back on devbox, its update is still underway.
     click(&root, "nav.sidebar .machines button[data-host=devbox]").await;

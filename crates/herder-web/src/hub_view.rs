@@ -130,10 +130,15 @@ fn fix(ctx: &Ctx, links: HubLinks, fix: &Fix, error: RwSignal<Option<String>>) {
             return;
         }
     };
-    let client = ctx.client.clone();
+    let (client, passkeys) = (ctx.client.clone(), ctx.passkeys.clone());
     error.set(None);
     spawn_local(async move {
         for (host_id, command) in commands {
+            if let Err(err) =
+                crate::fleet_people::check(&client, &passkeys, &host_id, &command).await
+            {
+                return error.set(Some(err));
+            }
             if let Err(err) = client.send(host_id, command).await {
                 error.set(Some(err.to_string()));
             }
