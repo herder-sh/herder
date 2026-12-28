@@ -495,7 +495,7 @@ struct MarkdownText: View {
         return decorated(string, prs: prs, find: find)
     }
 
-    static func markdown(_ text: String) -> AttributedString {
+    nonisolated static func markdown(_ text: String) -> AttributedString {
         (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
             ?? AttributedString(text)
     }

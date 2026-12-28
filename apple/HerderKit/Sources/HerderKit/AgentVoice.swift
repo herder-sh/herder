@@ -64,6 +64,8 @@ final class AgentVoice {
     static let undoTime = Duration.seconds(2)
     static let noteTime = Duration.seconds(2)
     static let answerTime = Duration.seconds(8)
+    /// It is asked once, so it waits longer.
+    static let loginTime = Duration.seconds(20)
     static let shared = AgentVoice()
 
     private(set) var state = State.idle {
@@ -131,6 +133,9 @@ final class AgentVoice {
         self.dictation = dictation
         self.undoTime = undoTime
     }
+
+    /// Whether the person is talking, or their words are still being written down.
+    var hears: Bool { state == .listening || state == .finishing }
 
     /// Whether what was said can still be taken back.
     var canUndo: Bool {
@@ -302,7 +307,7 @@ final class AgentVoice {
                 // Listening anew by then: the chat has the words, and says so on its own.
                 if recording == nil, waiting == nil { show(.problem(away ? .away : .notSent)) }
             } else if withKey, state == .idle, asksLogin() {
-                state = .askLogin
+                show(.askLogin)
             }
         }
     }
@@ -311,7 +316,8 @@ final class AgentVoice {
     /// said, if that still waits, else as a message.
     private func arrives(_ said: Said) async -> Bool {
         guard let fleet, let agent = fleet.lists.agent?.key else { return false }
-        let before = fleet.session(agent)?.agent?.answers ?? 0
+        let session = fleet.session(agent)
+        let before = session?.loaded == true ? session?.agent?.answers ?? 0 : nil
         do {
             if let question = said.question, Self.asks(question, in: fleet) {
                 do {
@@ -373,15 +379,22 @@ final class AgentVoice {
 
     // MARK: What shows
 
-    /// Shows the agent's answer once a turn has ended with one.
-    private func follow(_ agent: SessionKey, after before: Int) {
+    /// Shows the agent's answer once a turn has ended with one. `before` is how many there were,
+    /// `nil` while the session's journal has not loaded, whose answers are all old.
+    private func follow(_ agent: SessionKey, after before: Int?) {
         answering?.cancel()
         answering = Task { [weak self] in
+            var before = before
             // The person has gone on to other things after ten minutes.
             for _ in 0..<1200 {
                 guard (try? await Task.sleep(for: .milliseconds(500))) != nil, let self, let fleet = self.fleet else { return }
-                guard self.state == .idle, let session = fleet.session(agent), (session.agent?.answers ?? 0) > before,
-                      let said = session.lastMessage else { continue }
+                guard let session = fleet.session(agent), session.loaded else { continue }
+                let answers = session.agent?.answers ?? 0
+                guard let known = before else {
+                    before = answers
+                    continue
+                }
+                guard self.state == .idle, answers > known, let said = session.lastMessage else { continue }
                 return show(.answer(said))
             }
         }
@@ -393,6 +406,7 @@ final class AgentVoice {
         leaving?.cancel()
         let time: Duration = switch next {
         case .takenBack, .cancelled, .silent: Self.noteTime
+        case .askLogin: Self.loginTime
         default: Self.answerTime
         }
         leaving = Task { [weak self] in
@@ -415,9 +429,9 @@ final class AgentVoice {
         }
     }
 
-    /// The first lines of an answer.
+    /// The first lines of an answer or a question, without their Markdown marks.
     static func brief(_ answer: String) -> String {
-        answer.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+        answer.split(whereSeparator: \.isNewline).map { AgentLine.plain(String($0)) }
             .filter { !$0.isEmpty }.prefix(3).joined(separator: "\n")
     }
 

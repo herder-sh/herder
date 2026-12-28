@@ -66,7 +66,7 @@ struct AgentCapsule: View {
 
     @ViewBuilder private var listening: some View {
         if let question = voice.question {
-            Text(question.text).font(Theme.body).foregroundStyle(Theme.attention).lineLimit(3)
+            Text(AgentVoice.brief(question.text)).font(Theme.body).foregroundStyle(Theme.attention).lineLimit(3)
         }
         HStack(alignment: .top, spacing: Space.p12) {
             words

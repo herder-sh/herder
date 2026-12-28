@@ -16,6 +16,8 @@ import KeyboardShortcuts
     let voice: AgentVoice
     let drafts = PromptDrafts(directory: temporaryProfile())
     var sent: [CommandBody] = []
+    /// Each state it came to: some last too short a time to be looked for on a busy Mac.
+    private(set) var states: [AgentVoice.State] = []
     /// What the machine answers a command with.
     var refusal: (CommandBody) -> (any Error)? = { _ in nil }
     private let ear: Ear
@@ -50,6 +52,7 @@ import KeyboardShortcuts
         voice.microphone = AgentVoice.Microphone(status: { access }, ask: {})
         voice.inFront = { false }
         voice.stopComposer = { false }
+        voice.changed = { [weak self] in self?.states.append($0) }
         voice.post = { [weak self] _, command, _ in
             guard let self else { return }
             if let refusal = refusal(command) { throw refusal }
@@ -79,6 +82,7 @@ import KeyboardShortcuts
     }
 
     func rests(_ state: AgentVoice.State) async -> Bool { await eventually(within: 20) { voice.state == state } }
+    func came(to state: AgentVoice.State) async -> Bool { await eventually(within: 20) { states.contains(state) } }
 }
 
 /// In `DictationTests`, whose tests run one at a time: one dictation at a time runs in the app.
@@ -89,25 +93,34 @@ extension DictationTests {
             #expect(AgentVoice.undoTime == .seconds(2))
             let talk = Talk("How is the release going?", fleet: try AgentSample.fleet(), undo: .milliseconds(400))
             await talk.hold()
-            #expect(await talk.rests(.sent(answered: false)))
-            #expect(talk.voice.canUndo)
-            #expect(talk.sent.isEmpty)
+            #expect(await talk.came(to: .sent(answered: false)))
             #expect(await eventually(within: 20) { !talk.sent.isEmpty })
             #expect(await talk.rests(.idle))
             try await Task.sleep(for: .milliseconds(500))
             #expect(talk.prompts == ["How is the release going?"])
             #expect(talk.sent.count == 1)
             #expect(talk.kept == nil)
+
+            let waits = Talk("Not yet.", fleet: try AgentSample.fleet(), undo: .seconds(60))
+            await waits.hold()
+            #expect(await waits.rests(.sent(answered: false)))
+            #expect(waits.voice.canUndo)
+            #expect(waits.sent.isEmpty)
         }
 
         /// Undo before that sends nothing, then or later, and keeps nothing.
         @Test func undoSendsNothing() async throws {
-            let talk = Talk("Delete the old branch.", fleet: try AgentSample.fleet(), undo: .seconds(2))
+            let talk = Talk("Delete the old branch.", fleet: try AgentSample.fleet(), undo: .seconds(60))
             await talk.hold()
             #expect(await talk.rests(.sent(answered: false)))
             talk.voice.undo()
             #expect(talk.voice.state == .takenBack)
-            try await Task.sleep(for: .seconds(3))
+            #expect(!talk.voice.canUndo)
+            // Either would send or keep what still waited.
+            talk.voice.press()
+            talk.voice.cancel()
+            talk.voice.keepAll()
+            try await Task.sleep(for: .milliseconds(300))
             #expect(talk.sent.isEmpty)
             #expect(talk.kept == nil)
         }
@@ -138,7 +151,7 @@ extension DictationTests {
             #expect(talk.voice.state == .cancelled)
             talk.voice.release()
             try await Task.sleep(for: .milliseconds(300))
-            #expect(talk.voice.state == .cancelled)
+            #expect(!talk.states.contains(.finishing) && !talk.states.contains(.sent(answered: false)))
             #expect(talk.sent.isEmpty)
             #expect(talk.kept == nil)
         }
@@ -147,7 +160,7 @@ extension DictationTests {
             let talk = Talk("Noise", fleet: try AgentSample.fleet())
             talk.hush()
             await talk.hold()
-            #expect(await talk.rests(.silent))
+            #expect(await talk.came(to: .silent))
             #expect(talk.sent.isEmpty)
         }
 
@@ -194,16 +207,17 @@ extension DictationTests {
         /// Nor does the key or the microphone cut short the words a composer still writes down.
         @Test func aComposersLastWordsAreNotCutShort() async throws {
             let (done, finish) = AsyncStream<Void>.makeStream()
-            var heard = ""
+            var heard = "", opened = false
             let composer = Dictation(prepare: {}, capture: { audio in
                 audio.yield(Array(repeating: 0.1, count: 8_000))
+                opened = true
                 return {}
             }, decode: { _, _ in
                 for await _ in done { break }
                 return "Typed by voice"
             }, authorize: { .granted })
             let job = try #require(composer.start { heard = $0 })
-            try await Task.sleep(for: .milliseconds(200))
+            #expect(await eventually(within: 20) { opened })
             composer.stop()
             #expect(composer.transcribing)
             let talk = Talk("Hello.", fleet: try AgentSample.fleet())
@@ -316,7 +330,7 @@ extension DictationTests {
             #expect(await eventually(within: 20) { !failing.voice.dictation.partial.isEmpty })
             failing.fails(HerderError.Local(detail: "the model stopped"))
             failing.voice.finish()
-            #expect(await eventually(within: 20) { if case .problem(.recognition) = failing.voice.state { true } else { false } })
+            #expect(await eventually(within: 20) { failing.states.contains { if case .problem(.recognition) = $0 { true } else { false } } })
             #expect(failing.kept == "As far as heard")
         }
 
@@ -332,6 +346,30 @@ extension DictationTests {
             drafts.composer(id, of: PromptDrafts.agentKey, add: nil)
             drafts.append("Later.", to: PromptDrafts.agentKey)
             #expect(shown == "Typed and said.")
+        }
+
+        /// The answer shows once it comes; one from before the words, first heard of later, does not.
+        @Test func onlyANewAnswerShows() async throws {
+            let fleet = try AgentSample.empty()
+            fleet.setMachinesForTesting([AgentSample.machine()])
+            fleet.personalAgent = PersonalAgent(enabled: true, name: "Juniper", named: true, defaultName: "Collie", prompt: "")
+            let talk = Talk("Is it merged?", fleet: fleet)
+            await talk.hold()
+            #expect(await eventually(within: 20) { talk.sent.count == 1 })
+            var script = Script(AgentSample.agent.sessionId, host: AgentSample.agent.hostId)
+            let old = [AgentScript.created] + AgentScript.turn("t1", [AgentScript.asks("t1", "Hello")], [AgentScript.says("t1", "An older answer.")])
+            fleet.applyForTesting(SessionUpdate(events: old.map { script.event($0) }, streaming: []), to: AgentSample.agent)
+            try await Task.sleep(for: .seconds(2))
+            #expect(!talk.states.contains(.answer("An older answer.")))
+            let new = AgentScript.turn("t2", [AgentScript.asks("t2", "Is it merged?")], [AgentScript.says("t2", "It is merged.")])
+            fleet.applyForTesting(SessionUpdate(events: new.map { script.event($0) }, streaming: []), to: AgentSample.agent)
+            #expect(await talk.came(to: .answer("It is merged.")))
+        }
+
+        /// What shows of an answer has no Markdown marks.
+        @Test func anAnswerShowsPlainly() {
+            #expect(AgentVoice.brief("## **Merged**\n\n- `fix/sign-in`\n- [the notes](https://example.com)\nMore")
+                == "Merged\nfix/sign-in\nthe notes")
         }
 
         /// Without the microphone, a hub or an agent that is on, it says so and records nothing.
@@ -389,7 +427,7 @@ extension DictationTests {
             #expect(asked == 0)
             #expect(await talk.rests(.idle))
             await talk.hold()
-            #expect(await talk.rests(.askLogin))
+            #expect(await talk.came(to: .askLogin))
             talk.voice.dismiss()
             #expect(talk.voice.state == .idle)
         }
@@ -411,6 +449,32 @@ extension DictationTests {
         }
 
         #if os(macOS)
+        /// Dictating in a composer never ends what is being said to the agent.
+        @Test func aComposerWaitsForTheAgentsWords() async throws {
+            let composer = ComposerBox(
+                text: .constant(""), images: .constant([]), files: .constant([]), placeholder: "Ask anything", models: [],
+                current: ModelCatalog.Choice(provider: "claude", model: "opus"), mode: .ask, running: false,
+                choose: { _ in }, setMode: { _ in }, send: {}, stop: {}
+            ) { EmptyView() }
+            let host = NSHostingView(rootView: composer.environment(\.focusesPrompt, false).frame(width: 600, height: 200))
+            host.frame = CGRect(x: 0, y: 0, width: 600, height: 200)
+            let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = host
+            defer { window.close() }
+            let commands = AppCommands.shared
+            try #require(await eventually(within: 20) {
+                host.layoutSubtreeIfNeeded()
+                return commands.composing
+            })
+            for state in [AgentVoice.State.listening, .finishing] {
+                AgentVoice.shared.setForTesting(state)
+                commands.dictateInComposer()
+                AgentVoice.shared.setForTesting(.idle)
+                #expect(!Dictation.isActive)
+            }
+        }
+
         /// The key is a shortcut like the others: Settings changes it, and says what has it.
         @Test func theKeyCanBeChanged() {
             let name = Shortcut.talkToAgent.name

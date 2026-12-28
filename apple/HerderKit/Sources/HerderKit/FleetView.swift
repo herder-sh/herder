@@ -338,12 +338,16 @@ struct FleetView: View {
             }
             // The iPhone shows one sheet at a time, and what opens under the chat is not seen.
             .onChange(of: sheet != nil || actionRequest != nil || draft != nil) { _, over in if over { leaveAgentSheet() } }
-            // What is said to the agent names the page on screen, while herder is in front.
-            .onChange(observing: { agentAccess.page() }, initial: true) { _, page in
+            // What is said to the agent names the page on screen, while herder is in front, unless
+            // the person took it off the agent's messages.
+            .onChange(observing: { agentAccess.page() == agentPageDropped ? nil : agentAccess.page() }, initial: true) { _, page in
                 if AgentVoice.shared.fleet === fleet { AgentVoice.shared.pageBehind = page }
             }
             .onAppear { AppCommands.shared.windows += 1 }
-            .onDisappear { AppCommands.shared.windows -= 1 }
+            .onDisappear {
+                AppCommands.shared.windows -= 1
+                if AgentVoice.shared.fleet === fleet { AgentVoice.shared.pageBehind = nil }
+            }
             .onChange(observing: { fleet.machines.filter { $0.connection == .connected }.map(\.hostId) }) { _, _ in
                 performPending()
             }
