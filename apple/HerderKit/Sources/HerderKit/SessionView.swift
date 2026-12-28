@@ -925,9 +925,10 @@ private struct FollowsEnd: ViewModifier {
                 growsAbove = false
                 checkPlaceSoon()
             }
-        } else if !readerMoves, range.count > TranscriptWindow.most, state.endOffset - state.offsetY > 10 * screen {
+        } else if !readerMoves, range.count > TranscriptWindow.most, state.endOffset - state.offsetY > 10 * screen,
+                  let read = place.lastRead {
             latest.extended = state
-            window.trimEnd()
+            window.trimEnd(below: read, in: blocks)
         } else if range.upperBound < blocks.count, state.endOffset - state.offsetY < (range.count < TranscriptWindow.most ? 5 : 1) * screen {
             latest.extended = state
             window.extendDown(in: blocks)
