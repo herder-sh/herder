@@ -2037,7 +2037,7 @@ async fn a_project_connection_on_a_persons_own_account_picks_up_nothing() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn an_agent_run_waiting_from_before_the_upgrade_waits_until_its_project_opts_in() {
+async fn an_agent_run_waiting_from_before_the_upgrade_is_held_and_start_replaces_it() {
     let tmp = tempfile::tempdir().unwrap();
     let basecamp = FakeBasecamp::start();
     basecamp.add(11, "Fix the login redirect");
@@ -2123,8 +2123,13 @@ async fn an_agent_run_waiting_from_before_the_upgrade_waits_until_its_project_op
     assert_eq!(run.host_id, None);
     assert!(basecamp.comments(11).is_empty());
 
-    // Opted in, it runs.
-    hub.link(basecamp_source(), 2, "{tracker}: {title}").await;
+    // Start by hand is not refused as already running: the held run is skipped for it.
+    let started = start(&hub.client, Tracker::Basecamp, "11", None)
+        .await
+        .expect("Start replaces the held run");
+    assert_ne!(started.state, TaskState::Running);
+    let held = hub.store.lock().unwrap().run(&run_id).unwrap().unwrap();
+    assert_eq!(held.state, RunState::Skipped, "{held:?}");
     hub.tasks_when(|tasks| state_of(tasks, "11") == Some(TaskState::PrOpen))
         .await;
     drop(devbox);
