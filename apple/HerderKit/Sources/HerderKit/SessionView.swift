@@ -797,6 +797,18 @@ private struct FollowsEnd: ViewModifier {
         }
     }
 
+    #if os(macOS)
+    /// The view got shorter, by a line of the composer or the queue over it. SwiftUI takes it to
+    /// the end before AppKit has made it shorter: past the end for that moment, it was put back
+    /// where it was, short of the end by as much, while the geometry went on saying it is there.
+    private func backToEndOnceShorter() {
+        onMainRunLoop(after: 0) {
+            guard follows, !scrolling, !wheeled, !wheeledUpSinceMoved, !handJustMoved else { return }
+            toEnd()
+        }
+    }
+    #endif
+
     /// Jumps to the end row again every 150 ms while the transcript follows its end and draws
     /// nothing, `tries` times at most. One jump can land in the middle of the update that left
     /// it blank and do nothing, and then nothing moved it until the next resize: a queued
@@ -1051,6 +1063,9 @@ private struct FollowsEnd: ViewModifier {
                     log.pastEnd(state, shrank: state.shrankFromUnder(old), blocks: blocks.count, key: key)
                     clamp(to: state)
                 }
+                #if os(macOS)
+                if follows, next.move == .none, !state.fits, state.container.height < old.container.height { backToEndOnceShorter() }
+                #endif
             }
             .onChange(of: follows) { _, follows in
                 if follows { window.followEnd() } else { window.hold(in: blocks) }
