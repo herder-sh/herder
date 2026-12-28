@@ -420,8 +420,11 @@ private struct AgentAway: View {
             }
             Text("What you write is kept until \(name) runs.").font(Theme.body).foregroundStyle(Theme.secondary)
             Spacer()
-            TextField("Message \(name)", text: $kept.text, axis: .vertical)
+            TextField("Message \(name)", text: $kept.text,
+                      prompt: Text("Message \(name)").foregroundStyle(Theme.tertiary), axis: .vertical)
                 .textFieldStyle(.plain)
+                // The reason above it is centred; what is written is not.
+                .multilineTextAlignment(.leading)
                 .font(Theme.body)
                 .foregroundStyle(Theme.text)
                 .lineLimit(3...10)
