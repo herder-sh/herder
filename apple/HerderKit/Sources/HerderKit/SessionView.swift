@@ -9,7 +9,7 @@ struct SessionView: View {
     let key: SessionKey
     var drafts: PromptDrafts = .shared
     /// Opens another session (a child); `nil` pushes it.
-    var open: ((SessionKey) -> Void)?
+    var open: (@MainActor (SessionId) -> Void)?
 
     var body: some View {
         // A session a hub replicates is listed from its host or from the hub as they
@@ -35,7 +35,7 @@ private struct SessionPane: View {
     let opened: SessionKey
     let drafts: PromptDrafts
     /// Opens another session (a child); `nil` pushes it.
-    var open: ((SessionKey) -> Void)?
+    var open: (@MainActor (SessionId) -> Void)?
     @State private var pushedFork: SessionKey?
     /// Whether the session's host has been out of reach for `Fleet.awayDelay`.
     @State private var awayLong = false
@@ -295,11 +295,16 @@ private struct SessionPane: View {
     /// Scrolls the transcript to the block `id`. The reader no longer follows the end, unless
     /// the block is at it: the rows the jump lays out, resizing the content as it lands, would
     /// take them back there.
+    private var freshClosure: (@MainActor (SessionId) -> Void)? {
+        guard Repro.off.contains("raw") else { return nil }
+        return { child in inspectedAgent = child }
+    }
+
     @ViewBuilder private func reproStack<C: View>(@ViewBuilder _ content: () -> C) -> some View {
         if Repro.off.contains("old") {
             // As before: a new closure in the environment on each update.
             LazyVStack(alignment: .leading, spacing: Space.p16) { content() }.scrollTargetLayout()
-                .environment(\.reproClosure, Repro.off.contains("raw") ? { child in inspectedAgent = child } : nil)
+                .environment(\.reproClosure, freshClosure)
         } else {
             VStack(alignment: .leading, spacing: Space.p16) { content() }.scrollTargetLayout()
         }
@@ -1895,7 +1900,7 @@ enum InspectorPresentation: Equatable {
 private struct ChildRequests: View {
     let fleet: Fleet
     let key: SessionKey
-    let open: ((SessionKey) -> Void)?
+    let open: (@MainActor (SessionId) -> Void)?
 
     var body: some View {
         let requests = fleet.lists.requests(under: key)
