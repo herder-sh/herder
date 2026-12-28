@@ -13,13 +13,15 @@ struct SpeechEnd {
 
     /// Quiet for this long after speech is the end of it.
     static let pause: TimeInterval = 2
-    /// How long the person has to start.
+    /// How long the person has to start, once herder hears the microphone: a speech model that
+    /// still loads takes none of it.
     static let start: TimeInterval = 8
     static let longest: TimeInterval = 120
     /// A level below this is never speech, and the noise around never counts as more than `noisiest`.
     private static let quiet: Float = 0.03, noisiest: Float = 0.4
 
     private var began: TimeInterval?
+    private var hearing: TimeInterval?
     private var heard: TimeInterval?
     private var words = ""
     /// The level of the place itself: at once as low as the lowest, and rising slowly.
@@ -31,7 +33,9 @@ struct SpeechEnd {
         let began = began ?? now
         self.began = began
         if let level {
-            noise = min(level, noise * 1.01, Self.noisiest)
+            if hearing == nil { hearing = now }
+            // Exactly 0 is no sound measured, and tells nothing of the place.
+            if level > 0 { noise = max(Self.quiet / 2, min(level, noise * 1.01, Self.noisiest)) }
             if level > max(Self.quiet, noise * 2) { heard = now }
         }
         if words != self.words {
@@ -39,6 +43,7 @@ struct SpeechEnd {
             heard = now
         }
         if now - began >= Self.longest { return .tooLong }
-        return now - (heard ?? began) >= (heard == nil ? Self.start : Self.pause) ? .stopped : nil
+        if let heard { return now - heard >= Self.pause ? .stopped : nil }
+        return hearing.map { now - $0 >= Self.start } == true ? .stopped : nil
     }
 }

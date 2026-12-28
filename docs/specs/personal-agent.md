@@ -760,7 +760,9 @@ decided: its words are sent without Face ID or the passcode.
   (`AgentControl.sendsByDefault`), words are sent. Off, they are recorded all the same and wait in
   the agent's chat, for the person to read and send.
 - **It ends** with a second press of the control, or by itself: two seconds after speech, or eight
-  with none. After two minutes it stops and keeps the words unsent, as noise never pauses.
+  with none, counted from when herder hears the microphone. After two minutes it stops and keeps
+  the words unsent, as noise never pauses. So it does when a call or another app takes the
+  microphone: half a sentence is never sent.
 - **Taking back.** A press of the control in the two seconds takes the words back. The Live
   Activity has `Send` and `Undo` too, but iOS lets no button of one work on a locked iPhone before
   Face ID or the passcode.
@@ -775,13 +777,15 @@ decided: its words are sent without Face ID or the passcode.
 | After the two seconds | `Sent to Collie`, `The answer shows here.` | |
 | Answer | The first lines of it, or `Collie answered`, `Unlock to read it.` | |
 | No answer in the time iOS leaves herder awake, about half a minute | `Sent to Collie`, `Its answer comes as a notification, and is in the chat.` | |
+| iOS puts herder to sleep before the last words are written down | `Not sent`, `Open herder to write down the rest. Your words go to the chat.` | |
+| It does while the agent's machine has not said that it has the words | `Collie may not have your words`, `The connection was lost. They are kept in the chat too.` | |
 | The setting is off | `Kept in the chat. Nothing was sent.`, `Open herder to send it to Collie.` | |
 | Taken back, nothing heard, and each failure | The capsule's words | |
 
 - **What a bystander can read** is the agent's name, the words while they are spoken, and that an
   answer came. The answer itself shows only when the iPhone's **Show Previews** is **Always** for
   herder. With iOS's own default, **When Unlocked**, or **Never**, it goes into a notification,
-  whose words iOS hides and shows by that setting. What a waiting question or approval is about
+  whose words iOS hides and shows by that setting, and which has no Reply. What a waiting question or approval is about
   never shows there.
 - **Later answers** are the hub's push notification, as for any session the person wrote to.
 - **When it cannot record**, as with no permission for the microphone, Live Activities turned off,
