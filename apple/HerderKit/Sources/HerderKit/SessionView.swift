@@ -1112,7 +1112,7 @@ private struct Composer: View {
         }
         // The lists may tell which session is the agent's only after this opened.
         .onChange(of: kept) { old, now in
-            show(drafts.move(.init(text: text, images: images, files: files), from: old, to: now))
+            show(drafts.carry(.init(text: text, images: images, files: files), from: old, to: now))
         }
         // Not read here: a keystroke then runs only what shows the text, not this body.
         .background {

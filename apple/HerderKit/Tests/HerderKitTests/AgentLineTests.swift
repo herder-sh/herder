@@ -287,21 +287,21 @@ import AppKit
         let drafts = PromptDrafts(directory: temporaryProfile())
         let old = PromptDrafts.key(Sample.agent), agent = PromptDrafts.agentKey
         drafts.save(.init(text: "Half a thought", images: []), for: agent)
-        #expect(drafts.move(.init(text: "", images: []), from: old, to: agent).text == "Half a thought")
+        #expect(drafts.carry(.init(text: "", images: []), from: old, to: agent).text == "Half a thought")
         #expect(drafts.load(agent)?.text == "Half a thought")
-        #expect(drafts.move(.init(text: "and more", images: []), from: old, to: agent).text == "Half a thought\n\nand more")
+        #expect(drafts.carry(.init(text: "and more", images: []), from: old, to: agent).text == "Half a thought\n\nand more")
         #expect(drafts.load(agent)?.text == "Half a thought\n\nand more")
         #expect(drafts.load(old) == nil)
         // The comments on its passages come along too, in what the views show and on disk.
         let passage = PassageComment(message: "a", segment: "0", range: NSRange(location: 0, length: 4), quote: "Done", comment: "Is it?")
         drafts.passageComments(for: old).items = [passage]
-        #expect(drafts.move(.init(text: "", images: []), from: old, to: agent).comments == [passage])
+        #expect(drafts.carry(.init(text: "", images: []), from: old, to: agent).comments == [passage])
         #expect(drafts.passageComments(for: agent).items == [passage])
         #expect(drafts.passageComments(for: old).items.isEmpty)
         #expect(drafts.load(agent)?.comments == [passage])
         drafts.passageComments(for: agent).items = []
         // It is the agent's no more: its draft stays behind.
-        #expect(drafts.move(.init(text: "Later", images: []), from: agent, to: old).isEmpty)
+        #expect(drafts.carry(.init(text: "Later", images: []), from: agent, to: old).isEmpty)
         #expect(drafts.load(agent)?.text == "Later")
     }
 

@@ -132,7 +132,7 @@ final class PromptDrafts {
     /// `old`: the draft kept there. A session that turns out to be the person's agent's takes
     /// what was typed along, after what its draft held.
     /// Its passage comments go the same way, in the objects the views show.
-    func move(_ typed: Content, from old: String, to now: String) -> Content {
+    func carry(_ typed: Content, from old: String, to now: String) -> Content {
         let before = passageComments(for: old), after = passageComments(for: now)
         var typed = typed
         typed.comments = before.items
