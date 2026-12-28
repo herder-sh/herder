@@ -1869,13 +1869,31 @@ async fn archive_keeps_the_worktree_for_days_then_removes_it_keeping_the_branche
         "wip"
     );
 
-    // Kept until it has been archived long enough, then removed with what it holds.
+    // Kept until it has been archived long enough, and while it holds untracked work.
     daemon
         .manager
         .remove_archived_worktrees(KEEP_ARCHIVED_WORKTREE)
         .await
         .unwrap();
     assert!(worktree.is_dir());
+    daemon
+        .manager
+        .remove_archived_worktrees(SignedDuration::ZERO)
+        .await
+        .unwrap();
+    assert_eq!(
+        std::fs::read_to_string(worktree.join("draft.txt")).unwrap(),
+        "wip"
+    );
+
+    // Then removed once clean, ignored files and all.
+    std::fs::remove_file(worktree.join("draft.txt")).unwrap();
+    let exclude = git(&worktree, &["rev-parse", "--git-path", "info/exclude"]);
+    let exclude = worktree.join(exclude);
+    std::fs::create_dir_all(exclude.parent().unwrap()).unwrap();
+    std::fs::write(&exclude, "target/\n").unwrap();
+    std::fs::create_dir(worktree.join("target")).unwrap();
+    std::fs::write(worktree.join("target/out.o"), "built").unwrap();
     daemon
         .manager
         .remove_archived_worktrees(SignedDuration::ZERO)
@@ -6121,6 +6139,17 @@ async fn unarchive_brings_the_worktree_back_on_the_kept_branch_and_the_session_r
     std::fs::write(worktree.join("work.txt"), "kept").unwrap();
     git(&worktree, &["add", "work.txt"]);
     git(&worktree, &["commit", "--quiet", "-m", "work"]);
+    // Pushed, so the sweep may remove the worktree once it is clean.
+    let remote = dir.path().join("remote.git");
+    git(
+        dir.path(),
+        &["init", "--quiet", "--bare", remote.to_str().unwrap()],
+    );
+    git(
+        &worktree,
+        &["remote", "add", "origin", remote.to_str().unwrap()],
+    );
+    git(&worktree, &["push", "--quiet", "origin", branch]);
 
     let unarchive = CommandBody::UnarchiveSession {
         session_id: session.clone(),
@@ -6150,6 +6179,7 @@ async fn unarchive_brings_the_worktree_back_on_the_kept_branch_and_the_session_r
     );
 
     // Once removed, the worktree comes back on the kept branch.
+    std::fs::remove_file(worktree.join("draft.txt")).unwrap();
     daemon
         .manager
         .archive(alice(), session.clone())
