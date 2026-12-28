@@ -19,6 +19,12 @@ fresh() {
   for _ in $(seq 180); do [ "$(wc -l < "$out/daemon.out")" -ge 2 ] && return; sleep 1; done
   echo "the fake daemons did not start" >&2; exit 1
 }
+# While the app says it is stuck, what its main thread does.
+rm -f /tmp/herder-repro-stuck; mkdir -p "$out/samples"
+( while sleep 2; do pid=$(cat /tmp/herder-repro-stuck 2>/dev/null) || continue
+    sample "$pid" 3 -mayDie -file "$out/samples/$(date +%H%M%S).txt" > /dev/null 2>&1 || true; sleep 6
+  done ) & monitor=$!
+trap 'kill $monitor 2>/dev/null || true' EXIT
 began=$SECONDS
 for round in $(seq 60); do
   for off in old new; do
@@ -26,12 +32,13 @@ for round in $(seq 60); do
     rm -rf "$out/tests.xcresult"
     TEST_RUNNER_HERDER_REPRO=$off TEST_RUNNER_HERDER_LONG_LINK=$(head -1 "$out/daemon.out") \
     TEST_RUNNER_HERDER_LONG_PASSKEY=$(sed -n 2p "$out/daemon.out") \
-      perl -e 'alarm shift; exec @ARGV' 420 xcodebuild test-without-building -quiet -xctestrun "$runfile" \
+      perl -e 'alarm shift; exec @ARGV' 600 xcodebuild test-without-building -quiet -xctestrun "$runfile" \
       -destination "platform=iOS Simulator,id=$device" -resultBundlePath "$out/tests.xcresult" \
       -only-testing:herder-iOS-UITests/FreezeReproUITests > "$out/run.log" 2>&1 || status=$?
     xcrun simctl spawn "$device" log show --start "$started" --style compact \
       --predicate 'subsystem == "sh.herder.Herder" AND category == "transcript"' > "$out/case.log" 2>&1 || true
     if grep -q "REPRO froze" "$out/case.log"; then r=FROZE; elif [ $status = 0 ]; then r=passed; else r="failed($status)"; fi
+    rm -f /tmp/herder-repro-stuck
     echo "RESULT round=$round off=$off $r $((SECONDS - t))s blanks=$({ grep -oE "drawn after=[0-9]+ms" "$out/case.log" || true; } | tr -dc "0-9\n" | awk '$1>=200{n++;s+=$1} END{print n+0 "/" s+0 "ms"}')"
     if [ "$r" != passed ]; then
       cp "$out/case.log" "$out/case-$round-$off.log"

@@ -38,9 +38,17 @@ enum Repro {
     static let watch: Void = {
         let log = Logger(subsystem: "sh.herder.Herder", category: "transcript")
         Thread.detachNewThread {
+            var told = false
             while true {
                 DispatchQueue.main.async { beat.withLock { $0 = Date.now } }
                 Thread.sleep(forTimeInterval: 1)
+                // The script samples the app while this file is there.
+                let stuck = Date.now.timeIntervalSince(beat.withLock { $0 }) > 12
+                if stuck != told {
+                    told = stuck
+                    if stuck { FileManager.default.createFile(atPath: "/tmp/herder-repro-stuck", contents: Data("\(getpid())".utf8)) }
+                    else { try? FileManager.default.removeItem(atPath: "/tmp/herder-repro-stuck") }
+                }
                 if Date.now.timeIntervalSince(beat.withLock { $0 }) > 40 {
                     let (counts, first) = notes.withLock { ($0.counts, $0.first) }
                     for (line, count) in counts.sorted(by: { $0.value > $1.value }).prefix(150) {

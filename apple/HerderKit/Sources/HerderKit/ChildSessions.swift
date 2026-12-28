@@ -206,7 +206,7 @@ struct AgentsReported: View {
     let reports: [ChildReport]
     let fleet: Fleet
     let parent: SessionKey
-    @Environment(\.showAgents) private var showAgents
+    @Environment(\.transcriptActions) private var actions
 
     var body: some View {
         let children = reports.reduce(into: [SessionId]()) { if !$0.contains($1.sessionId) { $0.append($1.sessionId) } }
@@ -214,7 +214,7 @@ struct AgentsReported: View {
         let names = children.map { fleet.session(fleet.child($0, of: parent))?.title ?? "Session …\($0.suffix(6))" }
             .joined(separator: ", ")
         Button {
-            if let last = reports.last { showAgents(last.sessionId) }
+            if let last = reports.last { actions?.showAgents(last.sessionId) }
         } label: {
             HStack(spacing: Space.p4) {
                 Text(title)

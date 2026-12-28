@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        copy: [mac, mac-2, ios-1, ios-2]
+        copy: [ios-1, ios-2]
     timeout-minutes: 130
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -44,4 +44,5 @@ jobs:
             target/mac-ui-tests/run.log
             target/ios-repro/case-*.log
             target/ios-repro/run.log
+            target/*/samples/*.txt
           if-no-files-found: ignore
