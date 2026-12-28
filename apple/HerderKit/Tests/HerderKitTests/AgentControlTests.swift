@@ -116,6 +116,8 @@ import Testing
         control.voice.microphone = AgentVoice.Microphone(status: { access }, ask: {})
         control.voice.stopComposer = { false }
         control.voice.sendsOutside = { sends }
+        // The client of a made-up fleet knows of no machine, and would empty it.
+        control.wake = { _ in }
         control.reaches = { [weak self] _, _ in await self?.connects() ?? false }
         control.deliver = { [weak self] _, command, _ in
             await self?.held()
