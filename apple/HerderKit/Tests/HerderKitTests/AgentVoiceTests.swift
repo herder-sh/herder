@@ -412,6 +412,57 @@ extension DictationTests {
             for talk in [refused, asked, none, switchedOff] { #expect(talk.opened == 0) }
         }
 
+        /// The iPhone's app leaves the screen: what is being said is kept, and what was sent goes
+        /// at once.
+        @Test func leavingKeepsWhatIsSaidAndSendsWhatWasSent() async throws {
+            let talking = Talk("Half a sentence", fleet: try AgentSample.fleet())
+            talking.voice.toggle()
+            #expect(await eventually(within: 20) { talking.opened == 1 })
+            let writing = talking.voice.leaves()
+            #expect(writing)
+            #expect(await talking.rests(.problem(.notSent)))
+            #expect(talking.kept == "Half a sentence")
+            #expect(talking.sent.isEmpty)
+            let over = talking.voice.leaves()
+            #expect(!over)
+
+            // Send, then gone while the last words are still written down.
+            let quick = Talk("On my way out.", fleet: try AgentSample.fleet(), undo: .seconds(60))
+            quick.voice.toggle()
+            #expect(await eventually(within: 20) { quick.opened == 1 })
+            quick.voice.toggle()
+            #expect(quick.voice.state == .finishing)
+            _ = quick.voice.leaves()
+            #expect(await eventually(within: 20) { quick.prompts == ["On my way out."] })
+            #expect(quick.kept == nil)
+
+            let sent = Talk("Ship it.", fleet: try AgentSample.fleet(), undo: .seconds(60))
+            await sent.hold()
+            #expect(await sent.rests(.sent(answered: false)))
+            let goes = sent.voice.leaves()
+            #expect(goes)
+            #expect(await eventually(within: 20) { sent.prompts == ["Ship it."] })
+            #expect(sent.kept == nil)
+        }
+
+        /// Talk to your agent, from the Action button or Siri, listens, and waits for a machine
+        /// only while herder cannot know yet whether there is an agent.
+        @Test func theActionListensOnce() async throws {
+            let fleet = try AgentSample.fleet()
+            #expect(CommandRoute(.talkToAgent, fleet: fleet, item: .board) == .talk)
+            let cold = try AgentSample.empty()
+            #expect(CommandRoute(.talkToAgent, fleet: cold, item: .board) == .talk)
+            cold.setMachinesForTesting([machine("studio", name: "studio", sessions: [], connection: .connecting)])
+            #expect(CommandRoute(.talkToAgent, fleet: cold, item: .board) == .wait)
+            let talk = Talk("Hello.", fleet: fleet)
+            talk.voice.start()
+            #expect(await eventually(within: 20) { talk.opened == 1 })
+            talk.voice.start()
+            #expect(talk.voice.state == .listening)
+            talk.voice.finish()
+            #expect(await eventually(within: 20) { talk.prompts == ["Hello."] })
+        }
+
         /// The words name herder's page only while herder is in front, and until it is taken off.
         @Test func thePageGoesWithTheWordsOnlyInHerder() async throws {
             let talk = Talk("What is this?", fleet: try AgentSample.fleet())
@@ -528,7 +579,7 @@ extension DictationTests {
 #if os(macOS)
 /// Draws each state of the capsule in light and dark, as it hangs under the menu bar. Attaches
 /// each; with `HERDER_SCREENSHOT_DIR` set, also writes them there as
-/// `agent-voice-<states>-<appearance>.png`. Everything in them is made up.
+/// `agent-voice-<states>-<appearance>.png`, the iPhone's card with `iphone-` before the states. Everything in them is made up.
 @MainActor @Suite(.serialized) struct AgentVoiceScreenshotTests {
     @Test(arguments: ["dark", "light"])
     func drawsEveryState(appearance: String) async throws {
@@ -543,11 +594,13 @@ extension DictationTests {
                           voice(.problem(.recognition("No speech model for this language."))), voice(.problem(.noHub)), voice(.problem(.off))]),
         ]
         for (name, voices) in sheets {
-            try await shoot(VStack(spacing: Space.p20) {
-                ForEach(voices.indices, id: \.self) { index in
-                    AgentCapsule(voice: voices[index], name: "Juniper", key: "⌃⇧⌘ Space") { _ in }
-                }
-            }, named: name, appearance: appearance)
+            for inApp in [false, true] {
+                try await shoot(VStack(spacing: Space.p20) {
+                    ForEach(voices.indices, id: \.self) { index in
+                        AgentCapsule(voice: voices[index], name: "Juniper", key: inApp ? nil : "⌃⇧⌘ Space", inApp: inApp) { _ in }
+                    }
+                }, width: inApp ? 393 : 520, named: inApp ? "iphone-\(name)" : name, appearance: appearance)
+            }
         }
     }
 
@@ -559,8 +612,8 @@ extension DictationTests {
         return voice
     }
 
-    private func shoot(_ content: some View, named name: String, appearance: String) async throws {
-        let dark = appearance == "dark", size = CGSize(width: 520, height: 900)
+    private func shoot(_ content: some View, width: CGFloat, named name: String, appearance: String) async throws {
+        let dark = appearance == "dark", size = CGSize(width: width, height: 1000)
         let host = NSHostingView(rootView: content.padding(Space.p20).frame(width: size.width, height: size.height, alignment: .top)
             .background(.ground)
             .environment(\.colorScheme, dark ? .dark : .light))
