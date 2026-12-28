@@ -973,7 +973,7 @@ impl TrackerPage {
             .build();
         dialog.add_responses(&[("cancel", "Cancel"), ("connect", "Connect")]);
         dialog.set_response_appearance("connect", adw::ResponseAppearance::Suggested);
-        crate::answer_dialog::stays_open(&dialog);
+        let close = crate::answer_dialog::stays_open(&dialog);
         let page = self.clone();
         dialog.connect_response(Some("connect"), move |dialog, _| {
             let (site, email, value) = (
@@ -989,12 +989,12 @@ impl TrackerPage {
             token.set_text("");
             crate::mcp::show(&message, "Checking the token with Jira…", false);
             dialog.set_response_enabled("connect", false);
-            dialog.set_response_enabled("cancel", false);
             let (page, dialog, message) = (page.clone(), dialog.clone(), message.clone());
+            let close = Rc::clone(&close);
             glib::spawn_future_local(async move {
                 match page.connect_token(site, email, &value).await {
                     Ok(integration) => {
-                        dialog.force_close();
+                        close();
                         page.state.borrow_mut().error = None;
                         page.took(Load::Loaded(integration));
                         page.redraw();
@@ -1002,7 +1002,6 @@ impl TrackerPage {
                     Err(why) => {
                         crate::mcp::show(&message, &why, true);
                         dialog.set_response_enabled("connect", true);
-                        dialog.set_response_enabled("cancel", true);
                     }
                 }
             });
