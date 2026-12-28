@@ -9,12 +9,12 @@
 //! installed one, and installs with Sparkle's installer, which leaves the old app in place on a
 //! failure. herder only runs it and reports what it did.
 
-use std::io::{BufRead, BufReader, IsTerminal};
+use std::io::{BufRead, BufReader, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, bail};
-use herder_daemon::service;
+use herder_daemon::service::{self, Service};
 use herder_daemon::update::release;
 use semver::Version;
 
@@ -43,9 +43,10 @@ pub fn bundle(exe: &Path) -> Option<&Path> {
 
 /// Updates the app at `app`, the one this herder is the helper of.
 pub fn update(app: &Path, args: &Args) -> Result<()> {
-    if args.version.is_some() {
+    if args.version.is_some() || args.allow_downgrade {
         bail!(
-            "the herder app installs only the newest release; run `herder update` without --version"
+            "the herder app installs only the newest release; \
+             run `herder update` without --version or --allow-downgrade"
         );
     }
     let sparkle = app.join(SPARKLE);
@@ -55,21 +56,19 @@ pub fn update(app: &Path, args: &Args) -> Result<()> {
     let current = release::current()?;
 
     let open = is_open(app);
-    let mode = if open {
-        // Sparkle quits the app to replace it: only ask when there is something to install.
-        if !probe(&sparkle, app)? {
-            println!("herder {current} is already installed");
-            return Ok(());
-        }
-        if args.yes
-            || super::confirm("the herder app is open; quit and reopen it to install the update?")?
-        {
-            Mode::Now
-        } else {
-            Mode::OnQuit
-        }
-    } else {
-        Mode::Now
+    let Some(mode) = plan(
+        open,
+        || probe(&sparkle, app),
+        || {
+            Ok(args.yes
+                || super::confirm(
+                    "the herder app is open; quit and reopen it to install the update?",
+                )?)
+        },
+    )?
+    else {
+        println!("herder {current} is already installed");
+        return Ok(());
     };
 
     println!("updating {} with its updater", app.display());
@@ -79,14 +78,25 @@ pub fn update(app: &Path, args: &Args) -> Result<()> {
             println!("herder {current} is already installed");
             return Ok(());
         }
-        Outcome::Failed(why) => bail!("{why}; herder {current} is still installed"),
+        Outcome::Failed(why) => match installed_version(app) {
+            Ok(installed) => bail!("{why}; herder {installed} is still installed"),
+            Err(_) => bail!("{why}"),
+        },
     }
+    let hub = crate::hub::installed_service();
     if mode == Mode::OnQuit {
         println!("the update is ready and installs when you quit the herder app");
+        if let Some(hub) = hub {
+            println!(
+                "then restart the {} onto it with: {}",
+                hub.name, hub.installer
+            );
+        }
         return Ok(());
     }
 
-    let installed = installed_version(app)?;
+    let installed = installed_version(app)
+        .context("the herder app's updater finished, but its herder does not run")?;
     if installed == current {
         bail!("the herder app's updater finished, but herder {current} is still installed");
     }
@@ -96,10 +106,44 @@ pub fn update(app: &Path, args: &Args) -> Result<()> {
         println!("the herder app reopened and restarts its daemon");
     }
     let daemon = !open && service::is_active();
-    super::restart(
-        super::to_restart(daemon, crate::hub::installed_service()),
-        args.yes,
-    )
+    let services = super::to_restart(daemon, hub)
+        .into_iter()
+        .map(app_daemon)
+        .collect();
+    super::restart(services, args.yes)
+}
+
+/// The command that restarts the app's daemon by hand: `herder service install` would install
+/// a second agent under the same label beside the app's.
+const KICKSTART: &str = "launchctl kickstart -k gui/$(id -u)/sh.herder.daemon";
+
+/// `service`, restarted later with [`KICKSTART`] when it is the app's daemon.
+fn app_daemon(service: Service) -> Service {
+    if service.label == Service::daemon().label {
+        Service {
+            installer: KICKSTART,
+            ..service
+        }
+    } else {
+        service
+    }
+}
+
+/// When to install, for an app that is `open`: `None` when `found` says there is nothing to
+/// install. Sparkle quits an open app to replace it, so that waits for `agree`, else for the
+/// app to quit; a closed app is updated now.
+fn plan(
+    open: bool,
+    found: impl FnOnce() -> Result<bool>,
+    agree: impl FnOnce() -> Result<bool>,
+) -> Result<Option<Mode>> {
+    if !open {
+        return Ok(Some(Mode::Now));
+    }
+    if !found()? {
+        return Ok(None);
+    }
+    Ok(Some(if agree()? { Mode::Now } else { Mode::OnQuit }))
 }
 
 /// When Sparkle installs what it finds.
@@ -146,13 +190,18 @@ fn run(sparkle: &Path, app: &Path, mode: Mode, terminal: bool) -> Result<Outcome
         .stderr(Stdio::piped())
         .spawn()
         .with_context(|| format!("running {}", sparkle.display()))?;
-    // It reports on stderr; the percentages would be hundreds of lines.
+    // It reports on stderr; the percentages would be hundreds of lines. Read to the end
+    // whatever comes, and wait, so it never stops mid-install for want of a reader.
     if let Some(stderr) = child.stderr.take() {
-        for line in BufReader::new(stderr).lines() {
-            let line = line.context("reading the updater's output")?;
-            if shown(&line) {
-                eprintln!("{line}");
+        let mut stderr = BufReader::new(stderr);
+        let mut line = Vec::new();
+        while stderr.read_until(b'\n', &mut line).unwrap_or(0) > 0 {
+            let text = String::from_utf8_lossy(&line);
+            let text = text.trim_end();
+            if shown(text) {
+                let _ = writeln!(std::io::stderr(), "{text}");
             }
+            line.clear();
         }
     }
     let status = child.wait().context("waiting for the updater")?;
@@ -189,9 +238,12 @@ fn outcome(code: Option<i32>) -> Outcome {
     let why = match code {
         Some(0) => return Outcome::Installed,
         Some(4) => return Outcome::UpToDate,
+        Some(2) => {
+            "this update must be installed from the herder app: use herder › Check for updates…"
+        }
         Some(3) => {
-            "replacing the herder app needs an administrator's password; \
-             run `herder update` in a terminal to be asked for it"
+            "replacing the herder app needs an administrator's password; run `herder update` \
+             in a terminal on this Mac's desktop, where macOS asks for it"
         }
         Some(5) => "the update was cancelled",
         Some(8) => {
@@ -321,9 +373,33 @@ mod tests {
         ));
     }
 
+    #[test]
+    fn an_open_app_is_updated_now_only_if_there_is_an_update_and_quitting_is_agreed() {
+        let never = || -> Result<bool> { panic!("not asked") };
+        assert_eq!(plan(false, never, never).unwrap(), Some(Mode::Now));
+        assert_eq!(plan(true, || Ok(false), never).unwrap(), None);
+        assert_eq!(
+            plan(true, || Ok(true), || Ok(true)).unwrap(),
+            Some(Mode::Now)
+        );
+        assert_eq!(
+            plan(true, || Ok(true), || Ok(false)).unwrap(),
+            Some(Mode::OnQuit)
+        );
+        assert!(plan(true, || bail!("offline"), never).is_err());
+    }
+
+    #[test]
+    fn the_apps_daemon_is_restarted_by_hand_with_launchctl() {
+        assert_eq!(app_daemon(Service::daemon()).installer, KICKSTART);
+        let hub = herder_daemon::hub::install::service(Path::new("/v"));
+        let installer = hub.installer;
+        assert_eq!(app_daemon(hub).installer, installer);
+    }
+
     /// A stand-in app whose `sparkle-cli` exits with `code` after printing `stderr`, and whose
     /// helper says it is `version`.
-    #[cfg(unix)]
+    #[cfg(target_os = "macos")]
     fn fake_app(dir: &Path, code: i32, stderr: &str, version: &str) -> PathBuf {
         use std::os::unix::fs::PermissionsExt;
         let app = dir.join("herder.app");
@@ -340,7 +416,9 @@ mod tests {
         app
     }
 
-    #[cfg(unix)]
+    // Only on macOS, which has the app: on Linux, running a script another test thread just
+    // wrote can fail with ETXTBSY.
+    #[cfg(target_os = "macos")]
     #[test]
     fn sparkle_is_run_on_the_app_and_its_status_and_the_new_version_read() {
         let dir = tempfile::tempdir().unwrap();
@@ -396,5 +474,11 @@ mod tests {
         );
         let err = update(&app, &args(Some("0.1.0"))).unwrap_err();
         assert!(err.to_string().contains("--version"), "{err}");
+        let downgrade = Args {
+            allow_downgrade: true,
+            ..args(None)
+        };
+        let err = update(&app, &downgrade).unwrap_err();
+        assert!(err.to_string().contains("--allow-downgrade"), "{err}");
     }
 }
