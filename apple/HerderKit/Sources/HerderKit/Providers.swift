@@ -434,6 +434,7 @@ struct ProvidersView: View {
             Button("Add account", systemImage: "plus") { sheet = .addAccount }
             #endif
         }
+        .modifier(TmpProbe(name: "providers"))
         .refreshable { await fleet.refreshUsage(over: period, force: true) }
         .task(id: fleet.lists.machines.filter { $0.connected && $0.hosts.isEmpty }.map(\.hostId)) {
             await fleet.refreshUsage(over: period)

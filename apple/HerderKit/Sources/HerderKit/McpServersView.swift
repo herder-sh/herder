@@ -1,5 +1,6 @@
 import Herder
 import SwiftUI
+import os
 
 /// A sheet over the MCP servers: adding one, editing one on a machine, or importing JSON.
 enum McpSheet: Identifiable {
@@ -124,6 +125,7 @@ struct McpServersSection: View {
     }
 
     var body: some View {
+        let _ = Self._logChanges()
         let machines = fleet.mcpMachines
         let editable = Set(fleet.mcpEditable.map(\.hostId))
         let table = lists.map { lists in
@@ -161,6 +163,7 @@ struct McpServersSection: View {
             if let lists { McpSheetView(fleet: fleet, lists: lists, sheet: sheet) }
         }
         .destructiveConfirmation($confirming)
+        .modifier(TmpProbe(name: "section"))
     }
 
     private func servers(_ table: McpServerTable, _ editable: Set<HostId>, compact: Bool) -> some View {
@@ -569,6 +572,7 @@ struct McpServerSheet: View {
     }
 
     var body: some View {
+        let _ = Self._logChanges()
         let machineName = editing.flatMap { editing in fleet.machines.first { $0.hostId == editing.host }?.name }
         SheetScaffold(title: editing == nil ? "Add MCP server" : "Edit \(editing?.server.name ?? "")",
                       subtitle: machineName.map { "On \($0)" } ?? "Every session on the machines gets it", height: 680,
@@ -599,6 +603,7 @@ struct McpServerSheet: View {
             if let editing { draft = McpServerDraft(editing.server) }
         }
         .task { for host in targets where lists.servers(on: host) == nil { await lists.reload(host) } }
+        .modifier(TmpProbe(name: "form"))
     }
 
     private var saveTitle: String {
@@ -955,5 +960,17 @@ struct McpImportSheet: View {
             error = order.compactMap { machine in failures[machine.hostId].map { "\(machine.name): \($0)" } }
                 .joined(separator: "\n")
         }
+    }
+}
+
+/// Throwaway: says when a view comes, goes, and is another one than before.
+struct TmpProbe: ViewModifier {
+    static let log = Logger(subsystem: "sh.herder.tmp", category: "probe")
+    let name: String
+    @State private var id = UUID()
+    func body(content: Content) -> some View {
+        content
+            .onAppear { Self.log.notice("\(name, privacy: .public) appear \(id.uuidString.prefix(6), privacy: .public)") }
+            .onDisappear { Self.log.notice("\(name, privacy: .public) disappear \(id.uuidString.prefix(6), privacy: .public)") }
     }
 }
