@@ -17,37 +17,84 @@ struct PageHeader<Actions: View>: View {
     /// Makes the title a menu of the app's sections and projects.
     var switcher: Switcher?
     @ViewBuilder var actions: Actions
-    @State private var narrow = false
+    /// The width given the header between its margins, 0 before its first layout.
+    @State private var width: CGFloat = 0
+    /// The actions' width with their labels.
+    @State private var labelled: CGFloat = 0
     @Environment(\.pageMargin) private var margin
-    /// In the touch layout a long title wraps to a second line, no more, rather than being cut.
+    /// In the touch layout a long title wraps to a second line, no more, rather than being cut;
+    /// a `switcher`'s keeps to one.
     @Environment(\.touchLayout) private var touch
 
     /// Below this width the actions are icons, their titles in tooltips.
     static var narrowWidth: CGFloat { 480 }
+    /// The room a wider header's actions leave the title and status, before their labels go too.
+    static var titleRoom: CGFloat { 200 }
+
+    private var narrow: Bool { width > 0 && width + 2 * margin < Self.narrowWidth }
+    /// The icon's tile and the gap after it.
+    private var iconRoom: CGFloat { icon.map { $0.size + 12 } ?? 0 }
+    /// Whether the actions are icons: always in a narrow header, and in a wider one where their
+    /// labels would leave the title less than `titleRoom`. 32 is the row's gaps.
+    private var compact: Bool {
+        narrow || (width > 0 && labelled > width - iconRoom - 32 - Self.titleRoom)
+    }
 
     var body: some View {
-        HStack(alignment: .titleLine, spacing: 8) {
-            if let icon { icon.padding(.trailing, 4) }
-            // The status follows the title on its line, else takes the line under it, shortened,
-            // else wrapped onto as many lines as it needs rather than cut.
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .firstTextBaseline, spacing: 10) { titleView; statusView(status).fixedSize() }
-                VStack(alignment: .leading, spacing: 2) { titleView; statusView(status).fixedSize() }
-                if let shortStatus {
-                    VStack(alignment: .leading, spacing: 2) { titleView; statusView(shortStatus, short: true).fixedSize() }
+        VStack(alignment: .leading, spacing: 0) {
+            // Measures the width the header is given. Its own, while its labels run over, is
+            // wider, and kept a narrow one from ever dropping them.
+            Color.clear.frame(height: 0)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            HStack(alignment: .titleLine, spacing: 8) {
+                if let icon { icon.padding(.trailing, 4) }
+                if narrow {
+                    titleView
+                } else {
+                    // The status follows the title on its line, else takes the line under it.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .firstTextBaseline, spacing: 10) { titleView; statusView(status) }.fixedSize()
+                        VStack(alignment: .leading, spacing: 2) { titleView; statusLine }
+                    }
+                    .frame(minWidth: Self.titleRoom, alignment: .leading)
                 }
-                VStack(alignment: .leading, spacing: 2) { titleView; statusView(shortStatus ?? status).fixedSize(horizontal: false, vertical: true) }
+                Spacer(minLength: 8)
+                // The actions take their room before the title, so a label never wraps. One copy
+                // shows at every width, as a `ViewThatFits` would close the Activity popover when
+                // it changed copies; a hidden one says how wide the labels are.
+                HStack(spacing: HeaderControl.spacing) { actions }
+                    .environment(\.compactActions, compact)
+                    .background {
+                        if !narrow {
+                            HStack(spacing: HeaderControl.spacing) { actions }
+                                .environment(\.compactActions, false)
+                                .fixedSize()
+                                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { labelled = $0 }
+                                .hidden()
+                        }
+                    }
+                    .layoutPriority(1)
             }
-            Spacer(minLength: 8)
-            // The actions take their room before the title, so a label never wraps.
-            HStack(spacing: HeaderControl.spacing) { actions }
-                .environment(\.compactActions, narrow)
-                .layoutPriority(1)
+            // A narrow header's status has the whole width, under the actions too: beside them
+            // it had a few letters' room.
+            if narrow { statusLine.padding(.leading, iconRoom) }
         }
         .padding(.horizontal, margin)
         .padding(.vertical, 8)
         .frame(minHeight: Theme.headerHeight)
-        .onGeometryChange(for: Bool.self) { $0.size.width < Self.narrowWidth } action: { narrow = $0 }
+    }
+
+    /// The status on a line of its own: whole, else shortened, else cut with an ellipsis. A page
+    /// with no short one wraps it between words instead.
+    private var statusLine: some View {
+        ViewThatFits(in: .horizontal) {
+            statusView(status).fixedSize()
+            if let shortStatus {
+                statusView(shortStatus, short: true).lineLimit(1)
+            } else {
+                statusView(status).fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 
     /// The state's glyph, then its label unless the status is `short`, then `status`.
@@ -70,12 +117,14 @@ struct PageHeader<Actions: View>: View {
                 switcher.items
             } label: {
                 HStack(spacing: 6) {
-                    Text(title).font(Theme.page).foregroundStyle(Theme.text).lineLimit(touch ? 2 : 1).titleLine()
+                    Text(title).font(Theme.page).foregroundStyle(Theme.text).lineLimit(1).titleLine()
                     Image(systemName: "chevron.down").font(.footnote.weight(.bold)).foregroundStyle(Theme.secondary)
                 }
                 .contentShape(.rect)
             }
-            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+            // A long project name is cut rather than run under the actions.
+            .fixedSize(horizontal: false, vertical: true)
             .help("Switch section or project")
         } else {
             Text(title).font(Theme.page).foregroundStyle(Theme.text).lineLimit(touch ? 2 : 1).titleLine()
@@ -84,7 +133,7 @@ struct PageHeader<Actions: View>: View {
 }
 
 extension EnvironmentValues {
-    /// Whether a page header's actions show as icons alone, in a narrow pane (`PaneButton`,
+    /// Whether a page header's actions show as icons alone, where their labels don't fit (`PaneButton`,
     /// `BoardSortMenu`, `ActivityChip`).
     @Entry var compactActions = false
 }

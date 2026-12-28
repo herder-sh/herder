@@ -143,7 +143,7 @@ struct DesktopShell: View {
                     }
                 } actions: {
                     if let projectId = project?.projectId {
-                        ProjectTaskCount(fleet: fleet, projectId: projectId)
+                        ProjectTaskCount(fleet: fleet, projectId: projectId, inHeader: true)
                     }
                     BoardSortMenu(BoardSort.sessions, key: BoardSort.sessionsKey, inHeader: true)
                     PaneButton(title: "New session", symbol: "plus", prominent: true) { draft = Draft.inProject(id, fleet: fleet) }
