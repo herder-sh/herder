@@ -39,13 +39,13 @@ for round in $(seq 60); do
       --predicate 'subsystem == "sh.herder.Herder" AND category == "transcript"' > "$out/case.log" 2>&1 || true
     if grep -q "REPRO froze" "$out/case.log"; then r=FROZE; elif [ $status = 0 ]; then r=passed; else r="failed($status)"; fi
     rm -f /tmp/herder-repro-stuck
-    echo "RESULT round=$round off=$off $r $((SECONDS - t))s blanks=$({ grep -oE "drawn after=[0-9]+ms" "$out/case.log" || true; } | tr -dc "0-9\n" | awk '$1>=200{n++;s+=$1} END{print n+0 "/" s+0 "ms"}')"
+    echo "RESULT round=$round off=$off $r $((SECONDS - t))s paused=$(grep -c "REPRO paused" "$out/case.log" || true) blanks=$({ grep -oE "drawn after=[0-9]+ms" "$out/case.log" || true; } | tr -dc "0-9\n" | awk '$1>=200{n++;s+=$1} END{print n+0 "/" s+0 "ms"}')"
     if [ "$r" != passed ]; then
       cp "$out/case.log" "$out/case-$round-$off.log"
       grep -v "phase=\|REPRO count\|REPRO seq" "$out/case.log" | tail -3 | cut -c1-330 || true
       grep "REPRO count" "$out/case.log" | head -30 | sed "s/.*REPRO/REPRO/" | cut -c1-200 || true
       [ "$r" = FROZE ] || xcrun xcresulttool get test-results summary --path "$out/tests.xcresult" 2>/dev/null | jq -r '.testFailures[]?.failureText' | head -5 || true
     fi
-    [ $((SECONDS - began)) -lt 3000 ] || { echo "out of time"; exit 0; }
+    [ $((SECONDS - began)) -lt 5400 ] || { echo "out of time"; exit 0; }
   done
 done

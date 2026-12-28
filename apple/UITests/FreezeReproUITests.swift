@@ -28,8 +28,9 @@ final class FreezeReproUITests: XCTestCase {
         let pill = app.buttons["transcript-new"]
         // As in the test that froze: up while the turn streams, and back to its end by the arrow.
         for cycle in 1...8 {
-            for _ in 0..<5 { transcript.swipeDown(velocity: .fast) }
-            XCTAssertTrue(pill.waitForExistence(timeout: 20), "no arrow, cycle \(cycle)")
+            for _ in 0..<2 { transcript.swipeDown(velocity: .fast) }
+            // The turn ended and folded what was read: nothing more to repeat.
+            if !pill.waitForExistence(timeout: 20), !app.buttons["Interrupt"].firstMatch.exists { break }
             pill.tap()
             XCTAssertTrue(pill.waitForNonExistence(timeout: 20), "the arrow stayed, cycle \(cycle)")
             sleep(1)

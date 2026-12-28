@@ -39,17 +39,24 @@ enum Repro {
         let log = Logger(subsystem: "sh.herder.Herder", category: "transcript")
         Thread.detachNewThread {
             var told = false
+            // Seconds this thread ran without the main one answering: a process paused as a whole
+            // is not a main thread that is stuck.
+            var stuckFor = 0, last = Date.now
             while true {
                 DispatchQueue.main.async { beat.withLock { $0 = Date.now } }
                 Thread.sleep(forTimeInterval: 1)
                 // The script samples the app while this file is there.
-                let stuck = Date.now.timeIntervalSince(beat.withLock { $0 }) > 12
+                let paused = Date.now.timeIntervalSince(last)
+                last = .now
+                if paused > 5 { log.error("REPRO paused \(paused, privacy: .public)") }
+                stuckFor = Date.now.timeIntervalSince(beat.withLock { $0 }) > 3 ? stuckFor + 1 : 0
+                let stuck = stuckFor > 9
                 if stuck != told {
                     told = stuck
                     if stuck { FileManager.default.createFile(atPath: "/tmp/herder-repro-stuck", contents: Data("\(getpid())".utf8)) }
                     else { try? FileManager.default.removeItem(atPath: "/tmp/herder-repro-stuck") }
                 }
-                if Date.now.timeIntervalSince(beat.withLock { $0 }) > 40 {
+                if stuckFor > 37 {
                     let (counts, first) = notes.withLock { ($0.counts, $0.first) }
                     for (line, count) in counts.sorted(by: { $0.value > $1.value }).prefix(150) {
                         log.error("REPRO count \(count, privacy: .public) \(line, privacy: .public)")
