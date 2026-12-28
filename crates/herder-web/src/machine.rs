@@ -722,7 +722,7 @@ mod tests {
 
     #[test]
     fn the_bridge_of_herder_on_this_computer_is_named_as_a_route() {
-        let bridge = crate::bridge::url(&"ab".repeat(32));
+        let bridge = crate::bridge::url(&"ab".repeat(32)).unwrap();
         assert_eq!(route_name(&bridge, &[]), THIS_COMPUTER);
         assert_eq!(address_label(&bridge, &[]), THIS_COMPUTER);
         assert!(browser_reaches(&bridge));
