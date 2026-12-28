@@ -15,13 +15,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [ui, hosted]
-    timeout-minutes: 170
+        part: [hosted]
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: 682dee2d4935ddafe0732a486a310629363cef70
+          ref: 94f1808296b0843f7d7ec5153ee015ff262d22bc
           path: target/pr1534
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
