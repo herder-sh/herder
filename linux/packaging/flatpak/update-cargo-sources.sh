@@ -12,7 +12,7 @@ root=$(cd "$here/../../.." && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
-curl -fsSL -o "$tmp/flatpak-cargo-generator.py" \
+curl -fsSL --retry 5 -o "$tmp/flatpak-cargo-generator.py" \
   "https://raw.githubusercontent.com/flatpak/flatpak-builder-tools/$GENERATOR_COMMIT/cargo/flatpak-cargo-generator.py"
 echo "$GENERATOR_SHA256  $tmp/flatpak-cargo-generator.py" | sha256sum -c --quiet -
 uv run --quiet --script "$tmp/flatpak-cargo-generator.py" \
