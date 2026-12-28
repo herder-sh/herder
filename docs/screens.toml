@@ -70,10 +70,17 @@ web = "crates/herder-web/src/board.rs:TaskRow"
 
 [[screen]]
 id = "personal-agent-row"
-name = "The personal agent's line at the foot of every page, which opens its chat; still a row pinned above the lists where a column's todo says so"
-apple = "PersonalAgentRow"
+name = "The personal agent's line at the foot of every page: how things stand with it, and answers to a simple question"
+apple = "AgentLineBar"
 linux = "linux/src/agent_line.rs:AgentLine"
 web = "crates/herder-web/src/agent_view.rs:AgentLine"
+
+[[screen]]
+id = "personal-agent-chat"
+name = "The personal agent's chat over the page, opened from its line, and what it says while none runs"
+apple = "AgentPanel"
+linux = "linux/src/agent_line.rs:AgentChat"
+web = "crates/herder-web/src/agent_view.rs:AgentChat"
 
 [[screen]]
 id = "request-card"

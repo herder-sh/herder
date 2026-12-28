@@ -31,7 +31,8 @@
 //!
 //! The user, Tomas, owns `devbox` and `studio` and is a member on `laptop`, which Pat and Kim
 //! own. Their teammates Sam and Kim are people on the machines too ([`TEAMMATES`]).
-//! `devbox` backs up to a hub, `hub`, which the user owns too.
+//! `devbox` backs up to a hub, `hub`, which the user owns too. The hub runs their personal
+//! agent on `devbox`, marked 24/7 ([`AGENT`]): it follows two sessions and has just answered.
 //!
 //! [`Demo::start`] returns once all of it is in place, with the link a device signed in to every
 //! machine shares, as `--share` prints, and the user's passkey to sign in with.
@@ -71,6 +72,7 @@ use herder_daemon::projects::{
 use herder_daemon::providers::{InstallRecipe, Providers};
 use herder_daemon::prs::{self, Fetched, GetFuture, GitHub, GraphqlFuture};
 use herder_daemon::resources::{Admission, ReadHost, Reading, ResourcesConfig};
+use herder_daemon::session::hub_work::HubWork;
 use herder_daemon::session::publish::{self, Publisher, UploadFuture};
 use herder_daemon::session::{AccountConfig, Accounts, Adapters, EventSink, SessionManager, Setup};
 use herder_daemon::settings::Settings;
@@ -112,6 +114,8 @@ const HELM: &str = "Lower Loki's retention_period to 30 days in every values fil
                     charts/loki and check the rendered manifests.";
 const RUNBOOK: &str = "Write docs/runbooks/logs.md: how to restore logs older than 30 days from \
                        the cold storage archive.";
+/// What the user asks their personal agent, whose answer the line at the foot of the apps shows.
+const AGENT: &str = "Where do the invoices and the log retention stand?";
 const FLAKY: &str = "The checkout e2e test fails about one CI run in five. Find out why.";
 const ROLLBACK: &str = "Staging is throwing 500s since the last deploy, roll it back.";
 const SAFARI: &str = "Carry on here: fix it and run the checkout suite in WebKit until it passes \
@@ -176,6 +180,7 @@ const PRS: &[(u64, &str, &str, &str)] = &[
 
 const SCRIPTS: &[(&str, &str, &str)] = &[
     ("claude-personal", AGENTS, "agents.jsonl"),
+    ("claude-personal", AGENT, "agent.jsonl"),
     ("claude-work", LEDGER, "limit.jsonl"),
     ("claude-personal", LEDGER, "failover.jsonl"),
     ("codex", DATES, "approval.jsonl"),
@@ -565,6 +570,7 @@ impl Demo {
         }
         let hub = DemoHub::start(&tmp.path().join(HUB)).await?;
         demo.back_up(&hub).await?;
+        demo.personal_agent().await?;
         let mut shared = shared_link(&client, USER).context("the demo device has no machines")?;
         if matches!(extra, Extra::Long) {
             let studio = demo.daemon("studio")?;
@@ -709,6 +715,63 @@ impl Scenario<'_> {
         })
         .await
         .context("the hub did not catch up with the machine")
+    }
+
+    /// Turns the hub's personal agents on, waits until the user's runs on [`BACKS_UP`], and has
+    /// it follow two sessions there and answer the user.
+    async fn personal_agent(&self) -> Result<()> {
+        self.client
+            .send(
+                HostId::new(HUB),
+                CommandBody::SetPersonalAgentEnabled { enabled: true },
+            )
+            .await?;
+        let daemon = self.daemon(BACKS_UP)?;
+        let agent = tokio::time::timeout(TIMEOUT, async {
+            loop {
+                let heads = daemon.sessions.sessions().await?;
+                if let Some(head) = heads.into_iter().find(|head| head.personal_agent.is_some()) {
+                    return anyhow::Ok(head.session_id);
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        })
+        .await
+        .context("no personal agent started")??;
+        daemon.until(&agent, finished(1)).await?;
+        for (goal, title) in [
+            (
+                "Invoices on the new ledger tables",
+                "Move invoices onto the ledger",
+            ),
+            ("Logs kept for 30 days", "Roll out 30-day log retention"),
+        ] {
+            let session = self
+                .client
+                .machines()
+                .into_iter()
+                .find(|machine| machine.host_id == daemon.id)
+                .and_then(|machine| {
+                    machine
+                        .sessions
+                        .into_iter()
+                        .find(|head| head.title.as_deref() == Some(title))
+                })
+                .with_context(|| format!("{BACKS_UP} lists no session {title:?}"))?;
+            daemon
+                .tool(
+                    &agent,
+                    "ledger",
+                    json!({ "action": "put", "entry": {
+                        "goal": goal,
+                        "status": "active",
+                        "sessions": [{ "session_id": session.session_id, "host_id": daemon.id }],
+                    } }),
+                )
+                .await?;
+        }
+        self.prompt(BACKS_UP, &agent, AGENT).await?;
+        daemon.until(&agent, finished(2)).await
     }
 
     async fn set_up(&self) -> Result<()> {
@@ -1402,11 +1465,22 @@ impl Daemon {
             .iter()
             .find(|(machine, _)| *machine == name)
             .map_or("", |(_, bots)| bots);
+        // The machine the user's personal agent runs on.
+        let hub_work = if name == BACKS_UP {
+            "[hub_work]\nalways_on = true\n"
+        } else {
+            ""
+        };
         std::fs::write(
             &config_file,
-            format!("[resources]\nmax_turns = 16\n{mcp_servers}{bots}"),
+            format!("[resources]\nmax_turns = 16\n{hub_work}{mcp_servers}{bots}"),
         )?;
         let config = Config::load_file(&config_file)?;
+        sessions.run_hub_work(Arc::new(HubWork::new(
+            Arc::clone(&auth),
+            config_file.clone(),
+            config.hub_work,
+        )))?;
         let settings = Arc::new(Settings::new(
             &config,
             Some(Arc::clone(&admission)),
@@ -1495,6 +1569,7 @@ impl Daemon {
         );
         server.manage_settings(settings)?;
         server.link_hub(hub_link)?;
+        sessions.serve_control(server.control())?;
         server.manage_providers(providers)?;
         let bots = Arc::new(Bots::new(&config));
         bots.start(

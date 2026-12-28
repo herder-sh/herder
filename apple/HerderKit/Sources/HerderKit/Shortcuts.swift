@@ -9,7 +9,7 @@ import KeyboardShortcuts
 /// artifact viewer's. On the Mac each is rebindable in Settings → Shortcuts; iPad shows the
 /// list. ⌘/ shows them all over the window (`CheatSheet`).
 enum Shortcut: String, CaseIterable, Identifiable, Sendable {
-    case newSession, newChat, speakToChat, reconnect, cheatSheet
+    case newSession, newChat, speakToChat, agentChat, reconnect, cheatSheet
     case sidebar, sessionList, inspector
     case board, machines, providers, hub, integrations, bots, chats, skills, back
     case commentSelection, dictate, send, find, previousMatch, nextMatch, terminal
@@ -31,7 +31,7 @@ enum Shortcut: String, CaseIterable, Identifiable, Sendable {
 
     var group: Group {
         switch self {
-        case .newSession, .newChat, .speakToChat, .reconnect, .cheatSheet: .general
+        case .newSession, .newChat, .speakToChat, .agentChat, .reconnect, .cheatSheet: .general
         case .sidebar, .sessionList, .inspector: .view
         case .board, .machines, .providers, .hub, .integrations, .bots, .chats, .skills, .back: .go
         case .commentSelection, .dictate, .send, .find, .previousMatch, .nextMatch, .terminal: .session
@@ -44,6 +44,7 @@ enum Shortcut: String, CaseIterable, Identifiable, Sendable {
         case .newSession: "New session"
         case .newChat: "New chat"
         case .speakToChat: "Speak to chat"
+        case .agentChat: "Chat with your agent"
         case .reconnect: "Reconnect"
         case .cheatSheet: "Keyboard shortcuts"
         case .sidebar: "Collapse or expand the sidebar"
@@ -104,6 +105,7 @@ enum Shortcut: String, CaseIterable, Identifiable, Sendable {
         case .newChat: KeyboardShortcut("n", modifiers: [.command, .option])
         // ⌥⌘D hides the Dock and ⌃⌘D looks a word up.
         case .speakToChat: KeyboardShortcut("d", modifiers: [.control, .option, .command])
+        case .agentChat: KeyboardShortcut("j")
         case .reconnect: KeyboardShortcut("r")
         case .cheatSheet: KeyboardShortcut("/")
         case .sidebar: KeyboardShortcut("\\", modifiers: [.command, .shift])
@@ -322,8 +324,9 @@ extension Shortcut {
 
 extension View {
     /// The key `shortcut` has now, kept up with Settings.
-    func keyboardShortcut(_ shortcut: Shortcut) -> some View {
-        modifier(ShortcutKey(shortcut: shortcut))
+    /// `active` is false while another control on screen has it.
+    func keyboardShortcut(_ shortcut: Shortcut, active: Bool = true) -> some View {
+        modifier(ShortcutKey(shortcut: shortcut, active: active))
     }
 
     /// A tooltip that ends with `shortcut`'s key as bound now: "Dictate, on this device (⇧⌘D)".
@@ -334,11 +337,12 @@ extension View {
 
 private struct ShortcutKey: ViewModifier {
     let shortcut: Shortcut
+    let active: Bool
 
     func body(content: Content) -> some View {
         let keymap = Keymap.shared
         content
-            .keyboardShortcut(keymap.active(shortcut))
+            .keyboardShortcut(active ? keymap.active(shortcut) : nil)
             // A menu item keeps its first key unless it is made again.
             .id(keymap.revision)
     }

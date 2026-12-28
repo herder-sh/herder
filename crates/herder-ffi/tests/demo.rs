@@ -110,6 +110,32 @@ async fn the_demo_sets_up_every_scene() -> anyhow::Result<()> {
         && scene.title == "Fix the flaky checkout e2e test"
         && scene.status == SessionStatus::Archived));
 
+    // The user's personal agent, which has answered them.
+    let agent = scenes
+        .iter()
+        .find(|scene| {
+            scene.events.iter().any(|body| {
+                matches!(
+                    body,
+                    EventBody::SessionCreated {
+                        personal_agent: Some(_),
+                        ..
+                    }
+                )
+            })
+        })
+        .expect("the user's personal agent");
+    assert_eq!(agent.host, "devbox");
+    assert_eq!(agent.status, SessionStatus::Idle);
+    assert_eq!(
+        count(agent, |body| matches!(
+            body,
+            EventBody::ItemAdded { item } if matches!(&item.body, ItemBody::AssistantMessage { text }
+                if text.starts_with("The invoice migration is ready"))
+        )),
+        1
+    );
+
     // Conversations people started from Slack through devbox's bots, one waiting on an
     // approval.
     let rollback = scene("devbox", "Roll back the staging deploy");

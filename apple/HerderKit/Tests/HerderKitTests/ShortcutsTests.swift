@@ -12,7 +12,7 @@ struct ShortcutsTests {
     /// The defaults: the Go keys follow the sidebar, the rest are the keys the app always had.
     @Test func theDefaultsAreTheKeysTheAppHad() {
         let expected: [Shortcut: String] = [
-            .newSession: "⌘N", .newChat: "⌥⌘N", .speakToChat: "⌃⌥⌘D", .reconnect: "⌘R", .cheatSheet: "⌘/",
+            .newSession: "⌘N", .newChat: "⌥⌘N", .speakToChat: "⌃⌥⌘D", .agentChat: "⌘J", .reconnect: "⌘R", .cheatSheet: "⌘/",
             .sidebar: "⇧⌘\\", .sessionList: "⌘\\", .inspector: "⌥⌘I",
             .board: "⌘1", .machines: "⌘2", .providers: "⌘3", .hub: "⌘4", .integrations: "⌘5", .bots: "⌘6", .chats: "⌘7",
             .skills: "⌘8",

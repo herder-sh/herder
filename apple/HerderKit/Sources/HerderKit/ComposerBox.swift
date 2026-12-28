@@ -58,6 +58,8 @@ struct ComposerBox<Footer: View>: View {
     @AppStorage(Dictation.Engine.languagePreferenceKey) private var dictationLanguages = Dictation.Engine.defaultLanguages
     @State private var appleLanguages: Set<String> = []
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.underAgentPanel) private var underAgentPanel
+    @Environment(\.inAgentPanel) private var inAgentPanel
     /// Who this composer is to `AppCommands`, which stops its dictation.
     @State private var composerId = UUID()
     #if os(iOS)
@@ -218,7 +220,8 @@ struct ComposerBox<Footer: View>: View {
         }
         .onAppear { if focusesOnAppear { focus() } }
         // Dictate in the menu bar.
-        .focusedSceneValue(\.dictationCommand, DictationCommand(listening: dictation.listening, toggle: toggleDictation))
+        .focusedSceneValue(\.dictationCommand, takesKeys
+            ? DictationCommand(listening: dictation.listening, toggle: toggleDictation) : nil)
         // Speak to Chat: it listens once this draft shows, after the draft's kept text is in.
         .onChange(observing: { AppCommands.shared.listening }, initial: true) { _, _ in
             guard AppCommands.shared.takeListening(for: draftKey) else { return }
@@ -242,7 +245,12 @@ struct ComposerBox<Footer: View>: View {
             // Leaving the app ends the recording but keeps and transcribes what was said.
             if phase == .background { dictation.stop() }
         }
+        .onChange(of: editing) {
+            let commands = AppCommands.shared
+            if editing { commands.typing = composerId } else if commands.typing == composerId { commands.typing = nil }
+        }
         .onDisappear {
+            if AppCommands.shared.typing == composerId { AppCommands.shared.typing = nil }
             dictation.cancel()
             AppCommands.shared.dictation(composerId, stop: nil)
             AppCommands.shared.composer(composerId, toggle: nil)
@@ -285,7 +293,7 @@ struct ComposerBox<Footer: View>: View {
                 // While dictating, Send stops the recording and sends once its words are in.
                 CircleButton(symbol: "arrow.up", help: "Send", shortcut: .send, busy: sendsWhenReady, action: submit)
                     .disabled((nothingToSend && !arriving) || sendsWhenReady)
-                    .keyboardShortcut(.send)
+                    .keyboardShortcut(.send, active: takesKeys)
                     .composerControl("send")
             }
         }
@@ -396,6 +404,10 @@ struct ComposerBox<Footer: View>: View {
     }
 
     private var isFocused: Bool { editing }
+
+    /// Whether Send's key and Dictate are this composer's. With the agent's chat over a page there
+    /// are two: the one the person types in has them, else the chat's.
+    private var takesKeys: Bool { editing || !underAgentPanel && !(inAgentPanel && AppCommands.shared.typing != nil) }
 
     private var attachLabel: some View {
         SwiftUI.Image(systemName: "plus")

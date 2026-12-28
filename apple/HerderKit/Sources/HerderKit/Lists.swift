@@ -100,7 +100,7 @@ struct Lists: Equatable {
     /// The models each machine's sessions run, by provider, newest session first: the ones the
     /// model menu offers as used there.
     var usedModels: [HostId: [Provider: [String]]] = [:]
-    /// The signed-in person's personal agent, pinned at the top of the Board and the chats; its
+    /// The signed-in person's personal agent, in no list; its
     /// helpers are its children, which no list shows (`docs/specs/personal-agent.md`).
     var agent: SessionSummary?
 
@@ -152,7 +152,7 @@ struct Lists: Equatable {
             usedModels[entry.key.hostId, default: [:]][provider] = used
         }
         let origins = Self.origins(entries)
-        // The person's agent and its helpers are kept out of the lists: the agent is pinned.
+        // The person's agent and its helpers are kept out of the lists: the agent has the line at the window's foot.
         var agentEntry = Self.agent(entries)
         if let agent = agentEntry, let index = entries.firstIndex(where: { $0.key == agent.key }) {
             entries[index].name = PersonalAgentText.title(name: agentName, head: agent.head)
