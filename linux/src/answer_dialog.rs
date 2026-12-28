@@ -6,30 +6,42 @@ use std::rc::Rc;
 use adw::prelude::*;
 use gtk::glib;
 
-/// Keeps `dialog` open when a response is clicked, for its handler to show how that went and
-/// close it with `force_close`. Its close response and Escape still close it, unless the close
-/// response is disabled.
+/// Keeps `dialog` open when a response is clicked, for its handler to show how that went. Its
+/// close response and Escape still close it. Returns what closes it once the answer is carried
+/// out, which does nothing when the person closed it meanwhile.
 ///
 /// Stopping it in the response's handler is too late: libadwaita closes a dialog that can
 /// close before it says which response was clicked.
-pub fn stays_open(dialog: &adw::AlertDialog) {
+pub fn stays_open(dialog: &adw::AlertDialog) -> Rc<dyn Fn()> {
     dialog.set_can_close(false);
-    // Every click asks to close, then says its response; Escape only asks. Closing says the
-    // close response too, with nothing asked, and must not close the dialog again.
-    let asked = Rc::new(Cell::new(false));
-    let asking = Rc::clone(&asked);
-    dialog.connect_response(None, move |dialog, response| {
-        if asking.take() && response == dialog.close_response() {
+    let closed = Rc::new(Cell::new(false));
+    let weak = dialog.downgrade();
+    let close: Rc<dyn Fn()> = Rc::new(move || {
+        if let Some(dialog) = weak.upgrade()
+            && !closed.replace(true)
+        {
             dialog.force_close();
         }
     });
-    dialog.connect_close_attempt(move |dialog| {
+    // Every click asks to close, then says its response; Escape only asks. Closing says the
+    // close response too, by when `close` does nothing.
+    let asked = Rc::new(Cell::new(false));
+    let (asking, closing) = (Rc::clone(&asked), Rc::clone(&close));
+    dialog.connect_response(None, move |dialog, response| {
+        asking.set(false);
+        if response == dialog.close_response() {
+            closing();
+        }
+    });
+    let closing = Rc::clone(&close);
+    dialog.connect_close_attempt(move |_| {
         asked.set(true);
-        let (dialog, asked) = (dialog.clone(), Rc::clone(&asked));
+        let (asked, close) = (Rc::clone(&asked), Rc::clone(&closing));
         glib::idle_add_local_once(move || {
-            if asked.take() && dialog.is_response_enabled(&dialog.close_response()) {
-                dialog.force_close();
+            if asked.take() {
+                close();
             }
         });
     });
+    close
 }
