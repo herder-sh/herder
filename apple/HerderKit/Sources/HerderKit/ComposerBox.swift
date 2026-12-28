@@ -507,7 +507,7 @@ struct ComposerBox<Footer: View>: View {
             return
         }
         // What is being said to the agent would be lost.
-        guard !dictation.transcribing, !sendsWhenReady, !AgentVoice.shared.hears else { return }
+        guard !dictation.transcribing, !sendsWhenReady, !AgentVoice.shared.hears, !AgentControl.shared.voice.hears else { return }
         let engine = dictationEngine
         let language = activeDictationLanguage
         focus()
@@ -520,7 +520,7 @@ struct ComposerBox<Footer: View>: View {
     }
 
     private func retryDictation() {
-        guard !AgentVoice.shared.hears, let previous = dictatedDraft, previous.result == text,
+        guard !AgentVoice.shared.hears, !AgentControl.shared.voice.hears, let previous = dictatedDraft, previous.result == text,
               let language = activeDictationLanguage else { return }
         dictation.retry(language: language) { heard in
             guard text == previous.result else { return }

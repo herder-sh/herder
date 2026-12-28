@@ -95,14 +95,21 @@ import Testing
     private(set) var sent: [CommandBody] = []
     var refusal: (any Error)?
     /// Its machine is out of reach, or the connection goes before it has answered.
-    var offline = false, stalls = false
+    var offline = false
+    /// The messages, by number, that the connection goes from.
+    var stalled: Set<Int> = []
+    private var messages = 0
 
     private func connects() async -> Bool {
         while offline, (try? await Task.sleep(for: .milliseconds(20))) != nil {}
         return !offline
     }
     /// As the client does, it holds the message whatever becomes of who sent it.
-    private func held() async { while stalls { await Task.detached { try? await Task.sleep(for: .milliseconds(20)) }.value } }
+    private func held() async {
+        messages += 1
+        let number = messages
+        while stalled.contains(number) { await Task.detached { try? await Task.sleep(for: .milliseconds(20)) }.value }
+    }
 
     init(_ words: String, fleet: Fleet, undo: Duration = .milliseconds(300), sends: Bool = true,
          access: AVAuthorizationStatus = .authorized) {
@@ -298,7 +305,7 @@ extension DictationTests {
         /// says so, and does not call them unsent.
         @Test func saysWhenItCannotTellWhetherItWasSent() async throws {
             let test = Control("Merge it.", fleet: try AgentSample.fleet())
-            test.stalls = true
+            test.stalled = [1]
             try await test.control.press()
             try await test.control.press()
             #expect(await eventually(within: 20) { test.control.voice.pending && test.control.voice.state == .idle })
@@ -307,9 +314,49 @@ extension DictationTests {
             #expect(test.phone.ended == AgentControl.unsure(name: "Juniper"))
             #expect(test.kept == "Merge it.")
             // They went after all: the draft no longer has them.
-            test.stalls = false
+            test.stalled = []
             #expect(await eventually(within: 20) { test.kept == nil })
             #expect(test.prompts == [AgentVoice.spokenOutside("Merge it.")])
+        }
+
+        /// Pressed too late to take it back, it records nothing: the end of an empty recording would
+        /// say that nothing was sent.
+        @Test func aLatePressDoesNotHideTheMessage() async throws {
+            let test = Control("Merge it.", fleet: try AgentSample.fleet())
+            test.stalled = [1]
+            try await test.control.press()
+            try await test.control.press()
+            #expect(await eventually(within: 20) { test.control.voice.pending && test.control.voice.state == .idle })
+            let opened = test.phone.steps
+            try await test.control.press()
+            #expect(test.control.voice.state == .idle)
+            #expect(test.phone.steps == opened)
+            #expect(test.phone.shown.last == AgentControl.late(name: "Juniper"))
+            test.stalled = []
+            #expect(await test.ends() == AgentControl.arrived(name: "Juniper"))
+            #expect(test.sent.count == 1)
+        }
+
+        /// A message kept when time ran out says nothing over the next one, arrived or not.
+        @Test(arguments: [true, false]) func anEarlierMessageDoesNotEndTheNext(arrives: Bool) async throws {
+            let test = Control("Merge it.", fleet: try AgentSample.fleet())
+            test.stalled = [1, 2]
+            if !arrives { test.refusal = HerderError.Local(detail: "gone") }
+            for _ in 1...2 {
+                try await test.control.press()
+                try await test.control.press()
+                #expect(await eventually(within: 20) { test.control.voice.pending && test.control.voice.state == .idle })
+                try await Task.sleep(for: .milliseconds(100))
+                if test.stalled == [1, 2], test.phone.ended == nil, test.kept == nil { test.phone.over?() }
+            }
+            #expect(test.phone.ended == nil)
+            test.stalled = [2]
+            try await Task.sleep(for: .milliseconds(500))
+            #expect(test.phone.ended == nil)
+            #expect(test.control.voice.pending)
+            test.refusal = nil
+            test.stalled = []
+            #expect(await test.ends() == AgentControl.arrived(name: "Juniper"))
         }
 
         /// iOS puts herder to sleep before the last words are written down: they are kept unsent

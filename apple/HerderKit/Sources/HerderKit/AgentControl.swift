@@ -98,6 +98,9 @@ public final class AgentControl {
         if voice.state == .listening { return voice.finish() }
         if voice.state == .finishing, !cutOff { return }
         if voice.canUndo { return voice.undo() }
+        // One message at a time: what shows of the next would be taken for this one, as when the
+        // person means to take it back and is too late.
+        if voice.state == .idle, voice.pending { return phone.update(Self.late(name: name)) }
         starting = true
         defer { starting = false }
         if voice.state == .finishing {
@@ -139,6 +142,9 @@ public final class AgentControl {
     /// The Live Activity's Undo.
     public func undo() { voice.undo() }
 
+    /// Whether it records, or has words that are not with the agent's machine yet.
+    var busy: Bool { voice.hears || voice.canUndo || voice.pending }
+
     private var name: String { voice.fleet?.agentName ?? "your agent" }
 
     // MARK: Listening
@@ -170,7 +176,8 @@ public final class AgentControl {
     /// Whether the machine `host` is connected, within the time iOS leaves for it.
     private static func reaches(_ host: HostId, _ fleet: Fleet) async -> Bool {
         func connected() -> Bool { fleet.machines.contains { $0.hostId == host && $0.connection == .connected } }
-        if !connected() { fleet.wake() }
+        // Asleep, the client keeps no connection up, whatever it last said of one.
+        if fleet.asleep || !connected() { fleet.wake() }
         let deadline = ContinuousClock.now + .seconds(12)
         while !connected(), ContinuousClock.now < deadline, (try? await Task.sleep(for: .milliseconds(100))) != nil {
             // Leaving the app, or a notification's Reply, puts the client to sleep.
@@ -249,6 +256,11 @@ public final class AgentControl {
     /// It ended before the machine said that it has the words, which may still get there.
     static func unsure(name: String) -> AgentActivityState {
         AgentActivityState(.failed, "\(name) may not have your words", hint: "The connection was lost. They are kept in the chat too.")
+    }
+
+    /// The control was pressed too late to take the words back.
+    static func late(name: String) -> AgentActivityState {
+        AgentActivityState(.working, "On its way to \(name)", hint: "Too late to take it back.")
     }
 
     /// The agent's machine has the message.

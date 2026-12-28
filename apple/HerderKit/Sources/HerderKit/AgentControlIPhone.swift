@@ -119,6 +119,8 @@ final class IPhone: AgentControlPhone {
                 self?.rest()
             }
         }
+        // iOS gives no time.
+        guard awake != .invalid || UIApplication.shared.applicationState == .active else { return over() }
         // Before that, while there is time left to say so on the Lock Screen.
         watching = Task { [clock = ContinuousClock()] in
             let latest = clock.now + .seconds(120)
