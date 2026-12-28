@@ -756,7 +756,18 @@ private struct FollowsEnd: ViewModifier {
     /// row then, mid-update, left it drawing nothing where it said the rows were.
     private func clamp(to state: TranscriptScrollState) {
         movedAt = .now
-        position.scrollTo(y: state.endOffset)
+        scroll(toOffset: state.endOffset)
+    }
+
+    /// Moves the view to `y`, once. The position is let go right after the layout that takes it
+    /// there, and not only by the geometry that reports the move: a view that was there already
+    /// reports none, and the offset kept took it back up as the next block came, no longer
+    /// following the end.
+    private func scroll(toOffset y: CGFloat) {
+        position.scrollTo(y: y)
+        onMainRunLoop(after: 0) {
+            if position.y != nil { position = ScrollPosition() }
+        }
     }
 
     /// To the end row; and if that lands short of the end, as it can on the stack's guess of
@@ -884,7 +895,7 @@ private struct FollowsEnd: ViewModifier {
             extendWindow(state, readerMoves: false)
         case .moved(let drift):
             log.kept(drift: drift, key: key)
-            position.scrollTo(y: state.offsetY + drift)
+            scroll(toOffset: state.offsetY + drift)
         case .outOfLayout(let id):
             log.kept(drift: nil, key: key)
             proxy.scrollTo(id, anchor: .top)
