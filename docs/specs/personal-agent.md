@@ -740,13 +740,58 @@ herder** and **Speak to chat** stay as they are.
   chat. Words already sent go at once, without the rest of the two seconds. A sheet over the card
   does the same. Why nothing was sent, or the answer, then waits until the person is back.
 - **Locked.** An action that opens herder makes the iPhone ask for Face ID or the passcode first,
-  so nothing is recorded or sent before. A control for Control Centre and the Lock Screen needs an
-  app extension and its signing, so it comes in a PR of its own. Recording while locked or without
-  opening herder needs a Live Activity in that extension, and is left for later: it will keep the
-  words as a draft and send them only after Face ID.
+  so nothing is recorded or sent before. One control does otherwise: see "Without opening herder".
 - The rule that no action of herder's in Shortcuts approves, answers or opens a terminal changes
   in one point: words the person speaks after **Talk to your agent** may answer the agent's
   question, as on the Mac.
+
+**Without opening herder** (P39.26). iOS offers two controls of herder's for Control Centre, the
+Lock Screen and the Action button. **Open herder and talk** is the action above. **Talk to your
+agent** records where the person is, also on a locked iPhone, and this changes what P39.20 first
+decided: its words are sent without Face ID or the passcode.
+
+- **Who can use it.** Whoever holds the iPhone, once its owner has added the control. Nothing adds
+  it by itself, and Siri, Spotlight and the Shortcuts app do not offer it.
+- **What it can do** is send the person's agent a message, and nothing else. It answers no question
+  and no approval, whatever is said: those, the chat and every session need herder open. The agent
+  can still do whatever its person can, so a message is an order.
+- **The message says so.** It ends with a blank line and `(Spoken to herder’s control on the
+  iPhone, which works while it is locked)`, also when the iPhone was not locked: herder cannot tell
+  for sure, as iOS reports a lock some seconds late. The words never carry a page's name.
+- **The setting**, "Send without opening herder", is beside the agent's name on the hub's page, on
+  this iPhone only, and nothing else turns it on or off. On, which is how it starts
+  (`AgentControl.sendsByDefault`), words are sent. Off, they are recorded all the same and wait in
+  the agent's chat, for the person to read and send.
+- **It ends** with a second press of the control, or by itself: two seconds after speech, or eight
+  with none. After two minutes it stops and keeps the words unsent, as noise never pauses.
+- **Taking back.** A press of the control in the two seconds takes the words back. The Live
+  Activity has `Send` and `Undo` too, but iOS lets no button of one work on a locked iPhone before
+  Face ID or the passcode.
+- **The Live Activity**, on the Lock Screen and in the Dynamic Island, is there for as long as it
+  records: without one iOS stops the recording. It says:
+
+| State | What it says | Button |
+| --- | --- | --- |
+| Listening | `Listening`, `Say it…` or the words so far, `Ends when you stop talking.` | `Send` |
+| Writing down the last words | `Finishing…` | |
+| Sent | `Sent to Collie`, `Press the control again to take it back.` | `Undo` |
+| After the two seconds | `Sent to Collie`, `The answer shows here.` | |
+| Answer | The first lines of it, or `Collie answered`, `Unlock to read it.` | |
+| No answer in the time iOS leaves herder awake, about half a minute | `Sent to Collie`, `Its answer comes as a notification, and is in the chat.` | |
+| The setting is off | `Kept in the chat. Nothing was sent.`, `Open herder to send it to Collie.` | |
+| Taken back, nothing heard, and each failure | The capsule's words | |
+
+- **What a bystander can read** is the agent's name, the words while they are spoken, and that an
+  answer came. The answer itself shows only when the iPhone's **Show Previews** is **Always** for
+  herder. With iOS's own default, **When Unlocked**, or **Never**, it goes into a notification,
+  whose words iOS hides and shows by that setting. What a waiting question or approval is about
+  never shows there.
+- **Later answers** are the hub's push notification, as for any session the person wrote to.
+- **When it cannot record**, as with no permission for the microphone, Live Activities turned off,
+  or a microphone that iOS refuses, it opens herder listening, after Face ID or the passcode.
+- **Keys.** The app sends over its own connection, as it answers a notification's Reply. The
+  extension holds no key, shares no storage with the app and has no entitlement: iOS runs the
+  control's action in the app. No key is kept any other way than before.
 
 **Linux and the web** get the line and the chat, with no microphone, key or capsule: neither has
 voice input. Their line ends after its text and answers.

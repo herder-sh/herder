@@ -21,6 +21,8 @@ let package = Package(
         .package(url: "https://github.com/argmaxinc/WhisperKit.git", exact: "1.1.0"),
         // What the iPhone app says to the watch app (WatchBridge), shared with the watch.
         .package(name: "WatchLink", path: "../WatchLink"),
+        // What the Live Activity shows, shared with the extension that draws it.
+        .package(name: "AgentActivity", path: "../AgentActivity"),
     ],
     targets: [
         .target(
@@ -38,6 +40,7 @@ let package = Package(
                 .product(name: "KeyboardShortcuts", package: "KeyboardShortcuts", condition: .when(platforms: [.macOS])),
                 .product(name: "WhisperKit", package: "WhisperKit"),
                 .product(name: "WatchLink", package: "WatchLink"),
+                .product(name: "AgentActivity", package: "AgentActivity"),
             ],
             // Mermaid 11.17.2 (MIT, LICENSE alongside) renders diagrams offline;
             // demo.json is the demo fleet the empty state offers, from scripts/record-demo.sh;
@@ -52,6 +55,7 @@ let package = Package(
             linkerSettings: [.linkedFramework("AVKit")]),
         .testTarget(
             name: "HerderKitTests",
-            dependencies: ["HerderKit", .product(name: "WatchLink", package: "WatchLink")]),
+            dependencies: ["HerderKit", .product(name: "WatchLink", package: "WatchLink"),
+                           .product(name: "AgentActivity", package: "AgentActivity")]),
     ]
 )

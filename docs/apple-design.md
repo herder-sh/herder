@@ -794,12 +794,25 @@ The words and rules are in `docs/specs/personal-agent.md` ("Voice on the Mac" of
 - The microphone (`AgentTalkButton`) ends the line and the chat's header; the iPad's line has it too.
 - **Talk to your agent** is an App Intent for the Action button, the Shortcuts app and Siri. It opens
   herder listening, so a locked iPhone asks for Face ID or the passcode first.
-- The same action is a control (`apple/Controls`), for Control Centre and the Lock Screen. It is an app
-  extension of its own with no entitlements, and only opens the app, which listens.
+- The same action is a control, **Open herder and talk** (`apple/Controls`), for Control Centre, the
+  Lock Screen and the Action button.
 - `AgentVoiceCard` is the capsule over the page, above the tabs, or in the chat's sheet, with
   **Cancel** and **Send** in place of the Mac's keys.
 - Leaving the app keeps what is being said in the chat's draft and sends at once what was sent.
 - Screenshots: `agent-voice-iphone-*.png` (HerderKit's tests).
+
+#### 4.8.4 Talking to the personal agent without opening herder (`AgentControl`, `AgentActivityView`)
+
+The words and rules are in `docs/specs/personal-agent.md` ("Without opening herder").
+
+- The control **Talk to your agent** and its Live Activity are in the extension `apple/Controls`,
+  which has no entitlements. iOS performs the control's action (`TalkWithoutOpeningIntent`) in the
+  app, launched in the background, where `AgentControl` runs an `AgentVoice` of its own.
+- `AgentActivity` is the package both link: the state the app sends, and the view that shows it.
+- The view is the agent's letter (28 pt), a headline with a symbol at its right end, up to three
+  lines of words (four of an answer), a hint, and one button, on black at 75%.
+- Screenshots: `agent-activity-*.png` (HerderKit's tests, every state). The Lock Screen, the
+  Dynamic Island, the Action button and recording while locked need a real iPhone.
 
 ### 4.9 Activity (`Activity`, `ActivityChip`, `ActivityPanel`)
 

@@ -535,17 +535,22 @@ public final class Fleet {
     }
 
     @ObservationIgnored private var keepsFollowing = false
+    /// A window follows them.
+    @ObservationIgnored private var follows = false
 
     /// Follows the client's changes for as long as the app runs, with or without a window.
     func keepFollowing() {
-        guard !keepsFollowing else { return }
+        guard !keepsFollowing, !follows else { return }
         keepsFollowing = true
         Task { await followChanges() }
     }
 
     /// Follows the client's changes until it stops; runs for as long as the fleet is shown.
     public func follow() async {
-        if !keepsFollowing { await followChanges() }
+        guard !keepsFollowing, !follows else { return }
+        follows = true
+        defer { follows = false }
+        await followChanges()
     }
 
     private func followChanges() async {

@@ -41,6 +41,8 @@ public struct HerderScene: Scene {
         if case .opened(let fleet) = profile {
             WatchBridge.shared.start(fleet)
             AgentVoice.shared.fleet = fleet
+            // The control records with no window of herder's open.
+            AgentControl.shared.start(fleet)
         }
         #endif
     }
