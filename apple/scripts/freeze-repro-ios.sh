@@ -21,7 +21,7 @@ fresh() {
 }
 began=$SECONDS
 for round in $(seq 60); do
-  for off in none size; do
+  for off in sync sync,unary; do
     started=$(date "+%Y-%m-%d %H:%M:%S"); status=0; fresh; t=$SECONDS
     rm -rf "$out/tests.xcresult"
     TEST_RUNNER_HERDER_REPRO=$off TEST_RUNNER_HERDER_LONG_LINK=$(head -1 "$out/daemon.out") \

@@ -135,25 +135,13 @@ private struct SessionPane: View {
                         EmptyState(symbol: "text.bubble", title: "No messages yet",
                                    message: "Send a message below to start.")
                     }
-                    ForEach(Repro.trimmed(blocks)) { block in
-                        TranscriptBlockView(block: block, fleet: fleet, key: key, open: open)
-                            .environment(\.findHighlight, find.highlight(block.id))
-                            .environment(\.reproRow, block.id)
-                            .transition(Repro.off.contains("trans") ? .identity : .opacity)
-                            // In the content's space, which scrolling does not change: only
-                            // layout does.
-                            .repro("rowgeo") { row in
-                                row.onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TranscriptPlace.space)) } action: {
-                                    let frame = $0
-                                    Repro.note("frame \(block.id) y=\(frame.minY) h=\(frame.height) w=\(frame.width)")
-                                    place.laid(block.id, frame)
-                                }
-                                .onAppear { Repro.note("appear \(block.id)") }
-                                .onDisappear {
-                                    Repro.note("disappear \(block.id)")
-                                    place.laid(block.id, nil)
-                                }
-                            }
+                    // Throwaway: with "unary", each block is one view to the lazy stack, by its type.
+                    if Repro.off.contains("unary") {
+                        ForEach(blocks) { block in
+                            VStack(alignment: .leading, spacing: 0) { reproRow(block) }
+                        }
+                    } else {
+                        ForEach(Repro.trimmed(blocks)) { block in reproRow(block) }
                     }
                     // A turn waiting for its usage limit to reset says so in its failure's card.
                     if model?.loaded == true && model?.status == .waitingForCapacity && model?.retryAt == nil {
@@ -289,6 +277,27 @@ private struct SessionPane: View {
         }
         #endif
         }
+    }
+
+    @ViewBuilder private func reproRow(_ block: TranscriptBlock) -> some View {
+        TranscriptBlockView(block: block, fleet: fleet, key: key, open: open)
+            .environment(\.findHighlight, find.highlight(block.id))
+            .environment(\.reproRow, block.id)
+            .transition(Repro.off.contains("trans") ? .identity : .opacity)
+            // In the content's space, which scrolling does not change: only
+            // layout does.
+            .repro("rowgeo") { row in
+                row.onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TranscriptPlace.space)) } action: {
+                    let frame = $0
+                    Repro.note("frame \(block.id) y=\(frame.minY) h=\(frame.height) w=\(frame.width)")
+                    place.laid(block.id, frame)
+                }
+                .onAppear { Repro.note("appear \(block.id)") }
+                .onDisappear {
+                    Repro.note("disappear \(block.id)")
+                    place.laid(block.id, nil)
+                }
+            }
     }
 
     /// Scrolls the transcript to the block `id`. The reader no longer follows the end, unless

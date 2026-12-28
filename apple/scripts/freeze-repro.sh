@@ -64,7 +64,7 @@ run() { # <suspect switched off>
 }
 began=$SECONDS; froze=0
 for round in $(seq "${ROUNDS:-40}"); do
-  for off in ${VARIANTS:-none size}; do
+  for off in ${VARIANTS:-none unary}; do
     started=$(date "+%Y-%m-%d %H:%M:%S"); status=0
     fresh; t=$SECONDS; run "$off" || status=$?
     log show --start "$started" --style compact --predicate 'subsystem == "sh.herder.Herder" AND category == "transcript"' > "$out/case.log" 2>&1 || true
