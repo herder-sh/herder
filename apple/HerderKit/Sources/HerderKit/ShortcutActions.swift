@@ -56,6 +56,14 @@ public enum ShortcutActions {
 
     /// Listens for your agent.
     public static func talkToAgent() {
+        #if os(macOS)
+        // Its capsule needs no window; the window that takes the command may open much later.
+        if AgentVoice.shared.fleet?.lists.agent != nil { return AgentVoice.shared.start() }
+        Task {
+            try? await Task.sleep(for: patience + .seconds(1))
+            AppCommands.shared.forgetTalk()
+        }
+        #endif
         AppCommands.shared.send(.talkToAgent)
     }
 
