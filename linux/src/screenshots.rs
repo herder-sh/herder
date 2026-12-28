@@ -3760,6 +3760,14 @@ fn agent_line_shots(scheme: adw::ColorScheme, mode: &str) {
     shot("question");
     window.act("win.agent-chat");
     shot("question-chat");
+    // In a narrow window, the mark and the text, and the chat as a sheet.
+    window.act("win.agent-chat");
+    window.set_size(460, 760);
+    shot("narrow");
+    window.act("win.agent-chat");
+    shot("narrow-chat");
+    window.set_size(1200, 740);
+    settle(Duration::from_millis(700));
     // No agent runs.
     window.act("win.agent-chat");
     let mut without = fleet.clone();

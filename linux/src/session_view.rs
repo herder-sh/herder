@@ -85,6 +85,8 @@ pub struct SessionView {
     /// The header's buttons at its end: the menu, and the inspector's.
     menu_button: gtk::MenuButton,
     inspect: gtk::ToggleButton,
+    /// The keys that find in the transcript.
+    find_keys: gtk::ShortcutController,
     /// The session's menu, with the agent's activity last in a personal agent's chat.
     menu: gio::Menu,
     /// The session's actions: `link-pr`.
@@ -178,8 +180,10 @@ impl PromptDraft {
         }
     }
 
-    pub fn text(&self) -> &str {
-        &self.text
+    /// Its text, which it is without then.
+    pub fn take_text(&mut self) -> String {
+        (self.cursor, self.anchor) = (0, 0);
+        std::mem::take(&mut self.text)
     }
 
     pub fn is_empty(&self) -> bool {
@@ -665,6 +669,7 @@ impl SessionView {
             status,
             menu_button,
             inspect,
+            find_keys: gtk::ShortcutController::new(),
             menu,
             actions,
             prs,
@@ -729,6 +734,8 @@ impl SessionView {
     /// the end, and its menu.
     pub fn set_in_chat(&self, buttons: &[gtk::Button]) {
         self.state.borrow_mut().in_chat = true;
+        // Outside the chat they are the open session's.
+        self.find_keys.set_scope(gtk::ShortcutScope::Local);
         self.header.set_show_start_title_buttons(false);
         self.header.set_show_end_title_buttons(false);
         self.header.remove(&self.inspect);
@@ -1730,9 +1737,7 @@ impl SessionView {
             card.append(&choices);
         }
         let entry = gtk::Entry::builder()
-            .placeholder_text(if self.state.borrow().own_agent {
-                "Or type your own answer"
-            } else if question.choices.is_empty() {
+            .placeholder_text(if question.choices.is_empty() {
                 "Type an answer"
             } else {
                 "Or type an answer"
@@ -2054,10 +2059,10 @@ impl SessionView {
         }
         let running = session.running() && !unseen;
         c.stop.set_visible(running);
-        c.placeholder.set_label(&if state.own_agent {
-            herder_agent_line::placeholder(&title, false)
-        } else if running {
+        c.placeholder.set_label(&if running {
             "Queue a prompt for after this turn".to_owned()
+        } else if state.own_agent {
+            herder_agent_line::placeholder(&title)
         } else {
             "Write a prompt".to_owned()
         });
@@ -2755,7 +2760,7 @@ impl SessionView {
         });
         self.actions.add_action(&activity);
         // Ctrl+F finds, Ctrl+G and Shift+Ctrl+G step through the matches.
-        let keys = gtk::ShortcutController::new();
+        let keys = self.find_keys.clone();
         keys.set_scope(gtk::ShortcutScope::Managed);
         let bar = self.find.clone();
         keys.add_shortcut(gtk::Shortcut::new(
@@ -2918,7 +2923,7 @@ impl SessionView {
 
     /// How far below the view the transcript's end is drawn, once it is taller than the view.
     #[cfg(test)]
-    pub fn from_end(&self) -> Option<f64> {
+    pub fn below_end(&self) -> Option<f64> {
         let adj = self.scroller.vadjustment();
         let drawn = self.transcript.compute_bounds(&self.scroller)?;
         (adj.upper() > adj.page_size())

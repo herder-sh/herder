@@ -122,10 +122,17 @@ pub fn helper_card(
     );
     let line = hbox(5);
     line.add_css_class("caption");
-    line.append(&gtk::Label::new(Some("Helper")));
+    line.append(
+        &gtk::Label::builder()
+            .label("Helper")
+            .ellipsize(gtk::pango::EllipsizeMode::End)
+            .build(),
+    );
     line.append(&gtk::Label::new(Some("·")));
     let label = gtk::Label::new(Some(state.label()));
     label.add_css_class(state.class());
+    // Between its buttons in the agent's chat there is little room.
+    label.set_ellipsize(gtk::pango::EllipsizeMode::End);
     line.append(&label);
     texts.append(&line);
     if let Some(summary) = head.and_then(|head| head.summary.as_ref()) {
@@ -286,7 +293,7 @@ fn show_error(label: &gtk::Label, error: &str) {
 }
 
 /// What the Personal agent integration's page says it is.
-pub const ABOUT: &str = "Each person on the hub gets one chat, their personal agent, in a line at the \
+pub const ABOUT: &str = "Each person on the hub gets one chat, their personal agent, on the line at the \
                          foot of every page. It starts and follows their work in herder, and answers \
                          them in Slack and Telegram.";
 /// What its 24/7 machines are for.

@@ -1037,7 +1037,13 @@ impl HubPage {
         });
         let (sender, on_agent) = {
             let state = self.state.borrow();
-            (state.sender.clone(), state.on_agent.clone())
+            // Only the hub the person's agent lives on tells of it.
+            let agents = crate::personal_agent::hub(&state.all);
+            let agents = agents.is_some_and(|hub| hub.host_id == *host_id);
+            (
+                state.sender.clone(),
+                state.on_agent.clone().filter(|_| agents),
+            )
         };
         let page = hub_page::HubPage::new(host_id.clone(), sender, card, on_agent);
         self.pop_to_root();

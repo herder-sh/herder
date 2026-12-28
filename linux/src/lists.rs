@@ -6,7 +6,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use herder_agent_line::{Agent, Ask, Seen};
+use herder_agent_line::{self as agent_line, Agent, Ask, Seen};
 use herder_client_core::{AgentView, ConnectionState, Machine};
 use herder_protocol::{
     ApprovalId, BotId, HostId, ItemBody, ProjectId, QuestionId, SessionHead, SessionId,
@@ -587,18 +587,15 @@ impl<'a> Lists<'a> {
     pub fn agent_facts(&self, agent: &Task, seen: Option<&Seen>) -> Agent {
         let own = self.sessions.get(&agent.key);
         let mut helpers = Vec::new();
-        let mut approval = self.approval_waits(&agent.key);
         let mut under: Vec<&Task> = agent.children.iter().collect();
         while let Some(helper) = under.pop() {
             helpers.extend(self.asks(&helper.key));
-            approval |= self.approval_waits(&helper.key);
             under.extend(&helper.children);
         }
         Agent {
             status: agent.status,
-            questions: self.asks(&agent.key),
-            helper_questions: helpers,
-            approval,
+            requests: self.asks(&agent.key),
+            helper_requests: helpers,
             news: own
                 .zip(seen)
                 .and_then(|(session, seen)| seen.news(&session.turns)),
@@ -606,19 +603,19 @@ impl<'a> Lists<'a> {
         }
     }
 
-    fn approval_waits(&self, key: &SessionKey) -> bool {
-        let session = self.sessions.get(key);
-        session.is_some_and(|session| session.approvals.iter().any(|a| a.to_user()))
-    }
-
-    /// The questions of a session that wait for the person.
-    fn asks(&self, key: &SessionKey) -> Vec<Ask> {
-        let questions = self.sessions.get(key).map(|session| &session.questions);
-        questions
-            .into_iter()
-            .flatten()
-            .filter(|question| question.to_user())
-            .map(|question| Ask {
+    /// What a session asks that waits for the person.
+    fn asks(&self, key: &SessionKey) -> Vec<agent_line::Request> {
+        let Some(session) = self.sessions.get(key) else {
+            return Vec::new();
+        };
+        let approvals = session.approvals.iter().filter(|a| a.to_user());
+        let approvals = approvals.map(|approval| agent_line::Request::Approval {
+            session_id: key.session_id.clone(),
+            since: approval.since,
+        });
+        let questions = session.questions.iter().filter(|q| q.to_user());
+        let questions = questions.map(|question| {
+            agent_line::Request::Question(Ask {
                 host_id: key.host_id.clone(),
                 session_id: key.session_id.clone(),
                 question_id: question.id.clone(),
@@ -627,7 +624,8 @@ impl<'a> Lists<'a> {
                 multi_select: question.multi_select,
                 since: question.since,
             })
-            .collect()
+        });
+        approvals.chain(questions).collect()
     }
 
     /// The title the lists give a session, while it is listed.

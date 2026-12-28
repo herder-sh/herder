@@ -6340,6 +6340,16 @@ fn the_agents_line_is_on_every_page_and_its_row_is_gone() {
 #[gtk::test]
 fn the_line_follows_the_integration_alone() {
     let (window, _) = agent_window(true);
+    // Off, an agent that still runs keeps its line: its requests stay in reach.
+    assert_eq!(window.agent_line().texts()[..2], ["J", "Juniper"]);
+    let (mut fleet, _) = crate::screenshots::agent_fleet();
+    for machine in &mut fleet {
+        machine
+            .sessions
+            .retain(|head| head.session_id.as_str() == "s-theme");
+    }
+    window.show_machines(&fleet);
+    window.flush();
     assert!(window.agent_line().texts().is_empty());
     window.act("win.agent-chat");
     assert!(!window.agent_chat().is_open(), "nothing opens without it");
@@ -6373,6 +6383,7 @@ fn the_line_says_what_the_agent_follows_and_asks_again_as_its_turn_ends() {
             .filter(|(_, command)| matches!(command, CommandBody::ListLedger));
         asked.count()
     };
+    settle(Duration::from_millis(100));
     let before = asks();
     window.flush();
     assert_eq!(asks(), before, "no turn ended");
@@ -6391,7 +6402,7 @@ fn the_line_says_what_the_agent_follows_and_asks_again_as_its_turn_ends() {
             },
         ],
     );
-    assert_eq!(asks(), before + 1);
+    until("one more ask", || asks() == before + 1);
     // Opened and closed, the chat is seen: no news stands before it.
     window.act("win.agent-chat");
     window.act("win.agent-chat");
@@ -6449,12 +6460,12 @@ fn a_question_is_answered_in_the_line() {
         files: Vec::new(),
     };
     assert!(sent.borrow().contains(&(HostId::new("h1"), answer)));
-    // With one of its own too, it opens the chat instead.
+    // Its own goes first, and opens the chat when it takes more than a choice of two.
     agent_events(
         &window,
         "s-agent",
         30,
-        vec![agent_question("q2", &["Yes", "No"])],
+        vec![agent_question("q2", &["Yes", "No", "Later"])],
     );
     assert_eq!(
         window.agent_line().texts().last().map(String::as_str),
@@ -6465,14 +6476,6 @@ fn a_question_is_answered_in_the_line() {
     assert_eq!(
         window.agent_chat().view().bottom_child().as_deref(),
         Some("request")
-    );
-    let mut entries: Vec<gtk::Entry> = Vec::new();
-    crate::window::find_all_for_test(window.agent_chat().widget().upcast_ref(), &mut entries);
-    let hints = entries.iter().filter_map(|entry| entry.placeholder_text());
-    assert!(
-        hints
-            .into_iter()
-            .any(|hint| hint == "Or type your own answer")
     );
 }
 
@@ -6520,6 +6523,10 @@ fn the_chat_opens_and_closes_with_the_line_the_shortcut_and_escape() {
     assert_eq!(window.session_view().key(), Some(agent_key()));
     assert_eq!(window.session_view().composer_for_test().0, "Is it");
     window.act("win.agent-chat");
+    window.agent_line().click(None);
+    assert!(!chat.is_open(), "it is open in full already");
+    window.pick_for_test(crate::lists::Section::Hub);
+    window.act("win.agent-chat");
     assert_eq!(chat.view().composer_for_test().0, "Is it");
     assert_eq!(window.session_view().composer_for_test().0, "");
     window.press_escape();
@@ -6537,10 +6544,43 @@ fn the_chat_opens_at_its_latest_message() {
         let chat = window.agent_chat();
         until(&format!("the chat's end, the {time} time"), || {
             chat.widget().queue_draw();
-            chat.view().from_end() == Some(0.0)
+            chat.view().below_end() == Some(0.0)
         });
         window.act("win.agent-chat");
     }
+}
+
+#[gtk::test]
+fn in_a_narrow_window_the_line_is_the_mark_and_text_and_the_chat_a_sheet() {
+    let (window, _) = agent_line_window();
+    agent_events(
+        &window,
+        "s-agent",
+        30,
+        vec![agent_question("q1", &["Publish", "Wait"])],
+    );
+    let wide = window.agent_line().texts();
+    assert_eq!(wide[4..], ["Publish", "Wait"]);
+    window.set_size(700, 760);
+    let narrow = ["J", "!", "Publish the notes now?"];
+    until("the narrow line", || {
+        window.agent_line().widget().queue_draw();
+        window.agent_line().texts() == narrow
+    });
+    window.agent_line().click(None);
+    let chat = window.agent_chat();
+    let root = window.root();
+    // Nearly the full height, and wider than over a list.
+    until("the sheet", || {
+        chat.widget().queue_draw();
+        let place = chat.widget().compute_bounds(&root).expect("its place");
+        place.height() > 640.0 && place.width() > 500.0 && place.x() >= 8.0
+    });
+    window.set_size(1200, 760);
+    until("the wide line", || {
+        window.agent_line().widget().queue_draw();
+        window.agent_line().texts() == wide
+    });
 }
 
 /// The widgets under `widget` that need more than `width`, to name what does not fit.
@@ -6560,6 +6600,7 @@ fn too_wide(widget: &gtk::Widget, width: i32, out: &mut Vec<String>) {
 #[gtk::test]
 fn the_chat_fits_its_width_whatever_it_shows() {
     let (window, _) = agent_line_window();
+    crate::theme::load();
     window.act("win.agent-chat");
     settle(Duration::from_millis(100));
     let fits = |what: &str| {
@@ -6627,12 +6668,24 @@ fn the_chat_tells_the_agent_of_the_page_behind_it() {
     assert_eq!(about(), None);
     window.flush();
     assert_eq!(about(), None);
+    // Neither is it back when the page is renamed.
+    for head in fleet.iter_mut().flat_map(|machine| &mut machine.sessions) {
+        if head.session_id == theme.session_id {
+            head.title = Some("Dark theme".into());
+        }
+    }
+    window.show_machines(&fleet);
+    window.flush();
+    assert_eq!(about(), None);
     view.submit("And then?");
     assert_eq!(prompts()[1], "And then?");
     window.pick_for_test(Section::Hub);
     assert_eq!(about().as_deref(), Some("About: Hub"));
     window.open(&theme);
-    assert_eq!(about(), session);
+    assert_eq!(about().as_deref(), Some("About: Dark theme"));
+    // A command goes as it is.
+    view.submit("/compact");
+    assert_eq!(prompts()[2], "/compact");
     // Not over the agent's own session.
     window.open(&agent_key());
     assert_eq!(about(), None);
@@ -6689,6 +6742,20 @@ fn words_written_while_no_agent_runs_wait_in_the_next_ones_composer() {
         "First, look at the tests."
     );
     assert_eq!(chat.words(), "");
+    // The same with the session open in full, whose page closes; an image waits too.
+    window.act("win.agent-chat");
+    window.open(&agent_key());
+    let view = window.session_view();
+    view.attach_image(crate::images::tests::png(8, 8, 0xff00_00ff));
+    until("the image", || view.attached().len() == 1);
+    without(None);
+    assert!(!chat.is_open());
+    assert_eq!(chat.words(), "First, look at the tests.");
+    window.show_machines(&fleet);
+    window.flush();
+    window.open(&agent_key());
+    assert_eq!(view.composer_for_test().0, "First, look at the tests.");
+    assert_eq!(view.attached().len(), 1);
     let sent = sent.borrow();
     assert!(
         !sent[prompts..]

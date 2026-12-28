@@ -3,7 +3,7 @@
 //! [`herder_agent_line`]; the window ([`crate::window`]) gathers what that takes, and says
 //! which page the chat is about.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::io::Write as _;
 use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::PathBuf;
@@ -19,6 +19,8 @@ use crate::transcript::{hbox, vbox};
 
 /// The chat's size, in pixels, where the window has the room.
 const CHAT: (i32, i32) = (356, 580);
+/// Its width at most where it is a sheet over a narrow window.
+const SHEET: i32 = 560;
 /// Room left around the chat.
 const MARGIN: i32 = 8;
 
@@ -41,7 +43,7 @@ pub struct AgentLine {
     open: gtk::Button,
     content: gtk::Box,
     answers: gtk::Box,
-    drawn: Rc<RefCell<Option<(String, Line)>>>,
+    drawn: Rc<RefCell<Option<(String, Line, bool)>>>,
     act: Rc<dyn Fn(Act)>,
 }
 
@@ -76,10 +78,11 @@ impl AgentLine {
         &self.root
     }
 
-    /// Shows `line` of the agent called `name`; no line for `None`.
-    pub fn show(&self, name: &str, line: Option<&Line>) {
+    /// Shows `line` of the agent called `name`; no line for `None`. In a `narrow` window it is
+    /// the mark and the text alone: the chat has the name and the answers.
+    pub fn show(&self, name: &str, line: Option<&Line>, narrow: bool) {
         self.root.set_visible(line.is_some());
-        let drawn = line.map(|line| (name.to_owned(), line.clone()));
+        let drawn = line.map(|line| (name.to_owned(), line.clone(), narrow));
         // Unchanged, it keeps its buttons: one may be under the pointer.
         if *self.drawn.borrow() == drawn {
             return;
@@ -93,12 +96,14 @@ impl AgentLine {
         let Some(line) = line else { return };
         self.content
             .append(&mark(name, 22, line.badge.map(badge_look)));
-        self.content.append(
-            &gtk::Label::builder()
-                .label(name)
-                .css_classes(["agent-line-name"])
-                .build(),
-        );
+        if !narrow {
+            self.content.append(
+                &gtk::Label::builder()
+                    .label(name)
+                    .css_classes(["agent-line-name"])
+                    .build(),
+            );
+        }
         self.content.append(
             &gtk::Label::builder()
                 .label(&line.text)
@@ -114,6 +119,9 @@ impl AgentLine {
                 "{name}: {}",
                 line.text
             ))]);
+        if narrow {
+            return;
+        }
         match &line.answers {
             Answers::None => {}
             Answers::Chat(label) => self.answer(label, Act::Open),
@@ -181,6 +189,8 @@ pub struct AgentChat {
     kept: gtk::Label,
     placeholder: gtk::Label,
     words: gtk::TextView,
+    /// Whether it is a sheet over a narrow window.
+    sheet: Rc<Cell<bool>>,
 }
 
 impl AgentChat {
@@ -217,7 +227,7 @@ impl AgentChat {
                 .css_classes([class])
                 .build()
         };
-        let says = label("agent-line-attention");
+        let says = label("agent-line-tertiary");
         let kept = label("dim-label");
         let middle = vbox(8);
         middle.set_vexpand(true);
@@ -288,14 +298,26 @@ impl AgentChat {
         root.add_named(&none, Some("none"));
         over.add_overlay(&root);
         let chat = root.clone();
+        let sheet = Rc::new(Cell::new(false));
+        let sheet_now = Rc::clone(&sheet);
         over.connect_get_child_position(move |over, child| {
             if child != chat.upcast_ref::<gtk::Widget>() {
                 return None;
             }
-            let width = CHAT.0.min(over.width() - 2 * MARGIN).max(1);
-            let height = CHAT.1.min(over.height() - 2 * MARGIN).max(1);
+            let (over_width, over_height) = (over.width() - 2 * MARGIN, over.height() - 2 * MARGIN);
+            let (width, height) = if sheet_now.get() {
+                (SHEET.min(over_width), over_height)
+            } else {
+                (CHAT.0.min(over_width), CHAT.1.min(over_height))
+            };
+            let (width, height) = (width.max(1), height.max(1));
+            let left = if sheet_now.get() {
+                (over.width() - width) / 2
+            } else {
+                MARGIN
+            };
             Some(gtk::gdk::Rectangle::new(
-                MARGIN,
+                left,
                 over.height() - MARGIN - height,
                 width,
                 height,
@@ -310,11 +332,19 @@ impl AgentChat {
             kept,
             placeholder,
             words,
+            sheet,
         }
     }
 
     pub fn is_open(&self) -> bool {
         self.root.get_visible()
+    }
+
+    /// Makes it a sheet of nearly the window's height, as in a narrow one.
+    pub fn set_sheet(&self, sheet: bool) {
+        if self.sheet.replace(sheet) != sheet {
+            self.root.queue_resize();
+        }
     }
 
     pub fn set_open(&self, open: bool) {
@@ -350,17 +380,18 @@ impl AgentChat {
     }
 
     /// Shows that no agent runs, as the line `says` it.
-    pub fn show_none(&self, name: &str, says: &str) {
+    pub fn show_none(&self, name: &str, line: &Line) {
         self.root.set_visible_child_name("none");
         while let Some(child) = self.mark.first_child() {
             self.mark.remove(&child);
         }
         self.mark.append(&mark(name, 30, None));
         self.title.set_title(name);
-        self.says.set_label(says);
+        self.says.set_label(&line.text);
+        self.says.set_css_classes(&[tone_class(line.tone)]);
         self.kept.set_label(&herder_agent_line::kept_words(name));
         self.placeholder
-            .set_label(&herder_agent_line::placeholder(name, false));
+            .set_label(&herder_agent_line::placeholder(name));
     }
 
     /// The words kept until an agent runs.
@@ -443,7 +474,7 @@ impl AgentLine {
     /// The colour of what it says, and what its mark's badge means.
     pub fn looks(&self) -> Option<(Tone, Option<Badge>)> {
         let drawn = self.drawn.borrow();
-        drawn.as_ref().map(|(_, line)| (line.tone, line.badge))
+        drawn.as_ref().map(|(_, line, _)| (line.tone, line.badge))
     }
 
     /// Clicks the line, or its answer labelled `label`.

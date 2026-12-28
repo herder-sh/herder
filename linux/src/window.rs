@@ -138,13 +138,17 @@ struct State {
     /// How many sessions the agent follows, the hub asked, and how many of its turns' events
     /// had ended then: the next turn's end asks again.
     following: usize,
-    ledger_asked: Option<(HostId, Seq)>,
+    ledger_asked: Option<(HostId, SessionKey, Seq)>,
+    /// Whether that hub has not answered yet: one request at a time, as a journal replays.
+    ledger_waits: bool,
     /// The agent's session as last listed; its unsent words move when it changes.
     agent_key: Option<SessionKey>,
     /// What this device keeps of the agent.
     agent_kept: Kept,
-    /// The page whose label was taken off the chat, until another shows.
-    about_off: Option<OnScreen>,
+    /// The agent's unsent prompt between two of its sessions, whose words the chat keeps.
+    agent_left: PromptDraft,
+    /// The page whose label was taken off the chat, by its id, until another shows.
+    about_off: Option<String>,
 }
 
 /// A page the agent can be told is on screen: what tells it from another, and its name.
@@ -1239,20 +1243,25 @@ impl MainWindow {
             // Another hub's agent is another agent.
             if state.agent_asked.as_ref().is_some_and(|(of, _)| *of != hub) {
                 state.agent = None;
+                state.following = 0;
             }
             state.agent_asked = asked;
-            // The ledger is asked for with the agent.
-            state.ledger_asked = None;
+            if back {
+                state.ledger_asked = None;
+            }
         }
         let Some(sender) = sender else {
             return;
         };
-        let reply = sender(hub, CommandBody::GetPersonalAgent);
+        let reply = sender(hub.clone(), CommandBody::GetPersonalAgent);
         let window = self.clone();
         glib::spawn_future_local(async move {
-            // When it fails, the row goes by the name the session is listed with.
+            // When it fails, the line goes by the name the session is listed with.
             if let Ok(CommandResult::PersonalAgent { agent }) = reply.await {
-                window.took_agent(Some(agent));
+                let of = window.state.borrow().agent_asked.clone();
+                if of.is_some_and(|(of, _)| of == hub) {
+                    window.took_agent(Some(agent));
+                }
             }
         });
     }
@@ -1294,7 +1303,7 @@ impl MainWindow {
         let window = self.clone();
         view.connect_about_off(move || {
             let page = window.on_screen();
-            window.state.borrow_mut().about_off = page;
+            window.state.borrow_mut().about_off = page.map(|page| page.id);
             window.show_agent();
         });
         // Escape closes it, unless something open over the window takes it first.
@@ -1322,6 +1331,9 @@ impl MainWindow {
         let window = self.clone();
         self.split
             .connect_collapsed_notify(move |_| window.show_agent());
+        let window = self.clone();
+        self.shell
+            .connect_collapsed_notify(move |_| window.show_agent());
     }
 
     /// Closes the agent's chat if it is open; whether it was.
@@ -1334,6 +1346,9 @@ impl MainWindow {
     }
 
     fn agent_act(&self, act: Act) {
+        if !matches!(act, Act::Choose(..)) && !self.agent_chat.is_open() && self.agent_in_full() {
+            return;
+        }
         match act {
             Act::Toggle => self.set_agent_chat(!self.agent_chat.is_open()),
             Act::Open if self.agent_chat.is_open() => self.agent_chat.focus(),
@@ -1455,23 +1470,25 @@ impl MainWindow {
         }
     }
 
-    /// Whether the agent's own session is before the person, in its chat or in full.
-    fn agent_on_screen(&self, key: &SessionKey) -> bool {
-        self.agent_chat.is_open()
-            || self.main.visible_child_name().as_deref() == Some("tasks")
-                && self.split.content().as_ref() == Some(self.session_view.page())
-                && (!self.split.is_collapsed() || self.split.shows_content())
-                && self.session_view.key().as_ref() == Some(key)
+    /// Whether the agent's own session is open in full.
+    fn agent_in_full(&self) -> bool {
+        self.main.visible_child_name().as_deref() == Some("tasks")
+            && self.split.content().as_ref() == Some(self.session_view.page())
+            && (!self.split.is_collapsed() || self.split.shows_content())
+            && self.session_view.key().is_some()
+            && self.session_view.key() == self.state.borrow().agent_key
     }
 
     /// Redraws the agent's line and its chat from the state.
     fn show_agent(&self) {
         // The page behind the chat, whose label stays off only until another shows.
         let page = self.on_screen();
+        let sees = self.agent_chat.is_open() || self.agent_in_full();
         let (name, line, key, before) = {
             let mut state = self.state.borrow_mut();
             let state = &mut *state;
-            if state.about_off.is_some() && state.about_off != page {
+            let shown = page.as_ref().map(|page| &page.id);
+            if state.about_off.as_ref() != shown {
                 state.about_off = None;
             }
             let lists = Lists {
@@ -1495,9 +1512,7 @@ impl MainWindow {
                     seen = Some(Seen::met(key.session_id.clone(), head_seq));
                     changed = true;
                 }
-                if self.agent_on_screen(key)
-                    && let (Some(seen), Some(turns)) = (&mut seen, turns)
-                {
+                if sees && let (Some(seen), Some(turns)) = (&mut seen, turns) {
                     changed |= seen.see(turns);
                 }
                 state.agent_kept.seen = seen;
@@ -1527,7 +1542,9 @@ impl MainWindow {
         if before != key {
             self.move_agent_words(before.as_ref(), key.as_ref());
         }
-        self.agent_line.show(&name, line.as_ref());
+        let narrow = self.shell.is_collapsed();
+        self.agent_line.show(&name, line.as_ref(), narrow);
+        self.agent_chat.set_sheet(narrow);
         self.ask_ledger();
         let Some(line) = line else {
             self.set_agent_chat(false);
@@ -1535,9 +1552,9 @@ impl MainWindow {
         };
         match &key {
             Some(_) => self.agent_chat.show_session(),
-            None => self.agent_chat.show_none(&name, &line.text),
+            None => self.agent_chat.show_none(&name, &line),
         }
-        let off = self.state.borrow().about_off == page;
+        let off = self.state.borrow().about_off.is_some();
         self.agent_chat
             .view()
             .set_about(page.filter(|_| !off).map(|page| page.name));
@@ -1548,14 +1565,16 @@ impl MainWindow {
     /// are kept in the chat while none runs, and join the composer of the next.
     fn move_agent_words(&self, before: Option<&SessionKey>, now: Option<&SessionKey>) {
         let chat = &self.agent_chat;
-        let mut words = PromptDraft::new(chat.words());
+        let left = std::mem::take(&mut self.state.borrow_mut().agent_left);
+        let mut words = PromptDraft::new(chat.words()).and(left);
         if let Some(before) = before {
             words = words
                 .and(self.session_view.take_draft(before))
                 .and(chat.view().take_draft(before));
         }
         let Some(now) = now else {
-            chat.set_words(words.text());
+            chat.set_words(&words.take_text());
+            self.state.borrow_mut().agent_left = words;
             return;
         };
         if chat.is_open() {
@@ -1570,7 +1589,7 @@ impl MainWindow {
         }
     }
 
-    /// Asks the hub what the agent follows: with the agent, and again whenever its turn ends.
+    /// Asks the hub what the agent follows once it is listed, and each time its turn ends.
     fn ask_ledger(&self) {
         let (hub, sender) = {
             let mut state = self.state.borrow_mut();
@@ -1578,23 +1597,38 @@ impl MainWindow {
                 return;
             };
             let hub = hub.host_id.clone();
-            let session = state.agent_key.as_ref().and_then(|k| state.sessions.get(k));
+            let Some(key) = state.agent_key.clone() else {
+                return;
+            };
+            let session = state.sessions.get(&key);
             let ended = session.map_or(0, |session| session.turns.ended());
-            let asked = Some((hub.clone(), ended));
-            let Some(sender) = state.sender.clone().filter(|_| state.ledger_asked != asked) else {
+            let asked = Some((hub.clone(), key, ended));
+            if state.ledger_waits || state.ledger_asked == asked {
+                return;
+            }
+            let Some(sender) = state.sender.clone() else {
                 return;
             };
             state.ledger_asked = asked;
+            state.ledger_waits = true;
             (hub, sender)
         };
-        let reply = sender(hub, CommandBody::ListLedger);
+        let reply = sender(hub.clone(), CommandBody::ListLedger);
         let window = self.clone();
         glib::spawn_future_local(async move {
-            // When it fails, as on an older hub, the line keeps what it last said.
-            if let Ok(CommandResult::Ledger { entries }) = reply.await {
-                window.state.borrow_mut().following = herder_agent_line::following(&entries);
-                window.show_agent();
+            let reply = reply.await;
+            {
+                let mut state = window.state.borrow_mut();
+                state.ledger_waits = false;
+                let of = state.agent_asked.as_ref().map(|(of, _)| of);
+                // When it fails, as on an older hub, the line keeps what it last said.
+                if let Ok(CommandResult::Ledger { entries }) = reply
+                    && of == Some(&hub)
+                {
+                    state.following = herder_agent_line::following(&entries);
+                }
             }
+            window.show_agent();
         });
     }
 
@@ -1611,6 +1645,10 @@ impl MainWindow {
         if let Some(key) = self.session_view.key()
             && !self.show_session(&key)
         {
+            if self.state.borrow().agent_key.as_ref() == Some(&key) {
+                let left = self.session_view.take_draft(&key);
+                self.state.borrow_mut().agent_left = left;
+            }
             self.session_view.close();
             self.split.set_content(Some(&self.empty_page));
         }

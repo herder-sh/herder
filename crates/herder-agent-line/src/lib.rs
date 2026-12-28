@@ -27,16 +27,40 @@ pub struct Ask {
     pub since: Timestamp,
 }
 
+/// What waits for the person.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Request {
+    Approval {
+        session_id: SessionId,
+        since: Timestamp,
+    },
+    Question(Ask),
+}
+
+impl Request {
+    fn session_id(&self) -> &SessionId {
+        match self {
+            Self::Approval { session_id, .. } => session_id,
+            Self::Question(ask) => &ask.session_id,
+        }
+    }
+
+    fn since(&self) -> Timestamp {
+        match self {
+            Self::Approval { since, .. } => *since,
+            Self::Question(ask) => ask.since,
+        }
+    }
+}
+
 /// The agent's session, as far as the line tells of it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Agent {
     pub status: SessionStatus,
-    /// The questions of its own session that wait for the person.
-    pub questions: Vec<Ask>,
-    /// Those of its helpers that reached the person.
-    pub helper_questions: Vec<Ask>,
-    /// Whether an approval of its own, or of a helper's, waits for the person.
-    pub approval: bool,
+    /// What its own session asks of the person.
+    pub requests: Vec<Request>,
+    /// What its helpers ask that reached the person.
+    pub helper_requests: Vec<Request>,
     /// Its last message, while the person has not seen the turn it ended ([`Seen::news`]).
     pub news: Option<String>,
     /// Whether it works on something the person can see ([`Turns::working`]).
@@ -46,7 +70,7 @@ pub struct Agent {
 /// How the line's text looks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tone {
-    /// Amber: it needs the person, or does not run.
+    /// Amber: it needs the person, or cannot run.
     Attention,
     /// Red.
     Error,
@@ -100,29 +124,29 @@ pub fn line(
     agent: Option<&Agent>,
     following: usize,
 ) -> Option<Line> {
-    if hub.is_some_and(|hub| !hub.enabled) {
-        return None;
-    }
     let Some(agent) = agent else {
         // Until the hub answers, the integration may be off: no line that would go again.
-        let hub = hub.filter(|_| connected)?;
-        let text = hub.waiting.as_ref().map_or_else(
-            || "Starting…".to_owned(),
-            |waiting| format!("Waiting: {waiting}"),
-        );
-        return Some(Line::new(text, Tone::Attention, None));
+        let hub = hub.filter(|hub| connected && hub.enabled)?;
+        return Some(match &hub.waiting {
+            Some(waiting) => Line::new(format!("Waiting: {waiting}"), Tone::Attention, None),
+            None => Line::new("Starting…", Tone::Tertiary, None),
+        });
     };
     let needs = Some(Badge::NeedsYou);
-    let kind = if agent.questions.is_empty() {
-        &agent.helper_questions
-    } else {
-        &agent.questions
-    };
-    Some(if let Some(ask) = kind.iter().min_by_key(|ask| ask.since) {
-        let several = agent.questions.len() + agent.helper_questions.len() > 1;
+    // Its own first, as its chat shows them: an approval before a question.
+    let own = agent
+        .requests
+        .iter()
+        .min_by_key(|request| (matches!(request, Request::Question(_)), request.since()));
+    let helpers = agent.helper_requests.iter();
+    let request = own.or_else(|| helpers.min_by_key(|request| request.since()));
+    Some(if let Some(Request::Question(ask)) = request {
+        let of_session = |request: &&Request| *request.session_id() == ask.session_id;
+        let all = agent.requests.iter().chain(&agent.helper_requests);
+        let alone = all.filter(of_session).count() == 1;
         let fits = |choice: &String| choice.chars().count() <= MAX_CHOICE_CHARS;
         let inline =
-            !several && !ask.multi_select && ask.choices.len() == 2 && ask.choices.iter().all(fits);
+            alone && !ask.multi_select && ask.choices.len() == 2 && ask.choices.iter().all(fits);
         Line {
             answers: if inline {
                 Answers::Choices(ask.clone())
@@ -131,17 +155,22 @@ pub fn line(
             },
             ..Line::new(first_line(&ask.text), Tone::Attention, needs)
         }
-    } else if agent.approval {
+    } else if request.is_some() {
         Line {
             answers: Answers::Chat("Review"),
             ..Line::new("Needs your approval", Tone::Attention, needs)
         }
     } else if agent.status == SessionStatus::NeedsLogin {
         Line::new("Needs sign-in", Tone::Attention, needs)
+    } else if agent.status == SessionStatus::NeedsYou {
+        // Its request is not here yet, or a failed turn waits for the person.
+        Line::new("Needs you", Tone::Attention, needs)
     } else if agent.status == SessionStatus::Error {
         Line::new("Error", Tone::Error, Some(Badge::Error))
     } else if let Some(news) = &agent.news {
         Line::new(first_line(news), Tone::Primary, None)
+    } else if agent.status == SessionStatus::WaitingForCapacity {
+        Line::new("Waiting for capacity", Tone::Tertiary, None)
     } else if agent.working {
         Line::new("Working…", Tone::Tertiary, None)
     } else {
@@ -267,13 +296,9 @@ impl Seen {
     }
 }
 
-/// What the chat's composer says while empty.
-pub fn placeholder(name: &str, question: bool) -> String {
-    if question {
-        "Or type your own answer".to_owned()
-    } else {
-        format!("Message {name}")
-    }
+/// What the chat's composer says while empty and nothing else is to be said.
+pub fn placeholder(name: &str) -> String {
+    format!("Message {name}")
 }
 
 /// What the chat says under the line's text while no agent runs.
@@ -286,8 +311,11 @@ pub fn about(page: &str) -> String {
     format!("About: {page}")
 }
 
-/// `text` as sent with the page named `page` on screen.
+/// `text` as sent with the page named `page` on screen; a command keeps its words alone.
 pub fn with_page(text: &str, page: &str) -> String {
+    if text.starts_with('/') {
+        return text.to_owned();
+    }
     let page = format!("(On screen in herder: {page})");
     if text.is_empty() {
         page
@@ -354,9 +382,8 @@ mod tests {
     fn idle() -> Agent {
         Agent {
             status: SessionStatus::Idle,
-            questions: Vec::new(),
-            helper_questions: Vec::new(),
-            approval: false,
+            requests: Vec::new(),
+            helper_requests: Vec::new(),
             news: None,
             working: false,
         }
@@ -374,6 +401,13 @@ mod tests {
         }
     }
 
+    fn approval(since: i64) -> Request {
+        Request::Approval {
+            session_id: SessionId::new("s"),
+            since: Timestamp::from_second(since).unwrap(),
+        }
+    }
+
     fn says(agent: &Agent) -> Line {
         line(Some(&hub(true, None)), true, Some(agent), 0).unwrap()
     }
@@ -386,9 +420,10 @@ mod tests {
         // Connected, it has not said yet whether the integration is on.
         assert_eq!(line(None, true, None, 0), None);
         assert_eq!(line(Some(&hub(false, Some("off"))), true, None, 0), None);
-        assert_eq!(line(Some(&hub(false, None)), true, Some(&idle()), 3), None);
-        // An agent listed while the hub is away keeps its line.
-        assert!(line(None, false, Some(&idle()), 0).is_some());
+        // An agent that still runs keeps its line, whatever its hub says or while it is away.
+        for (hub, connected) in [(Some(hub(false, None)), true), (None, false)] {
+            assert!(line(hub.as_ref(), connected, Some(&idle()), 0).is_some());
+        }
     }
 
     #[test]
@@ -399,49 +434,58 @@ mod tests {
             Line::new("Waiting: no machine", Tone::Attention, None)
         );
         let shown = line(Some(&hub(true, None)), true, None, 5).unwrap();
-        assert_eq!(shown, Line::new("Starting…", Tone::Attention, None));
+        assert_eq!(shown, Line::new("Starting…", Tone::Tertiary, None));
     }
 
     #[test]
     fn the_first_state_that_holds_is_what_it_says() {
         // Every state at once, then each taken away in turn.
+        let publish = ask("q", 1, "Publish **now**?", &["Publish", "Wait"]);
+        let question = Request::Question(publish.clone());
         let mut agent = Agent {
             status: SessionStatus::NeedsLogin,
-            questions: vec![ask("q", 1, "Publish **now**?", &["Publish", "Wait"])],
-            helper_questions: Vec::new(),
-            approval: true,
+            requests: vec![question.clone(), approval(2)],
+            helper_requests: Vec::new(),
             news: Some("The fix is merged.\nMore.".into()),
             working: true,
         };
         let needs = Some(Badge::NeedsYou);
-        let shown = says(&agent);
-        assert_eq!(
-            (shown.text.as_str(), shown.tone, shown.badge),
-            ("Publish now?", Tone::Attention, needs)
-        );
-        assert_eq!(shown.answers, Answers::Choices(agent.questions.remove(0)));
         let shown = says(&agent);
         assert_eq!(shown.answers, Answers::Chat("Review"));
         assert_eq!(
             (shown.text.as_str(), shown.tone, shown.badge),
             ("Needs your approval", Tone::Attention, needs)
         );
-        agent.approval = false;
+        agent.requests.pop();
+        let shown = says(&agent);
+        assert_eq!(
+            (shown.text.as_str(), shown.tone, shown.badge),
+            ("Publish now?", Tone::Attention, needs)
+        );
+        assert_eq!(shown.answers, Answers::Choices(publish));
+        agent.requests.clear();
         assert_eq!(
             says(&agent),
             Line::new("Needs sign-in", Tone::Attention, needs)
         );
+        agent.status = SessionStatus::NeedsYou;
+        assert_eq!(says(&agent), Line::new("Needs you", Tone::Attention, needs));
         agent.status = SessionStatus::Error;
         assert_eq!(
             says(&agent),
             Line::new("Error", Tone::Error, Some(Badge::Error))
         );
-        agent.status = SessionStatus::Running;
+        agent.status = SessionStatus::WaitingForCapacity;
         assert_eq!(
             says(&agent),
             Line::new("The fix is merged.", Tone::Primary, None)
         );
         agent.news = None;
+        assert_eq!(
+            says(&agent),
+            Line::new("Waiting for capacity", Tone::Tertiary, None)
+        );
+        agent.status = SessionStatus::Running;
         assert_eq!(says(&agent), Line::new("Working…", Tone::Tertiary, None));
         agent.working = false;
         for (count, text) in [
@@ -456,10 +500,10 @@ mod tests {
 
     #[test]
     fn only_one_question_with_two_short_choices_is_answered_in_the_line() {
-        let answers = |questions: Vec<Ask>, helper_questions: Vec<Ask>| {
+        let answers = |own: Vec<Ask>, helpers: Vec<Ask>| {
             says(&Agent {
-                questions,
-                helper_questions,
+                requests: own.into_iter().map(Request::Question).collect(),
+                helper_requests: helpers.into_iter().map(Request::Question).collect(),
                 ..idle()
             })
             .answers
@@ -488,18 +532,30 @@ mod tests {
         ] {
             assert_eq!(answers(vec![other], vec![]), chat);
         }
-        assert_eq!(answers(vec![two.clone()], vec![two]), chat);
+        // Another in the same session makes it one of several; a helper's elsewhere does not.
+        assert_eq!(answers(vec![two.clone(), two.clone()], vec![]), chat);
+        let elsewhere = Ask {
+            session_id: SessionId::new("helper"),
+            ..two.clone()
+        };
+        assert_eq!(
+            answers(vec![two.clone()], vec![elsewhere]),
+            Answers::Choices(two)
+        );
     }
 
     #[test]
-    fn of_several_questions_it_shows_the_agents_oldest() {
+    fn of_several_requests_it_shows_the_agents_own_then_the_oldest_helpers() {
+        let question = |since, text| Request::Question(ask("q", since, text, &[]));
         let mut agent = Agent {
-            questions: vec![ask("b", 5, "Later", &[]), ask("a", 4, "Own", &[])],
-            helper_questions: vec![ask("c", 1, "Helper", &["a", "b"])],
+            requests: vec![question(5, "Later"), question(4, "Own")],
+            helper_requests: vec![question(2, "Helper"), approval(1), question(3, "Last")],
             ..idle()
         };
         assert_eq!(says(&agent).text, "Own");
-        agent.questions.clear();
+        agent.requests.clear();
+        assert_eq!(says(&agent).text, "Needs your approval");
+        agent.helper_requests.remove(1);
         assert_eq!(says(&agent).text, "Helper");
     }
 
@@ -644,8 +700,7 @@ mod tests {
 
     #[test]
     fn the_chat_says_the_specs_words() {
-        assert_eq!(placeholder("Collie", false), "Message Collie");
-        assert_eq!(placeholder("Collie", true), "Or type your own answer");
+        assert_eq!(placeholder("Collie"), "Message Collie");
         assert_eq!(
             kept_words("Collie"),
             "What you write is kept until Collie runs."
@@ -656,5 +711,6 @@ mod tests {
             "Is it done?\n\n(On screen in herder: Hub)"
         );
         assert_eq!(with_page("", "Hub"), "(On screen in herder: Hub)");
+        assert_eq!(with_page("/compact", "Hub"), "/compact");
     }
 }
