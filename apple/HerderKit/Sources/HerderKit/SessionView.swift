@@ -227,8 +227,6 @@ private struct SessionPane: View {
         .environment(\.prLinks, PRLinks(linkablePRs))
         .environment(\.transcriptExpanded, $expanded)
         .environment(\.transcriptActions, actions)
-        // As before: a new closure in the environment on each update.
-        .environment(\.reproClosure, Repro.off.contains("raw") ? { inspectedAgent = $0 } : nil)
         .onChange(of: compact, initial: true) {
             actions.showAgents = { child in
                 inspectedAgent = child
@@ -299,7 +297,9 @@ private struct SessionPane: View {
     /// take them back there.
     @ViewBuilder private func reproStack<C: View>(@ViewBuilder _ content: () -> C) -> some View {
         if Repro.off.contains("old") {
+            // As before: a new closure in the environment on each update.
             LazyVStack(alignment: .leading, spacing: Space.p16) { content() }.scrollTargetLayout()
+                .environment(\.reproClosure, Repro.off.contains("raw") ? { child in inspectedAgent = child } : nil)
         } else {
             VStack(alignment: .leading, spacing: Space.p16) { content() }.scrollTargetLayout()
         }
