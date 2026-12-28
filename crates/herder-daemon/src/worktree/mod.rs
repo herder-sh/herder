@@ -32,7 +32,8 @@
 //!
 //! [`Worktrees::remove`] removes the worktree, whatever it holds, and keeps its branches. A
 //! worktree git no longer knows, such as one whose `.git` link is gone, is deleted as a folder.
-//! Archive does not remove it: the session manager does, days later ([`crate::session`]).
+//! Archive does not remove it: the session manager does, days later ([`crate::session`]), and
+//! only once [`unsaved`] finds nothing in it to lose.
 
 pub mod checkpoint;
 
@@ -319,14 +320,78 @@ pub async fn in_place(repo: &Path) -> bool {
         .is_err()
 }
 
-/// Whether the worktree at `path` has uncommitted or untracked changes. One that is gone, or
-/// is no longer a checkout of its own, has none: there is nothing in it to keep, and asking
-/// git there would fail, or ask about whatever repository encloses it.
-pub async fn dirty(path: &Path) -> Result<bool, Error> {
-    if !is_checkout(path) {
-        return Ok(false);
+/// Work in a worktree that removing it would lose.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unsaved {
+    /// Changes to tracked files, staged or not.
+    Uncommitted,
+    /// Files git does not track and does not ignore.
+    Untracked,
+    /// Commits on `HEAD` that no remote-tracking branch, no other local branch and no pull
+    /// request head holds.
+    Unpushed,
+}
+
+impl std::fmt::Display for Unsaved {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Uncommitted => "it has uncommitted changes",
+            Self::Untracked => "it has untracked files",
+            Self::Unpushed => "it has commits not pushed anywhere",
+        })
     }
-    Ok(!git(path, ["status", "--porcelain"]).await?.is_empty())
+}
+
+/// What the worktree at `path` holds that removing it would lose, if anything; see
+/// [`Unsaved`]. `pushed` are commits known to be pushed elsewhere, such as the head commits of
+/// the session's pull requests: a squash-merged branch is on no remote-tracking branch any
+/// more. Ignored files, such as build output, are not work. One that is gone, or is no longer
+/// a checkout of its own, holds nothing: asking git there would fail, or ask about whatever
+/// repository encloses it.
+pub async fn unsaved(path: &Path, pushed: &[String]) -> Result<Option<Unsaved>, Error> {
+    if !is_checkout(path) {
+        return Ok(None);
+    }
+    // Explicit, so a user's `status.showUntrackedFiles` or submodule `ignore` cannot hide work.
+    let status = git(
+        path,
+        [
+            "status",
+            "--porcelain",
+            "--untracked-files=normal",
+            "--ignore-submodules=none",
+        ],
+    )
+    .await?;
+    if status.lines().any(|line| !line.starts_with("??")) {
+        return Ok(Some(Unsaved::Uncommitted));
+    }
+    if !status.is_empty() {
+        return Ok(Some(Unsaved::Untracked));
+    }
+    let Ok(head) = git(path, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]).await else {
+        return Ok(None);
+    };
+    if pushed.contains(&head) {
+        return Ok(None);
+    }
+    // Every other local branch counts, so a repository without a remote does not keep every
+    // worktree: the commits of those branches are not lost with this worktree either.
+    let mut args = vec![
+        "rev-list".to_owned(),
+        "-1".into(),
+        "HEAD".into(),
+        "--not".into(),
+    ];
+    let current = git(path, ["branch", "--show-current"]).await?;
+    if !current.is_empty() {
+        args.push(format!("--exclude={current}"));
+    }
+    args.extend(["--branches".into(), "--remotes".into()]);
+    if !git(path, &args).await?.is_empty() {
+        return Ok(Some(Unsaved::Unpushed));
+    }
+    Ok(None)
 }
 
 /// Whether `path` is the top of a checkout: a worktree has a `.git` file there, a repository a
