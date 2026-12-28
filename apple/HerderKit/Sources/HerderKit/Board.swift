@@ -357,7 +357,7 @@ struct BoardView: View {
                 PersonalAgentRow(fleet: fleet, selection: selection).taskListRow()
             }
             if let draft {
-                DraftRows(fleet: fleet, draft: draft, drafts: drafts, listed: true) { !$0.isChat }
+                DraftRows(fleet: fleet, draft: draft, drafts: drafts, query: query, listed: true) { !$0.isChat }
             }
             // A search that finds the agent found something.
             let searching = !query.trimmingCharacters(in: .whitespaces).isEmpty

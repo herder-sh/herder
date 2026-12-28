@@ -1357,11 +1357,13 @@ struct DraftSessionView: View {
         .onAppear {
             // Back from the project picker, which a phone pushes over it: it shows as it was.
             guard hostId.isEmpty else { return }
-            hostId = draft.hostId
+            let kept = drafts.load(draft.key)
+            // The machine picked since the draft was opened, as when a page covered it.
+            hostId = kept?.draft?.hostId ?? draft.hostId
             choice = fleet.draftChoice(on: hostId, projectId: draft.projectId)
-            mode = fleet.machines.first { $0.hostId == draft.hostId }?.projects
+            mode = fleet.machines.first { $0.hostId == hostId }?.projects
                 .first { $0.projectId == draft.projectId }?.defaultPermissionMode ?? ModePreference.mode(for: draft)
-            if let kept = drafts.load(draft.key) {
+            if let kept {
                 text = kept.text
                 images = kept.herderImages
                 files = kept.promptFiles

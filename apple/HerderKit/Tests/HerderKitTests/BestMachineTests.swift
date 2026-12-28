@@ -154,6 +154,10 @@ import SwiftUI
         // No profile knows this hub, so the client refuses to send to it.
         let request = fleet.place(spec, from: draft, on: "h-hub", drafts: drafts)
         let sending = try #require(fleet.placing(from: draft.key, drafts: drafts))
+        // One row for it, also while the hub lists it before its answer says which it is.
+        let listed = Self.placement(.waiting(reason: .noRoom, message: "full"))
+        fleet.setMachinesForTesting(Self.machines(placements: [listed]))
+        #expect(fleet.awaited(in: drafts).map(\.draft) == [draft])
         #expect(drafts.held(sending.id)?.herderImages == [image])
         // Still on its way, so nothing settles it.
         fleet.settlePlacements(in: drafts)

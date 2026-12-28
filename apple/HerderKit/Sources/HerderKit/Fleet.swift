@@ -88,6 +88,8 @@ public final class Fleet {
     var developerToolsAsked: Set<HostId> = []
     /// The sessions sent from a draft that their machine has not created yet; see `start`.
     private(set) var starting: [StartingSession] = []
+    /// The starts whose machine has not taken the prompt yet, by the id `PromptDrafts` holds each by.
+    private(set) var sending: Set<String> = []
     /// A session started away from its list, as Fix with AI starts one, for the window to show.
     var revealed: SessionKey?
     /// A claim a hub setup asks you to approve, for the window to show its approval sheet.
@@ -995,7 +997,7 @@ public final class Fleet {
     /// another to start meanwhile: it is listed in `starting` until its machine creates it, when
     /// the session's own row, titled by the prompt on its way, takes its place. A failure puts
     /// the prompt back in the draft, kept in `drafts`, and is toasted; so does the next launch, if
-    /// the app quits before the machine answers.
+    /// the app quits before the machine has taken the prompt.
     func start(
         _ draft: Draft, accountId: AccountId, model: String, mode: PermissionMode, prompt: String,
         images: [Herder.Image] = [], files: [PromptFile] = [], choices: PromptDrafts.Content.Choices? = nil,
@@ -1003,19 +1005,24 @@ public final class Fleet {
     ) -> Task<Result<SessionKey, any Error>, Never> {
         let held = drafts.hold(PromptDrafts.Content(text: prompt, images: images, files: files, choices: choices),
                                from: draft, for: draft.hostId)
-        let pending = StartingSession(draft: draft, prompt: prompt, held: held)
+        let pending = StartingSession(draft: draft, prompt: prompt)
         starting.append(pending)
+        sending.insert(held)
         return Task {
-            defer { starting.removeAll { $0.id == pending.id } }
+            defer {
+                starting.removeAll { $0.id == pending.id }
+                sending.remove(held)
+            }
             do {
-                return .success(try await createSession(
+                let key = try await createSession(
                     on: draft.hostId, repo: draft.createArguments.repo,
                     projectId: try await cloneIfMissing(draft.createArguments.projectId, on: draft.hostId),
                     chat: draft.isChat, accountId: accountId, model: model, mode: mode, prompt: prompt,
-                    images: images, files: files, created: {
-                        drafts.placed(held)
-                        starting.removeAll { $0.id == pending.id }
-                    }))
+                    images: images, files: files, created: { starting.removeAll { $0.id == pending.id } })
+                // Only now: the session is there before its prompt is. One the machine refused is
+                // the session's, which shows it to send again.
+                drafts.placed(held)
+                return .success(key)
             } catch {
                 drafts.putBack(held)
                 let machine = machines.first { $0.hostId == draft.hostId }
@@ -1665,8 +1672,6 @@ struct StartingSession: Identifiable, Equatable {
     let id = UUID()
     let draft: Draft
     let prompt: String
-    /// The request `PromptDrafts` holds it by.
-    let held: String
 }
 
 struct Toast: Identifiable, Equatable {

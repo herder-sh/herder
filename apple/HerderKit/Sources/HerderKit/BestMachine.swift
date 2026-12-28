@@ -99,11 +99,16 @@ extension Fleet {
         let pending = BestMachine.pending(in: machines)
         let here = drafts.sent.compactMap { held -> AwaitedSession? in
             guard let request = held.request, let draft = held.draft,
-                  !starting.contains(where: { $0.held == request.id }) else { return nil }
+                  !sending.contains(request.id) else { return nil }
             return AwaitedSession(id: request.id, draft: draft, prompt: held.text,
                                   placement: pending.first { $0.placementId == request.placement })
         }
-        let elsewhere = pending.filter { drafts.request(of: $0.placementId) == nil }.map { placement in
+        // One just sent from here can be listed before the hub's answer names it.
+        let unanswered = Set(drafts.sent.filter { $0.request.map { $0.placement == nil && placing[$0.id] != nil } == true }
+            .compactMap { $0.draft?.projectId })
+        let elsewhere = pending.filter {
+            drafts.request(of: $0.placementId) == nil && !unanswered.contains($0.projectId)
+        }.map { placement in
             let hostId = Draft.inProject(placement.projectId, fleet: self)?.hostId ?? ""
             return AwaitedSession(id: placement.placementId, draft: BestMachine.draft(following: placement, on: hostId),
                                   prompt: "", placement: placement)
@@ -198,7 +203,7 @@ extension Fleet {
 
     /// Whether `request` is on its way to the hub or its machine, or its cancel is.
     private func isMoving(_ request: PromptDrafts.Content.Request) -> Bool {
-        placing[request.id] != nil || starting.contains { $0.held == request.id }
+        placing[request.id] != nil || sending.contains(request.id)
             || request.placement.map(cancellingPlacements.contains) == true
     }
 
