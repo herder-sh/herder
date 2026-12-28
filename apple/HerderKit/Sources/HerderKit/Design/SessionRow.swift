@@ -82,27 +82,31 @@ struct SessionRow: View {
 }
 
 /// A session being written and not sent yet, laid out as a task row: a pencil where the state
-/// glyph goes, its prompt as the title, "Draft" and its project under it. Filled while it is the
-/// draft open beside the list. A click opens it; the cross, on hover or while open, drops it.
+/// glyph goes, its prompt as the title, "Draft", its project and how much is attached under it.
+/// Filled while it is the draft open beside the list. A click opens it; the cross drops it, on the
+/// Mac on hover or while open.
 struct DraftCard: View {
     let draft: Draft
     let fleet: Fleet
     /// The prompt as typed so far.
     let text: String
+    var attachments = 0
     /// Whether it is the draft open beside the list.
     let open: Bool
     let select: () -> Void
     let drop: () -> Void
+    @Environment(\.touchLayout) private var touch
     @State private var hovering = false
 
     var body: some View {
         let prompt = text.trimmingCharacters(in: .whitespacesAndNewlines)
         PendingRow(symbol: "pencil", title: prompt.isEmpty ? "New session" : String(prompt.prefix { !$0.isNewline }),
-                   line: ["Draft", project].filter { !$0.isEmpty }.joined(separator: " · "), filled: open,
+                   line: ["Draft", project, attached].filter { !$0.isEmpty }.joined(separator: " · "), filled: open,
                    hovering: hovering) {
             IconButton(symbol: "xmark", help: "Drop draft", action: drop)
                 .controlSize(.small)
-                .opacity(hovering || open ? 1 : 0)
+                // Always on touch, which has no hover.
+                .opacity(touch || hovering || open ? 1 : 0)
         }
         .contentShape(.rect)
         .onTapGesture(perform: select)
@@ -112,6 +116,10 @@ struct DraftCard: View {
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { select() }
         .accessibilityAction(named: "Drop draft") { drop() }
+    }
+
+    private var attached: String {
+        attachments == 0 ? "" : attachments == 1 ? "1 attachment" : "\(attachments) attachments"
     }
 
     /// The draft's project, or the folder of its path.
@@ -133,6 +141,30 @@ struct StartingCard: View {
                    line: "Starting on \(machine)…", filled: false, hovering: false) { EmptyView() }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("starting-session")
+    }
+}
+
+/// A request of yours waiting for the best machine, laid out as a starting session's row, with
+/// where it stands under its prompt. A click opens its draft, which can cancel it.
+struct AwaitedCard: View {
+    let request: AwaitedSession
+    let fleet: Fleet
+    /// Whether its draft is open beside the list.
+    let open: Bool
+    let select: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        let title = request.prompt.isEmpty ? "New session" : String(request.prompt.prefix { !$0.isNewline })
+        PendingRow(symbol: nil, title: title, line: BestMachine.status(of: request.placement, in: fleet.machines).text,
+                   filled: open, hovering: hovering) { EmptyView() }
+            .contentShape(.rect)
+            .onTapGesture(perform: select)
+            .onHover { hovering = $0 }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { select() }
+            .accessibilityIdentifier("awaited-session")
     }
 }
 

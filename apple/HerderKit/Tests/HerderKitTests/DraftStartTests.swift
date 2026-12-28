@@ -28,6 +28,11 @@ struct DraftStartTests {
         // Listed at once, before the machine answers, so the draft can close.
         #expect(fleet.starting.map(\.prompt) == ["Say hello."])
         #expect(fleet.starting.first?.draft == draft)
+        // Held on disk meanwhile, so quitting now loses nothing, and not listed as waiting too.
+        #expect(PromptDrafts(directory: drafts.directory).sent.map(\.text) == ["Say hello."])
+        #expect(fleet.awaited(in: drafts).isEmpty)
+        fleet.settlePlacements(in: drafts)
+        #expect(drafts.sent.count == 1)
 
         let key = try await sent.value.get()
         #expect(fleet.starting.isEmpty)
@@ -36,6 +41,7 @@ struct DraftStartTests {
         })
         #expect(fleet.toast == nil)
         #expect(drafts.load(draft.key) == nil)
+        #expect(PromptDrafts(directory: drafts.directory).sent.isEmpty)
     }
 
     @Test(.enabled(if: FakeDaemon.path != nil, "needs HERDER_FAKE_DAEMON"))
@@ -52,6 +58,8 @@ struct DraftStartTests {
         let draft = Draft(hostId: machine.hostId, repo: daemon.repo)
         // Written in the draft while the first prompt was starting.
         drafts.save(.init(text: "And another thing.", images: [], draft: draft), for: draft.key)
+        let other = Draft(hostId: machine.hostId, repo: daemon.repo)
+        drafts.save(.init(text: "Another session.", images: [], draft: other), for: other.key)
 
         let sent = fleet.start(draft, accountId: "no-such-account", model: "", mode: .ask, prompt: "Say hello.",
                                drafts: drafts)
@@ -62,7 +70,8 @@ struct DraftStartTests {
         }
         #expect(fleet.starting.isEmpty)
         #expect(drafts.load(draft.key)?.text == "Say hello.\n\nAnd another thing.")
-        #expect(drafts.unsent.first?.draft == draft)
+        #expect(drafts.load(other.key)?.text == "Another session.")
+        #expect(drafts.unsent.map(\.draft) == [other, draft])
         let toast = try #require(fleet.toast)
         #expect(toast.failed)
         #expect(toast.text == "Could not start the session on \(machine.name)")

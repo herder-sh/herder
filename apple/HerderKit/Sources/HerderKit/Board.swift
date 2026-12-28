@@ -332,6 +332,9 @@ struct BoardView: View {
     let fleet: Fleet
     /// Where an opened task opens on iPad and the Mac; `nil` pushes it.
     var selection: Binding<SessionKey?>?
+    /// The draft open on iPhone, where the Board leads with the drafts' rows (`DraftRows`).
+    var draft: Binding<Draft?>?
+    var drafts: PromptDrafts = .shared
     var query = ""
     @AppStorage(BoardSort.boardKey) private var sort = BoardSort.standard
     @State private var showsArchived = false
@@ -353,12 +356,9 @@ struct BoardView: View {
             if agent {
                 PersonalAgentRow(fleet: fleet, selection: selection).taskListRow()
             }
-            #if os(iOS)
-            if selection == nil {
-                // The phone shows no draft cards beside the Board, as the iPad and the Mac do.
-                ForEach(fleet.starting.filter { !$0.draft.isChat }) { StartingCard(start: $0, fleet: fleet).taskListRow() }
+            if let draft {
+                DraftRows(fleet: fleet, draft: draft, drafts: drafts, listed: true) { !$0.isChat }
             }
-            #endif
             // A search that finds the agent found something.
             let searching = !query.trimmingCharacters(in: .whitespaces).isEmpty
             if sections.isEmpty && !(searching && agent) {

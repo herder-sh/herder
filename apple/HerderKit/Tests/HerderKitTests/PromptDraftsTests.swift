@@ -58,7 +58,110 @@ struct PromptDraftsTests {
         #expect(drafts.load("b")?.text == "kept")
     }
 
-    @Test func newSessionDraftsStayListedTheLastWrittenFirstUntilEmptied() {
+    /// Several drafts, two of them in one project and two chats, each with its own text,
+    /// attachments and choices, also once the app has restarted.
+    @Test func everyDraftIsKeptApartAlsoInOneProject() {
+        let image = Herder.Image(mediaType: "image/png", data: Data([1, 2, 3]))
+        let file = PromptFile(name: "report.xlsx", data: Data([4, 5]))
+        let choices = PromptDrafts.Content.Choices(best: false, provider: "codex", model: "gpt", accountId: "work", mode: "ask")
+        let first = Draft(hostId: "mac", projectId: "app")
+        let second = Draft(hostId: "linux", projectId: "app")
+        let chats = [Draft(hostId: "mac"), Draft(hostId: "mac")]
+        drafts.save(.init(text: "fix the login", images: [image], draft: first), for: first.key)
+        drafts.save(.init(text: "add dark mode", images: [], files: [file], draft: second, choices: choices), for: second.key)
+        for (index, chat) in chats.enumerated() {
+            drafts.save(.init(text: "chat \(index)", images: [], draft: chat), for: chat.key)
+        }
+        let reopened = PromptDrafts(directory: directory)
+        #expect(reopened.unsent.map(\.draft) == [chats[1], chats[0], second, first])
+        #expect(reopened.load(first.key)?.text == "fix the login")
+        #expect(reopened.load(first.key)?.herderImages == [image])
+        #expect(reopened.load(first.key)?.choices == nil)
+        #expect(reopened.load(second.key)?.text == "add dark mode")
+        #expect(reopened.load(second.key)?.promptFiles == [file])
+        #expect(reopened.load(second.key)?.choices == choices)
+        #expect(reopened.load(second.key)?.draft?.hostId == "linux")
+        #expect(chats.map { reopened.load($0.key)?.text } == ["chat 0", "chat 1"])
+        // Dropping one leaves the rest, for good.
+        reopened.drop(second)
+        #expect(PromptDrafts(directory: directory).unsent.map(\.draft) == [chats[1], chats[0], first])
+    }
+
+    @Test func aDraftKeepsItsPlaceAsItIsOpenedAndWrittenIn() {
+        let first = Draft(hostId: "mac", projectId: "app")
+        let second = Draft(hostId: "mac", projectId: "app")
+        drafts.save(.init(text: "one", images: [], draft: first), for: first.key)
+        drafts.save(.init(text: "two", images: [], draft: second), for: second.key)
+        drafts.save(.init(text: "one, longer", images: [], draft: first), for: first.key)
+        #expect(drafts.unsent.map(\.text) == ["two", "one, longer"])
+        #expect(PromptDrafts(directory: directory).unsent.map(\.text) == ["two", "one, longer"])
+        // As does one whose send failed, with what was picked in it.
+        let choices = PromptDrafts.Content.Choices(best: true, provider: "claude", model: "", accountId: nil, mode: "ask")
+        let id = drafts.hold(.init(text: "one, longer", images: [], choices: choices), from: first, for: "mac")
+        drafts.save(.init(text: "", images: []), for: first.key)
+        #expect(drafts.unsent.map(\.text) == ["two"])
+        drafts.putBack(id)
+        #expect(drafts.unsent.map(\.text) == ["two", "one, longer"])
+        #expect(drafts.load(first.key)?.choices == choices)
+    }
+
+    /// A draft kept by a herder that had one a project, whose file has no id or choices.
+    @Test func aDraftKeptByAnOlderHerderIsStillListedAndOpens() throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try Data(#"{"text":"fix the login","images":[],"files":[],"draft":{"hostId":"mac","projectId":"app"}}"#.utf8)
+            .write(to: directory.appendingPathComponent("app.json"))
+        let reopened = PromptDrafts(directory: directory)
+        let old = try #require(reopened.unsent.first?.draft)
+        #expect(reopened.unsent.count == 1)
+        #expect(reopened.load(old.key)?.text == "fix the login")
+        let new = Draft(hostId: "mac", projectId: "app")
+        reopened.save(.init(text: "another", images: [], draft: new), for: new.key)
+        #expect(PromptDrafts(directory: directory).unsent.map(\.text) == ["another", "fix the login"])
+        reopened.save(.init(text: "", images: [], draft: old), for: old.key)
+        #expect(PromptDrafts(directory: directory).unsent.map(\.text) == ["another"])
+    }
+
+    @Test func movingADraftToAProjectWithOneKeepsBoth() {
+        let app = Draft(hostId: "mac", projectId: "app")
+        let web = Draft(hostId: "mac", projectId: "web")
+        drafts.save(.init(text: "for app", images: [], draft: app), for: app.key)
+        drafts.save(.init(text: "for web", images: [], draft: web), for: web.key)
+        let moved = Draft(hostId: "mac", projectId: "web")
+        drafts.move(.init(text: "for app", images: [], draft: moved), from: app.key, to: moved.key)
+        #expect(drafts.unsent.map(\.text) == ["for web", "for app"])
+        #expect(drafts.unsent.allSatisfy { $0.draft?.projectId == "web" })
+    }
+
+    @Test func aListHasTheDraftsOfItsOwnProjectAlone() {
+        let app = Draft(hostId: "mac", projectId: "app")
+        let web = Draft(hostId: "mac", projectId: "web")
+        let chat = Draft(hostId: "mac")
+        for (text, draft) in [("one", app), ("two", web), ("three", chat)] {
+            drafts.save(.init(text: text, images: [], draft: draft), for: draft.key)
+        }
+        func cards(open: Draft?, typed: TypedPrompt = TypedPrompt(), sent: Set<String> = [],
+                   _ shows: (Draft) -> Bool) -> [String] {
+            DraftRows.cards(open: open, typed: typed, unsent: drafts.unsent, sent: sent, shows: shows).map(\.text)
+        }
+        // Whichever is open.
+        for open in [nil, app, web, chat] {
+            #expect(cards(open: open) { $0.projectId == "app" } == ["one"])
+            #expect(cards(open: open) { $0.projectId == "web" } == ["two"])
+            #expect(cards(open: open, \.isChat) == ["three"])
+            #expect(cards(open: open) { !$0.isChat } == ["two", "one"])
+        }
+        // The open one's row has the text as typed; what was typed in another is not taken for it.
+        #expect(cards(open: app, typed: TypedPrompt(key: app.key, text: "one more")) { !$0.isChat } == ["two", "one more"])
+        #expect(cards(open: app, typed: TypedPrompt(key: web.key, text: "two more")) { !$0.isChat } == ["two", "one"])
+        // An empty one shows while it is open, in its own list, and not beside its own start.
+        let empty = Draft(hostId: "mac", projectId: "app")
+        #expect(cards(open: empty) { $0.projectId == "app" } == ["", "one"])
+        #expect(cards(open: empty) { $0.projectId == "web" } == ["two"])
+        #expect(cards(open: empty, sent: [empty.key]) { $0.projectId == "app" } == ["one"])
+        #expect(cards(open: nil) { $0.projectId == "app" } == ["one"])
+    }
+
+    @Test func newSessionDraftsStayListedTheNewestFirstUntilEmptied() {
         let app = Draft(hostId: "mac", projectId: "app")
         let web = Draft(hostId: "linux", projectId: "web")
         drafts.save(.init(text: "fix the login", images: [], draft: app), for: app.key)
@@ -161,10 +264,10 @@ struct PromptDraftsTests {
     }
 
     @Test func whatIsPutBackStaysOnDiskUntilItsDraftIsWritten() throws {
-        let app = Draft(hostId: "mac", projectId: "app")
+        let app = Draft(hostId: "mac", projectId: "app", token: "one")
         let id = drafts.hold(.init(text: "fix it", images: []), from: app, for: "hub")
         // A folder where the draft's file would go, so only the draft can't be written.
-        try FileManager.default.createDirectory(at: directory.appendingPathComponent("app.json/x"),
+        try FileManager.default.createDirectory(at: directory.appendingPathComponent("one.json/x"),
                                                 withIntermediateDirectories: true)
         drafts.putBack(id)
         #expect(drafts.requests.isEmpty)

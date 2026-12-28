@@ -51,7 +51,7 @@ struct CommandsTests {
     }
 
     /// Speak to Chat opens a chat on a connected machine that runs sessions, listening; New
-    /// Chat the same chat, not listening.
+    /// Chat another one, not listening.
     @Test func speakToChatOpensAListeningChat() throws {
         let fleet = try Fleet.demo()
         guard case .draft(let draft, let listens) = CommandRoute(.speakToChat, fleet: fleet, item: .board) else {
@@ -62,7 +62,12 @@ struct CommandsTests {
         #expect(draft.isChat)
         let machine = try #require(fleet.machines.first { $0.hostId == draft.hostId })
         #expect(machine.connection == .connected && machine.hosts.isEmpty)
-        #expect(CommandRoute(.newChat, fleet: fleet, item: .board) == .draft(draft, listens: false))
+        guard case .draft(let chat, false) = CommandRoute(.newChat, fleet: fleet, item: .board) else {
+            Issue.record("New Chat opened no draft")
+            return
+        }
+        // On the same machine, though a chat of its own.
+        #expect(chat.isChat && chat.hostId == draft.hostId && chat.key != draft.key)
     }
 
     /// ⌃⌥⌘D with a session or a draft on show dictates into its composer; only with none
