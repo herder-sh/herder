@@ -477,10 +477,15 @@ pub struct PublishOutput {
     pub artifact: Option<String>,
 }
 
-/// Arguments of `overview`: none.
+/// Arguments of `overview`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct OverviewInput {}
+pub struct OverviewInput {
+    /// Also list archived sessions, and every session's summary. The result can then be too
+    /// large to read in one go, so ask only to find an archived session. Defaults to false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub archived: bool,
+}
 
 /// Result of `overview`: what this host's herder daemon holds, as its apps see it, and the
 /// sessions of its hub's other machines.
@@ -488,14 +493,15 @@ pub struct OverviewInput {}
 pub struct OverviewOutput {
     /// Your own session.
     pub you: SessionId,
-    /// Every session on this host, archived ones included.
+    /// The sessions on this host: archived ones only when asked for, and else an idle one
+    /// without its summary.
     pub sessions: Vec<SessionHead>,
     /// Every project with a clone on this host.
     pub projects: Vec<Project>,
     /// Every account sessions may run on, with its usage.
     pub accounts: Vec<Account>,
-    /// Every other machine of this host's hub with its sessions, as the person who prompted
-    /// you may see them; reach one with `send_session`. Empty without a hub.
+    /// Every other machine of this host's hub with its sessions, listed as `sessions` are, as
+    /// the person who prompted you may see them; reach one with `send_session`. Empty without a hub.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub machines: Vec<herder_protocol::HubMachine>,
     /// Why `machines` is missing though this host has a hub, such as the hub being out of
