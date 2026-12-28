@@ -6576,6 +6576,14 @@ fn in_a_narrow_window_the_line_is_the_mark_and_text_and_the_chat_a_sheet() {
         let place = chat.widget().compute_bounds(&root).expect("its place");
         place.height() > 640.0 && place.width() > 500.0 && place.x() >= 8.0
     });
+    // Neither keeps the window from being as narrow as it may be.
+    for part in [window.agent_line().widget(), chat.widget()] {
+        let least = part.measure(gtk::Orientation::Horizontal, -1).0;
+        assert!(least <= 360, "{} needs {least}", part.type_());
+    }
+    let mut wide_parts = Vec::new();
+    too_wide(root.upcast_ref(), 360, &mut wide_parts);
+    eprintln!("TOOWIDE {wide_parts:#?}");
     window.set_size(1200, 760);
     until("the wide line", || {
         window.agent_line().widget().queue_draw();
