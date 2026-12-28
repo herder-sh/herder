@@ -24,7 +24,7 @@ final class IPhone: AgentControlPhone {
 
     /// A state that has not changed for longer than this was left behind by a herder that ended:
     /// no recording lasts longer, nor iOS's time after it.
-    private static let stale: TimeInterval = SpeechEnd.longest + 30
+    private nonisolated static let stale: TimeInterval = SpeechEnd.longest + 30
     /// How long the last state stays on the Lock Screen: time to read an answer.
     private static let stays: TimeInterval = 120
 
@@ -112,8 +112,11 @@ final class IPhone: AgentControlPhone {
     // MARK: Notifications
 
     func showsPreviews() async -> Bool {
-        // `whenAuthenticated`, which is iOS's own default, hides them on a locked iPhone.
-        await UNUserNotificationCenter.current().notificationSettings().showPreviewsSetting == .always
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        // `whenAuthenticated`, which is iOS's own default, hides them on a locked iPhone. Nor does
+        // one that shows no notification of herder's there show what one would say.
+        return settings.authorizationStatus == .authorized && settings.lockScreenSetting == .enabled
+            && settings.showPreviewsSetting == .always
     }
 
     func notify(_ answer: String, from name: String, of agent: SessionKey) async {

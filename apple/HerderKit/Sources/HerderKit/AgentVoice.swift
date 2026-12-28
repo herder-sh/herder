@@ -141,6 +141,7 @@ final class AgentVoice {
     @ObservationIgnored private var undoing: Task<Void, Never>?
     /// On the way to the agent's machine, which has not taken them yet.
     @ObservationIgnored private var underway: [UUID: Said] = [:]
+    @ObservationIgnored private var delivering: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var leaving: Task<Void, Never>?
     @ObservationIgnored private var answering: Task<Void, Never>?
     #if os(iOS)
@@ -342,9 +343,10 @@ final class AgentVoice {
     private func deliver(_ said: Said) {
         underway[said.id] = said
         let withKey = withKey
-        Task { [weak self] in
+        delivering[said.id] = Task { [weak self] in
             guard let self else { return }
             let sent = await arrives(said)
+            delivering[said.id] = nil
             // `keepAll` put them in the draft meanwhile: there they stay only if they did not go.
             let kept = underway.removeValue(forKey: said.id) == nil
             if sent, kept {
@@ -378,8 +380,14 @@ final class AgentVoice {
                 }
             }
             let text = outside ? Self.spokenOutside(said.words) : AgentPage.adding(said.page, to: said.words)
+            let asked = fleet.session(agent)?.times(asked: text) ?? 0
             try await post(fleet, .sendPrompt(sessionId: agent.sessionId, text: text, images: [], files: []), agent)
-            follow(agent, after: before)
+            if outside {
+                // An iPhone that slept first hears of all it missed, older answers too.
+                follow(agent) { $0.times(asked: text) > asked ? $0.answer(to: text) : nil }
+            } else {
+                follow(agent, after: before)
+            }
             return true
         } catch {
             return false
@@ -404,12 +412,14 @@ final class AgentVoice {
     }
 
     /// herder quits, or iOS puts it to sleep: what is not with the agent's machine goes to the
-    /// draft. A recording still being written down is kept as far as it is, and whole, but not
-    /// sent, if herder lives on to finish it.
+    /// draft, and nothing goes out later that is not on its way already. A recording still being
+    /// written down is kept as far as it is, and whole, but not sent, if herder lives on to finish it.
     func keepAll() {
         if let said = takeWaiting() { keep(said.words) }
         for said in underway.values { keep(said.words) }
         underway = [:]
+        for task in delivering.values { task.cancel() }
+        delivering = [:]
         if recording != nil, early == nil {
             left = .talking
             early = dictation.partial
@@ -515,19 +525,27 @@ final class AgentVoice {
     /// Shows the agent's answer once a turn has ended with one. `before` is how many there were,
     /// `nil` while the session's journal has not loaded, whose answers are all old.
     private func follow(_ agent: SessionKey, after before: Int?) {
+        var before = before
+        follow(agent) { session in
+            let answers = session.agent?.answers ?? 0
+            guard let known = before else {
+                before = answers
+                return nil
+            }
+            return answers > known ? session.lastMessage : nil
+        }
+    }
+
+    /// Shows what `answer` finds in the agent's session, once it does.
+    private func follow(_ agent: SessionKey, _ answer: @escaping @MainActor (SessionModel) -> String?) {
         answering?.cancel()
         answering = Task { [weak self] in
-            var before = before
             // The person has gone on to other things after ten minutes.
             for _ in 0..<1200 {
                 guard (try? await Task.sleep(for: .milliseconds(500))) != nil, let self, let fleet = self.fleet else { return }
                 guard let session = fleet.session(agent), session.loaded else { continue }
-                let answers = session.agent?.answers ?? 0
-                guard let known = before else {
-                    before = answers
-                    continue
-                }
-                guard self.state == .idle, answers > known, let said = session.lastMessage else { continue }
+                let said = answer(session)
+                guard self.state == .idle, let said else { continue }
                 return show(.answer(said))
             }
         }
