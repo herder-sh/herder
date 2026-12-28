@@ -58,4 +58,15 @@ struct TranscriptPlaceTests {
         place.letGo()
         #expect(place.place(in: view) == .kept)
     }
+
+    /// The other session's rows can be laid out before the reader's place in the last is dropped.
+    @Test func anotherSessionsRowsOutliveTheReset() {
+        let place = reading()
+        place.laid(["c": CGRect(x: 0, y: 1000, width: 400, height: 300)])
+        place.reset()
+        #expect(place.place(in: view) == .kept)
+        place.hold(view)
+        place.laid(["c": CGRect(x: 0, y: 1200, width: 400, height: 300)])
+        #expect(place.place(in: view) == .moved(200))
+    }
 }
