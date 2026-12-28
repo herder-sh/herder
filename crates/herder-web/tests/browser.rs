@@ -492,6 +492,7 @@ fn styled() {
         include_str!("../session.css"),
         include_str!("../terminal.css"),
         include_str!("../session-parts.css"),
+        include_str!("../lists.css"),
     ];
     style.set_text_content(Some(&css.concat()));
     document.head().unwrap().append_child(&style).unwrap();
@@ -1258,6 +1259,12 @@ async fn an_app_taken_off_the_page_leaves_the_keys_to_the_one_on_it() {
 /// The demo's machines, the first of them holding the person's agent and its recorded chat,
 /// with a note and a message of the person's in its queue; `of` someone else, their agent.
 fn with_agent_chat(of: Option<&str>) -> (Client, String) {
+    let (demo, id) = agent_demo(of);
+    (Client::open_demo(serde_json::from_value(demo).unwrap()), id)
+}
+
+/// What [`with_agent_chat`] opens, for a test to change first.
+fn agent_demo(of: Option<&str>) -> (serde_json::Value, String) {
     let demo = include_str!("../../../apple/HerderKit/Sources/HerderKit/Resources/demo.json");
     let mut demo: serde_json::Value = serde_json::from_str(demo).unwrap();
     let chat = include_str!("../../herder-client-core/fixtures/agent_chat.json");
@@ -1311,21 +1318,16 @@ fn with_agent_chat(of: Option<&str>) -> (Client, String) {
                 },
             },
         }));
-    let client = Client::open_demo(serde_json::from_value(demo).unwrap());
-    (client, id)
+    (demo, id)
 }
 
 #[wasm_bindgen_test]
 async fn the_agents_chat_leaves_out_its_activity_until_asked() {
-    let (client, id) = with_agent_chat(None);
-    let document = web_sys::window().unwrap().document().unwrap();
-    let root = document.create_element("div").unwrap();
-    document.body().unwrap().append_child(&root).unwrap();
-    let handle = leptos::mount::mount_to(root.clone().unchecked_into::<HtmlElement>(), move || {
-        view! { <App client=client passkeys=passkeys("unused") /> }
-    });
-    click(&root, "button[data-action=chats]").await;
-    click(&root, &format!("[data-session=\"{id}\"] button")).await;
+    let (client, _) = with_agent_chat(None);
+    let (root, handle) = mount_demo(client);
+    // From its line, then in full.
+    click(&root, ".agent-line-open").await;
+    click(&root, "button[data-action=agent-full]").await;
     find_text(&root, ".transcript", "it can go out as planned").await;
     let text = |selector: &str| {
         let found = root.query_selector(selector).unwrap();
@@ -1333,8 +1335,6 @@ async fn the_agents_chat_leaves_out_its_activity_until_asked() {
             .and_then(|el| el.text_content())
             .unwrap_or_else(|| panic!("no {selector}"))
     };
-    // The sidebar keeps it on top, open here.
-    assert_eq!(text(".sidebar .agent-row.selected .row-name"), "Juniper");
     // Its header is the agent's: its name and mark, and no one machine.
     assert_eq!(text(".agent-header h1"), "Juniper");
     assert_eq!(text(".agent-header .agent-mark"), "J");
@@ -1387,12 +1387,7 @@ async fn the_agents_chat_leaves_out_its_activity_until_asked() {
 #[wasm_bindgen_test]
 async fn someone_elses_agent_is_not_headed_as_ones_own() {
     let (client, id) = with_agent_chat(Some("someone-else"));
-    let document = web_sys::window().unwrap().document().unwrap();
-    let root = document.create_element("div").unwrap();
-    document.body().unwrap().append_child(&root).unwrap();
-    let handle = leptos::mount::mount_to(root.clone().unchecked_into::<HtmlElement>(), move || {
-        view! { <App client=client passkeys=passkeys("unused") /> }
-    });
+    let (root, handle) = mount_demo(client);
     click(&root, "button[data-action=chats]").await;
     click(&root, &format!("[data-session=\"{id}\"] button")).await;
     find_text(&root, ".transcript", "it can go out as planned").await;
@@ -1400,6 +1395,385 @@ async fn someone_elses_agent_is_not_headed_as_ones_own() {
     for own in [".agent-header", ".session-header .agent-mark"] {
         assert!(root.query_selector(own).unwrap().is_none(), "{own}");
     }
+    drop(handle);
+    root.remove();
+}
+
+/// The app over `client`, in a fresh element of the page.
+fn mount_demo(client: Client) -> (Element, leptos::mount::UnmountHandle<impl Mountable>) {
+    let document = web_sys::window().unwrap().document().unwrap();
+    // What another test's agent left in this browser.
+    let storage = web_sys::window().unwrap().local_storage().unwrap().unwrap();
+    for kept in ["herder.agentSeen", "herder.agentDraft"] {
+        storage.remove_item(kept).unwrap();
+    }
+    // A test that failed left its app, which would take the keys too.
+    let left = document.query_selector_all("[data-test-root]").unwrap();
+    for at in 0..left.length() {
+        if let Some(old) = left.item(at) {
+            old.unchecked_into::<Element>().remove();
+        }
+    }
+    let root = document.create_element("div").unwrap();
+    root.set_attribute("data-test-root", "").unwrap();
+    document.body().unwrap().append_child(&root).unwrap();
+    let handle = leptos::mount::mount_to(root.clone().unchecked_into::<HtmlElement>(), move || {
+        view! { <App client=client passkeys=passkeys("unused") /> }
+    });
+    (root, handle)
+}
+
+/// The app over [`agent_demo`] as `change` leaves it, given the agent's session.
+fn agent_app(
+    change: impl FnOnce(&mut serde_json::Value, &str),
+) -> (
+    Element,
+    leptos::mount::UnmountHandle<impl Mountable>,
+    String,
+) {
+    let (mut demo, id) = agent_demo(None);
+    change(&mut demo, &id);
+    let (root, handle) = mount_demo(Client::open_demo(serde_json::from_value(demo).unwrap()));
+    (root, handle, id)
+}
+
+/// Has the demo's hub answer `command` with `result`.
+fn hub_answers(
+    demo: &mut serde_json::Value,
+    command: serde_json::Value,
+    result: serde_json::Value,
+) {
+    let answers = demo["machines"][3]["answers"].as_array_mut().unwrap();
+    answers.retain(|answer| answer["command"] != command);
+    answers.push(serde_json::json!({ "command": command, "result": result }));
+}
+
+/// Has the agent's machine take `text` as a message to the agent, and nothing else.
+fn takes_message(demo: &mut serde_json::Value, id: &str, text: &str) {
+    let answers = demo["machines"][0]["answers"].as_array_mut().unwrap();
+    answers.push(serde_json::json!({
+        "command": { "type": "send_prompt", "session_id": id, "text": text },
+        "result": { "type": "applied" },
+    }));
+}
+
+/// Has the agent ask, with `choices`, and wait.
+fn asks(demo: &mut serde_json::Value, id: &str, choices: &[&str]) {
+    let machine = &mut demo["machines"][0];
+    let log = machine["logs"][0].as_array_mut().unwrap();
+    let mut seq = log.len();
+    for body in [
+        serde_json::json!({ "type": "turn_started", "turn_id": "ask" }),
+        serde_json::json!({
+            "type": "question_asked", "question_id": "q", "turn_id": "ask",
+            "text": "Ship it today?", "choices": choices, "routed_to": "user",
+        }),
+    ] {
+        seq += 1;
+        log.push(serde_json::json!({
+            "session_id": id, "seq": seq, "at": "2026-12-22T09:20:00Z", "body": body,
+        }));
+    }
+    let head = &mut machine["machine"]["sessions"][0];
+    head["status"] = "needs_you".into();
+    head["head_seq"] = seq.into();
+}
+
+/// Presses `key` with the focus in `field`.
+fn press_in(field: &Element, key: &str) {
+    let init = web_sys::KeyboardEventInit::new();
+    init.set_key(key);
+    init.set_bubbles(true);
+    init.set_cancelable(true);
+    let event =
+        web_sys::KeyboardEvent::new_with_keyboard_event_init_dict("keydown", &init).unwrap();
+    field.dispatch_event(&event).unwrap();
+}
+
+#[wasm_bindgen_test]
+async fn the_agents_line_is_on_every_page_and_opens_its_chat_over_it() {
+    let (root, handle, _) = agent_app(|demo, _| {
+        let entry = |id: &str, status: &str| {
+            serde_json::json!({
+                "entry_id": id, "goal": id, "status": status,
+                "sessions": [{ "session_id": id, "host_id": "devbox" }],
+                "created_at": "2026-12-01T09:00:00Z", "updated_at": "2026-12-01T09:00:00Z",
+            })
+        };
+        hub_answers(
+            demo,
+            serde_json::json!({ "type": "list_ledger" }),
+            serde_json::json!({
+                "type": "ledger",
+                "entries": [entry("a", "active"), entry("b", "blocked"), entry("c", "done")],
+            }),
+        );
+    });
+    for page in ["board", "chats", "hub", "skills"] {
+        click(&root, &format!("button[data-action={page}]")).await;
+        find_text(&root, ".agent-line-text.tertiary", "Following 2 sessions").await;
+        find_text(&root, ".agent-line-name", "Juniper").await;
+    }
+    // It replaces the pinned rows.
+    for pinned in [
+        ".agent-row",
+        ".personal-agent",
+        ".agent-badge",
+        ".agent-chat",
+    ] {
+        assert!(root.query_selector(pinned).unwrap().is_none(), "{pinned}");
+    }
+
+    click(&root, ".agent-line-open").await;
+    find_text(&root, ".agent-chat .transcript", "it can go out as planned").await;
+    // The page behind stays.
+    find(&root, ".skills").await;
+    click(&root, ".agent-line-open").await;
+    gone(&root, ".agent-chat").await;
+    // Its key opens and closes it, but types in a field; Escape closes it from there too.
+    press("j");
+    let composer = find(&root, ".agent-chat textarea").await;
+    press_in(&composer, "j");
+    find(&root, ".agent-chat").await;
+    press("j");
+    gone(&root, ".agent-chat").await;
+    press("j");
+    press_in(&find(&root, ".agent-chat textarea").await, "Escape");
+    gone(&root, ".agent-chat").await;
+
+    // Its session open in full, the line and the key do nothing.
+    click(&root, ".agent-line-open").await;
+    click(&root, "button[data-action=agent-full]").await;
+    find(&root, ".session-view .agent-header").await;
+    gone(&root, ".agent-chat").await;
+    click(&root, ".agent-line-open").await;
+    press("j");
+    gloo_timers::future::sleep(Duration::from_millis(200)).await;
+    assert!(root.query_selector(".agent-chat").unwrap().is_none());
+    drop(handle);
+    root.remove();
+}
+
+#[wasm_bindgen_test]
+async fn the_agents_line_is_at_the_windows_foot_and_its_chat_rises_from_it() {
+    styled();
+    let (root, handle, _) = agent_app(|_, _| {});
+    let line = find(&root, ".agent-line").await;
+    let place = |of: &Element| of.get_bounding_client_rect();
+    let shell = find(&root, ".shell").await;
+    assert!((place(&line).bottom() - place(&shell).bottom()).abs() < 1.0);
+    assert!((place(&line).width() - place(&shell).width()).abs() < 1.0);
+    click(&root, ".agent-line-open").await;
+    let chat = place(&find(&root, ".agent-chat").await);
+    assert!((chat.width() - 356.0).abs() < 1.0, "{}", chat.width());
+    assert!(chat.bottom() <= place(&line).top());
+    drop(handle);
+    root.remove();
+}
+
+#[wasm_bindgen_test]
+async fn the_demos_band_leaves_the_window_its_room() {
+    styled();
+    let profile = format!("herder-web-band-{}", js_sys::Date::now());
+    let client = Client::open_with_passkey(
+        profile,
+        "herder-web-test/0".into(),
+        Arc::new(passkeys("unused")),
+    )
+    .unwrap();
+    // On the page itself, as the app is.
+    let page = web_sys::window().unwrap().document().unwrap();
+    let body = page.body().unwrap();
+    let handle = leptos::mount::mount_to(body.clone(), move || {
+        view! { <App client=client passkeys=passkeys("unused") /> }
+    });
+    click(&body, "button[data-action=explore-demo]").await;
+    let band = find(&body, ".demo-banner").await;
+    let height = band.get_bounding_client_rect().height();
+    assert!(height < 120.0, "the band is {height} high");
+    drop(handle);
+}
+
+#[wasm_bindgen_test]
+async fn a_simple_question_is_answered_in_the_agents_line() {
+    let (root, handle, _) = agent_app(|demo, id| {
+        asks(demo, id, &["Yes", "Wait"]);
+        let answers = demo["machines"][0]["answers"].as_array_mut().unwrap();
+        answers.push(serde_json::json!({
+            "command": {
+                "type": "answer_question", "session_id": id, "question_id": "q",
+                "answer": { "type": "choice", "index": 1 },
+            },
+            "result": { "type": "applied" },
+        }));
+    });
+    find_text(&root, ".agent-line-text.attention", "Ship it today?").await;
+    find(&root, ".agent-line .agent-badge.needs-you").await;
+    // The demo refuses what it does not know: the first choice, and says why.
+    find_text(&root, "button[data-action=agent-choice]", "Yes").await;
+    click(&root, "button[data-action=agent-choice]").await;
+    find(&root, ".agent-refused").await;
+    // The second goes to the session that asked.
+    find_text(&root, "button[data-action=agent-choice]", "Wait")
+        .await
+        .unchecked_into::<HtmlElement>()
+        .click();
+    gone(&root, ".agent-refused").await;
+    gloo_timers::future::sleep(Duration::from_millis(200)).await;
+    assert!(root.query_selector(".agent-refused").unwrap().is_none());
+    assert!(root.query_selector(".agent-chat").unwrap().is_none());
+
+    // While it waits no page goes with the answer, and the box says what any session's does.
+    click(&root, "button[data-action=hub]").await;
+    click(&root, ".agent-line-open").await;
+    let composer = find(&root, ".agent-chat textarea").await;
+    find(&root, ".agent-chat textarea[placeholder^=\"Answer\"]").await;
+    drop(composer);
+    assert!(root.query_selector(".agent-about").unwrap().is_none());
+    drop(handle);
+    root.remove();
+}
+
+#[wasm_bindgen_test]
+async fn a_question_with_many_choices_is_answered_in_the_chat() {
+    let (root, handle, _) = agent_app(|demo, id| asks(demo, id, &["Yes", "Wait", "Never"]));
+    let answer = find_text(&root, "button[data-action=agent-answer]", "Answer").await;
+    assert!(
+        root.query_selector("[data-action=agent-choice]")
+            .unwrap()
+            .is_none()
+    );
+    answer.unchecked_into::<HtmlElement>().click();
+    find_text(&root, ".agent-chat", "Never").await;
+    drop(handle);
+    root.remove();
+}
+
+#[wasm_bindgen_test]
+async fn a_message_from_the_agents_chat_names_the_page_unless_taken_off() {
+    let (root, handle, _) = agent_app(|demo, id| {
+        takes_message(demo, id, "What waits?\n\n(On screen in herder: Hub)");
+        takes_message(demo, id, "/compact");
+        takes_message(demo, id, "Thanks");
+    });
+    // The Board and the chats name nothing.
+    click(&root, "button[data-action=chats]").await;
+    click(&root, ".agent-line-open").await;
+    find(
+        &root,
+        ".agent-chat textarea[placeholder=\"Message Juniper\"]",
+    )
+    .await;
+    assert!(root.query_selector(".agent-about").unwrap().is_none());
+
+    // The demo takes these words only, so a message it did not take comes back.
+    let send = async |text: &str| {
+        type_into(&find(&root, ".agent-chat textarea").await, text);
+        click(&root, ".agent-chat button.send:not(:disabled)").await;
+        gloo_timers::future::sleep(Duration::from_millis(300)).await;
+        let left = find(&root, ".agent-chat textarea").await;
+        left.unchecked_into::<HtmlTextAreaElement>().value()
+    };
+    click(&root, "button[data-action=hub]").await;
+    find_text(&root, ".agent-about", "About: Hub").await;
+    assert_eq!(send("What waits?").await, "");
+    assert_eq!(send("/compact").await, "");
+    assert_eq!(send("Thanks").await, "Thanks");
+    click(&root, "button[data-action=agent-about-off]").await;
+    gone(&root, ".agent-about").await;
+    assert_eq!(send("Thanks").await, "");
+
+    // Until another page shows.
+    click(&root, "button[data-action=skills]").await;
+    find_text(&root, ".agent-about", "About: Skills").await;
+
+    // What is not sent is there again, also in full.
+    type_into(&find(&root, ".agent-chat textarea").await, "And then");
+    click(&root, "button[data-action=agent-close]").await;
+    gone(&root, ".agent-chat").await;
+    click(&root, ".agent-line-open").await;
+    click(&root, "button[data-action=agent-full]").await;
+    let full = find(&root, "main .session-view textarea.prompt").await;
+    assert_eq!(
+        full.unchecked_into::<HtmlTextAreaElement>().value(),
+        "And then"
+    );
+    drop(handle);
+    root.remove();
+}
+
+/// Leaves the demo with no agent, and its hub saying `agent`.
+fn without_agent(demo: &mut serde_json::Value, agent: serde_json::Value) {
+    let machine = &mut demo["machines"][0];
+    let sessions = machine["machine"]["sessions"].as_array_mut().unwrap();
+    sessions.remove(0);
+    machine["logs"].as_array_mut().unwrap().remove(0);
+    hub_answers(
+        demo,
+        serde_json::json!({ "type": "get_personal_agent" }),
+        serde_json::json!({ "type": "personal_agent", "agent": agent }),
+    );
+}
+
+#[wasm_bindgen_test]
+async fn while_no_agent_runs_its_chat_says_why_and_keeps_the_words() {
+    let (root, handle, _) = agent_app(|demo, _| {
+        without_agent(
+            demo,
+            serde_json::json!({
+                "enabled": true, "name": "Juniper", "default_name": "Juniper",
+                "waiting": "no machine marked 24/7 is online",
+            }),
+        );
+    });
+    let why = "Waiting: no machine marked 24/7 is online";
+    find_text(&root, ".agent-line .agent-line-text.attention", why).await;
+    click(&root, ".agent-line-open").await;
+    find_text(&root, ".agent-chat .no-agent", why).await;
+    find_text(
+        &root,
+        ".no-agent",
+        "What you write is kept until Juniper runs.",
+    )
+    .await;
+    find(&root, ".agent-chat button.send:disabled").await;
+    type_into(
+        &find(&root, ".agent-chat textarea").await,
+        "Look at the flaky test",
+    );
+    press("Escape");
+    gone(&root, ".agent-chat").await;
+    click(&root, ".agent-line-open").await;
+    let kept = find(&root, ".agent-chat textarea").await;
+    assert_eq!(
+        kept.unchecked_into::<HtmlTextAreaElement>().value(),
+        "Look at the flaky test"
+    );
+    drop(handle);
+    root.remove();
+}
+
+#[wasm_bindgen_test]
+async fn the_integration_off_hides_the_line_unless_an_agent_is_listed() {
+    let off = || serde_json::json!({ "name": "Juniper", "default_name": "Juniper" });
+    let (root, handle, _) = agent_app(|demo, _| without_agent(demo, off()));
+    find(&root, "nav.sidebar .machines .reach.online").await;
+    gloo_timers::future::sleep(Duration::from_millis(300)).await;
+    assert!(root.query_selector(".agent-line").unwrap().is_none());
+    press("j");
+    gloo_timers::future::sleep(Duration::from_millis(100)).await;
+    assert!(root.query_selector(".agent-chat").unwrap().is_none());
+    drop(handle);
+    root.remove();
+
+    let (root, handle, _) = agent_app(|demo, _| {
+        hub_answers(
+            demo,
+            serde_json::json!({ "type": "get_personal_agent" }),
+            serde_json::json!({ "type": "personal_agent", "agent": off() }),
+        );
+    });
+    find_text(&root, ".agent-line-text", "Ready").await;
     drop(handle);
     root.remove();
 }

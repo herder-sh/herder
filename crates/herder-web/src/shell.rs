@@ -5,6 +5,7 @@ use herder_protocol::{AccountId, HostId, ProjectId, ScheduleId, Timestamp};
 use leptos::prelude::*;
 
 use crate::activity_view::{ActivityPanel, ActivityRow};
+use crate::agent_view::{AgentChat, AgentLine, MyAgent};
 use crate::app::Ctx;
 use crate::approve::{ActionRequests, ApprovePage};
 use crate::board::{Board, TaskRow};
@@ -20,7 +21,7 @@ use crate::integrations_view::IntegrationsPage;
 use crate::jobs_view::{JobPage, JobsCtx, JobsPage, ScheduledJobsHubs};
 use crate::lists::{self, List, Recency, Sort};
 use crate::lists_view::{
-    self, AgentInfo, AgentMark, BOARD_SORT, DemoBanner, ProjectSessions, SESSIONS_SORT, StalledWork,
+    self, BOARD_SORT, DemoBanner, ProjectSessions, SESSIONS_SORT, StalledWork,
 };
 use crate::machine_view::MachinePage;
 use crate::new_session::{DraftSession, NewSession};
@@ -115,6 +116,7 @@ pub fn Shell(ctx: Ctx, #[prop(optional)] leave_demo: Option<Callback<()>>) -> im
     let ctx_full = ctx.clone();
     let ctx_sidebar = ctx.clone();
     let ctx_requests = ctx.clone();
+    let ctx_chat = ctx.clone();
     let places = Memo::new(move |_| machines.with(|machines| fleet::places(machines)));
     let open = Callback::new(move |to: Page| {
         page.set(to);
@@ -129,6 +131,12 @@ pub fn Shell(ctx: Ctx, #[prop(optional)] leave_demo: Option<Callback<()>>) -> im
     let row_ctx = ctx.clone();
     let client = ctx.client.clone();
     let shell = NodeRef::<leptos::html::Div>::new();
+    // The person's agent, whose line is on every page.
+    let session_shown = Signal::derive(move || match page.get() {
+        Page::Session(opened) if content.get() => Some(opened),
+        _ => None,
+    });
+    let agent = MyAgent::follow(&ctx, places, session_shown, leave_demo.is_none());
     shortcuts.listen(
         shell,
         Callback::new(move |shortcut| match shortcut {
@@ -140,6 +148,7 @@ pub fn Shell(ctx: Ctx, #[prop(optional)] leave_demo: Option<Callback<()>>) -> im
             Shortcut::Machines => open.run(Page::Fleet),
             Shortcut::Integrations => open.run(Page::Integrations),
             Shortcut::Skills => open.run(Page::Skills),
+            Shortcut::Agent => agent.toggle(),
         }),
     );
 
@@ -186,27 +195,6 @@ pub fn Shell(ctx: Ctx, #[prop(optional)] leave_demo: Option<Callback<()>>) -> im
     let projects = Memo::new(move |_| {
         machines.with(|machines| places.with(|places| lists::projects(machines, places)))
     });
-    let agent_session = Memo::new(move |_| {
-        board.with(|b| {
-            b.agent
-                .as_ref()
-                .map(|(row, _)| (row.id.clone(), row.title.clone()))
-        })
-    });
-    let agent_info = lists_view::follow_agent(&ctx, agent_session);
-    // While its hub does not say, it goes by the name its machine lists it with.
-    let agent = Signal::derive(move || {
-        let listed = || {
-            board.with(|board| {
-                board.agent.as_ref().map(|(row, _)| AgentInfo {
-                    name: row.title.clone(),
-                    waiting: None,
-                })
-            })
-        };
-        agent_info.get().or_else(listed)
-    });
-
     let title = move || match page.get() {
         Page::Board => "Board".to_owned(),
         Page::Chats => "Chats".to_owned(),
@@ -240,6 +228,28 @@ pub fn Shell(ctx: Ctx, #[prop(optional)] leave_demo: Option<Callback<()>>) -> im
                 .map_or_else(|| "Machine".to_owned(), |place| place.name.clone())
         }),
     };
+    // The page behind the agent's chat, as the agent is told of it: none on the Board and the
+    // chats, which list everything, nor in the sidebar a narrow window folds to.
+    let on_screen = Memo::new(move |_| match page.get() {
+        _ if !content.get() => None,
+        Page::Board | Page::Chats => None,
+        Page::Session(opened) => machines.with(|machines| {
+            let machine = machines.iter().find(|m| m.host_id == opened.via)?;
+            let mut heads = machine.sessions.iter();
+            let head = heads.find(|head| head.session_id == opened.session_id)?;
+            Some(fleet::row(head, machine).title)
+        }),
+        _ => Some(title()),
+    });
+    // Taken off, it stays off until another page shows.
+    let off = RwSignal::new(false);
+    Effect::new(move |_| {
+        page.track();
+        content.track();
+        off.set(false);
+    });
+    let about = Signal::derive(move || on_screen.get().filter(|_| !off.get()));
+    let about_off = Callback::new(move |()| off.set(true));
     let body = move || {
         match page.get() {
         Page::Add => view! {
@@ -248,16 +258,15 @@ pub fn Shell(ctx: Ctx, #[prop(optional)] leave_demo: Option<Callback<()>>) -> im
             </div>
         }
         .into_any(),
-        Page::Board => view! { <Board listed=board sort=board_sort agent=agent open=open_session /> }.into_any(),
+        Page::Board => view! { <Board listed=board sort=board_sort open=open_session /> }.into_any(),
         Page::Chats => view! {
-            <ProjectSessions listed=chats sort=sessions_sort agent=agent open=open_session chats=true />
+            <ProjectSessions listed=chats sort=sessions_sort open=open_session chats=true />
         }
         .into_any(),
         Page::Project(_) => view! {
             <ProjectSessions
                 listed=project_list
                 sort=sessions_sort
-                agent=Signal::stored(None)
                 open=open_session
                 chats=false
             />
@@ -446,10 +455,9 @@ pub fn Shell(ctx: Ctx, #[prop(optional)] leave_demo: Option<Callback<()>>) -> im
         {activity_panel}
         {leave_demo.map(|leave| view! { <DemoBanner leave=leave /> })}
         <div class="shell" node_ref=shell class:content-open=move || content.get() class:demo=leave_demo.is_some()>
+            <div class="panes">
             <Sidebar
                 ctx=ctx_sidebar.clone()
-                agent=agent
-                listed=board
                 places=places
                 projects=projects
                 page=page
@@ -475,6 +483,9 @@ pub fn Shell(ctx: Ctx, #[prop(optional)] leave_demo: Option<Callback<()>>) -> im
                     {full.clone()}
                 </Show>
             </main>
+            </div>
+            <AgentLine agent=agent />
+            <AgentChat ctx=ctx_chat.clone() agent=agent about=about about_off=about_off open=open_session />
             <ActionRequests ctx=requests />
         </div>
     }
@@ -486,9 +497,6 @@ pub fn Shell(ctx: Ctx, #[prop(optional)] leave_demo: Option<Callback<()>>) -> im
 #[component]
 fn Sidebar(
     ctx: Ctx,
-    /// What the person's agent is called.
-    agent: Signal<Option<AgentInfo>>,
-    listed: Memo<lists::Listed>,
     places: Memo<Vec<Place>>,
     projects: Memo<Vec<lists::ProjectEntry>>,
     page: RwSignal<Page>,
@@ -571,37 +579,12 @@ fn Sidebar(
             })
             .collect_view()
     };
-    // The person's agent, above everything else wherever they are.
-    let agent_row = move || {
-        let name = agent.get()?.name;
-        let opened = listed.with(|listed| {
-            listed.agent.as_ref().map(|(row, _)| Opened {
-                via: row.via.clone(),
-                session_id: herder_protocol::SessionId::new(row.id.clone()),
-            })
-        })?;
-        let page_of = Page::Session(opened);
-        let here = page_of.clone();
-        Some(view! {
-            <button
-                class="row agent-row"
-                class:selected=move || page.get() == here
-                data-action="agent"
-                aria-label=format!("{name}, your agent")
-                on:click=move |_| open.run(page_of.clone())
-            >
-                <AgentMark name=name.clone() />
-                <span class="row-name">{name.clone()}</span>
-            </button>
-        })
-    };
     view! {
         <nav class="sidebar" aria-label="Fleet">
             <div class="sidebar-top">
                 <span class="brand-mark" aria-hidden="true"></span>
                 <span class="brand">"herder"</span>
             </div>
-            {agent_row}
             <ul class="rows">
                 <li>
                     <button

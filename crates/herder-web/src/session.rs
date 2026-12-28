@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 
+use herder_agent_line::Turns;
 use herder_client_core::{AgentTurn, AgentView, SessionUpdate, agent_turn_after};
 use herder_protocol::{
     AccountId, Answer, Answerer, ApprovalId, ApprovalOutcome, Attachment, ErrorClass,
@@ -49,6 +50,8 @@ pub struct Session {
     /// The turns of a personal agent's session, by id, and the latest.
     agent_turns: HashMap<TurnId, AgentTurn>,
     agent_turn: Option<TurnId>,
+    /// The same turns, as the agent's line tells of them.
+    pub turns: Turns,
     /// Items streaming now, with their text so far.
     pub streaming: Vec<Item>,
     /// When the running turn started; `None` between turns.
@@ -203,6 +206,7 @@ impl Default for Session {
             personal_agent: false,
             agent_turns: HashMap::new(),
             agent_turn: None,
+            turns: Turns::default(),
             streaming: Vec::new(),
             turn_started: None,
             turn: None,
@@ -230,6 +234,7 @@ impl Session {
             self.event(event);
             self.entry_turns.resize(self.entries.len(), turn);
             if self.personal_agent {
+                self.turns.event(event);
                 let latest = self
                     .agent_turn
                     .as_ref()

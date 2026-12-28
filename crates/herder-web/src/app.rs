@@ -9,6 +9,7 @@ use leptos::task::spawn_local;
 
 use crate::passkey::Passkeys;
 use crate::providers_view::Runs;
+use crate::session_view::Opened;
 use crate::shell::Shell;
 use crate::splash::Splash;
 use crate::welcome::Welcome;
@@ -30,6 +31,28 @@ pub struct Ctx {
     pub machines: RwSignal<Vec<Machine>>,
     /// The logins and installs this browser started, which Activity lists.
     pub runs: Runs,
+    /// The sessions open now: beside the sidebar, and in the personal agent's chat.
+    shown: StoredValue<Vec<Opened>>,
+}
+
+impl Ctx {
+    /// Tells the client that `opened` shows, or that it no longer does: after a reconnect the
+    /// sessions that show catch up first.
+    pub fn session_shows(&self, opened: &Opened, shows: bool) {
+        let told = self.shown.try_update_value(|shown| {
+            if shows {
+                shown.push(opened.clone());
+            } else if let Some(at) = shown.iter().position(|one| one == opened) {
+                shown.remove(at);
+            }
+            let there = shown.iter().filter(|one| one.via == opened.via);
+            there.map(|one| one.session_id.clone()).collect()
+        });
+        // A machine taken off this browser shows none.
+        let _ = self
+            .client
+            .show_sessions(opened.via.clone(), told.unwrap_or_default());
+    }
 }
 
 /// Mounts the app on the page, with the browser's profile and passkeys, which also sign
@@ -80,6 +103,7 @@ fn ctx(client: Client, passkeys: Passkeys) -> Ctx {
         client,
         passkeys,
         machines,
+        shown: StoredValue::new(Vec::new()),
     }
 }
 
