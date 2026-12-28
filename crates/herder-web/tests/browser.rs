@@ -144,6 +144,46 @@ fn mount_client(
     leptos::mount::UnmountHandle<impl Mountable>,
     Client,
 ) {
+    let root = test_root();
+    let client = Client::open_with_passkey(
+        profile.to_owned(),
+        "herder-web-test/0".into(),
+        Arc::new(passkeys.clone()),
+    )
+    .unwrap();
+    let app = client.clone();
+    let handle = leptos::mount::mount_to(root.clone().unchecked_into::<HtmlElement>(), move || {
+        view! { <App client=app passkeys=passkeys /> }
+    });
+    (root, handle, client)
+}
+
+/// [`mount_client`], its client holding loopback addresses back as the app's does while the
+/// browser would ask the person to allow them.
+fn mount_holding_loopback(
+    profile: &str,
+    passkeys: Passkeys,
+) -> (
+    Element,
+    leptos::mount::UnmountHandle<impl Mountable>,
+    Client,
+) {
+    let root = test_root();
+    let client = Client::open_holding_loopback(
+        profile.to_owned(),
+        "herder-web-test/0".into(),
+        Arc::new(passkeys.clone()),
+    )
+    .unwrap();
+    let app = client.clone();
+    let handle = leptos::mount::mount_to(root.clone().unchecked_into::<HtmlElement>(), move || {
+        view! { <App client=app passkeys=passkeys loopback_held=true /> }
+    });
+    (root, handle, client)
+}
+
+/// A fresh element on the page to mount an app in.
+fn test_root() -> Element {
     let document = web_sys::window().unwrap().document().unwrap();
     // A test that failed never unmounted its app. Taken off the page, the app leaves the
     // keys to this one: its shortcut listener answers only while its shell is on the page.
@@ -156,17 +196,7 @@ fn mount_client(
     let root = document.create_element("div").unwrap();
     root.set_attribute("data-test-root", "").unwrap();
     document.body().unwrap().append_child(&root).unwrap();
-    let client = Client::open_with_passkey(
-        profile.to_owned(),
-        "herder-web-test/0".into(),
-        Arc::new(passkeys.clone()),
-    )
-    .unwrap();
-    let app = client.clone();
-    let handle = leptos::mount::mount_to(root.clone().unchecked_into::<HtmlElement>(), move || {
-        view! { <App client=app passkeys=passkeys /> }
-    });
-    (root, handle, client)
+    root
 }
 
 /// The first element under `root` that `selector` matches, once there is one.
@@ -2417,7 +2447,7 @@ async fn a_broken_link_says_what_is_wrong_and_where_to_get_a_good_one() {
 }
 
 #[wasm_bindgen_test]
-async fn a_link_to_machines_a_browser_cant_reach_says_so_and_offers_no_sign_in() {
+async fn a_link_to_machines_a_browser_cant_reach_offers_herder_on_this_computer() {
     // No machine needed: the page reads the link's addresses before it reaches anything.
     let profile = format!("herder-web-out-of-reach-{}", js_sys::Date::now());
     let (root, handle) = mount(&profile, passkeys(""));
@@ -2435,7 +2465,8 @@ async fn a_link_to_machines_a_browser_cant_reach_says_so_and_offers_no_sign_in()
     let said = find_text(
         &root,
         "[data-help=out-of-reach]",
-        "Your hub, vault, has no address a browser can reach.",
+        "Your hub, vault, has no address a browser can reach. Sign in to reach it through \
+         herder on this computer",
     )
     .await;
     let help = said
@@ -2447,8 +2478,21 @@ async fn a_link_to_machines_a_browser_cant_reach_says_so_and_offers_no_sign_in()
             .unwrap()
             .ends_with("docs/public-access.md")
     );
+    // Signing in tries herder on this computer.
+    find(&root, "button[data-action=passkey]").await;
+    // Claiming doesn't: it says so, and offers nothing to press.
+    type_into(
+        &paste,
+        &format!("herder://own?host=10.0.0.2%3A7447&fp={fp}&code=ABC-DEF&name=devbox"),
+    );
+    find_text(
+        &root,
+        "[data-help=out-of-reach]",
+        "devbox has no address a browser can reach. Give it a wss:// address",
+    )
+    .await;
     assert!(
-        root.query_selector("button[data-action=passkey]")
+        root.query_selector("button[data-action=claim-now]")
             .unwrap()
             .is_none()
     );
@@ -2456,6 +2500,52 @@ async fn a_link_to_machines_a_browser_cant_reach_says_so_and_offers_no_sign_in()
     type_into(&paste, &link("wss%3A%2F%2Fvault.invalid"));
     find(&root, "button[data-action=passkey]").await;
     gone(&root, "[data-help=out-of-reach]").await;
+    drop(handle);
+    root.remove();
+}
+
+#[wasm_bindgen_test]
+async fn a_hub_a_browser_cant_reach_is_signed_in_to_through_herder_on_this_computer() {
+    let (Some(daemon), Some(hub)) = (daemon(), option_env!("HERDER_BROWSER_HUB_ADDRESS")) else {
+        wasm_bindgen_test::console_log!("no daemon given: run examples/browser_daemon first");
+        return;
+    };
+    let profile = format!("herder-web-bridge-{}", js_sys::Date::now());
+    // Loaded while the browser would ask: nothing reaches for loopback until a click.
+    let (root, handle, client) = mount_holding_loopback(&profile, passkeys(daemon.passkey));
+    let credential = daemon.passkey.split('.').next().unwrap();
+    // The hub only at a host:port, as a LAN-only hub's link has it.
+    let link = format!(
+        "herder://fleet?person=alice&passkey={credential}&host={}&fp={}&name=browser-hub",
+        String::from(js_sys::encode_uri_component(hub)),
+        daemon.hub_fingerprint
+    );
+    type_into(&find(&root, "textarea#paste").await, &link);
+    find_text(
+        &root,
+        "[data-help=out-of-reach]",
+        "through herder on this computer",
+    )
+    .await;
+    click(&root, "button[data-action=passkey]").await;
+    // The daemon on this computer carries the page to its hub.
+    find(
+        &root,
+        "nav.sidebar .machines button[data-host=\"browser-hub\"] .reach.online",
+    )
+    .await;
+    let reached = client
+        .machines()
+        .into_iter()
+        .find(|machine| machine.fingerprint == daemon.hub_fingerprint)
+        .expect("the hub, signed in to");
+    let bridge = herder_web::bridge::url(daemon.hub_fingerprint);
+    assert_eq!(reached.address.as_deref(), Some(bridge.as_str()));
+    assert!(
+        reached.addresses.contains(&bridge),
+        "{:?}",
+        reached.addresses
+    );
     drop(handle);
     root.remove();
 }
